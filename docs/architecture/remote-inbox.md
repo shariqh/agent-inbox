@@ -1733,7 +1733,17 @@ then checks in order, each refusal `{ ok: false, reason }` with one word and not
    agent-written fields through `public/structured-text.js` and `public/links.js`), on the item
    against itself or the row against its plan, with no link index, and accepts the request only
    when its path is exactly the `path` of one of the found links of kind `file` that is absolute or
-   starts with `~/`. A repo-relative link (one that needs the card's recorded folder) is not served.
+   starts with `~/`, or, for a repo-relative link (one read against the card's recorded folder, the
+   item's `repo_root` or the row's plan's), exactly `repoFilePath(root, path)` from
+   `public/source.js`, the page's own join and the string the page sends, when it starts with `/`
+   and passes the form rule of step 1 (a Windows-form folder, or one with `//` or a dot segment,
+   adds nothing; a row of another repository than its plan's has no folder, as on the page). No
+   other normalisation, so the match is byte for byte. Everything after "linked" runs on that path
+   as on any absolute one, so a folder under a hidden one (a worktree under `~/.claude/`) is
+   `not_a_document` and a link inside the folder to a hidden file is `not_found`. No check that the
+   real path stays inside the folder is added: every joined path is a string the same card could
+   already name in full, so nothing new is reachable, and step 4 checks the real path as it does
+   for any absolute link.
    The fields are an item's title, detail, context, next step, impact, next-after, outcome, option
    labels and details; a row's label, note and the same others; never a reply, an annotation or a
    row's history. An unknown entity reads the same as an unlinked path. A `~/…` path is the hub
@@ -1748,13 +1758,15 @@ then checks in order, each refusal `{ ok: false, reason }` with one word and not
    `` ( [ { " ' ` « “ ‘ , ; = ``; ending at the end, whitespace, a closing mark, or a sentence mark
    (`. , ; : ! ? …`) followed by one of those, with trailing dots dropped and an optional
    `:line`, `:line:column` or `:line-line` after it; in plain text, backticks or a Markdown link
-   target, never in a fenced block, glued to a word, in angle brackets or as a `file://` URL.
+   target, never in a fenced block, glued to a word, in angle brackets or as a `file://` URL. A
+   path with spaces (and `( ) , ' & [ ]`) links only when it is a whole line or list item by itself,
+   at most in one pair of backticks, with an extension (`docs/architecture/links.md`).
 3. `not_a_document` (415): the path is under `~/` or one of the allowed roots (`ALLOWED_ROOTS`:
    `/Users/`, `/tmp/`, `/private/tmp/`, `/var/folders/`, `/private/var/folders/`), so
    system locations (`/etc`, `/private/etc`, `/Library`, `/System`, `/Applications`, `/usr`, `/opt`,
    the rest of `/var`) and volumes (`/Volumes`: a path on a network or removable volume can hang the
-   hub's viewer, which serves everything else) stay on the hub, and such a link keeps Copy path and
-   the line that it opens only on the other Mac; its name ends in one of `.md .markdown .txt .log .json .yaml .yml
+   hub's viewer, which serves everything else) stay on the hub, and such a link keeps Copy path
+   (a press says why it stays there, below); its name ends in one of `.md .markdown .txt .log .json .yaml .yml
    .csv .tsv .pdf .png .jpg .jpeg .gif .webp`, compared without case (a name that is only an
    extension is not one); and no segment of the path starts with `.`: a hidden file or folder
    (`~/.ssh`, `~/.config`, `.git/…`, `.env.json`) stays on the hub. The route's own form rule has
@@ -1848,16 +1860,21 @@ opened`; the three refusals before the gesture check log nothing.
 
 **On the page** (`public/hub-files.js`, `public/link-open.js`). The page asks `filesAvailable()` once
 per load and on each `onConnection`; the answer is a frame input, so the next poll repaints. Where it
-is yes, a file link that is not repo-relative, whose path `hubFileListed` accepts and whose owner
+is yes, a file link whose path `hubFileListed` accepts and whose owner
 (`hubFileEntity`: the item or plan row whose text holds it) is known, carries `data-hub-file-kind`
 (`item` or `row`) and `data-hub-file-id` beside its own attributes, and its title is "Open a copy on
-this Mac: <path>". That is the chip in a card's Links strip and in the session panel's
+this Mac: <path>". A repo-relative link is judged, titled and asked for by the path it names in its
+folder (`repoFilePath`, the same function the hub joins with), while its `data-link-path` (the path as
+written) and `data-link-root` stay as they are for Copy path, the strip's key and This Mac's own open.
+That is the chip in a card's Links strip and in the session panel's
 (`linkStripHtml`'s `hubFiles` option, whose callback gets `chip(attrs, title)`, the chip's own
 escaped markup with more attributes) and the inline link (`ctx.hubFile`, a function from a path to its
 attributes and title that `textContext` binds to the owner, passed on by `links.js` to `fileLinkHtml`;
 `source.js` itself imports nothing from `hub-files.js`, which keeps it out of the MCP server's graph). The chip is still a group with its **Copy path** icon; a file off
-the list keeps its chip, the icon and the line "This file opens only on the other Mac." There is no
-other button, listener or note. The form rule is `hubFileListed` (the hub's: `~/` or an allowed
+the list keeps its chip and the icon, a repo-relative one too. No sentence is printed beside it: its
+chip carries the class `hub-file-plain`, which draws it as plain text (the soft text colour and a
+neutral border, the same shape and size), so a chip that opens, which keeps its link look, and one
+that only copies can be told apart. There is no other button, listener or note. The form rule is `hubFileListed` (the hub's: `~/` or an allowed
 root, a listed name, no hidden segment), and main asks for exactly those. Each side keeps the roots
 and the extensions in one list (`ALLOWED_ROOTS` and `DOCUMENT_EXTENSIONS` in `src/remote-file.ts` and
 `electron/hub-files.cjs`, `HUB_FILE_ROOTS` and `HUB_FILE_EXTENSIONS` in `public/hub-files.js`), and
@@ -1877,14 +1894,28 @@ and asks it first for a file link: where `request(el)` gives `{ kind, id, path }
 and `HUB_FILE_FALLBACK` for a missing bridge, an `openFile` that throws or an answer it does not
 understand. A path is never copied as a stand-in for a failed open. While an open runs the link is
 marked `aria-busy="true"` and another click on that same element does nothing; a repaint that
-replaced the element is harmless. A file link that cannot open (off the list, no owner,
-repo-relative) copies its path as before, and where hub files are available the note after "Copied
-the path." is "This file opens only on the other Mac." instead of "Files open only in Agent Inbox's
-own window." The words for an older hub say to update it once on that Mac (Agent Inbox → Check for
+replaced the element is harmless. A file link that cannot open (off the list, or no owner) copies its
+full path as before, and where hub files are available the note after "Copied the path." says why,
+instead of "Files open only in Agent Inbox's own window.", for the usual 2.6 seconds. One function,
+`hubFileCopyReason` in `public/hub-files.js`, decides it on the path an open would ask for (the joined
+one for a repo-relative link), in this order: a segment that starts with `.` is "Hidden files stay on
+the other Mac."; a path outside `~/` and the allowed roots is "Apps and system files stay on the other
+Mac."; a path the rule takes but whose link has no owner (text that is not an item's or a row's own)
+is "This file opens only on the other Mac."; anything else (an unlisted type, no extension, a folder, a
+malformed path) is the `not_a_document` sentence, "Only documents and images open from the other
+Mac." `hubFileListed` stays the one yes-or-no rule. The words for an older hub say to update it once on that Mac (Agent Inbox → Check for
 Updates…), in a sentence of their own. On This Mac's page and in a browser nothing changes: This
 Mac's `agentInboxDesk` has no `filesAvailable`, no link carries `data-hub-file-*`, and a click opens
 the file locally or copies as before. An older connecting app has no such member either, so a new
 hub's page shows what it shows today; an older hub's page has no link to click.
+
+Paths with spaces and repo-relative links (#634 follow-up) changed only the hub and its page: the
+connecting Mac's app (`electron/hub-files.cjs`, `electron/remote-preload.cjs`) is as released, since
+the page is always served by the hub and so has the hub's version. That app already takes an absolute
+path with spaces and parentheses: its form and document rules have no rule about spaces, and the copy
+keeps the file's name as written (`/Users/owner/Downloads/Site menu change (7a)/1-before-after.png`
+is saved as `1-before-after.png`; a test pins it), and a repo-relative link reaches it as an ordinary
+absolute path.
 
 Tests: `test/remote-file.test.ts` (the request and path rules, and what the scanner links, as
 tables with hostile inputs, the one rule on three sides, the file checks with links, folders, pipes, a swap between the check and the open, the
@@ -1896,7 +1927,9 @@ the folder, a link inside it that points outside, an unlisted extension and a di
 longer timeout), `test/hub-view.test.ts`, `test/main-ipc.test.ts` and `test/remote-preload.test.ts`
 (the channels and the bridge, and the sweep's wiring), and the DOM tests in `test/dom/hub-files.test.ts`
 (the markup, one click, the three messages, a second click while it runs, Enter on the inline link,
-the unlisted file's copy and its note, and the app's own window) and `test/dom/card-links.test.ts`.
+the plain chip, each reason said on a press for an absolute and a repo-relative link, and the app's own
+window) and `test/dom/card-links.test.ts`. The route through the real gate serves a picture in a folder
+named with spaces and parentheses byte for byte and a repo-relative document by its joined path.
 
 Known limits, accepted:
 

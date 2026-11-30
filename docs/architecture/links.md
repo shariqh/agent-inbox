@@ -23,7 +23,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   references and local paths; URLs stay in `structured-text.js`, which must
   stay under 350 lines) and drawn only by `public/source.js`. Detection is
   conservative: ordinals, counters, colours, routes such as `/api/items`,
-  globs and paths with spaces stay plain. A local file is never an href: it
+  globs and paths with spaces stay plain, except a path with spaces that is a
+  whole line or list item by itself (below). A local file is never an href: it
   carries its path in an escaped `data-link-path`. `public/link-strip.js`
   lists a card's links by collecting what `renderStructuredText` renders, so
   the strip never shows a link from a fence or quarantined markup, and nothing
@@ -104,6 +105,22 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   counters (`step #12`, `run #1234`), colours, entities, versions, dates, routes such as
   `/api/items` (only known roots like `/Users`, `/home`, `/tmp` start a path), globs, and paths
   that go on across a space stay plain; every check is bounded, so a run scans in linear time.
+  One exception for spaces (#634 follow-up): when the run `findPlainLinks` gets is a whole line or
+  list item (`structured-text.js` hands each line, and each item without its marker, over as one
+  run when it holds no URL), and that run, trimmed and without at most one pair of backticks around
+  it, is exactly one path, it links whole. The path starts with `~/` or `/<root>/` (the same roots);
+  its segments are a path's characters plus single inner spaces and `( ) , ' & [ ]`, none empty,
+  dots only, longer than 255 characters or starting or ending with a space; it holds a space; its
+  last segment ends in `.` and 1 to 8 letters or digits (so a folder never qualifies); an optional
+  `:line` and trailing dots are read as for any path; at most 1,024 characters; and it is no
+  command line (no word starting with `-`, no `&&`). So `- /Users/owner/Downloads/Site menu change
+  (7a)/1-before-after.png` links the picture, where it used to link `/Users/owner/Downloads/Site`.
+  Everything else stays as it was: a spaced path in a sentence, after a label (`Shots: /Users/…`),
+  in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
+  folder, `` `cd ~/x && npm test` `` (still the bare folder) and `~/bin/tool --flag x.json` (still
+  the executable). The hub runs the same scanner (`src/remote-file.ts`), so such a link is served
+  to a connecting Mac as soon as it links. Electron main's own open takes these paths as they are
+  (`normalizeLocalPath` has no rule about spaces, and `shell.openPath` gets the path as one argument).
   `structured-text.js` must stay under 350 lines (a test pins it), so new grammar goes in
   `links.js`. References and URLs become anchors through `anchorHtml`/`chipHtml` like every
   href; a local file is a control carrying its path in an escaped `data-link-path`, NEVER an

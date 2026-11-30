@@ -84,6 +84,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { stallLimited } from '/stall.js'
+import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
 
@@ -1350,10 +1351,17 @@ function guardPreviewActivation(event) {
 // catch → console.error + 'disconnected' status pattern; one helper instead of six
 // bespoke handlers. Returns the parsed JSON body on success, or null on network failure
 // (callers must treat null as "nothing happened, already signaled" and bail out).
-async function postJSON(url, body) {
+// #669: a write a press made (`forPress`, the press's token; by default the press whose
+// handler is running its first, synchronous part) is given PRESS_LIMIT_MS and its answer
+// goes to that press. Every other write keeps no limit.
+async function postJSON(url, body, { forPress = pressing } = {}) {
   pendingWrites += 1
+  const limit = forPress === null ? null : new AbortController()
+  const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
+  // what the press is told: 'ok', 'refused' (an answer with ok: false), 'failed' or 'timeout'
+  let outcome = 'failed'
   try {
-    const res = await fetch(url, {
+    const res = await withinLimit(fetch(url, {
       // fix round 2 (I5): a staged ★ is flushed from `beforeunload`, where a
       // plain fetch is routinely cancelled during teardown — the row said
       // "Sent: <label>" and nothing was ever written, leaving the agent blocked.
@@ -1361,8 +1369,9 @@ async function postJSON(url, body) {
       // immediately on tab blur/close").
       keepalive: true,
       method: 'POST',
+      ...(limit ? { signal: limit.signal } : {}),
       ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    })
+    }), limit)
     // fix round 2 (C4): nothing checked the STATUS. A 500 returns a text body,
     // res.json() throws, the .catch below hands the caller `{}` — and every
     // caller reads that as success and calls load(). A server-side throw on
@@ -1375,15 +1384,32 @@ async function postJSON(url, body) {
       document.getElementById('status').textContent = `write failed (${res.status})`
       return null
     }
-    return await res.json().catch(() => ({}))
+    const answer = await withinLimit(res.json().catch(() => ({})), limit)
+    outcome = answer?.ok === false ? 'refused' : 'ok'
+    return answer
   } catch (err) {
+    if (limit?.signal.aborted) outcome = 'timeout'
     console.error(`POST ${url} failed`, err)
     document.getElementById('status').textContent = 'disconnected'
     return null
   } finally {
+    clearTimeout(timer)
     pendingWrites -= 1
+    if (forPress !== null) pressAnswered(forPress, outcome)
     noteOutsideChange()
   }
+}
+
+// `promise`, or its rejection once `limit` (an AbortController, or null for none) is aborted:
+// a fetch that ignores its signal still ends at the limit.
+function withinLimit(promise, limit) {
+  if (!limit) return promise
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(limit.signal.reason)
+    if (limit.signal.aborted) abort()
+    else limit.signal.addEventListener('abort', abort, { once: true })
+    promise.then(resolve, reject)
+  })
 }
 
 // fix round 2 (C3): a failed write used to silently discard what the human
@@ -1408,6 +1434,8 @@ function writeErrorEl(id) {
 // Also paints into the slot already on screen: a restored draft suspends the
 // poll (spec §10), so waiting for the next render would show the human nothing.
 function showWriteError(id, msg) {
+  // #669: a failed press's reason stands while its handler finishes; a sentence of the handler's own replaces it
+  msg = msg || presses.reason(id)
   if (msg) writeErrors[id] = msg
   else delete writeErrors[id]
   for (const el of document.querySelectorAll(`.write-error[data-error-for="${CSS.escape(id)}"]`)) {
@@ -1421,6 +1449,84 @@ const WRITE_FAILED = 'Not sent — nothing was lost; press Send to retry.'
 const ROW_CHOICE_NOT_APPLIED = 'Your choice was not applied. Nothing was lost; choose again.'
 // #412 step 3: an app launch's approval counts only from the app's own window
 const LAUNCH_ASK_REFUSED = 'Not sent — approve this from Agent Inbox’s own window.'
+
+// ── a pressed control shows at once (#669, public/press.js) ─────────────────
+// Every control that answers an ask (a question or a plan row: its "scope") goes through
+// press(). In the same tick the pressed control reads data-press="sending" with aria-busy,
+// and the ask's other controls "held"; while that lasts a press of any of them does nothing
+// and sends nothing. Its write is given PRESS_LIMIT_MS (postJSON). An answer that took it
+// makes it "sent" until its handler's repaint is done; a write that failed or timed out puts
+// every control of the ask back at rest at once, with a reason in the ask's failure slot
+// unless the handler gives its own. The state lives here, by ask and control, because every
+// render rebuilds the controls: whatever builds one calls pressControl() (pressBtn() does),
+// and a change repaints the ones on screen in place, on every surface showing that ask.
+// A new control that writes for an ask uses pressBtn() or press(), never a bare btn().
+const presses = createPresses()
+let pressing = null // the token of the press whose handler is running its first, synchronous part
+
+// `run` is the control's handler; `scope` null runs it as it is (no press look, no limit).
+// The one place a press starts, so the one place it is guaranteed to end.
+async function press(scope, control, run) {
+  if (scope == null) return run()
+  const token = presses.start(scope, control)
+  if (token === null) return undefined
+  try {
+    showWriteError(scope, '') // a new press clears the last reason
+    paintPresses(scope)
+    const outer = pressing
+    pressing = token
+    let work
+    try {
+      work = run()
+    } finally {
+      pressing = outer
+    }
+    return await work
+  } finally {
+    presses.end(token)
+    paintPresses(scope)
+  }
+}
+
+// a write a press made was answered (postJSON)
+function pressAnswered(token, outcome) {
+  const scope = presses.answered(token, outcome)
+  if (scope === null) return
+  paintPresses(scope)
+  const reason = presses.reason(scope)
+  if (reason) showWriteError(scope, reason)
+}
+
+// Marks `el` as `control` of the ask `scope` and draws the press state it has now.
+function pressControl(el, scope, control) {
+  el.dataset.pressScope = scope
+  el.dataset.pressControl = control
+  paintPress(el)
+  return el
+}
+
+function paintPress(el) {
+  const look = presses.look(el.dataset.pressScope, el.dataset.pressControl)
+  if (look) el.dataset.press = look
+  else delete el.dataset.press
+  if (look === 'sending') el.setAttribute('aria-busy', 'true')
+  else el.removeAttribute('aria-busy')
+}
+
+function paintPresses(scope) {
+  for (const el of document.querySelectorAll(`[data-press-scope="${CSS.escape(scope)}"]`)) paintPress(el)
+}
+
+// btn() for a control that writes for the ask `scope`; with `scope` null, a plain btn()
+function pressBtn(label, scope, control, onClick, shortcut = null) {
+  const button = btn(label, (event) => press(scope, control, () => onClick(event)), shortcut)
+  return scope == null ? button : pressControl(button, scope, control)
+}
+
+// A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control.
+function pressRefused(scope) {
+  if (presses.live(scope)) showWriteError(scope, PRESS_FAILED)
+}
 // An app launch's approval (#412 step 3): only its driver closes it, after the
 // app's own window answers, so the page draws no Resolve or Dismiss for it.
 // The viewer's routes refuse those writes anyway; this only keeps from offering them.

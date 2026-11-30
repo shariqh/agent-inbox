@@ -177,7 +177,7 @@ describe('C4 · postJSON fails loudly on a non-2xx response', () => {
   })
 
   it('logs, signals visibly and returns null so every existing `res === null` bail-out fires', () => {
-    const branch = body.slice(body.indexOf('if (!res.ok)'), body.indexOf('return await res.json'))
+    const branch = body.slice(body.indexOf('if (!res.ok)'), body.indexOf('res.json()', body.indexOf('if (!res.ok)')))
     expect(branch).toMatch(/console\.error\(/)
     expect(branch).toMatch(/getElementById\('status'\)/)
     expect(branch).toMatch(/return null/)
@@ -185,7 +185,7 @@ describe('C4 · postJSON fails loudly on a non-2xx response', () => {
 
   it('does not swallow a legitimate 200 carrying { ok: false } — that is C2 refusal, a different case', () => {
     // the guard must key on the Response, never on the parsed body's own `ok`
-    const branch = body.slice(body.indexOf('if (!res.ok)'), body.indexOf('return await res.json'))
+    const branch = body.slice(body.indexOf('if (!res.ok)'), body.indexOf('res.json()', body.indexOf('if (!res.ok)')))
     expect(branch).not.toMatch(/json\(\)/)
     // changeAnswer still reads the BODY's ok and shows the refusal copy
     expect(fn('async function changeAnswer(', '\n// ── keyboard (spec §13)')).toMatch(/undoRefusal\(/)

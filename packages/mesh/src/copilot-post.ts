@@ -32,7 +32,7 @@ export const AGENT_TEXT_MAX = 30_000
 const AGENT = 'inbox'
 const USAGE_MAX = 1024 * 1024
 
-export type CopilotPostOptions = { program: string; env: NodeJS.ProcessEnv; root: string; spawn?: typeof nodeSpawn }
+export type CopilotPostOptions = { program: string; env: NodeJS.ProcessEnv; root: string; spawn?: typeof nodeSpawn; now?: () => number }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
@@ -114,9 +114,10 @@ function reply(content: string, used: { input?: number; output?: number; apiMs?:
   }
 }
 
-/** A Post that runs `program` once per call, in a new folder under `root`; `spawn` is a test seam. */
+/** A Post that runs `program` once per call, in a new folder under `root`; `spawn` and `now` are test seams. */
 export function copilotPost(options: CopilotPostOptions): Post {
   const spawn = options.spawn ?? nodeSpawn
+  const now = options.now ?? (() => performance.now())
   const allowed = Object.fromEntries(CLAUDE_ENV.filter((name) => options.env[name] !== undefined).map((name) => [name, options.env[name]]))
   return (_url, body, _headers, { timeoutMs, signal }) => new Promise((resolve, reject) => {
     const asked = request(body)
@@ -144,7 +145,7 @@ export function copilotPost(options: CopilotPostOptions): Post {
       '--no-custom-instructions', '--no-ask-user', '--no-auto-update', '--disable-client-telemetry', '--no-color', '--sync-session=off',
       '--log-dir', join(call, 'logs'), '--usage-output-file', usageFile,
     ]
-    const started = performance.now()
+    const started = now()
     let child: ChildProcess
     try {
       // its own process group, so the time limit also stops the program the npm loader starts.
@@ -201,7 +202,7 @@ export function copilotPost(options: CopilotPostOptions): Post {
       if (code !== 0) return finish(transportError(stdout ? 'unreachable' : 'invalid'))
       const content = answerText(stdout)
       if (!content) return finish(transportError('unreachable'))
-      finish(undefined, reply(content, readUsage(usageFile), performance.now() - started))
+      finish(undefined, reply(content, readUsage(usageFile), now() - started))
     })
     child.stdin?.end(asked.user)
   })

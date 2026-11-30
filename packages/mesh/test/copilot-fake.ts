@@ -26,10 +26,14 @@ export type Behaviour = {
   skipStdin?: boolean
   /** print this many bytes of x */
   flood?: number
+  /** write `text` to stderr again and again, `bytes` in all, before it answers */
+  stderr?: { text: string; bytes: number }
 }
 export type Seen = {
   argv: string[]; cwd: string; env: Record<string, string>; stdin: string; pid: number
   agentFile?: string; agentMode?: number; childPid?: number
+  /** the modes of the call folder (its working folder's parent) and of home, home/agents, cwd and logs */
+  modes?: Record<'call' | 'home' | 'agents' | 'cwd' | 'logs', number>
 }
 
 const SCRIPT = `
@@ -45,7 +49,10 @@ const record = (stdin, extra) => {
   const home = process.env.COPILOT_HOME, agent = arg('--agent')
   const file = home && agent ? path.join(home, 'agents', agent + '.agent.md') : undefined
   const found = file && fs.existsSync(file) ? { agentFile: fs.readFileSync(file, 'utf8'), agentMode: fs.statSync(file).mode & 0o777 } : {}
-  seen.push({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env, stdin, pid: process.pid, ...found, ...extra })
+  const call = path.dirname(process.cwd())
+  const modeOf = (p) => (fs.existsSync(p) ? fs.statSync(p).mode & 0o777 : -1)
+  const modes = home ? { call: modeOf(call), home: modeOf(home), agents: modeOf(path.join(home, 'agents')), cwd: modeOf(process.cwd()), logs: modeOf(arg('--log-dir') ?? path.join(call, 'logs')) } : undefined
+  seen.push({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env, stdin, pid: process.pid, ...found, ...(modes ? { modes } : {}), ...extra })
   // written whole, then renamed, so a test never reads half of it
   fs.writeFileSync(seenFile + '.tmp', JSON.stringify(seen))
   fs.renameSync(seenFile + '.tmp', seenFile)
@@ -53,6 +60,10 @@ const record = (stdin, extra) => {
 if (b.stubborn) process.on('SIGTERM', () => {})
 const answer = () => {
   if (b.hang) return setInterval(() => {}, 1000)
+  if (b.stderr) {
+    let left = b.stderr.bytes
+    while (left > 0) { const piece = b.stderr.text.slice(0, left); process.stderr.write(piece); left -= piece.length }
+  }
   const usageFile = arg('--usage-output-file')
   if (usageFile && b.usage !== undefined) fs.writeFileSync(usageFile, typeof b.usage === 'string' ? b.usage : JSON.stringify(b.usage))
   if (b.flood) process.stdout.write('x'.repeat(b.flood))

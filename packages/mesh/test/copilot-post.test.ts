@@ -94,6 +94,8 @@ describe('copilotPost (Copilot as a model server)', () => {
     expect(realpathSync(root) + seen!.argv[at + 3]!.slice(root.length)).toBe(join(folder, 'usage.json'))
     // the instructions: a 0600 custom agent with no tools, on no command line
     expect([seen!.agentFile, seen!.agentMode]).toEqual(['---\ndescription: Agent Inbox model call\ntools: []\n---\nSYSTEM -- secret-ish text', 0o600])
+    // the call folder and every folder in it are this user's alone, as the program saw them
+    expect(seen!.modes).toEqual({ call: 0o700, home: 0o700, agents: 0o700, cwd: 0o700, logs: 0o700 })
     expect(JSON.stringify(seen!.argv)).not.toMatch(/SYSTEM|secret-ish|USER/)
     expect(seen!.stdin).toBe('USER\ntext')
     const keys = Object.keys(seen!.env).filter((k) => !k.startsWith('__CF'))
@@ -128,6 +130,11 @@ describe('copilotPost (Copilot as a model server)', () => {
       ['```js x\na\n```', '```js x\na\n```'],
       ['```a```', '```a```'],
       ['```\n```\n', ''],
+      // an inner fence line, with a language word or without, means the text is kept as it is
+      ['```\na\n```js\nb\n```\n', '```\na\n```js\nb\n```'],
+      ['```md\nintro\n```\nb\n```', '```md\nintro\n```\nb\n```'],
+      // three backticks that do not start a line are not a fence line
+      ['```md\nwrite ``` to fence\n```', 'write ``` to fence'],
     ]
     for (const [stdout, expected] of cases) expect(answerText(stdout), JSON.stringify(stdout)).toBe(expected)
   })
@@ -189,10 +196,12 @@ describe('copilotPost (Copilot as a model server)', () => {
     for (const model of ['', 'gpt 6', 'a'.repeat(65), 'model\n--yolo', '--yolo', '-x']) {
       expect(await reasonOf(post(URL_ANY, body('s', 'u', model), {}, { timeoutMs: 10_000 })), model).toBe('invalid')
     }
-    expect(await reasonOf(post(URL_ANY, body('x'.repeat(AGENT_TEXT_MAX + 1)), {}, { timeoutMs: 10_000 }))).toBe('invalid')
+    expect(AGENT_TEXT_MAX).toBe(30_000)
+    expect(await reasonOf(post(URL_ANY, body('x'.repeat(30_001)), {}, { timeoutMs: 10_000 }))).toBe('invalid')
     expect(spawned).toBe(0)
     expect(readdirSync(root)).toEqual([])
-    expect(await reasonOf(post(URL_ANY, body('x'.repeat(AGENT_TEXT_MAX)), {}, { timeoutMs: 10_000 }))).toBe('unreachable')
+    // 30,000 is taken: it reaches the spawn, which this test makes fail
+    expect(await reasonOf(post(URL_ANY, body('x'.repeat(30_000)), {}, { timeoutMs: 10_000 }))).toBe('unreachable')
     expect(spawned).toBe(1)
     expect(readdirSync(root)).toEqual([])
   })
@@ -236,6 +245,50 @@ describe('copilotPost (Copilot as a model server)', () => {
     const quick = fake({ stdout: 'fine\n', skipStdin: true })
     const reply = await call(quick.program, scratch('copilot-root-'), body('s', 'u'.repeat(4 * 1024 * 1024)))
     expect(reply.status).toBe(200)
+  })
+
+  it('drains a large stderr: the call still ends, and a token in it reaches no reply, no error and no file', async () => {
+    const TOKEN = 'gho_PLANTEDstderrTOKEN0123456789'
+    const stderr = { text: `Error: auth failed for token ${TOKEN}\n`, bytes: 200 * 1024 }
+    const f = fake({ stdout: 'the answer\n', usage: usage(), stderr })
+    const root = scratch('copilot-root-')
+    const started = Date.now()
+    const reply = await call(f.program, root, body(), 5000)
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(reply.status).toBe(200)
+    expect(JSON.stringify(reply)).not.toContain('PLANTED')
+    expect(readdirSync(root)).toEqual([])
+    // the same on a failure: the error carries a reason word only
+    f.set({ stdout: '', code: 1, stderr })
+    const error = await call(f.program, root, body(), 5000).then(() => undefined, (e: Error & { reason?: string }) => e)
+    expect(error?.reason).toBe('invalid')
+    expect(`${error?.message} ${error?.stack} ${JSON.stringify(error)}`).not.toContain('PLANTED')
+    expect(readdirSync(root)).toEqual([])
+  }, 20_000)
+
+  it('books the start-up as prompt time: prompt_ms is the wall time less the API time in the usage file', async () => {
+    const f = fake({ stdout: 'ok\n', usage: usage(4, 0, 0, 100, 900) })
+    const clock = [1000, 4000]
+    const post = copilotPost({ program: f.program, env: ENV, root: scratch('copilot-root-'), now: () => clock.shift() ?? 4000 })
+    const reply = await post(URL_ANY, body(), {}, { timeoutMs: 10_000 })
+    expect(JSON.parse(reply.body).timings).toEqual({ prompt_ms: 2100, predicted_ms: 900, predicted_n: 100 })
+  })
+
+  it('removes the call folder again when the program closes after the call already ended', async () => {
+    vi.useFakeTimers()
+    const seenOpts: Array<{ cwd: string }> = []
+    const { spawn: base, children } = fakeChildren()
+    const spawn = ((program: string, argv: string[], opts: { cwd: string }) => { seenOpts.push(opts); return base(program, argv, opts) }) as unknown as typeof base
+    const root = scratch('copilot-root-')
+    const running = reasonOf(copilotPost({ program: '/x/copilot', env: ENV, root, spawn })(URL_ANY, body(), {}, { timeoutMs: 1000 }))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await running).toBe('deadline')
+    expect(readdirSync(root)).toEqual([])
+    // a program that wrote into its folder while it was being killed: the close removes that too
+    mkdirSync(join(seenOpts[0]!.cwd, '..', 'logs'), { recursive: true })
+    writeFileSync(join(seenOpts[0]!.cwd, '..', 'logs', 'late.log'), 'late')
+    children[0]!.emit('close', null)
+    expect(readdirSync(root)).toEqual([])
   })
 
   it('caps one call at 120 seconds whatever time the task has left', async () => {

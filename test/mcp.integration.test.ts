@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { acknowledgeHandoff, chooseSharedProjects, recordSharedCard, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
+import { acknowledgeHandoff, chooseSharedProjects, recordSharedCards, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -2994,8 +2994,8 @@ describe('shared_files on agent reads', () => {
       // pending carries a row once the human wrote on it
       for (const row of board.rows) annotateBoardRow(hub, row.id, 'done my part')
       chooseSharedProjects(hub, { all: true, names: [] })
-      recordSharedCard(hub, 'item', flagged.id, project, [{ path: '/tmp/x/spec.md', real_path: '/private/tmp/x/spec.md' }], new Date().toISOString())
-      recordSharedCard(hub, 'row', spec.id, project, [{ path: '/tmp/x/plan.pdf', real_path: '/private/tmp/x/plan.pdf' }], new Date().toISOString())
+      recordSharedCards(hub, [{ kind: 'item', id: flagged.id, project, links: [{ path: '/tmp/x/spec.md', real_path: '/private/tmp/x/spec.md' }] }], new Date().toISOString())
+      recordSharedCards(hub, [{ kind: 'row', id: spec.id, project, links: [{ path: '/tmp/x/plan.pdf', real_path: '/private/tmp/x/plan.pdf' }] }], new Date().toISOString())
       updateSharedCopy(hub, '/private/tmp/x/spec.md', 'waiting', { state: 'shared', link: 'http://127.0.0.1:9/file/d/abc/view', remote_id: 'abc' })
       updateSharedCopy(hub, '/private/tmp/x/plan.pdf', 'waiting', { state: 'failed', reason: 'too_large' })
 

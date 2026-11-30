@@ -14,8 +14,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, extname } from 'node:path'
 import type Database from 'better-sqlite3'
 import {
-  claimSharedLease, getSharedLocation, listDueSharedCopies, listSharedCandidates, listSharedRecheck, pruneSharedLinks, readSnapshotState,
-  keepSharedRemoteId, recordSharedCard, setSharedFolders, sharedDayLeft, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
+  claimSharedLease, getSharedLocation, listDueSharedCopies, listSharedCandidates, listSharedRecheck, readSnapshotState,
+  keepSharedRemoteId, recordSharedCards, setSharedFolders, sharedDayLeft, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
   type SharedCopy, type SharedCopyState,
 } from './store.js'
 import { fileStream, openLinkedFile } from './remote-file.js'
@@ -26,6 +26,8 @@ import { hubDay, type SharedLocation } from './shared-location.js'
 const LEASE_MS = 300_000
 const LEASE_RENEW_MS = 240_000
 const HOUR_MS = 3_600_000
+// the least time between two full passes a nudge did not ask for
+const PASS_MS = 30_000
 const LONG_MS = 6 * HOUR_MS
 const BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000]
 // the attempts after which a copy gives up until its file changes
@@ -127,14 +129,15 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
   async function fullPass(readFiles: boolean): Promise<void> {
     const versions = readSnapshotState(db).domains
     const seen = `${versions.items}|${versions.board_rows}`
-    if (!fullDue && seen === domains && now() - lastFull < HOUR_MS) return
+    if (!fullDue && (now() - lastFull < PASS_MS || (seen === domains && now() - lastFull < HOUR_MS))) return
     fullDue = false
     domains = seen
     lastFull = now()
     const { items, rows } = listSharedCandidates(db)
-    for (const item of items) recordSharedCard(db, 'item', item.id, item.project, sharedCardFiles(...([item, item, home] as unknown as Card)), iso())
-    for (const { row, board } of rows) recordSharedCard(db, 'row', row.id, board.project, sharedCardFiles(...([row, board, home] as unknown as Card)), iso())
-    pruneSharedLinks(db)
+    recordSharedCards(db, [
+      ...items.map((item) => ({ kind: 'item' as const, id: item.id, project: item.project, links: sharedCardFiles(...([item, item, home] as unknown as Card)) })),
+      ...rows.map(({ row, board }) => ({ kind: 'row' as const, id: row.id, project: board.project, links: sharedCardFiles(...([row, board, home] as unknown as Card)) })),
+    ], iso(), { prune: true })
     if (!readFiles || now() - lastRecheck < HOUR_MS) return
     lastRecheck = now()
     for (const copy of listSharedRecheck(db, now() - HOUR_MS, now() - 14 * 24 * HOUR_MS)) {

@@ -1,14 +1,14 @@
 // The shared location's tables and store functions (spec §4, piece (a)): its one settings row, a copy
 // per real path and a link per card path, and what each event does to them. Every case runs on a
 // fresh scratch hub; "no write" is total_changes() unchanged.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import {
   archiveBoard, chooseSharedProjects, claimSharedLease, clearSharedAccount, dismissItem, findBoard, getSharedLocation, insertItem,
-  listDueSharedCopies, listSharedCandidates, resolveItem, startSharedUpload, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb, pruneSharedLinks,
-  recordSharedCard, setSharedConnection, setSharedFolders, sharedCounts, sharedNameTaken, takeSharedDayToken,
+  listDueSharedCopies, listSharedCandidates, resolveItem, startSharedUpload, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb,
+  recordSharedCards, setSharedConnection, setSharedFolders, sharedCounts, sharedNameTaken, takeSharedDayToken,
   updateSharedCopy, upsertBoard,
 } from '../src/store.js'
 import type { SharedCopy } from '../src/store.js'
@@ -31,7 +31,7 @@ const changes = (): number => db.prepare('SELECT total_changes()').pluck().get()
 const copy = (real: string): SharedCopy | undefined => db.prepare('SELECT * FROM shared_copies WHERE real_path = ?').get(real) as SharedCopy | undefined
 const links = (): unknown[] => db.prepare('SELECT kind, entity_id, path, project, real_path FROM shared_links ORDER BY rowid').all()
 const record = (id: string, project: string, paths: string[], kind: 'item' | 'row' = 'item') =>
-  recordSharedCard(db, kind, id, project, paths.map((p) => ({ path: p, real_path: `/real${p}` })), T)
+  recordSharedCards(db, [{ kind, id, project, links: paths.map((p) => ({ path: p, real_path: `/real${p}` })) }], T)
 const item = (project: string, extra: Partial<Parameters<typeof insertItem>[1]> = {}) =>
   insertItem(db, { project, stream: '', agent: 'claude', kind: 'note', title: `note in ${project}`, ...extra })
 
@@ -140,11 +140,11 @@ describe('a card scanned, changed, closed, deleted', () => {
     record(two!, 'web', ['/two.md'], 'row')
     dismissItem(db, closed)
     const n = changes()
-    pruneSharedLinks(db)
+    recordSharedCards(db, [], T, { prune: true })
     expect(changes()).toBe(n)
     db.prepare('DELETE FROM items WHERE id = ?').run(gone)
     upsertBoard(db, { project: 'web', stream: '', agent: 'claude', title: 'Plan', rows: [{ label: 'one', status: 'partial', revision: 1 }], expectedVersion: findBoard(db, 'web', 'Plan')!.revision })
-    pruneSharedLinks(db)
+    recordSharedCards(db, [], T, { prune: true })
     expect(links().map((l) => (l as { path: string }).path)).toEqual(['/open.md', '/closed.md', '/one.md'])
     expect(copy('/real/gone.md')).toBeUndefined()
     expect(copy('/real/two.md')).toBeUndefined()
@@ -309,25 +309,25 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     // no link left and no Drive id: deleted, but not while its upload runs; the next pass after it ends
     expect(copy('/real/gone.md')).toMatchObject({ state: 'uploading' })
     updateSharedCopy(db, '/real/gone.md', 'uploading', { state: 'failed', reason: 'offline' })
-    pruneSharedLinks(db)
+    recordSharedCards(db, [], T, { prune: true })
     expect(copy('/real/gone.md')).toBeUndefined()
     // one that ended with a Drive id stays, so a card naming it again replaces that Drive file
     record('i3', 'web', ['/kept.md'])
     updateSharedCopy(db, '/real/kept.md', 'waiting', { state: 'uploading' })
     chooseSharedProjects(db, { all: false, names: ['ops'] })
     updateSharedCopy(db, '/real/kept.md', 'uploading', { state: 'shared', remote_id: 'd-kept' })
-    pruneSharedLinks(db)
+    recordSharedCards(db, [], T, { prune: true })
     expect(copy('/real/kept.md')).toMatchObject({ state: 'shared', remote_id: 'd-kept' })
   })
 
   it('a card path that now leads elsewhere, or a card moved to another project, updates its link', () => {
     record('i1', 'app', ['/a.md'])
-    recordSharedCard(db, 'item', 'i1', 'app', [{ path: '/a.md', real_path: '/real/elsewhere.md' }], T)
+    recordSharedCards(db, [{ kind: 'item', id: 'i1', project: 'app', links: [{ path: '/a.md', real_path: '/real/elsewhere.md' }] }], T)
     expect(links()).toEqual([{ kind: 'item', entity_id: 'i1', path: '/a.md', project: 'app', real_path: '/real/elsewhere.md' }])
     expect(copy('/real/a.md')).toBeUndefined()
     expect(copy('/real/elsewhere.md')).toMatchObject({ state: 'waiting' })
     chooseSharedProjects(db, { all: true, names: [] })
-    recordSharedCard(db, 'item', 'i1', 'web', [{ path: '/a.md', real_path: '/real/elsewhere.md' }], T)
+    recordSharedCards(db, [{ kind: 'item', id: 'i1', project: 'web', links: [{ path: '/a.md', real_path: '/real/elsewhere.md' }] }], T)
     expect(links()).toEqual([{ kind: 'item', entity_id: 'i1', path: '/a.md', project: 'web', real_path: '/real/elsewhere.md' }])
   })
 
@@ -345,7 +345,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     const open = item('app')
     record(open, 'app', ['/a.md'])
     db.prepare(`UPDATE shared_location SET projects = '[]'`).run()
-    pruneSharedLinks(db)
+    recordSharedCards(db, [], T, { prune: true })
     expect(links()).toEqual([])
   })
 
@@ -455,6 +455,58 @@ describe('only a card that is still open names a copy for an upload (R2)', () =>
     updateSharedCopy(db, '/real/row.md', 'shared', { state: 'waiting' })
     expect(startSharedUpload(db, '/real/row.md', 'waiting', T)).toBe(false)
     expect(links()).toHaveLength(5)
+  })
+})
+
+describe('the full pass is cheap (R6)', () => {
+  it('compares with a plain read: all of a pass’s writes in one transaction, and a pass with nothing to change opens none', () => {
+    chooseSharedProjects(db, { all: true, names: [] })
+    const ids = Array.from({ length: 50 }, () => item('app'))
+    const cards = ids.map((id, n) => ({ kind: 'item' as const, id, project: 'app', links: [{ path: `/f${n}.md`, real_path: `/real/f${n}.md` }] }))
+    const transactions = vi.spyOn(db, 'transaction')
+    recordSharedCards(db, cards, T, { prune: true })
+    expect(transactions).toHaveBeenCalledTimes(1)
+    expect(links()).toHaveLength(50)
+    // the same cards again: nothing written, no transaction, even while another connection holds the write lock
+    transactions.mockClear()
+    const n = changes()
+    const other = new Database(join(dir, 'inbox.db'))
+    other.prepare('BEGIN IMMEDIATE').run()
+    db.pragma('busy_timeout = 0')
+    try {
+      recordSharedCards(db, cards, T, { prune: true })
+      expect(transactions).not.toHaveBeenCalled()
+      expect(changes()).toBe(n)
+      // a pass with a change does take the write lock
+      expect(() => recordSharedCards(db, [{ ...cards[0]!, links: [] }], T, { prune: true })).toThrow(/locked|busy/i)
+    } finally {
+      other.prepare('ROLLBACK').run()
+      other.close()
+      db.pragma('busy_timeout = 5000')
+    }
+    // one change among many: one transaction, the one link written
+    recordSharedCards(db, [{ ...cards[0]!, links: [] }, ...cards.slice(1)], T, { prune: true })
+    expect(transactions).toHaveBeenCalledTimes(2)
+    expect(links()).toHaveLength(49)
+    expect(copy('/real/f0.md')).toBeUndefined()
+  })
+
+  it('a pass with nothing to record still runs the orphan rule when an upload has ended, and prunes a deleted card', () => {
+    chooseSharedProjects(db, { all: true, names: [] })
+    const id = item('app')
+    const card = { kind: 'item' as const, id, project: 'app', links: [{ path: '/a.md', real_path: '/real/a.md' }] }
+    recordSharedCards(db, [card], T, { prune: true })
+    updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'uploading' })
+    recordSharedCards(db, [{ ...card, links: [] }], T, { prune: true })
+    expect(copy('/real/a.md')!.state).toBe('uploading')
+    updateSharedCopy(db, '/real/a.md', 'uploading', { state: 'failed' })
+    recordSharedCards(db, [{ ...card, links: [] }], T, { prune: true })
+    expect(copy('/real/a.md')).toBeUndefined()
+    const gone = item('app')
+    recordSharedCards(db, [{ kind: 'item', id: gone, project: 'app', links: [{ path: '/b.md', real_path: '/real/b.md' }] }], T)
+    db.prepare('DELETE FROM items WHERE id = ?').run(gone)
+    recordSharedCards(db, [], T, { prune: true })
+    expect(links()).toEqual([])
   })
 })
 

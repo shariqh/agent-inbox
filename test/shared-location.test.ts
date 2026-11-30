@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { chooseSharedProjects, getSharedLocation, openDb, recordSharedCard, setSharedConnection, setSharedFolders, takeSharedDayToken } from '../src/store.js'
+import { chooseSharedProjects, getSharedLocation, openDb, recordSharedCards, setSharedConnection, setSharedFolders, takeSharedDayToken } from '../src/store.js'
 import { createSharedLocation, hubDay, type Schedule, type SharedLocation } from '../src/shared-location.js'
 import { googleDrive, testEndpoints } from '../src/shared-google.js'
 import { SEALED_FILE, readSealedFile, testVault, writeSealedFile, type Vault } from '../src/shared-vault.js'
@@ -97,7 +97,7 @@ describe('the sign-in at start (§5.1)', () => {
     const db = openDb(join(dir, 'inbox.db'))
     setSharedConnection(db, { state: 'connected', account_id: 'perm-owner', account_email: 'owner@example.com' })
     chooseSharedProjects(db, { all: true, names: [] })
-    recordSharedCard(db, 'item', 'i1', 'app', [{ path: '/tmp/a.md', real_path: '/private/tmp/a.md' }], '2026-11-30T12:00:00.000Z')
+    recordSharedCards(db, [{ kind: 'item', id: 'i1', project: 'app', links: [{ path: '/tmp/a.md', real_path: '/private/tmp/a.md' }] }], '2026-11-30T12:00:00.000Z')
     const r = rig({ dir, db })
     rigs.push(r)
     expect(r.shared.state()).toBe('disconnected')
@@ -432,7 +432,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
   it('the files route answers the newest 2,000 links, says how many more, and is not stored', async () => {
     const r = rig()
     chooseSharedProjects(r.db, { all: true, names: [] })
-    recordSharedCard(r.db, 'item', 'i1', 'app', Array.from({ length: 2001 }, (_, n) => ({ path: `/tmp/f${n}.md`, real_path: `/private/tmp/f${n}.md` })), '2026-11-30T12:00:00.000Z')
+    recordSharedCards(r.db, [{ kind: 'item', id: 'i1', project: 'app', links: Array.from({ length: 2001 }, (_, n) => ({ path: `/tmp/f${n}.md`, real_path: `/private/tmp/f${n}.md` })) }], '2026-11-30T12:00:00.000Z')
     const res = await createViewer(r.db, { shared: r.shared }).request('/api/shared-location/files')
     expect(res.headers.get('cache-control')).toBe('no-store')
     const body = await res.json() as { files: Array<{ path: string }>; more: number }
@@ -590,7 +590,7 @@ describe('the sign-in tells the truth (R5)', () => {
   it('a Connect with a new client that is refused, cancelled, cut off by a restart or offline leaves the file, the account, the copies, links and folders as they were', async () => {
     const r = await connected()
     chooseSharedProjects(r.db, { all: true, names: [] })
-    recordSharedCard(r.db, 'item', 'i1', 'app', [{ path: '/tmp/kept.md', real_path: '/private/tmp/kept.md' }], '2026-11-30T12:00:00.000Z')
+    recordSharedCards(r.db, [{ kind: 'item', id: 'i1', project: 'app', links: [{ path: '/tmp/kept.md', real_path: '/private/tmp/kept.md' }] }], '2026-11-30T12:00:00.000Z')
     r.db.prepare(`UPDATE shared_copies SET state = 'shared', remote_id = 'drive-kept'`).run()
     setSharedFolders(r.db, { root_id: 'root-1', root_link: null, folders: { app: 'folder-1' } })
     setSharedConnection(r.db, { state: 'needs_reconnect' })

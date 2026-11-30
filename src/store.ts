@@ -6975,32 +6975,59 @@ export function listSharedCandidates(db: Database.Database): { items: Item[]; ro
   })()
 }
 
-/** Makes one card's links equal `links`, writing only what differs; a new real path gets a waiting copy. Then the orphan rule. */
-export function recordSharedCard(db: Database.Database, kind: 'item' | 'row', id: string, project: string,
-  links: Array<{ path: string; real_path: string }>, nowIso: string): void {
-  db.transaction(() => {
-    const had = new Map((db.prepare(`SELECT path, project, real_path FROM shared_links WHERE kind = ? AND entity_id = ?`).all(kind, id) as
-      Array<{ path: string; project: string; real_path: string }>).map((link) => [link.path, link]))
-    const want = new Map(links.map((link) => [link.path, link.real_path]))
-    for (const path of had.keys()) if (!want.has(path)) db.prepare(`DELETE FROM shared_links WHERE kind = ? AND entity_id = ? AND path = ?`).run(kind, id, path)
-    for (const [path, real] of want) {
-      const old = had.get(path)
-      if (old === undefined) db.prepare(`INSERT INTO shared_links (kind, entity_id, path, project, real_path) VALUES (?, ?, ?, ?, ?)`).run(kind, id, path, project, real)
-      else if (old.project !== project || old.real_path !== real) {
-        db.prepare(`UPDATE shared_links SET project = ?, real_path = ? WHERE kind = ? AND entity_id = ? AND path = ?`).run(project, real, kind, id, path)
-      }
-      db.prepare(`INSERT OR IGNORE INTO shared_copies (real_path, project, state, updated_at) VALUES (?, ?, 'waiting', ?)`).run(real, project, nowIso)
-    }
-    dropOrphanCopies(db)
-  }).immediate()
-}
+/** One card's file links, as the rule found them. */
+export interface SharedCard { kind: 'item' | 'row'; id: string; project: string; links: Array<{ path: string; real_path: string }> }
 
-/** Each full pass: the links of a deleted item or row, or of a project turned off, go; then the orphan rule. A closed card keeps its links. */
-export function pruneSharedLinks(db: Database.Database): void {
+// a link of a deleted item or row, or of a project turned off (a closed card keeps its links)
+const PRUNABLE = `NOT ${sharedOn('shared_links.project')}
+  OR (kind = 'item' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = shared_links.entity_id))
+  OR (kind = 'row' AND NOT EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = shared_links.entity_id))`
+// a copy the orphan rule would move or delete
+const ORPHAN = `remote_id IS NULL AND state <> 'uploading'
+  AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND l.project = c.project)`
+
+/**
+ * Makes each card's links equal its list; a new real path gets a waiting copy. With `prune` (the full
+ * pass), the links of a deleted item or row, or of a project turned off, go too. Then the orphan rule.
+ * It compares with a plain read and writes only what differs, all in one transaction; with nothing to
+ * change it writes nothing and opens no write transaction.
+ */
+export function recordSharedCards(db: Database.Database, cards: SharedCard[], nowIso: string, opts: { prune?: boolean } = {}): void {
+  const had = new Map<string, Map<string, { project: string; real_path: string }>>()
+  for (const link of db.prepare(`SELECT kind, entity_id, path, project, real_path FROM shared_links`).all() as
+    Array<{ kind: string; entity_id: string; path: string; project: string; real_path: string }>) {
+    const key = `${link.kind} ${link.entity_id}`
+    had.set(key, (had.get(key) ?? new Map<string, { project: string; real_path: string }>()).set(link.path, link))
+  }
+  const copies = new Set(db.prepare(`SELECT real_path FROM shared_copies`).pluck().all() as string[])
+  const drop: Array<[string, string, string]> = []
+  const put: Array<[string, string, string, string, string]> = []
+  const fresh: Array<[string, string]> = []
+  for (const card of cards) {
+    const links = had.get(`${card.kind} ${card.id}`) ?? new Map<string, { project: string; real_path: string }>()
+    const want = new Map(card.links.map((link) => [link.path, link.real_path]))
+    for (const path of links.keys()) if (!want.has(path)) drop.push([card.kind, card.id, path])
+    for (const [path, real] of want) {
+      const old = links.get(path)
+      if (old === undefined || old.project !== card.project || old.real_path !== real) put.push([card.kind, card.id, path, card.project, real])
+      if (!copies.has(real)) {
+        copies.add(real)
+        fresh.push([real, card.project])
+      }
+    }
+  }
+  const prunable = opts.prune === true && db.prepare(`SELECT EXISTS (SELECT 1 FROM shared_links WHERE ${PRUNABLE})`).pluck().get() === 1
+  const orphans = db.prepare(`SELECT EXISTS (SELECT 1 FROM shared_copies c WHERE ${ORPHAN})`).pluck().get() === 1
+  if (drop.length === 0 && put.length === 0 && fresh.length === 0 && !prunable && !orphans) return
   db.transaction(() => {
-    db.prepare(`DELETE FROM shared_links WHERE NOT ${sharedOn('shared_links.project')}
-      OR (kind = 'item' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = shared_links.entity_id))
-      OR (kind = 'row' AND NOT EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = shared_links.entity_id))`).run()
+    const del = db.prepare(`DELETE FROM shared_links WHERE kind = ? AND entity_id = ? AND path = ?`)
+    for (const link of drop) del.run(...link)
+    const upsert = db.prepare(`INSERT INTO shared_links (kind, entity_id, path, project, real_path) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (kind, entity_id, path) DO UPDATE SET project = excluded.project, real_path = excluded.real_path`)
+    for (const link of put) upsert.run(...link)
+    const copy = db.prepare(`INSERT OR IGNORE INTO shared_copies (real_path, project, state, updated_at) VALUES (?, ?, 'waiting', ?)`)
+    for (const [real, project] of fresh) copy.run(real, project, nowIso)
+    if (opts.prune === true) db.prepare(`DELETE FROM shared_links WHERE ${PRUNABLE}`).run()
     dropOrphanCopies(db)
   }).immediate()
 }

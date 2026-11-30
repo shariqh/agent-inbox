@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  archiveBoard, chooseSharedProjects, claimSharedLease, findBoard, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCard, resolveItem, SHARED_DAY_BYTES,
+  archiveBoard, chooseSharedProjects, claimSharedLease, findBoard, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCards, resolveItem, SHARED_DAY_BYTES,
   takeSharedDayToken, updateSharedCopy, upsertBoard, type SharedCopy,
 } from '../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared-location.js'
@@ -22,6 +22,8 @@ const hooks = vi.hoisted(() => ({
   failRead: false, onRead: null as (() => void) | null, afterOpen: null as ((path: string) => void) | null,
   // runs before each write of a copy, so a test can make the database answer busy
   beforeWrite: null as ((patch: Record<string, unknown>) => void) | null,
+  listed: 0,
+  passes: 0,
 }))
 vi.mock('../src/store.js', async (original) => {
   const real = await original<typeof import('../src/store.js')>()
@@ -30,6 +32,14 @@ vi.mock('../src/store.js', async (original) => {
     updateSharedCopy: (...args: Parameters<typeof real.updateSharedCopy>) => {
       hooks.beforeWrite?.(args[3] as Record<string, unknown>)
       return real.updateSharedCopy(...args)
+    },
+    listDueSharedCopies: (...args: Parameters<typeof real.listDueSharedCopies>) => {
+      hooks.listed += 1
+      return real.listDueSharedCopies(...args)
+    },
+    listSharedCandidates: (...args: Parameters<typeof real.listSharedCandidates>) => {
+      hooks.passes += 1
+      return real.listSharedCandidates(...args)
     },
   }
 })
@@ -74,6 +84,8 @@ beforeEach(async () => {
   hooks.onRead = null
   hooks.afterOpen = null
   hooks.beforeWrite = null
+  hooks.listed = 0
+  hooks.passes = 0
   await fetch(`${fake.url}/_reset`, { method: 'POST' })
 })
 afterEach(() => {
@@ -378,6 +390,8 @@ describe('outcomes (§6.5)', () => {
     expect(r.copy(real(a))).toMatchObject({ state: 'shared', attempts: 0 })
     const b = r.file('b.md')
     r.card([b])
+    // a new full pass, 30 s after the last
+    r.clock.t += 30_000
     fake.fail({ route: 'start', count: 2, status: 401 })
     await job.tick()
     expect(r.shared.state()).toBe('needs_reconnect')
@@ -386,6 +400,7 @@ describe('outcomes (§6.5)', () => {
     // while it lasts the scan still runs, and nothing is uploaded
     const c = r.file('c.md')
     r.card([c])
+    r.clock.t += 30_000
     await job.tick()
     expect(r.copy(real(c)).state).toBe('waiting')
     expect(files()).toHaveLength(1)
@@ -587,6 +602,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     fake.fail({ route: 'start', count: 1, status: 404 })
     const b = r.file('b.md')
     r.card([b])
+    r.clock.t += 30_000
     await job.tick()
     expect(r.copy(real(b)).state).toBe('shared')
     expect(getSharedLocation(r.db).folders.app).not.toBe(first)
@@ -595,6 +611,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     fake.fail({ route: 'start', count: 1, status: 404 })
     const c = r.file('c.md')
     r.card([c])
+    r.clock.t += 30_000
     await job.tick()
     expect(r.copy(real(c)).state).toBe('shared')
     expect(folders().filter((f) => f.name === 'Agent Inbox' && !f.trashed)).toHaveLength(1)
@@ -834,7 +851,7 @@ describe('stopping at once (§2 hard limit 2)', () => {
   })
 
   it('a path that has just left its card is not uploaded', async () => {
-    const { r, calls, b } = await heldBatch((r, card, a) => recordSharedCard(r.db, 'item', card, 'app', [{ path: a, real_path: real(a) }], new Date(r.clock.t).toISOString()))
+    const { r, calls, b } = await heldBatch((r, card, a) => recordSharedCards(r.db, [{ kind: 'item', id: card, project: 'app', links: [{ path: a, real_path: real(a) }] }], new Date(r.clock.t).toISOString()))
     expect(calls()).toBe(1)
     expect(r.copy(real(b)).state).toBe('waiting')
   })
@@ -862,6 +879,7 @@ describe('counting and pacing (R3)', () => {
     await job.tick()
     const small = r.file('small.md', 'hi')
     r.card([small])
+    r.clock.t += 30_000
     for (let i = 0; i < 12; i++) {
       due(r, big)
       await job.tick()
@@ -1038,7 +1056,7 @@ describe('an upload’s result is never lost (R4)', () => {
       r.shared.chooseProjects({ all: false, names: [] })
       r.shared.chooseProjects({ all: false, names: ['app'] })
       // the scan that follows records the card's link again
-      recordSharedCard(r.db, 'item', card, 'app', [{ path, real_path: real(path) }], new Date(r.clock.t).toISOString())
+      recordSharedCards(r.db, [{ kind: 'item', id: card, project: 'app', links: [{ path, real_path: real(path) }] }], new Date(r.clock.t).toISOString())
     }
     release()
     await ticking
@@ -1124,6 +1142,58 @@ describe('the sign-in and the folders tell the truth (R5)', () => {
     expect(bFile).toMatchObject({ trashed: false, parents: [s.folders.app] })
     expect(folders().find((f) => f.id === s.folders.app)).toMatchObject({ parents: [s.root_id], trashed: false })
     expect(r.copy(real(b))).toMatchObject({ state: 'shared', remote_id: bFile.id })
+  })
+})
+
+describe('the pass is cheap, and the two guards (R6)', () => {
+  it('a full pass runs at most once every 30 seconds unless a nudge asks for one', async () => {
+    const r = await rig()
+    const job = r.job()
+    await job.tick()
+    expect(hooks.passes).toBe(1)
+    const a = r.file('a.md')
+    r.card([a])
+    r.clock.t += 15_000
+    await job.tick()
+    expect(hooks.passes).toBe(1)
+    expect(r.copy(real(a))).toBeUndefined()
+    r.clock.t += 15_000
+    await job.tick()
+    expect(hooks.passes).toBe(2)
+    expect(r.copy(real(a)).state).toBe('shared')
+    // a nudge asks for one at once
+    const b = r.file('b.md')
+    r.card([b])
+    job.nudge()
+    await waitUntil(() => hooks.passes === 3 && r.copy(real(b))?.state === 'shared', 'the nudged pass')
+  })
+
+  it('no copy is listed or uploaded while the state is needs_reconnect', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    r.shared.markNeedsReconnect()
+    const job = r.job()
+    for (let i = 0; i < 3; i++) {
+      await job.tick()
+      r.clock.t += 30_000
+    }
+    expect(hooks.listed).toBe(0)
+    expect(files()).toEqual([])
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0 })
+  })
+
+  it('each copy is started only while the state is still connected', async () => {
+    let state: ReturnType<SharedLocation['state']> = 'connected'
+    const r = await rig({ fetchImpl: (input, init) => {
+      // the sign-in needs renewing while the first copy's bytes leave
+      if (init?.method === 'PUT') state = 'needs_reconnect'
+      return fetch(input, init)
+    } })
+    r.card([r.file('a.md'), r.file('b.md')])
+    await r.job({ ...r.shared, state: () => state }).tick()
+    expect(files().map((f) => f.name)).toEqual(['a.md'])
+    expect(hooks.listed).toBe(1)
   })
 })
 

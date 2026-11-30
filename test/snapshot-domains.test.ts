@@ -20,7 +20,7 @@ import {
   upsertSourceLink, sendSessionMessage, markMessageDelivered, ackMessage, withdrawSessionMessage,
   createLaunch, fileLaunchAsk, recordLaunchProgress, parkLaunch, endLaunch, requestLaunchStop,
   acknowledgeHandoff, adoptChatRequests, closeRequest, dropOrphanRequest, fileRequest, markAcksDelivered, openAgentRequest, openPromptRequest,
-  updateRequest, chooseSharedProjects, recordSharedCard,
+  updateRequest, chooseSharedProjects, recordSharedCards,
 } from '../src/store.js'
 import { SNAPSHOT_SOURCES, createViewer } from '../src/viewer.js'
 import { snapshot } from './issue-fixtures.js'
@@ -239,7 +239,7 @@ function seed(db: Hub): Fixture {
   db.prepare(`INSERT INTO source_links (repo, branch, checked_at) VALUES (?, ?, ?)`).run(REPO, 'legacy', new Date(clock).toISOString())
   // the shared location: a project turned on, and a card naming two files
   chooseSharedProjects(db, { all: false, names: ['alpha'] })
-  recordSharedCard(db, 'item', 'shared-card', 'alpha', [{ path: '/tmp/a.md', real_path: '/private/tmp/a.md' }, { path: '/tmp/b.md', real_path: '/private/tmp/b.md' }], new Date(clock).toISOString())
+  recordSharedCards(db, [{ kind: 'item', id: 'shared-card', project: 'alpha', links: [{ path: '/tmp/a.md', real_path: '/private/tmp/a.md' }, { path: '/tmp/b.md', real_path: '/private/tmp/b.md' }] }], new Date(clock).toISOString())
 
   // #411: an open message, a delivered one and two closed ones
   tick()

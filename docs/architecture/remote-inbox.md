@@ -2002,7 +2002,11 @@ the real home or a temp root), a temp root (`/tmp/`, `/private/tmp/`, `/var/fold
 written by a hook, or a row of an active plan, of a project turned on and not reserved; and it is
 among the card's first 20 such paths. The rule is `src/shared-rule.ts`; its list of places is the
 one constant a later change may extend. A path the rule drops leaves no trace; one `openLinkedFile`
-refuses at copy time is a failed copy with that word.
+refuses at copy time is a failed copy with that word. "Turned on" picks which projects' cards are
+read, by the card's project name; it does not pick which checkouts may be read, so an agent whose
+card carries a project that is on has the files that card names in its own checkout copied. A
+copy is uploaded, and rechecked, only while a card that is still open names it; a closed card keeps
+its links only so it can still show its copy.
 
 **Tables** (`src/store.ts`, no snapshot domain: `test/snapshot-domains.test.ts` lists them as
 `UNREAD`). `shared_location`, one row, nothing secret: the sign-in's state (`disconnected`,
@@ -2014,7 +2018,8 @@ size, mtime and MD5 last confirmed, the attempts and the next try. `shared_links
 pointing at its copy. A copy no link names is deleted unless Drive holds it, so a card naming it
 again replaces the same Drive file. A copy Drive does not hold yet, whose first project no longer
 names it, moves to the project of its oldest remaining link (and chooses its name again), so a
-project that is turned off never becomes a Drive folder; a copy Drive holds stays in its folder.
+project that is turned off never becomes a Drive folder; a copy Drive holds keeps its project folder,
+even after that project is turned off, and that folder is made again if it was binned.
 Disconnect forgets the account, the folders and every copy and link; the projects and the day's
 counts stay.
 
@@ -2069,9 +2074,10 @@ is never deleted by the orphan rule; the next pass after the upload ends keeps i
 holds it and deletes it if not, so turning a project off and on during a first upload leaves one
 Drive file. Every unclear answer to the bytes request (a thrown error, a 5xx or 429, a 200 or 201
 with no id) asks the upload session before giving up. A full pass (at start, after a nudge, when the items or
-rows move, and hourly) scans the candidates with the rule and records each card's links; once an
-hour it also rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the copy
-waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time.
+rows move, and hourly; at most once every 30 s unless a nudge asks for one) scans the candidates
+with the rule and records each card's links (`recordSharedCards`: a plain read to compare, then only
+what differs, all in one transaction, and none at all when nothing differs); once an hour it also
+rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the copy waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time.
 **Counting**: 300 uploads and 500 MB per hub day, charged just before the bytes request (the
 provider's `onBytes`), so a try that fails earlier (the folder, the session start, a refresh) costs
 nothing. Reaching a cap is not a failure: before any file is read, a day whose files are used up

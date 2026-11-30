@@ -1354,7 +1354,8 @@ function guardPreviewActivation(event) {
 // #669: a write a press made (`forPress`, the press's token; by default the press whose
 // handler is running its first, synchronous part) is given PRESS_LIMIT_MS and its answer
 // goes to that press. Every other write keeps no limit.
-async function postJSON(url, body, { forPress = pressing } = {}) {
+// `onOutcome` is told what the press would be: 'ok', 'refused', 'failed' or 'timeout'.
+async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {}) {
   pendingWrites += 1
   const limit = forPress === null ? null : new AbortController()
   const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
@@ -1396,6 +1397,7 @@ async function postJSON(url, body, { forPress = pressing } = {}) {
     clearTimeout(timer)
     pendingWrites -= 1
     if (forPress !== null) pressAnswered(forPress, outcome)
+    onOutcome?.(outcome)
     noteOutsideChange()
   }
 }
@@ -5234,17 +5236,20 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       // fix round 2 (C3): the draft used to be dropped BEFORE the POST, so a
       // dropped request (viewer server restarted — routine for the Electron app)
       // erased the human's note with no trace. Clear only once it landed.
+      let timedOut = false
       res = await postJSON(`/api/boards/${b.id}/rows/${r.id}/annotate`, {
         text: typed.trim(),
         kind,
         expected_revision: target.row.revision,
         expected_board_version: target.board.revision,
-      }, { forPress })
+      }, { forPress, onOutcome: (outcome) => { timedOut = outcome === 'timeout' } })
       if (res !== null && unconfirmedRowSends.get(r.id) === typed) unconfirmedRowSends.delete(r.id)
-      if (res === null || res.ok || !owns()) break
+      if ((res === null && !timedOut) || res?.ok || !owns()) break
       // #636: refused because the row or its plan moved. The server's guard
       // stands; the page reads what moved. Still the same ask, words and all
-      // (case 1): sent once more, against the current revision.
+      // (case 1): sent once more, against the current revision. #669 (review
+      // F2): a write given up at the time limit may have landed all the same, so
+      // the row is read before anything is said; it is never sent again from here.
       const before = lastData
       await load()
       if (!owns()) {
@@ -5257,11 +5262,11 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       }
       const owner = currentRow(r.id)
       fate = rowAskFate(owner, typedFor, { text: typed, kind })
-      if (fate !== 'same' || resent) break
+      if (fate !== 'same' || resent || res === null) break
       target = owner
     }
     const ownsSubmission = owns()
-    if (res === null || unread) {
+    if ((res === null && fate !== 'landed') || unread) {
       // the answer never came, or the re-read did. Typed text is as it was, and a
       // click over it never replaces it. A click with nothing typed becomes the
       // editor's text, as before, so Send retries it and a pending viewer restart waits.
@@ -5278,7 +5283,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       else resumeRender()
       return
     }
-    if (!res.ok && fate !== 'landed') {
+    if (!res?.ok && fate !== 'landed') {
       if (!ownsSubmission) {
         if (!superseded) showWriteError(r.id, 'An earlier response was not applied; your newer draft is preserved.')
         resumeRender()
@@ -11665,6 +11670,23 @@ function placeRestoredDrafts() {
   if (held.size) requestHistory()
 }
 
+// An option of a question pressed, by its pill or its key. Pressed again after its write failed or
+// timed out (#669, review F2), it replays that write's intent, which its unsent response keeps, as
+// that entry's Retry does: a write that landed after all is answered "replayed", not applied twice
+// (savedIntentRule decides, as for the Retry). Any other option is a new answer.
+function sendOption(it, label, generation = itemDraftGenerations[it.id] ?? 0) {
+  const context = effectiveReplyContext(it)
+  const kept = Object.entries(staleItemDrafts)
+    .filter(([, draft]) => draft.itemId === it.id && draft.intent && draft.kind === 'answer'
+      && draft.text.trim() === label.trim() && draft.context.trim() === context.trim())
+    .sort(([, a], [, b]) => b.intent.sequence - a.intent.sequence)[0]
+  if (!kept) return sendReply(it.id, label, context, 'answer', generation)
+  const [key, draft] = kept
+  return sendReply(
+    it.id, draft.text, draft.context, draft.kind, itemDraftGenerations[it.id] ?? 0, draft.intent, true, false, key, draft.owner,
+  )
+}
+
 function sendReply(...args) {
   // #412 step 3 (§4.3): in the app's own window, a launch's approval is
   // answered by main, which signs the choice; anywhere else the route refuses it.
@@ -12079,9 +12101,7 @@ function answerEl(it, { surface = null } = {}) {
     const pill = document.createElement('button')
     pill.className = `opt-pill${o.recommended ? ' rec' : ''}`
     pill.innerHTML = optionPillHtml(o, surface)
-    pill.addEventListener('click', () => press(pillScope, `option:${o.label}`, () => sendReply(
-      it.id, o.label, effectiveReplyContext(it), 'answer', editorGeneration,
-    )))
+    pill.addEventListener('click', () => press(pillScope, `option:${o.label}`, () => sendOption(it, o.label, editorGeneration)))
     if (pillScope !== null) pressControl(pill, pillScope, `option:${o.label}`)
     box.appendChild(pill)
     if (o.detail) {
@@ -12603,7 +12623,7 @@ function runIntent(intent) {
         document.querySelectorAll('#lightbox .lb-card .row-options .opt-pill')[intent.index]?.click()
       } else if (o && it) {
         // the same press as its pill (#669)
-        press(itemPressScope(it), `option:${o.label}`, () => sendReply(it.id, o.label, effectiveReplyContext(it)))
+        press(itemPressScope(it), `option:${o.label}`, () => sendOption(it, o.label))
       }
       return
     }

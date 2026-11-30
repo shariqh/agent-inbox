@@ -350,3 +350,28 @@ describe('a refusal ends the press at once (#669, review P2)', () => {
     expect(pressedControls()).toEqual([])
   })
 })
+
+describe('“Try again” after the limit applies a step’s choice once (#669, review F2)', () => {
+  it('a timed-out option whose write landed is recognised by a re-read: no “press Send to retry”', async () => {
+    const { d, rowId } = seed(true)
+    const { bridge, link } = await openStep(d, rowId)
+    expectConsoleError(/\/annotate failed/)
+
+    click(pill(card(rowId), 'Hold'))
+    link.holdReads()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await settle()
+    // the aborted write lands on the server after the abort, before the re-read comes back
+    link.post('/annotate').pass()
+    await settle()
+    expect(step(d).annotation).toBe('Hold')
+    link.releaseReads()
+    await settle()
+    await settle()
+    expect(answerInput(rowId)?.value ?? '').toBe('')
+    expect(slotText(card(rowId), rowId)).not.toBe(WRITE_FAILED)
+    expect(card(rowId).textContent).not.toContain(WRITE_FAILED)
+    expect(annotates(bridge)).toBe(1)
+    expect(pressedControls()).toEqual([])
+  })
+})

@@ -498,3 +498,52 @@ describe('a refusal ends the press at once (#669, review P2)', () => {
     expect(pressedControls()).toEqual([])
   })
 })
+
+describe('“Try again” after the limit applies an answer once (#669, review F2)', () => {
+  it('a re-press of the same option replays the timed-out write’s intent, so the server applies it once', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+    expectConsoleError(/\/reply failed/)
+
+    click(pill(id, 'Hold'))
+    link.holdReads()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await settle()
+    expect(slotText(id)).toBe(PRESS_TIMED_OUT)
+    // the aborted write lands on the server after the abort
+    link.post('/reply').pass()
+    await settle()
+    expect(getItem(db, id)?.reply).toBe('Hold')
+    const landed = getItem(db, id)!
+    // the person does what the slot says while the reload is still on its way
+    click(pill(id, 'Hold'))
+    expect(pressOf(pill(id, 'Hold'))).toEqual(['sending', 'true'])
+    expect(posts(bridge, '/reply')).toBe(2)
+    link.post('/reply').pass()
+    await settle()
+    link.releaseReads()
+    await settle()
+    const after = getItem(db, id)!
+    expect(after.response_revision).toBe(landed.response_revision)
+    expect(after.replied_at).toBe(landed.replied_at)
+    expect(pressedControls()).toEqual([])
+  })
+
+  it('a press of a different option after the limit is a new answer', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+    expectConsoleError(/\/reply failed/)
+
+    click(pill(id, 'Hold'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    await settle()
+    expect(slotText(id)).toBe(PRESS_TIMED_OUT)
+    click(pill(id, 'Ship it'))
+    expect(posts(bridge, '/reply')).toBe(2)
+    link.post('/reply').pass()
+    await settle()
+    expect(getItem(db, id)?.reply).toBe('Ship it')
+  })
+})

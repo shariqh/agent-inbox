@@ -272,7 +272,7 @@ function relativeAt(value, slash, min, to, root) {
 // characters plus single inner spaces and ( ) , ' & [ ], a last segment with an
 // ASCII extension of at most 8 that has a letter (never a version: v1.2), an
 // optional :line, at most MAX_RELATIVE characters, and no command line (a word
-// starting with -, or &&). It must not read as a sentence that starts with a
+// starting with -, &&, or a bin or sbin folder before the first space). It must not read as a sentence that starts with a
 // path: the part before the first space is no file already (no dot in its
 // last segment: "~/a.md and b.md"), no later word opens a second path, and no
 // , . ; : stands before a space ("repo is the folder, see README.md").
@@ -298,7 +298,9 @@ function spacedPathLine(value) {
   while (stop > start && value[stop - 1] === '.') stop--
   const text = value.slice(start, stop)
   const space = text.indexOf(' ')
-  if (space < 0 || text.slice(text.lastIndexOf('/', space) + 1, space).includes('.')) return null
+  const folder = text.lastIndexOf('/', space)
+  if (space < 0 || text.slice(folder + 1, space).includes('.')) return null
+  if (text.slice(0, folder).split('/').some((segment) => segment === 'bin' || segment === 'sbin')) return null
   const words = text.split(' ')
   if (text.includes('&&') || words.some((word, i) => word.startsWith('-') || (i > 0 && (word.startsWith('/') || word.startsWith('~/'))))) return null
   const line = SPACED_LINE_RE.exec(text)

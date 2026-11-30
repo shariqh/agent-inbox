@@ -124,7 +124,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   Everything else stays as it was: a spaced path in a sentence, after a label (`Shots: /Users/…`),
   in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
   folder, `` `cd ~/x && npm test` `` (still the bare folder) and `~/bin/tool --flag x.json` (still
-  the executable). A no-break space or the narrow space macOS writes before AM and PM in a
+  the executable). A line whose part before the first space has a folder named `bin` or `sbin`
+  (`/usr/local/bin/node server.js`, `~/bin/tool docs/a.md`) is a program and its arguments, so it
+  keeps the links it had too; a folder whose name only starts with "bin" (`~/Desktop/bin files/a.png`)
+  still links whole. A no-break space or the narrow space macOS writes before AM and PM in a
   screenshot's name counts as part of a name. Two limits are known and accepted. A sentence with no punctuation that starts
   with a folder path and ends in a file name, such as `/Users/owner/repo has the new README.md`,
   is read as one path (the hub then answers that it is not found). And a whole line with a wrapper

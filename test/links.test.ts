@@ -444,6 +444,7 @@ describe('a path with spaces, alone on its line', () => {
     ['with dots in a folder before the first space', '~/Library/CloudStorage/GoogleDrive-owner@example.com/My Drive/Garden plan.pdf', '~/Library/CloudStorage/GoogleDrive-owner@example.com/My Drive/Garden plan.pdf', '~/Library/CloudStorage/GoogleDrive-owner@example.com/My Drive/Garden plan.pdf'],
     ['with unicode letters before an ASCII extension', '/Users/owner/Müller Straße/Grüße Äpfel.pdf', '/Users/owner/Müller Straße/Grüße Äpfel.pdf', '/Users/owner/Müller Straße/Grüße Äpfel.pdf'],
     ['with an extension that starts with a digit', '/Users/owner/a b/c.7z', '/Users/owner/a b/c.7z', '/Users/owner/a b/c.7z'],
+    ['in a folder whose name only starts with bin', '~/Desktop/bin files/a.png', '~/Desktop/bin files/a.png', '~/Desktop/bin files/a.png'],
     ['of 1,024 characters', spaced(1024), spaced(1024), spaced(1024)],
   ])('links it whole %s', (_name, text, linkText, path) => {
     const links = findPlainLinks(text, 0, text.length, {})
@@ -522,6 +523,13 @@ describe('a path with spaces, alone on its line', () => {
     ['a version ending in 0', '/Users/owner/Notes about v2.0', [['/Users/owner/Notes', 0]]],
     ['a non-ASCII extension', '/Users/owner/a b/c.pdé', []],
     ['an extension of digits only', '/Users/owner/a b/c.0', []],
+    // a command line: a program in a bin or sbin folder, then its arguments (the links origin/main gives)
+    ['a program, then a script', '/usr/local/bin/node server.js', []],
+    ['env, then a program and a script', '/usr/bin/env python3 script.py', [['/usr/bin/env', 0]]],
+    ['a tool in ~/bin, then a document', '~/bin/tool docs/a.md', []],
+    ['a tool in sbin, then a document', '/usr/local/sbin/tool run.md', []],
+    ['a program in backticks, then a script', '`/usr/local/bin/node server.js`', []],
+    ['a program in a folder\'s bin, then a script', '/opt/homebrew/bin/python3 tools/x.py', []],
   ])('gives the links of before for %s', (_name, text, expected) => {
     for (const ctx of [{}, { root: '/Users/owner/repo', repo: 'o/r' }]) {
       const links = findPlainLinks(text, 0, text.length, ctx)

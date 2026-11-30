@@ -56,6 +56,8 @@
       "verdict": "\"model\" must be 1 to 64 letters, digits, \".\", \"_\", \":\", \"/\" or \"-\"" },
     { "name": "a Copilot model name that reads as a switch", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "pilot", "model": "-x" },
       "verdict": "a Copilot model name is 1 to 64 letters, digits, \".\", \"_\", \":\", \"/\" or \"-\", and does not start with \"-\"" },
+    { "name": "an address server's model may start with \"-\": only a Copilot name reaches a command line", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "box", "model": "-x" },
+      "verdict": "ok", "card": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "box", "model": "-x" } },
     { "name": "a model name that breaks the rule", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "box", "model": "chat long" },
       "verdict": "\"model\" must be 1 to 64 letters, digits, \".\", \"_\", \":\", \"/\" or \"-\"" },
     { "name": "text that is not well formed (a lone surrogate)", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them \ud800 now.", "server": "claude", "model": "sonnet" },

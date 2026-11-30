@@ -969,8 +969,8 @@ describe('meshctl add, set, list, status and enable with a Copilot server (Copil
     const unslop = profile(t.dir, 'unslop', { skill: '/rules', server: 'pilot2', model: 'claude-haiku-5.5' })
     expect(t.enable('unslop', '--server', 'pilot', '--apply').code).toBe(0)
     expect(read(unslop)).toEqual({ skill: '/rules', server: 'pilot', model: 'claude-haiku-5.5' })
-    // coming from an address or a Claude Code server, or with no name or one that reads as a switch, --model is needed
-    for (const from of [{ server: 'box', model: 'claude-haiku-5.5' }, { server: 'cc', model: 'sonnet' }, { server: 'box' }, { server: 'pilot2', model: '-x' }]) {
+    // coming from an address or a Claude Code server, an inline address with no server name, or with no name or one that reads as a switch, --model is needed
+    for (const from of [{ server: 'box', model: 'claude-haiku-5.5' }, { server: 'cc', model: 'sonnet' }, { baseUrl: 'https://box.example', model: 'claude-haiku-5.5' }, { server: 'box' }, { server: 'pilot2', model: '-x' }]) {
       profile(t.dir, 'unslop', { skill: '/rules', ...from })
       expect(t.enable('unslop', '--server', 'pilot', '--apply').err, JSON.stringify(from)).toBe(NEEDS_MODEL)
       expect(read(unslop), JSON.stringify(from)).toEqual({ skill: '/rules', ...from })

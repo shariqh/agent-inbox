@@ -170,7 +170,7 @@ describe('copilotPost (Copilot as a model server)', () => {
       f.set({ stdout: 'ok\n', usage: written })
       const got = JSON.parse((await call(f.program, scratch('copilot-root-'))).body)
       expect(got.usage, JSON.stringify(written)).toEqual(expected)
-      expect(got.content).toBeUndefined()
+      expect(got.choices[0].message.content).toBe('ok')
     }
     // the timings follow claudePost's rule: 3 tokens after 2000 ms of API time read as 44 a second
     f.set({ stdout: 'ok\n', usage: usage(1, 0, 0, 3, 2000) })
@@ -180,18 +180,22 @@ describe('copilotPost (Copilot as a model server)', () => {
   })
 
   it('a refused model (non-zero exit before any answer) is invalid; an exit after an answer, empty text or a missing program is unreachable', async () => {
-    const PLANTED = 'Execution failed: Model "PLANTED" is not available.'
+    // the program's error sentence goes to stderr: it reaches no error text
+    const PLANTED = 'Execution failed: Model "PLANTED-model" is not available.\n'
+    const stderr = { text: PLANTED, bytes: PLANTED.length }
     const cases: Array<[Parameters<typeof fakeCopilot>[0], string]> = [
-      [{ stdout: '', code: 1 }, 'invalid'],
-      [{ stdout: '', code: 2, usage: usage() }, 'invalid'],
-      [{ stdout: 'PLANTED partial answer', code: 1 }, 'unreachable'],
-      [{ stdout: '' }, 'unreachable'],
-      [{ stdout: '\n' }, 'unreachable'],
+      [{ stdout: '', code: 1, stderr }, 'invalid'],
+      [{ stdout: '', code: 2, usage: usage(), stderr }, 'invalid'],
+      [{ stdout: 'partial answer', code: 1, stderr }, 'unreachable'],
+      [{ stdout: '', stderr }, 'unreachable'],
+      [{ stdout: '\n', stderr }, 'unreachable'],
     ]
     for (const [behaviour, reason] of cases) {
       const f = fake(behaviour)
       const root = scratch('copilot-root-')
-      expect(await reasonOf(call(f.program, root)), `${PLANTED} ${JSON.stringify(behaviour)}`).toBe(reason)
+      const error = await call(f.program, root).then(() => undefined, (e: Error & { reason?: string }) => e)
+      expect(error?.reason, JSON.stringify(behaviour)).toBe(reason)
+      expect(`${error?.message} ${error?.stack} ${JSON.stringify(error)}`).not.toContain('PLANTED')
       expect(readdirSync(root)).toEqual([])
     }
     expect(await reasonOf(call(join(scratch('copilot-none-'), 'copilot'), scratch('copilot-root-')))).toBe('unreachable')

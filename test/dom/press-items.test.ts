@@ -547,3 +547,43 @@ describe('“Try again” after the limit applies an answer once (#669, review F
     expect(getItem(db, id)?.reply).toBe('Ship it')
   })
 })
+
+describe('a held control says so (#669, review A11Y-1)', () => {
+  it('reads aria-disabled while held, never the disabled attribute, and loses it when the press ends', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { link } = await openAsk(db, id)
+
+    click(pill(id, 'Hold'))
+    expect(pill(id, 'Hold')!.hasAttribute('aria-disabled')).toBe(false)
+    for (const el of [pill(id, 'Ship it'), sendButton(id), buttonLabelled('Tomorrow', card(id)), buttonLabelled('Resolve', card(id))]) {
+      expect(el!.getAttribute('aria-disabled')).toBe('true')
+      expect(el!.hasAttribute('disabled')).toBe(false)
+    }
+    // a repaint while it is in flight draws it again
+    click(buttonLabelled('Compare options', card(id)))
+    await settle()
+    expect(pill(id, 'Ship it')!.getAttribute('aria-disabled')).toBe('true')
+    link.holdReads()
+    link.post('/reply').pass()
+    await settle()
+    // sent: the siblings stay held
+    expect(pill(id, 'Ship it')!.getAttribute('aria-disabled')).toBe('true')
+    link.releaseReads()
+    await settle()
+    expect(document.querySelectorAll(`[data-press-scope="${id}"][aria-disabled]`)).toHaveLength(0)
+  })
+
+  it('a failed press leaves no aria-disabled behind', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { link } = await openAsk(db, id)
+    expectConsoleError(/\/reply failed/)
+
+    click(pill(id, 'Hold'))
+    expect(pill(id, 'Ship it')!.getAttribute('aria-disabled')).toBe('true')
+    link.post('/reply').drop()
+    await settle()
+    expect(document.querySelectorAll(`[data-press-scope="${id}"][aria-disabled]`)).toHaveLength(0)
+  })
+})

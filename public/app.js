@@ -1547,6 +1547,10 @@ function paintPress(el) {
   else delete el.dataset.press
   if (look === 'sending') el.setAttribute('aria-busy', 'true')
   else el.removeAttribute('aria-busy')
+  // a held control says it is unavailable (review A11Y-1); aria-disabled, never disabled, so it
+  // keeps its focus, as the launch approval's held option does (#459 review)
+  if (look === 'held') el.setAttribute('aria-disabled', 'true')
+  else el.removeAttribute('aria-disabled')
 }
 
 function paintPresses(scope) {

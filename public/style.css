@@ -2766,6 +2766,8 @@ button.opt-pill[data-press="sent"]::before {
 }
 button.opt-pill[data-press="sent"][data-shortcut]::before { padding-right: calc(12px + 2.5em); }
 button[data-press="held"] { opacity: .45 !important; cursor: wait !important; }
+/* a focused held control keeps a focus ring that can be read: the dimming would dim the ring too */
+button[data-press="held"]:focus-visible { opacity: 1 !important; }
 /* end of press feedback */
 
 /* ── responsive (spec §14) ───────────────────────────────────────────────────

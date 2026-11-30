@@ -59,6 +59,8 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(rules(block).some((r) => /\.opt-pill/.test(r.selector) && /data-press="sent"\]::after/.test(r.selector))).toBe(false)
     expect(rule('button[data-press="held"]')).toMatch(/opacity:/)
     expect(rule('button[data-press="held"]')).toMatch(/cursor:\s*wait/)
+    // a focused held control keeps a readable focus ring (review A11Y-2): the dimming is lifted while focused
+    expect(rule('button[data-press="held"]:focus-visible')).toMatch(/opacity:\s*1 !important/)
     // the control itself: no size, spacing, border width, display or label change in any state
     for (const { selector, body } of rules(block).filter((r) => !r.selector.includes('::') && !['from', 'to'].includes(r.selector))) {
       expect(body, selector).not.toMatch(/(^|[;\s])(width|height|min-|max-|padding|margin|border(-(top|right|bottom|left))?(-width)?\s*:|border\s*:|display|font|line-height|content|inset|top|left|right|bottom|transform)/)

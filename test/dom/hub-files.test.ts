@@ -87,6 +87,10 @@ describe('the words and the rules', () => {
     ['an app', '/Applications/QLMarkdown.app', 'Apps and system files stay on the other Mac.'],
     ['a volume', '/Volumes/Disk/a.md', 'Apps and system files stay on the other Mac.'],
     ['a Windows-form path', 'C:\\repo/docs/spec.md', 'Apps and system files stay on the other Mac.'],
+    ['an app\'s settings', '~/Library/Application Support/SomeApp/config.json', 'Apps and system files stay on the other Mac.'],
+    ['an app\'s container', '/Users/owner/Library/Containers/com.example/Data/settings.json', 'Apps and system files stay on the other Mac.'],
+    ['a hidden file in an app\'s folder', '~/Library/Application Support/SomeApp/.token.json', 'Hidden files stay on the other Mac.'],
+    ['a document in a cloud folder', '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', ONLY_THERE],
     ['a listed document', '/Users/owner/docs/spec.md', ONLY_THERE],
     ['a listed document under ~/', '~/notes/plan.md', ONLY_THERE],
     ['a script', '/Users/owner/run.sh', HUB_FILE_REFUSALS.not_a_document],
@@ -106,6 +110,7 @@ describe('the words and the rules', () => {
     ['a listed file in a hidden ~/ folder', 'docs/spec.md', '~/.claude/worktrees/x', 'Hidden files stay on the other Mac.'],
     ['a listed file in an absolute folder', 'docs/spec.md', '/Users/owner/repo', ONLY_THERE],
     ['a listed file in a system folder', 'docs/spec.md', '/repo', 'Apps and system files stay on the other Mac.'],
+    ['a listed file in an app\'s folder', 'docs/notes.md', '/Users/owner/Library/Application Support/SomeApp', 'Apps and system files stay on the other Mac.'],
   ])('says why a repo-relative link to %s only copies', (_name, path, root, reason) => {
     expect(hubFileCopyReason(path, root)).toBe(reason)
   })
@@ -124,6 +129,11 @@ describe('the words and the rules', () => {
     // system locations stay on the other Mac
     ['/etc/hosts.txt', false], ['/private/etc/x.json', false], ['/Library/Logs/x.log', false], ['/var/log/system.log', false],
     ['/Applications/X.app/Contents/Info.json', false], ['/private/tmp/a.md', true], ['/var/folders/ab/T/a.md', true], ['/Volumes/Disk/a.md', false],
+    // apps' settings under a home's Library stay there too; the cloud folders a sync app keeps there open
+    ['~/Library/Application Support/SomeApp/config.json', false], ['/Users/owner/Library/Containers/com.example/Data/settings.json', false],
+    ['~/library/application support/x.json', false], ['~/Library/notes.md', false],
+    ['~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', true], ['~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md', true],
+    ['/Users/owner/Documents/Library/a.md', true],
   ])('%s may open as a copy: %s', (path, expected) => {
     expect(hubFileListed(path)).toBe(expected)
   })
@@ -180,6 +190,18 @@ describe('a file chip in another Mac\'s Inbox', () => {
     expect(chips.map((chip) => chip.className)).toEqual(['src-chip tone-link hub-file-plain', 'src-chip tone-link hub-file-plain'])
     expect(document.querySelectorAll('.link-file[role="group"] [data-link-action="copy"]')).toHaveLength(2)
     expect(document.querySelector('.hub-file-only, .hub-file-note, .hub-file')).toBeNull()
+  })
+
+  it('draws an app\'s settings under a home\'s Library as the plain chip, and a document in a cloud folder there as one that opens', () => {
+    const settings = { ...SPEC, key: 'file:~/Library/Application Support/SomeApp/config.json', path: '~/Library/Application Support/SomeApp/config.json', label: 'config.json', title: '~/Library/Application Support/SomeApp/config.json' }
+    const garden = { ...SPEC, key: 'file:~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', path: '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', label: 'Garden plan.pdf', title: '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf' }
+    document.body.innerHTML = linkStripHtml([settings, garden], { copyFiles: true, hubFiles: groupFor(entity) })
+    const [plain, opens] = [...document.querySelectorAll<HTMLButtonElement>('button[data-link-kind="file"]')]
+    expect(plain!.hasAttribute('data-hub-file-kind')).toBe(false)
+    expect(plain!.classList.contains('hub-file-plain')).toBe(true)
+    expect(plain!.title).toBe(`Copy path: ${settings.path}`)
+    expect(opens!.dataset).toMatchObject({ hubFileKind: 'item', hubFileId: ITEM.id })
+    expect(opens!.classList.contains('hub-file-plain')).toBe(false)
   })
 
   it('offers no open for a repo-relative file in a ~/ folder, which the hub does not serve', () => {
@@ -595,6 +617,7 @@ describe('a click on a file link', () => {
   it.each([
     ['a hidden file', linkStripHtml([file('~/.config/gh/hosts.yml')], { hubFiles: groupFor(entity) }), '~/.config/gh/hosts.yml', HIDDEN],
     ['a system file', linkStripHtml([file('/etc/hosts.txt')], { hubFiles: groupFor(entity) }), '/etc/hosts.txt', SYSTEM],
+    ['an app\'s settings', linkStripHtml([file('~/Library/Application Support/SomeApp/config.json')], { hubFiles: groupFor(entity) }), '~/Library/Application Support/SomeApp/config.json', SYSTEM],
     ['a file with no owner', linkStripHtml([SPEC], { hubFiles: groupFor(null) }), SPEC.path, ONLY_THERE],
     ['an unlisted file', linkStripHtml([SCRIPT], { hubFiles: groupFor(entity) }), SCRIPT.path, UNLISTED],
     ['a repo-relative hidden file', linkStripHtml([file('.github/ci.yml', REPO_ROOT)], { hubFiles: groupFor(entity) }), `${REPO_ROOT}/.github/ci.yml`, HIDDEN],

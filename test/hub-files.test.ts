@@ -146,6 +146,11 @@ describe('servablePath: the hub\'s rule, applied before anything is asked', () =
     ['/Applications/X.app/Contents/Info.json', false], ['/tmp/a.md', true], ['/private/tmp/a.md', true], ['/var/folders/ab/T/a.md', true],
     // a network or removable volume can hang the hub's viewer: volumes stay on the hub
     ['/Volumes/Disk/a.md', false], ['/Volumes/Macintosh HD/Users/owner/a.md', false],
+    // apps' settings under a home's Library stay on the hub; the cloud folders a sync app keeps there do not
+    ['~/Library/Application Support/SomeApp/config.json', false], ['/Users/owner/Library/Containers/com.example/Data/settings.json', false],
+    ['~/library/application support/x.json', false], ['~/Library/notes.md', false],
+    ['~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', true], ['~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md', true],
+    ['/Users/owner/Documents/Library/a.md', true],
   ])('%s: %s', (path, expected) => {
     expect(servablePath(path)).toBe(expected)
   })

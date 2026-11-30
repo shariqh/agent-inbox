@@ -1742,8 +1742,11 @@ then checks in order, each refusal `{ ok: false, reason }` with one word and not
    as on any absolute one, so a folder under a hidden one (a worktree under `~/.claude/`) is
    `not_a_document` and a link inside the folder to a hidden file is `not_found`. No check that the
    real path stays inside the folder is added: every joined path is a string the same card could
-   already name in full, so nothing new is reachable, and step 4 checks the real path as it does
-   for any absolute link.
+   already name in full, and step 4 checks the real path as it does for any absolute link. Together
+   with the whole-line rule for a path with spaces, though, this did make new paths linkable: before
+   it, the space in "Application Support" and "Group Containers" kept apps' settings under a home's
+   Library off the route by accident, and a card (or its recorded folder) can now name them in full.
+   Step 3's Library clause closes that part.
    The fields are an item's title, detail, context, next step, impact, next-after, outcome, option
    labels and details; a row's label, note and the same others; never a reply, an annotation or a
    row's history. An unknown entity reads the same as an unlinked path. A `~/…` path is the hub
@@ -1769,12 +1772,17 @@ then checks in order, each refusal `{ ok: false, reason }` with one word and not
    (a press says why it stays there, below); its name ends in one of `.md .markdown .txt .log .json .yaml .yml
    .csv .tsv .pdf .png .jpg .jpeg .gif .webp`, compared without case (a name that is only an
    extension is not one); and no segment of the path starts with `.`: a hidden file or folder
-   (`~/.ssh`, `~/.config`, `.git/…`, `.env.json`) stays on the hub. The route's own form rule has
-   already refused an empty, `.` or `..` segment.
+   (`~/.ssh`, `~/.config`, `.git/…`, `.env.json`) stays on the hub. Nor is a path under a home's
+   `Library` folder (`~/Library/…` or `/Users/<name>/Library/…`, compared without case) a document
+   that may leave the Mac, unless its next segment is `CloudStorage` or `Mobile Documents`, the cloud
+   folders a sync app keeps (`appDataPath`): `Application Support`, `Containers`, `Group
+   Containers` and the rest hold apps' settings, often with tokens, the Mac's counterpart of
+   `~/.config`. The route's own form rule has already refused an empty, `.` or `..` segment.
 4. The file (`openLinkedFile`): `realpath` resolves every link (a missing or looping one is
    `not_found`, 404; any other error `unreadable`, 422); the resolved path must again be under an
    allowed root or the hub user's real home folder (so `/tmp/x.md`, which resolves to
-   `/private/tmp/x.md`, is served, and a link in the home folder to `/etc/…` is not) and have no
+   `/private/tmp/x.md`, is served, and a link in the home folder to `/etc/…` is not), not be in a
+   home's Library (the real home's included) other than its cloud folders, and have no
    hidden segment, else it is `not_found`, the word a missing target gets, so a refusal never says
    whether a target outside the rule exists; inside the rule its name must again be listed
    (`not_a_document`). It is then opened with `O_NONBLOCK` and, on macOS, `O_NOFOLLOW_ANY` (value
@@ -1817,8 +1825,9 @@ the channels `agent-inbox:desk-files-available` and `agent-inbox:desk-open-file`
 base. `openFile` runs these checks in order:
 
 1. The sender (`unavailable`), then the request is exactly `{ kind, id, path }` with a path by the
-   hub's form rule (`bad_request`), then the hub's own document rule: `~/` or an allowed root, a
-   listed name and no hidden segment (`not_a_document`). None of these use a press or log anything.
+   hub's form rule (`bad_request`), then the hub's own document rule: `~/` or an allowed root and
+   not a home's Library other than its cloud folders, a listed name and no hidden segment
+   (`not_a_document`). None of these use a press or log anything.
 2. A fresh key press or click in the view, used up by this open (`no_gesture`), as Open desk's.
 3. At most one open a second and twenty a minute, never two at once (`busy`).
 4. Day-old copies are swept (below). Main fetches `<hub>/api/remote/file?kind=…&id=…&path=<base64url>`
@@ -1878,7 +1887,7 @@ the list keeps its chip and the icon, a repo-relative one too. No sentence is pr
 chip carries the class `hub-file-plain`, which draws it as plain text (the soft text colour and a
 neutral border, the same shape and size), so a chip that opens, which keeps its link look, and one
 that only copies can be told apart. There is no other button, listener or note. The form rule is `hubFileListed` (the hub's: `~/` or an allowed
-root, a listed name, no hidden segment), and main asks for exactly those. Each side keeps the roots
+root and not a home's Library other than its cloud folders, a listed name, no hidden segment), and main asks for exactly those. Each side keeps the roots
 and the extensions in one list (`ALLOWED_ROOTS` and `DOCUMENT_EXTENSIONS` in `src/remote-file.ts` and
 `electron/hub-files.cjs`, `HUB_FILE_ROOTS` and `HUB_FILE_EXTENSIONS` in `public/hub-files.js`), and
 tests compare them; one test feeds the same texts, system locations included, through the page's,
@@ -1902,8 +1911,8 @@ full path as before, and where hub files are available the note after "Copied th
 instead of "Files open only in Agent Inbox's own window.", for the usual 2.6 seconds. One function,
 `hubFileCopyReason` in `public/hub-files.js`, decides it on the path an open would ask for (the joined
 one for a repo-relative link), in this order: a segment that starts with `.` is "Hidden files stay on
-the other Mac."; a path outside `~/` and the allowed roots is "Apps and system files stay on the other
-Mac."; a path the rule takes but whose link has no owner (text that is not an item's or a row's own)
+the other Mac."; a path outside `~/` and the allowed roots, or in a home's Library other than its
+cloud folders, is "Apps and system files stay on the other Mac."; a path the rule takes but whose link has no owner (text that is not an item's or a row's own)
 is "This file opens only on the other Mac."; anything else (an unlisted type, no extension, a folder, a
 malformed path) is the `not_a_document` sentence, "Only documents and images open from the other
 Mac." `hubFileListed` stays the one yes-or-no rule. The words for an older hub say to update it once on that Mac (Agent Inbox → Check for

@@ -60,14 +60,19 @@ export function hubFileRefusal(reason) {
   return typeof reason === 'string' && Object.hasOwn(HUB_FILE_REFUSALS, reason) ? HUB_FILE_REFUSALS[reason] : HUB_FILE_FALLBACK
 }
 
+// the hub's appDataPath (src/remote-file.ts) on a card's path: under a home's Library (`~/` or
+// `/Users/<name>/`), apart from the cloud folders a sync app keeps there, are apps' settings
+const appData = (path) => /^(?:~|\/Users\/[^/]+)\/Library\/(?!(?:CloudStorage|Mobile Documents)\/)/i.test(path)
+
 /**
  * Whether a link's path may open as a copy: the hub's own rule (src/remote-file.ts linkedPathForm and
- * servablePath), so the button shows for exactly what the hub serves. Under `~/` or an allowed root, at most
+ * servablePath), so the button shows for exactly what the hub serves. Under `~/` or an allowed root but not
+ * in a home's Library other than its cloud folders, at most
  * 4,096 characters, no control character, no empty segment and none that starts with `.` (so no `.`,
  * no `..` and no hidden file or folder), its name ending in a listed extension. Main checks again.
  */
 export function hubFileListed(path) {
-  if (typeof path !== 'string' || path.length < 2 || path.length > PATH_MAX || CONTROL.test(path)) return false
+  if (typeof path !== 'string' || path.length < 2 || path.length > PATH_MAX || CONTROL.test(path) || appData(path)) return false
   let body
   if (path.startsWith('~/')) body = path.slice(2)
   else if (HUB_FILE_ROOTS.some((root) => path.startsWith(root))) body = path.slice(1)
@@ -90,7 +95,8 @@ const sentPath = (path, root) => {
 
 /**
  * Why a file link that does not open as a copy stays on the other Mac, said after "Copied the path.":
- * a hidden segment (any that starts with `.`), then a path outside `~/` and the allowed roots, then a path
+ * a hidden segment (any that starts with `.`), then a path outside `~/` and the allowed roots or in a home's
+ * Library other than its cloud folders, then a path
  * the rule takes but whose link names no owner (ONLY_THERE), and anything else (an unlisted type, a folder, a
  * malformed path, a repo-relative link whose joined path the hub does not serve) as the hub's not_a_document.
  * `path` is the link's path; `root`, a repo-relative one's folder, joined to it as the open would.
@@ -99,7 +105,7 @@ export function hubFileCopyReason(path, root = null) {
   if (typeof path !== 'string') return HUB_FILE_REFUSALS.not_a_document
   const full = rooted(root) ? repoFilePath(root, path) : path
   if (full.split('/').some((segment) => segment.startsWith('.'))) return 'Hidden files stay on the other Mac.'
-  if (!full.startsWith('~/') && !HUB_FILE_ROOTS.some((allowed) => full.startsWith(allowed))) return 'Apps and system files stay on the other Mac.'
+  if ((!full.startsWith('~/') && !HUB_FILE_ROOTS.some((allowed) => full.startsWith(allowed))) || appData(full)) return 'Apps and system files stay on the other Mac.'
   return hubFileListed(sentPath(path, root)) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
 }
 

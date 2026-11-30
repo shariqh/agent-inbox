@@ -19,7 +19,7 @@ import { startLocalViewer } from '../src/viewer-network.js'
 import { GUARDED_ROUTES, remoteRouteAllowed, startRemoteEntry } from '../src/viewer-remote.js'
 import type { RemoteEntry } from '../src/viewer-remote.js'
 import {
-  ALLOWED_ROOTS, DOCUMENT_EXTENSIONS, FILE_MAX, FILE_PATH, allowedPath, cardFilePaths, documentName, fileStream, hiddenPath, linkedFiles, linkedPathForm,
+  ALLOWED_ROOTS, DOCUMENT_EXTENSIONS, FILE_MAX, FILE_PATH, allowedPath, appDataPath, cardFilePaths, documentName, fileStream, hiddenPath, linkedFiles, linkedPathForm,
   openLinkedFile, readFileQuery, remoteFileRoute, servablePath,
 } from '../src/remote-file.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -287,6 +287,31 @@ describe('the hidden-file rule', () => {
   })
 })
 
+// A home's Library holds apps' settings and data, often with tokens: the Mac's counterpart of ~/.config,
+// which stays on the hub. The cloud folders a sync app keeps there hold documents.
+describe('the app-data rule', () => {
+  it.each([
+    ['~/Library/Application Support/SomeApp/config.json', true], ['~/Library/Group Containers/group.x/settings.json', true],
+    ['/Users/owner/Library/Containers/com.example/Data/settings.json', true], ['/Users/owner/Library/Application Support/SomeApp/config.json', true],
+    ['~/Library/Logs/app.log', true], ['~/Library/notes.md', true], ['~/Library/CloudStorage.json', true],
+    // the Mac's file system ignores case by default, so the rule does too
+    ['~/library/application support/x.json', true], ['~/LIBRARY/CloudStorage/x.md', false],
+    ['~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', false], ['~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md', false],
+    ['/Users/owner/Library/CloudStorage/Drive/a.md', false],
+    ['/Users/owner/Documents/Library/a.md', false], ['/Users/owner/repo/Library/a.md', false], ['/tmp/Library/a.md', false], ['~/Libraryx/a.md', false],
+  ])('%s is app data: %s', (path, appData) => {
+    expect(appDataPath(path)).toBe(appData)
+    expect(servablePath(path)).toBe(!appData)
+  })
+
+  it('counts the real home folder\'s Library for a resolved target', () => {
+    expect(appDataPath('/home/owner/Library/Application Support/a.json', '/home/owner')).toBe(true)
+    expect(appDataPath('/home/owner/Library/CloudStorage/a.json', '/home/owner/')).toBe(false)
+    expect(appDataPath('/home/ownerx/Library/a.json', '/home/owner')).toBe(false)
+    expect(appDataPath('/home/owner/docs/a.json', '/home/owner')).toBe(false)
+  })
+})
+
 // The page offers Open a copy on this Mac for exactly the links the hub accepts on form, and the
 // connecting Mac's main asks for exactly those: the same texts through all three rules.
 describe('one rule on three sides: the page, the connecting Mac and the hub', () => {
@@ -302,6 +327,9 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
     '/tmp/tmp-note.md', '/private/tmp/private-tmp.md', '/var/folders/ab/cd/T/folders.md', '/private/var/folders/ab/T/pv.md', '/Volumes/Disk/vol.md',
     // a path with spaces alone on its line links whole on every side; a hidden or system one is still refused
     '/Users/owner/Site menu (7a)/shot 1.png', '~/.secret notes/a b.md', '/etc/a b/c d.txt', '/Users/owner/a b/run me.sh',
+    // apps' settings under a home's Library stay on the hub; the cloud folders a sync app keeps there are served
+    '~/Library/Application Support/SomeApp/config.json', '/Users/owner/Library/Containers/com.example/Data/settings.json',
+    '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md',
   ]
   const { fileRequest, servablePath: mainServable } = hubFilesModule
 
@@ -326,7 +354,7 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
   const rooted = 'see docs/spec.md, docs/page.html, .github/ci.yml, docs/plan.txt:3 and /Users/owner/a.md'
   it.each([
     '/Users/owner/repo', '/Users/owner/repo/', '/Users/owner/.claude/worktrees/x', '/etc/repo', '/', 'C:\\repo', '/Users//owner/repo', '/tmp/repo',
-    '~/repo', '~',
+    '~/repo', '~', '/Users/owner/Library/Application Support/SomeApp', '/Users/owner/Library/CloudStorage/Drive/My Drive/repo',
   ])('agrees on repo-relative links in the folder %j', (root) => {
     agree({ id: ITEM, kind: 'note', title: rooted, repo_root: root })
   })
@@ -348,6 +376,7 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
       '/Users/owner/a%2Fb.md', '/Users/owner/md-link.md', '/Users/owner/code.md',
       '/tmp/tmp-note.md', '/private/tmp/private-tmp.md', '/var/folders/ab/cd/T/folders.md', '/private/var/folders/ab/T/pv.md',
       '/Users/owner/Site menu (7a)/shot 1.png',
+      '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md',
     ])
   })
 })
@@ -985,6 +1014,50 @@ describe('GET /api/remote/file through the remote entry', () => {
     const hidden = join(home, '.worktrees', 'repo')
     const inHidden = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/build-log.md', repo_root: hidden })
     expect(await refusal(await get(repoFilePath(hidden, 'docs/build-log.md'), 'item', inHidden))).toEqual({ status: 415, body: { ok: false, reason: 'not_a_document' } })
+  })
+
+  // Apps' settings under a home's Library stay on the hub, by the card's path before any file system call and
+  // on the real path after links are resolved; the cloud folders a sync app keeps there are documents.
+  it('keeps apps\' settings under a home\'s Library on the hub, and serves the cloud folders there', async () => {
+    const support = join(home, 'Library', 'Application Support', 'SomeApp')
+    mkdirSync(support, { recursive: true })
+    writeFileSync(join(support, 'config.json'), '{"token":"t"}')
+    mkdirSync(join(support, 'docs'))
+    writeFileSync(join(support, 'docs', 'notes.md'), 'app notes')
+    symlinkSync(join(support, 'config.json'), join(docs, 'settings.json'))
+    const drive = join(home, 'Library', 'CloudStorage', 'Drive', 'My Drive')
+    mkdirSync(drive, { recursive: true })
+    writeFileSync(join(drive, 'Garden plan.pdf'), 'garden')
+    const icloud = join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Notes')
+    mkdirSync(icloud, { recursive: true })
+    writeFileSync(join(icloud, 'plan.md'), 'plan')
+    const containers = '/Users/owner/Library/Containers/com.example/Data/settings.json'
+    const id = insertItem(db, {
+      project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Where things live',
+      context: [
+        '- ~/Library/Application Support/SomeApp/config.json', `- ${containers}`, `- ${join(docs, 'settings.json')}`,
+        '- ~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '- ~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md',
+      ].join('\n'),
+    })
+    const notDocument = { status: 415, body: { ok: false, reason: 'not_a_document' } }
+    expect(await refusal(await get('~/Library/Application Support/SomeApp/config.json', 'item', id))).toEqual(notDocument)
+    expect(await refusal(await get(containers, 'item', id))).toEqual(notDocument)
+    // a repo-relative link whose recorded folder is in there
+    const appRoot = '/Users/owner/Library/Application Support/SomeApp'
+    const appRooted = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/notes.md', repo_root: appRoot })
+    expect(await refusal(await get(repoFilePath(appRoot, 'docs/notes.md'), 'item', appRooted))).toEqual(notDocument)
+    // a link in an ordinary folder that leads in there answers as the other refused real paths do, and so does
+    // a recorded folder in the real home's Library named by its absolute path
+    const notFound = { status: 404, body: { ok: false, reason: 'not_found' } }
+    expect(await refusal(await get(join(docs, 'settings.json'), 'item', id))).toEqual(notFound)
+    const realRooted = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/notes.md', repo_root: support })
+    expect(await refusal(await get(repoFilePath(support, 'docs/notes.md'), 'item', realRooted))).toEqual(notFound)
+    const garden = await get('~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', 'item', id)
+    expect(garden.status).toBe(200)
+    expect(garden.body).toBe('garden')
+    const plan = await get('~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md', 'item', id)
+    expect(plan.status).toBe(200)
+    expect(plan.body).toBe('plan')
   })
 
   it('answers each refusal with one word and nothing else', async () => {

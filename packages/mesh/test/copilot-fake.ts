@@ -1,0 +1,92 @@
+// A fake copilot program for the tests (Copilot as a model server): a Node script named `copilot`
+// in a scratch folder that records its argv, cwd, environment, stdin and pid, and the text and mode
+// of the agent file `--agent <name>` names under COPILOT_HOME (read while it runs), then behaves as
+// `<folder>/behaviour.json` says: it writes the usage file `--usage-output-file` names and prints
+// its answer. The real copilot is never run. Its environment is the agent's allow-list, so it reads
+// its behaviour from that file, never from a variable.
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export type Behaviour = {
+  /** what it prints on stdout, as is */
+  stdout?: string
+  code?: number
+  /** what it writes to the usage file (a string as is, anything else as JSON); none when undefined */
+  usage?: unknown
+  /** wait this long before answering */
+  delayMs?: number
+  /** never answer */
+  hang?: boolean
+  /** start a child of its own that never ends (as the npm loader runs the native program), then never answer */
+  hangWithChild?: boolean
+  /** ignore SIGTERM */
+  stubborn?: boolean
+  /** answer without reading stdin */
+  skipStdin?: boolean
+  /** print this many bytes of x */
+  flood?: number
+}
+export type Seen = {
+  argv: string[]; cwd: string; env: Record<string, string>; stdin: string; pid: number
+  agentFile?: string; agentMode?: number; childPid?: number
+}
+
+const SCRIPT = `
+const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process')
+const dir = path.dirname(fs.realpathSync(process.argv[1]))
+const b = JSON.parse(fs.readFileSync(path.join(dir, 'behaviour.json'), 'utf8'))
+const arg = (name) => { const at = process.argv.indexOf(name); return at >= 0 ? process.argv[at + 1] : undefined }
+let before = 0
+const record = (stdin, extra) => {
+  const seenFile = path.join(dir, 'seen.json')
+  const seen = fs.existsSync(seenFile) ? JSON.parse(fs.readFileSync(seenFile, 'utf8')) : []
+  before = seen.length
+  const home = process.env.COPILOT_HOME, agent = arg('--agent')
+  const file = home && agent ? path.join(home, 'agents', agent + '.agent.md') : undefined
+  const found = file && fs.existsSync(file) ? { agentFile: fs.readFileSync(file, 'utf8'), agentMode: fs.statSync(file).mode & 0o777 } : {}
+  seen.push({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env, stdin, pid: process.pid, ...found, ...extra })
+  // written whole, then renamed, so a test never reads half of it
+  fs.writeFileSync(seenFile + '.tmp', JSON.stringify(seen))
+  fs.renameSync(seenFile + '.tmp', seenFile)
+}
+if (b.stubborn) process.on('SIGTERM', () => {})
+const answer = () => {
+  if (b.hang) return setInterval(() => {}, 1000)
+  const usageFile = arg('--usage-output-file')
+  if (usageFile && b.usage !== undefined) fs.writeFileSync(usageFile, typeof b.usage === 'string' ? b.usage : JSON.stringify(b.usage))
+  if (b.flood) process.stdout.write('x'.repeat(b.flood))
+  else if (b.stdout !== undefined) process.stdout.write(b.stdout)
+  process.exitCode = b.code ?? 0
+}
+const go = (stdin) => {
+  if (b.hangWithChild) {
+    const child = cp.spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    record(stdin, { childPid: child.pid })
+    return setInterval(() => {}, 1000)
+  }
+  record(stdin, {})
+  b.delayMs ? setTimeout(answer, b.delayMs) : answer()
+}
+if (b.skipStdin) go('')
+else { let text = ''; process.stdin.setEncoding('utf8').on('data', (c) => { text += c }).on('end', () => go(text)) }
+`
+
+/** A folder holding a fake `copilot` (0755) behaving as `behaviour` says. */
+export function fakeCopilot(behaviour: Behaviour, dir = mkdtempSync(join(tmpdir(), 'copilot-fake-'))): { dir: string; program: string; set: (b: Behaviour) => void; seen: () => Seen[] } {
+  const program = join(dir, 'copilot')
+  writeFileSync(program, `#!${process.execPath}\n${SCRIPT}`)
+  chmodSync(program, 0o755)
+  const set = (b: Behaviour): void => writeFileSync(join(dir, 'behaviour.json'), JSON.stringify(b))
+  set(behaviour)
+  const seen = (): Seen[] => (existsSync(join(dir, 'seen.json')) ? JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) as Seen[] : [])
+  return { dir, program, set, seen }
+}
+
+/** The usage file copilot writes when a session ends, with the figures that matter here. */
+export const usage = (input = 4, cacheRead = 1571, cacheWrite = 2460, output = 10, apiMs: number | null = 900): Record<string, unknown> => ({
+  totalPremiumRequestCost: 1, totalUserRequests: 1, totalNanoAiu: 32861000,
+  tokenDetails: { input: { tokenCount: input }, cache_read: { tokenCount: cacheRead }, cache_write: { tokenCount: cacheWrite }, output: { tokenCount: output } },
+  ...(apiMs === null ? {} : { totalApiDurationMs: apiMs }),
+  lastCallInputTokens: input + cacheRead + cacheWrite, lastCallOutputTokens: output,
+})

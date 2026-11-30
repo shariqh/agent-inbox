@@ -181,7 +181,7 @@ describe('an option pill of a question (#669)', () => {
     const { link } = await openAsk(db, id)
     click(buttonLabelled('Note', card(id)))
     await settle()
-    type(row(id)!.querySelector('.note-editor-input'), 'check the canary first')
+    type(row(id)!.querySelector<HTMLTextAreaElement>('.note-editor-input'), 'check the canary first')
     click(buttonLabelled('Save', card(id)))
     await settle()
     expect(buttonLabelled('Saving note…', card(id))).not.toBeNull()

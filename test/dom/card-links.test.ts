@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, resolveItem, upsertBoard, upsertSourceLink } from '../../src/store.js'
+import { insertItem, recordActivityCall, resolveItem, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
 import {
   advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, settle, showInbox, tabCount, useDomTest, reach, openOnFind,
 } from './harness.js'
@@ -728,7 +728,10 @@ describe('a card’s files in another Mac’s Inbox (issue #634)', () => {
     expect(chipsOpen.map((chip) => chip.dataset.linkPath)).toEqual(['/Users/s/docs/spec.md', '~/notes/plan.md'])
     expect(chipsOpen.map((chip) => chip.title)).toEqual(['Open a copy on this Mac: /Users/s/docs/spec.md', 'Open a copy on this Mac: ~/notes/plan.md'])
     expect(strip.querySelectorAll('[data-link-action="copy"]')).toHaveLength(3)
-    expect(strip.querySelector('.hub-file-only')?.textContent).toBe('This file opens only on the other Mac.')
+    // the script's chip only copies: it reads as plain text, keeps its group, and no line is printed beside it
+    expect(strip.querySelector('.hub-file-only, .hub-file-note, .hub-file')).toBeNull()
+    expect(strip.textContent).not.toContain('This file opens only on the other Mac.')
+    expect([...strip.querySelectorAll<HTMLButtonElement>('button.hub-file-plain')].map((chip) => chip.dataset.linkPath)).toEqual(['/Users/s/bin/run.sh'])
     expect(document.querySelector('[data-hub-file-open]')).toBeNull()
     click(chipsOpen[0]!)
     await settle()
@@ -765,6 +768,61 @@ describe('a card’s files in another Mac’s Inbox (issue #634)', () => {
     expect(open.dataset.hubFileId).toMatch(/^[0-9a-f-]{36}$/)
   })
 
+  it('opens a repo-relative file by the path it names in the card\'s folder, from its chip and its inline link', async () => {
+    const desk = hubDesk()
+    db = freshDb()
+    const root = '/Users/s/Development/agent-inbox'
+    const id = seed(db, { detail: 'Spec at docs/spec.md:12', context: 'nothing else', repo_root: root })
+    const card = await openInspector(db, id)
+    await pollTick()
+    await settle()
+    const strip = stripOf(cardOf(id) ?? card)!
+    const chip = strip.querySelector<HTMLButtonElement>('button[data-hub-file-kind]')!
+    expect([chip.dataset.linkPath, chip.dataset.linkRoot, chip.title]).toEqual(['docs/spec.md', root, `Open a copy on this Mac: ${root}/docs/spec.md`])
+    expect(strip.querySelector<HTMLElement>('[data-link-action="copy"]')?.dataset.linkRoot).toBe(root)
+    click(chip)
+    await settle()
+    expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id, path: `${root}/docs/spec.md` }]])
+    desk.openFile.mockClear()
+    const inline = (cardOf(id) ?? card).querySelector<HTMLElement>('a.file-link[data-hub-file-kind]')!
+    expect(inline.dataset.linkPath).toBe('docs/spec.md')
+    click(inline)
+    await settle()
+    expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id, path: `${root}/docs/spec.md` }]])
+  })
+
+  // the session panel's strip also holds files its plan's own text names, which belong to no item or row
+  it('draws a file only the plan\'s own text names, in the session panel\'s strip, as the plain group that only copies', async () => {
+    const desk = hubDesk()
+    db = freshDb()
+    const session = 'mine'
+    upsertBoard(db, { ...SCOPE, title: 'Release /Users/s/notes/plan.md', session, rows: [{ label: 'Ship it', status: 'tracked' }] })
+    upsertActivity(db, { ...SCOPE, session, doing: 'Shipping', idle: false })
+    recordActivityCall(db, session)
+    insertItem(db, { ...SCOPE, kind: 'question', title: 'Which spec?', session, detail: 'See /Users/s/docs/spec.md now' })
+    await bootApp(db)
+    await pollTick()
+    await settle()
+    click(document.querySelector(`#dashboard [data-session-card="session:${session}"] .sc-doing`))
+    await settle()
+    const strip = document.querySelector<HTMLElement>('#dashboard .dash-focus .dash-focus-links')!
+    const plan = strip.querySelector<HTMLButtonElement>('button[data-link-kind="file"][data-link-path="/Users/s/notes/plan.md"]')!
+    expect(plan.classList.contains('hub-file-plain')).toBe(true)
+    expect(plan.hasAttribute('data-hub-file-kind')).toBe(false)
+    expect(plan.title).toBe('Copy path: /Users/s/notes/plan.md')
+    expect(plan.closest('.link-file[role="group"]')?.querySelector('[data-link-action="copy"]')).not.toBeNull()
+    // the ask's own file still opens
+    const spec = strip.querySelector<HTMLButtonElement>('button[data-link-kind="file"][data-link-path="/Users/s/docs/spec.md"]')!
+    expect(spec.dataset.hubFileKind).toBe('item')
+    expect(spec.classList.contains('hub-file-plain')).toBe(false)
+    const writeText = clipboard()
+    click(plan)
+    await settle()
+    expect(writeText).toHaveBeenCalledWith('/Users/s/notes/plan.md')
+    expect(status()).toBe('Copied the path. This file opens only on the other Mac.')
+    expect(desk.openFile).not.toHaveBeenCalled()
+  })
+
   it('offers nothing where main does not say files open here', async () => {
     hubDesk(false)
     db = freshDb()
@@ -772,6 +830,6 @@ describe('a card’s files in another Mac’s Inbox (issue #634)', () => {
     const card = await openInspector(db, id)
     await pollTick()
     await settle()
-    expect((cardOf(id) ?? card).querySelector('[data-hub-file-kind], [data-hub-file-id], .hub-file-only')).toBeNull()
+    expect((cardOf(id) ?? card).querySelector('[data-hub-file-kind], [data-hub-file-id], .hub-file-only, .hub-file-plain')).toBeNull()
   })
 })

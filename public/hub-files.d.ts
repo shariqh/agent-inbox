@@ -18,6 +18,13 @@ export const HUB_FILE_REFUSALS: Readonly<Record<string, string>>
 export const HUB_FILE_FALLBACK: string
 /** The sentence for a refusal word, HUB_FILE_FALLBACK for any other. */
 export function hubFileRefusal(reason: unknown): string
+/**
+ * Why a file link that does not open as a copy stays on the other Mac (said after "Copied the path."): a hidden
+ * segment, then a path outside `~/` and the allowed roots, then one the rule takes but with no owner (ONLY_THERE),
+ * else the not_a_document sentence (a repo-relative link whose joined path does not start with `/` among them).
+ * `path` is the link's path; `root`, a repo-relative link's folder, which it is judged joined to.
+ */
+export function hubFileCopyReason(path: unknown, root?: string | null): string
 /** Whether a path may open as a copy: the hub's rule (`~/` or an allowed root, a listed extension, nothing hidden). */
 export function hubFileListed(path: unknown): boolean
 /** `{ kind, id }` for an item or a plan row, else null. */
@@ -26,12 +33,13 @@ export function hubFileEntity(entity: unknown): { kind: 'item' | 'row'; id: stri
 export function hubFileLinkAttrs(path: unknown, entity: unknown): { attrs: string; title: string } | null
 /**
  * A file chip's group in another Mac's Inbox: the chip and Copy path; a listed file's chip opens its copy on a click,
- * any other file's group is followed by the line saying it opens only there.
+ * any other file's chip carries the class `hub-file-plain` and reads as plain text.
  */
 export function hubFileGroupHtml(parts: {
-  chip: (attrs?: string, title?: string | null) => string
+  chip: (attrs?: string, title?: string | null, extraClass?: string) => string
   copy: string
-  link: { path: string; label: string }
+  /** `root` (#324): a repo-relative path's folder; the link is judged by the path it names there */
+  link: { path: string; label: string; root?: string }
   entity: { kind: string; id: string }
 }): string
 
@@ -42,7 +50,7 @@ export interface HubFiles {
   available(): boolean
   /** Resolves once the last ask has its answer. */
   ready(): Promise<void>
-  /** The request a file link opens with a click (it carries an entity and a listed, absolute path), or null while files do not open here. */
+  /** The request a file link opens with a click (it carries an entity and a listed path; a repo-relative one's joined to its folder), or null while files do not open here. */
   request(el: HTMLElement | null): HubFileRequest | null
   /** One open: `{ ok: true }`, or `{ ok: false, message }` with the sentence to say. Never throws. */
   open(request: HubFileRequest): Promise<{ ok: true } | { ok: false; message: string }>

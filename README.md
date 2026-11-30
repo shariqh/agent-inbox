@@ -681,8 +681,9 @@ this, or by an older Agent Inbox, recorded no folder, so their relative paths st
 text.
 
 Detection is cautious, so some things that could be links stay text: a single-digit
-`#N` needs `issue`, `PR` or a word such as `Fixes` before it, and paths with spaces,
-routes such as `/api/items`, versions, dates and words such as `and/or` never link.
+`#N` needs `issue`, `PR` or a word such as `Fixes` before it, a path that contains a
+space links only on a line or list item of its own, and routes such as `/api/items`,
+versions, dates and words such as `and/or` never link.
 
 In the desktop app a web link opens in your browser, and a common document (Markdown,
 text, logs, JSON, YAML, TOML, CSV, PDF, images, SVG, HTML, diffs, MOV and MP4)

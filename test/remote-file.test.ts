@@ -19,12 +19,13 @@ import { startLocalViewer } from '../src/viewer-network.js'
 import { GUARDED_ROUTES, remoteRouteAllowed, startRemoteEntry } from '../src/viewer-remote.js'
 import type { RemoteEntry } from '../src/viewer-remote.js'
 import {
-  ALLOWED_ROOTS, DOCUMENT_EXTENSIONS, FILE_MAX, FILE_PATH, allowedPath, cardFilePaths, documentName, fileStream, hiddenPath, linkedFiles, linkedPathForm,
+  ALLOWED_ROOTS, DOCUMENT_EXTENSIONS, FILE_MAX, FILE_PATH, allowedPath, appDataPath, cardFilePaths, documentName, fileStream, hiddenPath, linkedFiles, linkedPathForm,
   openLinkedFile, readFileQuery, remoteFileRoute, servablePath,
 } from '../src/remote-file.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { cardLinks } from '../public/link-strip.js'
-import { HUB_FILE_ROOTS, hubFileListed } from '../public/hub-files.js'
+import { repoFilePath } from '../public/source.js'
+import { HUB_FILE_ROOTS, hubFileGroupHtml, hubFileListed } from '../public/hub-files.js'
 import hubFilesModule from '../electron/hub-files.cjs'
 import { waitUntil } from './wait.js'
 import { HOST, LOGIN, deviceHeaders, freePort, newSecret, rawRequest, setting, writeSetting, device } from './remote-fixtures.js'
@@ -170,14 +171,70 @@ describe('cardFilePaths: the file links a card draws, absolute or ~/', () => {
     ['as the plain path when the text has it encoded', P, '/Users/owner/docs/%73pec.md'],
     ['the home form when the text names the full path', P, '~/docs/spec.md'],
     ['a root the page does not link', '/dev/notes.md', '/dev/notes.md'],
-    ['across a space', '/Users/owner/My Documents/a.md', '/Users/owner/My'],
+    ['across a space, in a sentence', 'see /Users/owner/My Documents/a.md here', '/Users/owner/My'],
+    ['with spaces, in a sentence', 'see /Users/owner/My Documents/a.md here', '/Users/owner/My Documents/a.md'],
     ['another user\'s home', '~other/a.md', '~other/a.md'],
   ])('does not link it %s', (_name, text, path) => {
     expect(linkedIn(text)).not.toContain(path)
   })
 
-  it('never answers a repo-relative link, even where the card recorded its folder', () => {
-    const item = { id: ITEM, kind: 'note', title: 'see docs/spec.md and /Users/o/a.md', repo_root: '/Users/o/repo' }
+  it('links a path with spaces that stands alone on its line, whole and only whole', () => {
+    const shot = '/Users/owner/Downloads/Site menu change (7a)/1-before-after.png'
+    const item = { id: ITEM, kind: 'note', title: 'Menu change', context: `Shots:\n- ${shot}\n- \`~/Desktop/Budget decisions.xlsx\`` }
+    expect(cardFilePaths(item, item)).toEqual([shot, '~/Desktop/Budget decisions.xlsx'])
+    expect(cardFilePaths(item, item)).not.toContain('/Users/owner/Downloads/Site')
+  })
+
+  // A repo-relative link is served by the path it names in the card's recorded folder (repoFilePath, the
+  // page's own join), the string the page sends: no other normalisation.
+  it('answers a repo-relative link of an item by its joined path, once', () => {
+    const item = { id: ITEM, kind: 'note', title: 'see docs/spec.md and /Users/o/a.md', context: 'again docs/spec.md:3', repo_root: '/Users/o/repo' }
+    expect(cardLinks(item, item, null).filter((link) => link.kind === 'file').map((link) => link.path)).toEqual(['docs/spec.md', '/Users/o/a.md'])
+    expect(cardFilePaths(item, item)).toEqual(['/Users/o/repo/docs/spec.md', '/Users/o/a.md'])
+    // the same file named both ways is one chip, and one path
+    const both = { ...item, title: 'see docs/spec.md and /Users/o/repo/docs/spec.md', context: undefined }
+    expect(cardFilePaths(both, both)).toEqual(['/Users/o/repo/docs/spec.md'])
+    // a folder recorded with a trailing slash joins with one
+    const slash = { ...item, repo_root: '/Users/o/repo/' }
+    expect(cardFilePaths(slash, slash)).toEqual(['/Users/o/repo/docs/spec.md', '/Users/o/a.md'])
+  })
+
+  // The joined path must start with /, as the page offers an open only for one that does. The scanner
+  // takes only an absolute folder (public/links.js ROOT_RE), so a card never gives a `~/` one: the hub's
+  // own guard is pinned with the card's links stubbed.
+  it('adds nothing for a link in a ~/ folder, by the scanner and by its own guard', async () => {
+    const item = { id: ITEM, kind: 'note', title: 'see docs/spec.md and /Users/o/a.md', repo_root: '~/repo' }
+    expect(cardFilePaths(item, item)).toEqual(['/Users/o/a.md'])
+    vi.resetModules()
+    vi.doMock('../public/link-strip.js', () => ({
+      cardLinks: () => [
+        { kind: 'file', key: 'file:~/repo/docs/spec.md', path: 'docs/spec.md', root: '~/repo', label: 'spec.md' },
+        { kind: 'file', key: 'file:~/docs/plan.md', path: 'docs/plan.md', root: '~', label: 'plan.md' },
+        { kind: 'file', key: 'file:/Users/o/repo/docs/spec.md', path: 'docs/spec.md', root: '/Users/o/repo', label: 'spec.md' },
+      ],
+    }))
+    try {
+      const stubbed = await import('../src/remote-file.js')
+      expect(stubbed.linkedPathForm('~/repo/docs/spec.md')).toBe(true)
+      expect(stubbed.cardFilePaths(item, item)).toEqual(['/Users/o/repo/docs/spec.md'])
+    } finally {
+      vi.doUnmock('../public/link-strip.js')
+      vi.resetModules()
+    }
+  })
+
+  it('answers a repo-relative link of a row by its plan\'s folder, and none for a row of another repository', () => {
+    const plan = { id: 'b1', title: 'Plan', repo: 'owner/repo', repo_root: '/Users/o/repo' }
+    expect(cardFilePaths({ id: 'r1', label: 'one', note: 'see docs/plan.md' }, plan)).toEqual(['/Users/o/repo/docs/plan.md'])
+    expect(cardFilePaths({ id: 'r2', label: 'two', note: 'see docs/plan.md', issue_repo: 'owner/other', issue_number: 7 }, plan)).toEqual([])
+  })
+
+  it.each([
+    ['a Windows-form folder', 'C:\\Users\\o\\repo'],
+    ['a folder with //', '/Users//o/repo'],
+    ['a folder with a . segment', '/Users/o/./repo'],
+  ])('adds nothing for %s', (_name, root) => {
+    const item = { id: ITEM, kind: 'note', title: 'see docs/spec.md and /Users/o/a.md', repo_root: root }
     expect(cardLinks(item, item, null).filter((link) => link.kind === 'file').map((link) => link.path)).toEqual(['docs/spec.md', '/Users/o/a.md'])
     expect(cardFilePaths(item, item)).toEqual(['/Users/o/a.md'])
   })
@@ -230,6 +287,31 @@ describe('the hidden-file rule', () => {
   })
 })
 
+// A home's Library holds apps' settings and data, often with tokens: the Mac's counterpart of ~/.config,
+// which stays on the hub. The cloud folders a sync app keeps there hold documents.
+describe('the app-data rule', () => {
+  it.each([
+    ['~/Library/Application Support/SomeApp/config.json', true], ['~/Library/Group Containers/group.x/settings.json', true],
+    ['/Users/owner/Library/Containers/com.example/Data/settings.json', true], ['/Users/owner/Library/Application Support/SomeApp/config.json', true],
+    ['~/Library/Logs/app.log', true], ['~/Library/notes.md', true], ['~/Library/CloudStorage.json', true],
+    // the Mac's file system ignores case by default, so the rule does too
+    ['~/library/application support/x.json', true], ['~/LIBRARY/CloudStorage/x.md', false],
+    ['~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', false], ['~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md', false],
+    ['/Users/owner/Library/CloudStorage/Drive/a.md', false],
+    ['/Users/owner/Documents/Library/a.md', false], ['/Users/owner/repo/Library/a.md', false], ['/tmp/Library/a.md', false], ['~/Libraryx/a.md', false],
+  ])('%s is app data: %s', (path, appData) => {
+    expect(appDataPath(path)).toBe(appData)
+    expect(servablePath(path)).toBe(!appData)
+  })
+
+  it('counts the real home folder\'s Library for a resolved target', () => {
+    expect(appDataPath('/home/owner/Library/Application Support/a.json', '/home/owner')).toBe(true)
+    expect(appDataPath('/home/owner/Library/CloudStorage/a.json', '/home/owner/')).toBe(false)
+    expect(appDataPath('/home/ownerx/Library/a.json', '/home/owner')).toBe(false)
+    expect(appDataPath('/home/owner/docs/a.json', '/home/owner')).toBe(false)
+  })
+})
+
 // The page offers Open a copy on this Mac for exactly the links the hub accepts on form, and the
 // connecting Mac's main asks for exactly those: the same texts through all three rules.
 describe('one rule on three sides: the page, the connecting Mac and the hub', () => {
@@ -243,17 +325,38 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
     '/etc/hosts.txt', '/private/etc/x.json', '/Library/Logs/x.log', '/var/log/system.log', '/Applications/X.app/Contents/Info.json',
     '/usr/share/notes.md', '/opt/tool/readme.md', '/System/Library/x.json', '/private/var/db/x.json',
     '/tmp/tmp-note.md', '/private/tmp/private-tmp.md', '/var/folders/ab/cd/T/folders.md', '/private/var/folders/ab/T/pv.md', '/Volumes/Disk/vol.md',
+    // a path with spaces alone on its line links whole on every side; a hidden or system one is still refused
+    '/Users/owner/Site menu (7a)/shot 1.png', '~/.secret notes/a b.md', '/etc/a b/c d.txt', '/Users/owner/a b/run me.sh',
+    // apps' settings under a home's Library stay on the hub; the cloud folders a sync app keeps there are served
+    '~/Library/Application Support/SomeApp/config.json', '/Users/owner/Library/Containers/com.example/Data/settings.json',
+    '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md',
   ]
   const { fileRequest, servablePath: mainServable } = hubFilesModule
 
-  it.each(texts)('agrees on %j', (text) => {
-    const item = { id: ITEM, kind: 'note', title: text }
-    const strip = cardLinks(item, item, null).filter((link) => link.kind === 'file' && link.root === undefined)
-    const page = strip.map((link) => link.path!).filter((path) => hubFileListed(path))
-    const hub = cardFilePaths(item, item).filter((path) => servablePath(path))
-    const main = strip.map((link) => link.path!).filter((path) => fileRequest([{ kind: 'item', id: ITEM, path }]) !== null && mainServable(path))
+  // a repo-relative link is judged on the path it names in its folder, the one the page sends; what the page
+  // offers is read from its own chip (hubFileGroupHtml), and the connecting Mac's main sees only what it sends
+  const sent = (link: ReturnType<typeof cardLinks>[number]) => (link.root === undefined ? link.path! : repoFilePath(link.root, link.path!))
+  const offered = (link: ReturnType<typeof cardLinks>[number]) =>
+    hubFileGroupHtml({ chip: (attrs = '') => (attrs ? 'OPEN' : 'PLAIN'), copy: '', link: link as never, entity: { kind: 'item', id: ITEM } }).includes('OPEN')
+  const agree = (item: Record<string, unknown>) => {
+    const strip = cardLinks(item as never, item as never, null).filter((link) => link.kind === 'file')
+    const page = strip.filter(offered).map(sent)
+    const hub = cardFilePaths(item as never, item as never).filter((path) => servablePath(path))
+    const main = page.filter((path) => fileRequest([{ kind: 'item', id: ITEM, path }]) !== null && mainServable(path))
     expect(page).toEqual(hub)
     expect(main).toEqual(hub)
+  }
+
+  it.each(texts)('agrees on %j', (text) => {
+    agree({ id: ITEM, kind: 'note', title: text })
+  })
+
+  const rooted = 'see docs/spec.md, docs/page.html, .github/ci.yml, docs/plan.txt:3 and /Users/owner/a.md'
+  it.each([
+    '/Users/owner/repo', '/Users/owner/repo/', '/Users/owner/.claude/worktrees/x', '/etc/repo', '/', 'C:\\repo', '/Users//owner/repo', '/tmp/repo',
+    '~/repo', '~', '/Users/owner/Library/Application Support/SomeApp', '/Users/owner/Library/CloudStorage/Drive/My Drive/repo',
+  ])('agrees on repo-relative links in the folder %j', (root) => {
+    agree({ id: ITEM, kind: 'note', title: rooted, repo_root: root })
   })
 
   it('keeps one list of allowed roots per side, the same on all three', () => {
@@ -272,6 +375,8 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
       '/Users/owner/col.md', '/Users/owner/range.md', '~/notes/plan.txt', '/Users/owner/LOGO.PNG', '/Users/owner/ü-plan.md',
       '/Users/owner/a%2Fb.md', '/Users/owner/md-link.md', '/Users/owner/code.md',
       '/tmp/tmp-note.md', '/private/tmp/private-tmp.md', '/var/folders/ab/cd/T/folders.md', '/private/var/folders/ab/T/pv.md',
+      '/Users/owner/Site menu (7a)/shot 1.png',
+      '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md',
     ])
   })
 })
@@ -301,13 +406,13 @@ describe('linkedFiles and getBoardRowWithPlan: the card from the store', () => {
     expect(read('item', rowId)).toBeNull()
   })
 
-  it('reads a row against its plan, as the page does: a relative path with the plan\'s folder is not served', () => {
+  it('reads a row against its plan, as the page does: a relative path is served by the plan\'s folder', () => {
     upsertBoard(db, {
       project: 'p', stream: 's', agent: 'a', title: 'Rooted plan', repoRoot: '/Users/owner/repo',
       rows: [{ label: 'two', status: 'tracked', note: 'see docs/spec.md and /Users/owner/d.md' }],
     })
     const rowId = listBoards(db).find((plan) => plan.title === 'Rooted plan')!.rows[0]!.id
-    expect(linkedFiles(db)('row', rowId)).toEqual(['/Users/owner/d.md'])
+    expect(linkedFiles(db)('row', rowId)).toEqual(['/Users/owner/repo/docs/spec.md', '/Users/owner/d.md'])
   })
 })
 
@@ -812,6 +917,14 @@ describe('GET /api/remote/file through the remote entry', () => {
     writeFileSync(join(docs, 'plan.txt'), 'row file')
     mkdirSync(join(home, '.private'))
     writeFileSync(join(home, '.private', 'notes.md'), 'hidden')
+    mkdirSync(join(home, 'Site menu change (7a)'))
+    writeFileSync(join(home, 'Site menu change (7a)', '1-before-after.png'), SHOT_BYTES)
+    mkdirSync(join(home, 'repo', 'docs'), { recursive: true })
+    writeFileSync(join(home, 'repo', 'docs', 'build-log.md'), '# Build log\n')
+    writeFileSync(join(home, 'repo', 'docs', 'other.md'), 'not linked')
+    symlinkSync(join(home, '.private', 'notes.md'), join(home, 'repo', 'docs', 'secret.md'))
+    mkdirSync(join(home, '.worktrees', 'repo', 'docs'), { recursive: true })
+    writeFileSync(join(home, '.worktrees', 'repo', 'docs', 'build-log.md'), 'hidden worktree')
     db = openDb(join(dir, 'inbox.db'))
     itemId = insertItem(db, {
       project: 'p', stream: 's', agent: 'a', kind: 'note',
@@ -836,6 +949,9 @@ describe('GET /api/remote/file through the remote entry', () => {
     await entry.close()
     db.close()
   })
+
+  // a picture's bytes that read back unchanged as UTF-8, so the raw response can be compared byte for byte
+  const SHOT_BYTES = Buffer.from('\u0089PNG\r\n\u001a\n é ü (7a) ✓\n', 'utf8')
 
   const get = (path: string, kind = 'item', id = itemId, extra: Array<[string, string]> = []) =>
     rawRequest(port, { target: target(kind, id, path), headers: deviceHeaders(laptop, extra) })
@@ -866,6 +982,82 @@ describe('GET /api/remote/file through the remote entry', () => {
     const row = await get(join(docs, 'plan.txt'), 'row', rowId)
     expect(row.status).toBe(200)
     expect(row.body).toBe('row file')
+  })
+
+  it('serves a picture in a folder named with spaces and parentheses, listed alone on its line, byte for byte', async () => {
+    const shot = join(home, 'Site menu change (7a)', '1-before-after.png')
+    const id = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Menu change', context: `Shots:\n- ${shot}` })
+    const response = await get(shot, 'item', id)
+    expect(response.status).toBe(200)
+    expect(Buffer.from(response.body, 'utf8').equals(SHOT_BYTES)).toBe(true)
+    expect(response.headers['content-length']).toBe(String(SHOT_BYTES.length))
+    expect(response.headers['content-disposition']).toBe('attachment; filename="1-before-after.png"')
+    // the folder the old scanner cut it to is not linked
+    expect(await refusal(await get(shot.slice(0, shot.indexOf(' ')), 'item', id))).toEqual({ status: 404, body: { ok: false, reason: 'not_linked' } })
+  })
+
+  it('serves a repo-relative document by the path it names in the card\'s folder, and refuses the rest as an absolute path would be', async () => {
+    const repo = join(home, 'repo')
+    const id = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/build-log.md', context: 'and docs/secret.md', repo_root: repo })
+    const joined = repoFilePath(repo, 'docs/build-log.md')
+    const served = await get(joined, 'item', id)
+    expect(served.status).toBe(200)
+    expect(served.body).toBe('# Build log\n')
+    expect(served.headers['content-disposition']).toBe('attachment; filename="build-log.md"')
+    // a link that leads to a hidden file answers as a missing one
+    expect(await refusal(await get(repoFilePath(repo, 'docs/secret.md'), 'item', id))).toEqual({ status: 404, body: { ok: false, reason: 'not_found' } })
+    // a file in the same folder the card does not link
+    expect(await refusal(await get(repoFilePath(repo, 'docs/other.md'), 'item', id))).toEqual({ status: 404, body: { ok: false, reason: 'not_linked' } })
+    // the relative path itself is no request
+    expect(await refusal(await get('docs/build-log.md', 'item', id))).toEqual({ status: 400, body: { ok: false, reason: 'bad_request' } })
+    // a folder under a hidden one (a worktree in a dot-folder) stays on the hub
+    const hidden = join(home, '.worktrees', 'repo')
+    const inHidden = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/build-log.md', repo_root: hidden })
+    expect(await refusal(await get(repoFilePath(hidden, 'docs/build-log.md'), 'item', inHidden))).toEqual({ status: 415, body: { ok: false, reason: 'not_a_document' } })
+  })
+
+  // Apps' settings under a home's Library stay on the hub, by the card's path before any file system call and
+  // on the real path after links are resolved; the cloud folders a sync app keeps there are documents.
+  it('keeps apps\' settings under a home\'s Library on the hub, and serves the cloud folders there', async () => {
+    const support = join(home, 'Library', 'Application Support', 'SomeApp')
+    mkdirSync(support, { recursive: true })
+    writeFileSync(join(support, 'config.json'), '{"token":"t"}')
+    mkdirSync(join(support, 'docs'))
+    writeFileSync(join(support, 'docs', 'notes.md'), 'app notes')
+    symlinkSync(join(support, 'config.json'), join(docs, 'settings.json'))
+    const drive = join(home, 'Library', 'CloudStorage', 'Drive', 'My Drive')
+    mkdirSync(drive, { recursive: true })
+    writeFileSync(join(drive, 'Garden plan.pdf'), 'garden')
+    const icloud = join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Notes')
+    mkdirSync(icloud, { recursive: true })
+    writeFileSync(join(icloud, 'plan.md'), 'plan')
+    const containers = '/Users/owner/Library/Containers/com.example/Data/settings.json'
+    const id = insertItem(db, {
+      project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Where things live',
+      context: [
+        '- ~/Library/Application Support/SomeApp/config.json', `- ${containers}`, `- ${join(docs, 'settings.json')}`,
+        '- ~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '- ~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md',
+      ].join('\n'),
+    })
+    const notDocument = { status: 415, body: { ok: false, reason: 'not_a_document' } }
+    expect(await refusal(await get('~/Library/Application Support/SomeApp/config.json', 'item', id))).toEqual(notDocument)
+    expect(await refusal(await get(containers, 'item', id))).toEqual(notDocument)
+    // a repo-relative link whose recorded folder is in there
+    const appRoot = '/Users/owner/Library/Application Support/SomeApp'
+    const appRooted = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/notes.md', repo_root: appRoot })
+    expect(await refusal(await get(repoFilePath(appRoot, 'docs/notes.md'), 'item', appRooted))).toEqual(notDocument)
+    // a link in an ordinary folder that leads in there answers as the other refused real paths do, and so does
+    // a recorded folder in the real home's Library named by its absolute path
+    const notFound = { status: 404, body: { ok: false, reason: 'not_found' } }
+    expect(await refusal(await get(join(docs, 'settings.json'), 'item', id))).toEqual(notFound)
+    const realRooted = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Read docs/notes.md', repo_root: support })
+    expect(await refusal(await get(repoFilePath(support, 'docs/notes.md'), 'item', realRooted))).toEqual(notFound)
+    const garden = await get('~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', 'item', id)
+    expect(garden.status).toBe(200)
+    expect(garden.body).toBe('garden')
+    const plan = await get('~/Library/Mobile Documents/com~apple~CloudDocs/Notes/plan.md', 'item', id)
+    expect(plan.status).toBe(200)
+    expect(plan.body).toBe('plan')
   })
 
   it('answers each refusal with one word and nothing else', async () => {

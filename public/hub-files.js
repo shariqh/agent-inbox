@@ -11,12 +11,16 @@
 // Where it is on, a click on a listed document's file link (a chip in a card's Links strip, or the link
 // inline in a card's text) opens a copy on this Mac: the link carries the entity it belongs to
 // (`data-hub-file-kind`, `data-hub-file-id`) and says "Open a copy on this Mac: <path>" in its title. Any
-// other file keeps Copy path, and in the Links strip one line saying it opens only on the other Mac. The
+// other file keeps Copy path, and its chip reads as plain text; a press on it copies the path and says why
+// it stays on the other Mac (hubFileCopyReason), in link-open.js's status region. A
+// repo-relative link is judged, and asked for, by the path it names in its card's recorded folder
+// (source.js repoFilePath, the hub's own join), while its attributes keep the path as written. The
 // click itself is handled by public/link-open.js, the one handler for a file link, which asks `request(el)`
 // and `open(request)` here and says what happened in its own status region. `open` sends `{ kind, id,
 // path }` and nothing else: main fetches the file from the hub itself, which answers only for a path that
 // card links. Every word reaches the DOM as textContent, or escaped in static markup.
 import { esc } from './esc.js'
+import { repoFilePath } from './source.js'
 
 // the hub's list (src/remote-file.ts), compared in a test
 export const HUB_FILE_EXTENSIONS = Object.freeze([
@@ -32,6 +36,8 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 const PATH_MAX = 4096
 export const OPEN_COPY = 'Open a copy on this Mac'
 export const ONLY_THERE = 'This file opens only on the other Mac.'
+// the class of a file chip that only copies its path: it reads as plain text, not as a link
+const PLAIN = 'hub-file-plain'
 
 /** One sentence per refusal main can answer, said beside the link; anything else is HUB_FILE_FALLBACK. */
 export const HUB_FILE_REFUSALS = Object.freeze({
@@ -54,14 +60,19 @@ export function hubFileRefusal(reason) {
   return typeof reason === 'string' && Object.hasOwn(HUB_FILE_REFUSALS, reason) ? HUB_FILE_REFUSALS[reason] : HUB_FILE_FALLBACK
 }
 
+// the hub's appDataPath (src/remote-file.ts) on a card's path: under a home's Library (`~/` or
+// `/Users/<name>/`), apart from the cloud folders a sync app keeps there, are apps' settings
+const appData = (path) => /^(?:~|\/Users\/[^/]+)\/Library\/(?!(?:CloudStorage|Mobile Documents)\/)/i.test(path)
+
 /**
  * Whether a link's path may open as a copy: the hub's own rule (src/remote-file.ts linkedPathForm and
- * servablePath), so the button shows for exactly what the hub serves. Under `~/` or an allowed root, at most
+ * servablePath), so the button shows for exactly what the hub serves. Under `~/` or an allowed root but not
+ * in a home's Library other than its cloud folders, at most
  * 4,096 characters, no control character, no empty segment and none that starts with `.` (so no `.`,
  * no `..` and no hidden file or folder), its name ending in a listed extension. Main checks again.
  */
 export function hubFileListed(path) {
-  if (typeof path !== 'string' || path.length < 2 || path.length > PATH_MAX || CONTROL.test(path)) return false
+  if (typeof path !== 'string' || path.length < 2 || path.length > PATH_MAX || CONTROL.test(path) || appData(path)) return false
   let body
   if (path.startsWith('~/')) body = path.slice(2)
   else if (HUB_FILE_ROOTS.some((root) => path.startsWith(root))) body = path.slice(1)
@@ -70,6 +81,32 @@ export function hubFileListed(path) {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const dot = name.lastIndexOf('.')
   return dot > 0 && LISTED.has(name.slice(dot).toLowerCase())
+}
+
+const rooted = (root) => typeof root === 'string' && root !== ''
+// The path a link's open asks for: a repo-relative one joined to its folder, as the hub joins it. The hub
+// serves a joined path only when it starts with `/` (src/remote-file.ts cardFilePaths), so for any other
+// (a `~/` folder) there is none, and the link only copies.
+const sentPath = (path, root) => {
+  if (!rooted(root)) return path
+  const joined = repoFilePath(root, path)
+  return joined.startsWith('/') ? joined : null
+}
+
+/**
+ * Why a file link that does not open as a copy stays on the other Mac, said after "Copied the path.":
+ * a hidden segment (any that starts with `.`), then a path outside `~/` and the allowed roots or in a home's
+ * Library other than its cloud folders, then a path
+ * the rule takes but whose link names no owner (ONLY_THERE), and anything else (an unlisted type, a folder, a
+ * malformed path, a repo-relative link whose joined path the hub does not serve) as the hub's not_a_document.
+ * `path` is the link's path; `root`, a repo-relative one's folder, joined to it as the open would.
+ */
+export function hubFileCopyReason(path, root = null) {
+  if (typeof path !== 'string') return HUB_FILE_REFUSALS.not_a_document
+  const full = rooted(root) ? repoFilePath(root, path) : path
+  if (full.split('/').some((segment) => segment.startsWith('.'))) return 'Hidden files stay on the other Mac.'
+  if ((!full.startsWith('~/') && !HUB_FILE_ROOTS.some((allowed) => full.startsWith(allowed))) || appData(full)) return 'Apps and system files stay on the other Mac.'
+  return hubFileListed(sentPath(path, root)) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
 }
 
 /** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null. */
@@ -93,14 +130,13 @@ export function hubFileLinkAttrs(path, entity) {
 
 /**
  * A file chip in another Mac's Inbox: the chip and its Copy path button as one group. A listed file's
- * chip opens its copy on a click (see hubFileLinkAttrs); for any other file the group is followed by the
- * line saying it opens only there. `chip(attrs, title)` and `copy` are source.js's own escaped markup;
- * the rest is escaped here.
+ * chip opens its copy on a click (see hubFileLinkAttrs); any other file's chip carries PLAIN and keeps its
+ * title, and a press on it says why (hubFileCopyReason). `chip(attrs, title, extraClass)` and `copy` are
+ * source.js's own escaped markup; the rest is escaped here.
  */
 export function hubFileGroupHtml({ chip, copy, link, entity }) {
-  const open = hubFileLinkAttrs(link.path, entity)
-  const group = `<span class="link-file" role="group" aria-label="${esc(`File ${link.label}`)}">${open ? chip(open.attrs, open.title) : chip()}${copy}</span>`
-  return open ? group : `<span class="hub-file">${group}<span class="hub-file-note hub-file-only">${esc(ONLY_THERE)}</span></span>`
+  const open = hubFileLinkAttrs(sentPath(link.path, link.root), entity)
+  return `<span class="link-file" role="group" aria-label="${esc(`File ${link.label}`)}">${open ? chip(open.attrs, open.title) : chip('', null, PLAIN)}${copy}</span>`
 }
 
 export function installHubFiles({
@@ -163,13 +199,14 @@ export function installHubFiles({
     ready: () => ready,
     /**
      * `{ kind, id, path }` for a file link that opens its copy on a click, else null: files open here, the
-     * link carries an entity (hubFileLinkAttrs), an absolute listed path and no repository folder.
+     * link carries an entity (hubFileLinkAttrs) and a listed path; a repo-relative link's path is the one
+     * it names in its folder.
      */
     request(el) {
       if (!files || !el || !el.dataset) return null
-      const { hubFileKind: kind, hubFileId: id, linkPath: path, linkRoot: root } = el.dataset
-      if (root) return null
-      const request = { kind, id, path }
+      const { hubFileKind: kind, hubFileId: id, linkPath, linkRoot: root } = el.dataset
+      if (typeof linkPath !== 'string') return null
+      const request = { kind, id, path: sentPath(linkPath, root) }
       return valid(request) ? request : null
     },
     /**

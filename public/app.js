@@ -2803,11 +2803,9 @@ const deskOpen = installDeskOpen({
 const hubFiles = installHubFiles({ onChange: () => noteOutsideChange() })
 // the item or row a Links strip's file belongs to, while files open here; else no hub actions
 const hubFileOwner = (entity) => (hubFiles.available() ? (hubFileEntity(entity) ?? null) : null)
-// linkStripHtml's hubFiles option: a file chip's group for the entity `ownerOf(link)` names, if any
-const hubFileChips = (ownerOf) => (link, parts) => {
-  const entity = ownerOf(link)
-  return entity ? hubFileGroupHtml({ ...parts, link, entity }) : null
-}
+// linkStripHtml's hubFiles option while files open here: a file chip's group for the entity `ownerOf(link)`
+// names, or with none (a plan's own text) the plain group that only copies
+const hubFileChips = (ownerOf) => (link, parts) => (hubFiles.available() ? hubFileGroupHtml({ ...parts, link, entity: ownerOf(link) }) : null)
 
 const agentsHome = installAgentsHome({
   deskOpen: () => deskOpen,

@@ -266,10 +266,66 @@ function relativeAt(value, slash, min, to, root) {
   }
 }
 
+// A path with spaces ("…/Site menu change (7a)/1-before-after.png") links only
+// when it is a whole line or list item by itself, at most in one pair of
+// backticks: absolute under a PATH_ROOTS root or under ~/, segments of a path's
+// characters plus single inner spaces and ( ) , ' & [ ], a last segment with an
+// ASCII extension of at most 8 that has a letter (never a version: v1.2), an
+// optional :line, at most MAX_RELATIVE characters, and no command line (a word
+// starting with -, &&, or a bin or sbin folder before the first space). It must not read as a sentence that starts with a
+// path: the part before the first space is no file already (no dot in its
+// last segment: "~/a.md and b.md"), no later word opens a second path, and no
+// , . ; : stands before a space ("repo is the folder, see README.md").
+// Anything else is decided by the rules below, unchanged. The length is checked
+// before anything is read.
+// U+00A0 and U+202F are spaces inside a name, never its separator: macOS writes U+202F before AM and PM
+// in a screenshot's name.
+const SPACED_SEGMENT_RE = /^[\p{L}\p{N}\p{M}._~@%+\-(),'&[\]\u00a0\u202f]+(?: [\p{L}\p{N}\p{M}._~@%+\-(),'&[\]\u00a0\u202f]+)*$/u
+const SPACED_NAME_RE = /\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/
+const SENTENCE_MARK_RE = /[,.;:] /
+const SPACED_LINE_RE = /:(\d{1,7})(?::\d{1,7})?(?:-\d{1,7})?$/
+
+function spacedPathLine(value) {
+  let start = 0
+  let stop = value.length
+  while (start < stop && /\s/.test(value[start])) start++
+  while (stop > start && /\s/.test(value[stop - 1])) stop--
+  if (stop - start >= 2 && value[start] === '`' && value[stop - 1] === '`') {
+    start++
+    stop--
+  }
+  if (stop - start > MAX_RELATIVE) return null
+  while (stop > start && value[stop - 1] === '.') stop--
+  const text = value.slice(start, stop)
+  const space = text.indexOf(' ')
+  const folder = text.lastIndexOf('/', space)
+  if (space < 0 || text.slice(folder + 1, space).includes('.')) return null
+  if (text.slice(0, folder).split('/').some((segment) => segment === 'bin' || segment === 'sbin')) return null
+  const words = text.split(' ')
+  if (text.includes('&&') || words.some((word, i) => word.startsWith('-') || (i > 0 && (word.startsWith('/') || word.startsWith('~/'))))) return null
+  const line = SPACED_LINE_RE.exec(text)
+  const path = line ? text.slice(0, line.index) : text
+  if (SENTENCE_MARK_RE.test(path)) return null
+  let body
+  if (path.startsWith('~/')) body = path.slice(2)
+  else {
+    const slash = path.indexOf('/', 1)
+    if (path[0] !== '/' || slash < 0 || !PATH_ROOTS.has(path.slice(1, slash))) return null
+    body = path.slice(slash + 1)
+  }
+  const segments = body.split('/')
+  const ok = (segment) => segment.length <= MAX_SEGMENT && !DOTS_RE.test(segment) && SPACED_SEGMENT_RE.test(segment)
+  if (!segments.every(ok) || !SPACED_NAME_RE.test(segments[segments.length - 1])) return null
+  return { kind: 'file', start, end: stop, text, path, line: line ? Number(line[1]) : null }
+}
+
 // Every reference and path in value[from, to), in order. The characters just
 // outside the run still decide its boundaries, so a link never ends inside a
 // token the next run continues. Relative paths only with a folder (ctx.root).
+// A whole run (a line or a list item) may be one path with spaces.
 export function findPlainLinks(value, from = 0, to = value.length, ctx = {}) {
+  const spaced = from === 0 && to === value.length ? spacedPathLine(value) : null
+  if (spaced) return [spaced]
   const found = []
   const root = repoRootOf(ctx)
   let min = from

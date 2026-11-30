@@ -112,9 +112,12 @@ function hiddenPath(filePath) {
   return filePath.split('/').some((segment) => segment.startsWith('.'))
 }
 
-/** The hub's servablePath (src/remote-file.ts): a path by the hub's form rule, under `~/` or an allowed root, with a listed name and no hidden segment. */
+// the hub's appDataPath (src/remote-file.ts): a home's Library, apart from the cloud folders a sync app keeps there
+const APP_DATA = /^(?:~|\/Users\/[^/]+)\/Library\/(?!(?:CloudStorage|Mobile Documents)\/)/i
+
+/** The hub's servablePath (src/remote-file.ts): a path by the hub's form rule, under `~/` or an allowed root and not in a home's Library other than its cloud folders, with a listed name and no hidden segment. */
 function servablePath(filePath) {
-  return linkedPathForm(filePath) && (filePath.startsWith('~/') || ALLOWED_ROOTS.some((root) => filePath.startsWith(root))) && documentName(filePath.slice(filePath.lastIndexOf('/') + 1)) && !hiddenPath(filePath) && copyName(filePath) !== null
+  return linkedPathForm(filePath) && (filePath.startsWith('~/') || ALLOWED_ROOTS.some((root) => filePath.startsWith(root))) && !APP_DATA.test(filePath) && documentName(filePath.slice(filePath.lastIndexOf('/') + 1)) && !hiddenPath(filePath) && copyName(filePath) !== null
 }
 
 /** `{ kind, id, path }` from exactly one plain object with exactly those keys and a path the hub's form rule takes; else null. */

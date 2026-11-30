@@ -23,7 +23,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   references and local paths; URLs stay in `structured-text.js`, which must
   stay under 350 lines) and drawn only by `public/source.js`. Detection is
   conservative: ordinals, counters, colours, routes such as `/api/items`,
-  globs and paths with spaces stay plain. A local file is never an href: it
+  globs and paths with spaces stay plain, except a path with spaces that is a
+  whole line or list item by itself (below). A local file is never an href: it
   carries its path in an escaped `data-link-path`. `public/link-strip.js`
   lists a card's links by collecting what `renderStructuredText` renders, so
   the strip never shows a link from a fence or quarantined markup, and nothing
@@ -104,6 +105,40 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   counters (`step #12`, `run #1234`), colours, entities, versions, dates, routes such as
   `/api/items` (only known roots like `/Users`, `/home`, `/tmp` start a path), globs, and paths
   that go on across a space stay plain; every check is bounded, so a run scans in linear time.
+  One exception for spaces (#634 follow-up): when the run `findPlainLinks` gets is a whole line or
+  list item (`structured-text.js` hands each line, and each item without its marker, over as one
+  run when it holds no URL), and that run, trimmed and without at most one pair of backticks around
+  it, is exactly one path, it links whole. The path starts with `~/` or `/<root>/` (the same roots);
+  its segments are a path's characters plus single inner spaces and `( ) , ' & [ ]`, none empty,
+  dots only, longer than 255 characters or starting or ending with a space; it holds a space; its
+  last segment ends in `.` and 1 to 8 ASCII letters or digits with at least one letter (so a folder
+  never qualifies, nor a version such as `Release notes v1.2`); an optional `:line` and trailing
+  dots are read as for any path; at most 1,024 characters; and it is no command line (no word
+  starting with `-`, no `&&`). It must also not read as a sentence that starts with a path: the
+  part before the first space is no file already (its last segment has no dot, so `~/a.md and
+  ~/b.md` and `…/src/foo.ts and bar.ts` keep their links), no later word starts with `/` or `~/`
+  (a second path), and no `,` `.` `;` or `:` stands right before a space (`/Users/owner/repo is
+  the folder, see README.md` keeps its folder link; a comma or dot inside a name, as in
+  `(7a),draft` or `3.45.12 PM.png`, is fine). So `- /Users/owner/Downloads/Site menu change
+  (7a)/1-before-after.png` links the picture, where it used to link `/Users/owner/Downloads/Site`.
+  Everything else stays as it was: a spaced path in a sentence, after a label (`Shots: /Users/…`),
+  in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
+  folder, `` `cd ~/x && npm test` `` (still the bare folder) and `~/bin/tool --flag x.json` (still
+  the executable). A line whose part before the first space has a folder named `bin` or `sbin`
+  (`/usr/local/bin/node server.js`, `~/bin/tool docs/a.md`) is a program and its arguments, so it
+  keeps the links it had too; a folder whose name only starts with "bin" (`~/Desktop/bin files/a.png`)
+  still links whole. A no-break space or the narrow space macOS writes before AM and PM in a
+  screenshot's name counts as part of a name in a line that also holds an ordinary space; a line
+  whose only spaces are those characters is still cut there. Two limits are known and accepted. A sentence with no punctuation that starts
+  with a folder path and ends in a file name, such as `/Users/owner/repo has the new README.md`,
+  is read as one path (the hub then answers that it is not found). And a whole line with a wrapper
+  stays as it was: `- [ ] path`, `> path`, a quoted path, or a path followed by `,` or `;` is still
+  cut at its first space, and so is a name whose first word holds a dot or ends in a sentence mark
+  (`~/Desktop/2026.11.30 report.pdf`, `/Users/owner/Dr. Who/Plan.md`). One edge is left as it is: a spaced path followed by markup on the same
+  line (`/Users/owner/a b/c.png <div>`) links the path, because the quarantine hands the text before
+  the markup over as a run of its own. The hub runs the same scanner (`src/remote-file.ts`), so such a link is served
+  to a connecting Mac as soon as it links. Electron main's own open takes these paths as they are
+  (`normalizeLocalPath` has no rule about spaces, and `shell.openPath` gets the path as one argument).
   `structured-text.js` must stay under 350 lines (a test pins it), so new grammar goes in
   `links.js`. References and URLs become anchors through `anchorHtml`/`chipHtml` like every
   href; a local file is a control carrying its path in an escaped `data-link-path`, NEVER an

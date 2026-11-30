@@ -346,11 +346,13 @@ const rootAttr = (root) => (rootedFile(root) ? ` data-link-root="${esc(root)}"` 
 
 // #645: in another Mac's Inbox, `hub(path)` gives the attributes and the title of a link whose click opens
 // a copy of a listed file, or null (public/hub-files.js hubFileLinkAttrs, bound to the item or plan row
-// whose text holds the link); a repo-relative path, an unlisted one or no owner keeps the plain link.
+// whose text holds the link); a repo-relative path is asked about by the path it names in its folder, and
+// only when that starts with `/`, as the hub serves no other joined path; an unlisted one or no owner keeps
+// the plain link.
 export function fileLinkHtml(path, label, title, copy = false, root = null, hub = null) {
   if (typeof path !== 'string' || !path) return esc(label)
   const shown = rootedFile(root) ? repoFilePath(root, path) : path
-  const open = !rootedFile(root) && typeof hub === 'function' ? hub(path) : null
+  const open = typeof hub === 'function' && (!rootedFile(root) || shown.startsWith('/')) ? hub(shown) : null
   return `<a class="structured-link file-link" role="button" tabindex="0" data-link-kind="file" data-link-path="${esc(path)}"${rootAttr(root)}${open ? open.attrs : ''}` +
     ` title="${esc(open ? open.title : fileTitle(shown, title, copy))}">${esc(label)}</a>`
 }
@@ -365,21 +367,21 @@ const COPY_ICON = '<svg class="link-action-icon" viewBox="0 0 16 16" aria-hidden
 // In the desktop app (`actions`), a file chip also offers Reveal and Copy path:
 // two buttons carrying the same escaped path, never an href. A repo-relative
 // file (#324) carries its repository folder beside it on all three.
-// #634, #645: in another Mac's Inbox, `hubFile(link, { chip, copy })` may draw an
-// absolute file's chip around this escaped markup (public/hub-files.js,
-// hubFileGroupHtml): `chip(attrs, title)` is the chip with more attributes and
-// another title, which is how a click on a listed file opens its copy; '' or
-// null keeps the plain chip.
+// #634, #645: in another Mac's Inbox, `hubFile(link, { chip, copy })` may draw a
+// file's chip (a repo-relative one too) around this escaped markup (public/hub-files.js,
+// hubFileGroupHtml): `chip(attrs, title, extraClass)` is the chip with more
+// attributes, another title or one more class, which is how a click on a
+// listed file opens its copy; '' or null keeps the default chip.
 function fileChipHtml(link, inner, actions, copyFiles, hubFile) {
   const path = esc(link.path)
   const root = rootAttr(link.root)
   const shown = rootedFile(link.root) ? repoFilePath(link.root, link.path) : link.path
-  const chipWith = (attrs = '', title = null) => `<button type="button" class="src-chip tone-link" data-link-kind="file" data-link-path="${path}"${root}${attrs}` +
+  const chipWith = (attrs = '', title = null, extraClass = '') => `<button type="button" class="src-chip tone-link${extraClass ? ` ${esc(extraClass)}` : ''}" data-link-kind="file" data-link-path="${path}"${root}${attrs}` +
     ` title="${esc(title ?? fileTitle(shown, link.title, copyFiles))}">${inner}</button>`
   const chip = chipWith()
   const copy = `<button type="button" class="link-file-action" data-link-action="copy" data-link-path="${path}"${root}` +
     ` title="Copy path" aria-label="${esc(`Copy path: ${link.label}`)}">${COPY_ICON}</button>`
-  const hub = !rootedFile(link.root) && typeof hubFile === 'function' ? hubFile(link, { chip: chipWith, copy }) : null
+  const hub = typeof hubFile === 'function' ? hubFile(link, { chip: chipWith, copy }) : null
   if (typeof hub === 'string' && hub !== '') return hub
   if (!actions || typeof actions.reveal !== 'string') return chip
   return `<span class="link-file" role="group" aria-label="${esc(`File ${link.label}`)}">${chip}` +

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  chooseSharedProjects, getSharedLocation, insertItem, listSharedFiles, openDb, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken,
+  chooseSharedProjects, getSharedLocation, insertItem, listSharedFiles, openDb, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken, updateSharedCopy,
   type SharedCopy,
 } from '../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared-location.js'
@@ -173,18 +173,24 @@ describe('copies (§3, §6.4, §8.2)', () => {
 
   it('replaces a file changed within the hour only after it, in the same Drive file', async () => {
     const r = await rig()
+    const job = r.job()
+    r.card([r.file('first.md')])
+    await job.tick()
+    // sent 30 minutes in, and changed at once
+    r.clock.t += 30 * 60_000
     const path = r.file('plan.md', 'one')
     r.card([path])
-    const job = r.job()
     await job.tick()
-    const { id, link } = { id: files()[0]!.id, link: r.copy(real(path)).link }
+    const id = r.copy(real(path)).remote_id!
+    const link = r.copy(real(path)).link
     appendFileSync(path, ' two')
-    // a new card moves the items, so this tick scans; the hourly recheck is not due yet
-    r.clock.t += 30 * 60_000
-    r.card([r.file('other.md')])
+    // an hour in, a new card makes the job scan and recheck: the change is not an hour old yet
+    r.clock.t += 31 * 60_000
+    r.card([r.file('second.md')])
     await job.tick()
     expect(files().find((f) => f.id === id)!.revisions).toBe(1)
     r.clock.t += 61 * 60_000
+    r.card([r.file('third.md')])
     await job.tick()
     expect(files().find((f) => f.id === id)).toMatchObject({ revisions: 2, size: 7 })
     expect(fake.bytes(id)!.toString()).toBe('one two')
@@ -204,6 +210,11 @@ describe('copies (§3, §6.4, §8.2)', () => {
     await job.tick()
     expect(puts()).toBe(1)
     expect(r.copy(real(path)).mtime_ms).toBe(Math.floor(r.clock.t - 61 * 60_000))
+    // a waiting copy Drive already holds with this checksum is marked shared with no upload
+    updateSharedCopy(r.db, real(path), 'shared', { state: 'waiting' })
+    await job.tick()
+    expect(r.copy(real(path)).state).toBe('shared')
+    expect(puts()).toBe(1)
   })
 
   it('makes a binned root again at the next job’s start', async () => {
@@ -379,6 +390,8 @@ describe('two viewers (§8.2)', () => {
     await r.jobs[1]!.tick()
     expect(files().map((f) => f.name).sort()).toEqual(['a.md', 'b.md', 'c.md'])
     expect(puts()).toBe(3)
+    // the second viewer was refused the lease, so it counted no upload
+    expect(getSharedLocation(r.db).day_count).toBe(3)
   })
 
   it('leaves a copy stop() cut off uploading, until another viewer takes the expired lease', async () => {

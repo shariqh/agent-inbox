@@ -18,8 +18,9 @@ to a running session.
 
 The app is local-first infrastructure, not another agent: its core data path has no
 model calls, hosted service, or telemetry. An agent you point at Claude Code sends
-that agent's text to Anthropic, with the account `claude` is signed in with; Agent
-Inbox itself still makes no model calls. A stdio MCP server and the desktop viewer
+that agent's text to Anthropic, with the account `claude` is signed in with, and one
+you point at Copilot sends it to GitHub Copilot, on your Copilot plan; Agent Inbox
+itself still makes no model calls. A stdio MCP server and the desktop viewer
 share one SQLite database on your machine.
 
 ## What it does
@@ -777,7 +778,8 @@ yes (see [`docs/made-agents.md`](docs/made-agents.md)). `npm run meshctl -- add 
 adds an A2A agent this repo doesn't ship, by its card, as a dry run until `--apply` (#529), and
 `npm run meshctl -- call <id>` calls it (#530; see [`docs/mesh-call.md`](docs/mesh-call.md)).
 The two local agents can share one model backend: `npm run meshctl -- server add <name> …` adds a
-model server once, and each agent's profile names it (see [`docs/model-servers.md`](docs/model-servers.md)).
+model server once, and each agent's profile names it: a server at an address, Claude Code on this Mac
+(`--claude-code`) or Copilot on this Mac (`--copilot`; see [`docs/model-servers.md`](docs/model-servers.md)).
 The app's **Agent cards** tab shows the agents `mesh.json` turns on: the three built-in ones (unslop, unslop-code and request-post) and the ones you added. In the app it also adds model servers and turns unslop-code and request-post on and off, through the same command. In the app's own window on the Mac that runs your agents, its Marketplace offers **Add by address**: paste an agent's card address, check what the card says, and add exactly that card; an added agent's page has **Remove**.
 To write such an agent on `@a2a-js/sdk`, start from the agent kit and its example
 ([`docs/agent-kit.md`](docs/agent-kit.md), #539).

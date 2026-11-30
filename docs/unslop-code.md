@@ -3,7 +3,7 @@
 Agent Inbox can run a second local A2A agent, `unslop-code` (#652), beside
 [unslop](unslop.md). After a coding agent writes or edits JavaScript or TypeScript in a git
 repository, the command sends the files the change touched to the agent. The agent's model (a
-local one, or Claude Code on this Mac: see [model servers](model-servers.md)) answers with line
+local one, or Claude Code or Copilot on this Mac: see [model servers](model-servers.md)) answers with line
 numbers only, and code decides: a line goes only when the change added
 it, it holds one whole-line `//` comment and nothing else, and the guards in
 `packages/mesh/src/code-slop.ts` allow it. The result is a deletions-only patch. Code is never
@@ -61,7 +61,8 @@ Use Node 24 in every step (`fnm use 24`).
    - In place of `baseUrl` and `apiKey`, the profile can name a model server you added once with
      `meshctl server add`: `"server": "<name>"`. `enable --unslop-code --server <name>` writes it
      (and `--model <name>` sets the model); when unslop's profile names a server, the new profile
-     names the same one. See [Model servers](model-servers.md).
+     names the same one. A Copilot server needs `--model` (a name Copilot shows under `/model`).
+     See [Model servers](model-servers.md).
 
 4. Link the routing skill into the assistants' skill folders, as for unslop:
 

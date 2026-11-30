@@ -1,7 +1,8 @@
 # Model servers
 
 A **model server** is an OpenAI-compatible backend that the local agents (`unslop` and
-`unslop-code`) send their model calls to, or [Claude Code on this Mac](#claude-code-on-this-mac).
+`unslop-code`) send their model calls to, or [Claude Code on this Mac](#claude-code-on-this-mac),
+or [Copilot on this Mac](#copilot-on-this-mac).
 An agent a chat makes from a card file names one too ([docs/made-agents.md](made-agents.md)).
 You add it once, by name, and each agent's profile names it. When the server's address or key
 source changes, you change it in one place, and every agent that names it picks the change up on
@@ -16,7 +17,8 @@ the only thing that writes it; the agents only read it.
   "schema": 1,
   "servers": {
     "box": { "baseUrl": "https://models.example/llm", "apiKey": { "file": "/Users/you/.keys/box" } },
-    "cc": { "kind": "claude-code" }
+    "cc": { "kind": "claude-code" },
+    "pilot": { "kind": "copilot" }
   }
 }
 ```
@@ -27,13 +29,17 @@ the only thing that writes it; the agents only read it.
 - **`apiKey`** says where the key comes from, never the key itself: `{ "file": "/absolute/path" }`
   (a 0600 file you own), `{ "command": ["/absolute/path", "arg"] }` (run without a shell; its
   output is the key) or `{ "env": "NAME" }`. Leave it out when the server needs no key.
-- **`kind`** is only ever `"claude-code"`, alone in its server: Claude Code on this Mac, with no
-  address and no key (below). Another kind, or a kind beside `baseUrl` or `apiKey`, is refused.
+- **`kind`** is `"claude-code"` or `"copilot"`, alone in its server: Claude Code or Copilot on
+  this Mac, with no address and no key (below). Another kind, or a kind beside `baseUrl` or
+  `apiKey`, is refused.
 - At most 32 servers. A server holds only `baseUrl` and `apiKey`, or only `kind`, and the file
   only `schema` and `servers`. A file that breaks any rule is refused whole; the message names the
   rule, never a value from the file. A build older than the one that knows `kind` refuses a file
   that holds one, and then no agent can use any server: update meshctl and the agents' checkout
-  (`packages/mesh`) before you add a Claude Code server.
+  (`packages/mesh`) before you add a Claude Code server. The same goes for `copilot`: an Agent
+  Inbox app or checkout older than the release that adds that kind does not understand a
+  `servers.json` that holds a `copilot` entry, so add one on a Mac only after its app (and its
+  agents' checkout) is updated.
 
 ## In the app
 
@@ -282,6 +288,94 @@ reported as not reached. unslop gives the original back.
   sign-in says `That did not work (output).`, and one that timed out says `The server did not
   answer in time.` Use `server check` in a terminal, or update the app.
 
+## Copilot on this Mac
+
+A server can be the GitHub Copilot command (`copilot`) installed on this Mac instead of an address.
+It has no address and no key. An agent that names it makes each model call by running `copilot`
+once, signed in with your own Copilot plan: the account `copilot login` stored. No token variable
+(`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`) is passed on, so the call uses that stored
+sign-in or fails.
+
+The agent's privacy screen runs first, as for any server. What passes it goes to GitHub Copilot,
+and from there to the company whose model you name, under GitHub's terms for Copilot: for unslop
+the draft and its rules, for unslop-code windows of 20 lines around each added line. Each call is
+billed to your Copilot plan.
+
+```sh
+npm run meshctl -- server add pilot --copilot
+npm run meshctl -- server add pilot --copilot --apply
+npm run meshctl -- server check pilot
+npm run meshctl -- enable --unslop-code --server pilot --model <name> --apply
+```
+
+- `add` is a dry run until `--apply`. It says the server is `Copilot on this Mac (its model calls
+  run the copilot program)`, and in the same line `Each call sends the agent's instructions and
+  text to GitHub Copilot, on your Copilot plan.` `--copilot` takes no address, key option,
+  `--from`, `--move` or `--claude-code`.
+- The model is a name you give, and it is needed: 1 to 64 letters, digits, `.`, `_`, `:`, `/` or
+  `-`, as for a server at an address. There is no default and no fixed list, because GitHub's list
+  changes; use a name Copilot shows under `/model` in an interactive `copilot` session.
+  `enable --server pilot` without `--model` keeps a model name the profile already holds, and is
+  refused otherwise (`A Copilot server needs --model with a model name, for example the one Copilot
+  shows under /model.`). A name Copilot does not offer you fails the call. A `sampling` key in such
+  a profile is ignored, and so is the request's token limit.
+- `server check pilot` sends nothing over the network and makes no model call. It finds the
+  program and reads its version (`copilot --version`). Copilot has no way to say whether it is
+  signed in without a model call, so the check does not claim it: expect `Server pilot (Copilot on
+  this Mac): ready; copilot <version> found; its sign-in is not checked here (the first model call
+  proves it); no list of models (use a name Copilot shows under /model).`
+- `server set` is refused for such a server: it has nothing to change. `server remove` works as
+  for any server.
+- An agent makes one call at a time on such a server; a made agent rejects a second task while one
+  runs as busy.
+
+### What a Copilot call runs
+
+Each call gets a new private folder, `<mesh dir>/mesh/copilot-call/<16 hex>/` (0700), which is
+removed when the call ends, whatever the outcome, with everything Copilot wrote in it. The call
+runs without a shell, with the text on standard input:
+
+```sh
+copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable-builtin-mcps   --no-custom-instructions --no-ask-user --no-auto-update --disable-client-telemetry --no-color   --sync-session=off --log-dir <call>/logs --usage-output-file <call>/usage.json
+```
+
+- `COPILOT_HOME` is the call's own `home/` folder, so none of your Copilot settings, instructions,
+  custom agents, skills or MCP servers are read. The agent's instructions go in
+  `home/agents/inbox.agent.md`, a new 0600 file with no tools (`tools: []`), so they never appear
+  on the command line. At most 30,000 characters fit there (Copilot's limit); a longer system
+  message fails the call before anything runs.
+- Copilot's own system prompt cannot be replaced: the agent's instructions are added to it as a
+  custom agent's text, below Copilot's own rules.
+- `--excluded-tools` names every tool Copilot has (shell, file reading and editing, search, web
+  fetch, sub-agents, memory), so the model can only answer in text. `--disable-builtin-mcps` turns
+  off the built-in GitHub MCP servers and `--no-custom-instructions` the AGENTS.md family.
+  `--sync-session=off` keeps the session out of your GitHub account's history. `--no-auto-update`,
+  `--disable-client-telemetry` and `--no-color` keep the run plain.
+- The program works in the call's empty `cwd/` folder and gets only `PATH`, `HOME`, `USER`,
+  `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL` and `COPILOT_HOME`.
+- The answer is what it prints. When the whole answer is one fenced code block, the fence lines are
+  removed; anything else is kept as it is. An empty answer fails the call. The token counts come
+  from `usage.json`.
+- One call may take at most 120 seconds. At the limit the program is killed with everything it
+  started (the npm-installed `copilot` is a small loader that starts the real program).
+- A model Copilot refuses, a missing sign-in and a used-up plan all end the program with an error
+  before any answer; the agent reports `backend-request` (the same word as for a model a Claude
+  Code server refuses) and never its error sentence. Run one prompt in `copilot` yourself to see why.
+
+The agent looks for `copilot` where it looks for `claude`: each folder on its `PATH`, then
+`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.claude/local` and `~/.npm-global/bin`,
+under the same rule. No command prints where it was found.
+
+**If something's off**
+
+- `server check` says `no copilot program found that runs (looked in PATH and the usual places)`
+  (`no-program` in `--json`): install the Copilot command, or link `copilot` into one of the
+  folders above. An agent that finds none exits at once and says so.
+- Calls fail with `backend-request`: run `copilot` in a terminal, check `/model` lists the model
+  you named and that you are signed in (`/login`), then try again.
+- The app does not show this kind yet: its screens come in a later release. An app older than the
+  release that adds the kind cannot read a `servers.json` that holds a `copilot` entry.
+
 ## Output for programs (`--json`)
 
 `enable`, `disable`, `add`, `remove`, `server add`, `server set` and `server remove` take `--json`.
@@ -304,17 +398,19 @@ summary of the card: [`docs/mesh-call.md`](mesh-call.md#output-for-programs-add-
 `server list --json` prints `{ "servers": [{ "name", "kind", "baseUrl", "key", "agents" }],
 "inline": ["<agent>"], "refused"?: "<reason>" }`. `server check --json` prints `{ "server", "kind",
 "baseUrl", "key", "reachable", "failure"?, "models": [], "skipped" }`, or `{ "server", "refused" }`
-when the server cannot be checked. `kind` is `"http"` for a server with an address and
-`"claude-code"` for Claude Code on this Mac, whose rows carry `"baseUrl": ""` and `"key": "none"`;
-its check's `failure` is `no-program`, `signed-out` or `timeout`, and its `models` are `haiku`,
-`opus` and `sonnet` when it is ready.
+when the server cannot be checked. `kind` is `"http"` for a server with an address,
+`"claude-code"` for Claude Code on this Mac and `"copilot"` for Copilot on this Mac; the last two
+carry `"baseUrl": ""` and `"key": "none"`. A Claude Code check's `failure` is `no-program`,
+`signed-out` or `timeout`, and its `models` are `haiku`, `opus` and `sonnet` when it is ready. A
+Copilot check's `failure` is `no-program` or `timeout`, its `models` are always `[]`, and a ready
+one adds `"version"` when the program printed a plain version number.
 
 ## What is never printed
 
 No command prints a key, a key file's path, a key command or a key variable's name, in any mode,
-JSON included. No meshctl output, agent log or run record holds the claude program's path, the
-text sent to it or its raw answer, or anything from `claude auth status` but whether you are
-signed in. A server's address is printed only by `server list`, `server check`, `status`, and
+JSON included. No meshctl output, agent log or run record holds the claude or copilot program's
+path, the text sent to it, its raw answer or its error output, or anything from `claude auth
+status` but whether you are signed in, or from `copilot --version` but a plain version number. A server's address is printed only by `server list`, `server check`, `status`, and
 the dry run or result of the `server add` or `server set` that was given it. Model ids from
 `server check` are untrusted text, printed quoted under a fixed header. `disable --purge` of an
 agent never touches `servers.json`.

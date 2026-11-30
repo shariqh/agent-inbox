@@ -1887,7 +1887,9 @@ the list keeps its chip and the icon, a repo-relative one too, and so does a fil
 panel's strip that no item or row owns (a plan's own title or context). No sentence is printed beside it: its
 chip carries the class `hub-file-plain`, which draws it as plain text (the soft text colour and a
 neutral border, the same shape and size), so a chip that opens, which keeps its link look, and one
-that only copies can be told apart. There is no other button, listener or note. The form rule is `hubFileListed` (the hub's: `~/` or an allowed
+that only copies can be told apart. The border of that chip and of its Copy path icon is dashed (the
+same 1px), so they differ by more than colour: the two colours alone are 1.41:1 apart in light and
+1.47:1 in dark (`test/dom/hub-file-chip-css.test.ts`). There is no other button, listener or note. The form rule is `hubFileListed` (the hub's: `~/` or an allowed
 root and not a home's Library other than its cloud folders, a listed name, no hidden segment), and main asks for exactly those. Each side keeps the roots
 and the extensions in one list (`ALLOWED_ROOTS` and `DOCUMENT_EXTENSIONS` in `src/remote-file.ts` and
 `electron/hub-files.cjs`, `HUB_FILE_ROOTS` and `HUB_FILE_EXTENSIONS` in `public/hub-files.js`), and

@@ -46,18 +46,16 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(sent).not.toMatch(/animation/)
     // the sending look keeps the accent
     expect(rule('button[data-press="sending"]')).not.toMatch(/success/)
-    // its bar is drawn complete and still, in the success colour
-    const done = rule('button[data-press="sent"]::before')
-    expect(done).toMatch(/width:\s*100%/)
-    expect(done).toMatch(/bottom:\s*0/)
-    expect(done).toMatch(/background:\s*var\(--app-success\)/)
-    expect(done).toMatch(/animation:\s*none/)
-    expect(done).not.toMatch(/accent/)
+    // the bar is gone once sent: a still bar along the bottom overhung the rounded corners in a real run
+    expect(rules(block).some((r) => r.selector.trim() === 'button[data-press="sent"]::before')).toBe(false)
     // an option pill also carries a tick at its right end, in the same pseudo-element, never in its label
     const tick = rule('button.opt-pill[data-press="sent"]::before')
     expect(tick).toMatch(/content:\s*'\\2713'/)
     expect(tick).toMatch(/justify-content:\s*flex-end/)
     expect(tick).toMatch(/var\(--app-success\)/)
+    expect(tick).toMatch(/animation:\s*none/)
+    expect(tick).toMatch(/pointer-events:\s*none/)
+    expect(tick).not.toMatch(/background/)
     expect(rules(block).some((r) => /\.opt-pill/.test(r.selector) && /data-press="sent"\]::after/.test(r.selector))).toBe(false)
     expect(rule('button[data-press="held"]')).toMatch(/opacity:/)
     expect(rule('button[data-press="held"]')).toMatch(/cursor:\s*wait/)
@@ -72,6 +70,9 @@ describe('the press feedback section of public/style.css (#669)', () => {
     const sweep = rule(SWEEP)
     expect(sweep).toMatch(/position:\s*absolute/)
     expect(sweep).toMatch(/bottom:\s*0/)
+    // it starts and ends 8px inside the edges, clear of the rounded corners
+    expect(sweep).toMatch(/left:\s*8px/)
+    expect(block).toMatch(/to \{ transform: translateX\(calc\(233\.33% - 16px\)\); \}/)
     expect(sweep).toMatch(/pointer-events:\s*none/)
     expect(sweep).toMatch(/animation:\s*press-sweep [^;]*infinite/)
     // its timing comes from the motion tokens, so Calm and reduced motion scale it with the rest

@@ -323,8 +323,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 
   The look is one section of `public/style.css`. Sending is an accent border and soft accent fill
   with a thin bar sweeping along the bottom edge (a `transform`-only animation, off under
-  reduced motion and Calm). Sent is a success border and a soft success fill with the bar drawn
-  full width and still, and on an option pill a tick at its right end in the same pseudo-element:
+  reduced motion and Calm). Sent is a success border and a soft success fill with no bar (a still
+  bar overhung the rounded corners), and on an option pill a tick at its right end in the pseudo-element the sweep used:
   not the accent fill, because a recommended pill and "I've done my part" rest as solid accent, so
   that would have been their resting look. Held is dimmed with `cursor: wait`. No state changes
   a control's box or label.

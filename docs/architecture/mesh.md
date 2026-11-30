@@ -1608,7 +1608,10 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   `file`, a `command` whose first word is absolute, an `env` name of letters, digits and `_`).
   Anything else refuses the whole file with a reason code. `test/fixtures/servers-json/cases.json`
   holds the shared verdicts, run by `test/servers-json-parity.test.ts` and
-  `packages/mesh/test/servers-config.test.ts`. Reasons are fixed words, never a value.
+  `packages/mesh/test/servers-config.test.ts`. Reasons are fixed words, never a value. Any build
+  without the `copilot` kind, the current release included, refuses the whole file (`bad-kind`)
+  when it holds a Copilot server, and then no agent can use any server; the agents the app's own
+  runtime starts count.
 - **The agent** (`packages/mesh/src/agent.ts`, `backendOf`): a profile with `server` and an inline
   `baseUrl` or `apiKey`, or with neither, is a configuration error naming the profile and the
   rule. A named server is resolved when the agent starts (missing file, refused file or unknown
@@ -1667,7 +1670,10 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   --excluded-tools <COPILOT_EXCLUDED_TOOLS…> --disable-builtin-mcps --no-custom-instructions
   --no-ask-user --no-auto-update --disable-client-telemetry --no-color --sync-session=off
   --dynamic-retrieval skills=off --log-dir <call>/logs --usage-output-file <call>/usage.json`, with claudePost's environment allow-list plus
-  `COPILOT_HOME=<call>/home` (so no token variable and none of the person's Copilot settings) and
+  `COPILOT_HOME=<call>/home` (so no token variable and none of the person's settings in
+  `~/.copilot`; Copilot's program cache in `~/Library/Caches/copilot`, with the unpacked program,
+  settings an organisation manages and feature switches, is not covered by it: it is shared with
+  the person's own Copilot and each call reads and writes it) and
   `COPILOT_DISABLE_LOGIN_SHELL_ENV=1` (so it never runs `bash -l` to read the login profile; the
   check's `copilot --version` gets it too), and
   the user text on stdin. It runs in its own process group and the limit (the same 120 s cap) or
@@ -1678,7 +1684,14 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   or a spent plan: the program's stderr is never read), after output `unreachable`. Token counts
   come from `usage.json` (`tokenDetails`: input plus both cache counts, and output) and the timings
   from its `totalApiDurationMs`, shaped as claudePost shapes them. The call folder is removed in
-  every outcome, again once a killed child has closed. `server check` runs `<program> --version`
+  every outcome, again once a killed child has closed. Each `copilotPost`, when it is made (an agent
+  or made agent starting) and before each call, sweeps its call root (`sweepCalls`): a folder named
+  with exactly 16 hex characters, last changed over the call's time limit plus one minute ago, is a
+  dead caller's and is removed, without following a link or touching another name; and `made-agent
+  --try`, the one path that calls it outside an agent's stop path, ends its call on `SIGINT`,
+  `SIGTERM` and `SIGHUP`, then exits by that signal. A program whose file starts with `#!/usr/bin/env
+  node` (the npm install) is started as `process.execPath <program> …` (`launchOf`, also for the
+  check), so no `node` the child's `PATH` finds runs first. `server check` runs `<program> --version`
   (the same environment, 10 s, 64 KiB) and keeps only a plain version number (`no-program`,
   `timeout`): Copilot cannot report its sign-in without a model call, so the check says the first
   call proves it, and lists no models.
@@ -1696,7 +1709,8 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   the profile already holds one of the three). `server add <name> --copilot` writes `{ "kind":
   "copilot" }`, its dry run saying in the same line that each call sends the agent's instructions
   and text to GitHub Copilot on the person's Copilot plan; `server set` refuses it; `enable
-  --server` naming one needs `--model` unless the profile already holds a plain name, and `enable
+  --server` naming one needs `--model` unless the profile already holds a plain name and its server
+  is already a Copilot server, and `enable
   --unslop-code` that would copy unslop's Copilot server into a new profile needs it too. `server
   list --json` rows and `server check --json` carry `kind` (`http`, `claude-code` or `copilot`); a
   Claude Code or Copilot row keeps `baseUrl: ""` and `key: "none"`, the shape the released bridge

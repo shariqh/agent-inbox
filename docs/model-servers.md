@@ -35,8 +35,10 @@ the only thing that writes it; the agents only read it.
 - At most 32 servers. A server holds only `baseUrl` and `apiKey`, or only `kind`, and the file
   only `schema` and `servers`. A file that breaks any rule is refused whole; the message names the
   rule, never a value from the file. A build older than the one that knows `kind` refuses a file
-  that holds one, and then no agent can use any server: update meshctl and the agents' checkout
-  (`packages/mesh`) before you add a Claude Code or Copilot server. The app's own screens do not
+  that holds one, and any build without the `copilot` kind, the current release included, refuses
+  the whole file when it holds a Copilot server. Either way no agent can use any server, those
+  the app's own runtime starts included: update meshctl and the agents' checkout (`packages/mesh`)
+  before you add a Claude Code or Copilot server. The app's own screens do not
   know the `copilot` kind yet. Until a version that does is installed, a Mac whose servers file
   holds a Copilot server shows no server list in the app, so add one only where the command line is
   enough.
@@ -334,15 +336,20 @@ npm run meshctl -- enable --unslop-code --server pilot --model <name> --apply
 ### What a Copilot call runs
 
 Each call gets a new private folder, `<mesh dir>/mesh/copilot-call/<16 hex>/` (0700), which is
-removed when the call ends, whatever the outcome, with everything Copilot wrote in it. The call
-runs without a shell, with the text on standard input:
+removed when the call ends, whatever the outcome, with everything Copilot wrote in it. A folder
+left by a caller that died mid-call (a crash, a kill) is removed when an agent next starts on the
+server or makes a call, once it is over three minutes old. The call runs without a shell, with
+the text on standard input:
 
 ```sh
 copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable-builtin-mcps   --no-custom-instructions --no-ask-user --no-auto-update --disable-client-telemetry --no-color   --sync-session=off --dynamic-retrieval skills=off --log-dir <call>/logs   --usage-output-file <call>/usage.json
 ```
 
 - `COPILOT_HOME` is the call's own `home/` folder, so none of your Copilot settings, instructions,
-  custom agents, skills or MCP servers are read. The agent's instructions go in
+  custom agents or MCP servers in `~/.copilot` are read. It does not cover Copilot's program cache
+  in `~/Library/Caches/copilot` (the unpacked program, settings an organisation manages, feature
+  switches): that folder is shared with your own Copilot, and each call reads and writes it. The
+  agent's instructions go in
   `home/agents/inbox.agent.md`, a new 0600 file with no tools (`tools: []`), so they never appear
   on the command line. At most 30,000 characters fit there (Copilot's limit); a longer system
   message fails the call before anything runs.
@@ -371,7 +378,9 @@ copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable
 
 The agent looks for `copilot` by the rule it uses for `claude`: each folder on its `PATH`, then
 `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and `~/.npm-global/bin` (not
-`~/.claude/local`, which is Claude Code's own folder). No command prints where it was found.
+`~/.claude/local`, which is Claude Code's own folder). No command prints where it was found. When
+the file found starts with `#!/usr/bin/env node`, as the npm install does, it is run with the
+agent's own Node rather than whichever `node` comes first on `PATH`.
 
 **If something's off**
 

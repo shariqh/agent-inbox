@@ -1251,6 +1251,32 @@ describe('an @sessions approval and the press look (#669)', () => {
     expect(pressedControls()).toEqual([])
   })
 
+  it('answered through the app’s bridge, its launch-only menu is no press either (review N3)', async () => {
+    const api = launchBridge()
+    db = freshDb()
+    const id = launchAsk(db)
+    const link = slowLink()
+    const bridge = await bootApp(db, { interceptFetch: link.intercept })
+    await changedPollTick(db)
+    click(row(id))
+    await settle()
+    const card = row(id)!
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week']) {
+      expect(buttonLabelled(label, card)!.hasAttribute('data-press-scope'), label).toBe(false)
+    }
+    // a snooze in flight shows no press and holds nothing: the pill still answers through the bridge
+    click(buttonLabelled('Tomorrow', card))
+    await settle()
+    expect(bridge.posts.filter((p) => p.url.includes('/snooze'))).toHaveLength(1)
+    expect(pressedControls()).toEqual([])
+    click(buttonLabelled('Deny', row(id)!))
+    await settle()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    link.post('/snooze').pass()
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+
   it('answered anywhere else is a press, and so is the launch-only menu beside it (press: the ask)', async () => {
     const api = launchBridge({ available: false })
     db = freshDb()

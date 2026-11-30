@@ -12139,7 +12139,8 @@ function answerEl(it, { surface = null } = {}) {
       (until) => snoozeAsk(entry, until),
       `${keyPrefix}item:${it.id}`,
       surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
-      { ...(surface ? { label: 'More…' } : {}), press: it.id },
+      // the same scope as its pills: none when the app's own bridge answers it (review N3)
+      { ...(surface ? { label: 'More…' } : {}), press: pillScope },
     ))
     return wrap
   }

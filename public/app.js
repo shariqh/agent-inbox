@@ -1426,18 +1426,44 @@ function writeErrorEl(id) {
   el.dataset.errorFor = id
   // announced when showWriteError() rewrites it in place, as #321's notice does
   el.setAttribute('role', 'status')
-  el.textContent = writeErrors[id] ?? '' // never innerHTML — this text is rendered beside agent-authored content
-  el.hidden = !writeErrors[id]
+  const msg = liveWriteError(id)
+  el.textContent = msg // never innerHTML — this text is rendered beside agent-authored content
+  el.hidden = !msg
   return el
+}
+
+// #669 (review F1): a press's reason is about its ask as it was when the control was pressed, so
+// it is dropped once that ask moves: a question's answer or status, a row's revision, action or
+// mark. Every other sentence in the slot stays as it always has.
+const pressReasonStates = {} // item/row id → the ask's state its press reason is about
+
+function askPressState(id) {
+  const item = freshItem(id)
+  if (item) return JSON.stringify([item.status, draftAnswerOf(item)])
+  const row = currentRow(id)?.row
+  return row ? JSON.stringify([row.revision, row.action_version ?? null, row.handled_at ?? null]) : null
+}
+
+function liveWriteError(id) {
+  if (id in pressReasonStates && pressReasonStates[id] !== askPressState(id)) {
+    delete pressReasonStates[id]
+    delete writeErrors[id]
+  }
+  return writeErrors[id] ?? ''
 }
 
 // Also paints into the slot already on screen: a restored draft suspends the
 // poll (spec §10), so waiting for the next render would show the human nothing.
-function showWriteError(id, msg) {
-  // #669: a failed press's reason stands while its handler finishes; a sentence of the handler's own replaces it
-  msg = msg || presses.reason(id)
+// `askState`: given for a press's reason, the state of the ask that press was about.
+function showWriteError(id, msg, askState = undefined) {
+  // #669: a failed press's reason stands while its handler finishes, and while its ask is as it
+  // was; a sentence of the handler's own replaces it
+  if (!msg && id in pressReasonStates && presses.reason(id)) msg = presses.reason(id)
+  else if (msg && askState !== undefined) pressReasonStates[id] = askState
+  else delete pressReasonStates[id]
   if (msg) writeErrors[id] = msg
   else delete writeErrors[id]
+  msg = liveWriteError(id)
   for (const el of document.querySelectorAll(`.write-error[data-error-for="${CSS.escape(id)}"]`)) {
     el.textContent = msg
     el.hidden = !msg
@@ -1463,6 +1489,8 @@ const LAUNCH_ASK_REFUSED = 'Not sent — approve this from Agent Inbox’s own w
 // A new control that writes for an ask uses pressBtn() or press(), never a bare btn().
 const presses = createPresses()
 let pressing = null // the token of the press whose handler is running its first, synchronous part
+// scope → { token, state }: the ask as it was when its live press started (review F1)
+const pressAskStates = new Map()
 
 // `run` is the control's handler; `scope` null runs it as it is (no press look, no limit).
 // `held` runs instead of it when the lock holds the press. The one place a press starts, so
@@ -1476,6 +1504,7 @@ async function press(scope, control, run, { held = null } = {}) {
   }
   try {
     showWriteError(scope, '') // a new press clears the last reason
+    pressAskStates.set(scope, { token, state: askPressState(scope) }) // what its reason will be about
     paintPresses(scope)
     const outer = pressing
     pressing = token
@@ -1488,6 +1517,7 @@ async function press(scope, control, run, { held = null } = {}) {
     return await work
   } finally {
     presses.end(token)
+    if (pressAskStates.get(scope)?.token === token) pressAskStates.delete(scope)
     paintPresses(scope)
   }
 }
@@ -1498,7 +1528,7 @@ function pressAnswered(token, outcome) {
   if (scope === null) return
   paintPresses(scope)
   const reason = presses.reason(scope)
-  if (reason) showWriteError(scope, reason)
+  if (reason) showWriteError(scope, reason, pressAskStates.get(scope)?.state ?? null)
 }
 
 // Marks `el` as `control` of the ask `scope` and draws the press state it has now.
@@ -1537,7 +1567,7 @@ function keepHeldDraft(scope, typed, tokens) {
 
 // A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control.
 function pressRefused(scope) {
-  if (presses.live(scope)) showWriteError(scope, PRESS_FAILED)
+  if (presses.live(scope)) showWriteError(scope, PRESS_FAILED, pressAskStates.get(scope)?.state ?? null)
 }
 // An app launch's approval (#412 step 3): only its driver closes it, after the
 // app's own window answers, so the page draws no Resolve or Dismiss for it.

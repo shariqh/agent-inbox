@@ -432,7 +432,7 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, io: { out: (t
     return 1
   }
   io.err(`made-agent: ${id} listening on http://127.0.0.1:${made.port}/\n`)
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void made.stop('signal'))
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, () => void made.stop('signal'))
   io.err(`made-agent: stopped (${await made.exited})\n`)
   return 0
 }

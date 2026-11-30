@@ -338,7 +338,9 @@ npm run meshctl -- enable --unslop-code --server pilot --model <name> --apply
 Each call gets a new private folder, `<mesh dir>/mesh/copilot-call/<16 hex>/` (0700), which is
 removed when the call ends, whatever the outcome, with everything Copilot wrote in it. A folder
 left by a caller that died mid-call (a crash, a kill) is removed when an agent next starts on the
-server or makes a call, once it is over three minutes old. The call runs without a shell, with
+server or makes a call, once it is over three minutes old. A trial run (`new --try`) keeps its
+folder in the system's temporary folder instead: stopped with Ctrl-C it removes it, and after a
+kill it stays there until the system clears that folder. The call runs without a shell, with
 the text on standard input:
 
 ```sh

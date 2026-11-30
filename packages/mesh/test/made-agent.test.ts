@@ -455,7 +455,7 @@ describe('serving a made agent (D2)', () => {
     const busy = await post(port, send('notes'))
     expect(busy.result.task.status.message.parts[1].data).toEqual({ code: 12, status: 'busy', reason: 'backend-5xx' })
 
-    agent.child.kill('SIGTERM')
+    agent.child.kill('SIGHUP')
     expect(await agent.exited).toBe(0)
     expect(agent.stderr()).toBe(`made-agent: ${ID} listening on http://127.0.0.1:${port}/\nmade-agent: stopped (signal)\n`)
     const logs = readdirSync(join(dir, 'mesh', 'logs')).map((f) => readFileSync(join(dir, 'mesh', 'logs', f), 'utf8')).join('')

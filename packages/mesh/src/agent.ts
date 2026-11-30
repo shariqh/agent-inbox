@@ -358,7 +358,8 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, write: (text:
     return 1
   }
   write(`agent-inbox-wrap: ${profile} listening on http://127.0.0.1:${agent.port}\n`)
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void agent.stop('signal'))
+  // SIGHUP too: a closed terminal must not leave a model call's own process group running
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, () => void agent.stop('signal'))
   write(`agent-inbox-wrap: stopped (${await agent.exited})\n`)
   return 0
 }

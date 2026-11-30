@@ -145,15 +145,18 @@ describe('copilotPost (Copilot as a model server)', () => {
   })
 
   it('unslop-code on a Copilot server reads a fenced answer as it reads a plain one', async () => {
+    const SLOPPY = 'export function one(): number {\n  // Return one\n  return 1\n}\n'
     const outcome = async (stdout: string): Promise<unknown> => {
       const f = fake({ stdout, usage: usage() })
       const post = copilotPost({ program: f.program, env: ENV, root: scratch('copilot-root-') })
-      const result = await runCodeSlop({ files: [{ path: 'a.ts', text: 'export const a = 1 // one\n', added: [1] }] }, { profile: { baseUrl: 'http://127.0.0.1:9/copilot', model: 'gpt-6-luna' }, post })
+      const result = await runCodeSlop({ files: [{ path: 'a.ts', text: SLOPPY, added: [1, 2, 3, 4] }] }, { profile: { baseUrl: 'http://127.0.0.1:9/copilot', model: 'gpt-6-luna' }, post })
       return { code: result.code, status: result.status, files: result.files.map((r) => r.status), calls: f.seen().length }
     }
-    const plain = await outcome('{"remove":[1],"keep":[],"suggest":[]}\n')
-    expect(plain).toMatchObject({ code: 0, calls: expect.any(Number) })
-    expect(await outcome('```json\n{"remove":[1],"keep":[],"suggest":[]}\n```\n')).toEqual(plain)
+    const plain = await outcome('{"remove":[2],"keep":[],"suggest":[]}\n')
+    // the comment is really removed, so an answer the reader could not read would end differently
+    expect(plain).toMatchObject({ code: 0, status: 'cleaned', files: ['cleaned'] })
+    expect(await outcome('```json\n{"remove":[2],"keep":[],"suggest":[]}\n```\n')).toEqual(plain)
+    expect(await outcome('no answer here\n')).not.toEqual(plain)
   })
 
   it('a fenced answer reaches the caller with its fence; an answer with no usage file has no counts and no timings', async () => {

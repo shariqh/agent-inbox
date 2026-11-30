@@ -138,7 +138,8 @@ describe('the sealed file', () => {
       ['a folder', (file) => mkdirSync(file)],
       ['open to the group', (file) => put(file, JSON.stringify(sealed()), 0o640)],
       ['open to others', (file) => put(file, JSON.stringify(sealed()), 0o604)],
-      ['over 16 KiB', (file) => put(file, JSON.stringify(sealed({ saved_at: 'x'.repeat(16 * 1024) })))],
+      // a well-formed file, padded past the limit with trailing spaces
+      ['over 16 KiB', (file) => put(file, JSON.stringify(sealed()).padEnd(16 * 1024 + 1))],
       ['not UTF-8', (file) => put(file, Buffer.from([0x7b, 0xff, 0xfe, 0x7d]))],
       ['not JSON', (file) => put(file, '{"schema": 1,')],
       ['an array', (file) => put(file, '[1]')],

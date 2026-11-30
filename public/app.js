@@ -1573,18 +1573,23 @@ function keepHeldDraft(scope, typed, tokens) {
 
 // A refusal its handler explains with `msg` (review P2): the press's look and lock end in the same
 // tick, not after the reload that follows. PRESS_FAILED, the page's own reason, is tied to the
-// ask's state (review F1); a sentence of the handler's own stands as it always has.
-function showRefusal(scope, msg) {
+// ask's state (review F1); a sentence of the handler's own stands as it always has. `token` is the
+// press the refused write was made for (review P3); a refusal of any other write ends no press.
+function showRefusal(scope, msg, token = pressAskStates.get(scope)?.token) {
   const live = pressAskStates.get(scope)
+  const mine = live && token != null && live.token === token ? live : null
   const own = msg !== PRESS_FAILED
-  if (live && presses.refused(live.token, own ? '' : msg) !== null) paintPresses(scope)
+  if (mine && presses.refused(mine.token, own ? '' : msg) !== null) paintPresses(scope)
   if (own) showWriteError(scope, msg)
-  else showWriteError(scope, msg, live?.state ?? null)
+  else showWriteError(scope, msg, mine?.state ?? null)
 }
 
-// A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control.
-function pressRefused(scope) {
-  if (presses.live(scope)) showRefusal(scope, PRESS_FAILED)
+// A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control,
+// only when that write was made for `token`, the ask's live press: a staged dismiss calls act() too.
+function pressRefused(scope, token) {
+  if (token != null && pressAskStates.get(scope)?.token === token && presses.live(scope)) {
+    showRefusal(scope, PRESS_FAILED, token)
+  }
 }
 // An app launch's approval (#412 step 3): only its driver closes it, after the
 // app's own window answers, so the page draws no Resolve or Dismiss for it.
@@ -4906,11 +4911,12 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
 // draft the card closes (§2.1) and the ask waits in its closed fold.
 async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {}) {
   const ask = entryEntity(entry)
+  const forPress = pressing // the press this write is made for, if any (#669, review P3)
   const res = await postJSON(url, body)
   if (res === null) return
-  if (refusal && !res.ok) showRefusal(ask.id, refusal)
+  if (refusal && !res.ok) showRefusal(ask.id, refusal, forPress)
   else if (refusal) showWriteError(ask.id, '')
-  else if (!res.ok) pressRefused(ask.id)
+  else if (!res.ok) pressRefused(ask.id, forPress)
   // A row snooze moves the revision but leaves the ask's words alone, so a draft
   // on it stays in its editor and follows the row (#636, which replaced #272's
   // move to the unsent responses).
@@ -5332,7 +5338,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
           requestDraftRecovery(null)
           showWriteError(r.id, '')
         } else {
-          showRefusal(r.id, ROW_CHANGED_REFUSAL)
+          showRefusal(r.id, ROW_CHANGED_REFUSAL, forPress)
         }
         await reloadAndPaint()
         return
@@ -12904,13 +12910,14 @@ function moreButton(section, remaining) {
 // counting a resolved item. A badge that outlives its subject is a badge nobody
 // trusts (tenet 2). Also reached by the 5s staged dismiss.
 async function act(id, action) {
+  const forPress = pressing // the press this write is made for; none for the staged dismiss (#669, review P3)
   const res = await postJSON(`/api/items/${id}/${action}`)
   if (res === null) return // network failure — postJSON already signaled it
   if (res.ok === false && res.reason === 'launch_ask') {
-    showRefusal(id, LAUNCH_ASK_REFUSED)
+    showRefusal(id, LAUNCH_ASK_REFUSED, forPress)
     return
   }
-  if (res.ok === false) pressRefused(id)
+  if (res.ok === false) pressRefused(id, forPress)
   await reloadAndPaint()
 }
 

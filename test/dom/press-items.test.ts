@@ -587,3 +587,26 @@ describe('a held control says so (#669, review A11Y-1)', () => {
     expect(document.querySelectorAll(`[data-press-scope="${id}"][aria-disabled]`)).toHaveLength(0)
   })
 })
+
+describe('a refusal reason belongs to its own press (#669, review P3)', () => {
+  it('a staged dismiss refused while an option is in flight neither says PRESS_FAILED nor ends that press', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { link } = await openAsk(db, id)
+
+    click(pill(id, 'Hold'))
+    // the staged ✕ (the dismiss key) is not a press; its send calls act() five seconds later
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'x', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(5_100)
+    await settle()
+    expect(link.held.some((post) => post.url.includes('/dismiss'))).toBe(true)
+    link.post('/dismiss').refuse()
+    await settle()
+    expect(slotText(id)).toBe('')
+    expect(pressOf(pill(id, 'Hold'))).toEqual(['sending', 'true'])
+    expect(pressOf(pill(id, 'Ship it'))).toEqual(['held', null])
+    link.post('/reply').pass()
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+})

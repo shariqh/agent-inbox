@@ -41,7 +41,7 @@ export interface SharedProvider {
   startSignIn(client: SharedClient, signal?: AbortSignal): Promise<SignInStart>
   pollSignIn(client: SharedClient, deviceCode: string, signal?: AbortSignal): Promise<SignInPoll>
   refresh(client: SharedClient, refreshToken: string, signal?: AbortSignal): Promise<{ accessToken: string; expiresInS: number }>
-  /** true only on a 200; never throws */
+  /** true on a 200, or on a 400 invalid_token (the token was already dead); never throws */
   revoke(refreshToken: string, signal?: AbortSignal): Promise<boolean>
   whoAmI(access: string, signal?: AbortSignal): Promise<{ id: string; email: string | null }>
   check(access: string, id: string, signal?: AbortSignal): Promise<{ usable: boolean; link: string | null }>

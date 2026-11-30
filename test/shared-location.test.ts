@@ -4,12 +4,12 @@
 // poll's timers are injected, so a poll runs only when the test fires it.
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { chooseSharedProjects, getSharedLocation, openDb, recordSharedCard, setSharedConnection, takeSharedDayToken } from '../src/store.js'
+import { chooseSharedProjects, getSharedLocation, openDb, recordSharedCard, setSharedConnection, setSharedFolders, takeSharedDayToken } from '../src/store.js'
 import { createSharedLocation, hubDay, type Schedule, type SharedLocation } from '../src/shared-location.js'
 import { googleDrive, testEndpoints } from '../src/shared-google.js'
 import { SEALED_FILE, readSealedFile, testVault, writeSealedFile, type Vault } from '../src/shared-vault.js'
@@ -268,13 +268,15 @@ describe('Connect refusals (§9.3)', () => {
     const r = rig()
     fake.fail({ route: 'device', count: 1, status: 401, error: 'invalid_client' })
     expect(await r.shared.connect(client)).toEqual({ ok: false, reason: 'bad_client' })
+    // a client is kept only once a sign-in with it succeeds
+    expect(await r.shared.connect({})).toEqual({ ok: false, reason: 'no_client' })
     fake.fail({ route: 'device', count: 1, status: 403, error: 'rate_limit_exceeded' })
-    expect(await r.shared.connect({})).toEqual({ ok: false, reason: 'busy' })
+    expect(await r.shared.connect(client)).toEqual({ ok: false, reason: 'busy' })
     fake.fail({ route: 'device', count: 1, status: 400, error: 'invalid_scope' })
-    expect(await r.shared.connect({})).toEqual({ ok: false, reason: 'refused' })
+    expect(await r.shared.connect(client)).toEqual({ ok: false, reason: 'refused' })
     expect(await rig({ fetchImpl: () => Promise.reject(new Error('down')) }).shared.connect(client)).toEqual({ ok: false, reason: 'offline' })
     // a second Connect while the first is starting
-    const [first, second] = await Promise.all([r.shared.connect({}), r.shared.connect({})])
+    const [first, second] = await Promise.all([r.shared.connect(client), r.shared.connect(client)])
     expect(first).toEqual({ ok: true, state: 'waiting' })
     expect(second).toEqual({ ok: false, reason: 'busy' })
   })
@@ -333,18 +335,11 @@ describe('Disconnect (§5.1)', () => {
     expect(r.shared.status()).toMatchObject({ state: 'disconnected', problem: null, account: null, client: { id: FAKE_CLIENT.id } })
   })
 
-  it('says revoke_failed when Google does not answer 200, and stays unreadable from unreadable', async () => {
+  it('says revoke_failed when Google does not answer 200', async () => {
     const r = await connected()
     fake.fail({ route: 'revoke', count: 1, status: 500 })
-    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false })
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false, problem: 'revoke_failed' })
     expect(r.shared.status()).toMatchObject({ state: 'disconnected', problem: 'revoke_failed' })
-    writeFileSync(fileOf(r), 'garbage', { mode: 0o600 })
-    setSharedConnection(r.db, { state: 'connected', account_id: 'perm-owner' })
-    const again = rig({ dir: r.dir, db: r.db })
-    expect(await again.shared.disconnect()).toEqual({ ok: true, told_google: false })
-    expect(again.shared.state()).toBe('unreadable')
-    expect(readFileSync(fileOf(r), 'utf8')).toBe('garbage')
-    expect(getSharedLocation(r.db).state).toBe('disconnected')
   })
 })
 
@@ -385,7 +380,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     expect(r.shared.status().today).toMatchObject({ files: 1, bytes: 7 })
   })
 
-  it('while unreadable, shows no client even after a sign-in with a new one failed, and a Disconnect leaves the file', async () => {
+  it('while unreadable, shows no client even after a sign-in with a new one failed, and leaves the file as it was', async () => {
     const r = rig()
     writeFileSync(fileOf(r), 'garbage', { mode: 0o600 })
     const again = rig({ dir: r.dir, db: r.db })
@@ -393,10 +388,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     fake.deny(again.shared.status().code!.user_code)
     await firePoll(again)
     expect(again.shared.status()).toMatchObject({ state: 'unreadable', client: null })
-    const before = readFileSync(fileOf(r), 'utf8')
-    again.clock.t += 60_000
-    await again.shared.disconnect()
-    expect(readFileSync(fileOf(r), 'utf8')).toBe(before)
+    expect(readFileSync(fileOf(r), 'utf8')).toBe('garbage')
   })
 
   it('a late 401 never turns a disconnected hub into needs_reconnect', () => {
@@ -416,12 +408,8 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     await expect(r.shared.accessToken()).rejects.toMatchObject({ word: 'auth' })
   })
 
-  it('a poll Google answers busy ends the sign-in with busy; a who-am-I that fails keeps its word', async () => {
+  it('a who-am-I that fails keeps its word', async () => {
     const r = rig()
-    await r.shared.connect(client)
-    fake.fail({ route: 'token', count: 1, status: 503 })
-    await firePoll(r)
-    expect(r.shared.status()).toMatchObject({ state: 'disconnected', problem: 'busy' })
     const down = rig({ fetchImpl: (input, init) => (String(input).includes('/drive/v3/about') ? Promise.reject(new Error('down')) : fetch(input, init)) })
     await down.shared.connect(client)
     fake.approve(down.shared.status().code!.user_code)
@@ -451,13 +439,14 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     expect([body.files.length, body.more, body.files[0]!.path]).toEqual([2000, 1, '/tmp/f2000.md'])
   })
 
-  it('a Connect with a new client drops the old token: a Disconnect after it fails has nothing to revoke', async () => {
+  it('a Connect with a new client keeps the old token until its own arrives: a Disconnect after it fails revokes the old one', async () => {
     const r = await connected()
     setSharedConnection(r.db, { state: 'needs_reconnect' })
     await r.shared.connect(client)
     fake.deny(r.shared.status().code!.user_code)
     await firePoll(r)
-    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false })
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: true })
+    expect(fake.state().refresh_tokens).toBe(0)
   })
 })
 
@@ -564,6 +553,117 @@ describe('the routes (§9)', () => {
   })
 })
 
+describe('the sign-in tells the truth (R5)', () => {
+  it('Disconnect while the sealed file can’t be read removes it, says revoke_failed, and leaves nothing of the old token on disk', async () => {
+    const r = await connected()
+    const sealedToken = (readSealedFile(fileOf(r)) as { ok: true; value: { refresh_token: string } }).value.refresh_token
+    // read with another vault: unreadable, while the database still says connected
+    const again = rig({ dir: r.dir, db: r.db, vault: { ...testVault(), open: () => { throw new Error('locked') } } })
+    expect(again.shared.state()).toBe('unreadable')
+    expect(await again.shared.disconnect()).toEqual({ ok: true, told_google: false, problem: 'revoke_failed' })
+    expect(again.shared.status()).toMatchObject({ state: 'disconnected', problem: 'revoke_failed' })
+    expect(readSealedFile(fileOf(r))).toEqual({ ok: false, reason: 'missing' })
+    expect(getSharedLocation(r.db)).toMatchObject({ state: 'disconnected', account_id: null })
+    for (const name of readdirSync(r.dir)) if (statSync(join(r.dir, name)).isFile()) expect(readFileSync(join(r.dir, name), 'latin1')).not.toContain(sealedToken)
+    // a garbage file goes too; a newer one is never touched
+    writeFileSync(fileOf(r), 'garbage', { mode: 0o600 })
+    const garbage = rig({ dir: r.dir, db: r.db })
+    expect(await garbage.shared.disconnect()).toMatchObject({ ok: true, problem: 'revoke_failed' })
+    expect(readSealedFile(fileOf(r))).toEqual({ ok: false, reason: 'missing' })
+    writeFileSync(fileOf(r), JSON.stringify({ schema: 2, refresh_token: 'kept' }), { mode: 0o600 })
+    const newer = rig({ dir: r.dir, db: r.db })
+    expect(await newer.shared.disconnect()).toMatchObject({ ok: true, problem: 'revoke_failed' })
+    expect(readFileSync(fileOf(r), 'utf8')).toContain('kept')
+    expect(newer.shared.state()).toBe('unreadable')
+  })
+
+  it('a refresh answered invalid_client sets needs_reconnect with the problem bad_client', async () => {
+    const r = await connected()
+    r.shared.dropAccess()
+    fake.fail({ route: 'token', count: 1, status: 401, error: 'invalid_client' })
+    await expect(r.shared.accessToken()).rejects.toMatchObject({ word: 'bad_client' })
+    expect(r.shared.status()).toMatchObject({ state: 'needs_reconnect', problem: 'bad_client' })
+    await connected(r)
+    expect(r.shared.status().problem).toBeNull()
+  })
+
+  it('a Connect with a new client that is refused, cancelled, cut off by a restart or offline leaves the file, the account, the copies, links and folders as they were', async () => {
+    const r = await connected()
+    chooseSharedProjects(r.db, { all: true, names: [] })
+    recordSharedCard(r.db, 'item', 'i1', 'app', [{ path: '/tmp/kept.md', real_path: '/private/tmp/kept.md' }], '2026-11-30T12:00:00.000Z')
+    r.db.prepare(`UPDATE shared_copies SET state = 'shared', remote_id = 'drive-kept'`).run()
+    setSharedFolders(r.db, { root_id: 'root-1', root_link: null, folders: { app: 'folder-1' } })
+    setSharedConnection(r.db, { state: 'needs_reconnect' })
+    const file = readFileSync(fileOf(r), 'utf8')
+    const before = () => [JSON.stringify(getSharedLocation(r.db)), JSON.stringify(r.db.prepare('SELECT * FROM shared_copies').all()), JSON.stringify(r.db.prepare('SELECT * FROM shared_links').all())]
+    const was = before()
+    const other = { client_id: 'other-client', client_secret: 'other-secret' }
+    // refused by Google before the code; offline; refused after the code; cancelled while waiting
+    fake.fail({ route: 'device', count: 1, status: 401, error: 'invalid_client' })
+    expect(await r.shared.connect(other)).toEqual({ ok: false, reason: 'bad_client' })
+    const down = rig({ dir: r.dir, db: r.db, fetchImpl: () => Promise.reject(new Error('down')) })
+    expect(await down.shared.connect(other)).toEqual({ ok: false, reason: 'offline' })
+    await r.shared.connect(client)
+    fake.deny(r.shared.status().code!.user_code)
+    await firePoll(r)
+    await r.shared.connect(client)
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false })
+    // cut off by a restart while the code is shown
+    await r.shared.connect(client)
+    expect(readFileSync(fileOf(r), 'utf8')).toBe(file)
+    expect(before()).toEqual(was)
+    const restarted = rig({ dir: r.dir, db: r.db })
+    expect(restarted.shared.state()).toBe('needs_reconnect')
+    expect(before()).toEqual(was)
+    // and the same account reconnects into the same folders
+    await connected(restarted)
+    expect(getSharedLocation(r.db)).toMatchObject({ root_id: 'root-1', folders: { app: 'folder-1' } })
+    expect(r.db.prepare('SELECT remote_id FROM shared_copies').pluck().all()).toEqual(['drive-kept'])
+  })
+
+  it('a poll answered 5xx or 429 keeps the sign-in waiting, until the code’s own expiry', async () => {
+    const r = rig()
+    await r.shared.connect(client)
+    fake.fail({ route: 'token', count: 1, status: 503 })
+    expect(await firePoll(r)).toBe(5_000)
+    expect(r.shared.status()).toMatchObject({ state: 'waiting', problem: null })
+    fake.fail({ route: 'token', count: 1, status: 429 })
+    expect(await firePoll(r)).toBe(10_000)
+    expect(r.shared.state()).toBe('waiting')
+    fake.approve(r.shared.status().code!.user_code)
+    expect(await firePoll(r)).toBe(20_000)
+    expect(r.shared.state()).toBe('connected')
+  })
+
+  it('a Cancel while the first request is in flight is honoured when it returns', async () => {
+    let release = () => {}
+    let held = false
+    const r = rig({ fetchImpl: (input, init) => {
+      if (!held && String(input).endsWith('/device/code')) {
+        held = true
+        return new Promise<Response>((resolve) => { release = () => resolve(fetch(input, init)) })
+      }
+      return fetch(input, init)
+    } })
+    const connecting = r.shared.connect(client)
+    await waitUntil(() => held, 'the device-code request')
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false })
+    release()
+    expect(await connecting).toEqual({ ok: false, reason: 'cancelled' })
+    expect(r.shared.status()).toMatchObject({ state: 'disconnected', code: null, problem: null })
+    expect(r.timers.filter((t) => t.live)).toEqual([])
+  })
+
+  it('Disconnect after the token died (needs_reconnect from invalid_grant) counts the revoke as done', async () => {
+    const r = await connected()
+    fake.revokeAll()
+    r.shared.dropAccess()
+    await expect(r.shared.accessToken()).rejects.toMatchObject({ word: 'invalid_grant' })
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: true })
+    expect(r.shared.status()).toMatchObject({ state: 'disconnected', problem: null })
+  })
+})
+
 describe('only the app’s own window drives the sign-in: the gate secret (R1)', () => {
   const ROUTES: Array<[string, string, unknown]> = [
     ['GET', '/api/shared-location', undefined],
@@ -667,7 +767,7 @@ describe('only the app’s own window drives the sign-in: the gate secret (R1)',
 })
 
 describe('the sealed file it writes', () => {
-  it('is written over by a Connect with a client when unreadable, and never over a newer schema', async () => {
+  it('is written over by a Connect with a client when unreadable, once its tokens arrive', async () => {
     const r = rig()
     await writeSealedFile(fileOf(r), {
       schema: 1, vault: 'test', endpoints: 'google', client_id: 'old', client_secret: 'test:eA==', refresh_token: null, saved_at: 'x',
@@ -675,7 +775,10 @@ describe('the sealed file it writes', () => {
     const again = rig({ dir: r.dir, db: r.db })
     expect(again.shared.state()).toBe('unreadable')
     expect(await again.shared.connect(client)).toEqual({ ok: true, state: 'waiting' })
+    expect(readSealedFile(fileOf(r))).toMatchObject({ ok: true, value: { endpoints: 'google', client_id: 'old' } })
+    fake.approve(again.shared.status().code!.user_code)
+    await firePoll(again)
     const file = readSealedFile(fileOf(r))
-    expect(file.ok && file.value).toMatchObject({ endpoints: 'test', client_id: FAKE_CLIENT.id, refresh_token: null })
+    expect(file.ok && file.value).toMatchObject({ endpoints: 'test', client_id: FAKE_CLIENT.id, refresh_token: expect.stringMatching(/^test:/) })
   })
 })

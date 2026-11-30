@@ -417,12 +417,13 @@ describe('outcomes (§6.5)', () => {
     expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0, remote_id: second.id })
   })
 
-  it('makes a binned project folder again once, in the same tick', async () => {
+  it('makes a binned project folder again at its next hourly check', async () => {
     const r = await rig()
     r.card([r.file('a.md')])
     const job = r.job()
     await job.tick()
     fake.trash(getSharedLocation(r.db).folders.app!)
+    r.clock.t += 61 * 60_000
     const b = r.file('b.md')
     r.card([b])
     await job.tick()
@@ -589,9 +590,9 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     await job.tick()
     expect(r.copy(real(b)).state).toBe('shared')
     expect(getSharedLocation(r.db).folders.app).not.toBe(first)
-    // both binned in the middle of a job: the root is made again too
-    fake.trash(getSharedLocation(r.db).folders.app!)
+    // a project folder Drive says is gone sends the root to be checked again: binned, it is made again too
     fake.trash(getSharedLocation(r.db).root_id!)
+    fake.fail({ route: 'start', count: 1, status: 404 })
     const c = r.file('c.md')
     r.card([c])
     await job.tick()
@@ -1062,6 +1063,67 @@ describe('an upload’s result is never lost (R4)', () => {
     r.clock.t += 2 * 3_600_000
     await job.tick()
     expect(files()).toHaveLength(1)
+  })
+})
+
+describe('the sign-in and the folders tell the truth (R5)', () => {
+  it('a refresh answered invalid_client: needs_reconnect, the tick ends, the copy put back, nothing charged', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    r.shared.dropAccess()
+    fake.fail({ route: 'token', count: 1, status: 401, error: 'invalid_client' })
+    await r.job().tick()
+    expect(r.shared.status()).toMatchObject({ state: 'needs_reconnect', problem: 'bad_client', paused: null })
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0 })
+    expect(getSharedLocation(r.db).day_count).toBe(0)
+  })
+
+  it('Disconnect stops the job’s upload before it tells Google', async () => {
+    const gates = { put: false, revoke: false, releaseRevoke: () => {} }
+    let aborted = false
+    const r = await rig({ fetchImpl: (input, init) => {
+      if (init?.method === 'PUT' && !gates.put) {
+        gates.put = true
+        return new Promise<Response>((_resolve, reject) => init.signal!.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')) }))
+      }
+      if (String(input).endsWith('/revoke')) {
+        gates.revoke = true
+        return new Promise<Response>((resolve) => { gates.releaseRevoke = () => resolve(fetch(input, init)) })
+      }
+      return fetch(input, init)
+    } })
+    r.card([r.file('a.md')])
+    const job = r.job()
+    r.shared.onChange(() => job.nudge())
+    const ticking = job.tick()
+    await waitUntil(() => gates.put, 'the PUT')
+    const disconnecting = r.shared.disconnect()
+    await waitUntil(() => gates.revoke, 'the revoke')
+    expect(aborted).toBe(true)
+    gates.releaseRevoke()
+    expect(await disconnecting).toEqual({ ok: true, told_google: true })
+    await ticking
+    expect(files()).toEqual([])
+  })
+
+  it('a root binned while the job runs gets a new root at the next hourly check, not copies filed into the bin for ever', async () => {
+    const r = await rig()
+    r.card([r.file('a.md')])
+    const job = r.job()
+    await job.tick()
+    const first = getSharedLocation(r.db).root_id!
+    fake.trash(first)
+    r.clock.t += 61 * 60_000
+    const b = r.file('b.md')
+    r.card([b])
+    await job.tick()
+    const s = getSharedLocation(r.db)
+    expect(s.root_id).not.toBe(first)
+    const bFile = files().find((f) => f.name === 'b.md')!
+    expect(bFile).toMatchObject({ trashed: false, parents: [s.folders.app] })
+    expect(folders().find((f) => f.id === s.folders.app)).toMatchObject({ parents: [s.root_id], trashed: false })
+    expect(r.copy(real(b))).toMatchObject({ state: 'shared', remote_id: bFile.id })
   })
 })
 

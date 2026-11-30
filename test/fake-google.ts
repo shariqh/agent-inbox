@@ -84,6 +84,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     deny: (userCode: string) => setDevice(userCode, 'denied'),
     expire: () => { for (const d of devices.values()) if (d.status === 'pending') d.status = 'expired' },
     revokeAll: () => { refreshTokens = new Set(); accessTokens = new Map() },
+    // binning a folder bins what is in it: `trashedNow` reads a file as binned when it or a folder above it is
     trash: (id: string) => { const f = files.get(id); if (f) f.trashed = true },
     account: (a: { id: string | null; email: string | null }) => { who = { ...a } },
     reset: () => {
@@ -94,11 +95,16 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
   function setDevice(userCode: string, status: Device['status']) {
     for (const d of devices.values()) if (d.userCode === userCode && d.status === 'pending') d.status = status
   }
+  function trashedNow(f: FakeFile, seen = new Set<string>()): boolean {
+    if (f.trashed) return true
+    seen.add(f.id)
+    return f.parents.some((p) => { const parent = files.get(p); return parent !== undefined && !seen.has(p) && trashedNow(parent, seen) })
+  }
   function state(): FakeState {
     const all = [...files.values()]
     return {
-      folders: all.filter((f) => f.mimeType === FOLDER).map(({ id, name, parents, trashed }) => ({ id, name, parents, trashed })),
-      files: all.filter((f) => f.mimeType !== FOLDER).map(({ bytes: _bytes, ...f }) => f),
+      folders: all.filter((f) => f.mimeType === FOLDER).map((f) => ({ id: f.id, name: f.name, parents: f.parents, trashed: trashedNow(f) })),
+      files: all.filter((f) => f.mimeType !== FOLDER).map(({ bytes: _bytes, ...f }) => ({ ...f, trashed: trashedNow(files.get(f.id)!) })),
       refresh_tokens: refreshTokens.size,
       log: log.map((entry) => ({ ...entry })),
     }
@@ -119,7 +125,9 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
   const oauthError = (res: ServerResponse, status: number, error: string) => send(res, status, { error, error_description: 'fake' })
   const driveError = (res: ServerResponse, status: number, reason: string) =>
     send(res, status, { error: { code: status, message: 'fake', errors: [{ reason, message: 'fake' }] } })
-  const usable = (id: string | undefined) => { const f = id ? files.get(id) : undefined; return f && !f.trashed ? f : null }
+  const usable = (id: string | undefined) => { const f = id ? files.get(id) : undefined; return f && !trashedNow(f) ? f : null }
+  // a create under a binned parent is made, in the bin (as the research says Drive does); a missing parent is 404
+  const exists = (id: string | undefined) => (id ? files.get(id) ?? null : null)
   const folderLink = (id: string) => `${url}/drive/folders/${id}`
   const fileLink = (id: string) => `${url}/file/d/${id}/view`
 
@@ -210,7 +218,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     if (route === 'get') {
       const f = files.get(path.split('/').pop() ?? '')
       if (!f) return driveError(res, 404, 'notFound')
-      const answer: Record<string, unknown> = { id: f.id, trashed: f.trashed, webViewLink: f.mimeType === FOLDER ? folderLink(f.id) : fileLink(f.id) }
+      const answer: Record<string, unknown> = { id: f.id, trashed: trashedNow(f), webViewLink: f.mimeType === FOLDER ? folderLink(f.id) : fileLink(f.id) }
       if (rule?.link !== undefined) answer.webViewLink = rule.link ?? undefined
       return send(res, 200, answer)
     }
@@ -218,7 +226,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       const meta = json(body)
       const parents = Array.isArray(meta?.parents) ? (meta.parents as string[]) : []
       if (meta?.mimeType !== FOLDER || typeof meta.name !== 'string') return driveError(res, 400, 'badRequest')
-      if (parents.some((p) => !usable(p))) return driveError(res, 404, 'notFound')
+      if (parents.some((p) => !exists(p))) return driveError(res, 404, 'notFound')
       const id = token('folder')
       files.set(id, { id, name: meta.name, mimeType: FOLDER, parents, trashed: false, size: 0, md5: null, sha256: null, revisions: 0, bytes: null })
       return send(res, 200, { id, webViewLink: folderLink(id) })
@@ -233,7 +241,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       let session: Session
       if (route === 'start') {
         const parents = Array.isArray(meta.parents) ? (meta.parents as string[]) : []
-        if (typeof meta.name !== 'string' || parents.length !== 1 || !usable(parents[0])) return driveError(res, 404, 'notFound')
+        if (typeof meta.name !== 'string' || parents.length !== 1 || !exists(parents[0])) return driveError(res, 404, 'notFound')
         session = { fileId: null, name: meta.name, parents, mime, length }
       } else {
         const f = usable(path.split('/').pop())

@@ -14,7 +14,7 @@ import type { Hono } from 'hono'
 import { isReservedProject } from '../public/reserved-projects.js'
 import { chooseSharedProjects, clearSharedAccount, getSharedLocation, setSharedConnection, sharedCounts, SHARED_DAY_BYTES, SHARED_DAY_FILES } from './store.js'
 import { ProviderError, type SharedClient, type SharedProvider } from './shared-provider.js'
-import { readSealedFile, SEALED_FILE, vaultKind, writeSealedFile, type Vault } from './shared-vault.js'
+import { readSealedFile, removeSealedFile, SEALED_FILE, vaultKind, writeSealedFile, type Vault } from './shared-vault.js'
 
 export type SharedLocationState = 'unavailable' | 'unreadable' | 'disconnected' | 'waiting' | 'connected' | 'needs_reconnect'
 export interface SharedStatus {
@@ -40,7 +40,8 @@ export interface SharedLocation {
   state(): SharedLocationState
   status(): SharedStatus
   connect(body: unknown): Promise<{ ok: true; state: 'waiting' } | Refusal>
-  disconnect(): Promise<{ ok: true; told_google: boolean } | Refusal>
+  /** `problem: 'revoke_failed'` when a token was held that Google was not told about */
+  disconnect(): Promise<{ ok: true; told_google: boolean; problem?: 'revoke_failed' } | Refusal>
   chooseProjects(body: unknown): { ok: true } | Refusal
   /** throws ProviderError */
   accessToken(): Promise<string>
@@ -110,8 +111,9 @@ export function createSharedLocation(o: {
   let token: string | null = null
   let access: { token: string; until: number } | null = null
   let refreshing: Promise<string> | null = null
+  // `saved` is the client the sealed file gets once the sign-in's tokens arrive, not before
   let code: { deviceCode: string; userCode: string; address: string; expiresAt: number; intervalMs: number; client: SharedClient
-    before: 'unreadable' | null; timer: { cancel(): void } | null } | null = null
+    saved: { id: string; sealedSecret: string }; before: 'unreadable' | null; timer: { cancel(): void } | null } | null = null
   let starting = false
   let pause: { reason: string; until: number } | null = null
   // a sign-in's generation: a Disconnect or a new Connect ends the one in flight
@@ -166,7 +168,8 @@ export function createSharedLocation(o: {
     try {
       answer = await provider.pollSignIn(c.client, c.deviceCode)
     } catch (error) {
-      if (error instanceof ProviderError && error.word === 'offline') {
+      // a network error or a busy answer (5xx, 429): the sign-in keeps waiting; the code's own expiry ends it
+      if (error instanceof ProviderError && (error.word === 'offline' || error.word === 'busy')) {
         c.intervalMs = Math.min(c.intervalMs * 2, POLL_MAX_MS)
         return nextPoll(g)
       }
@@ -186,9 +189,13 @@ export function createSharedLocation(o: {
     }
     const stored = getSharedLocation(db).account_id
     if (stored !== null && stored !== who.id) return endSignIn(g, 'other_account', received)
+    // the sign-in's client goes into the sealed file only now, with its tokens
+    const before = saved
+    saved = c.saved
     try {
       await save(vault!.seal(received))
     } catch (error) {
+      saved = before
       return endSignIn(g, (error as Error).message === 'newer_file' ? 'newer_file' : 'no_keychain', received)
     }
     if (g !== generation) {
@@ -224,6 +231,7 @@ export function createSharedLocation(o: {
     }
     try {
       let next: SharedClient
+      let nextSaved: { id: string; sealedSecret: string }
       if ('client_id' in asked) {
         if (!provider.clientIdOk(asked.client_id)) return refuse('bad_client_id')
         if (!SECRET.test(asked.client_secret)) return refuse('bad_client_secret')
@@ -234,15 +242,10 @@ export function createSharedLocation(o: {
         } catch {
           return refuse('no_keychain')
         }
-        const before = saved
-        saved = { id: asked.client_id, sealedSecret }
-        try {
-          await save(null)
-        } catch (error) {
-          saved = before
-          return refuse((error as Error).message === 'newer_file' ? 'newer_file' : 'refused')
-        }
-        token = null
+        // a newer file is never written over: refused now, though the new client is written only once its tokens arrive
+        const current = readSealedFile(file)
+        if (!current.ok && current.reason === 'newer') return refuse('newer_file')
+        nextSaved = { id: asked.client_id, sealedSecret }
         next = { id: asked.client_id, secret: asked.client_secret }
       } else {
         if (saved === null) return refuse('no_client')
@@ -252,16 +255,20 @@ export function createSharedLocation(o: {
         } catch {
           return refuse('no_keychain')
         }
+        nextSaved = saved
       }
+      // a Cancel (Disconnect) while the first request is in flight ends this sign-in when it returns
+      const g = ++generation
       let started
       try {
         started = await provider.startSignIn(next)
       } catch (error) {
+        if (g !== generation) return { ok: false, reason: 'cancelled' }
         const word = error instanceof ProviderError ? error.word : 'refused'
         return refuse(word === 'bad_client' || word === 'busy' || word === 'offline' || word === 'blocked' ? word : 'refused')
       }
-      const g = ++generation
-      code = { deviceCode: started.deviceCode, userCode: started.userCode, address: started.address, client: next,
+      if (g !== generation) return { ok: false, reason: 'cancelled' }
+      code = { deviceCode: started.deviceCode, userCode: started.userCode, address: started.address, client: next, saved: nextSaved,
         expiresAt: now() + started.expiresInS * 1000, intervalMs: started.intervalS * 1000, before: held === 'unreadable' ? 'unreadable' : null, timer: null }
       nextPoll(g)
       return { ok: true, state: 'waiting' }
@@ -270,25 +277,33 @@ export function createSharedLocation(o: {
     }
   }
 
-  async function disconnect(): Promise<{ ok: true; told_google: boolean } | Refusal> {
+  async function disconnect(): Promise<{ ok: true; told_google: boolean; problem?: 'revoke_failed' } | Refusal> {
     if (state() === 'unavailable') return UNAVAILABLE
-    if (code !== null) {
-      // the Cancel of a sign-in that is waiting for its code
+    if (code !== null || starting) {
+      // the Cancel of a sign-in that is waiting for its code, or for its first answer
       endSignIn(generation, null)
       generation++
       return { ok: true, told_google: false }
     }
     generation++
     const had = token
+    const unreadable = held === 'unreadable'
     token = null
     access = null
     refreshing = null
-    const told = had !== null && (await provider.revoke(had))
-    if (held !== 'unreadable' && saved !== null) await save(null).catch(() => {})
+    // the job stops first: the change aborts its requests in flight, then Google is told
     clearSharedAccount(db)
-    problem = had !== null && !told ? 'revoke_failed' : null
     changed()
-    return { ok: true, told_google: told }
+    const told = had !== null && (await provider.revoke(had))
+    if (unreadable) {
+      // a token that can't be read can't be revoked: nothing of it stays on disk (a newer file is left alone)
+      if (await removeSealedFile(file).catch(() => false)) {
+        held = null
+        saved = client = null
+      }
+    } else if (saved !== null) await save(null).catch(() => {})
+    problem = unreadable || (had !== null && !told) ? 'revoke_failed' : null
+    return problem === null ? { ok: true, told_google: told } : { ok: true, told_google: told, problem: 'revoke_failed' }
   }
 
   function markNeedsReconnect(): void {
@@ -323,7 +338,11 @@ export function createSharedLocation(o: {
           access = { token: fresh.accessToken, until: now() + fresh.expiresInS * 1000 }
           return fresh.accessToken
         } catch (error) {
-          if (error instanceof ProviderError && error.word === 'invalid_grant') markNeedsReconnect()
+          // a dead token, or a client deleted or with a new secret: the person must Connect again
+          if (error instanceof ProviderError && (error.word === 'invalid_grant' || error.word === 'bad_client')) {
+            markNeedsReconnect()
+            if (error.word === 'bad_client') problem = 'bad_client'
+          }
           throw error
         } finally {
           refreshing = null

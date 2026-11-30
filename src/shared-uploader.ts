@@ -31,7 +31,8 @@ const BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000]
 // the attempts after which a copy gives up until its file changes
 const GIVE_UP = 8
 // trouble with the account or the link: before the bytes leave, it pauses the job and puts the copy back
-const PAUSE_WORDS = new Set(['offline', 'busy', 'storage_full', 'upload_host', 'bad_client'])
+// (a client Google refuses, `bad_client`, ends the tick too, as a sign-in to renew)
+const PAUSE_WORDS = new Set(['offline', 'busy', 'storage_full', 'upload_host'])
 const MIME: Record<string, string> = {
   '.md': 'text/markdown', '.markdown': 'text/markdown', '.txt': 'text/plain', '.log': 'text/plain', '.json': 'application/json',
   '.yaml': 'application/yaml', '.yml': 'application/yaml', '.csv': 'text/csv', '.tsv': 'text/tab-separated-values', '.pdf': 'application/pdf',
@@ -72,8 +73,10 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
   let lastFull = 0
   let lastRecheck = 0
   let domains = ''
-  let rootChecked = false
-  const folderChecked = new Set<string>()
+  // when the root and each project folder were last found usable: each is checked again after an hour
+  let rootCheckedAt: number | null = null
+  const folderCheckedAt = new Map<string, number>()
+  const recent = (at: number | null | undefined): boolean => at !== null && at !== undefined && now() - at < HOUR_MS
   let controller = new AbortController()
   let timer: NodeJS.Timeout | null = null
   let pause: { reason: string; until: number } | null = null
@@ -157,38 +160,41 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     }
   }
 
-  /** The project's Drive folder, made (with the root) when absent or no longer usable. */
+  /**
+   * The project's Drive folder, made (with the root) when absent or no longer usable. The root and each
+   * folder are checked (a binned one, or one in a binned folder, is not usable) at most once an hour.
+   */
   async function projectFolder(project: string, signal: AbortSignal): Promise<string> {
     let s = getSharedLocation(db)
     let root = s.root_id
-    if (root !== null && !rootChecked) {
-      if (!(await provider.check(await shared.accessToken(), root, signal)).usable) root = null
-      rootChecked = root !== null
+    if (root !== null && !recent(rootCheckedAt)) {
+      if ((await provider.check(await shared.accessToken(), root, signal)).usable) rootCheckedAt = now()
+      else root = null
     }
     if (root === null) {
       const made = await provider.makeFolder(await shared.accessToken(), { name: 'Agent Inbox', parentId: null }, signal)
       setSharedFolders(db, { root_id: made.id, root_link: made.link, folders: {} })
-      rootChecked = true
-      folderChecked.clear()
+      rootCheckedAt = now()
+      folderCheckedAt.clear()
       s = getSharedLocation(db)
       root = made.id
     }
     // an own key only: a project named `constructor` or `__proto__` is a name like any other
     let id = Object.hasOwn(s.folders, project) ? s.folders[project]! : null
-    if (id !== null && !folderChecked.has(project) && !(await provider.check(await shared.accessToken(), id, signal)).usable) id = null
+    if (id !== null && !recent(folderCheckedAt.get(project)) && !(await provider.check(await shared.accessToken(), id, signal)).usable) id = null
     if (id === null) {
       id = (await provider.makeFolder(await shared.accessToken(), { name: folderName(project), parentId: root }, signal)).id
       setSharedFolders(db, { root_id: root, root_link: s.root_link, folders: { ...s.folders, [project]: id } })
     }
-    folderChecked.add(project)
+    if (!recent(folderCheckedAt.get(project))) folderCheckedAt.set(project, now())
     return id
   }
   function forgetFolder(project: string): void {
     const s = getSharedLocation(db)
     const { [project]: _gone, ...folders } = s.folders
     setSharedFolders(db, { root_id: s.root_id, root_link: s.root_link, folders })
-    folderChecked.delete(project)
-    rootChecked = false
+    folderCheckedAt.delete(project)
+    rootCheckedAt = null
   }
 
   /** The file's Drive name, chosen once: its own, or with its folder's name when the project has it already. */
@@ -217,7 +223,7 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
         if (word === 'auth' && !authRetried) {
           authRetried = true
           shared.dropAccess()
-        } else if (word === 'auth' || word === 'invalid_grant') {
+        } else if (word === 'auth' || word === 'invalid_grant' || word === 'bad_client') {
           shared.markNeedsReconnect()
           throw new Halted('reconnect')
         } else if (word === 'not_found' && remoteId !== null) {

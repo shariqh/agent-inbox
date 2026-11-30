@@ -204,7 +204,7 @@ describe('the sign-in requests', () => {
     expect(await word(drive.refresh(FAKE_CLIENT, refresh))).toBe('invalid_grant')
   })
 
-  it('revoke: true only on a 200, false otherwise, and it never throws', async () => {
+  it('revoke: true on a 200, or on a 400 invalid_token (already dead), false otherwise, and it never throws', async () => {
     await fresh()
     const { refresh } = await signIn()
     sent = []
@@ -213,7 +213,12 @@ describe('the sign-in requests', () => {
     expect(sent[0]!.headers.authorization).toBeUndefined()
     expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({ token: refresh })
     expect(fake.state().refresh_tokens).toBe(0)
-    expect(await drive.revoke(refresh)).toBe(false)
+    // the stand-in answers 400 invalid_token for a token that is already dead, as Google does: nothing is left to revoke
+    expect(await drive.revoke(refresh)).toBe(true)
+    fake.fail({ route: 'revoke', count: 1, status: 400, error: 'invalid_request' })
+    expect(await drive.revoke('r')).toBe(false)
+    fake.fail({ route: 'revoke', count: 1, status: 500, error: 'invalid_token' })
+    expect(await drive.revoke('r')).toBe(false)
     expect(await googleDrive(testEndpoints('http://127.0.0.1:9'), async () => { throw new TypeError('fetch failed') }).revoke('r')).toBe(false)
   })
 })
@@ -234,7 +239,7 @@ describe('the Drive requests', () => {
     expect(await word(drive.whoAmI('access-not-its-own'))).toBe('auth')
   })
 
-  it('make a folder and check it: the root has no parent, a project folder has the root; a binned parent is parent_gone', async () => {
+  it('make a folder and check it: the root has no parent, a project folder has the root; a binned one is not usable, nor what is in it; a missing parent is parent_gone', async () => {
     await fresh()
     const { access } = await signIn()
     sent = []
@@ -256,8 +261,14 @@ describe('the Drive requests', () => {
     expect([sent[0]!.method, sent[0]!.url]).toEqual(['GET', `${fake.url}/drive/v3/files/${project.id}?fields=id%2Ctrashed%2CwebViewLink`])
     fake.trash(root.id)
     expect(await drive.check(access, root.id)).toEqual({ usable: false, link: null })
+    // binning a folder bins what is in it
+    expect(await drive.check(access, project.id)).toEqual({ usable: false, link: null })
+    expect(sent.at(-1)!.url).toContain('fields=id%2Ctrashed%2CwebViewLink')
     expect(await drive.check(access, 'no-such-id')).toEqual({ usable: false, link: null })
-    expect(await word(drive.makeFolder(access, { name: 'another', parentId: root.id }))).toBe('parent_gone')
+    // a folder made in a binned one is made, in the bin
+    const binned = await drive.makeFolder(access, { name: 'another', parentId: root.id })
+    expect(await drive.check(access, binned.id)).toEqual({ usable: false, link: null })
+    expect(await word(drive.makeFolder(access, { name: 'another', parentId: 'no-such-id' }))).toBe('parent_gone')
     // an id that could leave the path is never sent
     sent = []
     expect(await word(drive.check(access, '../about'))).toBe('refused')
@@ -324,9 +335,11 @@ describe('the Drive requests', () => {
     // the check says usable but the PATCH finds nothing: not_found
     fake.fail({ route: 'patch', count: 1, status: 404, error: 'notFound' })
     expect(await word(drive.upload(access, { remoteId: third.id, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('x') }))).toBe('not_found')
-    // a new file into a binned folder: parent_gone
+    // a new file into a missing folder: parent_gone; into a binned one: made, in the bin
+    expect(await word(drive.upload(access, { remoteId: null, name: 'b.md', parentId: 'no-such-id', mime: 'text/markdown', bytes: Buffer.from('x') }))).toBe('parent_gone')
     fake.trash(root.id)
-    expect(await word(drive.upload(access, { remoteId: null, name: 'b.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('x') }))).toBe('parent_gone')
+    const inBin = await drive.upload(access, { remoteId: null, name: 'b.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('x') })
+    expect(await drive.check(access, inBin.id)).toEqual({ usable: false, link: null })
   })
 
   it('a 404 on the bytes starts the session again once, then is busy', async () => {
@@ -664,11 +677,13 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     expect(await word(scripted(() => json(200, { expires_in: 3599 })).provider.refresh(FAKE_CLIENT, 'r'))).toBe('refused')
   })
 
-  it('refresh with a client Google refuses is bad_client; revoke is true on exactly 200', async () => {
+  it('refresh with a client Google refuses is bad_client; revoke is true on exactly 200, or a 400 invalid_token', async () => {
     await fresh()
     const { refresh } = await signIn()
     expect(await word(drive.refresh({ id: FAKE_CLIENT.id, secret: 'wrong' }, refresh))).toBe('bad_client')
     expect(await scripted(() => new Response(null, { status: 204 })).provider.revoke('r')).toBe(false)
+    expect(await scripted(() => json(401, { error: 'invalid_token' })).provider.revoke('r')).toBe(false)
+    expect(await scripted(() => json(400, { error: 'invalid_token' })).provider.revoke('r')).toBe(true)
   })
 
   it('a folder with no parent that Drive answers 404 is refused, not parent_gone', async () => {

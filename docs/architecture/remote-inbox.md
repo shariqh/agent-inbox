@@ -2020,16 +2020,24 @@ counts stay.
 
 **The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's device flow: Connect
 asks for a code, the person enters it on any device, the service polls at Google's interval (+5 s
-for each `slow_down`, doubled after a network error, at most 60 s, ended at the deadline), then
-asks who signed in. The address Google gives for typing the code must be `https` on `google.com`
+for each `slow_down`, doubled after a network error or a 5xx or 429, at most 60 s, ended at the
+deadline), then asks who signed in. A Cancel (Disconnect) while the first request is in flight is
+honoured when it returns (`cancelled`). A client typed at Connect goes into the sealed file only
+once its tokens arrive, so a Connect that is refused, cancelled or cut off by a restart leaves the
+old file, the account, the copies, the links and the folder ids as they were. The address Google gives for typing the code must be `https` on `google.com`
 or a sub-domain of it (with the test switch, a loopback address), else Connect is `refused`.
 Memory-only states: `unavailable` (no vault, or an invalid test switch),
 `unreadable` (the sealed file or the Keychain can't be used; the database is not written) and
 `waiting`. A different Google account than the one stored is refused (`other_account`); a token
-received for a sign-in that then fails is revoked. A refresh answering `invalid_grant`, or a second
-401 after a fresh refresh, is `needs_reconnect`: the queue waits, no attempt is counted, and the
-scan still runs. Disconnect revokes the token when it can read one (`revoke_failed` when Google does
-not answer 200), drops it from the file and keeps the client. The access token is cached until a
+received for a sign-in that then fails is revoked. A refresh answering `invalid_grant`, or
+`invalid_client` (the client deleted or its secret changed; the problem word `bad_client`), or a
+second 401 after a fresh refresh, is `needs_reconnect`: the queue waits, no attempt is counted, and
+the scan still runs. Disconnect first stops the job (its requests in flight are aborted), then
+revokes the token when it can read one (`revoke_failed` when Google answers neither 200 nor 400
+`invalid_token`, which means the token was already dead), drops it from the file and keeps the
+client. When the sealed file or the Keychain can't be read, Disconnect removes the file (unless a
+newer Agent Inbox wrote it) and says `revoke_failed`, since a token that can't be read can't be
+revoked. The access token is cached until a
 minute before it expires, with one shared refresh.
 
 **Secrets.** The client secret and the refresh token are kept only sealed, in
@@ -2074,8 +2082,9 @@ path, `openLinkedFile`, the same file by device and inode), read whole and hashe
 already holds with that MD5 is marked shared with no upload, and one Drive holds with no good link
 has its metadata asked, with no bytes sent. Files go to `Agent Inbox/<project>/`,
 named `basename`, or `<stem> (<folder>)<ext>` when the project has that name already; folders are
-kept by id, so renaming or moving them in Drive changes nothing, and a binned root or project folder
-is made again. A replace keeps the Drive id and link. When the bytes' answer is lost (the PUT timed
+kept by id, so renaming or moving them in Drive changes nothing. The root and each project folder are
+checked again once an hour (a binned folder, or one inside a binned folder, is not usable, since
+Drive accepts a new file there) and made again when not usable. A replace keeps the Drive id and link. When the bytes' answer is lost (the PUT timed
 out, or its 200 was not JSON or had no id), the same attempt asks the upload session what it holds
 (an empty PUT with `Content-Range: bytes */<size>`, Google's documented status query); a file it
 names is the answer, so the retry makes no second Drive file; it is sent with `redirect: 'manual'`, so
@@ -2134,7 +2143,7 @@ four. Agents read the copies: `pending` items and rows and a titled `board_get`'
 - Two viewers on one database: when one takes over while the other's send is running, and starts the
   same file itself before the other writes its Drive id, Drive gets a second file of the same name.
 - Files named only in history, replies or annotations; links past the newest 2,000 on the page;
-  copying again after the root is binned (old links break).
+  copying again the copies already filed in a root that was then binned (their links break).
 
 **Not checked with a real Google account yet** (the owner's step, after the screens ship): that
 copies still arrive after the Agent Inbox folder is renamed and moved; that file and folder links

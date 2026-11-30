@@ -253,7 +253,9 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
 
     async revoke(refreshToken, signal) {
       try {
-        return (await oauth('/revoke', { token: refreshToken }, signal)).status === 200
+        const a = await oauth('/revoke', { token: refreshToken }, signal)
+        // a 400 invalid_token: the token was already dead, so nothing is left to revoke
+        return a.status === 200 || (a.status === 400 && errorKey(a.body) === 'invalid_token')
       } catch {
         return false
       }

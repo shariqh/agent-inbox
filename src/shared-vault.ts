@@ -161,6 +161,19 @@ export function readSealedFile(file: string): { ok: true; value: SealedFile } | 
   return shaped ? { ok: true, value: v as unknown as SealedFile } : unreadable
 }
 
+/** Removes the sealed file under main's file lock; false, and nothing removed, when a newer Agent Inbox wrote it. */
+export async function removeSealedFile(file: string): Promise<boolean> {
+  const lock = createLockedFile(file, fsPromises)
+  return lock.mutate(async () => {
+    const current = readSealedFile(file)
+    if (!current.ok && current.reason === 'newer') return false
+    await fsPromises.unlink(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    return true
+  })
+}
+
 /** Writes the sealed file under main's file lock (temp file and rename, 0600); never over a newer schema. */
 export async function writeSealedFile(file: string, value: SealedFile): Promise<void> {
   const lock = createLockedFile(file, fsPromises)

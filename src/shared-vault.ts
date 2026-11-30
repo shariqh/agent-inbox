@@ -45,9 +45,12 @@ export function takeVault(): Vault | null {
   return typeof value.available === 'function' && typeof value.seal === 'function' && typeof value.open === 'function' ? (value as Vault) : null
 }
 
+// the vaults testVault made, so the sealed file records which kind sealed it
+const TEST_VAULTS = new WeakSet<Vault>()
+
 /** The test switch's vault: not a secret store, only a marked encoding that a real vault refuses. */
 export function testVault(): Vault {
-  return {
+  const vault: Vault = {
     available: () => true,
     seal: (text) => `test:${Buffer.from(text, 'utf8').toString('base64')}`,
     open: (sealed) => {
@@ -55,7 +58,12 @@ export function testVault(): Vault {
       return Buffer.from(sealed.slice(5), 'base64').toString('utf8')
     },
   }
+  TEST_VAULTS.add(vault)
+  return vault
 }
+
+/** Which kind of vault this is, as the sealed file records it. */
+export const vaultKind = (vault: Vault): SealedFile['vault'] => (TEST_VAULTS.has(vault) ? 'test' : 'safe-storage')
 
 /** AGENT_INBOX_SHARED_TEST's origin when it is exactly a loopback http origin with a port, else null. */
 export function sharedTestOrigin(value: string | undefined): string | null {

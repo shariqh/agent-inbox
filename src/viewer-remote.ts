@@ -287,6 +287,8 @@ export const REMOTE_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string
     '/api/boards/archived', '/api/boards/archived/summary', '/api/boards/archived/plans',
     '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues', '/api/messages',
     '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs',
+    // the shared location's copies, read-only; its status and setup stay on the hub (src/shared-location.ts)
+    '/api/shared-location/files',
   ].map((path) => ({ method: 'GET' as const, path })),
   ...[
     ...['resolve', 'acknowledge', 'dismiss', 'annotate', 'reply', 'snooze', 'stop-waiting', 'later'].map((action) => `/api/items/:id/${action}`),

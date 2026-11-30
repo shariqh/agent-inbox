@@ -47,6 +47,8 @@ const REFUSED = new Map<string, string>([
   ['POST /api/launches/:id/hand-off/withdraw', 'acts on the hub\'s processes'],
   ['POST /api/launches/:id/forget', 'acts on the hub\'s files: deletes log folders'],
   ['POST /api/launch-asks/:id/answer', 'acts on the hub\'s processes: approves a command a driven session runs'],
+  ...['GET /api/shared-location', 'POST /api/shared-location/connect', 'POST /api/shared-location/disconnect', 'POST /api/shared-location/projects']
+    .map((name): [string, string] => [name, 'belongs to setup: the shared location\'s sign-in, its code and its account']),
 ])
 
 // Routes src/viewer-server.ts adds to the LOOPBACK app only (not createViewer's), each refused remotely.
@@ -74,7 +76,7 @@ describe('REMOTE_ROUTES', () => {
     expect(REMOTE_ROUTES.map((r) => key(r.method, r.path)).sort()).toEqual([
       ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived', '/api/boards/archived/summary',
         '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues',
-        '/api/messages', '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs'].map((p) => `GET ${p}`),
+        '/api/messages', '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files'].map((p) => `GET ${p}`),
       ...items,
       'POST /api/boards/:id/archive', 'POST /api/boards/:id/unarchive',
       ...rows,

@@ -46,6 +46,17 @@ const LAND_HASH = /^#item\/[A-Za-z0-9%._~-]{1,200}$/
 const CLIPBOARD_WRITE = 'clipboard-sanitized-write'
 // Chromium's code for a navigation that was cancelled, a prevented one included: not a failure
 const ERR_ABORTED = -3
+// #669: after the hub page fails, the Retry button's code runs by itself after these waits, the last
+// repeated, until the hub page loads again
+const RETRY_STEPS_MS = Object.freeze([5_000, 15_000, 30_000, 60_000])
+// a hub page that stayed loaded this long before it failed starts the retry steps over from 5 s
+const STEADY_MS = 60_000
+/**
+ * Chromium's certificate errors, which a retry would not mend: net/base/net_error_list.h reserves
+ * -200 to -299 for them, and net::IsCertificateError also counts ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN
+ * (-150).
+ */
+const certificateError = (code) => Number.isInteger(code) && ((code <= -200 && code >= -299) || code === -150)
 const STATES = new Set(['online', 'retrying', 'refused'])
 // input that is a person's press, not a hover: a mouse move or wheel does not count
 const PRESSES = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'keyUp', 'char', 'gestureTap', 'touchStart', 'touchEnd'])
@@ -296,6 +307,7 @@ function createHubView(options) {
   const isPackaged = options.isPackaged !== false
   const readPartitions = options.readPartitions ?? (() => [])
   const setTimeoutFn = options.setTimeout ?? setTimeout
+  const clearTimeoutFn = options.clearTimeout ?? clearTimeout
   // the Settings shortcut pressed in the hub view: main does what the Settings… menu item does
   const onSettingsKey = typeof options.onSettingsKey === 'function' ? options.onSettingsKey : null
   // #617 PR 3c: the one guard every way of showing the hub goes through. True only while this
@@ -311,7 +323,7 @@ function createHubView(options) {
   const offlineUrl = pathToFileURL(offlineFile).href
   // sessions whose handlers are in place (a partition is configured once per run)
   const configured = new WeakSet()
-  // { id, origin, ses, view, contents, loaded: null | 'hub' | 'offline', lastInputAt }
+  // { id, origin, ses, view, contents, loaded: null | 'hub' | 'offline', lastInputAt, tries, loadedAt }
   let active = null
   // the hub being made: its id, while its origin is read and its session set up
   let pending = null
@@ -334,6 +346,8 @@ function createHubView(options) {
   let held = false
   // the clears in flight, each bounded
   const clears = new Set()
+  // #669: the retry waiting to run after a failed hub page, { entry, timer }, or null
+  let again = null
 
   const clock = () => {
     try {
@@ -427,6 +441,8 @@ function createHubView(options) {
   }
 
   function load(entry, kind) {
+    // #669: the hub page is being loaded again, so no retry waits for it
+    if (kind === 'hub') disarm()
     entry.loaded = kind
     const url = kind === 'hub' ? `${entry.origin}/` : offlineUrl
     try {
@@ -437,10 +453,105 @@ function createHubView(options) {
     }
   }
 
-  /** The hub page failed or its renderer went away: the offline file instead. A failing offline file is left, so nothing loops. */
-  function lost(entry) {
+  /**
+   * The hub page failed or its renderer went away: the offline file instead. A failing offline file
+   * is left, so nothing loops. #669: then the Retry button's code is armed to run by itself, unless
+   * the page failed on a certificate or the connection is refused.
+   */
+  function lost(entry, code) {
     if (entry !== active || entry.loaded !== 'hub') return
+    // a page that had been up for a while failed afresh: the first wait again. One that failed soon after
+    // its load keeps the count, so a page that loads and fails at once is not reloaded every 5 s for ever.
+    const upSince = entry.loadedAt
+    entry.loadedAt = null
+    if (Number.isFinite(upSince) && clock() - upSince >= STEADY_MS) entry.tries = 0
     load(entry, 'offline')
+    if (!certificateError(code) && !holding()) arm(entry)
+  }
+
+  /** #669: refused, or the app stopping: nothing retries by itself. */
+  function holding() {
+    try {
+      const connection = connect.connection()
+      return connection?.mode === 'hub' && (connection.state === 'refused' || connection.reason === 'stopped')
+    } catch {
+      return true
+    }
+  }
+
+  function disarm() {
+    if (again === null) return
+    const { timer } = again
+    again = null
+    try {
+      clearTimeoutFn(timer)
+    } catch {
+      // already gone
+    }
+  }
+
+  /** #669: the next retry for `entry`: 5 s, 15 s, 30 s, then 60 s, counted since its hub page last stayed up (STEADY_MS). */
+  function arm(entry) {
+    disarm()
+    const wait = RETRY_STEPS_MS[Math.min(entry.tries, RETRY_STEPS_MS.length - 1)]
+    entry.tries += 1
+    const armed = { entry, timer: null }
+    again = armed
+    try {
+      armed.timer = setTimeoutFn(() => {
+        if (again !== armed) return
+        again = null
+        retryAgain(entry).catch(() => {})
+      }, wait)
+      armed.timer?.unref?.()
+    } catch {
+      again = null
+    }
+  }
+
+  /** Whether the connection is this entry's hub and online. */
+  function isOnline(entry) {
+    try {
+      const connection = connect.connection()
+      return connection?.mode === 'hub' && connection.id === entry.id && connection.state === 'online'
+    } catch {
+      return false
+    }
+  }
+
+  /** #669: a retry that came due: the Retry button's code, then the next one if the hub page was not loaded. */
+  async function retryAgain(entry) {
+    // not online: the connection's own backoff keeps checking, and a kick here would reset it. When the
+    // state is online again, render() loads the hub page. Nothing is armed, so the schedule ends here.
+    // (The timer's own `again !== armed` check already drops a step of a view that is gone.)
+    if (!isOnline(entry)) return
+    await retryNow()
+    // (a destroyed view has no active entry, so `entry === active` also covers it)
+    if (entry === active && entry.loaded !== 'hub' && again === null && !holding()) arm(entry)
+  }
+
+  /**
+   * Whether a request for the hub page would carry the device header right now, that is whether a
+   * node check has passed. Without it the hub answers the main document with its 403 and nothing
+   * would load it again, since the state does not change.
+   */
+  function headerWouldBeSent(entry) {
+    try {
+      return typeof connect.deviceHeaderFor(`${entry.origin}/`) === 'string'
+    } catch {
+      return false
+    }
+  }
+
+  /** What the Retry button does: check the node and probe now, then the hub page if it is online and not loaded. */
+  async function retryNow() {
+    const entry = active
+    if (entry === null || destroyed) return { ok: false }
+    await connect.kick()
+    if (entry !== active) return { ok: false }
+    const connection = connect.connection()
+    if (connection.mode === 'hub' && connection.id === entry.id && connection.state === 'online' && entry.loaded !== 'hub' && headerWouldBeSent(entry)) load(entry, 'hub')
+    return { ok: true }
   }
 
   function wire(entry) {
@@ -468,9 +579,17 @@ function createHubView(options) {
       if (PRESSES.has(input?.type)) entry.lastInputAt = clock()
     })
     contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
-      if (isMainFrame === true && code !== ERR_ABORTED) lost(entry)
+      if (isMainFrame === true && code !== ERR_ABORTED) lost(entry, code)
     })
-    contents.on('render-process-gone', () => lost(entry))
+    contents.on('render-process-gone', () => lost(entry, null))
+    // #669: the hub page loaded: when it later fails is what decides whether the waits start over (lost())
+    contents.on('did-finish-load', () => {
+      try {
+        if (entry === active && entry.loaded === 'hub' && hubHref(contents.getURL(), entry.origin) !== null) entry.loadedAt = clock()
+      } catch {
+        // the page is going away
+      }
+    })
     // no identity from this Mac's store is ever offered to a server the page reaches
     contents.on('select-client-certificate', (event, _url, _list, callback) => {
       event.preventDefault()
@@ -536,6 +655,8 @@ function createHubView(options) {
   function render(connection) {
     const entry = active
     if (entry === null || connection.mode !== 'hub' || connection.id !== entry.id) return
+    // #669: nothing retries by itself while refused or while the app stops
+    if (connection.state === 'refused' || connection.reason === 'stopped') disarm()
     if (connection.state === 'online') {
       if (entry.loaded !== 'hub') load(entry, 'hub')
     } else if (connection.state === 'refused') {
@@ -579,7 +700,7 @@ function createHubView(options) {
     } catch {
       // the default background
     }
-    const entry = { id, origin, ses, view, contents: view.webContents, loaded: null, lastInputAt: null }
+    const entry = { id, origin, ses, view, contents: view.webContents, loaded: null, lastInputAt: null, tries: 0, loadedAt: null }
     wire(entry)
     active = entry
     pending = null
@@ -620,6 +741,7 @@ function createHubView(options) {
   /** The active hub went away (forgotten or replaced): close its view, then clear its partition. */
   function drop() {
     epoch += 1
+    disarm()
     const entry = active
     const id = entry?.id ?? pending ?? dead
     active = null
@@ -658,6 +780,7 @@ function createHubView(options) {
   /** The page closed its own view: drop it and show This Mac; a fresh one comes at the next change or show(). */
   function gone(entry) {
     if (entry.closing || entry !== active) return
+    disarm()
     try {
       win.contentView.removeChildView(entry.view)
     } catch {
@@ -744,6 +867,7 @@ function createHubView(options) {
     if (destroyed) return
     destroyed = true
     epoch += 1
+    disarm()
     try {
       unsubscribe()
       win.removeListener('resize', onResize)
@@ -841,15 +965,7 @@ function createHubView(options) {
     destroy,
     layout,
     flush,
-    async retry() {
-      const entry = active
-      if (entry === null || destroyed) return { ok: false }
-      await connect.kick()
-      if (entry !== active) return { ok: false }
-      const connection = connect.connection()
-      if (connection.mode === 'hub' && connection.id === entry.id && connection.state === 'online' && entry.loaded !== 'hub') load(entry, 'hub')
-      return { ok: true }
-    },
+    retry: retryNow,
     /**
      * #617 PR 4a: a notification click lands on one item in the hub's page. Only when `id` is the
      * active hub, its view is alive, the hub's own page (not the offline file) is what loaded, and

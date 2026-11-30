@@ -905,7 +905,9 @@ and `https:/\@host/` are all refused, though each parses to the hub's own origin
   `href` changes between reads cannot move the request. It rejects (before calling `fetch`) any
   input that is not a string or `URL` on the hub's origin, sets the header (replacing one the
   caller set), forces `redirect: 'error'` and a 5-second timeout joined to the caller's signal, and
-  rejects a 3xx response a `fetch` handed back anyway. Its own refusals carry a fixed message and
+  rejects a 3xx response a `fetch` handed back anyway. A caller may ask for a longer timeout with
+  `timeoutMs` (up to 2 minutes); the version probe asks for 15 seconds (#669) and every other caller
+  keeps 5 seconds unless it says otherwise. Its own refusals carry a fixed message and
   code (`not_hub_origin`, `redirect`); a network error passes through as the runtime's own error,
   and none of those seen holds the secret.
 
@@ -917,17 +919,38 @@ out, and the round the kick asked for reads the peers again. When the node diffe
 from the stored one, or the hub is no longer this person's untagged device, nothing is sent, the
 secret is dropped from memory, and the state is `refused` with `node_changed` (or the `findHub`
 word). It is checked again every 60 seconds; only the stored node passes, so it stays refused until
-the name is back on that node or the owner pairs again. When Tailscale cannot be read (`no_cli`,
+the name is back on that node or the owner pairs again.
+
+A peer list with no peer of the hub's name is soft for 30 seconds (#669): on a slow link Tailscale
+may list the hub late. From the first such check, each one drops the secret from memory as any
+failed check does, sends nothing, and is `retrying` with the reason `unreachable`, on the usual
+backoff (2, 4, 8, 16 seconds). The first check at or after 30 seconds that still finds no such peer
+is `refused` with `not_found`, as before, and it stays refused while the peer is missing. The checks
+inside the window follow the running backoff, so the refusal can land later than 30 seconds after
+earlier failures (with the backoff already at 32 seconds, the next check lands 32 seconds after the
+first), and a gap of 30 to 60 seconds between two checks is refused at the later one and rechecked
+60 seconds after that, the refused interval. A check
+that finds the peer (another node behind the name is still `node_changed` at once) or fails in
+another way ends those 30 seconds, and so do `stop()`, `forget` and a new hub; a `kick()` does not
+restart them. The rules file keeps this case apart with its own internal word (`no_peer`, from
+`readPeers`): `parsePeers` and `findHub`, and so pairing, still answer `not_found`, the word a node
+with no usable `ID` also gets, which stays refused at once. When Tailscale cannot be read (`no_cli`,
 `failed`, `not_running`), nothing is sent and the state is `retrying`: the secret is never sent on a
 guess. A stored secret that cannot be decrypted is `refused` (`secret_unreadable`); a Keychain that
 is not available is `retrying` (`no_keychain`).
 
-**The probe.** `probeHub()` sends `GET <origin>/api/version` through `hubFetch` and answers `{ ok:
-true, state, version, machine }`: `online` only for a 200 with the marker and a JSON body (at most
-64 KiB) whose `current` is a string of 1 to 64 characters with no control character, with
-`machine` kept only when it passes the place-name rule; `refused` for a 403 (this Mac is no longer
-paired, or its login is no longer allowed); `unreachable` for a network error, a timeout, a
-certificate error or a redirect; `not_agent_inbox` for anything else. When the node check holds the
+**The probe.** `probeHub()` sends `GET <origin>/api/version` through `hubFetch`, with a 15-second
+timeout (`PROBE_TIMEOUT_MS`, #669) for the headers and the body together: on a slow link a new TLS
+connection costs about three round trips before the request is sent. It answers `{ ok: true, state,
+version, machine }`: `online` only for a 200 with the marker and a JSON body (at most 64 KiB) whose
+`current` is a string of 1 to 64 characters with no control character, with `machine` kept only
+when it passes the place-name rule; `refused` for a 403 (this Mac is no longer paired, or its login
+is no longer allowed); `unreachable` for a network error, a timeout wherever the time runs out (the
+body read included, and a body cut by a connection error such as a reset: `readJson` gives its
+caller's marker for any failure of the body read, and undefined to callers that pass none, as before;
+a body over the cap, bad UTF-8 and bad JSON are still `not_agent_inbox`), a certificate error (`bad_certificate`) or a redirect;
+`not_agent_inbox` for anything else (a non-200, no marker, a body that is not JSON, of the wrong
+shape or over 64 KiB). When the node check holds the
 request back, it answers `{ ok: false, reason }` with the check's word and sends nothing.
 
 **The connection state.** `start()` sets a 1-second timer that calls `tick()`; tests call `tick()`
@@ -946,8 +969,11 @@ function and calls back only when the answer changes; a callback that throws sto
 - When `version` differs from the last online probe's, `onReload()` is called once. The first online
   probe after start does not call it.
 - Probes never overlap: connect, forget and every probe run one at a time.
-- `stop()` clears the timer, drops the secret and any probe or node check in flight, and nothing
-  more is sent until `start()`. For an active hub `connection()` then answers `state: 'retrying',
+- `stop()` clears the timer, drops the secret, makes any node check in flight stale and aborts the
+  version probe in flight (#669: one `AbortController` lives per connection state, `newState()`
+  aborts it and the probe passes its signal to `hubFetch`, so a stop, a forget or a new hub leaves
+  no request with the device header open for the probe's 15 seconds; the probe's answer is dropped
+  because the epoch changed), and nothing more is sent until `start()`. For an active hub `connection()` then answers `state: 'retrying',
   reason: 'stopped'`; `deviceHeaderFor` answers null; `probeHub()`, `kick()` and `tick()` do nothing
   and answer `{ ok: false, reason: 'stopped' }`. `connect()` and `forget()` still change the store,
   but start no probing. Only `start()` resumes.
@@ -1052,13 +1078,31 @@ rule. A sub-frame never opens anything.
 | `online` or `retrying`, a hub page loaded | keeps it (drafts survive a short drop) |
 | `retrying`, no hub page loaded | the offline file |
 | `refused` | the offline file, even over a loaded hub page |
-| a hub page fails to load (not an aborted load), or its renderer goes away | the offline file |
+| a hub page fails to load (not an aborted load), or its renderer goes away | the offline file, then the Retry button's code by itself (below) |
 | `onReload` (the hub's version changed) | reloads a loaded hub page, bypassing the cache |
 | the active hub goes away (`forget`, or a new hub replaces it) | the view is closed, This Mac is shown, and the partition's session is asked to clear everything (below) |
 | the hub's page closes its own view (`window.close()`) | the dead view is dropped and This Mac shown; a fresh view comes at the next connection change or `show(id)`, at most 3 a minute, after which only `show(id)` makes one, once the minute has passed (`busy` until then) |
 
 The origin comes from the controller's `view()` and must be a canonical `https://<host>`, or no
-view is made. A failing offline file is not loaded again, so nothing loops. When the window closes,
+view is made. A failing offline file is not loaded again, so nothing loops.
+
+When a hub page that failed (or whose renderer went away) has been replaced by the offline file, the
+view retries by itself (#669): after 5, 15 and 30 seconds, then every 60 seconds, it runs `retry()`,
+the Retry button's own code (a kick, then the hub page only if the state is `online`, the hub page
+is not loaded and the device header would be sent for the hub's origin right now, that is a node
+check has passed), never from inside the failure handler and never by loading `<origin>/` directly.
+The step does nothing, and arms nothing, when the connection is not `online` when it comes due: the
+connection's own backoff keeps checking (a kick resets that backoff, so kicking from the page's
+schedule would probe a hub that stays away about five times a minute), and when the state is
+`online` again the view loads the hub page itself. When the state is `online` and a retry loads
+nothing (the header is still withheld), the next wait is armed. A finished load records its time and
+does not reset the waits: they start over from 5 seconds only when the hub page had stayed loaded for
+60 seconds (`STEADY_MS`) before it failed, so a page that loads and fails at once is not reloaded
+every 5 seconds for ever. The schedule stops when the hub page is loaded again, when the view is dropped, closed by its page, destroyed or replaced by another hub, while
+`refused`, and when the app stops (`reason: 'stopped'`); a timer that fires after that, or for a view
+that is no longer the active one, does nothing. Nothing is armed for a certificate error (Chromium's
+the -200 range Chromium reserves for certificate errors, and -150), and the Retry button works as
+before in every case. When the window closes,
 the view is closed first and its session kept, so what the page writes as it goes away reaches the
 session; `will-quit` then writes the partition's storage to disk (`flush()`), and that storage stays.
 On quit, main stops the controller first (`before-quit`).
@@ -1352,8 +1396,20 @@ touches as an option and runs under vitest with fakes. Main runs it twice:
   announced on the first poll.
 - **The connected hub**: one watch per hub id, made when `remoteConnect.connection()` first names
   that hub and dropped (its count and what it announced with it) when the hub changes or the mode
-  returns to local. It polls every 5 seconds, and only while the connection for that id is `online`
-  and `hubView.canShow()` is true: a hub that cannot be shown neither notifies nor counts. Every
+  returns to local. It polls only while the connection for that id is `online` and
+  `hubView.canShow()` is true: a hub that cannot be shown neither notifies nor counts. Its pace
+  follows the last pass (#669, `electron/poll-pace.cjs`): 5 seconds after a pass that succeeded in
+  2.5 seconds or less, twice the duration of a slower one (at most 60 seconds), and 10, 20, 40, then
+  60 seconds after failed passes in a row, until one succeeds. A pass fails when any of its first
+  three reads fails (the closed-projects read still fails open); `poll()` answers `{ ok }`. A pass
+  whose first read `hubFetch` refused locally (`not_hub_origin`, while a kick's re-check runs, so
+  nothing was sent) answers `{ ok: false, held: true }`: the next one comes in 5 seconds, and it
+  neither adds to nor ends the row of failures. A `now()` that arrives while a pass is running is
+  remembered, and one fresh pass starts as soon as the running one ends. A connection change that
+  makes the hub live polls at once and that pass sets the pace; so does a kick that main makes on
+  wake, unlock or the network coming back, once it has resolved and the hub is live (no connection
+  change fires when the state was and stays online, so a backed-off watch would otherwise wait out
+  its pace); while the hub is not live nothing polls. The watch never kicks, probes or distrusts. Every
   request goes through `remoteConnect.hubFetch()` (its origin only, the device header, no redirect,
   a 5-second timeout), to `remoteConnect.hubBase(id)`, the hub's origin with a trailing slash, read
   from memory (no store read, no Keychain). The hub side needs no change: the four reads and the two
@@ -1364,9 +1420,7 @@ response watch. The hub's record survives offline stretches of the same hub, so 
 while this Mac slept are announced once when the hub is back (one summary for several), and a new
 watch starts empty, so connecting announces nothing old. The wake adapter runs only for This Mac
 (the hub's own app runs its own); the "waiting for agent" reminder runs for both. A failed poll is
-quiet and retried at the next tick; the watch never kicks or probes the hub. The hub's watch polls
-at once when the connection becomes `online` (the 5-second interval stays beside it; the watch never
-overlaps itself).
+quiet, and the watch never kicks or probes the hub and never overlaps itself.
 
 **Titles name the hub**: `Agent Inbox · <label> — needs you`, `… — <n> new need you`,
 `… — waiting for agent` (and its plural) and `… — Response not applied`, with the connection's

@@ -106,7 +106,12 @@ function badgeTotal({ local, hubs = [], connection = null, canShow = false }) {
  * successful poll), an optional `wake(due)` (This Mac only), `now` and `logger`.
  *
  * `poll()` runs one pass, never rejects and never overlaps itself (a call during a pass gets that
- * pass). `stop()` drops the source: a pass in flight then announces and counts nothing.
+ * pass). It resolves to `{ ok }` (#669): false when the shared modules did not load or any of the
+ * pass's first three reads failed; the fourth read fails open and fails nothing. `{ ok: false, held:
+ * true }`: the first read was refused locally (the connection was checking the hub again), so nothing
+ * was sent and the pass says nothing of the link. The hub's watch
+ * keeps its pace by it (electron/poll-pace.cjs). `stop()` drops the source: a pass in flight then
+ * announces and counts nothing.
  */
 function createAttentionWatch(options) {
   const { base, label = null, mods, Notification, retainer, show } = options
@@ -158,23 +163,39 @@ function createAttentionWatch(options) {
     }
   }
 
+  const OK = Object.freeze({ ok: true })
+  const FAILED = Object.freeze({ ok: false })
+  const HELD = Object.freeze({ ok: false, held: true })
+
   async function pass() {
     let shared
     try {
       shared = await mods
     } catch {
-      return // main owns the (loud) reporting of a failed import
+      return FAILED // main owns the (loud) reporting of a failed import
     }
     const { attentionEntries, laterEntries, focusHashFor, optionOrder } = shared
+    // #669: the three reads came back, so this pass succeeded, whatever follows
+    let read3 = false
+    let held = false
     try {
       // The lean projections (issues #156 and #287): the same shapes without the closed history
       // and the plan rows this watcher never reads, which would otherwise be built, sent and parsed
       // every few seconds. An older viewer ignores the parameter and sends the full payload, which
       // the shared module reads the same way, with or without a validator;
       // test/reply-watch.test.ts pins that every one of them yields one result.
-      const g = await read(`${base}api/items?scope=attention`)
+      let g
+      try {
+        g = await read(`${base}api/items?scope=attention`)
+      } catch (error) {
+        // the hub's fetch refused the read locally while the connection checks the hub again: nothing
+        // was sent, so this pass is held back, not a failure of the link
+        if (error?.code === 'not_hub_origin') held = true
+        throw error
+      }
       const boards = await read(`${base}api/boards?scope=attention`)
       const activity = await (await fetchImpl(`${base}api/activity`)).json()
+      read3 = true
       // Projects the human closed (issue #32). FAIL OPEN, deliberately: an older standalone viewer
       // from a different checkout has no such route, and confirmReuse() will happily attach this
       // app to it. An unknown closed set must mean "suppress nothing" (a truthful over-count),
@@ -182,7 +203,7 @@ function createAttentionWatch(options) {
       const closed = await fetchImpl(`${base}api/projects/closed`)
         .then((r) => (r.ok ? r.json() : []))
         .catch(() => [])
-      if (stopped) return
+      if (stopped) return OK
       const at = now()
       const items = g.needsYou.flatMap((gr) => gr.items)
       const { newTargets, reminders } = responseWatch.scan(g, boards, at)
@@ -195,7 +216,7 @@ function createAttentionWatch(options) {
           logger.error(`[agent-inbox] wake adapter failed: ${err?.message}`)
         }
       }
-      if (stopped) return
+      if (stopped) return OK
       if (reminders.length && supported()) {
         const reminder = formatResponseReminder(reminders)
         const note = new Notification({ ...reminder, title: title(reminder.title) })
@@ -272,11 +293,13 @@ function createAttentionWatch(options) {
         retainer.show(note)
       }
     } catch { /* the source is briefly unreachable: quiet, retried next tick */ }
+    if (read3) return OK
+    return held ? HELD : FAILED
   }
 
   function poll() {
     if (polling) return polling
-    polling = pass().catch(() => {}).finally(() => { polling = null })
+    polling = pass().catch(() => FAILED).finally(() => { polling = null })
     return polling
   }
 

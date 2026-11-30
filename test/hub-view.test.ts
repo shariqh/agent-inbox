@@ -431,6 +431,8 @@ function world(options: WorldOptions = {}) {
   if (options.stored !== undefined) connect.store.stored = options.stored
   if (options.problem !== undefined) connect.store.problem = options.problem
   const timers: Array<{ fn: () => void; ms: number }> = []
+  // #669: the ids handed to clearTimeout (an id is a timer's place in `timers`, counted from 1)
+  const clearedTimers: number[] = []
   const gate = { owned: options.owned ?? true }
   const opened: string[] = []
   const changes = vi.fn()
@@ -449,6 +451,7 @@ function world(options: WorldOptions = {}) {
     ...(options.isPackaged === undefined ? {} : { isPackaged: options.isPackaged }),
     readPartitions: options.partitions ?? (() => []),
     setTimeout: (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length },
+    clearTimeout: (id: number) => { clearedTimers.push(id) },
     // #617 PR 3c: whether this window's page is the one the app owns, so it can draw the strip
     ...(options.noGate ? {} : { mayShow: () => gate.owned }),
     backgroundColor: () => '#101214',
@@ -458,7 +461,7 @@ function world(options: WorldOptions = {}) {
   const view = () => electron.views.at(-1)!
   const contents = () => view().webContents
   const ses = () => electron.sessions.get(`persist:hub-${ID}`)!
-  return { ...electron, connect, hub, opened, changes, clock, view, contents, ses, timers, gate, chosen }
+  return { ...electron, connect, hub, opened, changes, clock, view, contents, ses, timers, clearedTimers, gate, chosen }
 }
 
 /** An Electron navigation event: the details object with preventDefault. */
@@ -1018,6 +1021,375 @@ describe('createHubView: what the view shows', () => {
     expect(w.contents().loads.at(-1)).toBe(OFFLINE_URL)
     await w.hub.retry()
     expect(w.contents().loads.at(-1)).toBe(`${ORIGIN}/`)
+  })
+})
+
+// #669: when the hub page fails to load while the state stays online, nothing used to load it again
+// until the person pressed Retry, though the offline file says Agent Inbox keeps trying. Now the
+// view runs the Retry button's own code by itself: after 5 s, 15 s, 30 s, then every 60 s.
+describe('createHubView: the page behind "Can\u2019t reach" retries by itself (#669)', () => {
+  type W = ReturnType<typeof world>
+  const STEPS = [5_000, 15_000, 30_000, 60_000]
+  /** The retry timers armed and not cleared, oldest first, with their ids. */
+  const armed = (w: W) => w.timers.map((t, i) => ({ ...t, id: i + 1 })).filter((t) => STEPS.includes(t.ms) && !w.clearedTimers.includes(t.id) && !fired.has(t.fn))
+  const fired = new WeakSet<() => void>()
+  /** Fires the one armed retry timer, which must wait `ms`, and lets the retry run. */
+  async function fire(w: W, ms: number) {
+    const live = armed(w)
+    expect(live.map((t) => t.ms)).toEqual([ms])
+    fired.add(live[0]!.fn)
+    live[0]!.fn()
+    await settle()
+  }
+  const failHub = (w: W, code = -105) => w.contents().emit('did-fail-load', {}, code, 'ERR_NAME_NOT_RESOLVED', `${ORIGIN}/`, true)
+  async function onlineWorld() {
+    const w = world()
+    w.connect.set(hubState('online'))
+    await settle()
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`])
+    return w
+  }
+
+  it('after a failed hub load while online, retries at 5 s: one kick, then the hub page loads', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    // never from inside lost(): nothing is kicked or loaded until the timer fires
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    await fire(w, 5_000)
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
+    expect(armed(w)).toEqual([])
+  })
+
+  it('a second failed load is retried 15 s later, the third 30 s, then every 60 s', async () => {
+    const w = await onlineWorld()
+    for (const [n, ms] of [[1, 5_000], [2, 15_000], [3, 30_000], [4, 60_000], [5, 60_000], [6, 60_000]] as const) {
+      failHub(w)
+      await fire(w, ms)
+      expect(w.connect.kick).toHaveBeenCalledTimes(n)
+      expect(w.contents().loads.at(-1)).toBe(`${ORIGIN}/`)
+    }
+  })
+
+  it('a renderer that goes away is retried the same way', async () => {
+    const w = await onlineWorld()
+    w.contents().emit('render-process-gone', {}, { reason: 'crashed' })
+    await fire(w, 5_000)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
+  })
+
+  it('a hub page that stayed up for 60 s ends the schedule: the next failed load starts again from 5 s', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    await fire(w, 5_000)
+    failHub(w)
+    await fire(w, 15_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 60_000
+    failHub(w)
+    await fire(w, 5_000)
+  })
+
+  it('a page that loads and fails at once is not reloaded every 5 s: the waits keep growing', async () => {
+    const w = await onlineWorld()
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 5_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 15_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 59_999
+    failHub(w)
+    await fire(w, 30_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 60_000)
+  })
+
+  it('a page that stayed up for 60 s and then fails starts again at 5 s, also after a long climb', async () => {
+    const w = await onlineWorld()
+    for (const ms of [5_000, 15_000, 30_000]) {
+      failHub(w)
+      await fire(w, ms)
+    }
+    w.contents().emit('did-finish-load')
+    w.clock.t += 60_000
+    failHub(w)
+    await fire(w, 5_000)
+    // and the count starts from nothing after that
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 15_000)
+  })
+
+  it('while the state is not online the view kicks nothing of its own, and the hub page loads once when it is online again', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    w.connect.set(hubState('retrying', 'unreachable'))
+    await settle()
+    const [waiting] = armed(w)
+    // the first step comes due while retrying: no kick (a kick resets the connection's backoff), no load, no next step
+    await fire(w, 5_000)
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    expect(armed(w)).toEqual([])
+    // the connection's own backoff keeps checking, so 30 minutes of retrying make no kick from the view
+    for (let minute = 0; minute < 30; minute += 1) w.clock.t += 60_000
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(armed(w)).toEqual([])
+    // online again: the view loads the hub page itself, once
+    w.connect.set(hubState('online'))
+    await settle()
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
+    expect(armed(w)).toEqual([])
+    // a step that fires anyway does nothing
+    waiting!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(w.contents().loads).toHaveLength(3)
+  })
+
+  it('a retry loads the hub page only when the device header would be sent for its origin right now', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    // the state reads online, but no node check has passed (the header is withheld): the main document would get the hub's 403
+    w.connect.deviceHeaderFor.mockImplementation(() => null)
+    await fire(w, 5_000)
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    // the automatic schedule tries again at its next step
+    expect(armed(w).map((t) => t.ms)).toEqual([15_000])
+    expect(w.connect.deviceHeaderFor).toHaveBeenCalledWith(`${ORIGIN}/`)
+    // the Retry button follows the same rule
+    expect(await w.hub.retry()).toEqual({ ok: true })
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    // the header is back: the next step loads the hub page
+    w.connect.deviceHeaderFor.mockImplementation(fakeHeaderFor)
+    await fire(w, 15_000)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
+    expect(armed(w)).toEqual([])
+  })
+
+  it('arms nothing for a certificate error', async () => {
+    for (const code of [-200, -202, -207, -219, -150]) {
+      const w = await onlineWorld()
+      w.contents().emit('did-fail-load', {}, code, 'ERR_CERT_AUTHORITY_INVALID', `${ORIGIN}/`, true)
+      expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+      expect(armed(w), String(code)).toEqual([])
+    }
+  })
+
+  it('arms the 5 s retry for the codes next to the certificate range and for other network errors', async () => {
+    // -199 and -300 sit just outside -200..-299, and -107 (ERR_SSL_PROTOCOL_ERROR) is no certificate error
+    for (const code of [-199, -300, -107, -105, -2]) {
+      const w = await onlineWorld()
+      w.contents().emit('did-fail-load', {}, code, 'ERR_SOMETHING', `${ORIGIN}/`, true)
+      expect(w.contents().loads, String(code)).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+      expect(armed(w).map((t) => t.ms), String(code)).toEqual([5_000])
+    }
+  })
+
+  describe('the guards behind the schedule each stop something', () => {
+    const asConnection = (w: W, answer: () => unknown) => { (w.connect as unknown as { connection: () => unknown }).connection = answer }
+    /** Holds the next kick open; the returned function lets it finish. */
+    const holdKick = (w: W) => {
+      let release: () => void = () => {}
+      w.connect.kick.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ ok: true }) }))
+      return () => release()
+    }
+
+    it('a step that comes due kicks nothing unless the connection is this hub, online', async () => {
+      for (const answer of [
+        () => hubState('retrying', 'unreachable'),
+        () => hubState('refused', 'node_changed'),
+        () => ({ mode: 'local' }),
+        () => ({ mode: 'local', id: ID, state: 'online' }),
+        () => hubState('online', null, { id: 'ffff0000' }),
+        () => { throw new Error('no connection') },
+      ]) {
+        const w = await onlineWorld()
+        failHub(w)
+        asConnection(w, answer)
+        await fire(w, 5_000)
+        expect(w.connect.kick).not.toHaveBeenCalled()
+        expect(armed(w)).toEqual([])
+      }
+    })
+
+    it('a failed load while the app is stopping, or while the connection reads refused, arms nothing', async () => {
+      const stopping = await onlineWorld()
+      stopping.connect.set(hubState('retrying', 'stopped'))
+      await settle()
+      failHub(stopping)
+      expect(armed(stopping)).toEqual([])
+      expect(stopping.contents().loads.at(-1)).toBe(OFFLINE_URL)
+      // refused while the hub page is still on screen cannot happen through a connection change (the
+      // offline file replaces the page at once), so the connection is made to answer it directly
+      const refused = await onlineWorld()
+      asConnection(refused, () => hubState('refused', 'node_changed'))
+      failHub(refused)
+      expect(armed(refused)).toEqual([])
+      expect(refused.contents().loads.at(-1)).toBe(OFFLINE_URL)
+      const broken = await onlineWorld()
+      asConnection(broken, () => { throw new Error('no connection') })
+      failHub(broken)
+      expect(armed(broken)).toEqual([])
+    })
+
+    it('a retry whose kick is still running arms nothing when the hub was switched or the view destroyed meanwhile', async () => {
+      const switched = await onlineWorld()
+      failHub(switched)
+      const releaseSwitched = holdKick(switched)
+      await fire(switched, 5_000)
+      switched.connect.set(hubState('online', null, { id: 'ffff0000' }))
+      await settle()
+      // (the switch itself waits on a timer of its own, also 5 s: only a new timer after the kick ends counts)
+      const timersBefore = switched.timers.length
+      releaseSwitched()
+      await settle()
+      expect(switched.timers).toHaveLength(timersBefore)
+
+      const destroyed = await onlineWorld()
+      failHub(destroyed)
+      const releaseDestroyed = holdKick(destroyed)
+      await fire(destroyed, 5_000)
+      destroyed.hub.destroy()
+      releaseDestroyed()
+      await settle()
+      expect(armed(destroyed)).toEqual([])
+    })
+
+    it('a retry whose kick ends refused arms nothing', async () => {
+      const w = await onlineWorld()
+      failHub(w)
+      const release = holdKick(w)
+      await fire(w, 5_000)
+      w.connect.set(hubState('refused', 'node_changed'))
+      await settle()
+      release()
+      await settle()
+      expect(armed(w)).toEqual([])
+    })
+
+    it('a step armed by a load that failed during the kick is not armed a second time', async () => {
+      const w = await onlineWorld()
+      failHub(w)
+      const release = holdKick(w)
+      await fire(w, 5_000)
+      // while the kick runs the state comes back online, the view loads the page, and that load fails
+      w.connect.set(hubState('retrying', 'unreachable'))
+      w.connect.set(hubState('online'))
+      await settle()
+      expect(w.contents().loads.at(-1)).toBe(`${ORIGIN}/`)
+      failHub(w)
+      expect(armed(w).map((t) => t.ms)).toEqual([15_000])
+      // the header is not there yet, so the retry itself loads nothing
+      w.connect.deviceHeaderFor.mockImplementation(() => null)
+      release()
+      await settle()
+      expect(w.contents().loads.at(-1)).toBe(OFFLINE_URL)
+      expect(armed(w).map((t) => t.ms)).toEqual([15_000])
+      expect(w.timers.filter((t) => STEPS.includes(t.ms))).toHaveLength(2)
+    })
+  })
+
+  it('arms nothing while refused, clears a waiting retry when refused, and a late timer does nothing', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    const [timer] = armed(w)
+    w.connect.set(hubState('refused', 'node_changed'))
+    await settle()
+    expect(armed(w)).toEqual([])
+    timer!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    // the Retry button still works while refused, as today
+    expect(await w.hub.retry()).toEqual({ ok: true })
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops when the app stops (the connection says stopped)', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    const [timer] = armed(w)
+    w.connect.set(hubState('retrying', 'stopped'))
+    await settle()
+    expect(w.clearedTimers).toContain(timer!.id)
+    timer!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+  })
+
+  it('dropping the view clears the timer, and a late timer loads nothing', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    const [timer] = armed(w)
+    const contents = w.contents()
+    w.connect.set({ mode: 'local' })
+    await settle()
+    expect(w.clearedTimers).toContain(timer!.id)
+    timer!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(contents.loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+  })
+
+  it('switching to another hub clears the timer, and a late timer loads nothing in either view', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    const [timer] = armed(w)
+    const first = w.contents()
+    w.connect.set(hubState('online', null, { id: 'ffff0000' }))
+    await settle()
+    expect(w.views).toHaveLength(2)
+    expect(w.clearedTimers).toContain(timer!.id)
+    const second = w.contents()
+    const before = second.loads.length
+    timer!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(first.loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    expect(second.loads).toHaveLength(before)
+  })
+
+  it('destroy() clears the timer, and a late timer does nothing', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    const [timer] = armed(w)
+    w.hub.destroy()
+    expect(w.clearedTimers).toContain(timer!.id)
+    timer!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+  })
+
+  it('a page that closes its own view clears the timer', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    const [timer] = armed(w)
+    w.contents().close()
+    expect(w.clearedTimers).toContain(timer!.id)
+    timer!.fn()
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+  })
+
+  it('an offline file that fails to load arms nothing', async () => {
+    const w = world()
+    w.connect.set(hubState('retrying', 'unreachable'))
+    await settle()
+    w.contents().emit('did-fail-load', {}, -6, 'ERR_FILE_NOT_FOUND', OFFLINE_URL, true)
+    w.contents().emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(w.contents().loads).toEqual([OFFLINE_URL])
+    expect(armed(w)).toEqual([])
   })
 })
 

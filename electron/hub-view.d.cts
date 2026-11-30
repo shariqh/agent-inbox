@@ -140,6 +140,8 @@ export interface HubViewOptions {
   /** The names in the profile's Partitions folder; every hub-<8 hex> one but the stored hub's is cleared at start. */
   readPartitions?: () => string[]
   setTimeout?: (fn: () => void, ms: number) => unknown
+  /** #669: clears a timer setTimeout gave (the retry after a failed hub page). */
+  clearTimeout?: (timer: never) => void
   /** The one guard for showing the hub: true only while this window's page is the one the app owns. False when absent. */
   mayShow?: () => boolean
   /** The view's opaque background, set before it is added (this window's own). */

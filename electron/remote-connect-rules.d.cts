@@ -13,6 +13,8 @@ export const DEVICE_ID: RegExp
 export const HUB_ID: RegExp
 export const MAX_HUBS: number
 export const NODE_ID: RegExp
+/** #669: the internal word readPeers gives when no peer carries the hub's name; parsePeers says not_found. */
+export const NO_PEER: 'no_peer'
 export const PLACE: RegExp
 export const SECRET: RegExp
 
@@ -28,6 +30,10 @@ export interface StoredHub {
  * once, and no other `{` or `}`.
  */
 export function validDeskCommand(text: unknown): text is string
+/** #669: parsePeers with no peer of the hub's name answered as NO_PEER, apart from the other not_found cases. */
+export function readPeers(text: string, host: string): ReturnType<typeof import('./remote-connect.cjs').parsePeers> | { ok: false; reason: 'no_peer' }
+/** #669: a readPeers answer as parsePeers gives it: NO_PEER is not_found. */
+export function outwardPeers<T extends { ok: boolean; reason?: string }>(found: T): T | { ok: false; reason: 'not_found' }
 /** The active hub of a schema-1 document, null for none, false when any part fails its rule. */
 export function activeOf(doc: Record<string, unknown>): StoredHub | null | false
 export function validEntry(entry: unknown): boolean
@@ -36,5 +42,6 @@ export function keychainReady(safeStorage: unknown, platform: string): boolean
 export function marked(response: Response): boolean
 export function isRedirect(response: Response): boolean
 export function discard(response: Response): Promise<void>
-export function readJson(response: Response, max: number): Promise<unknown>
+/** #669: `timedOut` is what a read stopped by its signal (its time ran out) gives; undefined unless passed. */
+export function readJson(response: Response, max: number, timedOut?: unknown): Promise<unknown>
 export function versionText(value: unknown): value is string

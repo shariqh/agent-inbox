@@ -593,6 +593,10 @@ describe('electron/main.cjs wires the hub view (source)', () => {
   it('kicks the controller on wake, on unlock and when the network comes back', () => {
     // #617 PR 4a: waking or unlocking also restarts the lost-hub notice's 2 minutes
     expect(startRemote).toMatch(/const woke = \(\) => \{\s*lostHub\.awake\(\)\s*kick\(\)\s*\}/)
+    // #669: when the kick is done the hub's watch is read at once if the hub is live (no connection change
+    // fires when the state was and stays online, so a backed-off watch would wait out its 60 s)
+    expect(startRemote).toMatch(/const kick = \(\) => \{\s*Promise\.resolve\(remoteConnect\?\.kick\(\)\)\.then\(readHubNow, \(\) => \{\}\)\s*\}/)
+    expect(main).toMatch(/function readHubNow\(\) \{\s*if \(hubAttention !== null && hubAttentionLive\(\)\) hubAttention\.pace\.now\(\)\s*\}/)
     expect(startRemote).toContain("powerMonitor.on('resume', woke)")
     expect(startRemote).toContain("powerMonitor.on('unlock-screen', woke)")
     // #617 PR 4a: the network coming back also restarts the lost-hub notice's 2 minutes
@@ -602,10 +606,21 @@ describe('electron/main.cjs wires the hub view (source)', () => {
   it('wires the hub watch: its own waiting fetch, polled only while live, and a count of 0 while not live', () => {
     // an answer refused while the connection checks the hub again waits for that check
     expect(main).toContain('fetchImpl: waitingHubFetch(remoteConnect.hubFetch(), () => remoteConnect.tick()),')
-    expect(startRemote).toContain('if (hubAttentionLive()) hubAttention.watch.poll()')
     const sync = main.slice(main.indexOf('function syncHubAttention(win, connection)'), main.indexOf('\n}\n', main.indexOf('function syncHubAttention(win, connection)')))
-    // after every connection change: a hub that is not live counts 0, a live one is read now
-    expect(sync).toMatch(/if \(hubAttention !== null\) \{\s*if \(hubAttentionLive\(\)\) hubAttention\.watch\.poll\(\)\s*else hubAttention\.count = 0\s*\}\s*updateDockBadge\(\)\s*$/)
+    // #669: the fixed 5-second interval became a pace that follows the last pass (electron/poll-pace.cjs,
+    // tested in test/poll-pace.test.ts), gated by the same hubLive check; it used to be a setInterval here
+    expect(startRemote).not.toContain('hubAttention.watch.poll()')
+    expect(main).not.toContain('HUB_POLL_MS')
+    expect(main).toContain("const { createPacedPoll } = require('./poll-pace.cjs')")
+    expect(main.match(/createPacedPoll\(/g)).toHaveLength(1)
+    expect(sync).toContain('entry.pace = createPacedPoll({ run: () => entry.watch.poll(), live: () => hubAttention === entry && hubAttentionLive() })')
+    // a dropped hub's pace stops with its watch
+    expect(sync).toMatch(/hubAttention\.pace\.stop\(\)\s*hubAttention\.watch\.stop\(\)\s*hubAttention = null/)
+    // after every connection change: a hub that is not live counts 0, a live one is read now, and that pass sets the pace
+    expect(sync).toMatch(/if \(hubAttention !== null\) \{\s*if \(hubAttentionLive\(\)\) hubAttention\.pace\.now\(\)\s*else hubAttention\.count = 0\s*\}\s*updateDockBadge\(\)\s*$/)
+    // This Mac's own watch keeps its fixed 3 seconds
+    expect(main).toContain('const LOCAL_POLL_MS = 3000')
+    expect(main).toMatch(/setInterval\(\(\) => \{\s*local\.poll\(\)\s*\}, LOCAL_POLL_MS\)/)
   })
 
   it('stops the controller before quitting, and writes the hub partition’s storage on quit', () => {

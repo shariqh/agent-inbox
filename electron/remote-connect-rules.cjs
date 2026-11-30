@@ -184,6 +184,11 @@ const untagged = (tags) => tags === undefined || tags === null || (Array.isArray
 // a node's DNS name as compared with a host: lowercased, the trailing dot dropped; null when not text
 const dnsName = (node) => (typeof node.DNSName === 'string' ? node.DNSName.toLowerCase().replace(/\.$/, '') : null)
 
+// #669: the internal word for "no peer carries the hub's name", which parsePeers answers as
+// `not_found` (as it does for a node with no usable ID). The connection check alone reads it apart:
+// on a slow link Tailscale may list the hub late, so it is soft for a while (remote-connect.cjs).
+const NO_PEER = 'no_peer'
+
 /**
  * From `tailscale status --json`: `{ ok: true, node }` only when the backend runs, this node is
  * untagged and has a person's user, `host` is one label in front of the tailnet's suffix, and
@@ -193,6 +198,16 @@ const dnsName = (node) => (typeof node.DNSName === 'string' ? node.DNSName.toLow
  * the document outlives the call.
  */
 function parsePeers(text, host) {
+  return outwardPeers(readPeers(text, host))
+}
+
+/** A peer answer as every caller but the connection check reads it: NO_PEER is `not_found`. */
+function outwardPeers(found) {
+  return !found.ok && found.reason === NO_PEER ? { ok: false, reason: 'not_found' } : found
+}
+
+/** parsePeers, with NO_PEER kept apart from the other `not_found` cases. */
+function readPeers(text, host) {
   const no = (reason) => ({ ok: false, reason })
   let status
   try {
@@ -216,7 +231,7 @@ function parsePeers(text, host) {
     if (typeof self.ID !== 'string' || !NODE_ID.test(self.ID)) return no('not_found')
     return { ok: true, node: self.ID }
   }
-  if (named.length === 0) return no('not_found')
+  if (named.length === 0) return no(NO_PEER)
   if (named.length > 1) return no('duplicate_name')
   const peer = named[0]
   if (!untagged(peer.Tags)) return no('tagged_device')
@@ -260,8 +275,12 @@ async function discard(response) {
   }
 }
 
-/** The body as JSON, read up to `max` bytes as strict UTF-8; undefined when larger, not UTF-8 or not JSON. Never reads past the limit. */
-async function readJson(response, max) {
+/**
+ * The body as JSON, read up to `max` bytes as strict UTF-8; undefined when larger, not UTF-8 or not
+ * JSON. Never reads past the limit. #669: a read stopped because the request's time ran out (or its
+ * signal aborted) gives `timedOut` instead, undefined unless the caller passes one.
+ */
+async function readJson(response, max, timedOut = undefined) {
   try {
     const chunks = []
     let total = 0
@@ -279,8 +298,8 @@ async function readJson(response, max) {
       }
     }
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
-  } catch {
-    return undefined
+  } catch (error) {
+    return error?.name === 'TimeoutError' || error?.name === 'AbortError' ? timedOut : undefined
   }
 }
 
@@ -360,6 +379,7 @@ module.exports = {
   HUB_ID,
   MAX_HUBS,
   NODE_ID,
+  NO_PEER,
   PLACE,
   SECRET,
   activeOf,
@@ -374,9 +394,11 @@ module.exports = {
   keychainReady,
   marked,
   normaliseCode,
+  outwardPeers,
   parseHubOrigin,
   parsePeers,
   readJson,
+  readPeers,
   suffixFrom,
   validDeskCommand,
   validEntry,

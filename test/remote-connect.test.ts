@@ -1521,7 +1521,6 @@ describe('the node check before the first probe', () => {
   it.each([
     ['tagged now', { hub: { Tags: ['tag:server'] } }, 'tagged_device'],
     ['another user’s now', { hub: { UserID: OTHER_USER } }, 'not_your_device'],
-    ['gone', { hub: null }, 'not_found'],
     ['this Mac tagged', { self: { Tags: ['tag:laptop'] } }, 'tagged_self'],
     ['this Mac in another tailnet', { top: { MagicDNSSuffix: 'other.ts.net' } }, 'not_in_tailnet'],
   ])('sends nothing and is refused when the hub is %s', async (_label, peers, reason) => {
@@ -1529,6 +1528,16 @@ describe('the node check before the first probe', () => {
     expect(await again.probeHub()).toEqual({ ok: false, reason })
     expect(fetch.calls).toHaveLength(0)
     expect(again.connection()).toMatchObject({ state: 'refused', reason })
+    expect(again.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+  })
+
+  // #669: a peer list without the hub is soft for 30 seconds (it used to be refused at once, as
+  // not_found); the refusal after the 30 seconds is pinned in "slow links, step 3" below
+  it('sends nothing, drops the secret and is retrying (unreachable) when the hub is gone from the peer list', async () => {
+    const { again, fetch } = await restart({ hub: null })
+    expect(await again.probeHub()).toEqual({ ok: false, reason: 'unreachable' })
+    expect(fetch.calls).toHaveLength(0)
+    expect(again.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
     expect(again.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
   })
 
@@ -2279,5 +2288,286 @@ describe('review round 1: what the answers say', () => {
     expect(replaced).toMatchObject({ ok: true, replacedHub: true })
     const fresh = await harness().connect.connect({ address: HOST, code: CODE, replace: true })
     expect(fresh.ok && 'replacedHub' in fresh).toBe(false)
+  })
+})
+
+// ── slow links, step 3 (#669): a connection check that is patient ─────────────
+//
+// On a link of 0.8 s per round trip with drops of several seconds, the check must not read a slow
+// hub as broken. Nothing here changes when the device secret is sent: every probe that is not
+// online still withholds it until a later check passes.
+
+const { readJson } = remoteConnectRules
+
+/**
+ * AbortSignal.timeout on a clock the test moves. Each signal aborts as Node's does, with a
+ * TimeoutError, once its time has passed; `after(ms, signal)` is an answer that comes at `ms`, or
+ * fails with the signal's reason as a real fetch does when the signal aborts first.
+ */
+function virtualTimeouts() {
+  let elapsed = 0
+  const made: { ms: number; at: number; controller: AbortController }[] = []
+  let waits: { until: number; resolve: () => void }[] = []
+  const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+    const controller = new AbortController()
+    made.push({ ms, at: elapsed, controller })
+    return controller.signal
+  })
+  return {
+    made,
+    after(ms: number, signal?: AbortSignal | null) {
+      return new Promise<void>((resolve, reject) => {
+        if (elapsed >= ms) {
+          resolve()
+          return
+        }
+        if (signal?.aborted) {
+          reject(signal.reason)
+          return
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+        waits.push({ until: ms, resolve })
+      })
+    },
+    advance(ms: number) {
+      elapsed += ms
+      for (const m of made) if (!m.controller.signal.aborted && elapsed >= m.at + m.ms) m.controller.abort(TIMEOUT())
+      const due = waits.filter((w) => elapsed >= w.until)
+      waits = waits.filter((w) => elapsed < w.until)
+      for (const w of due) w.resolve()
+    },
+    restore: () => spy.mockRestore(),
+  }
+}
+
+/** A 200 with the marker whose body starts and never ends: it fails only when `signal` aborts, with its reason. */
+const endless = (signal?: AbortSignal | null) => new Response(new ReadableStream<Uint8Array>({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode('{"current":"2.1'))
+    signal?.addEventListener('abort', () => controller.error(signal.reason), { once: true })
+  },
+}), { status: 200, headers: { 'content-type': 'application/json', ...MARKER } })
+
+describe('slow links, step 3: the version probe has 15 seconds (#669, 1a)', () => {
+  it('gives GET /api/version 15 seconds, so an answer after 6 seconds is online', async () => {
+    let slow = false
+    const fetch = fakeFetch({ pair: pairOk, version: async (_url, init) => { if (slow) await vt.after(6_000, init.signal); return json({ current: '2.13.0', machine: 'studio' }) } })
+    const vt = virtualTimeouts()
+    try {
+      const h = await connected({ fetch })
+      slow = true
+      const before = fetch.calls.length
+      const probing = h.connect.probeHub()
+      await until(() => fetch.calls.length === before + 1)
+      expect(vt.made.at(-1)!.ms).toBe(15_000)
+      vt.advance(6_000)
+      expect(await probing).toEqual({ ok: true, state: 'online', version: '2.13.0', machine: 'studio' })
+      expect(h.connect.connection()).toMatchObject({ state: 'online', reason: null })
+      expect(h.connect.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+    } finally {
+      vt.restore()
+    }
+  })
+
+  it('leaves every other caller of hubFetch at 5 seconds: a request without timeoutMs still stops there', async () => {
+    let slow = false
+    const fetch = fakeFetch({ pair: pairOk, version: async (_url, init) => { if (slow) await vt.after(6_000, init.signal); return json({ current: '2.13.0' }) } })
+    const vt = virtualTimeouts()
+    try {
+      const h = await connected({ fetch })
+      slow = true
+      const plain = h.connect.hubFetch()(`${ORIGIN}/api/version`)
+      expect(vt.made.at(-1)!.ms).toBe(5_000)
+      vt.advance(6_000)
+      await expect(plain).rejects.toMatchObject({ name: 'TimeoutError' })
+    } finally {
+      vt.restore()
+    }
+  })
+
+  it('still sends the probe through hubFetch only, with the header, no redirect and one signal for the headers and the body', async () => {
+    const code = readFileSync(new URL('../electron/remote-connect.cjs', import.meta.url), 'utf8')
+    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS })")
+    expect(code).toContain('const PROBE_TIMEOUT_MS = 15_000')
+    expect(code).toContain('const FETCH_TIMEOUT_MS = 5_000')
+  })
+})
+
+describe('slow links, step 3: a probe whose time ran out is unreachable (#669, 1b)', () => {
+  it('is unreachable, not not_agent_inbox, when the time runs out during the body read', async () => {
+    const fetch = fakeFetch({ pair: pairOk, version: versionOk() })
+    const h = await connected({ fetch })
+    const vt = virtualTimeouts()
+    try {
+      const slow = fakeFetch({ version: (_url, init) => endless(init.signal) })
+      const again = createRemoteConnect({
+        filePath: h.filePath, execFile: fakeTailscale({ peers: { raw: peersText() } }), exists: cliExists, fetch: slow,
+        safeStorage: fakeSafeStorage(), platform: 'darwin', hostname: () => 'laptop', now: () => 0,
+      })
+      const probing = again.probeHub()
+      await until(() => slow.calls.length === 1)
+      vt.advance(15_000)
+      expect(await probing).toEqual({ ok: true, state: 'unreachable', version: null, machine: null })
+      expect(again.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+      expect(again.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    } finally {
+      vt.restore()
+    }
+  })
+
+  it('keeps not_agent_inbox for a body that is not JSON, of the wrong shape or over the cap', async () => {
+    for (const body of [() => json('<html>'), () => json([]), () => json({ current: '2.13.0', pad: 'x'.repeat(64 * 1024) })]) {
+      const h = await connected()
+      const again = createRemoteConnect({
+        filePath: h.filePath, execFile: fakeTailscale({ peers: { raw: peersText() } }), exists: cliExists, fetch: fakeFetch({ version: body }),
+        safeStorage: fakeSafeStorage(), platform: 'darwin', hostname: () => 'laptop', now: () => 0,
+      })
+      expect(await again.probeHub()).toEqual({ ok: true, state: 'not_agent_inbox', version: null, machine: null })
+    }
+  })
+
+  it('readJson tells a read whose time ran out only to a caller that asks; its other callers still get undefined', async () => {
+    const asked = new AbortController()
+    const kept = endless(asked.signal)
+    const plain = endless(asked.signal)
+    const marker = Symbol('timed out')
+    const reading = [readJson(kept, 1024, marker), readJson(plain, 1024)]
+    asked.abort(TIMEOUT())
+    expect(await Promise.all(reading)).toEqual([marker, undefined])
+    // not JSON, too large or not UTF-8 stays undefined, marker or not
+    expect(await readJson(json('<html>'), 1024, marker)).toBeUndefined()
+    expect(await readJson(json({ pad: 'x'.repeat(2048) }), 1024, marker)).toBeUndefined()
+    expect(await readJson(json({ ok: true }), 1024, marker)).toEqual({ ok: true })
+  })
+})
+
+describe('slow links, step 3: a peer list without the hub is soft for 30 seconds (#669, 1c)', () => {
+  const missing = () => ({ raw: peersText({ hub: null }) })
+  const present = () => ({ raw: peersText() })
+
+  it('is retrying (unreachable) at once: nothing sent, the header withheld, the secret dropped; refused (not_found) at 30 seconds, and stays refused', async () => {
+    const a = await app()
+    await a.rc.start()
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+    a.setPeers(missing)
+    await a.rc.kick()
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    await expect(a.rc.hubFetch()(`${ORIGIN}/api/version`)).rejects.toThrow(/not the hub/)
+    // the usual backoff, every check finding no such peer
+    await a.run(29_000)
+    expect(a.checkTimes).toEqual([0, 0, 2_000, 6_000, 14_000])
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    await a.run(1_000)
+    expect(a.checkTimes.at(-1)).toBe(30_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason: 'not_found' })
+    // then as refused today: a check every 60 seconds, refused each time, nothing sent
+    await a.run(65_000)
+    expect(a.checkTimes).toEqual([0, 0, 2_000, 6_000, 14_000, 30_000, 90_000])
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason: 'not_found' })
+    expect(a.fetchTimes).toEqual([0])
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    // the secret was dropped: the peer back means a fresh decrypt before anything is sent
+    a.setPeers(present)
+    await a.rc.kick()
+    expect(a.rc.connection()).toMatchObject({ state: 'online' })
+    expect(a.safeStorage.calls.decrypt).toBe(2)
+  })
+
+  it('the peer back at 6 seconds is online and the header returns; a later miss starts a new 30 seconds', async () => {
+    const a = await app({ peers: missing })
+    await a.rc.start()
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    await a.run(2_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    a.setPeers(present)
+    await a.run(4_000)
+    expect(a.checkTimes).toEqual([0, 2_000, 6_000])
+    expect(a.fetchTimes).toEqual([6_000])
+    expect(a.rc.connection()).toMatchObject({ state: 'online' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+    // gone again at the next online check, 60 seconds on: the found peer ended the first window
+    a.setPeers(missing)
+    await a.run(60_000)
+    expect(a.checkTimes.at(-1)).toBe(66_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+  })
+
+  it('another node behind the name during the 30 seconds is refused (node_changed) at once', async () => {
+    const a = await app({ peers: missing })
+    await a.rc.start()
+    await a.run(2_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    a.setPeers(() => ({ raw: peersText({ hub: { ID: 'nSomeoneElseCNTRL' } }) }))
+    await a.run(4_000)
+    expect(a.checkTimes.at(-1)).toBe(6_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason: 'node_changed' })
+    expect(a.fetchTimes).toEqual([])
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+  })
+
+  it.each([
+    ['tagged now', { hub: { Tags: ['tag:server'] } }, 'tagged_device'],
+    ['another user’s now', { hub: { UserID: OTHER_USER } }, 'not_your_device'],
+    ['claimed twice', { extra: [{ ID: 'nTwinCNTRL', DNSName: `${HOST}.`, UserID: USER_ID }] }, 'duplicate_name'],
+  ])('a hub %s is refused at once, even inside the 30 seconds', async (_label, peers, reason) => {
+    const a = await app({ peers: missing })
+    await a.rc.start()
+    a.setPeers(() => ({ raw: peersText(peers as PeerOptions) }))
+    await a.run(2_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason })
+  })
+
+  it('a kick inside the 30 seconds does not extend them', async () => {
+    const a = await app({ peers: missing })
+    await a.rc.start()
+    await a.run(20_000)
+    expect(a.checkTimes).toEqual([0, 2_000, 6_000, 14_000])
+    await a.rc.kick()
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    // the backoff starts over after the kick, the 30 seconds do not
+    await a.run(6_000)
+    expect(a.checkTimes).toEqual([0, 2_000, 6_000, 14_000, 20_000, 22_000, 26_000])
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    await a.run(8_000)
+    expect(a.checkTimes.at(-1)).toBe(34_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason: 'not_found' })
+  })
+
+  it('stop() ends the 30 seconds: a start after it counts them again', async () => {
+    const a = await app({ peers: missing })
+    await a.rc.start()
+    await a.run(20_000)
+    a.rc.stop()
+    await a.rc.start()
+    expect(a.checkTimes.at(-1)).toBe(20_000)
+    await a.run(14_000)
+    expect(a.checkTimes.at(-1)).toBe(34_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    await a.run(16_000)
+    expect(a.checkTimes.at(-1)).toBe(50_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason: 'not_found' })
+  })
+
+  it('a Tailscale that cannot be read ends the 30 seconds, as any other failure does', async () => {
+    let answer: () => unknown = missing
+    const a = await app({ peers: () => answer() })
+    await a.rc.start()
+    await a.run(14_000)
+    answer = () => ({ error: Object.assign(new Error('Command failed'), { code: 1 }) })
+    await a.run(16_000)
+    expect(a.checkTimes.at(-1)).toBe(30_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'failed' })
+    answer = missing
+    await a.run(32_000)
+    expect(a.checkTimes.at(-1)).toBe(62_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+  })
+
+  it('pairing still answers not_found at once for a hub missing from the peer list, and parsePeers keeps its words', async () => {
+    const h = harness({ peers: { hub: null } })
+    expect(await h.connect.connect({ address: HOST, code: CODE })).toEqual({ ok: false, reason: 'not_found' })
+    expect(await h.connect.findHub(HOST)).toEqual({ ok: false, reason: 'not_found' })
+    expect(parsePeers(peersText({ hub: null }), HOST)).toEqual({ ok: false, reason: 'not_found' })
   })
 })

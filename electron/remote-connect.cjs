@@ -26,8 +26,8 @@ const crypto = require('node:crypto')
 const { createLockedFile, resolveFilePath } = require('./update-preferences.cjs')
 const { isObject, runTailscale, validHost } = require('./remote-tailscale.cjs')
 const {
-  DEVICE_ID, HUB_ID, PLACE, SECRET, activeOf, certificateFailure, deviceLabelFor, discard, hubHref, hubLabelFor, inTailnet, isDeviceLabel, isRedirect,
-  keychainReady, marked, normaliseCode, parseHubOrigin, parsePeers, readJson, suffixFrom, validDeskCommand, versionText, writeBase,
+  DEVICE_ID, HUB_ID, NO_PEER, PLACE, SECRET, activeOf, certificateFailure, deviceLabelFor, discard, hubHref, hubLabelFor, inTailnet, isDeviceLabel, isRedirect,
+  keychainReady, marked, normaliseCode, outwardPeers, parseHubOrigin, parsePeers, readJson, readPeers, suffixFrom, validDeskCommand, versionText, writeBase,
 } = require('./remote-connect-rules.cjs')
 
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
@@ -38,6 +38,11 @@ const DEVICE_HEADER = 'X-Agent-Inbox-Device'
 const SCHEMA = 1
 const FILE_MAX = 64 * 1024
 const FETCH_TIMEOUT_MS = 5_000
+// #669: the version probe alone gets longer, for the headers and the body together. On a slow link
+// a new TLS connection costs three round trips before the request is even sent.
+const PROBE_TIMEOUT_MS = 15_000
+// #669: how long a peer list without the hub's name reads as unreachable, from the first such check
+const NOT_FOUND_GRACE_MS = 30_000
 // #634: the longest timeout a caller of hubFetch may ask for (a card's file, up to 25 MB)
 const FETCH_TIMEOUT_MAX_MS = 120_000
 const PAIR_BODY_MAX = 1024
@@ -47,6 +52,9 @@ const REFUSED_EVERY_MS = 60_000
 const ONLINE_EVERY_MS = 60_000
 const TICK_EVERY_MS = 1_000
 const VERSION_BODY_MAX = 64 * 1024
+
+// #669: what readJson gives the version probe when its time ran out during the body
+const TIMED_OUT = Symbol('timed out')
 
 // Tailscale could not be read: retried, and nothing is sent meanwhile
 const TAILSCALE_UNREADABLE = new Set(['no_cli', 'failed', 'not_running'])
@@ -108,6 +116,9 @@ function createRemoteConnect(options = {}) {
   // Rises whenever anything distrusts the last node check (a kick, a failed probe, a dropped secret):
   // a check that began before it is stale and never sets `verified`.
   let checks = 0
+  // #669: when a node check first found no peer with the hub's name, in this run of such checks; null
+  // when the last check found the peer or failed another way, and with every new connection state
+  let missingSince = null
   // forgets whose write did not land: retried at the next operation, and reported until then
   const unsaved = new Set()
   // hubs forgotten in this run: never loaded again, even when the file could not be written
@@ -160,6 +171,7 @@ function createRemoteConnect(options = {}) {
   function newState() {
     clearSecret()
     epoch += 1
+    missingSince = null
   }
 
   const hubConnection = (state, reason) => ({ mode: 'hub', id: hub.id, label: hub.label, state, reason, version: lastOnlineVersion })
@@ -259,11 +271,17 @@ function createRemoteConnect(options = {}) {
     return hub
   }
 
-  async function findHub(host) {
+  /** The peer list's answer for `host`, NO_PEER kept apart (the connection check reads it). */
+  async function lookUp(host) {
     if (!validHost(host)) return { ok: false, reason: 'not_in_tailnet' }
     const run = await runTailscale('peers', deps)
     if (!run.ok) return { ok: false, reason: run.reason }
-    return parsePeers(run.text, host)
+    return readPeers(run.text, host)
+  }
+
+  /** The peer list's answer for `host`, as pairing and every other caller read it: parsePeers's words. */
+  async function findHub(host) {
+    return outwardPeers(await lookUp(host))
   }
 
   /** The stored secret, decrypted: `{ ok, secret }`, or why not. */
@@ -281,13 +299,24 @@ function createRemoteConnect(options = {}) {
   /**
    * Before anything is sent in a connection state: this Mac's Tailscale must show the stored node
    * behind the hub's name, still this person's untagged device. Tailscale that cannot be read is
-   * `retrying`; any other answer is `refused`. Either way the secret is not sent.
+   * `retrying`; any other answer is `refused`. Either way the secret is not sent. #669: a peer list
+   * with no peer of the hub's name is `retrying` (`unreachable`) for 30 seconds from the first such
+   * check, then `refused` (`not_found`) as before; a check that finds the peer or fails another way
+   * ends that run, and a kick does not restart it.
    */
   async function verify(snapshot, at) {
     const mark = checks
-    const found = await findHub(snapshot.host)
+    const found = await lookUp(snapshot.host)
     // a kick, a stop, a forget or a failed probe since the read began: its answer may be old
     if (at !== epoch || mark !== checks) return { stale: true }
+    if (!found.ok && found.reason === NO_PEER) {
+      clearSecret()
+      const t = clock()
+      if (missingSince === null) missingSince = t
+      if (t - missingSince < NOT_FOUND_GRACE_MS) return { ok: false, state: 'retrying', reason: 'unreachable' }
+      return { ok: false, state: 'refused', reason: 'not_found' }
+    }
+    missingSince = null
     if (!found.ok) {
       clearSecret()
       return { ok: false, state: TAILSCALE_UNREADABLE.has(found.reason) ? 'retrying' : 'refused', reason: found.reason }
@@ -353,11 +382,14 @@ function createRemoteConnect(options = {}) {
     }
   }
 
-  /** GET /api/version with the device header: online, refused, unreachable or not_agent_inbox. */
+  /**
+   * GET /api/version with the device header: online, refused, unreachable or not_agent_inbox. #669:
+   * 15 seconds for the headers and the body, and a time that runs out anywhere is unreachable.
+   */
   async function requestVersion(snapshot) {
     let response
     try {
-      response = await hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET' })
+      response = await hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS })
     } catch (error) {
       // held back since the node check (a kick, a stop, a forget): nothing was sent
       if (error?.code === 'not_hub_origin') return { state: 'held' }
@@ -371,7 +403,8 @@ function createRemoteConnect(options = {}) {
       await discard(response)
       return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
     }
-    const body = await readJson(response, VERSION_BODY_MAX)
+    const body = await readJson(response, VERSION_BODY_MAX, TIMED_OUT)
+    if (body === TIMED_OUT) return { state: 'unreachable', reason: 'unreachable' }
     if (!isObject(body) || !versionText(body.current)) return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
     const machine = typeof body.machine === 'string' && PLACE.test(body.machine) ? body.machine : null
     return { state: 'online', reason: null, version: body.current, machine }

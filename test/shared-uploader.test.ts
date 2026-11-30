@@ -217,6 +217,21 @@ describe('copies (§3, §6.4, §8.2)', () => {
     expect(puts()).toBe(1)
   })
 
+  it('rechecks a changed file after a nudge aborted the last tick’s requests (needs_reconnect)', async () => {
+    const r = await rig()
+    const path = r.file('plan.md', 'one')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    r.clock.t += 61 * 60_000
+    writeFileSync(path, 'one two')
+    r.shared.markNeedsReconnect()
+    // the nudge the service sends aborts what is in flight, and runs a tick at once
+    job.nudge()
+    await waitUntil(() => r.copy(real(path)).state === 'waiting', 'the change noticed')
+    expect(listSharedFiles(r.db, 10).files[0]).toMatchObject({ state: 'waiting', reason: 'needs_reconnect' })
+  })
+
   it('makes a binned root again at the next job’s start', async () => {
     const r = await rig()
     r.card([r.file('a.md')])

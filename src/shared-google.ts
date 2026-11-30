@@ -50,13 +50,15 @@ type Uploaded = Awaited<ReturnType<SharedProvider['upload']>>
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 const seconds = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
-const originOf = (url: string): string | null => {
+const urlOf = (url: unknown): URL | null => {
+  if (typeof url !== 'string') return null
   try {
-    return new URL(url).origin
+    return new URL(url)
   } catch {
     return null
   }
 }
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]'])
 
 /** The body as a JSON object: only when the answer says it is JSON, and at most BODY_MAX bytes. */
 async function readJson(res: Response): Promise<Json | null> {
@@ -150,6 +152,13 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
     return u.protocol === 'https:' && u.port === '' && LINK_HOSTS.has(u.hostname)
   }
   const link = (value: unknown): string | null => (typeof value === 'string' && linkOk(value) ? value : null)
+  // where the person types the code: https on google.com or under it; with the test switch, a loopback address
+  function codeAddressOk(address: string): boolean {
+    const u = urlOf(address)
+    if (u === null || u.username !== '' || u.password !== '') return false
+    if (test) return (u.protocol === 'http:' || u.protocol === 'https:') && LOOPBACK_HOSTS.has(u.hostname)
+    return u.protocol === 'https:' && u.port === '' && (u.hostname === 'google.com' || u.hostname.endsWith('.google.com'))
+  }
   const driveId = (value: unknown): string => {
     if (typeof value !== 'string' || !DRIVE_ID.test(value)) throw new ProviderError('refused')
     return value
@@ -172,8 +181,9 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
       : await drive('upload', 'PATCH', `/upload/drive/v3/files/${replaceId}`, query, access, signal, { body: {}, headers })
     if (a.status === 404) throw new ProviderError(replaceId === null ? 'parent_gone' : 'not_found')
     if (a.status !== 200) throw refusal(a)
-    if (a.location === null || originOf(a.location) !== uploadOrigin) throw new ProviderError('upload_host')
-    return a.location
+    const at = urlOf(a.location)
+    if (at === null || at.username !== '' || at.password !== '' || at.origin !== uploadOrigin) throw new ProviderError('upload_host')
+    return a.location!
   }
 
   // a finished upload's answer: the file, when it carries an id
@@ -209,7 +219,7 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
       const userCode = text(a.body?.user_code)
       const address = text(a.body?.verification_url)
       const expiresInS = seconds(a.body?.expires_in)
-      if (deviceCode === null || userCode === null || address === null || expiresInS === null) throw new ProviderError('refused')
+      if (deviceCode === null || userCode === null || address === null || !codeAddressOk(address) || expiresInS === null) throw new ProviderError('refused')
       const interval = seconds(a.body?.interval)
       return { deviceCode, userCode, address, expiresInS, intervalS: interval !== null && interval >= 5 ? interval : 5 }
     },

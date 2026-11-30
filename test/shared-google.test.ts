@@ -111,8 +111,25 @@ describe('the sign-in requests', () => {
     expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({ client_id: FAKE_CLIENT.id, scope: 'https://www.googleapis.com/auth/drive.file' })
   })
 
+  it('device code: the address to type the code at is https on google.com or under it; with the test switch, a loopback one', async () => {
+    const answer = (address: string) => JSON.stringify({ device_code: 'd', user_code: 'U', verification_url: address, expires_in: 1800, interval: 5 })
+    const google = (address: string) => googleDrive(GOOGLE_ENDPOINTS, async () => new Response(answer(address), { status: 200, headers: { 'content-type': 'application/json' } }))
+    for (const ok of ['https://www.google.com/device', 'https://google.com/device', 'https://accounts.google.com/o/oauth2/device/usercode']) {
+      expect((await google(ok).startSignIn(FAKE_CLIENT)).address, ok).toBe(ok)
+    }
+    for (const bad of ['http://www.google.com/device', 'https://evil.example/device', 'https://www.google.com.evil.example/device', 'https://notgoogle.com/device',
+      'https://user:pw@www.google.com/device', 'https://www.google.com:8443/device', 'javascript:alert(1)', 'not a url', `${fake.url}/device`]) {
+      expect(await word(google(bad).startSignIn(FAKE_CLIENT)), bad).toBe('refused')
+    }
+    const test = (address: string) => googleDrive(testEndpoints('http://127.0.0.1:9'), async () => new Response(answer(address), { status: 200, headers: { 'content-type': 'application/json' } }))
+    for (const ok of ['http://127.0.0.1:4555/device', 'http://[::1]:4555/device']) expect((await test(ok).startSignIn(FAKE_CLIENT)).address, ok).toBe(ok)
+    for (const bad of ['https://www.google.com/device', 'http://localhost:4555/device', 'http://127.0.0.2/device', 'http://user@127.0.0.1:4555/device']) {
+      expect(await word(test(bad).startSignIn(FAKE_CLIENT)), bad).toBe('refused')
+    }
+  })
+
   it('device code: an interval missing or under 5 is 5; a missing field is refused; Google’s refusals by word', async () => {
-    const answer = (interval: unknown) => JSON.stringify({ device_code: 'd', user_code: 'U', verification_url: 'https://www.google.com/device', expires_in: 1800, interval })
+    const answer = (interval: unknown) => JSON.stringify({ device_code: 'd', user_code: 'U', verification_url: 'http://127.0.0.1:9/device', expires_in: 1800, interval })
     expect((await canned(200, answer(1)).startSignIn(FAKE_CLIENT)).intervalS).toBe(5)
     expect((await canned(200, answer(undefined)).startSignIn(FAKE_CLIENT)).intervalS).toBe(5)
     expect((await canned(200, answer(9)).startSignIn(FAKE_CLIENT)).intervalS).toBe(9)
@@ -421,7 +438,8 @@ describe('the rules for every request (§6.2)', () => {
     const { access } = await signIn()
     const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
     const port = Number(new URL(fake.url).port)
-    for (const location of ['https://evil.example/upload/session/x', `http://127.0.0.1:${port + 1}/upload/session/x`, `http://[::1]:${port}/upload/session/x`, 'not a url', null]) {
+    for (const location of ['https://evil.example/upload/session/x', `http://127.0.0.1:${port + 1}/upload/session/x`, `http://[::1]:${port}/upload/session/x`, 'not a url', null,
+      `http://user:pw@127.0.0.1:${port}/upload/session/x`]) {
       fake.fail({ route: 'start', count: 1, location })
       sent = []
       expect(await word(drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })), String(location)).toBe('upload_host')
@@ -436,7 +454,10 @@ describe('the rules for every request (§6.2)', () => {
     })
     const up = () => google.upload('a', { remoteId: null, name: 'a', parentId: 'p', mime: 'text/plain', bytes: Buffer.from('a') })
     for (const [location, expected] of [['https://www.googleapis.com/upload/drive/v3/files?upload_id=x', 'ok'], ['http://www.googleapis.com/upload/x', 'upload_host'],
-      ['https://storage.googleapis.com/upload/x', 'upload_host'], ['https://www.googleapis.com:8443/upload/x', 'upload_host']]) {
+      ['https://storage.googleapis.com/upload/x', 'upload_host'], ['https://www.googleapis.com:8443/upload/x', 'upload_host'],
+      // a user name or password in the address: refused as upload_host, not tried and reported offline
+      ['https://user:pw@www.googleapis.com/upload/x', 'upload_host'], ['https://user@www.googleapis.com/upload/x', 'upload_host'],
+      ['https://:pw@www.googleapis.com/upload/x', 'upload_host']]) {
       ;(globalThis as Record<string, unknown>).__location = location
       expect(await word(up()), location).toBe(expected)
     }

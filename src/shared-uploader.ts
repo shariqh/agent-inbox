@@ -254,13 +254,14 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       return
     }
     busy = true
+    // a fresh controller each tick: one a nudge aborted (needs_reconnect, a Disconnect) stops only that tick's requests
+    controller = new AbortController()
     try {
       const state = shared.state()
       const s = getSharedLocation(db)
       if ((state !== 'connected' && state !== 'needs_reconnect') || (!s.projects_all && s.projects.length === 0) || !lease()) return
       await fullPass()
       const started = now()
-      controller = new AbortController()
       let copied = 0
       for (const copy of shared.state() === 'connected' ? listDueSharedCopies(db, now(), 5) : []) {
         if (stopped || now() - started > 60_000 || shared.state() !== 'connected' || !(await upload(copy, controller.signal))) break

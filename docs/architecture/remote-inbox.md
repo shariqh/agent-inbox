@@ -2009,7 +2009,9 @@ link; the projects and the day's counts stay.
 **The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's device flow: Connect
 asks for a code, the person enters it on any device, the service polls at Google's interval (+5 s
 for each `slow_down`, doubled after a network error, at most 60 s, ended at the deadline), then
-asks who signed in. Memory-only states: `unavailable` (no vault, or an invalid test switch),
+asks who signed in. The address Google gives for typing the code must be `https` on `google.com`
+or a sub-domain of it (with the test switch, a loopback address), else Connect is `refused`.
+Memory-only states: `unavailable` (no vault, or an invalid test switch),
 `unreadable` (the sealed file or the Keychain can't be used; the database is not written) and
 `waiting`. A different Google account than the one stored is refused (`other_account`); a token
 received for a sign-in that then fails is revoked. A refresh answering `invalid_grant`, or a second
@@ -2052,7 +2054,7 @@ out, or its 200 was not JSON or had no id), the same attempt asks the upload ses
 (an empty PUT with `Content-Range: bytes */<size>`, Google's documented status query); a file it
 names is the answer, so the retry makes no second Drive file. Outcomes: `offline` and `drive_busy` back off
 (30 s, 2, 10, 30, then 60 minutes, plus up to a second); `storage_full`, `upload_host` (an upload
-session outside the upload host) and `refused` (any other refusal, or a link outside
+session outside the upload host, or with a user name or password in its address) and `refused` (any other refusal, or a link outside
 `drive.google.com`/`docs.google.com`) wait 6 hours; `mismatch` (Drive's MD5 differs) backs off and
 replaces; `changed` waits 30 s; a word from `openLinkedFile` waits an hour. Logs carry counts and
 words only.

@@ -272,6 +272,17 @@ describe('Connect refusals (§9.3)', () => {
     expect(first).toEqual({ ok: true, state: 'waiting' })
     expect(second).toEqual({ ok: false, reason: 'busy' })
   })
+
+  it('refuses a code whose address is not the test switch’s loopback one (Google’s own in real mode)', async () => {
+    const r = rig({ fetchImpl: async (input, init) => {
+      const res = await fetch(input, init)
+      if (!String(input).endsWith('/device/code')) return res
+      const body = await res.json() as Record<string, unknown>
+      return new Response(JSON.stringify({ ...body, verification_url: 'https://evil.example/device' }), { status: 200, headers: { 'content-type': 'application/json' } })
+    } })
+    expect(await r.shared.connect(client)).toEqual({ ok: false, reason: 'refused' })
+    expect(r.shared.status()).toMatchObject({ state: 'disconnected', problem: 'refused', code: null })
+  })
 })
 
 describe('the access token and reconnecting (§5.1, §8.1)', () => {

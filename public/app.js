@@ -84,6 +84,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { stallLimited } from '/stall.js'
+import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
 
@@ -1350,10 +1351,18 @@ function guardPreviewActivation(event) {
 // catch → console.error + 'disconnected' status pattern; one helper instead of six
 // bespoke handlers. Returns the parsed JSON body on success, or null on network failure
 // (callers must treat null as "nothing happened, already signaled" and bail out).
-async function postJSON(url, body) {
+// #669: a write a press made (`forPress`, the press's token; by default the press whose
+// handler is running its first, synchronous part) is given PRESS_LIMIT_MS and its answer
+// goes to that press. Every other write keeps no limit.
+// `onOutcome` is told what the press would be: 'ok', 'refused', 'failed' or 'timeout'.
+async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {}) {
   pendingWrites += 1
+  const limit = forPress === null ? null : new AbortController()
+  const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
+  // what the press is told: 'ok', 'refused' (an answer with ok: false), 'failed' or 'timeout'
+  let outcome = 'failed'
   try {
-    const res = await fetch(url, {
+    const res = await withinLimit(fetch(url, {
       // fix round 2 (I5): a staged ★ is flushed from `beforeunload`, where a
       // plain fetch is routinely cancelled during teardown — the row said
       // "Sent: <label>" and nothing was ever written, leaving the agent blocked.
@@ -1361,8 +1370,9 @@ async function postJSON(url, body) {
       // immediately on tab blur/close").
       keepalive: true,
       method: 'POST',
+      ...(limit ? { signal: limit.signal } : {}),
       ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    })
+    }), limit)
     // fix round 2 (C4): nothing checked the STATUS. A 500 returns a text body,
     // res.json() throws, the .catch below hands the caller `{}` — and every
     // caller reads that as success and calls load(). A server-side throw on
@@ -1375,15 +1385,33 @@ async function postJSON(url, body) {
       document.getElementById('status').textContent = `write failed (${res.status})`
       return null
     }
-    return await res.json().catch(() => ({}))
+    const answer = await withinLimit(res.json().catch(() => ({})), limit)
+    outcome = answer?.ok === false ? 'refused' : 'ok'
+    return answer
   } catch (err) {
+    if (limit?.signal.aborted) outcome = 'timeout'
     console.error(`POST ${url} failed`, err)
     document.getElementById('status').textContent = 'disconnected'
     return null
   } finally {
+    clearTimeout(timer)
     pendingWrites -= 1
+    if (forPress !== null) pressAnswered(forPress, outcome)
+    onOutcome?.(outcome)
     noteOutsideChange()
   }
+}
+
+// `promise`, or its rejection once `limit` (an AbortController, or null for none) is aborted:
+// a fetch that ignores its signal still ends at the limit.
+function withinLimit(promise, limit) {
+  if (!limit) return promise
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(limit.signal.reason)
+    if (limit.signal.aborted) abort()
+    else limit.signal.addEventListener('abort', abort, { once: true })
+    promise.then(resolve, reject)
+  })
 }
 
 // fix round 2 (C3): a failed write used to silently discard what the human
@@ -1394,25 +1422,62 @@ async function postJSON(url, body) {
 // the auto-clearing status line.
 const writeErrors = {} // item/row id → last write failure, shown beside its Send
 
-function writeErrorEl(id) {
+// `pressOnly`: a slot with no Send beside it (an answered card's Resolve and Dismiss, #669) draws
+// a press's reason only: an editor's sentence ("Send replaces it") has nothing to point at there.
+function writeErrorEl(id, { pressOnly = false } = {}) {
   const el = document.createElement('span')
   el.className = 'write-error'
   el.dataset.errorFor = id
+  if (pressOnly) el.dataset.pressOnly = ''
   // announced when showWriteError() rewrites it in place, as #321's notice does
   el.setAttribute('role', 'status')
-  el.textContent = writeErrors[id] ?? '' // never innerHTML — this text is rendered beside agent-authored content
-  el.hidden = !writeErrors[id]
+  const msg = slotText(el, liveWriteError(id))
+  el.textContent = msg // never innerHTML — this text is rendered beside agent-authored content
+  el.hidden = !msg
   return el
+}
+
+// what one slot draws of its ask's sentence: all of it, or only a press's reason (see writeErrorEl)
+function slotText(el, msg) {
+  return el.dataset.pressOnly !== undefined && !(el.dataset.errorFor in pressReasonStates) ? '' : msg
+}
+
+// #669 (review F1): a press's reason is about its ask as it was when the control was pressed, so
+// it is dropped once that ask moves: a question's answer or status, a row's revision, action or
+// mark. Every other sentence in the slot stays as it always has.
+const pressReasonStates = {} // item/row id → the ask's state its press reason is about
+
+function askPressState(id) {
+  const item = freshItem(id)
+  if (item) return JSON.stringify([item.status, draftAnswerOf(item)])
+  const row = currentRow(id)?.row
+  return row ? JSON.stringify([row.revision, row.action_version ?? null, row.handled_at ?? null]) : null
+}
+
+function liveWriteError(id) {
+  if (id in pressReasonStates && pressReasonStates[id] !== askPressState(id)) {
+    delete pressReasonStates[id]
+    delete writeErrors[id]
+  }
+  return writeErrors[id] ?? ''
 }
 
 // Also paints into the slot already on screen: a restored draft suspends the
 // poll (spec §10), so waiting for the next render would show the human nothing.
-function showWriteError(id, msg) {
+// `askState`: given for a press's reason, the state of the ask that press was about.
+function showWriteError(id, msg, askState = undefined) {
+  // #669: a failed press's reason stands while its handler finishes, and while its ask is as it
+  // was; a sentence of the handler's own replaces it
+  if (!msg && id in pressReasonStates && presses.reason(id)) msg = presses.reason(id)
+  else if (msg && askState !== undefined) pressReasonStates[id] = askState
+  else delete pressReasonStates[id]
   if (msg) writeErrors[id] = msg
   else delete writeErrors[id]
+  msg = liveWriteError(id)
   for (const el of document.querySelectorAll(`.write-error[data-error-for="${CSS.escape(id)}"]`)) {
-    el.textContent = msg
-    el.hidden = !msg
+    const text = slotText(el, msg)
+    el.textContent = text
+    el.hidden = !text
   }
 }
 
@@ -1421,10 +1486,132 @@ const WRITE_FAILED = 'Not sent — nothing was lost; press Send to retry.'
 const ROW_CHOICE_NOT_APPLIED = 'Your choice was not applied. Nothing was lost; choose again.'
 // #412 step 3: an app launch's approval counts only from the app's own window
 const LAUNCH_ASK_REFUSED = 'Not sent — approve this from Agent Inbox’s own window.'
+
+// ── a pressed control shows at once (#669, public/press.js) ─────────────────
+// Every control that answers an ask (a question or a plan row: its "scope") goes through
+// press(). In the same tick the pressed control reads data-press="sending" with aria-busy,
+// and the ask's other controls "held"; while that lasts a press of any of them does nothing
+// and sends nothing. Its write is given PRESS_LIMIT_MS (postJSON). An answer that took it
+// makes it "sent" until its handler's repaint is done; a write that failed or timed out puts
+// every control of the ask back at rest at once, with a reason in the ask's failure slot
+// unless the handler gives its own. The state lives here, by ask and control, because every
+// render rebuilds the controls: whatever builds one calls pressControl() (pressBtn() does),
+// and a change repaints the ones on screen in place, on every surface showing that ask.
+// A new control that writes for an ask uses pressBtn() or press(), never a bare btn().
+const presses = createPresses()
+let pressing = null // the token of the press whose handler is running its first, synchronous part
+// scope → { token, state }: the ask as it was when its live press started (review F1)
+const pressAskStates = new Map()
+
+// `run` is the control's handler; `scope` null runs it as it is (no press look, no limit).
+// The one place a press starts, so the one place it is guaranteed to end.
+async function press(scope, control, run) {
+  if (scope == null) return run()
+  const token = presses.start(scope, control)
+  if (token === null) return undefined
+  try {
+    showWriteError(scope, '') // a new press clears the last reason
+    pressAskStates.set(scope, { token, state: askPressState(scope) }) // what its reason will be about
+    paintPresses(scope)
+    const outer = pressing
+    pressing = token
+    let work
+    try {
+      work = run()
+    } finally {
+      pressing = outer
+    }
+    return await work
+  } finally {
+    presses.end(token)
+    if (pressAskStates.get(scope)?.token === token) pressAskStates.delete(scope)
+    paintPresses(scope)
+  }
+}
+
+// a write a press made was answered (postJSON)
+function pressAnswered(token, outcome) {
+  const scope = presses.answered(token, outcome)
+  if (scope === null) return
+  paintPresses(scope)
+  const reason = presses.reason(scope)
+  if (reason) showWriteError(scope, reason, pressAskStates.get(scope)?.state ?? null)
+}
+
+// Marks `el` as `control` of the ask `scope` and draws the press state it has now.
+function pressControl(el, scope, control) {
+  el.dataset.pressScope = scope
+  el.dataset.pressControl = control
+  paintPress(el)
+  return el
+}
+
+function paintPress(el) {
+  const look = presses.look(el.dataset.pressScope, el.dataset.pressControl)
+  if (look) el.dataset.press = look
+  else delete el.dataset.press
+  if (look === 'sending') el.setAttribute('aria-busy', 'true')
+  else el.removeAttribute('aria-busy')
+  // a held control says it is unavailable (review A11Y-1); aria-disabled, never disabled, so it
+  // keeps its focus, as the launch approval's held option does (#459 review)
+  if (look === 'held') el.setAttribute('aria-disabled', 'true')
+  else el.removeAttribute('aria-disabled')
+}
+
+function paintPresses(scope) {
+  for (const el of document.querySelectorAll(`[data-press-scope="${CSS.escape(scope)}"]`)) paintPress(el)
+}
+
+// btn() for a control that writes for the ask `scope`; with `scope` null, a plain btn()
+function pressBtn(label, scope, control, onClick, shortcut = null) {
+  const button = btn(label, (event) => press(scope, control, () => onClick(event)), shortcut)
+  return scope == null ? button : pressControl(button, scope, control)
+}
+
+// The typed Send (button or Ctrl/Cmd+Enter) of the ask `scope`, `typed` its editor's text. While
+// ANOTHER control of the ask has the live press (sending or sent), a Send with words is not held:
+// it runs `send` as it did before the lock, with no press of its own, so the intents, the
+// submission tokens, the row's revision check and the recovery stores decide what becomes of the
+// words (fix round 3, S1). Holding it lost them: that control's success cleared the draft and the
+// repaint erased the editor. A Send behind its own press, or with nothing typed, is held as any.
+function pressTypedSend(scope, typed, send) {
+  if (!typed.trim() || presses.look(scope, 'send') !== 'held') return press(scope, 'send', send)
+  const outer = pressing
+  pressing = null // its write is no press's: no time limit, and it reports to none
+  try {
+    return send()
+  } finally {
+    pressing = outer
+  }
+}
+
+// A refusal its handler explains with `msg` (review P2): the press's look and lock end in the same
+// tick, not after the reload that follows. PRESS_FAILED, the page's own reason, is tied to the
+// ask's state (review F1); a sentence of the handler's own stands as it always has. `token` is the
+// press the refused write was made for (review P3); a refusal of any other write ends no press.
+function showRefusal(scope, msg, token = pressAskStates.get(scope)?.token) {
+  const live = pressAskStates.get(scope)
+  const mine = live && token != null && live.token === token ? live : null
+  const own = msg !== PRESS_FAILED
+  if (mine && presses.refused(mine.token, own ? '' : msg) !== null) paintPresses(scope)
+  if (own) showWriteError(scope, msg)
+  else showWriteError(scope, msg, mine?.state ?? null)
+}
+
+// A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control,
+// only when that write was made for `token`, the ask's live press: a staged dismiss calls act() too.
+function pressRefused(scope, token) {
+  if (token != null && pressAskStates.get(scope)?.token === token && presses.live(scope)) {
+    showRefusal(scope, PRESS_FAILED, token)
+  }
+}
 // An app launch's approval (#412 step 3): only its driver closes it, after the
 // app's own window answers, so the page draws no Resolve or Dismiss for it.
 // The viewer's routes refuse those writes anyway; this only keeps from offering them.
 const isLaunchAskItem = (it) => it?.project === '@sessions' && it?.action_owner === 'approval'
+// The ask an answer of `it` is a press of (#669); null for a launch's approval that the app's own
+// bridge answers (launchUi), which keeps its own held look.
+const itemPressScope = (it) => (isLaunchAskItem(it) && launchUi?.granted() ? null : it.id)
 
 function allItems(g) {
   return [...g.needsYou.flatMap((x) => x.items), ...g.notes.flatMap((x) => x.items), ...g.done]
@@ -3027,7 +3214,8 @@ function panelAskEl(entry, nowMs) {
     // issue #612: a hand-off has nothing to answer; Snooze, Pin and Open sit below
     const ack = document.createElement('div')
     ack.className = 'reply-row'
-    ack.appendChild(btn('Acknowledge', () => act(entry.item.id, 'acknowledge')))
+    ack.appendChild(pressBtn('Acknowledge', entry.item.id, 'acknowledge', () => act(entry.item.id, 'acknowledge')))
+    ack.appendChild(writeErrorEl(entry.item.id))
     block.appendChild(ack)
   } else {
     block.appendChild(entry.kind === 'row'
@@ -3036,10 +3224,11 @@ function panelAskEl(entry, nowMs) {
   }
   const actions = document.createElement('div')
   actions.className = 'sp-ask-actions'
-  actions.appendChild(askIconButton('snooze', 'Snooze 4h', 'Snooze for 4 hours',
-    () => snoozeAsk(entry, new Date(Date.now() + ASK_SNOOZE_MS).toISOString())))
+  actions.appendChild(pressControl(askIconButton('snooze', 'Snooze 4h', 'Snooze for 4 hours',
+    () => press(id, 'snooze-icon', () => snoozeAsk(entry, new Date(Date.now() + ASK_SNOOZE_MS).toISOString()))), id, 'snooze-icon'))
   if (pinOffered(ask, entry.kind)) {
-    actions.appendChild(askIconButton('pin', 'Pin', 'Pin for later: it waits in Later until you bring it back', () => pinAsk(entry)))
+    actions.appendChild(pressControl(askIconButton('pin', 'Pin', 'Pin for later: it waits in Later until you bring it back',
+      () => press(id, 'pin-icon', () => pinAsk(entry))), id, 'pin-icon'))
   }
   actions.appendChild(askIconButton('open', 'Open ask', 'Open ask', () => openAskInInbox(entry)))
   block.appendChild(actions)
@@ -4687,7 +4876,8 @@ const UNHANDLED_LABEL = 'Not done after all'
 // snooze choices it replaces.
 // `label` names the menu: the compact surface (#303, #454) calls it "More…",
 // since its host already shows Snooze and Pin.
-function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More' } = {}) {
+// `press`: the ask whose controls these are (#669); each button is a press of it.
+function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More', press = null } = {}) {
   const menu = document.createElement('details')
   menu.className = 'disposition-menu'
   menu.open = openDispositionMenus.has(key)
@@ -4700,13 +4890,13 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
   const wrap = document.createElement('div')
   wrap.className = 'disposition-actions'
   if (onPin) {
-    const pin = btn('Pin for later', onPin)
+    const pin = pressBtn('Pin for later', press, 'pin', onPin)
     pin.className = 'disposition-btn'
     pin.title = 'Set this aside with no return time; it waits in Later until you bring it back.'
     wrap.appendChild(pin)
   }
   const snooze = (label, ms) => {
-    const button = btn(label, () => onSnooze(new Date(Date.now() + ms).toISOString()))
+    const button = pressBtn(label, press, `snooze:${label}`, () => onSnooze(new Date(Date.now() + ms).toISOString()))
     button.className = 'disposition-btn'
     wrap.appendChild(button)
   }
@@ -4715,12 +4905,12 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
   snooze('Next week', 7 * 24 * 60 * 60_000)
   // an ask answered only with its own options (#412 step 3) offers no other response
   if (onResponse) {
-    const clarify = btn('Needs clarification', () => {
-      onResponse('clarify', 'Please clarify the exact decision or task you need from me.')
-    })
+    // returns the send, so the press lasts as long as it does
+    const clarify = pressBtn('Needs clarification', press, 'clarify',
+      () => onResponse('clarify', 'Please clarify the exact decision or task you need from me.'))
     clarify.className = 'disposition-btn'
     wrap.appendChild(clarify)
-    const decline = btn('Decline', () => onResponse('decline', 'Declined'))
+    const decline = pressBtn('Decline', press, 'decline', () => onResponse('decline', 'Declined'))
     decline.className = 'disposition-btn decline'
     wrap.appendChild(decline)
   }
@@ -4735,9 +4925,12 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
 // draft the card closes (§2.1) and the ask waits in its closed fold.
 async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {}) {
   const ask = entryEntity(entry)
+  const forPress = pressing // the press this write is made for, if any (#669, review P3)
   const res = await postJSON(url, body)
   if (res === null) return
-  if (refusal) showWriteError(ask.id, res.ok ? '' : refusal)
+  if (refusal && !res.ok) showRefusal(ask.id, refusal, forPress)
+  else if (refusal) showWriteError(ask.id, '')
+  else if (!res.ok) pressRefused(ask.id, forPress)
   // A row snooze moves the revision but leaves the ask's words alone, so a draft
   // on it stays in its editor and follows the row (#636, which replaced #272's
   // move to the unsent responses).
@@ -4834,7 +5027,7 @@ const WAIT_STOP_DEFERRALS = [
   ['Back tomorrow', 24 * 60 * 60_000],
 ]
 
-function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop = null } = {}) {
+function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop = null, press = null } = {}) {
   if (ask.action_agent !== 'copilot') return null
   const note = (text) => {
     const el = document.createElement('div')
@@ -4864,7 +5057,7 @@ function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop 
   const actions = document.createElement('div')
   actions.className = 'disposition-actions'
   const choice = (label, title, until) => {
-    const button = btn(label, () => onStop(until()))
+    const button = pressBtn(label, press, `wait:${label}`, () => onStop(until()))
     button.className = 'disposition-btn'
     button.title = title
     actions.appendChild(button)
@@ -4915,7 +5108,7 @@ function rowHandledEl(b, r) {
       // drew it, so approximate the stamp with now — the server has told us
       // definitively THAT a pickup happened, just not exactly when (≤3s stale).
       // Same shape, and the same reason, as changeAnswer's refusal path.
-      showWriteError(
+      showRefusal(
         r.id,
         res.reason === 'version_mismatch'
           ? ROW_CHANGED_REFUSAL
@@ -4932,7 +5125,7 @@ function rowHandledEl(b, r) {
     await reloadAndPaint()
   }
   if (!r.handled_at) {
-    const mark = btn(HANDLED_LABEL, () => set(true))
+    const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', () => set(true))
     mark.className = 'handled-btn'
     mark.title = 'takes this row out of your attention — the agent still has to acknowledge it'
     return mark
@@ -5043,6 +5236,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   // `choice`: an option or a disposition ({ text, kind }), sent as it is; the
   // editor and its draft are left as they were until the server takes it.
   const save = (choice = null) => withPendingResponse(async () => {
+    // the press this save is part of (#669), so its resend after the re-read below is too
+    const forPress = pressing
     const typed = choice ? choice.text : input.value
     if (!typed.trim()) return
     const kind = choice ? choice.kind : input.dataset.responseKind ?? 'answer'
@@ -5065,17 +5260,20 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       // fix round 2 (C3): the draft used to be dropped BEFORE the POST, so a
       // dropped request (viewer server restarted — routine for the Electron app)
       // erased the human's note with no trace. Clear only once it landed.
+      let timedOut = false
       res = await postJSON(`/api/boards/${b.id}/rows/${r.id}/annotate`, {
         text: typed.trim(),
         kind,
         expected_revision: target.row.revision,
         expected_board_version: target.board.revision,
-      })
+      }, { forPress, onOutcome: (outcome) => { timedOut = outcome === 'timeout' } })
       if (res !== null && unconfirmedRowSends.get(r.id) === typed) unconfirmedRowSends.delete(r.id)
-      if (res === null || res.ok || !owns()) break
+      if ((res === null && !timedOut) || res?.ok || !owns()) break
       // #636: refused because the row or its plan moved. The server's guard
       // stands; the page reads what moved. Still the same ask, words and all
-      // (case 1): sent once more, against the current revision.
+      // (case 1): sent once more, against the current revision. #669 (review
+      // F2): a write given up at the time limit may have landed all the same, so
+      // the row is read before anything is said; it is never sent again from here.
       const before = lastData
       await load()
       if (!owns()) {
@@ -5088,11 +5286,11 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       }
       const owner = currentRow(r.id)
       fate = rowAskFate(owner, typedFor, { text: typed, kind })
-      if (fate !== 'same' || resent) break
+      if (fate !== 'same' || resent || res === null) break
       target = owner
     }
     const ownsSubmission = owns()
-    if (res === null || unread) {
+    if ((res === null && fate !== 'landed') || unread) {
       // the answer never came, or the re-read did. Typed text is as it was, and a
       // click over it never replaces it. A click with nothing typed becomes the
       // editor's text, as before, so Send retries it and a pending viewer restart waits.
@@ -5109,7 +5307,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       else resumeRender()
       return
     }
-    if (!res.ok && fate !== 'landed') {
+    if (!res?.ok && fate !== 'landed') {
       if (!ownsSubmission) {
         if (!superseded) showWriteError(r.id, 'An earlier response was not applied; your newer draft is preserved.')
         resumeRender()
@@ -5154,7 +5352,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
           requestDraftRecovery(null)
           showWriteError(r.id, '')
         } else {
-          showWriteError(r.id, ROW_CHANGED_REFUSAL)
+          showRefusal(r.id, ROW_CHANGED_REFUSAL, forPress)
         }
         await reloadAndPaint()
         return
@@ -5213,7 +5411,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       const pill = document.createElement('button')
       pill.className = `opt-pill${option.recommended ? ' rec' : ''}`
       pill.innerHTML = optionPillHtml(option, surface)
-      pill.addEventListener('click', () => save({ text: option.label, kind: 'answer' }))
+      pill.addEventListener('click', () => press(r.id, `option:${option.label}`, () => save({ text: option.label, kind: 'answer' })))
+      pressControl(pill, r.id, `option:${option.label}`)
       box.appendChild(pill)
       if (option.detail) {
         const detail = document.createElement('div')
@@ -5239,11 +5438,12 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       (until) => snoozeAsk(entry, until, { onSaved }),
       `${keyPrefix}row:${r.id}`,
       surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
-      surface ? { label: 'More…' } : {},
+      { ...(surface ? { label: 'More…' } : {}), press: r.id },
     )
     more.push(menu)
     const waitStop = waitStopEl(r, {
       key: `${keyPrefix}wait:row:${r.id}`,
+      press: r.id,
       onStop: async (until) => {
         const url = `/api/boards/${b.id}/rows/${r.id}/stop-waiting`
         const pins = { expected_revision: r.revision, expected_board_version: b.revision }
@@ -5254,7 +5454,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
         }
         const res = await postJSON(url, { until, ...pins })
         if (res === null) return
-        showWriteError(r.id, res.ok ? '' : refusal)
+        if (res.ok) showWriteError(r.id, '')
+        else showRefusal(r.id, refusal)
         await reloadAndPaint()
       },
     })
@@ -5266,7 +5467,9 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     const reminder = waitStopEl(r, { answered: true, pickedUp: rowPickup(r).pickedUp })
     if (reminder) more.push(reminder)
   }
-  bindReplyEditor(input, () => save())
+  // Ctrl/Cmd+Enter is the same press as Send (#669)
+  const pressSend = () => pressTypedSend(r.id, input.value, () => save())
+  bindReplyEditor(input, pressSend)
   // #636 case 2: this ask moved under its draft (until a send of it lands). A
   // notice with no draft ends with the ask it was about.
   const askNotice = rowAskNotices.get(r.id)
@@ -5289,7 +5492,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   const handledLeads = Boolean(handled?.matches('.handled-btn:not(.undo-btn)'))
   if (handledLeads) row.appendChild(handled)
   row.appendChild(input)
-  row.appendChild(btn('Send', () => save(), 'submit'))
+  row.appendChild(pressControl(btn('Send', pressSend, 'submit'), r.id, 'send'))
   if (handled && !handledLeads) row.appendChild(handled)
   row.appendChild(writeErrorEl(r.id))
   // what is kept from an earlier ask, or was not sent, reads directly under the editor it is about
@@ -11489,6 +11692,23 @@ function placeRestoredDrafts() {
   if (held.size) requestHistory()
 }
 
+// An option of a question pressed, by its pill or its key. Pressed again after its write failed or
+// timed out (#669, review F2), it replays that write's intent, which its unsent response keeps, as
+// that entry's Retry does: a write that landed after all is answered "replayed", not applied twice
+// (savedIntentRule decides, as for the Retry). Any other option is a new answer.
+function sendOption(it, label, generation = itemDraftGenerations[it.id] ?? 0) {
+  const context = effectiveReplyContext(it)
+  const kept = Object.entries(staleItemDrafts)
+    .filter(([, draft]) => draft.itemId === it.id && draft.intent && draft.kind === 'answer'
+      && draft.text.trim() === label.trim() && draft.context.trim() === context.trim())
+    .sort(([, a], [, b]) => b.intent.sequence - a.intent.sequence)[0]
+  if (!kept) return sendReply(it.id, label, context, 'answer', generation)
+  const [key, draft] = kept
+  return sendReply(
+    it.id, draft.text, draft.context, draft.kind, itemDraftGenerations[it.id] ?? 0, draft.intent, true, false, key, draft.owner,
+  )
+}
+
 function sendReply(...args) {
   // #412 step 3 (§4.3): in the app's own window, a launch's approval is
   // answered by main, which signs the choice; anywhere else the route refuses it.
@@ -11719,7 +11939,7 @@ async function submitItemReply(
   // where it is, and the card says where to answer instead.
   if (res.ok === false && res.reason === 'launch_ask') {
     retireItemDraftSubmission(id, submittedGeneration, intent)
-    showWriteError(id, LAUNCH_ASK_REFUSED)
+    showRefusal(id, LAUNCH_ASK_REFUSED)
     resumeRender()
     return
   }
@@ -11895,15 +12115,16 @@ function answerEl(it, { surface = null } = {}) {
   setHintOwner(wrap, it)
   let editorGeneration = itemDraftGenerations[it.id] ?? 0
   const opts = optionOrder(it.options)
+  // #669: a launch's approval answered through the app's own bridge (launchUi) is not a press
+  const pillScope = itemPressScope(it)
   for (const o of opts) {
     const box = document.createElement('div')
     box.className = 'option'
     const pill = document.createElement('button')
     pill.className = `opt-pill${o.recommended ? ' rec' : ''}`
     pill.innerHTML = optionPillHtml(o, surface)
-    pill.addEventListener('click', () => sendReply(
-      it.id, o.label, effectiveReplyContext(it), 'answer', editorGeneration,
-    ))
+    pill.addEventListener('click', () => press(pillScope, `option:${o.label}`, () => sendOption(it, o.label, editorGeneration)))
+    if (pillScope !== null) pressControl(pill, pillScope, `option:${o.label}`)
     box.appendChild(pill)
     if (o.detail) {
       const d = document.createElement('div')
@@ -11936,7 +12157,8 @@ function answerEl(it, { surface = null } = {}) {
       (until) => snoozeAsk(entry, until),
       `${keyPrefix}item:${it.id}`,
       surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
-      surface ? { label: 'More…' } : {},
+      // the same scope as its pills: none when the app's own bridge answers it (review N3)
+      { ...(surface ? { label: 'More…' } : {}), press: pillScope },
     ))
     return wrap
   }
@@ -11966,9 +12188,11 @@ function answerEl(it, { surface = null } = {}) {
   const submit = () => sendReply(
     it.id, input.value, ctxInput.value, 'answer', editorGeneration, null, true, true, null, null, draftAnswerOf(it),
   )
-  bindReplyEditor(input, submit)
+  // Ctrl/Cmd+Enter is the same press as Send (#669)
+  const pressSend = () => pressTypedSend(it.id, input.value, submit)
+  bindReplyEditor(input, pressSend)
   row.appendChild(input)
-  row.appendChild(btn('Send', submit, 'submit'))
+  row.appendChild(pressControl(btn('Send', pressSend, 'submit'), it.id, 'send'))
   row.appendChild(writeErrorEl(it.id)) // persists a failed write's reason across the poll rebuild (C3)
   wrap.appendChild(row)
   const ctxRow = document.createElement('div')
@@ -11988,7 +12212,7 @@ function answerEl(it, { surface = null } = {}) {
     rememberDraftOwner()
     resumeRender()
   })
-  bindReplyEditor(ctxInput, submit)
+  bindReplyEditor(ctxInput, pressSend)
   ctxRow.appendChild(ctxInput)
   wrap.appendChild(ctxRow)
   // UX pass, slice 1: the context editor is out of sight (style.css) until the human
@@ -12016,7 +12240,7 @@ function answerEl(it, { surface = null } = {}) {
     (until) => snoozeAsk(entry, until),
     `${keyPrefix}item:${it.id}`,
     surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
-    surface ? { label: 'More…' } : {},
+    { ...(surface ? { label: 'More…' } : {}), press: it.id },
   )
   wrap.appendChild(menu)
   const waitStop = waitStopEl(it, {
@@ -12025,6 +12249,7 @@ function answerEl(it, { surface = null } = {}) {
     answered: Boolean(it.reply || it.reply_kind),
     pickedUp: Boolean(it.reply_seen_at),
     key: `${keyPrefix}wait:item:${it.id}`,
+    press: it.id,
     onStop: async (until) => {
       const url = `/api/items/${it.id}/stop-waiting`
       const refusal = ITEM_CHANGED_REFUSAL
@@ -12034,7 +12259,8 @@ function answerEl(it, { surface = null } = {}) {
       }
       const res = await postJSON(url, { until })
       if (res === null) return
-      showWriteError(it.id, res.ok ? '' : refusal)
+      if (res.ok) showWriteError(it.id, '')
+      else showRefusal(it.id, refusal)
       await reloadAndPaint()
     },
   })
@@ -12194,22 +12420,24 @@ function itemCardEl(it, {
     // issue #612: nothing to answer. Acknowledge ends it; Snooze and Pin set it aside.
     const actions = document.createElement('div')
     actions.className = 'actions'
-    actions.appendChild(btn('Acknowledge', () => act(it.id, 'acknowledge')))
+    actions.appendChild(pressBtn('Acknowledge', it.id, 'acknowledge', () => act(it.id, 'acknowledge')))
     const entry = { kind: 'item', item: it }
     actions.appendChild(dispositionEl(
       null,
       (until) => snoozeAsk(entry, until),
       `item:${it.id}`,
       pinOffered(it, 'item') ? () => pinAsk(entry) : null,
-      { label: 'Snooze or pin' },
+      { label: 'Snooze or pin', press: it.id },
     ))
+    // #669: with no answer area, the failure slot sits beside these controls
+    actions.appendChild(writeErrorEl(it.id))
     el.appendChild(actions)
   } else if (s.showActions) {
     const actions = document.createElement('div')
     actions.className = 'actions'
     if (!isLaunchAskItem(it)) {
-      actions.appendChild(btn('Resolve', () => act(it.id, 'resolve'), 'resolve'))
-      actions.appendChild(btn('Dismiss', () => act(it.id, 'dismiss')))
+      actions.appendChild(pressBtn('Resolve', it.id, 'resolve', () => act(it.id, 'resolve'), 'resolve'))
+      actions.appendChild(pressBtn('Dismiss', it.id, 'dismiss', () => act(it.id, 'dismiss')))
     }
     if (s.answered && !s.showAnswer) {
       // fix round 1 (hardening): a small inline slot beside the button for the
@@ -12220,6 +12448,8 @@ function itemCardEl(it, {
       actions.appendChild(msg)
     }
     actions.appendChild(itemNoteAction(it))
+    // #669: the answer area holds the failure slot; without one it sits beside Resolve and Dismiss
+    if (!s.showAnswer && !isLaunchAskItem(it)) actions.appendChild(writeErrorEl(it.id, { pressOnly: true }))
     el.appendChild(actions)
     if (itemNoteEditors[it.id]) el.appendChild(itemNoteEditorEl(it))
   }
@@ -12413,7 +12643,8 @@ function runIntent(intent) {
       if (o && target?.kind === 'row') {
         document.querySelectorAll('#lightbox .lb-card .row-options .opt-pill')[intent.index]?.click()
       } else if (o && it) {
-        sendReply(it.id, o.label, effectiveReplyContext(it))
+        // the same press as its pill (#669)
+        press(itemPressScope(it), `option:${o.label}`, () => sendOption(it, o.label))
       }
       return
     }
@@ -12423,7 +12654,7 @@ function runIntent(intent) {
       if (it) stageDismiss(it.id)
       return
     case 'resolve':
-      if (it && !isLaunchAskItem(it)) act(it.id, 'resolve') // deck-aware target — never a bare selectedId
+      if (it && !isLaunchAskItem(it)) press(it.id, 'resolve', () => act(it.id, 'resolve')) // deck-aware target — never a bare selectedId
       return
     case 'search':
       focusSearch()
@@ -12689,12 +12920,14 @@ function moreButton(section, remaining) {
 // counting a resolved item. A badge that outlives its subject is a badge nobody
 // trusts (tenet 2). Also reached by the 5s staged dismiss.
 async function act(id, action) {
+  const forPress = pressing // the press this write is made for; none for the staged dismiss (#669, review P3)
   const res = await postJSON(`/api/items/${id}/${action}`)
   if (res === null) return // network failure — postJSON already signaled it
   if (res.ok === false && res.reason === 'launch_ask') {
-    showWriteError(id, LAUNCH_ASK_REFUSED)
+    showRefusal(id, LAUNCH_ASK_REFUSED, forPress)
     return
   }
+  if (res.ok === false) pressRefused(id, forPress)
   await reloadAndPaint()
 }
 

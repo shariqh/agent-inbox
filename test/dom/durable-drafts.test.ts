@@ -1801,9 +1801,9 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     },
   )
 
-  // Both clicks expect the unanswered question, so the first writes and the
-  // second is refused naming that same text: it went through, once.
-  it('retires a double Send once its second click finds the first one\'s answer, with no notice and one write', async () => {
+  // Both clicks expect the unanswered question. Since #669 the second click is held
+  // while the first is in flight, so it sends nothing: the answer goes through once.
+  it('holds a double Send while the first is in flight: one write, no notice, nothing left over', async () => {
     db = freshDb()
     const id = question(db)
     let replies = 0
@@ -1823,7 +1823,7 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     click(sendButton(id))
     click(sendButton(id))
     await settle()
-    expect(replyPosts(bridge, id)).toHaveLength(2)
+    expect(replyPosts(bridge, id), 'the second click sends nothing (#669)').toHaveLength(1)
     releaseFirst()
     await settle()
 
@@ -1831,6 +1831,58 @@ describe('a send over a newer reply this window has not shown (#321)', () => {
     expect(answerInput(id), 'no draft is left in an editor').toBeNull()
     expect(recovery(), 'and no unsent response').toBeNull()
     expect(document.body.textContent).not.toContain('replaces it')
+    await saved()
+    expect(stored()).toEqual({})
+  })
+
+  // #669 (review P4): the double Send above no longer reaches submitItemReply's "delivered meanwhile"
+  // branch (a second click is held). An unsent response's Retry is no press, so a Send can still meet
+  // one in flight: the Retry of the same text lands first, and the Send, made against the unanswered
+  // question, is refused as answer_changed with the answer that stands being exactly its response.
+  it('retires a Send that finds a Retry of the same text delivered it: one write, no notice, nothing left over', async () => {
+    db = freshDb()
+    const id = question(db)
+    seed({
+      'item-recovery:window-a:item': {
+        savedAt: Date.now() - 1000,
+        draft: {
+          type: 'item-recovery', itemId: id, title: 'Release day?', text: 'Ship Tuesday.', context: '', kind: 'answer',
+          intent: null, reason: '',
+        },
+      },
+    })
+    let replies = 0
+    let releaseRetry!: () => void
+    const retryHeld = new Promise<void>((resolve) => { releaseRetry = resolve })
+    const bridge = await bootApp(db, {
+      interceptFetch: async (input, init, next) => {
+        if (init?.method !== 'POST' || !String(input).includes(`/items/${id}/reply`)) return next()
+        replies += 1
+        const response = await next()
+        // the Retry lands at once, but its answer comes back after the Send's
+        if (replies === 1) await retryHeld
+        return response
+      },
+    })
+    await pollTick()
+    expect(recovery()?.textContent).toContain('Ship Tuesday.')
+    click(buttonLabelled('Retry', recovery()!))
+    await settle()
+    expect(getItem(db, id)?.reply, 'the Retry landed').toBe('Ship Tuesday.')
+    await draftAnswer(id, 'Ship Tuesday.')
+    click(sendButton(id))
+    await settle()
+    const sent = replyPosts(bridge, id)
+    expect(sent).toHaveLength(2)
+    expect(JSON.parse(String(sent[1]!.init?.body))).toMatchObject({ text: 'Ship Tuesday.', expect_answer: { reply: null } })
+    releaseRetry()
+    await settle()
+
+    expect(getItem(db, id), 'written once').toMatchObject({ reply: 'Ship Tuesday.', reply_source: 'inbox', response_revision: 1 })
+    expect(answerInput(id), 'no draft is left in an editor').toBeNull()
+    expect(recovery(), 'and no unsent response').toBeNull()
+    expect(document.body.textContent).not.toContain('replaces it')
+    expect(document.body.textContent).not.toContain('was not applied')
     await saved()
     expect(stored()).toEqual({})
   })

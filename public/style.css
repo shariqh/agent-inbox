@@ -2691,7 +2691,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 :root[data-motion="calm"] .sc.pulse .sc-dot::after, :root[data-motion="calm"] .dashboard-outcome.arrived::before, :root[data-motion="calm"] .dash-focus { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sc.pulse .sc-dot::after, .dashboard-outcome.arrived::before { animation: none !important; }
+  .sc.pulse .sc-dot::after, .dashboard-outcome.arrived::before, button[data-press="sending"]::before { animation: none !important; }
   *,
   *::before,
   *::after {
@@ -2703,6 +2703,72 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Press feedback (#669): a pressed control shows at once. press() in app.js marks the controls
+   of one ask: "sending" on the pressed one from the press until its write is answered, "sent"
+   once an answer took it, until the page has repainted, and "held" on the ask's other controls
+   meanwhile. Nothing here touches a control's box (no width, height, padding, border width,
+   display or label), so a press never moves what is under the pointer, and no state is the
+   disabled look: a held control keeps its focus. !important because these states outrank every
+   resting and hover look of the controls they mark (option pills, Send, I've done my part, the
+   menu buttons), each with a specificity of its own. The sweep is the one moving part: transform
+   only, off under reduced motion (the block above) and under Calm (below), as the other loops are. */
+button[data-press] { position: relative; }
+button[data-press="sending"] {
+  border-color: var(--app-accent) !important;
+  background: var(--app-accent-soft) !important;
+  color: var(--app-text) !important;
+  opacity: 1 !important;
+  cursor: progress !important;
+  /* the sweep is painted only inside the button's own shape, pill-shaped menu buttons included;
+     clip makes no scroll box and leaves the box, the in-flow key hint and the focus outline alone */
+  overflow: clip;
+}
+button[data-press="sending"]::before {
+  content: '';
+  position: absolute;
+  left: var(--sp-2);
+  bottom: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--app-accent);
+  pointer-events: none;
+  animation: press-sweep calc(var(--motion-slow) * 2) var(--motion-ease-in-out) infinite alternate;
+}
+/* from --sp-2 (8px) inside the left edge to --sp-2 inside the right one, clear of the rounded corners: the
+   bar's own width is 30% of the button's */
+@keyframes press-sweep { from { transform: translateX(0); } to { transform: translateX(calc(233.33% - 2 * var(--sp-2))); } }
+:root[data-motion="calm"] button[data-press="sending"]::before { animation: none !important; }
+/* sent: an answer took the press. Not the accent fill: a recommended pill and "I've done my part"
+   rest as solid accent, so a sent look that was solid accent would be their resting look. Success
+   border and a soft success fill; the bar is gone, since the write it stood for is over. */
+button[data-press="sent"] {
+  border-color: var(--app-success) !important;
+  background: color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) !important;
+  color: var(--app-text) !important;
+  opacity: 1 !important;
+}
+/* an option pill is a full-width row with room at its right end: it also carries a tick there, in
+   the pseudo-element the sweep used (its text), over the pill's whole box, so the key hint
+   (::after) stays */
+button.opt-pill[data-press="sent"]::before {
+  content: '\2713';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: var(--sp-3);
+  color: var(--app-success);
+  font-weight: 700;
+  pointer-events: none;
+  animation: none;
+}
+button.opt-pill[data-press="sent"][data-shortcut]::before { padding-right: calc(var(--sp-3) + 2.5em); }
+button[data-press="held"] { opacity: .45 !important; cursor: wait !important; }
+/* a focused held control keeps a focus ring that can be read: the dimming would dim the ring too */
+button[data-press="held"]:focus-visible { opacity: 1 !important; }
+/* end of press feedback */
 
 /* ── responsive (spec §14) ───────────────────────────────────────────────────
    The only width @media block in the file — deliberately last so it wins over the

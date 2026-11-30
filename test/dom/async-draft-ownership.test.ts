@@ -82,6 +82,14 @@ function failSecondPost(match: string, status: number): void {
   }
 }
 
+// #669: while a press of an ask is in flight, a press of any control of that ask sends nothing.
+// A second answer can still overlap the first through the row's ★, which is not a press and
+// sends after its 5 s undo, so the intent rules below are exercised that way.
+async function starWhileInFlight(id: string): Promise<void> {
+  click(row(id)!.querySelector('.star-btn'))
+  await vi.advanceTimersByTimeAsync(5000)
+}
+
 function boardPanelInput(rowId: string): HTMLInputElement {
   return document.querySelector<HTMLInputElement>(
     `#boards [data-row-id="${rowId}"] + .row-panel-row .reply-input`,
@@ -176,7 +184,10 @@ describe('async draft ownership', () => {
     expect(document.querySelector('.stale-drafts-fold')?.textContent ?? '').not.toContain('submission A')
   })
 
-  it('does not apply the later of two option clicks when the earlier one wins the CAS race (#636)', async () => {
+  // #669: a plan step has no ★, so since its option pills are held while one is in flight, two
+  // clicks of one window can no longer race: the second sends nothing. (A choice whose step moved
+  // meanwhile is stranded-answers.test.ts's.)
+  it('does not apply the later of two option clicks: it is held while the earlier one is in flight (#636, #669)', async () => {
     db = freshDb()
     upsertBoard(db, {
       ...AGENT,
@@ -189,7 +200,7 @@ describe('async draft ownership', () => {
       }],
     })
     const rowId = getBoard(db, 'alpha', 'Option race')!.rows[0]!.id
-    await bootApp(db)
+    const bridge = await bootApp(db)
     click(row(rowId))
     await settle()
 
@@ -200,9 +211,9 @@ describe('async draft ownership', () => {
     await settle()
 
     expect(getBoard(db, 'alpha', 'Option race')!.rows[0]!.annotation).toBe('Ship now')
-    // the second click is never sent over the first: the row says a response was saved
-    expect(row(rowId)?.querySelector('.write-error')?.textContent)
-      .toBe('The response on this step changed before yours was sent. Read it, then choose again.')
+    // the second click is never sent over the first
+    expect(bridge.posts.filter((post) => post.url.includes(`/rows/${rowId}/annotate`))).toHaveLength(1)
+    expect(row(rowId)?.querySelector('.write-error')?.textContent ?? '').toBe('')
     expect(document.querySelector('.stale-drafts-fold')).toBeNull()
   })
 
@@ -247,13 +258,14 @@ describe('async draft ownership', () => {
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('newer draft B')
   })
 
-  it('starts same-item replies immediately and lets the store reject a late older intent', async () => {
+  it('holds a second option press while the first is in flight, and the store rejects a late older intent', async () => {
     db = freshDb()
     const id = insertItem(db, {
       ...AGENT,
       kind: 'question',
       title: 'Transport order',
-      options: [{ label: 'Intent A' }, { label: 'Intent B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Intent A' }, { label: 'Intent B', recommended: true }],
     })
     await bootApp(db)
     click(row(id))
@@ -261,8 +273,10 @@ describe('async draft ownership', () => {
 
     const held = holdFirstPost(`/items/${id}/reply`)
     click(buttonLabelled('Intent A', row(id)!))
-    click(buttonLabelled('Intent B', row(id)!))
+    click(row(id)!.querySelector('.opt-pill.rec'))
     await vi.advanceTimersByTimeAsync(0)
+    expect(held.started(), 'the second pill is held (#669)').toBe(1)
+    await starWhileInFlight(id)
     const startedBeforeRelease = held.started()
     const storedBeforeRelease = getItem(db, id)?.reply
     held.release()
@@ -330,16 +344,20 @@ describe('async draft ownership', () => {
       ...AGENT,
       kind: 'question',
       title: 'Latest failure',
-      options: [{ label: 'Intent A' }, { label: 'Intent B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Intent A' }, { label: 'Intent B', recommended: true }],
     })
     await bootApp(db)
     click(row(id))
     await settle()
 
     expectConsoleError(new RegExp(`/items/${id}/reply failed: HTTP 503`))
+    // the first answer is held and lands after the second, which fails
+    const held = holdFirstPost(`/items/${id}/reply`)
     failSecondPost(`/items/${id}/reply`, 503)
     click(buttonLabelled('Intent A', row(id)!))
-    click(buttonLabelled('Intent B', row(id)!))
+    await starWhileInFlight(id)
+    held.release()
     await settle()
 
     expect(getItem(db, id)?.reply).toBe('Intent A')
@@ -875,7 +893,8 @@ describe('async draft ownership', () => {
       ...AGENT,
       kind: 'question',
       title: 'Definitively stale recovery',
-      options: [{ label: 'Newer B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Newer B', recommended: true }],
     })
     insertItem(db, { ...AGENT, kind: 'question', title: 'Review target' })
     await bootApp(db)
@@ -899,8 +918,10 @@ describe('async draft ownership', () => {
     type(answerInput(id), 'Submission A')
     click(buttonLabelled('Send', row(id)!))
     await vi.advanceTimersByTimeAsync(0)
-    click(buttonLabelled('Newer B', row(id)!))
+    click(row(id)!.querySelector('.opt-pill.rec'))
     await vi.advanceTimersByTimeAsync(0)
+    expect(count, 'Newer B’s own pill is held while Send is in flight (#669)').toBe(1)
+    await starWhileInFlight(id)
     expect(count).toBe(2)
 
     removeAnswerEditor(db, id)
@@ -929,7 +950,8 @@ describe('async draft ownership', () => {
       ...AGENT,
       kind: 'question',
       title: 'Immutable recovery owner',
-      options: [{ label: 'Newer B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Newer B', recommended: true }],
     })
     insertItem(db, { ...AGENT, kind: 'question', title: 'Review target' })
     await bootApp(db)
@@ -956,8 +978,10 @@ describe('async draft ownership', () => {
     type(answerInput(id), 'Submission A')
     click(buttonLabelled('Send', row(id)!))
     await vi.advanceTimersByTimeAsync(0)
-    click(buttonLabelled('Newer B', row(id)!))
+    click(row(id)!.querySelector('.opt-pill.rec'))
     await vi.advanceTimersByTimeAsync(0)
+    expect(count, 'Newer B’s own pill is held while Send is in flight (#669)').toBe(1)
+    await starWhileInFlight(id)
     expect(count).toBe(2)
 
     removeAnswerEditor(db, id)

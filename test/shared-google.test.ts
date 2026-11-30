@@ -1,0 +1,463 @@
+// The shared location's Google Drive provider (src/shared-google.ts) against the stand-in for Google
+// (test/fake-google.ts): each request of spec §6.3 as sent, the rules every request follows (§6.2),
+// and every answer of §6.5 by its word. Nothing here reaches Google: every address is loopback.
+import { createHash } from 'node:crypto'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from '../src/shared-google.js'
+import { ProviderError, type SharedProvider } from '../src/shared-provider.js'
+import { FAKE_CLIENT, startFakeGoogle, type FakeGoogle } from './fake-google.js'
+
+interface Sent { method: string; url: string; headers: Record<string, string>; body: string; redirect: string | undefined; signal: boolean }
+
+let fake: FakeGoogle
+let sent: Sent[]
+let drive: SharedProvider
+
+/** fetch, recording each request as sent */
+const recording: typeof fetch = async (input, init) => {
+  const headers: Record<string, string> = {}
+  new Headers(init?.headers).forEach((value, key) => { headers[key] = value })
+  const body = init?.body
+  sent.push({
+    method: init?.method ?? 'GET', url: String(input), headers, redirect: init?.redirect, signal: init?.signal instanceof AbortSignal,
+    body: typeof body === 'string' ? body : body instanceof Uint8Array ? `<${body.byteLength} bytes>` : String(body ?? ''),
+  })
+  return fetch(input, init)
+}
+
+/** the word a call fails with, or 'ok' */
+async function word(call: Promise<unknown>): Promise<string> {
+  try {
+    await call
+    return 'ok'
+  } catch (error) {
+    expect(error).toBeInstanceOf(ProviderError)
+    expect((error as Error).message).toBe(`shared location: ${(error as ProviderError).word}`)
+    return (error as ProviderError).word
+  }
+}
+
+/** a provider whose fetch answers one canned response */
+const canned = (status: number, body: string, type = 'application/json', headers: Record<string, string> = {}) =>
+  googleDrive(testEndpoints('http://127.0.0.1:9'), async () => new Response(body, { status, headers: { 'content-type': type, ...headers } }))
+
+async function signIn(): Promise<{ access: string; refresh: string }> {
+  const start = await drive.startSignIn(FAKE_CLIENT)
+  fake.approve(start.userCode)
+  const done = await drive.pollSignIn(FAKE_CLIENT, start.deviceCode)
+  if (!done.done) throw new Error('not signed in')
+  return { access: done.accessToken, refresh: done.refreshToken }
+}
+
+beforeAll(async () => {
+  fake = await startFakeGoogle()
+})
+afterAll(async () => {
+  await fake.close()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+const fresh = async () => {
+  await fetch(`${fake.url}/_reset`, { method: 'POST', body: '{}' })
+  sent = []
+  drive = googleDrive(testEndpoints(fake.url), recording)
+}
+
+describe('the endpoints and the forms a value must have', () => {
+  it('Google’s three addresses, and the test switch’s one origin for all three', () => {
+    expect(GOOGLE_ENDPOINTS).toEqual({ oauth: 'https://oauth2.googleapis.com', api: 'https://www.googleapis.com', upload: 'https://www.googleapis.com' })
+    expect(Object.isFrozen(GOOGLE_ENDPOINTS)).toBe(true)
+    expect(testEndpoints('http://127.0.0.1:4555')).toEqual({ oauth: 'http://127.0.0.1:4555', api: 'http://127.0.0.1:4555', upload: 'http://127.0.0.1:4555' })
+    const google = googleDrive(GOOGLE_ENDPOINTS)
+    expect([google.kind, google.label]).toEqual(['google-drive', 'Google Drive'])
+  })
+
+  it('linkOk: https on drive.google.com or docs.google.com; with the test switch, its origin only', () => {
+    const google = googleDrive(GOOGLE_ENDPOINTS)
+    for (const ok of ['https://drive.google.com/file/d/abc/view', 'https://docs.google.com/document/d/abc/edit']) expect(google.linkOk(ok), ok).toBe(true)
+    for (const bad of ['http://drive.google.com/file/d/abc', 'https://drive.google.com.evil.example/x', 'https://evil.example/drive.google.com',
+      'https://user@evil.example', 'javascript:alert(1)', 'not a url', 'http://127.0.0.1:4555/file/d/x/view', '']) {
+      expect(google.linkOk(bad), bad).toBe(false)
+    }
+    const test = googleDrive(testEndpoints('http://127.0.0.1:4555'))
+    expect(test.linkOk('http://127.0.0.1:4555/file/d/x/view')).toBe(true)
+    expect(test.linkOk('http://127.0.0.1:4556/file/d/x/view')).toBe(false)
+    expect(test.linkOk('https://drive.google.com/file/d/abc/view')).toBe(false)
+  })
+
+  it('clientIdOk: Google’s client form; with the test switch, any plain short ID', () => {
+    const google = googleDrive(GOOGLE_ENDPOINTS)
+    expect(google.clientIdOk('123456789-abc_DEF123.apps.googleusercontent.com')).toBe(true)
+    for (const bad of ['abc.apps.googleusercontent.com', '123-abc.apps.googleusercontent.com.evil', '123-a b.apps.googleusercontent.com', 'x', '']) {
+      expect(google.clientIdOk(bad), bad).toBe(false)
+    }
+    const test = googleDrive(testEndpoints('http://127.0.0.1:4555'))
+    expect(test.clientIdOk('fake-client.1')).toBe(true)
+    expect(test.clientIdOk('a'.repeat(200))).toBe(true)
+    for (const bad of ['a'.repeat(201), 'has space', '', 'a/b']) expect(test.clientIdOk(bad), bad).toBe(false)
+  })
+})
+
+describe('the sign-in requests', () => {
+  it('device code: a form with the client ID and drive.file only, no Bearer; the address and code come back', async () => {
+    await fresh()
+    const start = await drive.startSignIn(FAKE_CLIENT)
+    expect(start).toEqual({ deviceCode: expect.any(String), userCode: expect.any(String), address: `${fake.url}/device`, expiresInS: 1800, intervalS: 5 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ method: 'POST', url: `${fake.url}/device/code`, redirect: 'error', signal: true })
+    expect(sent[0]!.headers['content-type']).toBe('application/x-www-form-urlencoded')
+    expect(sent[0]!.headers.authorization).toBeUndefined()
+    expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({ client_id: FAKE_CLIENT.id, scope: 'https://www.googleapis.com/auth/drive.file' })
+  })
+
+  it('device code: an interval missing or under 5 is 5; a missing field is refused; Google’s refusals by word', async () => {
+    const answer = (interval: unknown) => JSON.stringify({ device_code: 'd', user_code: 'U', verification_url: 'https://www.google.com/device', expires_in: 1800, interval })
+    expect((await canned(200, answer(1)).startSignIn(FAKE_CLIENT)).intervalS).toBe(5)
+    expect((await canned(200, answer(undefined)).startSignIn(FAKE_CLIENT)).intervalS).toBe(5)
+    expect((await canned(200, answer(9)).startSignIn(FAKE_CLIENT)).intervalS).toBe(9)
+    expect(await word(canned(200, JSON.stringify({ device_code: 'd', expires_in: 1800 })).startSignIn(FAKE_CLIENT))).toBe('refused')
+    await fresh()
+    expect(await word(drive.startSignIn({ id: 'other.apps.googleusercontent.com', secret: 'x' }))).toBe('bad_client')
+    fake.fail({ route: 'device', count: 1, status: 403, error: 'rate_limit_exceeded' })
+    expect(await word(drive.startSignIn(FAKE_CLIENT))).toBe('busy')
+    fake.fail({ route: 'device', count: 1, status: 400, error: 'invalid_scope' })
+    expect(await word(drive.startSignIn(FAKE_CLIENT))).toBe('refused')
+  })
+
+  it('poll: pending, slow_down, then tokens; the form carries the secret and the device grant, no Bearer', async () => {
+    await fresh()
+    const start = await drive.startSignIn(FAKE_CLIENT)
+    expect(await drive.pollSignIn(FAKE_CLIENT, start.deviceCode)).toEqual({ done: false, slowDown: false })
+    fake.fail({ route: 'token', count: 1, status: 403, error: 'slow_down' })
+    expect(await drive.pollSignIn(FAKE_CLIENT, start.deviceCode)).toEqual({ done: false, slowDown: true })
+    fake.approve(start.userCode)
+    const done = await drive.pollSignIn(FAKE_CLIENT, start.deviceCode)
+    expect(done).toEqual({ done: true, refreshToken: expect.stringMatching(/^refresh-/), accessToken: expect.stringMatching(/^access-/), expiresInS: 3599 })
+    const poll = sent.filter((s) => s.url === `${fake.url}/token`)
+    expect(poll).toHaveLength(3)
+    for (const s of poll) {
+      expect(s.method).toBe('POST')
+      expect(s.headers.authorization).toBeUndefined()
+      expect(Object.fromEntries(new URLSearchParams(s.body))).toEqual({
+        client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret, device_code: start.deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      })
+    }
+  })
+
+  it('poll: each refusal by its word', async () => {
+    await fresh()
+    const denied = await drive.startSignIn(FAKE_CLIENT)
+    fake.deny(denied.userCode)
+    expect(await word(drive.pollSignIn(FAKE_CLIENT, denied.deviceCode))).toBe('denied')
+    const late = await drive.startSignIn(FAKE_CLIENT)
+    fake.expire()
+    expect(await word(drive.pollSignIn(FAKE_CLIENT, late.deviceCode))).toBe('expired')
+    expect(await word(drive.pollSignIn(FAKE_CLIENT, 'unknown'))).toBe('expired')
+    expect(await word(drive.pollSignIn({ id: FAKE_CLIENT.id, secret: 'wrong' }, late.deviceCode))).toBe('bad_client')
+    fake.fail({ route: 'token', count: 1, status: 400, error: 'admin_policy_enforced' })
+    expect(await word(drive.pollSignIn(FAKE_CLIENT, late.deviceCode))).toBe('blocked')
+    fake.fail({ route: 'token', count: 1, status: 403, error: 'org_internal' })
+    expect(await word(drive.pollSignIn(FAKE_CLIENT, late.deviceCode))).toBe('blocked')
+    // only the listed status and word pairs: slow_down on a 400 is just refused
+    fake.fail({ route: 'token', count: 1, status: 400, error: 'slow_down' })
+    expect(await word(drive.pollSignIn(FAKE_CLIENT, late.deviceCode))).toBe('refused')
+  })
+
+  it('poll: tokens without a refresh token, or without drive.file, are no lasting sign-in', async () => {
+    const tokens = (extra: Record<string, unknown>) => JSON.stringify({ access_token: 'a', expires_in: 3599, ...extra })
+    const scope = 'https://www.googleapis.com/auth/drive.file'
+    expect(await word(canned(200, tokens({ scope })).pollSignIn(FAKE_CLIENT, 'd'))).toBe('no_lasting_signin')
+    expect(await word(canned(200, tokens({ refresh_token: 'r', scope: 'https://www.googleapis.com/auth/drive' })).pollSignIn(FAKE_CLIENT, 'd'))).toBe('no_lasting_signin')
+    expect(await word(canned(200, tokens({ refresh_token: 'r' })).pollSignIn(FAKE_CLIENT, 'd'))).toBe('no_lasting_signin')
+    expect(await canned(200, tokens({ refresh_token: 'r', scope: `openid ${scope}` })).pollSignIn(FAKE_CLIENT, 'd')).toEqual({ done: true, refreshToken: 'r', accessToken: 'a', expiresInS: 3599 })
+  })
+
+  it('refresh: a new access token; a revoked one is invalid_grant; the form, no Bearer', async () => {
+    await fresh()
+    const { refresh } = await signIn()
+    sent = []
+    expect(await drive.refresh(FAKE_CLIENT, refresh)).toEqual({ accessToken: expect.stringMatching(/^access-/), expiresInS: 3599 })
+    expect(sent[0]).toMatchObject({ method: 'POST', url: `${fake.url}/token` })
+    expect(sent[0]!.headers.authorization).toBeUndefined()
+    expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({
+      client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret, refresh_token: refresh, grant_type: 'refresh_token',
+    })
+    fake.revokeAll()
+    expect(await word(drive.refresh(FAKE_CLIENT, refresh))).toBe('invalid_grant')
+  })
+
+  it('revoke: true only on a 200, false otherwise, and it never throws', async () => {
+    await fresh()
+    const { refresh } = await signIn()
+    sent = []
+    expect(await drive.revoke(refresh)).toBe(true)
+    expect(sent[0]).toMatchObject({ method: 'POST', url: `${fake.url}/revoke` })
+    expect(sent[0]!.headers.authorization).toBeUndefined()
+    expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({ token: refresh })
+    expect(fake.state().refresh_tokens).toBe(0)
+    expect(await drive.revoke(refresh)).toBe(false)
+    expect(await googleDrive(testEndpoints('http://127.0.0.1:9'), async () => { throw new TypeError('fetch failed') }).revoke('r')).toBe(false)
+  })
+})
+
+describe('the Drive requests', () => {
+  it('who am I: the permission ID and email with a Bearer; no permission ID is refused', async () => {
+    await fresh()
+    const { access } = await signIn()
+    sent = []
+    expect(await drive.whoAmI(access)).toEqual({ id: 'perm-owner', email: 'owner@example.com' })
+    const url = new URL(sent[0]!.url)
+    expect([sent[0]!.method, url.origin + url.pathname, url.searchParams.get('fields')]).toEqual(['GET', `${fake.url}/drive/v3/about`, 'user(emailAddress,permissionId)'])
+    expect(sent[0]!.headers.authorization).toBe(`Bearer ${access}`)
+    fake.account({ id: 'perm-owner', email: null })
+    expect(await drive.whoAmI(access)).toEqual({ id: 'perm-owner', email: null })
+    fake.account({ id: null, email: 'owner@example.com' })
+    expect(await word(drive.whoAmI(access))).toBe('refused')
+    expect(await word(drive.whoAmI('access-not-its-own'))).toBe('auth')
+  })
+
+  it('make a folder and check it: the root has no parent, a project folder has the root; a binned parent is parent_gone', async () => {
+    await fresh()
+    const { access } = await signIn()
+    sent = []
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    expect(root).toEqual({ id: expect.any(String), link: `${fake.url}/drive/folders/${root.id}` })
+    const project = await drive.makeFolder(access, { name: 'agent-inbox', parentId: root.id })
+    expect(sent.map((s) => [s.method, s.url, s.headers['content-type'], JSON.parse(s.body)])).toEqual([
+      ['POST', `${fake.url}/drive/v3/files?fields=id%2CwebViewLink`, 'application/json; charset=UTF-8', { name: 'Agent Inbox', mimeType: 'application/vnd.google-apps.folder' }],
+      ['POST', `${fake.url}/drive/v3/files?fields=id%2CwebViewLink`, 'application/json; charset=UTF-8', { name: 'agent-inbox', mimeType: 'application/vnd.google-apps.folder', parents: [root.id] }],
+    ])
+    expect(sent.every((s) => s.headers.authorization === `Bearer ${access}`)).toBe(true)
+    expect(fake.state().folders).toEqual([
+      { id: root.id, name: 'Agent Inbox', parents: [], trashed: false },
+      { id: project.id, name: 'agent-inbox', parents: [root.id], trashed: false },
+    ])
+
+    sent = []
+    expect(await drive.check(access, project.id)).toEqual({ usable: true, link: `${fake.url}/drive/folders/${project.id}` })
+    expect([sent[0]!.method, sent[0]!.url]).toEqual(['GET', `${fake.url}/drive/v3/files/${project.id}?fields=id%2Ctrashed%2CwebViewLink`])
+    fake.trash(root.id)
+    expect(await drive.check(access, root.id)).toEqual({ usable: false, link: null })
+    expect(await drive.check(access, 'no-such-id')).toEqual({ usable: false, link: null })
+    expect(await word(drive.makeFolder(access, { name: 'another', parentId: root.id }))).toBe('parent_gone')
+    // an id that could leave the path is never sent
+    sent = []
+    expect(await word(drive.check(access, '../about'))).toBe('refused')
+    expect(sent).toEqual([])
+  })
+
+  it('a link that fails linkOk is null in check and makeFolder', async () => {
+    const folder = JSON.stringify({ id: 'f1', trashed: false, webViewLink: 'https://evil.example/f1' })
+    expect(await canned(200, folder).check('a', 'f1')).toEqual({ usable: true, link: null })
+    expect(await canned(200, folder).makeFolder('a', { name: 'x', parentId: null })).toEqual({ id: 'f1', link: null })
+  })
+
+  it('upload a new file: start with its metadata, then the bytes with no Bearer; Drive keeps them byte for byte', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    sent = []
+    const bytes = Buffer.from('# spec\n\nFirst draft.\n')
+    const md5 = createHash('md5').update(bytes).digest('hex')
+    const result = await drive.upload(access, { remoteId: null, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes })
+    expect(result).toEqual({ id: expect.any(String), link: `${fake.url}/file/d/${result.id}/view`, md5 })
+    const [start, put] = sent
+    expect(sent).toHaveLength(2)
+    expect([start!.method, start!.url]).toEqual(['POST', `${fake.url}/upload/drive/v3/files?uploadType=resumable&fields=id%2CwebViewLink%2Cmd5Checksum`])
+    expect(start!.headers).toMatchObject({
+      authorization: `Bearer ${access}`, 'content-type': 'application/json; charset=UTF-8',
+      'x-upload-content-type': 'text/markdown', 'x-upload-content-length': String(bytes.length),
+    })
+    expect(JSON.parse(start!.body)).toEqual({ name: 'spec.md', parents: [root.id] })
+    expect(put!.method).toBe('PUT')
+    expect(new URL(put!.url).origin).toBe(fake.url)
+    expect(put!.headers.authorization).toBeUndefined()
+    expect(put!.headers).toMatchObject({ 'content-type': 'text/markdown', 'content-length': String(bytes.length) })
+    expect(fake.bytes(result.id)?.equals(bytes)).toBe(true)
+    expect(fake.state().files).toEqual([{ id: result.id, name: 'spec.md', parents: [root.id], trashed: false, mimeType: 'text/markdown', size: bytes.length, md5,
+      sha256: createHash('sha256').update(bytes).digest('hex'), revisions: 1 }])
+    // the stand-in saw a Bearer on every Drive call but the PUT, and on no sign-in call
+    for (const entry of fake.state().log) expect(entry.bearer, `${entry.method} ${entry.path}`).toBe(!entry.path.startsWith('/upload/session/') && !['/device/code', '/token', '/revoke'].includes(entry.path))
+  })
+
+  it('replace: checks the id first, then PATCHes it with {}; the same id gets a second revision', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    const first = await drive.upload(access, { remoteId: null, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('one') })
+    sent = []
+    const second = await drive.upload(access, { remoteId: first.id, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('two!') })
+    expect(second.id).toBe(first.id)
+    expect(second.link).toBe(first.link)
+    expect(sent.map((s) => [s.method, s.url.replace(/session\/.*$/, 'session/…')])).toEqual([
+      ['GET', `${fake.url}/drive/v3/files/${first.id}?fields=id%2Ctrashed%2CwebViewLink`],
+      ['PATCH', `${fake.url}/upload/drive/v3/files/${first.id}?uploadType=resumable&fields=id%2CwebViewLink%2Cmd5Checksum`],
+      ['PUT', `${fake.url}/upload/session/…`],
+    ])
+    expect(sent[1]!.body).toBe('{}')
+    expect(sent[1]!.headers).toMatchObject({ 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': 'text/markdown', 'x-upload-content-length': '4' })
+    expect(fake.state().files.map((f) => [f.id, f.size, f.revisions])).toEqual([[first.id, 4, 2]])
+    expect(fake.bytes(first.id)?.toString()).toBe('two!')
+
+    // a binned copy is uploaded as new
+    fake.trash(first.id)
+    const third = await drive.upload(access, { remoteId: first.id, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('three') })
+    expect(third.id).not.toBe(first.id)
+    // the check says usable but the PATCH finds nothing: not_found
+    fake.fail({ route: 'patch', count: 1, status: 404, error: 'notFound' })
+    expect(await word(drive.upload(access, { remoteId: third.id, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('x') }))).toBe('not_found')
+    // a new file into a binned folder: parent_gone
+    fake.trash(root.id)
+    expect(await word(drive.upload(access, { remoteId: null, name: 'b.md', parentId: root.id, mime: 'text/markdown', bytes: Buffer.from('x') }))).toBe('parent_gone')
+  })
+
+  it('a 404 on the bytes starts the session again once, then is busy', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    const upload = () => drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })
+    fake.fail({ route: 'put', count: 1, status: 404, error: 'notFound' })
+    sent = []
+    expect(await word(upload())).toBe('ok')
+    expect(sent.map((s) => s.method)).toEqual(['POST', 'PUT', 'POST', 'PUT'])
+    fake.fail({ route: 'put', count: 2, status: 404, error: 'notFound' })
+    sent = []
+    expect(await word(upload())).toBe('busy')
+    expect(sent.map((s) => s.method)).toEqual(['POST', 'PUT', 'POST', 'PUT'])
+  })
+
+  it('the bytes’ answer: no id is refused; link and checksum come back raw for the caller to check', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    const upload = () => drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })
+    fake.fail({ route: 'put', count: 1, link: 'https://evil.example/x', md5: 'not-ours' })
+    expect(await upload()).toMatchObject({ link: 'https://evil.example/x', md5: 'not-ours' })
+    fake.fail({ route: 'put', count: 1, link: null, md5: null })
+    expect(await upload()).toMatchObject({ link: null, md5: null })
+    expect(await word(canned(200, JSON.stringify({ webViewLink: 'x' }), 'application/json', { location: 'http://127.0.0.1:9/upload/session/s' })
+      .upload('a', { remoteId: null, name: 'a', parentId: 'p', mime: 'text/plain', bytes: Buffer.from('a') }))).toBe('refused')
+  })
+})
+
+describe('the rules for every request (§6.2)', () => {
+  it('a session address off the upload host is upload_host, and nothing is sent to it', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    const port = Number(new URL(fake.url).port)
+    for (const location of ['https://evil.example/upload/session/x', `http://127.0.0.1:${port + 1}/upload/session/x`, `http://[::1]:${port}/upload/session/x`, 'not a url', null]) {
+      fake.fail({ route: 'start', count: 1, location })
+      sent = []
+      expect(await word(drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })), String(location)).toBe('upload_host')
+      expect(sent.map((s) => s.method)).toEqual(['POST'])
+    }
+    // with Google's endpoints only https on www.googleapis.com passes
+    const seen: string[] = []
+    const google = googleDrive(GOOGLE_ENDPOINTS, async (input, init) => {
+      seen.push(`${init?.method} ${String(input)}`)
+      if (init?.method === 'PUT') return new Response(JSON.stringify({ id: 'f1' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json', location: (globalThis as Record<string, unknown>).__location as string } })
+    })
+    const up = () => google.upload('a', { remoteId: null, name: 'a', parentId: 'p', mime: 'text/plain', bytes: Buffer.from('a') })
+    for (const [location, expected] of [['https://www.googleapis.com/upload/drive/v3/files?upload_id=x', 'ok'], ['http://www.googleapis.com/upload/x', 'upload_host'],
+      ['https://storage.googleapis.com/upload/x', 'upload_host'], ['https://www.googleapis.com:8443/upload/x', 'upload_host']]) {
+      ;(globalThis as Record<string, unknown>).__location = location
+      expect(await word(up()), location).toBe(expected)
+    }
+    delete (globalThis as Record<string, unknown>).__location
+    expect(seen.filter((s) => s.startsWith('PUT'))).toEqual(['PUT https://www.googleapis.com/upload/drive/v3/files?upload_id=x'])
+  })
+
+  it('a redirect is never followed: the request fails as offline', async () => {
+    await fresh()
+    const { access } = await signIn()
+    fake.fail({ route: 'about', count: 1, status: 302, location: `${fake.url}/drive/v3/about` })
+    expect(await word(drive.whoAmI(access))).toBe('offline')
+    expect(sent.at(-1)!.redirect).toBe('error')
+  })
+
+  it('timeouts: 15 seconds, the bytes 120 seconds; a caller’s signal aborts too', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })
+    expect(timeout.mock.calls.map((c) => c[0])).toEqual([15_000, 120_000])
+    const stop = new AbortController()
+    stop.abort()
+    expect(await word(drive.whoAmI(access, stop.signal))).toBe('offline')
+  })
+
+  it('answers are read as JSON only when they say so, and only up to 1 MiB', async () => {
+    const ok = JSON.stringify({ user: { permissionId: 'p', emailAddress: 'owner@example.com' } })
+    expect(await canned(200, ok).whoAmI('a')).toEqual({ id: 'p', email: 'owner@example.com' })
+    expect(await canned(200, ok, 'application/json; charset=UTF-8').whoAmI('a')).toEqual({ id: 'p', email: 'owner@example.com' })
+    expect(await word(canned(200, ok, 'text/plain').whoAmI('a'))).toBe('refused')
+    expect(await word(canned(200, ok, 'text/html').whoAmI('a'))).toBe('refused')
+    const big = JSON.stringify({ user: { permissionId: 'p', emailAddress: 'owner@example.com', pad: 'x'.repeat(1024 * 1024) } })
+    expect(await word(canned(200, big).whoAmI('a'))).toBe('refused')
+    expect(await word(canned(200, '{not json').whoAmI('a'))).toBe('refused')
+  })
+
+  it('an error’s key is `error` (a word, or Drive’s first reason), else `error_code`', async () => {
+    expect(await word(canned(403, JSON.stringify({ error: { code: 403, errors: [{ reason: 'storageQuotaExceeded' }] } })).whoAmI('a'))).toBe('storage_full')
+    expect(await word(canned(403, JSON.stringify({ error_code: 'rate_limit_exceeded' })).startSignIn(FAKE_CLIENT))).toBe('busy')
+    expect(await word(canned(403, JSON.stringify({ error: 'rate_limit_exceeded' })).startSignIn(FAKE_CLIENT))).toBe('busy')
+    // a word in the body of an answer that is not JSON is not read
+    expect(await word(canned(403, '{"error":"rate_limit_exceeded"}', 'text/plain').startSignIn(FAKE_CLIENT))).toBe('refused')
+  })
+
+  it('no error or message carries Google’s words, a token or a secret', async () => {
+    await fresh()
+    const errors: unknown[] = []
+    try { await drive.refresh({ id: FAKE_CLIENT.id, secret: 'wrong-secret' }, 'refresh-planted') } catch (error) { errors.push(error) }
+    try { await drive.whoAmI('access-planted') } catch (error) { errors.push(error) }
+    expect(errors).toHaveLength(2)
+    for (const error of errors) {
+      const text = `${String(error)} ${JSON.stringify(error)} ${(error as Error).stack}`
+      for (const planted of ['wrong-secret', 'refresh-planted', 'access-planted', 'authError']) expect(text).not.toContain(planted)
+    }
+  })
+})
+
+describe('the outcomes of §6.5, by word', () => {
+  const cases: Array<[string, { status: number; error?: string }, string]> = [
+    ['429', { status: 429, error: 'rateLimitExceeded' }, 'busy'],
+    ['403 userRateLimitExceeded', { status: 403, error: 'userRateLimitExceeded' }, 'busy'],
+    ['403 rateLimitExceeded', { status: 403, error: 'rateLimitExceeded' }, 'busy'],
+    ['500', { status: 500 }, 'busy'],
+    ['502', { status: 502 }, 'busy'],
+    ['503', { status: 503 }, 'busy'],
+    ['504', { status: 504 }, 'busy'],
+    ['401', { status: 401, error: 'authError' }, 'auth'],
+    ['403 storageQuotaExceeded', { status: 403, error: 'storageQuotaExceeded' }, 'storage_full'],
+    ['403 another reason', { status: 403, error: 'insufficientFilePermissions' }, 'refused'],
+    ['400', { status: 400, error: 'badRequest' }, 'refused'],
+    ['409', { status: 409, error: 'conflict' }, 'refused'],
+    ['501', { status: 501 }, 'refused'],
+  ]
+
+  it.each(cases)('%s on any Drive request', async (_name, answer, expected) => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    for (const route of ['about', 'folder', 'get', 'start', 'put'] as const) {
+      fake.fail({ route, count: 1, ...answer })
+      const call = route === 'about' ? drive.whoAmI(access)
+        : route === 'folder' ? drive.makeFolder(access, { name: 'p', parentId: root.id })
+          : route === 'get' ? drive.check(access, root.id)
+            : drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })
+      expect(await word(call), route).toBe(expected)
+    }
+  })
+
+  it('a fetch that throws, or an address nothing answers, is offline', async () => {
+    const closed = await startFakeGoogle()
+    await closed.close()
+    expect(await word(googleDrive(testEndpoints(closed.url)).whoAmI('a'))).toBe('offline')
+    expect(await word(googleDrive(testEndpoints(closed.url)).startSignIn(FAKE_CLIENT))).toBe('offline')
+    expect(await word(googleDrive(GOOGLE_ENDPOINTS, async () => { throw new TypeError('fetch failed') }).check('a', 'f1'))).toBe('offline')
+  })
+})

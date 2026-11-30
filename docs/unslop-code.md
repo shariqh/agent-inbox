@@ -257,7 +257,9 @@ out added together). A row never holds a path or any text.
 
 In the app's own window the tab also turns it on and off with the same commands: **Set up** on its
 Marketplace card picks a model server and a model (from the server's list, or typed when the server
-cannot be asked), **Check** shows the dry run's steps, and **Turn on** applies them. Once it is on,
+cannot be asked), **Check** shows the dry run's steps, and **Turn on** applies them. On a Copilot
+server the model is always typed, as Copilot shows it under `/model`, and a name that breaks
+Copilot's rule is refused before anything runs. Once it is on,
 its page has **Change server** and **Turn off** (`disable` without `--purge`). The terminal steps
 above and below do the same.
 

@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { acknowledgeHandoff, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
+import { acknowledgeHandoff, chooseSharedProjects, recordSharedCard, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -2968,6 +2968,58 @@ describe('a registration with a fixed project (#641)', () => {
       expect(p.isError).toBeFalsy()
     } finally {
       await client.close()
+    }
+  }, 20000)
+})
+
+// The shared location (§10): pending and a titled board_get carry each card's copies under
+// shared_files, only where the hub recorded one; untitled board_get and write results never do.
+describe('shared_files on agent reads', () => {
+  it('appear on the item and row that name a copied file, with link or reason, and nowhere else', async () => {
+    const dbPath = join(scratchDir('mcp-shared-'), 'inbox.db')
+    const t = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
+    const c1 = new Client({ name: 'claude-code', version: '1.0.0' }); await c1.connect(t)
+    try {
+      const call = async (name: string, args: Record<string, unknown>) =>
+        JSON.parse(((await c1.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text)
+      const flagged = await call('flag', { kind: 'question', title: 'Read /tmp/x/spec.md?', ...QUESTION_SHAPE })
+      const other = await call('flag', { kind: 'question', title: 'Nothing copied here', ...QUESTION_SHAPE })
+      const upserted = await call('board_upsert', { title: 'files', rows: [blockedRow('Spec'), blockedRow('Plain')] })
+      expect(upserted).not.toHaveProperty('shared_files')
+      const before = await call('pending', {})
+      const hub = openDb(dbPath)
+      const project = listBoards(hub)[0]!.project
+      const board = getBoard(hub, project, 'files')!
+      const spec = board.rows.find((r) => r.label === 'Spec')!
+      // pending carries a row once the human wrote on it
+      for (const row of board.rows) annotateBoardRow(hub, row.id, 'done my part')
+      chooseSharedProjects(hub, { all: true, names: [] })
+      recordSharedCard(hub, 'item', flagged.id, project, [{ path: '/tmp/x/spec.md', real_path: '/private/tmp/x/spec.md' }], new Date().toISOString())
+      recordSharedCard(hub, 'row', spec.id, project, [{ path: '/tmp/x/plan.pdf', real_path: '/private/tmp/x/plan.pdf' }], new Date().toISOString())
+      updateSharedCopy(hub, '/private/tmp/x/spec.md', 'waiting', { state: 'shared', link: 'http://127.0.0.1:9/file/d/abc/view', remote_id: 'abc' })
+      updateSharedCopy(hub, '/private/tmp/x/plan.pdf', 'waiting', { state: 'failed', reason: 'too_large' })
+
+      const after = await call('pending', {})
+      const byId = new Map(after.items.map((it: { id: string }) => [it.id, it]))
+      expect((byId.get(flagged.id) as Record<string, unknown>).shared_files).toEqual([{ path: '/tmp/x/spec.md', state: 'shared', link: 'http://127.0.0.1:9/file/d/abc/view' }])
+      expect(byId.get(other.id)).toEqual(before.items.find((it: { id: string }) => it.id === other.id))
+      const rows = new Map(after.rows.map((r: { label: string }) => [r.label, r]))
+      expect((rows.get('Spec') as Record<string, unknown>).shared_files).toEqual([{ path: '/tmp/x/plan.pdf', state: 'failed', reason: 'too_large' }])
+      expect(rows.get('Plain')).not.toHaveProperty('shared_files')
+
+      const read = await call('board_get', { title: 'files' })
+      expect(read.rows.find((r: { label: string }) => r.label === 'Spec').shared_files).toEqual([{ path: '/tmp/x/plan.pdf', state: 'failed', reason: 'too_large' }])
+      expect(read.rows.find((r: { label: string }) => r.label === 'Plain')).not.toHaveProperty('shared_files')
+      expect(JSON.stringify(await call('board_get', {}))).not.toContain('shared_files')
+
+      // a waiting copy while the sign-in needs reconnecting says so
+      updateSharedCopy(hub, '/private/tmp/x/plan.pdf', 'failed', { state: 'waiting', reason: null })
+      setSharedConnection(hub, { state: 'needs_reconnect' })
+      const again = await call('board_get', { title: 'files' })
+      expect(again.rows.find((r: { label: string }) => r.label === 'Spec').shared_files).toEqual([{ path: '/tmp/x/plan.pdf', state: 'waiting', reason: 'needs_reconnect' }])
+      hub.close()
+    } finally {
+      await c1.close()
     }
   }, 20000)
 })

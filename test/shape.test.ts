@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest'
 import { join } from 'node:path'
 import { advanceBoardRow, openDb, upsertBoard, listBoards, annotateBoardRow, listPendingRows, markAnnotationDelivered, markRowHandled, markHandledDelivered, pinBoardRow, stopBoardRowWatch } from '../src/store.js'
 import type { BoardWithRows } from '../src/store.js'
-import { trimContext, makeContextLedger, deliverContext, shapeBoard, summariseBoard, rowKey, itemKey, agentItem } from '../src/shape.js'
+import { trimContext, makeContextLedger, deliverContext, shapeBoard, summariseBoard, rowKey, itemKey, agentItem, withSharedFiles } from '../src/shape.js'
 import { issueRelations } from '../src/issue-graph.js'
 import { at, row as snapRow, snapshot } from './issue-fixtures.js'
 import { scratchDir } from './scratch.js'
@@ -528,5 +528,27 @@ describe('the plan’s writing session never reaches an agent (#306)', () => {
       expect(out).not.toHaveProperty('session')
       expect(JSON.stringify(out)).not.toContain('mcp-1234')
     }
+  })
+})
+
+// The shared location (§10): a card the hub copied a file for gains shared_files, after the shaping
+describe('withSharedFiles — shared copies on pending and a titled board_get', () => {
+  const files = new Map([['b', [{ path: '/tmp/x/spec.md', state: 'shared' as const, link: 'https://drive.google.com/file/d/1/view' }]], ['c', []]])
+
+  it('adds shared_files only to an entry with copies, leaving the rest and the order as they are', () => {
+    const list = [{ id: 'a', title: 'one' }, { id: 'b', title: 'two' }, { id: 'c', title: 'three' }]
+    const out = withSharedFiles(list, (x) => x.id, files)
+    expect(out).toEqual([
+      { id: 'a', title: 'one' },
+      { id: 'b', title: 'two', shared_files: [{ path: '/tmp/x/spec.md', state: 'shared', link: 'https://drive.google.com/file/d/1/view' }] },
+      { id: 'c', title: 'three' },
+    ])
+    expect(out[0]).toBe(list[0])
+    expect(list[1]).not.toHaveProperty('shared_files')
+  })
+
+  it('returns the same list when nothing was copied', () => {
+    const list = [{ row_id: 'r1' }]
+    expect(withSharedFiles(list, (x) => x.row_id, new Map())).toBe(list)
   })
 })

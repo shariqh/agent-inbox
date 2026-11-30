@@ -22,12 +22,14 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(at).toBeLessThan(css.indexOf('@media (max-width: 1279px)'))
   })
 
-  it('uses no @media and no CSS order, and only the app and motion tokens', () => {
+  it('uses no @media and no CSS order, and only the app, motion and spacing tokens', () => {
     expect(block).not.toContain('@media')
     expect(block).not.toMatch(/(^|[;{\s])order\s*:/)
     const tokens = [...block.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!)
     expect(tokens.length).toBeGreaterThan(0)
-    expect(tokens.filter((token) => !/^--(app|motion)-/.test(token))).toEqual([])
+    expect(tokens.filter((token) => !/^--(app|motion|sp)-/.test(token))).toEqual([])
+    // sizes come from the spacing tokens, as DESIGN.md asks (review RULE-1): no 8px or 12px of its own
+    expect(block.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/\b(8|12|16)px\b/)
     // no colour of its own, so both themes hold (comments name issues like #669, so they are left out)
     expect(block.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i)
   })
@@ -72,9 +74,9 @@ describe('the press feedback section of public/style.css (#669)', () => {
     const sweep = rule(SWEEP)
     expect(sweep).toMatch(/position:\s*absolute/)
     expect(sweep).toMatch(/bottom:\s*0/)
-    // it starts and ends 8px inside the edges, clear of the rounded corners
-    expect(sweep).toMatch(/left:\s*8px/)
-    expect(block).toMatch(/to \{ transform: translateX\(calc\(233\.33% - 16px\)\); \}/)
+    // it starts and ends 8px (--sp-2) inside the edges, clear of the rounded corners
+    expect(sweep).toMatch(/left:\s*var\(--sp-2\)/)
+    expect(block).toMatch(/to \{ transform: translateX\(calc\(233\.33% - 2 \* var\(--sp-2\)\)\); \}/)
     expect(sweep).toMatch(/pointer-events:\s*none/)
     expect(sweep).toMatch(/animation:\s*press-sweep [^;]*infinite/)
     // and it is painted only within the button's own shape, whatever its corner radius (review LOOK-1:

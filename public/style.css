@@ -2727,7 +2727,7 @@ button[data-press="sending"] {
 button[data-press="sending"]::before {
   content: '';
   position: absolute;
-  left: 8px;
+  left: var(--sp-2);
   bottom: 0;
   width: 30%;
   height: 2px;
@@ -2735,9 +2735,9 @@ button[data-press="sending"]::before {
   pointer-events: none;
   animation: press-sweep calc(var(--motion-slow) * 2) var(--motion-ease-in-out) infinite alternate;
 }
-/* from 8px inside the left edge to 8px inside the right one, clear of the rounded corners: the
+/* from --sp-2 (8px) inside the left edge to --sp-2 inside the right one, clear of the rounded corners: the
    bar's own width is 30% of the button's */
-@keyframes press-sweep { from { transform: translateX(0); } to { transform: translateX(calc(233.33% - 16px)); } }
+@keyframes press-sweep { from { transform: translateX(0); } to { transform: translateX(calc(233.33% - 2 * var(--sp-2))); } }
 :root[data-motion="calm"] button[data-press="sending"]::before { animation: none !important; }
 /* sent: an answer took the press. Not the accent fill: a recommended pill and "I've done my part"
    rest as solid accent, so a sent look that was solid accent would be their resting look. Success
@@ -2758,13 +2758,13 @@ button.opt-pill[data-press="sent"]::before {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-right: 12px;
+  padding-right: var(--sp-3);
   color: var(--app-success);
   font-weight: 700;
   pointer-events: none;
   animation: none;
 }
-button.opt-pill[data-press="sent"][data-shortcut]::before { padding-right: calc(12px + 2.5em); }
+button.opt-pill[data-press="sent"][data-shortcut]::before { padding-right: calc(var(--sp-3) + 2.5em); }
 button[data-press="held"] { opacity: .45 !important; cursor: wait !important; }
 /* a focused held control keeps a focus ring that can be read: the dimming would dim the ring too */
 button[data-press="held"]:focus-visible { opacity: 1 !important; }

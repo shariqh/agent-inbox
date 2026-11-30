@@ -15,7 +15,7 @@ import { basename, dirname, extname } from 'node:path'
 import type Database from 'better-sqlite3'
 import {
   claimSharedLease, getSharedLocation, listDueSharedCopies, listSharedCandidates, listSharedRecheck, pruneSharedLinks, readSnapshotState,
-  recordSharedCard, resetSharedUploading, setSharedFolders, sharedDayLeft, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
+  keepSharedRemoteId, recordSharedCard, setSharedFolders, sharedDayLeft, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
   type SharedCopy, type SharedCopyState,
 } from './store.js'
 import { fileStream, openLinkedFile } from './remote-file.js'
@@ -37,8 +37,8 @@ const MIME: Record<string, string> = {
   '.yaml': 'application/yaml', '.yml': 'application/yaml', '.csv': 'text/csv', '.tsv': 'text/tab-separated-values', '.pdf': 'application/pdf',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
 }
-// the job's own outcomes: a lease another viewer holds, a job told to stop, a sign-in to renew, a day used up
-type Halt = 'lease' | 'aborted' | 'reconnect' | 'day'
+// the job's own outcomes: a job told to stop, a sign-in to renew, a day used up
+type Halt = 'aborted' | 'reconnect' | 'day'
 class Halted extends Error {
   constructor(readonly why: Halt) { super(`shared location: ${why}`) }
 }
@@ -100,15 +100,24 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     shared.setPause(pause)
   }
 
-  /** Holds the lease, renewing it only when under 4 minutes are left; false when another viewer holds it. */
-  function lease(): boolean {
-    if (leaseUntil - now() >= LEASE_RENEW_MS) return true
-    const got = claimSharedLease(db, owner, now(), LEASE_MS)
-    if (got === 'refused') return false
-    // a lease that was free or had expired: every upload in flight belonged to a job that is gone
-    if (got === 'taken') resetSharedUploading(db)
-    leaseUntil = now() + LEASE_MS
+  /** Claims the lease until `ms` from now (taking it over resets the uploads a gone job left); false when another viewer holds it. */
+  function claim(ms: number): boolean {
+    if (claimSharedLease(db, owner, now(), ms) === 'refused') return false
+    leaseUntil = now() + ms
     return true
+  }
+  /** Holds the lease, renewing it only when under 4 minutes are left. */
+  const lease = (): boolean => leaseUntil - now() >= LEASE_RENEW_MS || claim(LEASE_MS)
+  /** A write of the Drive id, tried up to three times, 100 ms apart, while the database answers busy. */
+  async function written(write: () => boolean): Promise<boolean> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return write()
+      } catch (error) {
+        if (tries === 3 || (error as { code?: unknown }).code !== 'SQLITE_BUSY') throw error
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    }
   }
 
   /** The scan; with `readFiles`, also the hourly recheck, which reads files (not on a day whose files are used up). */
@@ -273,7 +282,8 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     // Drive already holds these bytes
     const held = copy.remote_id !== null && sum === copy.md5
     if (held && copy.link !== null) return write(copy, copy.state, { state: 'shared', ...sent }), 'done'
-    if (!lease()) return 'stop'
+    // the lease, until the bytes request's limit plus two minutes
+    if (!claim(provider.sendLimitMs(bytes.length) + 120_000)) return 'stop'
     if (!startSharedUpload(db, copy.real_path, copy.state, iso())) return 'done'
     let bytesLeft = false
     try {
@@ -290,8 +300,12 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
         if (!takeSharedDayToken(db, hubDay(now()), bytes.length)) throw new Halted('day')
       }
       const answer = await inFolder(copy, signal, (access, parentId, remoteId) => provider.upload(access, { remoteId, name, parentId, mime, bytes }, signal, charge))
-      if (!lease()) throw new Halted('lease')
-      write(copy, 'uploading', { remote_id: answer.id })
+      // the result is written, the lease not asked again; when another viewer took the copy over meanwhile,
+      // the Drive id is kept where the copy has none, so a later upload replaces this file
+      if (!(await written(() => write(copy, 'uploading', { remote_id: answer.id })))) {
+        await written(() => keepSharedRemoteId(db, copy.real_path, answer.id))
+        return 'done'
+      }
       if (answer.md5 !== null && answer.md5 !== sum) fail(copy, 'uploading', 'mismatch', undefined, { md5: null, ...tried })
       else if (answer.link !== null && provider.linkOk(answer.link)) linked(copy, answer.link, sent)
       else {

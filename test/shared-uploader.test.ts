@@ -18,7 +18,21 @@ import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
 // a seam into the file open and read, so a test can act between them, or make a file change while it is read
-const hooks = vi.hoisted(() => ({ failRead: false, onRead: null as (() => void) | null, afterOpen: null as ((path: string) => void) | null }))
+const hooks = vi.hoisted(() => ({
+  failRead: false, onRead: null as (() => void) | null, afterOpen: null as ((path: string) => void) | null,
+  // runs before each write of a copy, so a test can make the database answer busy
+  beforeWrite: null as ((patch: Record<string, unknown>) => void) | null,
+}))
+vi.mock('../src/store.js', async (original) => {
+  const real = await original<typeof import('../src/store.js')>()
+  return {
+    ...real,
+    updateSharedCopy: (...args: Parameters<typeof real.updateSharedCopy>) => {
+      hooks.beforeWrite?.(args[3] as Record<string, unknown>)
+      return real.updateSharedCopy(...args)
+    },
+  }
+})
 vi.mock('../src/remote-file.js', async (original) => {
   const real = await original<typeof import('../src/remote-file.js')>()
   const { closeSync } = await import('node:fs')
@@ -59,6 +73,7 @@ beforeEach(async () => {
   hooks.failRead = false
   hooks.onRead = null
   hooks.afterOpen = null
+  hooks.beforeWrite = null
   await fetch(`${fake.url}/_reset`, { method: 'POST' })
 })
 afterEach(() => {
@@ -969,6 +984,87 @@ describe('counting and pacing (R3)', () => {
   })
 })
 
+describe('an upload’s result is never lost (R4)', () => {
+  it('the bytes land and the answer is 503: the session is asked, and there is one Drive file', async () => {
+    let puts = 0
+    const r = await rig({ fetchImpl: async (input, init) => {
+      const res = await fetch(input, init)
+      if (init?.method !== 'PUT' || ++puts !== 1) return res
+      return new Response(JSON.stringify({ error: { code: 503, errors: [{ reason: 'backendError' }] } }), { status: 503, headers: { 'content-type': 'application/json' } })
+    } })
+    const path = r.file('a.md')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    r.clock.t += 2 * 3_600_000
+    await job.tick()
+    expect(files()).toHaveLength(1)
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0, remote_id: files()[0]!.id })
+  })
+
+  it('the clock jumps 6 minutes during every bytes request: one Drive file after three ticks, the copy shared', async () => {
+    const holder: { r?: Rig } = {}
+    const r = await rig({ fetchImpl: (input, init) => {
+      if (init?.method === 'PUT' && init.body instanceof Uint8Array && init.body.byteLength > 0) holder.r!.clock.t += 6 * 60_000
+      return fetch(input, init)
+    } })
+    holder.r = r
+    const path = r.file('big.md', 'big')
+    r.card([path])
+    const job = r.job()
+    for (let i = 0; i < 3; i++) await job.tick()
+    expect(files()).toHaveLength(1)
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', remote_id: files()[0]!.id })
+    expect(getSharedLocation(r.db).day_count).toBe(1)
+  })
+
+  it('a project turned off and on (and off, on) during a new file’s first upload leaves one Drive file', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    const card = r.card([path])
+    const upload = r.shared.provider.upload.bind(r.shared.provider)
+    let release = () => {}
+    let calls = 0
+    ;(r.shared.provider as { upload: typeof upload }).upload = async (...args) => {
+      calls += 1
+      if (calls === 1) await new Promise<void>((resolve) => { release = resolve })
+      return upload(...args)
+    }
+    const job = r.job()
+    const ticking = job.tick()
+    await waitUntil(() => calls === 1, 'the upload')
+    for (let i = 0; i < 2; i++) {
+      r.shared.chooseProjects({ all: false, names: [] })
+      r.shared.chooseProjects({ all: false, names: ['app'] })
+      // the scan that follows records the card's link again
+      recordSharedCard(r.db, 'item', card, 'app', [{ path, real_path: real(path) }], new Date(r.clock.t).toISOString())
+    }
+    release()
+    await ticking
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', remote_id: files()[0]!.id })
+    r.clock.t += 2 * 3_600_000
+    await job.tick()
+    expect(files()).toHaveLength(1)
+  })
+
+  it('a busy database at the write of the Drive id: the id is recorded on the second try', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    let busy = 0
+    hooks.beforeWrite = (patch) => {
+      if (typeof patch.remote_id === 'string' && busy++ === 0) throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' })
+    }
+    const job = r.job()
+    await job.tick()
+    expect(busy).toBe(2)
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', remote_id: files()[0]!.id })
+    r.clock.t += 2 * 3_600_000
+    await job.tick()
+    expect(files()).toHaveLength(1)
+  })
+})
+
 describe('a file is copied only while a card that is still open names it (R2)', () => {
   it('a card closed, or a plan archived, before the first upload sends nothing', async () => {
     const r = await rig()
@@ -1095,7 +1191,7 @@ describe('two viewers (§8.2)', () => {
     expect(files()).toHaveLength(1)
   })
 
-  it('writes a copy back to waiting when its job is refused the lease before the result', async () => {
+  it('another owner’s takeover during a send: the Drive id is still recorded, so the next upload replaces that file', async () => {
     const put = { held: false, release: () => {} }
     const r = await rig({
       fetchImpl: (input, init) => (init?.method === 'PUT' && !put.held
@@ -1107,12 +1203,19 @@ describe('two viewers (§8.2)', () => {
     const job = r.job()
     const ticking = job.tick()
     await waitUntil(() => put.held, 'the PUT')
-    // the upload outlives the lease and another viewer claims it
-    r.clock.t += 5 * 60_000 + 1
+    // before the upload, the job claimed the lease for the bytes request's limit plus two minutes
+    expect(getSharedLocation(r.db).lease_until).toBe(r.clock.t + r.shared.provider.sendLimitMs(statSync(path).size) + 120_000)
+    // the upload outlives the lease and another viewer takes it over
+    r.clock.t = getSharedLocation(r.db).lease_until!
     expect(claimSharedLease(r.db, 'another viewer', r.clock.t, 300_000)).toBe('taken')
+    expect(r.copy(real(path)).state).toBe('waiting')
     put.release()
     await ticking
-    // its result is dropped: the next holder replaces nothing and starts again
-    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0, remote_id: null })
+    const id = files()[0]!.id
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0, remote_id: id })
+    r.clock.t += 300_000
+    await r.job().tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', remote_id: id })
+    expect(files()).toEqual([expect.objectContaining({ id, revisions: 2 })])
   })
 })

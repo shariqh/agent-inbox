@@ -8,7 +8,7 @@ import Database from 'better-sqlite3'
 import {
   archiveBoard, chooseSharedProjects, claimSharedLease, clearSharedAccount, dismissItem, findBoard, getSharedLocation, insertItem,
   listDueSharedCopies, listSharedCandidates, resolveItem, startSharedUpload, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb, pruneSharedLinks,
-  recordSharedCard, resetSharedUploading, setSharedConnection, setSharedFolders, sharedCounts, sharedNameTaken, takeSharedDayToken,
+  recordSharedCard, setSharedConnection, setSharedFolders, sharedCounts, sharedNameTaken, takeSharedDayToken,
   updateSharedCopy, upsertBoard,
 } from '../src/store.js'
 import type { SharedCopy } from '../src/store.js'
@@ -170,6 +170,27 @@ describe('the lease and the day', () => {
     expect(claimSharedLease(db, 'a', 302_001, 300_000)).toBe('refused')
   })
 
+  it('an owner’s own lease, expired or not, is held and resets nothing; only taking a free lease or another owner’s expired one resets every upload', () => {
+    chooseSharedProjects(db, { all: true, names: [] })
+    record('i1', 'app', ['/a.md', '/b.md', '/c.md'])
+    const uploading = () => db.prepare(`SELECT real_path FROM shared_copies WHERE state = 'uploading' ORDER BY real_path`).pluck().all()
+    updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'uploading', updated_at: '2026-11-30T11:00:00.000Z' })
+    expect(claimSharedLease(db, 'a', 1000, 300_000)).toBe('taken')
+    // a free lease: every upload belonged to a job that is gone; the row keeps its place in the queue
+    expect(copy('/real/a.md')).toMatchObject({ state: 'waiting', updated_at: '2026-11-30T11:00:00.000Z' })
+    updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'uploading' })
+    // its own lease long expired (a Mac asleep during an upload): held, and its upload is not reset
+    expect(claimSharedLease(db, 'a', 10_000_000, 300_000)).toBe('held')
+    expect(uploading()).toEqual(['/real/b.md'])
+    expect(getSharedLocation(db)).toMatchObject({ lease_owner: 'a', lease_until: 10_300_000 })
+    expect(claimSharedLease(db, 'b', 10_299_999, 300_000)).toBe('refused')
+    expect(uploading()).toEqual(['/real/b.md'])
+    updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'uploading' })
+    expect(claimSharedLease(db, 'b', 10_300_000, 300_000)).toBe('taken')
+    expect(uploading()).toEqual([])
+    expect(copy('/real/a.md')!.state).toBe('waiting')
+  })
+
   it('a day allows 300 uploads and 500 MB, and a new day starts again', () => {
     for (let n = 0; n < 300; n += 1) expect(takeSharedDayToken(db, '2026-11-30', 1)).toBe(true)
     const n = changes()
@@ -218,21 +239,13 @@ describe('the copies', () => {
     expect(sharedNameTaken(db, 'web', 'a.md')).toBe(false)
   })
 
-  it('rechecks shared copies sent in the window, and resets uploads left behind', () => {
+  it('rechecks shared copies sent in the window', () => {
     const i1 = item('app')
     record(i1, 'app', ['/a.md', '/b.md', '/c.md', '/d.md'])
     updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'shared', sent_at: 1000 })
     updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'shared', sent_at: 5000 })
     updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'shared', sent_at: 9000 })
     expect(listSharedRecheck(db, 5000, 1000).map((c) => c.real_path)).toEqual(['/real/a.md', '/real/b.md'])
-    updateSharedCopy(db, '/real/c.md', 'shared', { state: 'uploading', updated_at: '2026-11-30T11:00:00.000Z' })
-    updateSharedCopy(db, '/real/d.md', 'waiting', { state: 'uploading', updated_at: '2026-11-30T11:59:00.000Z' })
-    // a takeover resets every upload, however recent, and nothing else; the row keeps its place in the queue
-    expect(resetSharedUploading(db)).toBe(2)
-    expect(copy('/real/c.md')).toMatchObject({ state: 'waiting', updated_at: '2026-11-30T11:00:00.000Z' })
-    expect(copy('/real/d.md')).toMatchObject({ state: 'waiting', updated_at: '2026-11-30T11:59:00.000Z' })
-    expect(copy('/real/a.md')!.state).toBe('shared')
-    expect(resetSharedUploading(db)).toBe(0)
   })
 
   it('counts and lists copies by their links; needs_reconnect shows only on waiting ones while it lasts', () => {
@@ -282,7 +295,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     expect(getSharedLocation(db).updated_at).not.toBe(OLD)
   })
 
-  it('moves a copy to the oldest remaining link’s project with no name, never an uploading one; an uploading copy with no link left goes', () => {
+  it('moves a copy to the oldest remaining link’s project with no name, never an uploading one; an uploading copy with no link left stays until its upload ends', () => {
     chooseSharedProjects(db, { all: false, names: ['app', 'web', 'ops'] })
     record('i1', 'app', ['/a.md', '/u.md', '/gone.md'])
     record('r1', 'web', ['/a.md', '/u.md'], 'row')
@@ -293,8 +306,18 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     chooseSharedProjects(db, { all: false, names: ['web', 'ops'] })
     expect(copy('/real/a.md')).toMatchObject({ project: 'web', name: null })
     expect(copy('/real/u.md')).toMatchObject({ project: 'app', state: 'uploading' })
-    // spec §5.2: any state, no link left and no Drive id: deleted
+    // no link left and no Drive id: deleted, but not while its upload runs; the next pass after it ends
+    expect(copy('/real/gone.md')).toMatchObject({ state: 'uploading' })
+    updateSharedCopy(db, '/real/gone.md', 'uploading', { state: 'failed', reason: 'offline' })
+    pruneSharedLinks(db)
     expect(copy('/real/gone.md')).toBeUndefined()
+    // one that ended with a Drive id stays, so a card naming it again replaces that Drive file
+    record('i3', 'web', ['/kept.md'])
+    updateSharedCopy(db, '/real/kept.md', 'waiting', { state: 'uploading' })
+    chooseSharedProjects(db, { all: false, names: ['ops'] })
+    updateSharedCopy(db, '/real/kept.md', 'uploading', { state: 'shared', remote_id: 'd-kept' })
+    pruneSharedLinks(db)
+    expect(copy('/real/kept.md')).toMatchObject({ state: 'shared', remote_id: 'd-kept' })
   })
 
   it('a card path that now leads elsewhere, or a card moved to another project, updates its link', () => {

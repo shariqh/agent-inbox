@@ -393,6 +393,17 @@ describe('an upload whose answer was lost (research-drive-api.md §2: the resuma
     expect(timeout.mock.calls.map((c) => c[0]).slice(-2)).toEqual([121_000, 15_000])
   })
 
+  it('a 5xx or a 429 to the bytes: the session is asked too, and its file is the answer', async () => {
+    for (const status of [500, 503, 429]) {
+      const { call } = await lost(() => new Response(JSON.stringify({ error: { code: status, errors: [{ reason: 'backendError' }] } }), { status, headers: { 'content-type': 'application/json' } }))
+      expect(await word(call), String(status)).toBe('ok')
+      expect(fake.state().files).toHaveLength(1)
+      expect(sent.filter((s) => s.method === 'PUT').map((s) => s.headers['content-range'] ?? 'bytes')).toEqual(['bytes', 'bytes */7'])
+    }
+    // the session holds nothing: the answer's own word
+    expect(await word((await lost(() => new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } }), 'offline')).call)).toBe('busy')
+  })
+
   it('a 200 or 201 answer that is not JSON, or has no id: the session is asked too', async () => {
     for (const landed of [
       (r: Response) => new Response('done', { status: r.status, headers: { 'content-type': 'text/plain' } }),

@@ -194,7 +194,7 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
     return typeof id === 'string' && DRIVE_ID.test(id) ? { id, link: text(a.body?.webViewLink), md5: text(a.body?.md5Checksum) } : null
   }
   /**
-   * After the bytes' answer was lost (it timed out, was not JSON or had no id), what the session
+   * After the bytes' answer was unclear (it timed out, was a 5xx or a 429, was not JSON or had no id), what the session
    * holds: an empty PUT with `Content-Range: bytes *\/<size>`, Google's status query for a resumable
    * session. Its 200 or 201 carries the file, so a retry does not make a second one; null when it
    * can't be asked or the upload is incomplete. Sent with `redirect: 'manual'`, so the 308 that says
@@ -301,6 +301,11 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
           const file = fileOf(a) ?? (await sessionFile(session, u.bytes.length, signal))
           if (file !== null) return file
           throw new ProviderError('refused')
+        }
+        // a 5xx or a 429 may come after the bytes landed: the session is asked before giving up
+        if (a.status >= 500 || a.status === 429) {
+          const file = await sessionFile(session, u.bytes.length, signal)
+          if (file !== null) return file
         }
         if (a.status !== 404) throw refusal(a)
         if (attempt > 0) throw new ProviderError('busy')

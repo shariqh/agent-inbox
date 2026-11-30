@@ -6902,14 +6902,15 @@ export function clearSharedAccount(db: Database.Database): void {
 
 // The orphan rule, inside the caller's transaction. A copy Drive does not hold yet, and that no card
 // of its own project names any more, first moves to the project of its oldest link (with a new name
-// to choose), so a project turned off gives no folder its name.
+// to choose), so a project turned off gives no folder its name. A copy whose upload is running is left
+// alone: the next pass after it ends keeps it if Drive then holds it, and deletes it if not.
 function dropOrphanCopies(db: Database.Database): void {
   db.prepare(`UPDATE shared_copies AS c SET name = NULL,
       project = (SELECT l.project FROM shared_links l WHERE l.real_path = c.real_path ORDER BY l.rowid LIMIT 1)
     WHERE remote_id IS NULL AND state <> 'uploading'
       AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND l.project = c.project)
       AND EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path)`).run()
-  db.prepare(`DELETE FROM shared_copies AS c WHERE remote_id IS NULL
+  db.prepare(`DELETE FROM shared_copies AS c WHERE remote_id IS NULL AND state <> 'uploading'
       AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path)`).run()
 }
 
@@ -6924,14 +6925,21 @@ export function chooseSharedProjects(db: Database.Database, p: { all: boolean; n
   }).immediate()
 }
 
-/** The job's lease: `taken` when free or expired, `held` when this owner's is still live (both extend it), else `refused`. */
+/**
+ * The job's lease, extended to `nowMs + ms` unless refused. `held`: it is this owner's, expired or not,
+ * and nothing is reset. `taken`: it was free, or another owner's had expired, so every upload left
+ * `uploading` belonged to a job that is gone, and each waits again (keeping its place in the queue).
+ * `refused`: another owner's lease is live.
+ */
 export function claimSharedLease(db: Database.Database, owner: string, nowMs: number, ms: number): 'held' | 'taken' | 'refused' {
   return db.transaction((): 'held' | 'taken' | 'refused' => {
     const lease = db.prepare(`SELECT lease_owner, lease_until FROM shared_location WHERE id = 1`).get() as { lease_owner: string | null; lease_until: number | null }
-    const live = lease.lease_owner !== null && lease.lease_until !== null && lease.lease_until > nowMs
-    if (live && lease.lease_owner !== owner) return 'refused'
+    const mine = lease.lease_owner === owner
+    if (!mine && lease.lease_owner !== null && lease.lease_until !== null && lease.lease_until > nowMs) return 'refused'
     db.prepare(`UPDATE shared_location SET lease_owner = ?, lease_until = ? WHERE id = 1`).run(owner, nowMs + ms)
-    return live ? 'held' : 'taken'
+    if (mine) return 'held'
+    db.prepare(`UPDATE shared_copies SET state = 'waiting' WHERE state = 'uploading'`).run()
+    return 'taken'
   }).immediate()
 }
 
@@ -7038,9 +7046,9 @@ export function listSharedRecheck(db: Database.Database, sentBeforeMs: number, s
     AND ${LINKED_ON} ORDER BY state = 'failed', sent_at, real_path`).all(sentBeforeMs, sentAfterMs) as SharedCopy[]
 }
 
-/** Every upload left behind waits again: called by a job that has just taken a free or expired lease, so no live job owns one. */
-export function resetSharedUploading(db: Database.Database): number {
-  return db.prepare(`UPDATE shared_copies SET state = 'waiting' WHERE state = 'uploading'`).run().changes
+/** The Drive id of an upload whose copy another viewer took over meanwhile: kept only where the copy has none yet. */
+export function keepSharedRemoteId(db: Database.Database, realPath: string, remoteId: string): boolean {
+  return db.prepare(`UPDATE shared_copies SET remote_id = ? WHERE real_path = ? AND remote_id IS NULL`).run(remoteId, realPath).changes === 1
 }
 
 export function sharedNameTaken(db: Database.Database, project: string, name: string): boolean {

@@ -2049,11 +2049,18 @@ own endpoints (`sharedSetup` in `src/shared-vault.ts`).
 **The job** (`src/shared-uploader.ts`, `startSharedUploader`), started only by
 `src/viewer-server.ts` when the state is not `unavailable`; the service's changes nudge it. A tick
 every 15 s does nothing, and writes nothing, unless the sign-in is `connected` or `needs_reconnect`
-and a project is on. A lease in the database (5 minutes, renewed when under 4 are left) keeps two
-viewers from uploading one file. A viewer that takes a free or expired lease sets back to `waiting`
-every upload left `uploading`, since only a job that is gone can have left one (a live lease is
-never taken); a job refused the lease before it writes a result drops the result and sets its copy
-back to `waiting`. A full pass (at start, after a nudge, when the items or
+and a project is on. A lease in the database (5 minutes, renewed when under 4 are left, and claimed
+before each upload until the bytes request's limit plus two minutes) keeps two viewers from
+uploading one file. A job's own lease is always `held`, expired or not, and resets nothing; a job
+that takes a free lease, or another owner's expired one, sets back to `waiting` every upload left
+`uploading`, since only a job that is gone can have left one. After the send the result is written
+without asking for the lease again: the write needs the copy still `uploading` (tried three times,
+100 ms apart, while SQLite answers busy), and when another viewer took it over meanwhile, the Drive id
+alone is kept where the copy has none, so a later upload replaces that file. A copy whose upload runs
+is never deleted by the orphan rule; the next pass after the upload ends keeps it if Drive then
+holds it and deletes it if not, so turning a project off and on during a first upload leaves one
+Drive file. Every unclear answer to the bytes request (a thrown error, a 5xx or 429, a 200 or 201
+with no id) asks the upload session before giving up. A full pass (at start, after a nudge, when the items or
 rows move, and hourly) scans the candidates with the rule and records each card's links; once an
 hour it also rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the copy
 waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time.
@@ -2123,7 +2130,9 @@ four. Agents read the copies: `pending` items and rows and a titled `board_get`'
 - `shared_location: 'on'` on write results; chip titles and cases; other architecture doc
   additions: no write-time hint; reasons only in Settings and to agents; fewer cross-links.
 - Phone access; proxy support; a card asking a remote owner to reconnect.
-- Resumable sessions across a restart: a suspended viewer can leave a rare duplicate.
+- Resumable sessions across a restart: a viewer stopped during a send can leave a rare duplicate.
+- Two viewers on one database: when one takes over while the other's send is running, and starts the
+  same file itself before the other writes its Drive id, Drive gets a second file of the same name.
 - Files named only in history, replies or annotations; links past the newest 2,000 on the page;
   copying again after the root is binned (old links break).
 

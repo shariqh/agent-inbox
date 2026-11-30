@@ -9,7 +9,7 @@
 // at once with a reason in the ask's failure slot; and a write a press made is given 30 s.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { getItem, insertItem, listItems } from '../../src/store.js'
+import { getItem, insertItem, listItems, replyItem } from '../../src/store.js'
 import {
   answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb, row, sendButton, settle,
   showInbox, type, useDomTest,
@@ -372,6 +372,32 @@ describe('the other controls of a question (#669)', () => {
     link.post('/resolve').pass()
     await settle()
     expect(pressedControls()).toEqual([])
+  })
+})
+
+describe('a card with no answer area (#669)', () => {
+  it('an answered question keeps the failure slot beside Resolve and Dismiss, where a reason shows', async () => {
+    db = freshDb()
+    const id = question(db)
+    expect(replyItem(db, id, 'Hold').ok).toBe(true)
+    const { bridge, link } = await openAsk(db, id)
+    expectConsoleError(/\/resolve failed/)
+    // answered: the card draws no editor and no pills, only its actions
+    expect(card(id).querySelector('textarea, .opt-pill')).toBeNull()
+    const actions = card(id).querySelector<HTMLElement>('.actions')!
+    expect(actions.querySelector(`.write-error[data-error-for="${id}"]`)).not.toBeNull()
+
+    click(buttonLabelled('Resolve', card(id)))
+    expect(pressOf(buttonLabelled('Resolve', card(id)))).toEqual(['sending', 'true'])
+    expect(pressOf(buttonLabelled('Dismiss', card(id)))).toEqual(['held', null])
+    click(buttonLabelled('Dismiss', card(id)))
+    await settle()
+    expect(posts(bridge, '/api/items/')).toBe(1)
+    link.post('/resolve').drop()
+    await settle()
+    expect(pressedControls()).toEqual([])
+    // the slot beside the actions says it (the card is drawn again, so it is looked up again)
+    expect(card(id).querySelector<HTMLElement>(`.actions .write-error[data-error-for="${id}"]`)?.textContent).toBe(PRESS_FAILED)
   })
 })
 

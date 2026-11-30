@@ -14,7 +14,8 @@ import {
   parkLaunch, recordActivityCall, recordLaunchProgress, resolveItem, settleLaunchAsk, upsertActivity, forgetLaunch, getLaunch,
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
-import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, pollTick, row, settle, type, useDomTest } from './harness.js'
+import { advanceClock, bootApp, buttonLabelled, changedPollTick, click, expectConsoleError, freshDb, pollTick, row, settle, type, useDomTest } from './harness.js'
+import { pressOf, pressedControls, slowLink } from './press-link.js'
 
 useDomTest()
 
@@ -1207,6 +1208,80 @@ describe('Approve on an @sessions ask (§4.3)', () => {
     expect(api.approve).not.toHaveBeenCalled()
     expect(row(id)!.querySelector('.write-error')?.textContent).toBe('Not sent — approve this from Agent Inbox’s own window.')
     expect(getItem(db, id)!.reply).toBeNull()
+  })
+})
+
+describe('an @sessions approval and the press look (#669)', () => {
+  function launchAsk(d: Database.Database): string {
+    newLaunch(d)
+    return fileLaunchAsk(d, LAUNCH, {
+      project: '@sessions', stream: 'alpha · main', agent: 'copilot', kind: 'question', title: 'Allow copilot to run `npm test`?',
+      detail: 'A session Agent Inbox drives is waiting for your approval.', next_step: 'Approve or decline in the Agent Inbox app.',
+      action_owner: 'approval', impact: 'The agent waits until you answer.',
+      options: [{ label: 'Allow once' }, { label: 'Deny' }],
+    }, [{ optionId: 'allow_once', label: 'Allow once' }, { optionId: 'reject_once', label: 'Deny' }]).itemId
+  }
+
+  it('answered through the app’s bridge stays untouched: no press attributes, nothing held while main answers', async () => {
+    const api = launchBridge()
+    let release: (value: { ok: boolean }) => void = () => {}
+    api.approve.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    db = freshDb()
+    const id = launchAsk(db)
+    await bootApp(db)
+    await changedPollTick(db)
+    click(row(id))
+    await settle()
+    const pills = () => [...row(id)!.querySelectorAll<HTMLElement>('.opt-pill')]
+    expect(pills()).toHaveLength(2)
+    // the bridge gives the pills no scope: they are no press of the ask
+    for (const pill of pills()) {
+      expect(pill.hasAttribute('data-press-scope')).toBe(false)
+      expect(pill.hasAttribute('data-press-control')).toBe(false)
+    }
+
+    click(buttonLabelled('Deny', row(id)!))
+    await settle()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    // the app's own answer is in flight: nothing is sending, nothing is held
+    expect(pressedControls()).toEqual([])
+    for (const pill of pills()) expect(pressOf(pill)).toEqual([null, null])
+    release({ ok: true })
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+
+  it('answered anywhere else is a press, and so is the launch-only menu beside it (press: the ask)', async () => {
+    const api = launchBridge({ available: false })
+    db = freshDb()
+    const id = launchAsk(db)
+    const link = slowLink()
+    const bridge = await bootApp(db, { interceptFetch: link.intercept })
+    await changedPollTick(db)
+    click(row(id))
+    await settle()
+    expectConsoleError(/\/snooze failed/)
+    const card = row(id)!
+    const writes = () => bridge.posts.filter((p) => p.url.includes('/api/items/')).length
+    // this ask has no editor and no Resolve: the menu is its only other control
+    expect(card.querySelector('textarea')).toBeNull()
+
+    click(buttonLabelled('Tomorrow', card))
+    expect(pressOf(buttonLabelled('Tomorrow', card))).toEqual(['sending', 'true'])
+    expect(pressOf(buttonLabelled('Deny', card))).toEqual(['held', null])
+    expect(pressOf(buttonLabelled('Next week', card))).toEqual(['held', null])
+    click(buttonLabelled('Tomorrow', card))
+    click(buttonLabelled('Deny', card))
+    await settle()
+    expect(writes()).toBe(1)
+    expect(api.approve).not.toHaveBeenCalled()
+
+    link.post('/snooze').drop()
+    await settle()
+    expect(pressedControls()).toEqual([])
+    expect(card.querySelector('.write-error')?.textContent).toBe('Not sent. Try again.')
+    click(buttonLabelled('Tomorrow', card))
+    expect(writes()).toBe(2)
   })
 })
 

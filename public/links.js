@@ -278,7 +278,9 @@ function relativeAt(value, slash, min, to, root) {
 // , . ; : stands before a space ("repo is the folder, see README.md").
 // Anything else is decided by the rules below, unchanged. The length is checked
 // before anything is read.
-const SPACED_SEGMENT_RE = /^[\p{L}\p{N}\p{M}._~@%+\-(),'&[\]]+(?: [\p{L}\p{N}\p{M}._~@%+\-(),'&[\]]+)*$/u
+// U+00A0 and U+202F are spaces inside a name, never its separator: macOS writes U+202F before AM and PM
+// in a screenshot's name.
+const SPACED_SEGMENT_RE = /^[\p{L}\p{N}\p{M}._~@%+\-(),'&[\]\u00a0\u202f]+(?: [\p{L}\p{N}\p{M}._~@%+\-(),'&[\]\u00a0\u202f]+)*$/u
 const SPACED_NAME_RE = /\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/
 const SENTENCE_MARK_RE = /[,.;:] /
 const SPACED_LINE_RE = /:(\d{1,7})(?::\d{1,7})?(?:-\d{1,7})?$/

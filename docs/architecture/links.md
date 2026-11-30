@@ -124,11 +124,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   Everything else stays as it was: a spaced path in a sentence, after a label (`Shots: /Users/…`),
   in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
   folder, `` `cd ~/x && npm test` `` (still the bare folder) and `~/bin/tool --flag x.json` (still
-  the executable). Two limits are known and accepted. A sentence with no punctuation that starts
+  the executable). A no-break space or the narrow space macOS writes before AM and PM in a
+  screenshot's name counts as part of a name. Two limits are known and accepted. A sentence with no punctuation that starts
   with a folder path and ends in a file name, such as `/Users/owner/repo has the new README.md`,
   is read as one path (the hub then answers that it is not found). And a whole line with a wrapper
   stays as it was: `- [ ] path`, `> path`, a quoted path, or a path followed by `,` or `;` is still
-  cut at its first space. One edge is left as it is: a spaced path followed by markup on the same
+  cut at its first space, and so is a name whose first word holds a dot or ends in a sentence mark
+  (`~/Desktop/2026.11.30 report.pdf`, `/Users/owner/Dr. Who/Plan.md`). One edge is left as it is: a spaced path followed by markup on the same
   line (`/Users/owner/a b/c.png <div>`) links the path, because the quarantine hands the text before
   the markup over as a run of its own. The hub runs the same scanner (`src/remote-file.ts`), so such a link is served
   to a connecting Mac as soon as it links. Electron main's own open takes these paths as they are

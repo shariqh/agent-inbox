@@ -286,7 +286,7 @@ function createAttentionWatch(options) {
 
   function poll() {
     if (polling) return polling
-    polling = pass().then((result) => ({ ...result }), () => ({ ...FAILED })).finally(() => { polling = null })
+    polling = pass().catch(() => FAILED).finally(() => { polling = null })
     return polling
   }
 

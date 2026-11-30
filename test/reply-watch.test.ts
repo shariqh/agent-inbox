@@ -224,7 +224,8 @@ describe('canned notification responses', () => {
     expect(watch).toContain('refreshNotificationTarget')
     expect(watch).toContain('Response not applied')
     expect(watch).toContain('if (polling) return polling')
-    expect(watch).toContain('polling = pass().catch(() => {}).finally(() => { polling = null })')
+    // #669: a pass that throws still never rejects; it now answers { ok: false } instead of nothing
+    expect(watch).toContain('polling = pass().catch(() => FAILED).finally(() => { polling = null })')
     expect(watch).toContain('retainer.show(note)')
     // and main runs it for This Mac with the app's own retainer
     const main = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8')

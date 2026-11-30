@@ -1465,11 +1465,15 @@ const presses = createPresses()
 let pressing = null // the token of the press whose handler is running its first, synchronous part
 
 // `run` is the control's handler; `scope` null runs it as it is (no press look, no limit).
-// The one place a press starts, so the one place it is guaranteed to end.
-async function press(scope, control, run) {
+// `held` runs instead of it when the lock holds the press. The one place a press starts, so
+// the one place it is guaranteed to end.
+async function press(scope, control, run, { held = null } = {}) {
   if (scope == null) return run()
   const token = presses.start(scope, control)
-  if (token === null) return undefined
+  if (token === null) {
+    held?.()
+    return undefined
+  }
   try {
     showWriteError(scope, '') // a new press clears the last reason
     paintPresses(scope)
@@ -1521,6 +1525,14 @@ function paintPresses(scope) {
 function pressBtn(label, scope, control, onClick, shortcut = null) {
   const button = btn(label, (event) => press(scope, control, () => onClick(event)), shortcut)
   return scope == null ? button : pressControl(button, scope, control)
+}
+
+// A Send the lock holds behind another control of its ask (review P1): before the lock, its own
+// send took the typed draft from that control's in-flight write (a newer submission token in
+// `tokens`), so that write's success left the words where they were. The held press does the same
+// to ownership and sends nothing. A Send held behind its own press leaves ownership alone.
+function keepHeldDraft(scope, typed, tokens) {
+  if (typed.trim() && presses.look(scope, 'send') === 'held') bumpDraftGeneration(tokens, scope)
 }
 
 // A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control.
@@ -5384,7 +5396,10 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     if (reminder) more.push(reminder)
   }
   // Ctrl/Cmd+Enter is the same press as Send (#669)
-  bindReplyEditor(input, () => press(r.id, 'send', () => save()))
+  const pressSend = () => press(r.id, 'send', () => save(), {
+    held: () => keepHeldDraft(r.id, input.value, rowSubmissionTokens),
+  })
+  bindReplyEditor(input, pressSend)
   // #636 case 2: this ask moved under its draft (until a send of it lands). A
   // notice with no draft ends with the ask it was about.
   const askNotice = rowAskNotices.get(r.id)
@@ -5407,7 +5422,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   const handledLeads = Boolean(handled?.matches('.handled-btn:not(.undo-btn)'))
   if (handledLeads) row.appendChild(handled)
   row.appendChild(input)
-  row.appendChild(pressBtn('Send', r.id, 'send', () => save(), 'submit'))
+  row.appendChild(pressControl(btn('Send', pressSend, 'submit'), r.id, 'send'))
   if (handled && !handledLeads) row.appendChild(handled)
   row.appendChild(writeErrorEl(r.id))
   // what is kept from an earlier ask, or was not sent, reads directly under the editor it is about
@@ -12088,10 +12103,12 @@ function answerEl(it, { surface = null } = {}) {
     it.id, input.value, ctxInput.value, 'answer', editorGeneration, null, true, true, null, null, draftAnswerOf(it),
   )
   // Ctrl/Cmd+Enter is the same press as Send (#669)
-  const pressSend = () => press(it.id, 'send', submit)
+  const pressSend = () => press(it.id, 'send', submit, {
+    held: () => keepHeldDraft(it.id, input.value, itemSubmissionTokens),
+  })
   bindReplyEditor(input, pressSend)
   row.appendChild(input)
-  row.appendChild(pressBtn('Send', it.id, 'send', submit, 'submit'))
+  row.appendChild(pressControl(btn('Send', pressSend, 'submit'), it.id, 'send'))
   row.appendChild(writeErrorEl(it.id)) // persists a failed write's reason across the poll rebuild (C3)
   wrap.appendChild(row)
   const ctxRow = document.createElement('div')

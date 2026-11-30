@@ -270,11 +270,17 @@ function relativeAt(value, slash, min, to, root) {
 // when it is a whole line or list item by itself, at most in one pair of
 // backticks: absolute under a PATH_ROOTS root or under ~/, segments of a path's
 // characters plus single inner spaces and ( ) , ' & [ ], a last segment with an
-// extension, an optional :line, at most MAX_RELATIVE characters, and no
-// command line (a word starting with -, or &&). Anything else is decided by
-// the rules below, unchanged. The length is checked before anything is read.
+// ASCII extension of at most 8 that has a letter (never a version: v1.2), an
+// optional :line, at most MAX_RELATIVE characters, and no command line (a word
+// starting with -, or &&). It must not read as a sentence that starts with a
+// path: the part before the first space is no file already (no dot in its
+// last segment: "~/a.md and b.md"), no later word opens a second path, and no
+// , . ; : stands before a space ("repo is the folder, see README.md").
+// Anything else is decided by the rules below, unchanged. The length is checked
+// before anything is read.
 const SPACED_SEGMENT_RE = /^[\p{L}\p{N}\p{M}._~@%+\-(),'&[\]]+(?: [\p{L}\p{N}\p{M}._~@%+\-(),'&[\]]+)*$/u
-const SPACED_NAME_RE = /\.[\p{L}\p{N}]{1,8}$/u
+const SPACED_NAME_RE = /\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/
+const SENTENCE_MARK_RE = /[,.;:] /
 const SPACED_LINE_RE = /:(\d{1,7})(?::\d{1,7})?(?:-\d{1,7})?$/
 
 function spacedPathLine(value) {
@@ -289,9 +295,13 @@ function spacedPathLine(value) {
   if (stop - start > MAX_RELATIVE) return null
   while (stop > start && value[stop - 1] === '.') stop--
   const text = value.slice(start, stop)
-  if (!text.includes(' ') || text.includes('&&') || text.split(' ').some((word) => word.startsWith('-'))) return null
+  const space = text.indexOf(' ')
+  if (space < 0 || text.slice(text.lastIndexOf('/', space) + 1, space).includes('.')) return null
+  const words = text.split(' ')
+  if (text.includes('&&') || words.some((word, i) => word.startsWith('-') || (i > 0 && (word.startsWith('/') || word.startsWith('~/'))))) return null
   const line = SPACED_LINE_RE.exec(text)
   const path = line ? text.slice(0, line.index) : text
+  if (SENTENCE_MARK_RE.test(path)) return null
   let body
   if (path.startsWith('~/')) body = path.slice(2)
   else {

@@ -435,8 +435,12 @@ describe('a path with spaces, alone on its line', () => {
     ['with a line and a column', `${P}:12:3`, `${P}:12:3`, P],
     ['with a trailing dot', `${P}.`, P, P],
     ['under ~/', '~/Desktop/Budget decisions.xlsx', '~/Desktop/Budget decisions.xlsx', '~/Desktop/Budget decisions.xlsx'],
-    ['with a comma, an apostrophe, an ampersand and [1] in a folder', "/Users/owner/Shots, owner's & co [1]/a.png", "/Users/owner/Shots, owner's & co [1]/a.png", "/Users/owner/Shots, owner's & co [1]/a.png"],
-    ['with (7a), a comma, an apostrophe, an ampersand and [1] in the file name', "/Users/owner/x/menu (7a), owner's & co [1].png", "/Users/owner/x/menu (7a), owner's & co [1].png", "/Users/owner/x/menu (7a), owner's & co [1].png"],
+    ['with a comma, an apostrophe, an ampersand and [1] in a folder', "/Users/owner/Shots (7a),draft owner's & co [1]/a.png", "/Users/owner/Shots (7a),draft owner's & co [1]/a.png", "/Users/owner/Shots (7a),draft owner's & co [1]/a.png"],
+    ['with (7a), a comma, an apostrophe, an ampersand and [1] in the file name', "/Users/owner/x/menu (7a),draft owner's & co [1].png", "/Users/owner/x/menu (7a),draft owner's & co [1].png", "/Users/owner/x/menu (7a),draft owner's & co [1].png"],
+    ['under ~/ with a space in a folder', '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf', '~/Library/CloudStorage/Drive/My Drive/Garden plan.pdf'],
+    ['with dots inside the name', '/Users/owner/Desktop/Screenshot 2026-11-30 at 3.45.12 PM.png', '/Users/owner/Desktop/Screenshot 2026-11-30 at 3.45.12 PM.png', '/Users/owner/Desktop/Screenshot 2026-11-30 at 3.45.12 PM.png'],
+    ['with unicode letters before an ASCII extension', '/Users/owner/Müller Straße/Grüße Äpfel.pdf', '/Users/owner/Müller Straße/Grüße Äpfel.pdf', '/Users/owner/Müller Straße/Grüße Äpfel.pdf'],
+    ['with an extension that starts with a digit', '/Users/owner/a b/c.7z', '/Users/owner/a b/c.7z', '/Users/owner/a b/c.7z'],
     ['of 1,024 characters', spaced(1024), spaced(1024), spaced(1024)],
   ])('links it whole %s', (_name, text, linkText, path) => {
     const links = findPlainLinks(text, 0, text.length, {})
@@ -465,11 +469,11 @@ describe('a path with spaces, alone on its line', () => {
   })
 
   it('gives two chips, labelled with the file names, for a context that lists two pictures', () => {
-    const second = '/Users/owner/Downloads/Site menu change (7a)/2 after, final.png'
+    const second = '/Users/owner/Downloads/Site menu change (7a)/2 after,final.png'
     const item = { id: 'i1', kind: 'note', title: 'Menu change', context: `Shots:\n- ${P}\n- \`${second}\`` }
     expect(cardLinks(item, item, null).map((link) => [link.kind, link.label, link.path])).toEqual([
       ['file', '1-before-after.png', P],
-      ['file', '2 after, final.png', second],
+      ['file', '2 after,final.png', second],
     ])
   })
 
@@ -495,6 +499,30 @@ describe('a path with spaces, alone on its line', () => {
     ['over 1,024 characters', spaced(1025), []],
   ])('leaves it as today %s', (_name, text, expected) => {
     expect(findPlainLinks(text, 0, text.length, {}).map((link) => [link.kind === 'file' ? link.text : '', link.kind === 'file' ? link.path : '']), text).toEqual(expected)
+  })
+
+  // A line that starts with a path and goes on as a sentence, or names a second path, is not one path
+  // with spaces: it gives exactly the links it gave before the whole-line rule.
+  it.each([
+    ['a second path after the first', '~/a.md and ~/b.md', [['~/a.md', 0], ['~/b.md', 11]]],
+    ['a second path under another root', '/tmp/a.md and ~/b.md', [['/tmp/a.md', 0], ['~/b.md', 14]]],
+    ['a file, then a second name', '/Users/owner/repo/src/foo.ts and bar.ts', [['/Users/owner/repo/src/foo.ts', 0]]],
+    ['a file, then a sentence', '/Users/owner/repo/README.md updated, see CHANGELOG.md', [['/Users/owner/repo/README.md', 0]]],
+    ['a file in a list of names', '/Users/owner/a.md, b.md and c.md', [['/Users/owner/a.md', 0]]],
+    ['a file, a remark and a second name', '/Users/owner/x.md (new) and y.md', [['/Users/owner/x.md', 0]]],
+    ['a file & a second name', '~/x.md & y.md', [['~/x.md', 0]]],
+    ['a folder, then a sentence with a comma', '/Users/owner/repo is the folder, see README.md', [['/Users/owner/repo', 0]]],
+    ['a folder, then two sentences', '/Users/owner/repo/docs is where it lives. See notes.md', [['/Users/owner/repo/docs', 0]]],
+    ['a version, not an extension', '/Users/owner/Release notes v1.2', [['/Users/owner/Release', 0]]],
+    ['a version ending in 0', '/Users/owner/Notes about v2.0', [['/Users/owner/Notes', 0]]],
+    ['a non-ASCII extension', '/Users/owner/a b/c.pdé', []],
+    ['an extension of digits only', '/Users/owner/a b/c.0', []],
+  ])('gives the links of before for %s', (_name, text, expected) => {
+    for (const ctx of [{}, { root: '/Users/owner/repo', repo: 'o/r' }]) {
+      const links = findPlainLinks(text, 0, text.length, ctx)
+      expect(links.map((link) => [link.kind === 'file' ? link.path : link.text, link.start]), text).toEqual(expected)
+      expect(links.every((link) => link.kind === 'file' && link.text === link.path), text).toBe(true)
+    }
   })
 
   it('leaves a repo-relative path with spaces plain', () => {

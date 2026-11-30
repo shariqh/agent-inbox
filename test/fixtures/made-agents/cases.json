@@ -54,6 +54,8 @@
       "verdict": "\"model\" is needed unless the server is Claude Code on this Mac" },
     { "name": "a Copilot model name that breaks the rule", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "pilot", "model": "gpt 6" },
       "verdict": "\"model\" must be 1 to 64 letters, digits, \".\", \"_\", \":\", \"/\" or \"-\"" },
+    { "name": "a Copilot model name that reads as a switch", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "pilot", "model": "-x" },
+      "verdict": "\"model\" must be 1 to 64 letters, digits, \".\", \"_\", \":\", \"/\" or \"-\"" },
     { "name": "a model name that breaks the rule", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them.", "server": "box", "model": "chat long" },
       "verdict": "\"model\" must be 1 to 64 letters, digits, \".\", \"_\", \":\", \"/\" or \"-\"" },
     { "name": "text that is not well formed (a lone surrogate)", "doc": { "name": "action-items", "description": "Lists action items.", "instructions": "List them \ud800 now.", "server": "claude", "model": "sonnet" },

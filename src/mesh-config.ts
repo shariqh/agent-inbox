@@ -308,9 +308,12 @@ export function isKeySource(value: unknown): value is KeySource {
 
 /** A server's kind by its value: 'address' for a server at an address. */
 export const kindOf = (entry: ServerEntry): ServerKindName | 'address' => ('kind' in entry ? entry.kind : 'address')
-/** Whether `model` is one a server of `kind` takes: haiku, sonnet or opus for Claude Code, else a plain name. */
+/**
+ * Whether `model` is one a server of `kind` takes: haiku, sonnet or opus for Claude Code, else a plain
+ * name, which for Copilot (it reaches `--model`) never starts with "-".
+ */
 export const modelFits = (kind: ServerKindName | 'address', model: unknown): model is string =>
-  typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model))
+  typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model) && !(kind === 'copilot' && model.startsWith('-')))
 
 /** The kind of a server's key source, the only thing about it meshctl prints. */
 export const keyKind = (entry: ServerEntry): 'file' | 'command' | 'env' | 'none' =>

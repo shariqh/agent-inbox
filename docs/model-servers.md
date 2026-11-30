@@ -313,10 +313,12 @@ npm run meshctl -- enable --unslop-code --server pilot --model <name> --apply
   text to GitHub Copilot, on your Copilot plan.` `--copilot` takes no address, key option,
   `--from`, `--move` or `--claude-code`.
 - The model is a name you give, and it is needed: 1 to 64 letters, digits, `.`, `_`, `:`, `/` or
-  `-`, as for a server at an address. There is no default and no fixed list, because GitHub's list
-  changes; use a name Copilot shows under `/model` in an interactive `copilot` session.
-  `enable --server pilot` without `--model` keeps a model name the profile already holds, and is
-  refused otherwise (`A Copilot server needs --model with a model name, for example the one Copilot
+  `-`, as for a server at an address, and not starting with `-` (it would read as a switch). There
+  is no default and no fixed list, because GitHub's list changes; use a name Copilot shows under
+  `/model` in an interactive `copilot` session. `enable --server pilot` without `--model` keeps
+  the profile's model name only when the profile already names a Copilot server; coming from a
+  server at an address or a Claude Code server (whose `sonnet` Copilot may not know), it is
+  refused (`A Copilot server needs --model with a model name, for example the one Copilot
   shows under /model.`). A name Copilot does not offer you fails the call. A `sampling` key in such
   a profile is ignored, and so is the request's token limit.
 - `server check pilot` sends nothing over the network and makes no model call. It finds the

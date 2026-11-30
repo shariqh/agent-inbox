@@ -1622,7 +1622,9 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
 - **Kinds and model rules, one place per package.** Each `mesh-config.ts` exports `SERVER_KINDS`,
   `kindOf(entry)` (the kind's value, or `address`), `CLAUDE_MODELS`, `MODEL_NAME` and
   `modelFits(kind, model)`: `haiku`, `sonnet` or `opus` for Claude Code, a plain name of 1 to 64
-  letters, digits, `.`, `_`, `:`, `/` or `-` for Copilot and an address. Every branch compares the
+  letters, digits, `.`, `_`, `:`, `/` or `-` for Copilot and an address, and for Copilot (whose
+  model reaches `--model`) never one that starts with `-`. `enable --server <copilot>` with no
+  `--model` keeps the profile's model only when its server is already a Copilot server. Every branch compares the
   kind's value, never whether a `kind` key is present, so a Copilot entry never runs the claude
   program. The agent (`backendOf`), meshctl's `enable`, the made-card rule (both copies) and the
   post functions apply it; a Copilot model is required (there is no default).
@@ -1656,7 +1658,7 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   makes `mesh/copilot-call` (0700, refused unless this user's with no group or other bits).
   `copilotPost` is the run functions' `post`, with the placeholder base URL
   `http://127.0.0.1:9/copilot`. For each call it reads the model (refused as `invalid` unless it
-  fits the rule and does not start with `-`) and the first system and user messages (a system
+  fits the rule) and the first system and user messages (a system
   message over 30,000 characters, Copilot's limit for an agent's text, is `invalid`), makes
   `copilot-call/<16 hex>/` (0700) with `home/agents/inbox.agent.md` (0600, `O_EXCL|O_NOFOLLOW`:
   front matter `description: Agent Inbox model call` and `tools: []`, then the system message),

@@ -48,7 +48,7 @@ function request(body: string): { model: string; system: string; user: string } 
     const user = messages.find((m) => m.role === 'user')?.content
     const model = parsed.model
     // only a plain name reaches --model, and never one that reads as a switch
-    if (!modelFits('copilot', model) || model.startsWith('-')) return undefined
+    if (!modelFits('copilot', model)) return undefined
     return typeof system === 'string' && system.length <= AGENT_TEXT_MAX && typeof user === 'string' ? { model, system, user } : undefined
   } catch {
     return undefined

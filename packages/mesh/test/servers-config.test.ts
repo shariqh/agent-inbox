@@ -81,5 +81,9 @@ describe('servers.json reader parity (model servers D1)', () => {
       expect(['claude-haiku-5.5', 'gpt-6.1-terra', 'a/b:c_d', 'x'.repeat(64)].every((m) => modelFits(kind, m)), kind).toBe(true)
       expect([undefined, '', 'gpt 6', 'gpt\n6', 'x'.repeat(65), 7].some((m) => modelFits(kind, m)), kind).toBe(false)
     }
+    // a Copilot model reaches --model: one that reads as a switch is malformed; an address's rule is unchanged
+    expect(['-x', '--yolo', '-'].map((m) => modelFits('copilot', m))).toEqual([false, false, false])
+    expect(['-x', 'x-'].map((m) => modelFits('address', m))).toEqual([true, true])
+    expect(modelFits('copilot', 'x-')).toBe(true)
   })
 })

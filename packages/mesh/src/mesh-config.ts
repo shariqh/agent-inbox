@@ -92,9 +92,12 @@ export const isClaudeServer = (entry: ServerEntry): entry is { kind: 'claude-cod
 export const CLAUDE_MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
 /** A plain model name: the rule for an address server's model and a Copilot server's. */
 export const MODEL_NAME = /^[A-Za-z0-9._:/-]{1,64}$/
-/** Whether `model` is one a server of `kind` takes: haiku, sonnet or opus for Claude Code, else a plain name. */
+/**
+ * Whether `model` is one a server of `kind` takes: haiku, sonnet or opus for Claude Code, else a plain
+ * name, which for Copilot (it reaches `--model`) never starts with "-".
+ */
 export const modelFits = (kind: ServerKindName | 'address', model: unknown): model is string =>
-  typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model))
+  typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model) && !(kind === 'copilot' && model.startsWith('-')))
 export type ServersRead =
   | { kind: 'missing' }
   | { kind: 'refused'; reason: ServersReason }

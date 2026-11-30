@@ -405,7 +405,7 @@ describe('a profile that names a Copilot server (Copilot as a model server)', ()
       const { dir, skill } = await home(agentName)
       servers(dir, { pilot: { kind: 'copilot' } })
       const base = agentName === 'unslop' ? { skill } : {}
-      for (const model of [undefined, '', 'gpt 6', 7]) {
+      for (const model of [undefined, '', 'gpt 6', 7, '-x', '--yolo']) {
         profile(dir, agentName, { ...base, server: 'pilot', ...(model === undefined ? {} : { model }) })
         const error = await copilotAgent(dir, agentName, { stdout: 'x\n' }).then(() => undefined, (e: Error) => e)
         expect(error?.message, String(model)).toBe(`the ${agentName} profile names the server pilot, which is Copilot on this Mac: its model must be a model name, 1 to 64 letters, digits, ".", "_", ":", "/" or "-"`)

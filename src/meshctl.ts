@@ -600,6 +600,7 @@ const serverLine = (name: string, entry: ServerEntry, agents: string[]): string 
 /** What `server list` and `status` call a server of each kind. */
 const KIND_WORDS: Record<ServerKindName, string> = { 'claude-code': 'Claude Code on this Mac', copilot: 'Copilot on this Mac' }
 /** enable's refusal for a Copilot server with no model (a sentence; refuse adds the full stop). */
+const MODEL_MALFORMED = 'a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-"'
 const COPILOT_NEEDS_MODEL = 'A Copilot server needs --model with a model name, for example the one Copilot shows under /model'
 
 /**
@@ -815,14 +816,15 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
   // enable's --server and --model (D5): the server must be in servers.json, the model a plain name
   // a Claude Code server (Claude Code D2) takes haiku, sonnet or opus only: with no --model, a
   // profile's model is kept when it is already one of them, else it becomes sonnet. A Copilot
-  // server takes any plain name and needs one: with no --model, a profile's plain name is kept,
-  // and with none it is refused. Without --server the rule holds for the server the profile will
+  // server takes any plain name that does not start with "-" and needs one: with no --model, a
+  // profile's name is kept only when its server is already a Copilot server (sonnet kept from Claude
+  // Code, or a local model's name, would fail every call), else it is refused. Without --server the rule holds for the server the profile will
   // name: the one it names now, or, for a new profile, the one it copies from `copyFrom` (unslop's
   // profile, for enable --unslop-code)
   const backendChoice = (profilePath: string, copyFrom?: string): BackendChoice | { refused: string } => {
     const server = values.get('--server')
     const model = values.get('--model')
-    if (model !== undefined && !MODEL_NAME.test(model)) return { refused: 'a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-"' }
+    if (model !== undefined && !MODEL_NAME.test(model)) return { refused: MODEL_MALFORMED }
     if (server === undefined) {
       if (model !== undefined && CLAUDE_MODELS.includes(model)) return { model }
       const existing = readProfile(profilePath)
@@ -830,6 +832,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
       const named = typeof existing === 'object' ? namedServer(existing.p) : copied && 'server' in copied ? copied.server : undefined
       const kind = named === undefined ? undefined : serverKind(named)
       if (model !== undefined && kind === 'claude-code') return { refused: `the server ${named} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+      if (model !== undefined && kind === 'copilot' && !modelFits(kind, model)) return { refused: MODEL_MALFORMED }
       // a new profile copying a Copilot server would otherwise get the template's model
       if (model === undefined && kind === 'copilot' && existing === 'missing') return { refused: COPILOT_NEEDS_MODEL }
       return { model }
@@ -840,10 +843,16 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
     if (read.kind === 'missing' || !Object.hasOwn(read.servers, server)) return { refused: `the server ${server} is not in ${sName}: meshctl server add ${server} adds it` }
     const kind = kindOf(read.servers[server]!)
     if (kind === 'address') return { server, model }
-    if (model !== undefined) return modelFits(kind, model) ? { server, model } : { refused: `the server ${server} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+    if (model !== undefined) {
+      if (modelFits(kind, model)) return { server, model }
+      return { refused: kind === 'copilot' ? MODEL_MALFORMED : `the server ${server} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+    }
     const existing = readProfile(profilePath)
     const kept = typeof existing === 'object' && modelFits(kind, existing.p['model'])
-    if (kind === 'copilot') return kept ? { server, model: undefined } : { refused: COPILOT_NEEDS_MODEL }
+    if (kind === 'copilot') {
+      const from = typeof existing === 'object' ? namedServer(existing.p) : undefined
+      return kept && from !== undefined && serverKind(from) === 'copilot' ? { server, model: undefined } : { refused: COPILOT_NEEDS_MODEL }
+    }
     return { server, model: kept ? undefined : 'sonnet' }
   }
   /** The kind of the server `server` in servers.json, or undefined when it holds none by that name. */

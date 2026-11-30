@@ -936,21 +936,30 @@ describe('meshctl add, set, list, status and enable with a Copilot server (Copil
     expect(t.run('server', 'remove', 'pilot', '--apply').code).toBe(0)
   })
 
-  it('enable --server <copilot> needs --model, any plain name, unless the profile already holds one; Claude Code\'s names are not forced on it', () => {
+  it('enable --server <copilot> needs --model, any plain name, unless the profile is already on a Copilot server; Claude Code\'s names are not forced on it', () => {
     const t = setup()
-    serversJson(t.dir, { pilot: { kind: 'copilot' }, cc: { kind: 'claude-code' }, box: { baseUrl: 'https://box.example' } })
+    serversJson(t.dir, { pilot: { kind: 'copilot' }, pilot2: { kind: 'copilot' }, cc: { kind: 'claude-code' }, box: { baseUrl: 'https://box.example' } })
     const codePath = join(t.dir, 'mesh', 'wrappers', 'unslop-code.json')
     expect(t.enable('unslop-code', '--server', 'pilot', '--apply').err).toBe(NEEDS_MODEL)
     expect(existsSync(codePath)).toBe(false)
     expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'bad model', '--apply').err).toBe('Refused: a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-". Nothing changed.\n')
     expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'gpt-6-luna', '--apply').code).toBe(0)
     expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })
-    // an existing profile that holds a valid name keeps it; one that holds none is refused
-    const unslop = profile(t.dir, 'unslop', { skill: '/rules', server: 'box', model: 'claude-haiku-5.5' })
+    // a name that reads as a switch is malformed, with the same words, on every path
+    const MALFORMED = 'Refused: a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-". Nothing changed.\n'
+    expect(t.enable('unslop-code', '--server', 'pilot', '--model', '-x', '--apply').err).toBe(MALFORMED)
+    expect(t.enable('unslop-code', '--model', '-x', '--apply').err).toBe(MALFORMED)
+    expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })
+    // a profile already on a Copilot server keeps its name
+    const unslop = profile(t.dir, 'unslop', { skill: '/rules', server: 'pilot2', model: 'claude-haiku-5.5' })
     expect(t.enable('unslop', '--server', 'pilot', '--apply').code).toBe(0)
     expect(read(unslop)).toEqual({ skill: '/rules', server: 'pilot', model: 'claude-haiku-5.5' })
-    profile(t.dir, 'unslop', { skill: '/rules', server: 'box' })
-    expect(t.enable('unslop', '--server', 'pilot', '--apply').err).toBe(NEEDS_MODEL)
+    // coming from an address or a Claude Code server, or with no name or one that reads as a switch, --model is needed
+    for (const from of [{ server: 'box', model: 'claude-haiku-5.5' }, { server: 'cc', model: 'sonnet' }, { server: 'box' }, { server: 'pilot2', model: '-x' }]) {
+      profile(t.dir, 'unslop', { skill: '/rules', ...from })
+      expect(t.enable('unslop', '--server', 'pilot', '--apply').err, JSON.stringify(from)).toBe(NEEDS_MODEL)
+      expect(read(unslop), JSON.stringify(from)).toEqual({ skill: '/rules', ...from })
+    }
     // sonnet is a plain name for Copilot, and Claude Code still takes only its three
     expect(t.enable('unslop', '--server', 'pilot', '--model', 'sonnet', '--apply').code).toBe(0)
     expect(read(unslop)).toMatchObject({ server: 'pilot', model: 'sonnet' })

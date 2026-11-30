@@ -1340,6 +1340,21 @@ describe('adding a Copilot server', () => {
     expect([shown(address()), shown(keyChoice())]).toEqual([true, true])
   })
 
+  it('the quiet line gives the sentence about cost a line of its own, and still reads as one text', async () => {
+    await boot()
+    await enter()
+    click(buttonLabelled('Add a server', home()))
+    await settle()
+    pick(kindRadio('copilot'))
+    await settle()
+    const line = hint(COPILOT_HINT)!
+    expect(line.querySelectorAll('br')).toHaveLength(1)
+    expect(line.lastChild!.textContent).toBe('Each call is billed to your Copilot plan.')
+    expect(line.firstChild!.textContent).toBe('Uses the Copilot you are signed in to. No key to enter. ')
+    // Claude Code's line has nothing to break
+    expect(claudeHint()!.querySelector('br')).toBeNull()
+  })
+
   it('Copilot on this Mac: only the Name and its quiet line; Save runs add-copilot-server dry, then applied, then checks the new row', async () => {
     const { bridge } = await boot()
     await enter()
@@ -1474,6 +1489,17 @@ describe('setting up an agent on a Copilot server', () => {
   const why = () => setup().querySelector<HTMLElement>('.ms-model-why')!
   const modelHint = () => [...setup().querySelectorAll<HTMLElement>('.ms-hint')].find((el) => el.textContent === COPILOT_MODEL_HINT)
   const enables = (bridge: Awaited<ReturnType<typeof boot>>['bridge']) => bridge.ops().filter(([op]) => op === 'enable-model-agent')
+
+  it('the words under the typed field give the sentence about cost a line of its own', async () => {
+    await boot({ bridge: { servers: [copilotServer('copilot')] } })
+    await enter()
+    click(buttonLabelled('Set up', offer('unslop-code')!))
+    await settle()
+    const words = modelHint()!
+    expect(words.querySelectorAll('br')).toHaveLength(1)
+    expect(words.lastChild!.textContent).toBe('Each call is billed to your Copilot plan.')
+    expect(words.firstChild!.textContent).toBe('Type the model’s name as Copilot shows it under /model. ')
+  })
 
   it('the typed model field with its words, at once: no list, and no wait for the check', async () => {
     const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot')] } })

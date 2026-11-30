@@ -29,8 +29,10 @@ const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus']
 // its model is typed, by Copilot's own rule for a name (the command's COPILOT_MODEL_RULE, copied)
 const COPILOT = 'copilot'
 const COPILOT_FACTS = 'Copilot on this Mac · sends text to GitHub Copilot'
-const COPILOT_HINT = 'Uses the Copilot you are signed in to. No key to enter. Each call is billed to your Copilot plan.'
-const COPILOT_MODEL_HINT = 'Type the model’s name as Copilot shows it under /model. Each call is billed to your Copilot plan.'
+// what a Copilot call costs ends both of its quiet lines, and is drawn on a line of its own
+const COPILOT_BILLED = 'Each call is billed to your Copilot plan.'
+const COPILOT_HINT = `Uses the Copilot you are signed in to. No key to enter. ${COPILOT_BILLED}`
+const COPILOT_MODEL_HINT = `Type the model’s name as Copilot shows it under /model. ${COPILOT_BILLED}`
 const COPILOT_RULE = 'A Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-".'
 // Add a server's "What kind" choice, in its order; an address server is chosen when the page opens
 const SERVER_KINDS = [[CLAUDE, 'Claude Code on this Mac'], [COPILOT, 'Copilot on this Mac'], ['http', 'A server at an address']]
@@ -230,6 +232,12 @@ export function installMeshSetup(deps) {
     const el = doc.createElement(tag)
     if (className) el.className = className
     if (text !== undefined) el.textContent = text
+    return el
+  }
+  // a Copilot quiet line: the same text, with the sentence about cost after a line break
+  const billed = (tag, className, text) => {
+    const el = make(tag, className)
+    el.append(text.slice(0, -COPILOT_BILLED.length), doc.createElement('br'), COPILOT_BILLED)
     return el
   }
   const button = (className, text) => {
@@ -750,7 +758,7 @@ export function installMeshSetup(deps) {
         // Claude Code and Copilot need only the name: the address and the key hide (and are not checked) while one is chosen
         refs.hints = {}
         for (const [kind, id] of [[CLAUDE, 'meshClaudeHint'], [COPILOT, 'meshCopilotHint']]) {
-          refs.hints[kind] = make('p', 'ms-hint', LOCAL_HINTS[kind])
+          refs.hints[kind] = (kind === COPILOT ? billed : make)('p', 'ms-hint', LOCAL_HINTS[kind])
           refs.hints[kind].id = id
         }
         refs.address = field('Address', input('baseUrl', page.values.baseUrl))
@@ -798,7 +806,7 @@ export function installMeshSetup(deps) {
       typed.classList.add('ms-model-text')
       typed.id = 'meshModelText'
       // a Copilot server's words under the typed field, above any check's
-      const copilotHint = make('span', 'ms-hint ms-model-copilot', COPILOT_MODEL_HINT)
+      const copilotHint = billed('span', 'ms-hint ms-model-copilot', COPILOT_MODEL_HINT)
       copilotHint.id = 'meshCopilotModelHint'
       // one label, for whichever of the two shows
       const model = make('div', 'ms-field ms-model')

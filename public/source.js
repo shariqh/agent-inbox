@@ -368,14 +368,14 @@ const COPY_ICON = '<svg class="link-action-icon" viewBox="0 0 16 16" aria-hidden
 // file (#324) carries its repository folder beside it on all three.
 // #634, #645: in another Mac's Inbox, `hubFile(link, { chip, copy })` may draw a
 // file's chip (a repo-relative one too) around this escaped markup (public/hub-files.js,
-// hubFileGroupHtml): `chip(attrs, title)` is the chip with more attributes and
-// another title, which is how a click on a listed file opens its copy; '' or
-// null keeps the plain chip.
+// hubFileGroupHtml): `chip(attrs, title, extraClass)` is the chip with more
+// attributes, another title or one more class, which is how a click on a
+// listed file opens its copy; '' or null keeps the plain chip.
 function fileChipHtml(link, inner, actions, copyFiles, hubFile) {
   const path = esc(link.path)
   const root = rootAttr(link.root)
   const shown = rootedFile(link.root) ? repoFilePath(link.root, link.path) : link.path
-  const chipWith = (attrs = '', title = null) => `<button type="button" class="src-chip tone-link" data-link-kind="file" data-link-path="${path}"${root}${attrs}` +
+  const chipWith = (attrs = '', title = null, extraClass = '') => `<button type="button" class="src-chip tone-link${extraClass ? ` ${esc(extraClass)}` : ''}" data-link-kind="file" data-link-path="${path}"${root}${attrs}` +
     ` title="${esc(title ?? fileTitle(shown, link.title, copyFiles))}">${inner}</button>`
   const chip = chipWith()
   const copy = `<button type="button" class="link-file-action" data-link-action="copy" data-link-path="${path}"${root}` +

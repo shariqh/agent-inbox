@@ -2,14 +2,14 @@
 // test/dom/hub-files.test.ts — #634, #645: public/hub-files.js, a card's file opened as a copy on the Mac
 // that shows another Mac's Inbox. It asks `agentInboxDesk.filesAvailable()` once and again on each
 // connection change; where main says yes, a listed file's chip and its inline link carry the entity and
-// say "Open a copy on this Mac: <path>" in their title, any other file in the Links strip a line saying
-// it opens on the other Mac; one click (public/link-open.js, the one click handler) sends
+// say "Open a copy on this Mac: <path>" in their title; any other file's chip reads as plain text, and a
+// press on it copies the path and says why it stays on the other Mac; one click (public/link-open.js, the one click handler) sends
 // `{ kind, id, path }` and nothing else, and what the person is told is said in the status region. The
 // bridge is a stub of electron/remote-preload.cjs's; nothing opens.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  HUB_FILE_EXTENSIONS, HUB_FILE_FALLBACK, HUB_FILE_REFUSALS, ONLY_THERE, OPEN_COPY, hubFileEntity, hubFileGroupHtml, hubFileLinkAttrs, hubFileListed, hubFileRefusal,
-  installHubFiles,
+  HUB_FILE_EXTENSIONS, HUB_FILE_FALLBACK, HUB_FILE_REFUSALS, ONLY_THERE, OPEN_COPY, hubFileCopyReason, hubFileEntity, hubFileGroupHtml, hubFileLinkAttrs, hubFileListed,
+  hubFileRefusal, installHubFiles,
 } from '../../public/hub-files.js'
 import { initLinkOpening } from '../../public/link-open.js'
 import { fileLinkHtml, linkStripHtml } from '../../public/source.js'
@@ -75,6 +75,26 @@ describe('the words and the rules', () => {
     expect(ONLY_THERE).toBe('This file opens only on the other Mac.')
   })
 
+  // Said after "Copied the path." when a press on a file link that cannot open copies its path instead.
+  it.each([
+    ['a hidden file', '~/.config/gh/hosts.yml', 'Hidden files stay on the other Mac.'],
+    ['a hidden folder that also holds a script', '/Users/owner/.local/bin/tool', 'Hidden files stay on the other Mac.'],
+    ['a climbing segment', '/Users/owner/../etc/x.md', 'Hidden files stay on the other Mac.'],
+    ['a system file', '/etc/hosts.txt', 'Apps and system files stay on the other Mac.'],
+    ['an app', '/Applications/QLMarkdown.app', 'Apps and system files stay on the other Mac.'],
+    ['a volume', '/Volumes/Disk/a.md', 'Apps and system files stay on the other Mac.'],
+    ['a Windows-form path', 'C:\\repo/docs/spec.md', 'Apps and system files stay on the other Mac.'],
+    ['a listed document', '/Users/owner/docs/spec.md', ONLY_THERE],
+    ['a listed document under ~/', '~/notes/plan.md', ONLY_THERE],
+    ['a script', '/Users/owner/run.sh', HUB_FILE_REFUSALS.not_a_document],
+    ['a folder', '/Users/owner/docs/', HUB_FILE_REFUSALS.not_a_document],
+    ['a name with no extension', '~/notes/Makefile', HUB_FILE_REFUSALS.not_a_document],
+    ['an empty segment', '/Users//owner/a.md', HUB_FILE_REFUSALS.not_a_document],
+    ['not a path', 7, HUB_FILE_REFUSALS.not_a_document],
+  ])('says why %s only copies', (_name, path, reason) => {
+    expect(hubFileCopyReason(path)).toBe(reason)
+  })
+
   it('lists the same document types as the hub', () => {
     expect([...HUB_FILE_EXTENSIONS]).toEqual(['.md', '.markdown', '.txt', '.log', '.json', '.yaml', '.yml', '.csv', '.tsv', '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp'])
   })
@@ -124,22 +144,32 @@ describe('a file chip in another Mac\'s Inbox', () => {
     expect(chipOf().dataset).toMatchObject({ hubFileKind: 'row', hubFileId: 'r1' })
   })
 
-  it('gives a hidden file its chip, Copy path and the line, with today\'s title and no entity', () => {
+  it('gives a hidden file its chip, read as plain text, and Copy path, with today\'s title, no entity and no line beside it', () => {
     const hidden = { ...SPEC, key: 'file:~/.config/gh/hosts.yml', path: '~/.config/gh/hosts.yml', label: 'hosts.yml', title: '~/.config/gh/hosts.yml' }
     document.body.innerHTML = linkStripHtml([hidden], { copyFiles: true, hubFiles: groupFor(entity) })
     expect(chipOf().hasAttribute('data-hub-file-kind')).toBe(false)
     expect(chipOf().hasAttribute('data-hub-file-id')).toBe(false)
     expect(chipOf().title).toBe(`Copy path: ${hidden.path}`)
-    expect(document.querySelector('[data-link-action="copy"]')).not.toBeNull()
-    expect(document.querySelector('.hub-file-only')?.textContent).toBe(ONLY_THERE)
+    expect(chipOf().classList.contains('hub-file-plain')).toBe(true)
+    expect(document.querySelector('.link-file[role="group"] [data-link-action="copy"]')).not.toBeNull()
+    expect(document.querySelector('.hub-file-only, .hub-file-note, .hub-file')).toBeNull()
+    expect(document.body.textContent).not.toContain(ONLY_THERE)
   })
 
-  it('gives any other file its chip, Copy path and the line, never the entity', () => {
-    document.body.innerHTML = linkStripHtml([SCRIPT], { copyFiles: true, hubFiles: groupFor(entity) })
-    expect(chipOf().hasAttribute('data-hub-file-kind')).toBe(false)
-    expect(chipOf().title).toBe(`Copy path: ${SCRIPT.path}`)
-    expect(document.querySelector('[data-link-action="copy"]')).not.toBeNull()
-    expect(document.querySelector('.hub-file-only')?.textContent).toBe(ONLY_THERE)
+  it('gives any other file its chip, read as plain text, and Copy path, never the entity and no line beside it', () => {
+    document.body.innerHTML = linkStripHtml([SCRIPT, { ...REL, path: 'docs/run.sh', key: 'file:/Users/owner/repo/docs/run.sh' }], { copyFiles: true, hubFiles: groupFor(entity) })
+    const chips = [...document.querySelectorAll<HTMLButtonElement>('button[data-link-kind="file"]')]
+    expect(chips.map((chip) => chip.hasAttribute('data-hub-file-kind'))).toEqual([false, false])
+    expect(chips.map((chip) => chip.title)).toEqual([`Copy path: ${SCRIPT.path}`, 'Copy path: /Users/owner/repo/docs/run.sh'])
+    expect(chips.map((chip) => chip.classList.contains('hub-file-plain'))).toEqual([true, true])
+    expect(chips.map((chip) => chip.className)).toEqual(['src-chip tone-link hub-file-plain', 'src-chip tone-link hub-file-plain'])
+    expect(document.querySelectorAll('.link-file[role="group"] [data-link-action="copy"]')).toHaveLength(2)
+    expect(document.querySelector('.hub-file-only, .hub-file-note, .hub-file')).toBeNull()
+  })
+
+  it('keeps the link look for a chip that opens', () => {
+    document.body.innerHTML = linkStripHtml([SPEC, REL], { copyFiles: true, hubFiles: groupFor(entity) })
+    expect([...document.querySelectorAll('button[data-link-kind="file"]')].map((chip) => chip.className)).toEqual(['src-chip tone-link', 'src-chip tone-link'])
   })
 
   it('gives a repo-relative listed file the entity, its group and the full path in its title, and keeps the path as written', () => {
@@ -163,6 +193,7 @@ describe('a file chip in another Mac\'s Inbox', () => {
       expect(chipOf().hasAttribute('data-hub-file-kind')).toBe(false)
       expect(chipOf().title).toMatch(/^Copy path: /)
       expect(document.querySelector('.hub-file-only')).toBeNull()
+      expect(chipOf().classList.contains('hub-file-plain')).toBe(false)
       expect(document.querySelector('[data-link-action]')).toBeNull()
     }
   })
@@ -506,28 +537,63 @@ describe('a click on a file link', () => {
     expect(desk.openFile).not.toHaveBeenCalled()
   })
 
+  // a file link that cannot open copies its full path and says why, for the usual 2.6 seconds
+  const HIDDEN = 'Hidden files stay on the other Mac.'
+  const SYSTEM = 'Apps and system files stay on the other Mac.'
+  const UNLISTED = HUB_FILE_REFUSALS.not_a_document
+  const file = (path: string, root?: string) => ({ ...SPEC, key: `file:${path}`, path, label: path.slice(path.lastIndexOf('/') + 1), title: path, ...(root ? { root } : {}) })
   it.each([
-    ['an unlisted file', linkStripHtml([SCRIPT], { hubFiles: groupFor(entity) }), SCRIPT.path],
-    ['a file with no owner', linkStripHtml([SPEC], { hubFiles: groupFor(null) }), SPEC.path],
-    ['an inline link with no owner', renderStructuredText(`Read ${SPEC.path}`, {}), SPEC.path],
-    ['an inline unlisted file', renderStructuredText(`Run ${SCRIPT.path}`, { hubFile: ownedBy(entity) }), SCRIPT.path],
-  ])('copies the path of %s, with the line saying it opens only on the other Mac', async (_name, html, path) => {
+    ['a hidden file', linkStripHtml([file('~/.config/gh/hosts.yml')], { hubFiles: groupFor(entity) }), '~/.config/gh/hosts.yml', HIDDEN],
+    ['a system file', linkStripHtml([file('/etc/hosts.txt')], { hubFiles: groupFor(entity) }), '/etc/hosts.txt', SYSTEM],
+    ['a file with no owner', linkStripHtml([SPEC], { hubFiles: groupFor(null) }), SPEC.path, ONLY_THERE],
+    ['an unlisted file', linkStripHtml([SCRIPT], { hubFiles: groupFor(entity) }), SCRIPT.path, UNLISTED],
+    ['a repo-relative hidden file', linkStripHtml([file('.github/ci.yml', REPO_ROOT)], { hubFiles: groupFor(entity) }), `${REPO_ROOT}/.github/ci.yml`, HIDDEN],
+    ['a repo-relative file in a hidden folder', linkStripHtml([file('docs/spec.md', '/Users/owner/.claude/worktrees/x')], { hubFiles: groupFor(entity) }), '/Users/owner/.claude/worktrees/x/docs/spec.md', HIDDEN],
+    ['a repo-relative file in a system folder', linkStripHtml([file('docs/spec.md', '/repo')], { hubFiles: groupFor(entity) }), '/repo/docs/spec.md', SYSTEM],
+    ['a repo-relative file with no owner', linkStripHtml([REL], { hubFiles: groupFor(null) }), JOINED, ONLY_THERE],
+    ['a repo-relative unlisted file', linkStripHtml([file('docs/run.sh', REPO_ROOT)], { hubFiles: groupFor(entity) }), `${REPO_ROOT}/docs/run.sh`, UNLISTED],
+    ['an inline hidden file', renderStructuredText('Read ~/.config/gh/hosts.yml', { hubFile: ownedBy(entity) }), '~/.config/gh/hosts.yml', HIDDEN],
+    ['an inline app', renderStructuredText('Open /Applications/QLMarkdown.app', { hubFile: ownedBy(entity) }), '/Applications/QLMarkdown.app', SYSTEM],
+    ['an inline link with no owner', renderStructuredText(`Read ${SPEC.path}`, {}), SPEC.path, ONLY_THERE],
+    ['an inline unlisted file', renderStructuredText(`Run ${SCRIPT.path}`, { hubFile: ownedBy(entity) }), SCRIPT.path, UNLISTED],
+    ['an inline repo-relative hidden file', renderStructuredText('Read .github/ci.yml', { hubFile: ownedBy(entity), root: REPO_ROOT }), `${REPO_ROOT}/.github/ci.yml`, HIDDEN],
+    ['an inline repo-relative file in a system folder', renderStructuredText('Read docs/spec.md', { hubFile: ownedBy(entity), root: '/repo' }), '/repo/docs/spec.md', SYSTEM],
+    ['an inline repo-relative link with no owner', renderStructuredText('Read docs/spec.md', { root: REPO_ROOT }), JOINED, ONLY_THERE],
+    ['an inline repo-relative unlisted file', renderStructuredText('Run docs/run.sh:3', { hubFile: ownedBy(entity), root: REPO_ROOT }), `${REPO_ROOT}/docs/run.sh`, UNLISTED],
+  ])('copies the path of %s and says why it stays on the other Mac', async (_name, html, path, reason) => {
     const { desk } = await boot(html)
     target().click()
     await flush()
     expect(writeText).toHaveBeenCalledWith(path)
-    expect(status().textContent).toBe(`Copied the path. ${ONLY_THERE}`)
+    expect(status().textContent).toBe(`Copied the path. ${reason}`)
+    expect(status().dataset.state).toBe('success')
+    vi.advanceTimersByTime(2599)
+    expect(status().textContent).toBe(`Copied the path. ${reason}`)
+    vi.advanceTimersByTime(2)
+    expect(status().textContent).toBe('')
     expect(desk.openFile).not.toHaveBeenCalled()
   })
 
-  it('copies a repo-relative file\'s full path, with the line', async () => {
-    const relative = { ...SPEC, key: 'file:/repo/docs/spec.md', path: 'docs/spec.md', root: '/repo' }
-    const { desk } = await boot(linkStripHtml([relative], { hubFiles: groupFor(entity) }))
+  it('says the reason on Enter and Space on an inline link that cannot open', async () => {
+    const { desk } = await boot(renderStructuredText('Read ~/.config/gh/hosts.yml and /etc/hosts.txt', { hubFile: ownedBy(entity) }))
+    const [hidden, system] = [...document.querySelectorAll<HTMLElement>('a[data-link-kind="file"]')]
+    hidden!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flush()
+    expect(status().textContent).toBe(`Copied the path. ${HIDDEN}`)
+    system!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+    await flush()
+    expect(status().textContent).toBe(`Copied the path. ${SYSTEM}`)
+    expect(writeText.mock.calls).toEqual([['~/.config/gh/hosts.yml'], ['/etc/hosts.txt']])
+    expect(desk.openFile).not.toHaveBeenCalled()
+  })
+
+  it('says only that the copy failed when the clipboard refuses', async () => {
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    await boot(linkStripHtml([SCRIPT], { hubFiles: groupFor(entity) }))
     target().click()
     await flush()
-    expect(writeText).toHaveBeenCalledWith('/repo/docs/spec.md')
-    expect(status().textContent).toBe(`Copied the path. ${ONLY_THERE}`)
-    expect(desk.openFile).not.toHaveBeenCalled()
+    expect(status().textContent).toBe('Couldn’t copy the path.')
+    expect(status().dataset.state).toBe('error')
   })
 
   it('keeps today\'s note where hub files are not available, and a browser unchanged', async () => {

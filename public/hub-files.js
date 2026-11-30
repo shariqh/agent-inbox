@@ -11,7 +11,8 @@
 // Where it is on, a click on a listed document's file link (a chip in a card's Links strip, or the link
 // inline in a card's text) opens a copy on this Mac: the link carries the entity it belongs to
 // (`data-hub-file-kind`, `data-hub-file-id`) and says "Open a copy on this Mac: <path>" in its title. Any
-// other file keeps Copy path, and in the Links strip one line saying it opens only on the other Mac. A
+// other file keeps Copy path, and its chip reads as plain text; a press on it copies the path and says why
+// it stays on the other Mac (hubFileCopyReason), in link-open.js's status region. A
 // repo-relative link is judged, and asked for, by the path it names in its card's recorded folder
 // (source.js repoFilePath, the hub's own join), while its attributes keep the path as written. The
 // click itself is handled by public/link-open.js, the one handler for a file link, which asks `request(el)`
@@ -35,6 +36,8 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 const PATH_MAX = 4096
 export const OPEN_COPY = 'Open a copy on this Mac'
 export const ONLY_THERE = 'This file opens only on the other Mac.'
+// the class of a file chip that only copies its path: it reads as plain text, not as a link
+const PLAIN = 'hub-file-plain'
 
 /** One sentence per refusal main can answer, said beside the link; anything else is HUB_FILE_FALLBACK. */
 export const HUB_FILE_REFUSALS = Object.freeze({
@@ -78,6 +81,19 @@ export function hubFileListed(path) {
 // The path a link's open asks for: a repo-relative one joined to its folder, as the hub joins it.
 const sentPath = (path, root) => (typeof root === 'string' && root !== '' ? repoFilePath(root, path) : path)
 
+/**
+ * Why a file link that does not open as a copy stays on the other Mac, said after "Copied the path.":
+ * a hidden segment (any that starts with `.`), then a path outside `~/` and the allowed roots, then a path
+ * the rule takes but whose link names no owner (ONLY_THERE), and anything else (an unlisted type, a folder, a
+ * malformed path) as the hub's not_a_document. `path` is the one the open would ask for (joined, if repo-relative).
+ */
+export function hubFileCopyReason(path) {
+  if (typeof path !== 'string') return HUB_FILE_REFUSALS.not_a_document
+  if (path.split('/').some((segment) => segment.startsWith('.'))) return 'Hidden files stay on the other Mac.'
+  if (!path.startsWith('~/') && !HUB_FILE_ROOTS.some((root) => path.startsWith(root))) return 'Apps and system files stay on the other Mac.'
+  return hubFileListed(path) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
+}
+
 /** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null. */
 export function hubFileEntity(entity) {
   if (entity === null || typeof entity !== 'object' || typeof entity.id !== 'string' || !ENTITY_ID.test(entity.id)) return null
@@ -99,14 +115,13 @@ export function hubFileLinkAttrs(path, entity) {
 
 /**
  * A file chip in another Mac's Inbox: the chip and its Copy path button as one group. A listed file's
- * chip opens its copy on a click (see hubFileLinkAttrs); for any other file the group is followed by the
- * line saying it opens only there. `chip(attrs, title)` and `copy` are source.js's own escaped markup;
- * the rest is escaped here.
+ * chip opens its copy on a click (see hubFileLinkAttrs); any other file's chip carries PLAIN and keeps its
+ * title, and a press on it says why (hubFileCopyReason). `chip(attrs, title, extraClass)` and `copy` are
+ * source.js's own escaped markup; the rest is escaped here.
  */
 export function hubFileGroupHtml({ chip, copy, link, entity }) {
   const open = hubFileLinkAttrs(sentPath(link.path, link.root), entity)
-  const group = `<span class="link-file" role="group" aria-label="${esc(`File ${link.label}`)}">${open ? chip(open.attrs, open.title) : chip()}${copy}</span>`
-  return open ? group : `<span class="hub-file">${group}<span class="hub-file-note hub-file-only">${esc(ONLY_THERE)}</span></span>`
+  return `<span class="link-file" role="group" aria-label="${esc(`File ${link.label}`)}">${open ? chip(open.attrs, open.title) : chip('', null, PLAIN)}${copy}</span>`
 }
 
 export function installHubFiles({

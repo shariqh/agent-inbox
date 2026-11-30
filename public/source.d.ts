@@ -125,12 +125,12 @@ export function linkStripHtml(
    * `actions` (part 2): give each file chip Reveal and Copy path, naming Reveal as `actions.reveal`;
    * `copyFiles`: a file chip's click copies its path here, so its title says so;
    * `hubFiles` (#634, #645): in another Mac's Inbox, a file chip's markup (a repo-relative one's too) drawn from its escaped
-   * chip and Copy path button (public/hub-files.js hubFileGroupHtml); `chip(attrs, title)` draws the chip
-   * with more attributes and another title, so a click on a listed file opens its copy; '' or null keeps the plain chip
+   * chip and Copy path button (public/hub-files.js hubFileGroupHtml); `chip(attrs, title, extraClass)` draws the chip
+   * with more attributes, another title or one more class, so a click on a listed file opens its copy; '' or null keeps the plain chip
    */
   opts?: {
     key?: string; open?: boolean; actions?: { reveal: string } | null; copyFiles?: boolean
-    hubFiles?: ((link: StripLink, parts: { chip: (attrs?: string, title?: string | null) => string; copy: string }) => string | null) | null
+    hubFiles?: ((link: StripLink, parts: { chip: (attrs?: string, title?: string | null, extraClass?: string) => string; copy: string }) => string | null) | null
   },
 ): string
 /** issue #588 — the repository and folder an entity's bare #N and repo-relative paths are read against */

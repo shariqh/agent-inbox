@@ -380,6 +380,9 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     const r = rig()
     takeSharedDayToken(r.db, hubDay(r.clock.t - 86_400_000), 5)
     expect(r.shared.status().today).toMatchObject({ files: 0, bytes: 0 })
+    // a clock set back: the later stored day still counts, and is shown
+    takeSharedDayToken(r.db, hubDay(r.clock.t + 86_400_000), 7)
+    expect(r.shared.status().today).toMatchObject({ files: 1, bytes: 7 })
   })
 
   it('while unreadable, shows no client even after a sign-in with a new one failed, and a Disconnect leaves the file', async () => {

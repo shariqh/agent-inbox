@@ -39,8 +39,9 @@ class Halted extends Error {
 }
 type Card = Parameters<typeof sharedCardFiles>
 
-/** A Drive folder name for a project: no slashes or control characters, at most 100 characters. */
-const folderName = (project: string): string => project.replace(/[/\\\u0000-\u001f\u007f]/g, '').trim().slice(0, 100) || 'Project'
+/** A Drive folder name for a project: no slashes or control characters, at most 100 whole characters (code points). */
+const folderName = (project: string): string =>
+  Array.from(project.replace(/[/\\\u0000-\u001f\u007f]/g, '').trim()).slice(0, 100).join('').trim() || 'Project'
 
 async function readWhole(fd: number, size: number, signal: AbortSignal): Promise<Buffer> {
   const chunks: Uint8Array[] = []
@@ -136,7 +137,8 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       s = getSharedLocation(db)
       root = made.id
     }
-    let id = s.folders[project] ?? null
+    // an own key only: a project named `constructor` or `__proto__` is a name like any other
+    let id = Object.hasOwn(s.folders, project) ? s.folders[project]! : null
     if (id !== null && !folderChecked.has(project) && !(await provider.check(await shared.accessToken(), id, signal)).usable) id = null
     if (id === null) {
       id = (await provider.makeFolder(await shared.accessToken(), { name: folderName(project), parentId: root }, signal)).id

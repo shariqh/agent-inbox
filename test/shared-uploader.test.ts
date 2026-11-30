@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  chooseSharedProjects, claimSharedLease, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCard, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken, updateSharedCopy,
-  type SharedCopy,
+  archiveBoard, chooseSharedProjects, claimSharedLease, findBoard, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCard, resolveItem, SHARED_DAY_BYTES,
+  takeSharedDayToken, updateSharedCopy, upsertBoard, type SharedCopy,
 } from '../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared-location.js'
 import { startSharedUploader } from '../src/shared-uploader.js'
@@ -792,6 +792,72 @@ describe('stopping at once (§2 hard limit 2)', () => {
     const { r, calls, b } = await heldBatch((r, card, a) => recordSharedCard(r.db, 'item', card, 'app', [{ path: a, real_path: real(a) }], new Date(r.clock.t).toISOString()))
     expect(calls()).toBe(1)
     expect(r.copy(real(b)).state).toBe('waiting')
+  })
+})
+
+describe('a file is copied only while a card that is still open names it (R2)', () => {
+  it('a card closed, or a plan archived, before the first upload sends nothing', async () => {
+    const r = await rig()
+    const a = r.file('closed-item.md')
+    const b = r.file('archived-row.md')
+    const card = r.card([a])
+    upsertBoard(r.db, { project: 'app', stream: 'main', agent: 'claude', title: 'Plan', rows: [{ label: 'one', status: 'partial', note: b }] })
+    // a scan records both links while the hub waits for a reconnect, so nothing is sent yet
+    await r.job({ ...r.shared, state: () => 'needs_reconnect' }).tick()
+    expect(listSharedFiles(r.db, 10).files.map((f) => f.path).sort()).toEqual([a, b].sort())
+    resolveItem(r.db, card)
+    const plan = findBoard(r.db, 'app', 'Plan')!
+    expect(archiveBoard(r.db, plan.id, plan.revision)).toBe(true)
+    const job = r.job()
+    for (let i = 0; i < 3; i++) {
+      r.clock.t += 61 * 60_000
+      await job.tick()
+    }
+    expect(files()).toEqual([])
+    expect(getSharedLocation(r.db).day_count).toBe(0)
+    // the closed card keeps its links, so it can still show them
+    expect(listSharedFiles(r.db, 10).files).toHaveLength(2)
+  })
+
+  it('after a first upload, a change to the file is not sent again once the card is closed', async () => {
+    const r = await rig()
+    const path = r.file('plan.md', 'one')
+    const card = r.card([path])
+    const job = r.job()
+    await job.tick()
+    expect(r.copy(real(path)).state).toBe('shared')
+    writeFileSync(path, 'one two')
+    resolveItem(r.db, card)
+    r.clock.t += 61 * 60_000
+    r.card([r.file('other.md')])
+    await job.tick()
+    r.clock.t += 61 * 60_000
+    await job.tick()
+    expect(files().find((f) => f.name === 'plan.md')!.revisions).toBe(1)
+    expect(r.copy(real(path)).state).toBe('shared')
+  })
+})
+
+describe('the folders map and folder names (R2)', () => {
+  it.each(['constructor', 'toString', '__proto__'])('a project named %s gets its folder', async (project) => {
+    const r = await rig({ projects: [project] })
+    const path = r.file('a.md')
+    r.card([path], { project })
+    await r.job().tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0 })
+    const folder = folders().find((f) => f.name === project)!
+    expect(Object.hasOwn(getSharedLocation(r.db).folders, project)).toBe(true)
+    expect(getSharedLocation(r.db).folders[project]).toBe(folder.id)
+    expect(files()[0]!.parents).toEqual([folder.id])
+  })
+
+  it('a folder name is cut to 100 whole characters, never half of a pair', async () => {
+    const r = await rig({ projects: [] })
+    chooseSharedProjects(r.db, { all: true, names: [] })
+    r.card([r.file('a.md')], { project: `${'p'.repeat(99)}😀x` })
+    r.card([r.file('b.md')], { project: `${'q'.repeat(100)}😀` })
+    await r.job().tick()
+    expect(folders().map((f) => f.name).sort()).toEqual(['Agent Inbox', `${'p'.repeat(99)}😀`, 'q'.repeat(100)].sort())
   })
 })
 

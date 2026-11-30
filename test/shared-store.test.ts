@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import {
   archiveBoard, chooseSharedProjects, claimSharedLease, clearSharedAccount, dismissItem, findBoard, getSharedLocation, insertItem,
-  listDueSharedCopies, listSharedCandidates, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb, pruneSharedLinks,
+  listDueSharedCopies, listSharedCandidates, resolveItem, startSharedUpload, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb, pruneSharedLinks,
   recordSharedCard, resetSharedUploading, setSharedConnection, setSharedFolders, sharedCounts, sharedNameTaken, takeSharedDayToken,
   updateSharedCopy, upsertBoard,
 } from '../src/store.js'
@@ -182,19 +182,31 @@ describe('the lease and the day', () => {
     expect(takeSharedDayToken(db, '2026-12-02', 100)).toBe(true)
     expect(getSharedLocation(db)).toMatchObject({ day: '2026-12-02', day_count: 1, day_bytes: 100 })
   })
+
+  it('an earlier day (a clock set back, a time zone moved west) keeps counting against the stored day', () => {
+    for (let n = 0; n < 300; n += 1) expect(takeSharedDayToken(db, '2026-12-01', 1)).toBe(true)
+    expect(takeSharedDayToken(db, '2026-11-30', 1)).toBe(false)
+    expect(takeSharedDayToken(db, '2026-12-01', 1)).toBe(false)
+    expect(getSharedLocation(db)).toMatchObject({ day: '2026-12-01', day_count: 300, day_bytes: 300 })
+    expect(takeSharedDayToken(db, '2026-12-02', 1)).toBe(true)
+    expect(takeSharedDayToken(db, '2026-12-01', 5)).toBe(true)
+    expect(getSharedLocation(db)).toMatchObject({ day: '2026-12-02', day_count: 2, day_bytes: 6 })
+  })
 })
 
 describe('the copies', () => {
   beforeEach(() => chooseSharedProjects(db, { all: false, names: ['app'] }))
 
   it('lists due waiting and failed copies with a link, oldest first, and moves one only from the expected state', () => {
-    record('i1', 'app', ['/a.md', '/b.md', '/c.md', '/d.md', '/e.md'])
+    // an open card names them: only an open card's links are listed, started and rechecked
+    const i1 = item('app')
+    record(i1, 'app', ['/a.md', '/b.md', '/c.md', '/d.md', '/e.md'])
     updateSharedCopy(db, '/real/a.md', 'waiting', { updated_at: '2026-11-30T12:00:05.000Z' })
     updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'failed', reason: 'offline', next_try_at: 5000, updated_at: '2026-11-30T11:00:00.000Z' })
     updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'failed', reason: 'offline', next_try_at: 9000 })
     updateSharedCopy(db, '/real/d.md', 'waiting', { state: 'uploading' })
     updateSharedCopy(db, '/real/e.md', 'waiting', { remote_id: 'drive-e' })
-    record('i1', 'app', ['/a.md', '/b.md', '/c.md', '/d.md'])
+    record(i1, 'app', ['/a.md', '/b.md', '/c.md', '/d.md'])
     expect(listDueSharedCopies(db, 5000, 5).map((c) => c.real_path)).toEqual(['/real/b.md', '/real/a.md'])
     expect(listDueSharedCopies(db, 5000, 1).map((c) => c.real_path)).toEqual(['/real/b.md'])
     const n = changes()
@@ -207,7 +219,8 @@ describe('the copies', () => {
   })
 
   it('rechecks shared copies sent in the window, and resets uploads left behind', () => {
-    record('i1', 'app', ['/a.md', '/b.md', '/c.md', '/d.md'])
+    const i1 = item('app')
+    record(i1, 'app', ['/a.md', '/b.md', '/c.md', '/d.md'])
     updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'shared', sent_at: 1000 })
     updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'shared', sent_at: 5000 })
     updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'shared', sent_at: 9000 })
@@ -315,9 +328,10 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
 
   it('orders due copies by path when they waited as long, and lists them by link order and time', () => {
     chooseSharedProjects(db, { all: false, names: ['app'] })
-    record('i1', 'app', ['/b.md', '/a.md'])
+    const i1 = item('app')
+    record(i1, 'app', ['/b.md', '/a.md'])
     expect(listDueSharedCopies(db, 0, 5).map((c) => c.real_path)).toEqual(['/real/a.md', '/real/b.md'])
-    expect(listSharedFilesFor(db, 'item', ['i1']).get('i1')!.map((f) => f.path)).toEqual(['/b.md', '/a.md'])
+    expect(listSharedFilesFor(db, 'item', [i1]).get(i1)!.map((f) => f.path)).toEqual(['/b.md', '/a.md'])
     updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'shared', sent_at: 1000 })
     updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'shared', sent_at: 2000 })
     expect(listSharedRecheck(db, 5000, 0).map((c) => c.real_path)).toEqual(['/real/b.md', '/real/a.md'])
@@ -336,12 +350,13 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
 
   it('rechecks only shared copies a card of a project turned on still names', () => {
     chooseSharedProjects(db, { all: false, names: ['app'] })
-    record('i1', 'app', ['/a.md', '/b.md', '/c.md'])
+    const i1 = item('app')
+    record(i1, 'app', ['/a.md', '/b.md', '/c.md'])
     updateSharedCopy(db, '/real/a.md', 'waiting', { sent_at: 1000 })
     updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'shared', sent_at: 1000, remote_id: 'd-b' })
     updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'shared', sent_at: 1000 })
     // a waits, and no card names b any more (Drive holds it, so it is kept)
-    record('i1', 'app', ['/a.md', '/c.md'])
+    record(i1, 'app', ['/a.md', '/c.md'])
     expect(copy('/real/b.md')).toBeDefined()
     expect(listSharedRecheck(db, 5000, 0).map((c) => c.real_path)).toEqual(['/real/c.md'])
   })
@@ -392,6 +407,31 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     db.prepare(`UPDATE board_rows SET position = CASE label WHEN 'one' THEN 9 ELSE 1 END`).run()
     upsertBoard(db, { project: '@sessions', stream: '', agent: 'claude', title: 'Reserved', rows: [{ label: 'hidden', status: 'partial' }] })
     expect(listSharedCandidates(db).rows.map((r) => r.row.label)).toEqual(['two', 'one'])
+  })
+})
+
+describe('only a card that is still open names a copy for an upload (R2)', () => {
+  it('a closed item or a row of an archived plan: its copy is not listed, started or rechecked, and keeps its link', () => {
+    chooseSharedProjects(db, { all: true, names: [] })
+    const open = item('app')
+    const closed = item('app')
+    upsertBoard(db, { project: 'app', stream: '', agent: 'claude', title: 'Plan', rows: [{ label: 'one', status: 'partial' }] })
+    const row = db.prepare(`SELECT id FROM board_rows`).pluck().get() as string
+    record(open, 'app', ['/open.md'])
+    record(closed, 'app', ['/closed.md', '/both.md'])
+    record(row, 'app', ['/row.md'], 'row')
+    record(open, 'app', ['/open.md', '/both.md'])
+    for (const path of ['/real/open.md', '/real/closed.md', '/real/row.md', '/real/both.md']) updateSharedCopy(db, path, 'waiting', { state: 'shared', sent_at: 1000 })
+    updateSharedCopy(db, '/real/closed.md', 'shared', { state: 'waiting' })
+    resolveItem(db, closed)
+    const plan = findBoard(db, 'app', 'Plan')!
+    archiveBoard(db, plan.id, plan.revision)
+    expect(listSharedRecheck(db, 5000, 0).map((c) => c.real_path)).toEqual(['/real/both.md', '/real/open.md'])
+    expect(listDueSharedCopies(db, 5000, 5)).toEqual([])
+    expect(startSharedUpload(db, '/real/closed.md', 'waiting', T)).toBe(false)
+    updateSharedCopy(db, '/real/row.md', 'shared', { state: 'waiting' })
+    expect(startSharedUpload(db, '/real/row.md', 'waiting', T)).toBe(false)
+    expect(links()).toHaveLength(5)
   })
 })
 

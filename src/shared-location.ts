@@ -336,7 +336,8 @@ export function createSharedLocation(o: {
       const s = getSharedLocation(db)
       const current = state()
       const counts = sharedCounts(db)
-      const today = s.day === hubDay(now())
+      // the stored day counts while it is today or later (a clock set back keeps counting against it)
+      const today = s.day !== null && s.day >= hubDay(now())
       return {
         available: current !== 'unavailable', kind: provider.kind, label: provider.label, state: current,
         client: saved !== null && current !== 'unreadable' ? { id: saved.id } : null,

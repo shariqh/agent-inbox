@@ -6864,7 +6864,12 @@ const COPY_COLUMNS = ['project', 'name', 'state', 'reason', 'remote_id', 'link',
 // whether the project in `column` is turned on
 const sharedOn = (column: string): string =>
   `(SELECT projects_all = 1 OR ${column} IN (SELECT value FROM json_each(projects)) FROM shared_location WHERE id = 1)`
-const LINKED_ON = `EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND ${sharedOn('l.project')})`
+// whether a card that is still open (an open item, or a row of an active plan) of a project turned on
+// names the copy: the condition for listing, starting and rechecking an upload. A closed card keeps its
+// links only so it can still show its copy.
+const LINKED_ON = `EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND ${sharedOn('l.project')} AND CASE l.kind
+    WHEN 'item' THEN EXISTS (SELECT 1 FROM items i WHERE i.id = l.entity_id AND i.status = 'open')
+    ELSE EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = l.entity_id AND b.status = 'active') END)`
 
 export function getSharedLocation(db: Database.Database): SharedSettings {
   const { id: _id, folders, projects_all, projects, ...row } = db.prepare(`SELECT * FROM shared_location WHERE id = 1`).get() as
@@ -6930,12 +6935,16 @@ export function claimSharedLease(db: Database.Database, owner: string, nowMs: nu
   }).immediate()
 }
 
+// whether the hub day @day starts the counts over: only a day LATER than the stored one does, so a clock
+// set back keeps counting against the stored day
+const NEW_DAY = `(day IS NULL OR @day > day)`
+
 /** Counts one upload of `bytes` against the hub day `day`, or answers false when the day's files or bytes are used up. */
 export function takeSharedDayToken(db: Database.Database, day: string, bytes: number): boolean {
-  return db.prepare(`UPDATE shared_location SET day = @day,
-      day_count = CASE WHEN day IS @day THEN day_count + 1 ELSE 1 END,
-      day_bytes = CASE WHEN day IS @day THEN day_bytes + @bytes ELSE @bytes END
-    WHERE id = 1 AND CASE WHEN day IS @day THEN day_count < @files AND day_bytes + @bytes <= @max ELSE @bytes <= @max END`)
+  return db.prepare(`UPDATE shared_location SET day = CASE WHEN ${NEW_DAY} THEN @day ELSE day END,
+      day_count = CASE WHEN ${NEW_DAY} THEN 1 ELSE day_count + 1 END,
+      day_bytes = CASE WHEN ${NEW_DAY} THEN @bytes ELSE day_bytes + @bytes END
+    WHERE id = 1 AND CASE WHEN ${NEW_DAY} THEN @bytes <= @max ELSE day_count < @files AND day_bytes + @bytes <= @max END`)
     .run({ day, bytes, files: SHARED_DAY_FILES, max: SHARED_DAY_BYTES }).changes === 1
 }
 

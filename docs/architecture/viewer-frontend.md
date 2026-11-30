@@ -291,10 +291,15 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     `aria-busy="true"`, every other control of the ask `data-press="held"` and
     `aria-disabled="true"`. A press of any of them does nothing and sends nothing until the press
     ends: that is the lock, a guard in `press()`, never the `disabled` attribute (a disabled button
-    drops keyboard focus). One thing a held press still does: a typed Send (button or
-    Ctrl/Cmd+Enter) held behind another control of its ask takes the typed draft from that
-    control's write (`keepHeldDraft()`, a newer submission token), as its own send did before the
-    lock, so the choice's success leaves the words in the editor or the unsent responses. The option keys
+    drops keyboard focus). One exception: a typed Send (the button, or Ctrl/Cmd+Enter in the answer
+    or context editor; a question's or a plan step's) whose editor holds words, pressed while the
+    ask's live press is ANOTHER control's (sending or sent), is not held (`pressTypedSend()`). It
+    runs its handler as it did before the lock, with no press of its own (`pressing` is cleared, so
+    its write has no limit and reports to no press), and the intents, the submission tokens, the
+    row's revision check and the recovery stores decide what becomes of the words, as they always
+    did. The reason: holding it lost the words, because the other control's success cleared the
+    draft and its repaint erased the editor (twice patched, then simplified to this rule). A Send
+    behind its own press (a double Send), or with nothing typed, is held like any control. The option keys
     hold too: the keyboard layer clicks a visible pill itself, so the pill's lock holds it, and the
     page's own key handler (`runIntent`, for a selected ask whose card is closed) is a press of
     the same scope.

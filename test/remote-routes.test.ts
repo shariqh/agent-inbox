@@ -248,7 +248,7 @@ describe('the remote app', () => {
   it('is built in src/viewer-server.ts with no owner token, one static route, then the entry, and nothing after', () => {
     const server = readFileSync(join(REPO, 'src/viewer-server.ts'), 'utf8')
     expect(server).toContain([
-      'const remoteApp = createViewer(db, { mesh })',
+      'const remoteApp = createViewer(db, { mesh, shared })',
       "remoteApp.get('/*', staticFiles('./public'))",
       'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() } })',
     ].join('\n'))
@@ -381,7 +381,10 @@ describe('the loopback entry is unchanged but for GET /api/remote-entry and POST
     expect(status).toBeGreaterThan(0)
     expect(code).toBeGreaterThan(status)
     expect(statics).toBeGreaterThan(code)
-    expect(server).toContain('const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN\nconst app = createViewer(db, { ownerToken, mesh })')
+    // the shared location is built between the two (it reads its vault beside the token)
+    const token = server.indexOf('const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN\n')
+    expect(token).toBeGreaterThan(0)
+    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared })')).toBeGreaterThan(token)
     expect(server.match(/AGENT_INBOX_OWNER_TOKEN/g)).toHaveLength(1)
     expect(server).toContain('startLocalViewer(app, port)')
   })

@@ -1,5 +1,5 @@
-// The shared location's upload rule: which of a card's files are copied with no click. VIEWER
-// PROCESS ONLY: nothing in the stdio MCP server's import graph may reach this module
+// The shared location's upload rule: which of a card's files are copied with no click.
+// VIEWER PROCESS ONLY: nothing in the stdio MCP server's import graph may reach this module
 // (test/prstate.test.ts).
 //
 // Stricter than the click-to-open rule of src/remote-file.ts, which it reuses: a path the card draws

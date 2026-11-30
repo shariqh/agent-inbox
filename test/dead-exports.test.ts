@@ -59,21 +59,6 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:adoptChatRequests', 'session-start and prompt-submit move a resumed chat’s requests to its new session (PR 3, spec §3.8)'],
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
-  // the shared location's tables and upload rule, built ahead of its service, job and routes
-  ...[
-    'getSharedLocation', 'setSharedConnection', 'setSharedFolders', 'clearSharedAccount', 'chooseSharedProjects', 'claimSharedLease',
-    'takeSharedDayToken', 'listSharedCandidates', 'recordSharedCard', 'pruneSharedLinks', 'listDueSharedCopies', 'updateSharedCopy', 'listSharedRecheck',
-    'resetSharedUploading', 'sharedNameTaken', 'sharedCounts', 'listSharedFiles', 'listSharedFilesFor',
-  ].map((name): [string, string] => [`store.ts:${name}`, 'wired by piece (c): the shared location’s service, job and routes']),
-  ['shared-rule.ts:sharedCardFiles', 'wired by piece (c): the shared location’s job scans each card with it'],
-  ...['GOOGLE_ENDPOINTS', 'testEndpoints', 'googleDrive'].map((name): [string, string] => [
-    `shared-google.ts:${name}`, 'wired by piece (c): src/viewer-server.ts builds the provider with it',
-  ]),
-  // src/shared-vault.ts needs no NOT_YET_WIRED entry: main.cjs's require('./shared-vault.cjs') shares its
-  // basename, which the specifier match reads as an import, so readSealedFile counts as used by writeSealedFile
-  ...['SEALED_FILE', 'takeVault', 'testVault', 'sharedTestOrigin', 'writeSealedFile'].map((name): [string, string] => [
-    `shared-vault.ts:${name}`, 'wired by piece (c): the shared location’s service and src/viewer-server.ts',
-  ]),
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -99,8 +84,6 @@ const ENTRY_POINTS = new Map<string, string>([
 // a destructuring require, `const { … } = require('…')`, so the wiring must use that form, or the
 // stale-entry check never fires.
 const NOT_YET_WIRED = new Map<string, string>([
-  ['src/shared-rule.ts', 'the shared location’s upload rule; piece (c)’s job (src/shared-uploader.ts) imports it'],
-  ['src/shared-google.ts', 'the shared location’s Google Drive provider; piece (c)’s src/viewer-server.ts imports it'],
 ])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it
@@ -288,8 +271,7 @@ describe('public/*.js and src/*.ts have no dead exports', () => {
     // …and the analyser rates real consumers alive rather than flagging everything
     expect(analysis.dead).not.toContain('esc.js:esc')
     expect(analysis.dead).not.toContain('store.ts:insertItem')
-    // 10, plus the 27 shared location exports built ahead of their wiring; piece (c) puts it back to 10
-    expect(analysis.dead.length).toBeLessThan(37)
+    expect(analysis.dead.length).toBeLessThan(10)
   })
 
   it('every export has a consumer that ships — an import or a call, not a word match', () => {

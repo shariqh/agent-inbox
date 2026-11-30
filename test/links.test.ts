@@ -506,6 +506,8 @@ describe('a path with spaces, alone on its line', () => {
   it.each([
     ['a second path after the first', '~/a.md and ~/b.md', [['~/a.md', 0], ['~/b.md', 11]]],
     ['a second path under another root', '/tmp/a.md and ~/b.md', [['/tmp/a.md', 0], ['~/b.md', 14]]],
+    ['a folder, then a second path', '/Users/owner/repo has ~/notes/a.md', [['/Users/owner/repo', 0], ['~/notes/a.md', 22]]],
+    ['a spaced path, then a second path', '/Users/owner/My Documents/a.md and ~/b.md', [['~/b.md', 35]]],
     ['a file, then a second name', '/Users/owner/repo/src/foo.ts and bar.ts', [['/Users/owner/repo/src/foo.ts', 0]]],
     ['a file, then a sentence', '/Users/owner/repo/README.md updated, see CHANGELOG.md', [['/Users/owner/repo/README.md', 0]]],
     ['a file in a list of names', '/Users/owner/a.md, b.md and c.md', [['/Users/owner/a.md', 0]]],
@@ -535,6 +537,55 @@ describe('a path with spaces, alone on its line', () => {
     expect(findPlainLinks(text, 0, P.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))).toEqual(['/Users/owner/Downloads/Site'])
     const line = `x ${P}`
     expect(findPlainLinks(line, 2, line.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))).toEqual(['/Users/owner/Downloads/Site'])
+  })
+
+  // The edges of the form, each against the links the line gave before the whole-line rule.
+  const before = (text: string, from = 0, to = text.length) =>
+    findPlainLinks(text, from, to, {}).map((link) => [link.kind === 'file' ? link.path : link.text, link.start, link.end, link.kind === 'file' ? link.line : null])
+  const segment = (length: number) => `/Users/owner/a b/${'x'.repeat(length - 4)}.png`
+
+  it.each([
+    ['in two pairs of backticks', `\`\`${P}\`\``, [['/Users/owner/Downloads/Site', 2, 29, null]]],
+    ['in backticks with more after them', `\`${P}\` and more`, [['/Users/owner/Downloads/Site', 1, 28, null]]],
+    // with no space, the rules above decide, a folder too
+    ['with no space, a folder', '/Users/owner/x', [['/Users/owner/x', 0, 14, null]]],
+    ['with no space, a file', '/Users/owner/x/a.md', [['/Users/owner/x/a.md', 0, 19, null]]],
+    ['with no space and a line', '~/x/a.md:12', [['~/x/a.md', 0, 11, 12]]],
+    ['with no space, parentheses', '/Users/owner/(draft)/a.md', []],
+    ['with no space, a comma', '/Users/owner/a,b.md', []],
+    ['with no space, an ampersand', '/Users/owner/Q&A/a.md', []],
+    ['with no space, brackets', '/Users/owner/[1]/a.md', []],
+    ["with no space, an apostrophe", "/Users/owner/o'brien/a.md", [['/Users/owner/o', 0, 14, null]]],
+    // the extension: 1 to 8 letters or digits
+    ['an extension of 9', '/Users/owner/a b/c.abcdefghi', []],
+    ['an empty extension', '/Users/owner/a b/c.', []],
+    ['an empty extension before a line', '/Users/owner/a b/c.:12', []],
+    // segments: at most 255 characters, never . or .. or dots only
+    ['a segment of 256 characters', segment(256), []],
+    ['a .. segment', '/Users/owner/a b/../c.png', []],
+    ['a . segment', '/Users/owner/a b/./c.png', []],
+    ['a dots-only segment', '/Users/owner/a b/.../c.png', []],
+  ])('leaves it as before %s', (_name, text, expected) => {
+    expect(before(text), text).toEqual(expected)
+  })
+
+  it.each([
+    ['an extension of 8', '/Users/owner/a b/c.abcdefgh'],
+    ['a segment of 255 characters', segment(255)],
+  ])('links it whole with %s', (_name, text) => {
+    expect(before(text)).toEqual([[text, 0, text.length, null]])
+  })
+
+  it('reads the line of a spaced path', () => {
+    expect(before(`${P}:12`)).toEqual([[P, 0, P.length + 3, 12]])
+    expect(before(`${P}:12:3`)).toEqual([[P, 0, P.length + 5, 12]])
+  })
+
+  it('links it whole only when the run is the whole value', () => {
+    expect(before(P, 0, P.length - 1)).toEqual([['/Users/owner/Downloads/Site', 0, 27, null]])
+    expect(before(P, 0, 5)).toEqual([])
+    expect(before(P, 1, P.length)).toEqual([])
+    expect(before(P)).toEqual([[P, 0, P.length, null]])
   })
 
   it('reads a long line in linear time', () => {

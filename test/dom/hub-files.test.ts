@@ -81,6 +81,9 @@ describe('the words and the rules', () => {
     ['a hidden folder that also holds a script', '/Users/owner/.local/bin/tool', 'Hidden files stay on the other Mac.'],
     ['a climbing segment', '/Users/owner/../etc/x.md', 'Hidden files stay on the other Mac.'],
     ['a system file', '/etc/hosts.txt', 'Apps and system files stay on the other Mac.'],
+    // hidden is said first, even outside the allowed roots
+    ['a hidden folder in a system folder', '/etc/.x/a.md', 'Hidden files stay on the other Mac.'],
+    ['a hidden folder in an app folder', '/opt/.hidden/a.md', 'Hidden files stay on the other Mac.'],
     ['an app', '/Applications/QLMarkdown.app', 'Apps and system files stay on the other Mac.'],
     ['a volume', '/Volumes/Disk/a.md', 'Apps and system files stay on the other Mac.'],
     ['a Windows-form path', 'C:\\repo/docs/spec.md', 'Apps and system files stay on the other Mac.'],

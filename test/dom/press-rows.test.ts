@@ -4,7 +4,7 @@
 // The same states as a question's (press-items.test.ts): sending in the same tick, the step's
 // other controls held and inert, sent until the repaint, and back at rest with a reason when the
 // write fails. The step's refused save (#636: re-read, then one resend) runs inside the one press.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getBoard, updateBoardRow, upsertBoard } from '../../src/store.js'
 import {
@@ -24,10 +24,11 @@ const LABEL = 'Install test'
 const PRESS_FAILED = 'Not sent. Try again.'
 const WRITE_FAILED = 'Not sent — nothing was lost; press Send to retry.'
 
-function seed(options: boolean): { d: Database.Database, rowId: string } {
+function seed(options: boolean, agent: string = AGENT.agent): { d: Database.Database, rowId: string } {
   db = freshDb()
   upsertBoard(db, {
     ...AGENT,
+    agent,
     title: TITLE,
     rows: [
       {
@@ -222,6 +223,81 @@ describe('the typed answer of a plan step (#669)', () => {
     expect(step(d).annotation).toBe('installed, all green')
     expect(pressedControls()).toEqual([])
     expect(slotText(card(rowId), rowId)).toBe('')
+  })
+})
+
+describe('the menus of a plan step (#669)', () => {
+  // each: the control's label, the route it writes to, and the sentence it gives on a dropped connection
+  // (a typed-answer choice has the step's own: the click is kept as the editor's text and Send retries it)
+  const cases: Array<[string, string, string]> = [
+    ['Pin for later', '/later', PRESS_FAILED],
+    ['Tomorrow', '/snooze', PRESS_FAILED],
+    ['Needs clarification', '/annotate', WRITE_FAILED],
+    ['Decline', '/annotate', WRITE_FAILED],
+    ['Back in ~1 h', '/stop-waiting', PRESS_FAILED],
+  ]
+  for (const [label, route, sentence] of cases) {
+    it(`${label}: taken at once, a second press and a sibling send nothing, a reason on a dropped connection`, async () => {
+      const { d, rowId } = seed(true, 'copilot')
+      const { bridge, link } = await openStep(d, rowId)
+      expectConsoleError(new RegExp(`${route} failed`))
+      const writes = () => bridge.posts.filter((p) => p.url.includes('/rows/')).length
+      const control = () => buttonLabelled(label, card(rowId))
+
+      click(control())
+      expect(pressOf(control())).toEqual(['sending', 'true'])
+      expect(pressOf(pill(card(rowId), 'Ship it'))).toEqual(['held', null])
+      expect(pressOf(buttonLabelled('Next week', card(rowId)))).toEqual(['held', null])
+      click(control())
+      click(pill(card(rowId), 'Ship it'))
+      click(buttonLabelled('Next week', card(rowId)))
+      await settle()
+      expect(writes()).toBe(1)
+
+      link.post(route).drop()
+      await settle()
+      expect(pressedControls()).toEqual([])
+      expect(slotText(card(rowId), rowId)).toBe(sentence)
+      // pressable again, and a new press clears the reason in the same tick
+      click(control())
+      expect(slotText(card(rowId), rowId)).toBe('')
+      expect(pressOf(control())).toEqual(['sending', 'true'])
+      expect(writes()).toBe(2)
+    })
+  }
+})
+
+describe('the resend after a refused save is the same press (#669, #636)', () => {
+  it('is given the 30 seconds too: held and never answered, it ends sending and says why', async () => {
+    const { d, rowId } = seed(false)
+    const { bridge, link } = await openStep(d, rowId)
+    expectConsoleError(/\/annotate failed/)
+    type(answerInput(rowId), 'installed, all green')
+    const board = getBoard(d, 'alpha', TITLE)!
+    advanceClock()
+    updateBoardRow(d, {
+      ...AGENT, title: TITLE, label: 'Notes', expectedBoardVersion: board.revision,
+      expectedRevision: board.rows.find((r) => r.label === 'Notes')!.revision, note: 'Drafting, page two.',
+    })
+
+    click(sendButton(rowId))
+    link.post('/annotate').pass() // refused on the plan's version; the page re-reads and sends it once more
+    await settle()
+    expect(annotates(bridge)).toBe(2)
+    expect(link.held.map((post) => post.url)).toHaveLength(1) // the resend, waiting
+    expect(pressOf(sendButton(rowId))).toEqual(['sending', 'true'])
+
+    // the resend's own 30 seconds started a moment after the first send was answered
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(pressOf(sendButton(rowId))).toEqual(['sending', 'true'])
+    await vi.advanceTimersByTimeAsync(6_000)
+    await settle()
+    expect(pressedControls()).toEqual([])
+    // the step's own sentence for a send that got no answer, as before
+    expect(slotText(card(rowId), rowId)).toBe(WRITE_FAILED)
+    expect(answerInput(rowId)!.value).toBe('installed, all green')
+    click(sendButton(rowId))
+    expect(pressOf(sendButton(rowId))).toEqual(['sending', 'true'])
   })
 })
 

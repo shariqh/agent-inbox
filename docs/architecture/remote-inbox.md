@@ -1883,7 +1883,8 @@ That is the chip in a card's Links strip and in the session panel's
 escaped markup with more attributes) and the inline link (`ctx.hubFile`, a function from a path to its
 attributes and title that `textContext` binds to the owner, passed on by `links.js` to `fileLinkHtml`;
 `source.js` itself imports nothing from `hub-files.js`, which keeps it out of the MCP server's graph). The chip is still a group with its **Copy path** icon; a file off
-the list keeps its chip and the icon, a repo-relative one too. No sentence is printed beside it: its
+the list keeps its chip and the icon, a repo-relative one too, and so does a file in the session
+panel's strip that no item or row owns (a plan's own title or context). No sentence is printed beside it: its
 chip carries the class `hub-file-plain`, which draws it as plain text (the soft text colour and a
 neutral border, the same shape and size), so a chip that opens, which keeps its link look, and one
 that only copies can be told apart. There is no other button, listener or note. The form rule is `hubFileListed` (the hub's: `~/` or an allowed

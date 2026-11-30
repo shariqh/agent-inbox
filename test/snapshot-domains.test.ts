@@ -20,7 +20,7 @@ import {
   upsertSourceLink, sendSessionMessage, markMessageDelivered, ackMessage, withdrawSessionMessage,
   createLaunch, fileLaunchAsk, recordLaunchProgress, parkLaunch, endLaunch, requestLaunchStop,
   acknowledgeHandoff, adoptChatRequests, closeRequest, dropOrphanRequest, fileRequest, markAcksDelivered, openAgentRequest, openPromptRequest,
-  updateRequest,
+  updateRequest, chooseSharedProjects, recordSharedCard,
 } from '../src/store.js'
 import { SNAPSHOT_SOURCES, createViewer } from '../src/viewer.js'
 import { snapshot } from './issue-fixtures.js'
@@ -42,6 +42,9 @@ const UNREAD: Record<string, string> = {
   issue_refresh_claims: "the issue poller's leases (#103 PR1b): listIssueSnapshots never reads them",
   item_reply_intents: "replyItem's replay ledger (#322)",
   launch_asks: "which launch filed each @sessions approval (#412 step 3): its driver and Electron main read it, never a page",
+  shared_copies: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
+  shared_links: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
+  shared_location: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   source_links: 'the pre-#157 PR cache, kept only for older processes; nothing in this build reads it',
   snapshot_domains: 'the domain versions themselves',
   sqlite_sequence: "SQLite's AUTOINCREMENT counter for activity_spans",
@@ -234,6 +237,9 @@ function seed(db: Hub): Fixture {
   claimHookWatch(db, 'host:1', 'token-1')
   claimIssueRefresh(db, { owner: 'viewer-1', queue: [{ repo: REPO, number: 125, checked_at: null }], limit: 1, leaseMs: 60_000, nowMs: clock })
   db.prepare(`INSERT INTO source_links (repo, branch, checked_at) VALUES (?, ?, ?)`).run(REPO, 'legacy', new Date(clock).toISOString())
+  // the shared location: a project turned on, and a card naming two files
+  chooseSharedProjects(db, { all: false, names: ['alpha'] })
+  recordSharedCard(db, 'item', 'shared-card', 'alpha', [{ path: '/tmp/a.md', real_path: '/private/tmp/a.md' }, { path: '/tmp/b.md', real_path: '/private/tmp/b.md' }], new Date(clock).toISOString())
 
   // #411: an open message, a delivered one and two closed ones
   tick()
@@ -459,12 +465,21 @@ describe('snapshot domains (issue #297)', () => {
     for (const name of SNAPSHOTS) baseline[name] = await body(name)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const checked = { tables: new Set<string>(), moved: 0, unchanged: 0 }
+    // writes a CHECK constraint refuses, so they change nothing: the shared location keeps one row, id 1
+    const refused: string[] = []
 
     async function check(label: string, table: string, column: string | undefined, sql: string) {
       const before = Object.fromEntries(SNAPSHOTS.map((name) => [name, token(db, name)])) as Record<Snapshot, string>
       db.exec('SAVEPOINT mutation')
       try {
-        const changes = db.prepare(sql).run().changes
+        let changes: number
+        try {
+          changes = db.prepare(sql).run().changes
+        } catch (failure) {
+          if ((failure as { code?: string }).code !== 'SQLITE_CONSTRAINT_CHECK') throw failure
+          refused.push(label)
+          return
+        }
         expect(changes, `${label} changed no row`).toBeGreaterThan(0)
         checked.tables.add(table)
         for (const name of SNAPSHOTS) {
@@ -511,6 +526,7 @@ describe('snapshot domains (issue #297)', () => {
       await check(`every row deleted from ${table}`, table, undefined, `DELETE FROM ${table}`)
     }
     error.mockRestore()
+    expect(refused).toEqual(['shared_location.id (reversed)', 'a row inserted into shared_location'])
     // every table but the two skipped above was written, and both outcomes happened
     expect([...checked.tables].sort()).toEqual(tablesOf(db).filter((table) => !['snapshot_domains', 'sqlite_sequence'].includes(table)))
     expect(checked.moved).toBeGreaterThan(0)

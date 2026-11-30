@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  chooseSharedProjects, getSharedLocation, insertItem, listSharedFiles, openDb, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken, updateSharedCopy,
+  chooseSharedProjects, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCard, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken, updateSharedCopy,
   type SharedCopy,
 } from '../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared-location.js'
@@ -378,6 +378,51 @@ describe('outcomes (§6.5)', () => {
     expect(r.copy(real(a))).toMatchObject({ state: 'shared', attempts: 0 })
     expect(r.copy(real(b))).toMatchObject({ state: 'failed', reason: 'not_found', attempts: 2 })
     expect(r.copy(real(b)).next_try_at! - r.clock.t).toBe(3_600)
+  })
+})
+
+describe('stopping at once (§2 hard limit 2)', () => {
+  // both files shared once, then changed, so both copies wait with a Drive id the orphan rule keeps;
+  // the first upload of the next tick is held until `meanwhile` has run
+  async function heldBatch(meanwhile: (r: Rig, card: string, a: string) => void) {
+    const r = await rig()
+    const a = r.file('a.md', 'one')
+    const b = r.file('b.md', 'two')
+    const card = r.card([a, b])
+    const job = r.job()
+    await job.tick()
+    expect(files()).toHaveLength(2)
+    writeFileSync(a, 'one!')
+    writeFileSync(b, 'two!')
+    r.db.prepare(`UPDATE shared_copies SET state = 'waiting'`).run()
+    const upload = r.shared.provider.upload.bind(r.shared.provider)
+    let calls = 0
+    let release = () => {}
+    ;(r.shared.provider as { upload: typeof upload }).upload = async (...args) => {
+      calls += 1
+      if (calls === 1) await new Promise<void>((resolve) => { release = resolve })
+      return upload(...args)
+    }
+    const ticking = job.tick()
+    await waitUntil(() => calls === 1, 'the first upload')
+    meanwhile(r, card, a)
+    release()
+    await ticking
+    return { r, calls: () => calls, b }
+  }
+
+  it('turning the project off stops the copies this tick already listed', async () => {
+    const { r, calls, b } = await heldBatch((r) => expect(r.shared.chooseProjects({ all: false, names: [] })).toEqual({ ok: true }))
+    expect(calls()).toBe(1)
+    expect(files().map((f) => f.revisions)).toEqual([2, 1])
+    // Drive holds it, so the orphan rule keeps it, waiting, for a card that names it again
+    expect(r.copy(real(b))).toMatchObject({ state: 'waiting', remote_id: expect.any(String) })
+  })
+
+  it('a path that has just left its card is not uploaded', async () => {
+    const { r, calls, b } = await heldBatch((r, card, a) => recordSharedCard(r.db, 'item', card, 'app', [{ path: a, real_path: real(a) }], new Date(r.clock.t).toISOString()))
+    expect(calls()).toBe(1)
+    expect(r.copy(real(b)).state).toBe('waiting')
   })
 })
 

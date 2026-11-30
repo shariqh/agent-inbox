@@ -14,7 +14,7 @@ import { basename, dirname, extname } from 'node:path'
 import type Database from 'better-sqlite3'
 import {
   claimSharedLease, getSharedLocation, listDueSharedCopies, listSharedCandidates, listSharedRecheck, pruneSharedLinks, readSnapshotState,
-  recordSharedCard, resetSharedUploading, setSharedFolders, sharedNameTaken, takeSharedDayToken, updateSharedCopy,
+  recordSharedCard, resetSharedUploading, setSharedFolders, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
   type SharedCopy, type SharedCopyState,
 } from './store.js'
 import { fileStream, openLinkedFile } from './remote-file.js'
@@ -224,7 +224,7 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     const sent = { reason: null, attempts: 0, next_try_at: null, size: bytes.length, mtime_ms: mtime }
     if (copy.remote_id !== null && copy.link !== null && sum === copy.md5) return write(copy, copy.state, { state: 'shared', ...sent }), true
     if (!lease() || !takeSharedDayToken(db, hubDay(now()), bytes.length)) return false
-    if (!write(copy, copy.state, { state: 'uploading', reason: null })) return true
+    if (!startSharedUpload(db, copy.real_path, copy.state, iso())) return true
     try {
       const answer = await send(copy, bytes, signal)
       if (!lease()) throw new Halted('lease')

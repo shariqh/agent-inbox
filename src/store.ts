@@ -6999,6 +6999,16 @@ export function updateSharedCopy(db: Database.Database, realPath: string, expect
   return db.prepare(`UPDATE shared_copies SET ${sets.join(', ')} WHERE real_path = @real_path AND state = @expected`).run(values).changes === 1
 }
 
+/**
+ * Moves a copy from `expected` to uploading, only while a card of a project turned on still names it:
+ * a project turned off, or a path gone from its card, stops the upload at once (the orphan rule has
+ * already run for it). False when nothing was written.
+ */
+export function startSharedUpload(db: Database.Database, realPath: string, expected: SharedCopyState, nowIso: string): boolean {
+  return db.prepare(`UPDATE shared_copies AS c SET state = 'uploading', reason = NULL, updated_at = ?
+    WHERE real_path = ? AND state = ? AND ${LINKED_ON}`).run(nowIso, realPath, expected).changes === 1
+}
+
 /** Shared copies sent between the two times, inclusive, that a card of a project turned on names: the hourly recheck. */
 export function listSharedRecheck(db: Database.Database, sentBeforeMs: number, sentAfterMs: number): SharedCopy[] {
   return db.prepare(`SELECT * FROM shared_copies c WHERE state = 'shared' AND sent_at <= ? AND sent_at >= ? AND ${LINKED_ON}

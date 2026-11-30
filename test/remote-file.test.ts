@@ -170,10 +170,18 @@ describe('cardFilePaths: the file links a card draws, absolute or ~/', () => {
     ['as the plain path when the text has it encoded', P, '/Users/owner/docs/%73pec.md'],
     ['the home form when the text names the full path', P, '~/docs/spec.md'],
     ['a root the page does not link', '/dev/notes.md', '/dev/notes.md'],
-    ['across a space', '/Users/owner/My Documents/a.md', '/Users/owner/My'],
+    ['across a space, in a sentence', 'see /Users/owner/My Documents/a.md here', '/Users/owner/My'],
+    ['with spaces, in a sentence', 'see /Users/owner/My Documents/a.md here', '/Users/owner/My Documents/a.md'],
     ['another user\'s home', '~other/a.md', '~other/a.md'],
   ])('does not link it %s', (_name, text, path) => {
     expect(linkedIn(text)).not.toContain(path)
+  })
+
+  it('links a path with spaces that stands alone on its line, whole and only whole', () => {
+    const shot = '/Users/owner/Downloads/Site menu change (7a)/1-before-after.png'
+    const item = { id: ITEM, kind: 'note', title: 'Menu change', context: `Shots:\n- ${shot}\n- \`~/Desktop/Budget decisions.xlsx\`` }
+    expect(cardFilePaths(item, item)).toEqual([shot, '~/Desktop/Budget decisions.xlsx'])
+    expect(cardFilePaths(item, item)).not.toContain('/Users/owner/Downloads/Site')
   })
 
   it('never answers a repo-relative link, even where the card recorded its folder', () => {
@@ -243,6 +251,8 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
     '/etc/hosts.txt', '/private/etc/x.json', '/Library/Logs/x.log', '/var/log/system.log', '/Applications/X.app/Contents/Info.json',
     '/usr/share/notes.md', '/opt/tool/readme.md', '/System/Library/x.json', '/private/var/db/x.json',
     '/tmp/tmp-note.md', '/private/tmp/private-tmp.md', '/var/folders/ab/cd/T/folders.md', '/private/var/folders/ab/T/pv.md', '/Volumes/Disk/vol.md',
+    // a path with spaces alone on its line links whole on every side; a hidden or system one is still refused
+    '/Users/owner/Site menu (7a)/shot 1.png', '~/.secret notes/a b.md', '/etc/a b/c d.txt', '/Users/owner/a b/run me.sh',
   ]
   const { fileRequest, servablePath: mainServable } = hubFilesModule
 
@@ -272,6 +282,7 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
       '/Users/owner/col.md', '/Users/owner/range.md', '~/notes/plan.txt', '/Users/owner/LOGO.PNG', '/Users/owner/ü-plan.md',
       '/Users/owner/a%2Fb.md', '/Users/owner/md-link.md', '/Users/owner/code.md',
       '/tmp/tmp-note.md', '/private/tmp/private-tmp.md', '/var/folders/ab/cd/T/folders.md', '/private/var/folders/ab/T/pv.md',
+      '/Users/owner/Site menu (7a)/shot 1.png',
     ])
   })
 })
@@ -812,6 +823,8 @@ describe('GET /api/remote/file through the remote entry', () => {
     writeFileSync(join(docs, 'plan.txt'), 'row file')
     mkdirSync(join(home, '.private'))
     writeFileSync(join(home, '.private', 'notes.md'), 'hidden')
+    mkdirSync(join(home, 'Site menu change (7a)'))
+    writeFileSync(join(home, 'Site menu change (7a)', '1-before-after.png'), SHOT_BYTES)
     db = openDb(join(dir, 'inbox.db'))
     itemId = insertItem(db, {
       project: 'p', stream: 's', agent: 'a', kind: 'note',
@@ -836,6 +849,9 @@ describe('GET /api/remote/file through the remote entry', () => {
     await entry.close()
     db.close()
   })
+
+  // a picture's bytes that read back unchanged as UTF-8, so the raw response can be compared byte for byte
+  const SHOT_BYTES = Buffer.from('\u0089PNG\r\n\u001a\n é ü (7a) ✓\n', 'utf8')
 
   const get = (path: string, kind = 'item', id = itemId, extra: Array<[string, string]> = []) =>
     rawRequest(port, { target: target(kind, id, path), headers: deviceHeaders(laptop, extra) })
@@ -866,6 +882,18 @@ describe('GET /api/remote/file through the remote entry', () => {
     const row = await get(join(docs, 'plan.txt'), 'row', rowId)
     expect(row.status).toBe(200)
     expect(row.body).toBe('row file')
+  })
+
+  it('serves a picture in a folder named with spaces and parentheses, listed alone on its line, byte for byte', async () => {
+    const shot = join(home, 'Site menu change (7a)', '1-before-after.png')
+    const id = insertItem(db, { project: 'p', stream: 's', agent: 'a', kind: 'note', title: 'Menu change', context: `Shots:\n- ${shot}` })
+    const response = await get(shot, 'item', id)
+    expect(response.status).toBe(200)
+    expect(Buffer.from(response.body, 'utf8').equals(SHOT_BYTES)).toBe(true)
+    expect(response.headers['content-length']).toBe(String(SHOT_BYTES.length))
+    expect(response.headers['content-disposition']).toBe('attachment; filename="1-before-after.png"')
+    // the folder the old scanner cut it to is not linked
+    expect(await refusal(await get(shot.slice(0, shot.indexOf(' ')), 'item', id))).toEqual({ status: 404, body: { ok: false, reason: 'not_linked' } })
   })
 
   it('answers each refusal with one word and nothing else', async () => {

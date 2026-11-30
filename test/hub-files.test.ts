@@ -123,6 +123,18 @@ describe('fileRequest: exactly [{ kind, id, path }]', () => {
   })
 })
 
+// A path with spaces that stands alone on its line now links, and the hub serves it (#634). The
+// connecting Mac's app is not updated for that: today's main already takes it as it is.
+describe('a path with spaces and parentheses, in today\'s main', () => {
+  it('is a request, a servable path and a copy name as written', () => {
+    const shot = '/Users/owner/Downloads/Site menu change (7a)/1-before-after.png'
+    expect(fileRequest([{ kind: 'item', id: ITEM, path: shot }])).toEqual({ kind: 'item', id: ITEM, path: shot })
+    expect(servablePath(shot)).toBe(true)
+    expect(copyName(shot)).toBe('1-before-after.png')
+    expect(copyName("/Users/owner/x/menu (7a), owner's & co [1].png")).toBe("menu (7a), owner's & co [1].png")
+  })
+})
+
 describe('servablePath: the hub\'s rule, applied before anything is asked', () => {
   it.each([
     ['/Users/owner/docs/spec.md', true], ['~/notes/a.TXT', true],

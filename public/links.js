@@ -266,10 +266,52 @@ function relativeAt(value, slash, min, to, root) {
   }
 }
 
+// A path with spaces ("…/Site menu change (7a)/1-before-after.png") links only
+// when it is a whole line or list item by itself, at most in one pair of
+// backticks: absolute under a PATH_ROOTS root or under ~/, segments of a path's
+// characters plus single inner spaces and ( ) , ' & [ ], a last segment with an
+// extension, an optional :line, at most MAX_RELATIVE characters, and no
+// command line (a word starting with -, or &&). Anything else is decided by
+// the rules below, unchanged. The length is checked before anything is read.
+const SPACED_SEGMENT_RE = /^[\p{L}\p{N}\p{M}._~@%+\-(),'&[\]]+(?: [\p{L}\p{N}\p{M}._~@%+\-(),'&[\]]+)*$/u
+const SPACED_NAME_RE = /\.[\p{L}\p{N}]{1,8}$/u
+const SPACED_LINE_RE = /:(\d{1,7})(?::\d{1,7})?(?:-\d{1,7})?$/
+
+function spacedPathLine(value) {
+  let start = 0
+  let stop = value.length
+  while (start < stop && /\s/.test(value[start])) start++
+  while (stop > start && /\s/.test(value[stop - 1])) stop--
+  if (stop - start >= 2 && value[start] === '`' && value[stop - 1] === '`') {
+    start++
+    stop--
+  }
+  if (stop - start > MAX_RELATIVE) return null
+  while (stop > start && value[stop - 1] === '.') stop--
+  const text = value.slice(start, stop)
+  if (!text.includes(' ') || text.includes('&&') || text.split(' ').some((word) => word.startsWith('-'))) return null
+  const line = SPACED_LINE_RE.exec(text)
+  const path = line ? text.slice(0, line.index) : text
+  let body
+  if (path.startsWith('~/')) body = path.slice(2)
+  else {
+    const slash = path.indexOf('/', 1)
+    if (path[0] !== '/' || slash < 0 || !PATH_ROOTS.has(path.slice(1, slash))) return null
+    body = path.slice(slash + 1)
+  }
+  const segments = body.split('/')
+  const ok = (segment) => segment.length <= MAX_SEGMENT && !DOTS_RE.test(segment) && SPACED_SEGMENT_RE.test(segment)
+  if (!segments.every(ok) || !SPACED_NAME_RE.test(segments[segments.length - 1])) return null
+  return { kind: 'file', start, end: stop, text, path, line: line ? Number(line[1]) : null }
+}
+
 // Every reference and path in value[from, to), in order. The characters just
 // outside the run still decide its boundaries, so a link never ends inside a
 // token the next run continues. Relative paths only with a folder (ctx.root).
+// A whole run (a line or a list item) may be one path with spaces.
 export function findPlainLinks(value, from = 0, to = value.length, ctx = {}) {
+  const spaced = from === 0 && to === value.length ? spacedPathLine(value) : null
+  if (spaced) return [spaced]
   const found = []
   const root = repoRootOf(ctx)
   let min = from

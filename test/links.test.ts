@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fileLabel, findPlainLinks, githubRef, linkedHtml, webLabel } from '../public/links.js'
 import type { FoundLink } from '../public/links.js'
 import { renderStructuredText } from '../public/structured-text.js'
+import { cardLinks } from '../public/link-strip.js'
 
 const REPO = 'shariqh/agent-inbox'
 
@@ -135,8 +136,8 @@ describe('local file paths (issue #300)', () => {
     '/dev/null and /proc/1/status',
     '$HOME/x',
     '/Users/s/a.md#L12',
-    '/Users/s/My Documents/a.md',
-    '/Users/s/Project Notes.md',
+    'See /Users/s/My Documents/a.md here',
+    'See /Users/s/Project Notes.md here',
     '/^\\/Users\\//',
   ])('leaves %j plain', (text) => {
     expect(found(text)).toEqual([])
@@ -324,7 +325,7 @@ describe('repo-relative paths, only where the card knows its repository folder (
     // glued to a neighbour, or quoted as something else
     'see:docs/x.md', '**docs/x.md**', '<docs/x.md>', 'x/docs/../a.md',
     // a path that went on across a space: never its second half
-    '/Users/s/My Documents/a.md', '~/My Notes/x.md', 'docs/My Notes.md', 'docs/My Folder/notes.md',
+    'See /Users/s/My Documents/a.md here', 'See ~/My Notes/x.md here', 'docs/My Notes.md', 'docs/My Folder/notes.md',
     // an ellipsis stands for what was left out
     'docs/superpowers/specs/….md', '…/specs/x.md',
   ])('leaves %j plain', (text) => {
@@ -411,6 +412,107 @@ describe('repo-relative paths, only where the card knows its repository folder (
     expect(fileLabel(`/Users/s${slashes}x.md`)).toBe('x.md')
     expect(fileLabel(`/Users/s/dir${slashes}`)).toBe('dir/')
     expect(webLabel(`https://example.com${slashes}x`)).toBe('example.com/…/x')
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+// A path with spaces (a folder named "Site menu change (7a)") links whole only when it stands alone on
+// its line or list item: the run the scanner is given is the whole line, and nothing else is on it but
+// one pair of backticks. Anywhere else the rules above decide, unchanged.
+describe('a path with spaces, alone on its line', () => {
+  const P = '/Users/owner/Downloads/Site menu change (7a)/1-before-after.png'
+  const spaced = (length: number) => {
+    let path = '/Users/owner/'
+    while (path.length < length - 10) path += 'a b/'
+    return `${path}${'x'.repeat(length - path.length - 4)}.png`
+  }
+
+  it.each([
+    ['bare', P, P, P],
+    ['in one pair of backticks', `\`${P}\``, P, P],
+    ['with blank space around', `  ${P}\t`, P, P],
+    ['with a line', `${P}:12`, `${P}:12`, P],
+    ['with a line and a column', `${P}:12:3`, `${P}:12:3`, P],
+    ['with a trailing dot', `${P}.`, P, P],
+    ['under ~/', '~/Desktop/Budget decisions.xlsx', '~/Desktop/Budget decisions.xlsx', '~/Desktop/Budget decisions.xlsx'],
+    ['with a comma, an apostrophe, an ampersand and [1] in a folder', "/Users/owner/Shots, owner's & co [1]/a.png", "/Users/owner/Shots, owner's & co [1]/a.png", "/Users/owner/Shots, owner's & co [1]/a.png"],
+    ['with (7a), a comma, an apostrophe, an ampersand and [1] in the file name', "/Users/owner/x/menu (7a), owner's & co [1].png", "/Users/owner/x/menu (7a), owner's & co [1].png", "/Users/owner/x/menu (7a), owner's & co [1].png"],
+    ['of 1,024 characters', spaced(1024), spaced(1024), spaced(1024)],
+  ])('links it whole %s', (_name, text, linkText, path) => {
+    const links = findPlainLinks(text, 0, text.length, {})
+    expect(links.map((link) => [link.kind, link.text, link.kind === 'file' ? link.path : '']), text).toEqual([['file', linkText, path]])
+    const [link] = links
+    expect(text.slice(link!.start, link!.end)).toBe(linkText)
+  })
+
+  it('no longer links /Users/owner/Downloads/Site for the real case', () => {
+    const paths = (text: string) => findPlainLinks(text, 0, text.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))
+    expect(paths(P)).toEqual([P])
+    expect(paths(`\`${P}\``)).toEqual([P])
+    expect(paths(P)).not.toContain('/Users/owner/Downloads/Site')
+  })
+
+  it.each([
+    ['a bulleted item', `- ${P}`],
+    ['a numbered item', `1. ${P}`],
+    ['a paragraph line', `The shots:\n${P}\nend`],
+    ['a bulleted item in backticks', `* \`${P}\``],
+  ])('links it as %s through the renderer', (_name, text) => {
+    const found: FoundLink[] = []
+    const html = renderStructuredText(text, { found })
+    expect(found.map((link) => (link.kind === 'file' ? link.path : ''))).toEqual([P])
+    expect(html).toContain(`data-link-path="${P}"`)
+  })
+
+  it('gives two chips, labelled with the file names, for a context that lists two pictures', () => {
+    const second = '/Users/owner/Downloads/Site menu change (7a)/2 after, final.png'
+    const item = { id: 'i1', kind: 'note', title: 'Menu change', context: `Shots:\n- ${P}\n- \`${second}\`` }
+    expect(cardLinks(item, item, null).map((link) => [link.kind, link.label, link.path])).toEqual([
+      ['file', '1-before-after.png', P],
+      ['file', '2 after, final.png', second],
+    ])
+  })
+
+  it.each([
+    ['in a sentence', `See ${P} for the shot`, [['/Users/owner/Downloads/Site', '/Users/owner/Downloads/Site']]],
+    ['in a sentence, going on across a space', 'See /Users/owner/My Documents/report.pdf for details.', []],
+    ['after a label', `Shots: ${P}`, [['/Users/owner/Downloads/Site', '/Users/owner/Downloads/Site']]],
+    ['in a code span inside a sentence', `See \`${P}\` here`, [['/Users/owner/Downloads/Site', '/Users/owner/Downloads/Site']]],
+    ['two paths on a line', '/Users/owner/a b.md /Users/owner/c d.md', []],
+    ['two paths in backticks on a line', '`/Users/owner/a b.md` and `/Users/owner/c d.md`', []],
+    ['a command line in backticks', '`cd ~/Development/site && npm test`', [['~/Development/site', '~/Development/site']]],
+    ['an executable with its flags', '~/.agent-inbox/bin/tool --kind pr --report r.json', [['~/.agent-inbox/bin/tool', '~/.agent-inbox/bin/tool']]],
+    ['a spaced folder with no extension', '/Users/owner/My Documents', [['/Users/owner/My', '/Users/owner/My']]],
+    ['a spaced folder with a trailing slash', '/Users/owner/My Documents/', []],
+    ['a word starting with -', '/Users/owner/a -b/c.png', []],
+    ['&&', '/Users/owner/a && b/c.png', [['/Users/owner/a', '/Users/owner/a']]],
+    ['&& inside a name', '/Users/owner/a&&b c/d.png', []],
+    ['two spaces in a row', '/Users/owner/a  b/c.png', [['/Users/owner/a', '/Users/owner/a']]],
+    ['a segment ending in a space', '/Users/owner/a /c.png', []],
+    ['a segment starting with a space', '/Users/owner/a b/ c.png', []],
+    ['a root the page does not link', '/dev/a b/c.png', []],
+    ['an extension longer than 8', '/Users/owner/a b/c.toolongext', []],
+    ['over 1,024 characters', spaced(1025), []],
+  ])('leaves it as today %s', (_name, text, expected) => {
+    expect(findPlainLinks(text, 0, text.length, {}).map((link) => [link.kind === 'file' ? link.text : '', link.kind === 'file' ? link.path : '']), text).toEqual(expected)
+  })
+
+  it('leaves a repo-relative path with spaces plain', () => {
+    const text = 'docs/My Notes.md'
+    expect(findPlainLinks(text, 0, text.length, { root: '/Users/owner/repo' })).toEqual([])
+  })
+
+  it('reads only a whole run: a part of a line is decided as today', () => {
+    const text = `${P} and more`
+    expect(findPlainLinks(text, 0, P.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))).toEqual(['/Users/owner/Downloads/Site'])
+    const line = `x ${P}`
+    expect(findPlainLinks(line, 2, line.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))).toEqual(['/Users/owner/Downloads/Site'])
+  })
+
+  it('reads a long line in linear time', () => {
+    const hostile = `/Users/owner/${'a b'.repeat(200_000)}.png`
+    const started = performance.now()
+    expect(findPlainLinks(hostile, 0, hostile.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))).toEqual(['/Users/owner/a'])
     expect(performance.now() - started).toBeLessThan(500)
   })
 })

@@ -26,7 +26,7 @@ import { copilotPost } from './copilot-post.js'
 import { ConfigError, appendPrivate, localDate, readPrivate, writePrivate } from './files.js'
 import { fixed, home, readApiKey, strings } from './key-source.js'
 import type { KeySource } from './key-source.js'
-import { SERVER_NAME, findClaude, findCopilot, meshDir, meshFile, modelFits, readMesh, readServers } from './mesh-config.js'
+import { COPILOT_MODEL_RULE, SERVER_NAME, findClaude, findCopilot, meshDir, meshFile, modelFits, readMesh, readServers } from './mesh-config.js'
 import type { ServerEntry, ServerKindName, ServersRead } from './mesh-config.js'
 import { createRulesLoader } from './rules.js'
 import { codeSkill, unslopSkill } from './skills.js'
@@ -121,10 +121,13 @@ function backendOf(p: BackendProfile & { server?: unknown }, agent: AgentName, l
     const entry = lookup(p.server)
     if (!('kind' in entry)) return entry
     // the default models (chat-long, coder-next) would reach --model: a missing one is refused too
-    if (!modelFits(entry.kind, p.model)) {
+    const model: unknown = p.model
+    if (!modelFits(entry.kind, model)) {
+      // a Copilot name that starts with "-" is told that rule, the one it breaks
+      const copilotRule = typeof model === 'string' && model.startsWith('-') ? COPILOT_MODEL_RULE : 'its model must be a model name, 1 to 64 letters, digits, ".", "_", ":", "/" or "-"'
       throw new ConfigError(entry.kind === 'claude-code'
         ? `the ${agent} profile names the server ${p.server}, which is Claude Code on this Mac: its model must be haiku, sonnet or opus`
-        : `the ${agent} profile names the server ${p.server}, which is Copilot on this Mac: its model must be a model name, 1 to 64 letters, digits, ".", "_", ":", "/" or "-"`)
+        : `the ${agent} profile names the server ${p.server}, which is Copilot on this Mac: ${copilotRule}`)
     }
     return { kind: entry.kind, server: p.server }
   }

@@ -7,7 +7,7 @@
 // to the same verdicts in the same words), and the readers status, remove, server and call use.
 // Node core and the config reader only; only meshctl imports it.
 import { join } from 'node:path'
-import { SERVER_NAME, kindOf, modelFits, readPrivate, readServers, type ServerKindName } from './mesh-config.js'
+import { COPILOT_MODEL_RULE, SERVER_NAME, kindOf, modelFits, readPrivate, readServers, type ServerKindName } from './mesh-config.js'
 
 export type MadeCard = { name: string; description: string; instructions: string; server: string; model: string }
 /** What servers.json holds under a name: a Claude Code or Copilot server, an address server, or nothing. */
@@ -66,7 +66,9 @@ export function parseMadeCard(text: string, id: string, kind: ServerKind, stored
   if (serverKind === undefined) return { refused: RULES.noServer }
   const claude = serverKind === 'claude-code'
   if (model === undefined && !claude) return { refused: RULES.needsModel }
-  if (model !== undefined && !modelFits(serverKind, model)) return { refused: claude ? RULES.claudeModel : RULES.model }
+  if (model !== undefined && !modelFits(serverKind, model)) {
+    return { refused: claude ? RULES.claudeModel : serverKind === 'copilot' && typeof model === 'string' && model.startsWith('-') ? COPILOT_MODEL_RULE : RULES.model }
+  }
   return { card: { name, description: description.trim(), instructions, server, model: (model as string | undefined) ?? 'sonnet' } }
 }
 

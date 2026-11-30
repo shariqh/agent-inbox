@@ -431,7 +431,11 @@ describe('a profile that names a Copilot server (Copilot as a model server)', ()
       for (const model of [undefined, '', 'gpt 6', 7, '-x', '--yolo']) {
         profile(dir, agentName, { ...base, server: 'pilot', ...(model === undefined ? {} : { model }) })
         const error = await copilotAgent(dir, agentName, { stdout: 'x\n' }).then(() => undefined, (e: Error) => e)
-        expect(error?.message, String(model)).toBe(`the ${agentName} profile names the server pilot, which is Copilot on this Mac: its model must be a model name, 1 to 64 letters, digits, ".", "_", ":", "/" or "-"`)
+        // a name that reads as a switch is told the rule it breaks
+        const rule = typeof model === 'string' && model.startsWith('-')
+          ? 'a Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-"'
+          : 'its model must be a model name, 1 to 64 letters, digits, ".", "_", ":", "/" or "-"'
+        expect(error?.message, String(model)).toBe(`the ${agentName} profile names the server pilot, which is Copilot on this Mac: ${rule}`)
       }
       profile(dir, agentName, { ...base, server: 'pilot', model: 'gpt-6.1-terra' })
       const none = await copilotAgent(dir, agentName, { stdout: 'x\n' }, '/nonexistent-planted').then(() => undefined, (e: Error) => e)

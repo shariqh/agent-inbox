@@ -945,8 +945,8 @@ describe('meshctl add, set, list, status and enable with a Copilot server (Copil
     expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'bad model', '--apply').err).toBe('Refused: a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-". Nothing changed.\n')
     expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'gpt-6-luna', '--apply').code).toBe(0)
     expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })
-    // a name that reads as a switch is malformed, with the same words, on every path
-    const MALFORMED = 'Refused: a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-". Nothing changed.\n'
+    // a name that reads as a switch is refused with the Copilot rule, on every path
+    const MALFORMED = 'Refused: a Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-". Nothing changed.\n'
     expect(t.enable('unslop-code', '--server', 'pilot', '--model', '-x', '--apply').err).toBe(MALFORMED)
     expect(t.enable('unslop-code', '--model', '-x', '--apply').err).toBe(MALFORMED)
     expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })

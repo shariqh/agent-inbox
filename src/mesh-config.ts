@@ -314,6 +314,8 @@ export const kindOf = (entry: ServerEntry): ServerKindName | 'address' => ('kind
  */
 export const modelFits = (kind: ServerKindName | 'address', model: unknown): model is string =>
   typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model) && !(kind === 'copilot' && model.startsWith('-')))
+/** The words for a Copilot model name refused because it starts with "-" (one that reads as a switch). */
+export const COPILOT_MODEL_RULE = 'a Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-"'
 
 /** The kind of a server's key source, the only thing about it meshctl prints. */
 export const keyKind = (entry: ServerEntry): 'file' | 'command' | 'env' | 'none' =>

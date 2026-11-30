@@ -81,7 +81,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { createServer as createNetServer } from 'node:net'
 import type { LookupFunction } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { CLAUDE_MODELS, MESH_SCHEMA, MODEL_NAME, SERVERS_MAX, SERVERS_REASONS, SERVER_NAME, baseUrlRefusal, cardCopyFile, inTailnet, isKeySource, keyKind, kindOf, modelFits, loopbackPort, meshDir, meshFile, readCardCopy, readMesh, readPrivate, readServers, readTokenFile, removeCardCopy, requestPostEndpoint, serversFile, serversText, writeCardCopy, cardsFolderRefused } from './mesh-config.js'
+import { CLAUDE_MODELS, COPILOT_MODEL_RULE, MESH_SCHEMA, MODEL_NAME, SERVERS_MAX, SERVERS_REASONS, SERVER_NAME, baseUrlRefusal, cardCopyFile, inTailnet, isKeySource, keyKind, kindOf, modelFits, loopbackPort, meshDir, meshFile, readCardCopy, readMesh, readPrivate, readServers, readTokenFile, removeCardCopy, requestPostEndpoint, serversFile, serversText, writeCardCopy, cardsFolderRefused } from './mesh-config.js'
 import type { KeySource, MeshDocument, MeshRead, ServerEntry, ServerKindName } from './mesh-config.js'
 import { addSummary, cardEndpoint, cardSha256, cardSummary, checkedCard, fetchAddedCard, placeRefusal, reachOf, signatureRefusal, signedLine, type CardSummary } from './mesh-add.js'
 import { BUILT_IN_AGENTS, addedEntry, addedPlace, idFromName, idRefusal } from './mesh-entry.js'
@@ -832,7 +832,8 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
       const named = typeof existing === 'object' ? namedServer(existing.p) : copied && 'server' in copied ? copied.server : undefined
       const kind = named === undefined ? undefined : serverKind(named)
       if (model !== undefined && kind === 'claude-code') return { refused: `the server ${named} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
-      if (model !== undefined && kind === 'copilot' && !modelFits(kind, model)) return { refused: MODEL_MALFORMED }
+      // the name passed MODEL_NAME above: a Copilot refusal here is one that starts with "-"
+      if (model !== undefined && kind === 'copilot' && !modelFits(kind, model)) return { refused: COPILOT_MODEL_RULE }
       // a new profile copying a Copilot server would otherwise get the template's model
       if (model === undefined && kind === 'copilot' && existing === 'missing') return { refused: COPILOT_NEEDS_MODEL }
       return { model }
@@ -845,7 +846,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
     if (kind === 'address') return { server, model }
     if (model !== undefined) {
       if (modelFits(kind, model)) return { server, model }
-      return { refused: kind === 'copilot' ? MODEL_MALFORMED : `the server ${server} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+      return { refused: kind === 'copilot' ? COPILOT_MODEL_RULE : `the server ${server} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
     }
     const existing = readProfile(profilePath)
     const kept = typeof existing === 'object' && modelFits(kind, existing.p['model'])

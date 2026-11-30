@@ -7,7 +7,7 @@
 // server's name in servers.json) and `model` (optional for a Claude Code server, where it is
 // sonnet; a plain name for any other server, Copilot's included). The stored description,
 // `<mesh dir>/mesh/agents/<id>.json`, is the same object with `"schema": 1` and the model always written. A refusal names the key and the rule, never a value.
-import { SERVER_NAME, modelFits } from './mesh-config.js'
+import { COPILOT_MODEL_RULE, SERVER_NAME, modelFits } from './mesh-config.js'
 import type { ServerKindName } from './mesh-config.js'
 
 export type MadeCard = { name: string; description: string; instructions: string; server: string; model: string }
@@ -56,7 +56,9 @@ export function checkMadeCard(value: unknown, id: string, kind: ServerKind, stor
   if (serverKind === undefined) return { refused: RULES.noServer }
   const claude = serverKind === 'claude-code'
   if (model === undefined && !claude) return { refused: RULES.needsModel }
-  if (model !== undefined && !modelFits(serverKind, model)) return { refused: claude ? RULES.claudeModel : RULES.model }
+  if (model !== undefined && !modelFits(serverKind, model)) {
+    return { refused: claude ? RULES.claudeModel : serverKind === 'copilot' && typeof model === 'string' && model.startsWith('-') ? COPILOT_MODEL_RULE : RULES.model }
+  }
   return { card: { name, description: description.trim(), instructions, server, model: (model as string | undefined) ?? 'sonnet' } }
 }
 

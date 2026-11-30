@@ -1,7 +1,7 @@
 // The shared location's job (spec §3, §5.2, §6.4, §6.5, §8.2): real SQLite, the loopback stand-in for
 // Google, the test vault, a scratch home, an injected clock and retryScale 0.001. Every tick is run by
 // the test (the job's own first tick is pushed far away), so nothing runs between assertions.
-import { appendFileSync, mkdirSync, utimesSync, writeFileSync, unlinkSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,16 +17,25 @@ import { FAKE_CLIENT, startFakeGoogle, type FakeGoogle } from './fake-google.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
-// a seam into the file read, so a test can make a file change while it is read
-const hooks = vi.hoisted(() => ({ failRead: false }))
+// a seam into the file open and read, so a test can act between them, or make a file change while it is read
+const hooks = vi.hoisted(() => ({ failRead: false, onRead: null as (() => void) | null, afterOpen: null as ((path: string) => void) | null }))
 vi.mock('../src/remote-file.js', async (original) => {
   const real = await original<typeof import('../src/remote-file.js')>()
   const { closeSync } = await import('node:fs')
-  return { ...real, fileStream: (...args: Parameters<typeof real.fileStream>) => {
-    if (!hooks.failRead) return real.fileStream(...args)
-    closeSync(args[0])
-    return new ReadableStream({ pull: (c) => c.error(new Error('the file changed while it was read')) })
-  } }
+  return {
+    ...real,
+    openLinkedFile: (...args: Parameters<typeof real.openLinkedFile>) => {
+      const opened = real.openLinkedFile(...args)
+      hooks.afterOpen?.(args[0])
+      return opened
+    },
+    fileStream: (...args: Parameters<typeof real.fileStream>) => {
+      hooks.onRead?.()
+      if (!hooks.failRead) return real.fileStream(...args)
+      closeSync(args[0])
+      return new ReadableStream({ pull: (c) => c.error(new Error('the file changed while it was read')) })
+    },
+  }
 })
 
 let fake: FakeGoogle
@@ -48,6 +57,8 @@ interface Rig {
 const rigs: Rig[] = []
 beforeEach(async () => {
   hooks.failRead = false
+  hooks.onRead = null
+  hooks.afterOpen = null
   await fetch(`${fake.url}/_reset`, { method: 'POST' })
 })
 afterEach(() => {
@@ -237,6 +248,7 @@ describe('copies (§3, §6.4, §8.2)', () => {
     r.card([r.file('a.md')])
     await r.job().tick()
     const first = getSharedLocation(r.db).root_id!
+    const firstApp = getSharedLocation(r.db).folders.app
     fake.trash(first)
     // a restart: the old job's lease runs out
     r.jobs.pop()!.stop()
@@ -247,6 +259,9 @@ describe('copies (§3, §6.4, §8.2)', () => {
     expect(s.root_id).not.toBe(first)
     expect(folders().filter((f) => f.name === 'Agent Inbox' && !f.trashed)).toEqual([expect.objectContaining({ id: s.root_id })])
     expect(files().find((f) => f.name === 'b.md')!.parents).toEqual([s.folders.app])
+    // a new root starts with no project folders: the old one sits in the bin
+    expect(s.folders.app).not.toBe(firstApp)
+    expect(folders().find((f) => f.id === s.folders.app)!.parents).toEqual([s.root_id])
   })
 
   it('writes nothing in three ticks on a fresh hub, nor when connected with no project on', async () => {
@@ -382,6 +397,8 @@ describe('outcomes (§6.5)', () => {
     const job = r.job()
     await job.tick()
     expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'refused', link: null, remote_id: files()[0]!.id })
+    // 6 hours (retryScale 0.001)
+    expect(r.copy(real(path)).next_try_at! - r.clock.t).toBe(21_600)
     due(r, path)
     fake.fail({ route: 'put', count: 1, md5: '0'.repeat(32) })
     await job.tick()
@@ -409,6 +426,327 @@ describe('outcomes (§6.5)', () => {
     expect(r.copy(real(a))).toMatchObject({ state: 'shared', attempts: 0 })
     expect(r.copy(real(b))).toMatchObject({ state: 'failed', reason: 'not_found', attempts: 2 })
     expect(r.copy(real(b)).next_try_at! - r.clock.t).toBe(3_600)
+  })
+})
+
+describe('what the first tests left loose (the checkers’ surviving mutants)', () => {
+  const due = (r: Rig, path: string) => { r.clock.t = Math.max(r.clock.t, r.copy(real(path)).next_try_at ?? 0) }
+  const starts = () => fake.state().log.filter((e) => e.method === 'POST' && e.path === '/upload/drive/v3/files').length
+
+  it('starts at most 5 copies, and none after 60 s, in a tick', async () => {
+    const r = await rig()
+    r.card(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => r.file(`${n}.md`)))
+    await r.job().tick()
+    expect(files()).toHaveLength(5)
+    const slow = await rig()
+    slow.card([slow.file('a.md'), slow.file('b.md')])
+    hooks.onRead = () => { slow.clock.t += 61_000 }
+    await slow.job().tick()
+    expect(files()).toHaveLength(6)
+  })
+
+  it('rechecks at most once an hour, and only copies sent in the last 14 days', async () => {
+    const r = await rig()
+    const path = r.file('a.md', 'one')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    r.clock.t += 61 * 60_000
+    r.card([r.file('b.md')])
+    await job.tick()
+    // half an hour after that recheck, a change and a scan: no recheck yet
+    r.clock.t += 30 * 60_000
+    writeFileSync(path, 'one two')
+    r.card([r.file('c.md')])
+    await job.tick()
+    expect(files().find((f) => f.name === 'a.md')!.revisions).toBe(1)
+    // a copy sent 15 days ago is not rechecked
+    r.clock.t += 15 * 24 * 3_600_000
+    r.card([r.file('d.md')])
+    await job.tick()
+    expect(files().find((f) => f.name === 'a.md')!.revisions).toBe(1)
+  })
+
+  it('backs off 30 s, 2, 10 and 30 minutes, then an hour', async () => {
+    const r = await rig({ fetchImpl: (input, init) => (init?.method === 'PUT' ? Promise.reject(new Error('down')) : fetch(input, init)) })
+    const path = r.file('a.md')
+    r.card([path])
+    const job = r.job()
+    const waits: number[] = []
+    for (let i = 0; i < 6; i++) {
+      await job.tick()
+      waits.push(r.copy(real(path)).next_try_at! - r.clock.t)
+      due(r, path)
+    }
+    // retryScale 0.001: seconds become milliseconds, plus up to one of jitter
+    expect(waits.map((w, i) => w - [30, 120, 600, 1_800, 3_600, 3_600][i]!).every((d) => d === 0 || d === 1)).toBe(true)
+  })
+
+  it('a file swapped after it was opened, or for a link elsewhere, is not_found and sends nothing', async () => {
+    const r = await rig()
+    const a = r.file('a.md', 'one')
+    const other = r.file('other.md', 'two')
+    r.card([a])
+    hooks.afterOpen = (path) => {
+      if (path !== real(a)) return
+      hooks.afterOpen = null
+      renameSync(other, a)
+    }
+    await r.job().tick()
+    expect(r.copy(real(a))).toMatchObject({ state: 'failed', reason: 'not_found' })
+    expect(files()).toEqual([])
+
+    const s = await rig()
+    const b = s.file('b.md', 'BBB')
+    const secret = s.file('elsewhere/private.md', 'private')
+    s.card([b])
+    let state: ReturnType<SharedLocation['state']> = 'needs_reconnect'
+    const job = s.job({ ...s.shared, state: () => state })
+    await job.tick()
+    unlinkSync(b)
+    symlinkSync(secret, b)
+    state = 'connected'
+    await job.tick()
+    expect(s.copy(real(b))).toMatchObject({ state: 'failed', reason: 'not_found' })
+    expect(files()).toEqual([])
+  })
+
+  it('names a project’s folder without slashes or control characters, at most 100 characters, else Project', async () => {
+    const r = await rig({ projects: [] })
+    chooseSharedProjects(r.db, { all: true, names: [] })
+    r.card([r.file('a.md')], { project: 'we/b\\x\u0001y' })
+    r.card([r.file('b.md')], { project: 'p'.repeat(150) })
+    r.card([r.file('c.md')], { project: '/\\' })
+    await r.job().tick()
+    expect(folders().map((f) => f.name).sort()).toEqual(['Agent Inbox', 'Project', 'p'.repeat(100), 'webxy'].sort())
+  })
+
+  it('a new job checks a project folder before its first upload into it', async () => {
+    const r = await rig()
+    r.card([r.file('a.md')])
+    await r.job().tick()
+    fake.trash(getSharedLocation(r.db).folders.app!)
+    r.jobs.pop()!.stop()
+    r.clock.t += 5 * 60_000 + 1
+    r.card([r.file('b.md')])
+    await r.job().tick()
+    expect(files().find((f) => f.name === 'b.md')!.parents).toEqual([getSharedLocation(r.db).folders.app])
+    // no upload was started into the binned folder
+    expect(starts()).toBe(2)
+  })
+
+  it('a folder Drive says is gone is forgotten, and the root checked again', async () => {
+    const r = await rig()
+    r.card([r.file('a.md')])
+    const job = r.job()
+    await job.tick()
+    const first = getSharedLocation(r.db).folders.app
+    fake.fail({ route: 'start', count: 1, status: 404 })
+    const b = r.file('b.md')
+    r.card([b])
+    await job.tick()
+    expect(r.copy(real(b)).state).toBe('shared')
+    expect(getSharedLocation(r.db).folders.app).not.toBe(first)
+    // both binned in the middle of a job: the root is made again too
+    fake.trash(getSharedLocation(r.db).folders.app!)
+    fake.trash(getSharedLocation(r.db).root_id!)
+    const c = r.file('c.md')
+    r.card([c])
+    await job.tick()
+    expect(r.copy(real(c)).state).toBe('shared')
+    expect(folders().filter((f) => f.name === 'Agent Inbox' && !f.trashed)).toHaveLength(1)
+  })
+
+  it('takes a copy with no checksum from Drive, and never keeps a checksum a mismatch put in doubt', async () => {
+    const r = await rig()
+    const path = r.file('a.md', 'one')
+    r.card([path])
+    fake.fail({ route: 'put', count: 1, md5: null })
+    const job = r.job()
+    await job.tick()
+    expect(r.copy(real(path)).state).toBe('shared')
+    const id = files()[0]!.id
+    writeFileSync(path, 'two')
+    updateSharedCopy(r.db, real(path), 'shared', { state: 'waiting' })
+    fake.fail({ route: 'put', count: 1, md5: '0'.repeat(32) })
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'mismatch' })
+    // the file goes back to what was last confirmed: Drive holds the doubtful copy, so it is sent again
+    writeFileSync(path, 'one')
+    due(r, path)
+    await job.tick()
+    expect(fake.bytes(id)!.toString()).toBe('one')
+  })
+
+  it('a nudge after Disconnect aborts the upload in flight', async () => {
+    let aborted = false
+    let held = false
+    const r = await rig({ fetchImpl: (input, init) => {
+      if (init?.method !== 'PUT' || held) return fetch(input, init)
+      held = true
+      return new Promise<Response>((_resolve, reject) => init.signal!.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')) }))
+    } })
+    r.card([r.file('a.md')])
+    const job = r.job()
+    r.shared.onChange(() => job.nudge())
+    const ticking = job.tick()
+    await waitUntil(() => held, 'the PUT')
+    await r.shared.disconnect()
+    await Promise.race([ticking, new Promise((resolve) => setTimeout(resolve, 2_000))])
+    expect(aborted).toBe(true)
+  })
+
+  it('writes nothing while disconnected with a project still on, and uploads nothing while a reconnect is needed', async () => {
+    const r = await rig()
+    await r.shared.disconnect()
+    r.card([r.file('a.md')])
+    const changes = () => r.db.prepare('SELECT total_changes()').pluck().get()
+    const before = changes()
+    const job = r.job()
+    for (let i = 0; i < 3; i++) await job.tick()
+    expect(changes()).toBe(before)
+    const s = await rig()
+    const path = s.file('b.md')
+    s.card([path])
+    await s.job({ ...s.shared, state: () => 'needs_reconnect' }).tick()
+    expect(files()).toEqual([])
+    expect(getSharedLocation(s.db).day_count).toBe(0)
+    expect(s.copy(real(path)).state).toBe('waiting')
+  })
+
+  it('stores the mtime it sent, replaces a copy that has no link, and leaves an untouched file alone at a recheck', async () => {
+    const r = await rig()
+    const path = r.file('a.md', 'one')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    expect(r.copy(real(path)).mtime_ms).toBe(Math.floor(statSync(path).mtimeMs))
+    const stamped = r.copy(real(path)).updated_at
+    r.clock.t += 61 * 60_000
+    await job.tick()
+    expect(r.copy(real(path)).updated_at).toBe(stamped)
+    updateSharedCopy(r.db, real(path), 'shared', { state: 'waiting', link: null })
+    await job.tick()
+    expect(r.copy(real(path)).link).toBe(`${fake.url}/file/d/${files()[0]!.id}/view`)
+    expect(files()[0]!.revisions).toBe(2)
+  })
+
+  it('a touched file found the same at a recheck stays shared, even while a reconnect is needed', async () => {
+    const r = await rig()
+    const path = r.file('a.md', 'one')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    r.clock.t += 61 * 60_000
+    utimesSync(path, new Date(r.clock.t), new Date(r.clock.t))
+    r.shared.markNeedsReconnect()
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', mtime_ms: Math.floor(statSync(path).mtimeMs) })
+  })
+
+  it('takes no day token when the lease is lost before an upload', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    hooks.onRead = () => {
+      hooks.onRead = null
+      r.clock.t += 5 * 60_000 + 1
+      claimSharedLease(r.db, 'another viewer', r.clock.t, 300_000)
+    }
+    await r.job().tick()
+    expect(getSharedLocation(r.db).day_count).toBe(0)
+    expect(r.copy(real(path)).state).toBe('waiting')
+  })
+
+  it('renews its lease only when under 4 minutes are left', async () => {
+    const r = await rig()
+    const job = r.job()
+    await job.tick()
+    const until = getSharedLocation(r.db).lease_until
+    r.clock.t += 60_000
+    await job.tick()
+    expect(getSharedLocation(r.db).lease_until).toBe(until)
+    r.clock.t += 1_000
+    await job.tick()
+    expect(getSharedLocation(r.db).lease_until).toBe(r.clock.t + 300_000)
+  })
+
+  it('a replace whose file is gone clears the old link as well as the id', async () => {
+    let offline = false
+    const r = await rig({ fetchImpl: (input, init) => (offline && init?.method === 'PUT' ? Promise.reject(new Error('down')) : fetch(input, init)) })
+    const path = r.file('a.md', 'one')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    appendFileSync(path, ' two')
+    r.clock.t += 61 * 60_000
+    fake.fail({ route: 'patch', count: 1, status: 404 })
+    offline = true
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'offline', remote_id: null, link: null })
+  })
+
+  it('logs counts only', async () => {
+    const r = await rig()
+    r.card([r.file('a.md')])
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await r.job().tick()
+      expect(log.mock.calls).toEqual([['shared location: 1 handled']])
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('runs no second tick over one in flight', async () => {
+    const put = { held: false, release: () => {} }
+    const r = await rig({ fetchImpl: (input, init) => (init?.method === 'PUT' && !put.held
+      ? (put.held = true, new Promise<Response>((resolve) => { put.release = () => resolve(fetch(input, init)) }))
+      : fetch(input, init)) })
+    r.card([r.file('a.md')])
+    const job = r.job()
+    const first = job.tick()
+    await waitUntil(() => put.held, 'the PUT')
+    r.card([r.file('b.md')])
+    await job.tick()
+    expect(files()).toEqual([])
+    put.release()
+    await first
+  })
+
+  it('stops reading at once when stopped mid-read, with no failure counted', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    const job = r.job()
+    hooks.failRead = true
+    hooks.onRead = () => job.stop()
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0 })
+  })
+
+  it('ticks first after 5 s, then every 15 s, on timers that keep no process alive', async () => {
+    const r = await rig()
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    r.job()
+    expect((spy.mock.results.at(-1)!.value as NodeJS.Timeout).hasRef()).toBe(false)
+    spy.mockRestore()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let reads = 0
+      r.jobs.push(startSharedUploader(r.db, r.shared, { home: r.home, now: () => { reads += 1; return r.clock.t }, retryScale: 0.001 }))
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(reads).toBe(0)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reads).toBeGreaterThan(0)
+      const after = reads
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(reads).toBe(after)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reads).toBeGreaterThan(after)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

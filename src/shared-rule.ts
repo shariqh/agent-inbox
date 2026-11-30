@@ -26,13 +26,14 @@ const strictlyUnder = (path: string, root: string): boolean => path.startsWith(r
  * Documents; or the card's project folder (its real path), which counts only when strictly inside
  * the real home or a temp root, so a project folder of the home itself or of `/` adds nothing.
  */
-export function insideSharedFolders(real: string, where: { realHome: string; repoRoot: string | null }): boolean {
-  if (SHARED_TEMP_ROOTS.some((root) => real.startsWith(root))) return true
+export function insideSharedFolders(real: string, where: { realHome: string; repoRoot: string | null; tempRoots?: readonly string[] }): boolean {
+  const temps = where.tempRoots ?? SHARED_TEMP_ROOTS
+  if (temps.some((root) => real.startsWith(root))) return true
   const home = where.realHome.startsWith('/') && where.realHome !== '/' ? folder(where.realHome) : null
   if (home !== null && HOME_FOLDERS.some((name) => real.startsWith(home + name))) return true
   const repo = where.repoRoot
   if (repo === null || !repo.startsWith('/')) return false
-  const roots = home === null ? SHARED_TEMP_ROOTS : [home, ...SHARED_TEMP_ROOTS]
+  const roots = home === null ? temps : [home, ...temps]
   return roots.some((root) => strictlyUnder(folder(repo), root)) && real.startsWith(folder(repo))
 }
 
@@ -44,11 +45,15 @@ const realOrNull = (path: string): string | null => {
   }
 }
 
-/** The card's files the shared location may copy, each as the card names it and by its real path. */
+/**
+ * The card's files the shared location may copy, each as the card names it and by its real path.
+ * `tempRoots` is for tests, which run in scratch folders that are themselves under a temp root.
+ */
 export function sharedCardFiles(
   entity: Parameters<typeof cardFilePaths>[0],
   identity: Parameters<typeof cardFilePaths>[1],
   home: string,
+  tempRoots: readonly string[] = SHARED_TEMP_ROOTS,
 ): Array<{ path: string; real_path: string }> {
   const realHome = realOrNull(home) ?? home
   const root = (identity as { repo_root?: unknown } | null)?.repo_root
@@ -59,7 +64,7 @@ export function sharedCardFiles(
     if (!servablePath(path)) continue
     const real = realOrNull(path.startsWith('~/') ? join(home, path.slice(2)) : path)
     if (real === null || hiddenPath(real) || appDataPath(real, realHome) || !documentName(real.slice(real.lastIndexOf('/') + 1))) continue
-    if (insideSharedFolders(real, { realHome, repoRoot })) files.push({ path, real_path: real })
+    if (insideSharedFolders(real, { realHome, repoRoot, tempRoots })) files.push({ path, real_path: real })
   }
   return files
 }

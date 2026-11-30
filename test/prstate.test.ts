@@ -761,6 +761,12 @@ describe('the poller runs in the viewer process only', () => {
       .filter((name) => /startSharedUploader\(/.test(read(`src/${name}`)))
     expect(starters).toEqual(['viewer-server.ts'])
     expect(read('src/viewer.ts')).not.toMatch(/startSharedUploader|shared-uploader/)
+    // src/viewer-server.ts runs on import (it listens), so its wiring is pinned by its text: the job only
+    // where the feature is on, nudged by every change of the service; the test vault only with a valid
+    // test switch, and nothing at all with an invalid one
+    const server = read('src/viewer-server.ts')
+    expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
+    expect(server).toContain('vault: sharedTest === undefined ? appVault : sharedOrigin === null ? null : appVault ?? testVault(),')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {

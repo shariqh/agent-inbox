@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readSealedFile, SEALED_FILE, sharedTestOrigin, takeVault, testVault, writeSealedFile, type SealedFile, type Vault } from '../src/shared-vault.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -85,7 +85,8 @@ describe('the vault main hands the viewer', () => {
     expect(takeVault()).toBe(vault)
     expect(key in slot).toBe(false)
     expect(takeVault()).toBeNull()
-    for (const bad of [null, 'vault', { available: () => true, seal: (t: string) => t }, { available: true, seal: () => '', open: () => '' }]) {
+    for (const bad of [null, 'vault', { available: () => true, seal: (t: string) => t }, { available: true, seal: () => '', open: () => '' },
+      { available: () => true, seal: 'x', open: () => '' }]) {
       slot[key] = bad
       expect(takeVault(), JSON.stringify(bad)).toBeNull()
       expect(key in slot).toBe(false)
@@ -162,6 +163,26 @@ describe('the sealed file', () => {
       make(file)
       expect(readSealedFile(file), name).toEqual({ ok: false, reason: 'unreadable' })
     }
+  })
+
+  it('refuses a file another user owns, a field that is not UTF-8, and a saving time over 64 characters', () => {
+    const file = place()
+    put(file, JSON.stringify(sealed()))
+    const uid = process.getuid!()
+    const spy = vi.spyOn(process, 'getuid').mockReturnValue(uid + 1)
+    try {
+      expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(readSealedFile(file).ok).toBe(true)
+    const text = JSON.stringify(sealed({ client_id: 'aXb' }))
+    put(file, Buffer.concat([Buffer.from(text.slice(0, text.indexOf('aXb') + 1)), Buffer.from([0xff]), Buffer.from(text.slice(text.indexOf('aXb') + 2))]))
+    expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })
+    put(file, JSON.stringify(sealed({ saved_at: 'x'.repeat(65) })))
+    expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })
+    put(file, JSON.stringify(sealed({ saved_at: 'x'.repeat(64) })))
+    expect(readSealedFile(file).ok).toBe(true)
   })
 
   it('a FIFO is refused without waiting for a writer', () => {

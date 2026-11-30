@@ -773,6 +773,13 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
     expect(fresh.calls.filter((call) => call.startsWith('safeStorage.'))).toEqual([])
   })
 
+  it('a spawned viewer gets no vault: its environment is the owner token alone on top of main’s', () => {
+    const main = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8')
+    const spawn = main.slice(main.indexOf('function spawnViewer() {'), main.indexOf('\n}\n', main.indexOf('function spawnViewer() {')))
+    expect(spawn).toContain('    env: { ...process.env, AGENT_INBOX_OWNER_TOKEN: OWNER_TOKEN },\n')
+    expect(spawn).not.toMatch(/vault|shared/i)
+  })
+
   it('sets the vault before the viewer’s import and removes it after, also when the import throws', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'log').mockImplementation(() => {})

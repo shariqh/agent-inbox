@@ -342,6 +342,116 @@ describe('Disconnect (§5.1)', () => {
   })
 })
 
+describe('what the first tests left loose (the checkers’ surviving mutants)', () => {
+  it('a Disconnect while who-am-I is in flight wins: no late connect, the token revoked and dropped', async () => {
+    let held = false
+    let release = () => {}
+    const r = rig({ fetchImpl: (input, init) => {
+      if (!held && String(input).includes('/drive/v3/about')) {
+        held = true
+        return new Promise<Response>((resolve) => { release = () => resolve(fetch(input, init)) })
+      }
+      return fetch(input, init)
+    } })
+    await r.shared.connect(client)
+    fake.approve(r.shared.status().code!.user_code)
+    const timer = r.timers.find((t) => t.live)!
+    timer.live = false
+    r.clock.t += timer.ms
+    timer.fn()
+    await waitUntil(() => held, 'who-am-I')
+    // the Cancel: the sign-in is still waiting for its account check
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false })
+    release()
+    await waitUntil(() => fake.state().refresh_tokens === 0, 'the received token revoked')
+    expect(r.shared.state()).toBe('disconnected')
+    expect(getSharedLocation(r.db).state).toBe('disconnected')
+    const file = readSealedFile(fileOf(r))
+    expect(file.ok && file.value.refresh_token).toBeNull()
+  })
+
+  it('today is zeros when the counted day is not today', () => {
+    const r = rig()
+    takeSharedDayToken(r.db, hubDay(r.clock.t - 86_400_000), 5)
+    expect(r.shared.status().today).toMatchObject({ files: 0, bytes: 0 })
+  })
+
+  it('while unreadable, shows no client even after a sign-in with a new one failed, and a Disconnect leaves the file', async () => {
+    const r = rig()
+    writeFileSync(fileOf(r), 'garbage', { mode: 0o600 })
+    const again = rig({ dir: r.dir, db: r.db })
+    await again.shared.connect(client)
+    fake.deny(again.shared.status().code!.user_code)
+    await firePoll(again)
+    expect(again.shared.status()).toMatchObject({ state: 'unreadable', client: null })
+    const before = readFileSync(fileOf(r), 'utf8')
+    again.clock.t += 60_000
+    await again.shared.disconnect()
+    expect(readFileSync(fileOf(r), 'utf8')).toBe(before)
+  })
+
+  it('a late 401 never turns a disconnected hub into needs_reconnect', () => {
+    const r = rig()
+    let told = 0
+    r.shared.onChange(() => { told += 1 })
+    r.shared.markNeedsReconnect()
+    expect(getSharedLocation(r.db).state).toBe('disconnected')
+    expect(told).toBe(0)
+  })
+
+  it('after Disconnect no access token is handed out, from the cache or by a refresh', async () => {
+    const r = await connected()
+    await r.shared.accessToken()
+    await r.shared.disconnect()
+    setSharedConnection(r.db, { state: 'connected' })
+    await expect(r.shared.accessToken()).rejects.toMatchObject({ word: 'auth' })
+  })
+
+  it('a poll Google answers busy ends the sign-in with busy; a who-am-I that fails keeps its word', async () => {
+    const r = rig()
+    await r.shared.connect(client)
+    fake.fail({ route: 'token', count: 1, status: 503 })
+    await firePoll(r)
+    expect(r.shared.status()).toMatchObject({ state: 'disconnected', problem: 'busy' })
+    const down = rig({ fetchImpl: (input, init) => (String(input).includes('/drive/v3/about') ? Promise.reject(new Error('down')) : fetch(input, init)) })
+    await down.shared.connect(client)
+    fake.approve(down.shared.status().code!.user_code)
+    await firePoll(down)
+    expect(down.shared.status()).toMatchObject({ state: 'disconnected', problem: 'offline' })
+  })
+
+  it('tells its listeners on a connect, a projects choice and a Disconnect', async () => {
+    const r = rig()
+    let told = 0
+    r.shared.onChange(() => { told += 1 })
+    await connected(r)
+    expect(told).toBe(1)
+    r.shared.chooseProjects({ all: true, names: [] })
+    expect(told).toBe(2)
+    await r.shared.disconnect()
+    expect(told).toBe(3)
+  })
+
+  it('the files route answers the newest 2,000 links, says how many more, and is not stored', async () => {
+    const r = rig()
+    chooseSharedProjects(r.db, { all: true, names: [] })
+    recordSharedCard(r.db, 'item', 'i1', 'app', Array.from({ length: 2001 }, (_, n) => ({ path: `/tmp/f${n}.md`, real_path: `/private/tmp/f${n}.md` })), '2026-11-30T12:00:00.000Z')
+    const res = await createViewer(r.db, { shared: r.shared }).request('/api/shared-location/files')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.json() as { files: Array<{ path: string }>; more: number }
+    expect([body.files.length, body.more, body.files[0]!.path]).toEqual([2000, 1, '/tmp/f2000.md'])
+  })
+
+  it('a Connect with a new client drops the old token: a Disconnect after it fails has nothing to revoke', async () => {
+    const r = await connected()
+    setSharedConnection(r.db, { state: 'needs_reconnect' })
+    await r.shared.connect(client)
+    fake.deny(r.shared.status().code!.user_code)
+    await firePoll(r)
+    expect(await r.shared.disconnect()).toEqual({ ok: true, told_google: false })
+  })
+})
+
 describe('the routes (§9)', () => {
   const post = async (app: Hono, path: string, body: unknown, type = 'application/json') =>
     await app.request(path, { method: 'POST', headers: { 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body) })

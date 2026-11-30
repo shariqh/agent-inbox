@@ -517,6 +517,111 @@ describe('the rules for every request (§6.2)', () => {
   })
 })
 
+describe('what the first tests left loose (the checkers’ surviving mutants)', () => {
+  const json = (status: number, body: unknown, type = 'application/json') =>
+    new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type } })
+  // a provider whose fetch answers by request, recording each method and URL
+  function scripted(answer: (method: string, url: string) => Response, endpoints = testEndpoints('http://127.0.0.1:9')) {
+    const asked: string[] = []
+    const provider = googleDrive(endpoints, async (input, init) => {
+      asked.push(`${init?.method} ${String(input)}`)
+      return answer(init?.method ?? 'GET', String(input))
+    })
+    return { provider, asked }
+  }
+
+  it('linkOk refuses a user name or password, and a port, in any mode', () => {
+    const google = googleDrive(GOOGLE_ENDPOINTS)
+    for (const bad of ['https://user:pw@drive.google.com/x', 'https://:pw@drive.google.com/x', 'https://user@drive.google.com/x', 'https://drive.google.com:8443/x']) {
+      expect(google.linkOk(bad), bad).toBe(false)
+    }
+    const test = googleDrive(testEndpoints('http://127.0.0.1:4555'))
+    expect(test.linkOk('http://user@127.0.0.1:4555/file/d/x/view')).toBe(false)
+    expect(test.linkOk('http://:pw@127.0.0.1:4555/file/d/x/view')).toBe(false)
+  })
+
+  it('clientIdOk anchors Google’s form at the start, and takes only text', () => {
+    expect(googleDrive(GOOGLE_ENDPOINTS).clientIdOk('x123-abc.apps.googleusercontent.com')).toBe(false)
+    expect(googleDrive(testEndpoints('http://127.0.0.1:4555')).clientIdOk(undefined as unknown as string)).toBe(false)
+  })
+
+  it('an id that is not a plain Drive id is never sent, nor taken from an answer', async () => {
+    const { provider, asked } = scripted(() => json(200, { id: 'f1' }))
+    for (const id of ['..', 'a.b', 'a/b', 'x'.repeat(201)]) {
+      expect(await word(provider.check('a', id)), id).toBe('refused')
+      expect(await word(provider.makeFolder('a', { name: 'n', parentId: id })), id).toBe('refused')
+      expect(await word(provider.upload('a', { remoteId: null, name: 'n', parentId: id, mime: 'text/plain', bytes: Buffer.from('a') })), id).toBe('refused')
+    }
+    expect(asked).toEqual([])
+    expect(await word(scripted(() => json(200, { id: '../x' })).provider.makeFolder('a', { name: 'n', parentId: null }))).toBe('refused')
+    expect((await scripted(() => json(200, { id: 'x'.repeat(200) })).provider.makeFolder('a', { name: 'n', parentId: null })).id).toHaveLength(200)
+  })
+
+  it('a check without a trashed field is usable; a body that is an array is no answer', async () => {
+    expect(await scripted(() => json(200, { id: 'f1' })).provider.check('a', 'f1')).toEqual({ usable: true, link: null })
+    expect(await word(scripted(() => json(200, '[]')).provider.check('a', 'f1'))).toBe('refused')
+  })
+
+  it('JSON only by its exact type, and only valid UTF-8', async () => {
+    const ok = { user: { permissionId: 'p', emailAddress: null } }
+    for (const type of ['application/jsonx', 'text/json', 'application/problem+json']) {
+      expect(await word(scripted(() => json(200, ok, type)).provider.whoAmI('a')), type).toBe('refused')
+    }
+    const bytes = Buffer.concat([Buffer.from('{"user":{"permissionId":"p'), Buffer.from([0xff]), Buffer.from('"}}')])
+    expect(await word(googleDrive(testEndpoints('http://127.0.0.1:9'), async () => new Response(bytes, { status: 200, headers: { 'content-type': 'application/json' } })).whoAmI('a'))).toBe('refused')
+  })
+
+  it('busy and storage_full need a 403 with their reason; a 400 with the same reason is refused', async () => {
+    for (const reason of ['rateLimitExceeded', 'userRateLimitExceeded', 'storageQuotaExceeded']) {
+      expect(await word(scripted(() => json(400, { error: { code: 400, errors: [{ reason }] } })).provider.whoAmI('a')), reason).toBe('refused')
+    }
+  })
+
+  it('the sign-in: each missing field, a zero or negative lifetime, and a pending poll only as 428', async () => {
+    const start = { device_code: 'd', user_code: 'U', verification_url: 'http://127.0.0.1:9/device', expires_in: 1800 }
+    for (const key of Object.keys(start)) {
+      const { [key as keyof typeof start]: _gone, ...rest } = start
+      expect(await word(scripted(() => json(200, rest)).provider.startSignIn(FAKE_CLIENT)), key).toBe('refused')
+    }
+    for (const expires of [0, -5]) expect(await word(scripted(() => json(200, { ...start, expires_in: expires })).provider.startSignIn(FAKE_CLIENT))).toBe('refused')
+    expect(await word(scripted(() => json(400, { error: 'authorization_pending' })).provider.pollSignIn(FAKE_CLIENT, 'd'))).toBe('refused')
+    expect(await word(scripted(() => json(428, { error: 'something_else' })).provider.pollSignIn(FAKE_CLIENT, 'd'))).toBe('refused')
+    const scope = 'https://www.googleapis.com/auth/drive.file'
+    expect(await word(scripted(() => json(200, { refresh_token: 'r', expires_in: 3599, scope })).provider.pollSignIn(FAKE_CLIENT, 'd'))).toBe('refused')
+    expect(await word(scripted(() => json(200, { access_token: 'a', refresh_token: 'r', expires_in: 0, scope })).provider.pollSignIn(FAKE_CLIENT, 'd'))).toBe('refused')
+    expect(await word(scripted(() => json(200, { expires_in: 3599 })).provider.refresh(FAKE_CLIENT, 'r'))).toBe('refused')
+  })
+
+  it('refresh with a client Google refuses is bad_client; revoke is true on exactly 200', async () => {
+    await fresh()
+    const { refresh } = await signIn()
+    expect(await word(drive.refresh({ id: FAKE_CLIENT.id, secret: 'wrong' }, refresh))).toBe('bad_client')
+    expect(await scripted(() => new Response(null, { status: 204 })).provider.revoke('r')).toBe(false)
+  })
+
+  it('a folder with no parent that Drive answers 404 is refused, not parent_gone', async () => {
+    expect(await word(scripted(() => json(404, { error: { code: 404, errors: [{ reason: 'notFound' }] } })).provider.makeFolder('a', { name: 'n', parentId: null }))).toBe('refused')
+  })
+
+  it('a 201 for the bytes is a finished upload; the session address is checked against the upload host, not the API’s', async () => {
+    const endpoints = { oauth: 'https://oauth2.googleapis.com', api: 'https://www.googleapis.com', upload: 'https://upload.googleapis.example' }
+    const { provider, asked } = scripted((method) => (method === 'PUT'
+      ? json(201, { id: 'f1', webViewLink: 'https://drive.google.com/file/d/f1/view' })
+      : new Response('{}', { status: 200, headers: { 'content-type': 'application/json', location: 'https://upload.googleapis.example/session/s1' } })), endpoints)
+    expect(await provider.upload('a', { remoteId: null, name: 'n', parentId: 'p1', mime: 'text/plain', bytes: Buffer.from('a') }))
+      .toEqual({ id: 'f1', link: 'https://drive.google.com/file/d/f1/view', md5: null })
+    expect(asked.filter((a) => a.startsWith('PUT'))).toEqual(['PUT https://upload.googleapis.example/session/s1'])
+    // a status query that answers 201 carries the file too
+    let puts = 0
+    const lost = googleDrive(endpoints, async (_input, init) => {
+      if (init?.method !== 'PUT') return new Response('{}', { status: 200, headers: { 'content-type': 'application/json', location: 'https://upload.googleapis.example/session/s2' } })
+      if (++puts === 1) throw new TypeError('fetch failed')
+      return json(201, { id: 'f2' })
+    })
+    expect(await lost.upload('a', { remoteId: null, name: 'n', parentId: 'p1', mime: 'text/plain', bytes: Buffer.from('a') })).toEqual({ id: 'f2', link: null, md5: null })
+  })
+})
+
 describe('the outcomes of §6.5, by word', () => {
   const cases: Array<[string, { status: number; error?: string }, string]> = [
     ['429', { status: 429, error: 'rateLimitExceeded' }, 'busy'],

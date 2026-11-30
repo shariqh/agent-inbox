@@ -249,6 +249,152 @@ describe('the copies', () => {
   })
 })
 
+describe('what the first tests left loose (the checkers’ surviving mutants)', () => {
+  const OLD = '2000-01-01T00:00:00.000Z'
+  const stampOld = () => db.prepare(`UPDATE shared_location SET updated_at = ?`).run(OLD)
+
+  it('stamps updated_at on a sign-in, a projects choice and a disconnect, and stores each folder field', () => {
+    stampOld()
+    setSharedConnection(db, { state: 'connected' })
+    expect(getSharedLocation(db).updated_at).not.toBe(OLD)
+    stampOld()
+    chooseSharedProjects(db, { all: false, names: ['app', 'app', 'web'] })
+    expect(getSharedLocation(db)).toMatchObject({ projects: ['app', 'web'] })
+    expect(getSharedLocation(db).updated_at).not.toBe(OLD)
+    setSharedFolders(db, { root_id: 'r1', root_link: 'https://drive.google.com/drive/folders/r1', folders: { app: 'f1' } })
+    setSharedFolders(db, { root_id: 'r2', root_link: 'https://drive.google.com/drive/folders/r2', folders: {} })
+    expect(getSharedLocation(db)).toMatchObject({ root_id: 'r2', root_link: 'https://drive.google.com/drive/folders/r2', folders: {} })
+    stampOld()
+    clearSharedAccount(db)
+    expect(getSharedLocation(db).updated_at).not.toBe(OLD)
+  })
+
+  it('moves a copy to the oldest remaining link’s project with no name, never an uploading one; an uploading copy with no link left goes', () => {
+    chooseSharedProjects(db, { all: false, names: ['app', 'web', 'ops'] })
+    record('i1', 'app', ['/a.md', '/u.md', '/gone.md'])
+    record('r1', 'web', ['/a.md', '/u.md'], 'row')
+    record('i2', 'ops', ['/a.md'])
+    updateSharedCopy(db, '/real/a.md', 'waiting', { name: 'a.md' })
+    updateSharedCopy(db, '/real/u.md', 'waiting', { state: 'uploading' })
+    updateSharedCopy(db, '/real/gone.md', 'waiting', { state: 'uploading' })
+    chooseSharedProjects(db, { all: false, names: ['web', 'ops'] })
+    expect(copy('/real/a.md')).toMatchObject({ project: 'web', name: null })
+    expect(copy('/real/u.md')).toMatchObject({ project: 'app', state: 'uploading' })
+    // spec §5.2: any state, no link left and no Drive id: deleted
+    expect(copy('/real/gone.md')).toBeUndefined()
+  })
+
+  it('a card path that now leads elsewhere, or a card moved to another project, updates its link', () => {
+    record('i1', 'app', ['/a.md'])
+    recordSharedCard(db, 'item', 'i1', 'app', [{ path: '/a.md', real_path: '/real/elsewhere.md' }], T)
+    expect(links()).toEqual([{ kind: 'item', entity_id: 'i1', path: '/a.md', project: 'app', real_path: '/real/elsewhere.md' }])
+    expect(copy('/real/a.md')).toBeUndefined()
+    expect(copy('/real/elsewhere.md')).toMatchObject({ state: 'waiting' })
+    chooseSharedProjects(db, { all: true, names: [] })
+    recordSharedCard(db, 'item', 'i1', 'web', [{ path: '/a.md', real_path: '/real/elsewhere.md' }], T)
+    expect(links()).toEqual([{ kind: 'item', entity_id: 'i1', path: '/a.md', project: 'web', real_path: '/real/elsewhere.md' }])
+  })
+
+  it('an item and a row with the same id keep their own links and views', () => {
+    chooseSharedProjects(db, { all: true, names: [] })
+    record('same', 'app', ['/i.md', '/both.md'])
+    record('same', 'web', ['/r.md', '/both.md'], 'row')
+    expect(links()).toHaveLength(4)
+    expect(listSharedFilesFor(db, 'row', ['same']).get('same')).toEqual([{ path: '/r.md', state: 'waiting' }, { path: '/both.md', state: 'waiting' }])
+    expect(listSharedFilesFor(db, 'item', ['same']).get('same')).toEqual([{ path: '/i.md', state: 'waiting' }, { path: '/both.md', state: 'waiting' }])
+  })
+
+  it('a full pass drops the links of a project turned off by any writer', () => {
+    chooseSharedProjects(db, { all: false, names: ['app'] })
+    const open = item('app')
+    record(open, 'app', ['/a.md'])
+    db.prepare(`UPDATE shared_location SET projects = '[]'`).run()
+    pruneSharedLinks(db)
+    expect(links()).toEqual([])
+  })
+
+  it('orders due copies by path when they waited as long, and lists them by link order and time', () => {
+    chooseSharedProjects(db, { all: false, names: ['app'] })
+    record('i1', 'app', ['/b.md', '/a.md'])
+    expect(listDueSharedCopies(db, 0, 5).map((c) => c.real_path)).toEqual(['/real/a.md', '/real/b.md'])
+    expect(listSharedFilesFor(db, 'item', ['i1']).get('i1')!.map((f) => f.path)).toEqual(['/b.md', '/a.md'])
+    updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'shared', sent_at: 1000 })
+    updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'shared', sent_at: 2000 })
+    expect(listSharedRecheck(db, 5000, 0).map((c) => c.real_path)).toEqual(['/real/b.md', '/real/a.md'])
+    updateSharedCopy(db, '/real/b.md', 'shared', { sent_at: 3000 })
+    expect(listSharedRecheck(db, 5000, 0).map((c) => c.real_path)).toEqual(['/real/a.md', '/real/b.md'])
+  })
+
+  it('clears a column with null and writes attempts', () => {
+    chooseSharedProjects(db, { all: false, names: ['app'] })
+    record('i1', 'app', ['/a.md'])
+    updateSharedCopy(db, '/real/a.md', 'waiting', { remote_id: 'd1', link: 'https://drive.google.com/file/d/d1/view', attempts: 3 })
+    expect(copy('/real/a.md')).toMatchObject({ remote_id: 'd1', attempts: 3 })
+    updateSharedCopy(db, '/real/a.md', 'waiting', { remote_id: null, link: null })
+    expect(copy('/real/a.md')).toMatchObject({ remote_id: null, link: null, attempts: 3 })
+  })
+
+  it('rechecks only shared copies a card of a project turned on still names', () => {
+    chooseSharedProjects(db, { all: false, names: ['app'] })
+    record('i1', 'app', ['/a.md', '/b.md', '/c.md'])
+    updateSharedCopy(db, '/real/a.md', 'waiting', { sent_at: 1000 })
+    updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'shared', sent_at: 1000, remote_id: 'd-b' })
+    updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'shared', sent_at: 1000 })
+    // a waits, and no card names b any more (Drive holds it, so it is kept)
+    record('i1', 'app', ['/a.md', '/c.md'])
+    expect(copy('/real/b.md')).toBeDefined()
+    expect(listSharedRecheck(db, 5000, 0).map((c) => c.real_path)).toEqual(['/real/c.md'])
+  })
+
+  it('a day takes exactly its 500 MB', () => {
+    expect(takeSharedDayToken(db, '2026-11-30', 524_288_000 - 10)).toBe(true)
+    expect(takeSharedDayToken(db, '2026-11-30', 10)).toBe(true)
+    expect(takeSharedDayToken(db, '2026-11-30', 0)).toBe(true)
+    expect(takeSharedDayToken(db, '2026-11-30', 1)).toBe(false)
+  })
+
+  it('counts only copies a link names, failures most first then by word, a failure with no word as refused', () => {
+    chooseSharedProjects(db, { all: false, names: ['app'] })
+    record('i1', 'app', ['/a.md', '/b.md', '/c.md', '/d.md', '/e.md', '/kept.md'])
+    updateSharedCopy(db, '/real/a.md', 'waiting', { state: 'failed', reason: 'too_large' })
+    updateSharedCopy(db, '/real/b.md', 'waiting', { state: 'failed', reason: 'offline' })
+    updateSharedCopy(db, '/real/c.md', 'waiting', { state: 'failed', reason: 'offline' })
+    updateSharedCopy(db, '/real/d.md', 'waiting', { state: 'failed', reason: 'changed' })
+    updateSharedCopy(db, '/real/e.md', 'waiting', { state: 'failed' })
+    updateSharedCopy(db, '/real/kept.md', 'waiting', { state: 'shared', remote_id: 'd-k' })
+    record('i1', 'app', ['/a.md', '/b.md', '/c.md', '/d.md', '/e.md'])
+    expect(copy('/real/kept.md')).toBeDefined()
+    expect(sharedCounts(db)).toEqual({
+      shared: 0, waiting: 0, failed: 5,
+      failures: [{ reason: 'offline', count: 2 }, { reason: 'changed', count: 1 }, { reason: 'refused', count: 1 }, { reason: 'too_large', count: 1 }],
+    })
+  })
+
+  it('the files route shows needs_reconnect too', () => {
+    chooseSharedProjects(db, { all: false, names: ['app'] })
+    record('i1', 'app', ['/a.md'])
+    setSharedConnection(db, { state: 'needs_reconnect' })
+    expect(listSharedFiles(db, 10).files).toEqual([{ kind: 'item', id: 'i1', path: '/a.md', state: 'waiting', reason: 'needs_reconnect' }])
+  })
+
+  it('a card path has one link', () => {
+    record('i1', 'app', ['/a.md'])
+    expect(() => db.prepare(`INSERT INTO shared_links (kind, entity_id, path, project, real_path) VALUES ('item', 'i1', '/a.md', 'app', '/x')`).run()).toThrow()
+  })
+
+  it('lists cards oldest first, rows by position, and no reserved project’s plan', () => {
+    chooseSharedProjects(db, { all: true, names: [] })
+    const first = item('app')
+    const second = item('app')
+    db.prepare(`UPDATE items SET created_at = '2000-01-01T00:00:00.000Z' WHERE id = ?`).run(second)
+    expect(listSharedCandidates(db).items.map((i) => i.id)).toEqual([second, first])
+    upsertBoard(db, { project: 'app', stream: '', agent: 'claude', title: 'Plan', rows: [{ label: 'one', status: 'partial' }, { label: 'two', status: 'partial' }] })
+    db.prepare(`UPDATE board_rows SET position = CASE label WHEN 'one' THEN 9 ELSE 1 END`).run()
+    upsertBoard(db, { project: '@sessions', stream: '', agent: 'claude', title: 'Reserved', rows: [{ label: 'hidden', status: 'partial' }] })
+    expect(listSharedCandidates(db).rows.map((r) => r.row.label)).toEqual(['two', 'one'])
+  })
+})
+
 describe('the cards scanned', () => {
   it('open items and rows of active plans of chosen projects, never a hook’s item or a reserved project', () => {
     const ids = { app: item('app'), hook: item('app', { agent: 'hook', kind: 'question' }), closed: item('app'), other: item('web'), sessions: item('@sessions') }

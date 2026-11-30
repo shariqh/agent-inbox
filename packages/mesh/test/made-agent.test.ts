@@ -313,6 +313,32 @@ describe('one model call (D2)', () => {
     expect([missing.code, missing.err]).toEqual([1, 'made-agent: the server pilot is Copilot on this Mac, but no copilot program was found\n'])
   })
 
+  it('--try on a Copilot server: a Ctrl-C at the terminal (SIGINT to the runner\'s process group) ends the call, kills the program and leaves no folder', async () => {
+    const fake = fakeCopilot({ hang: true })
+    cleanups.push(() => rmSync(fake.dir, { recursive: true, force: true }))
+    const dir = scratch()
+    privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { pilot: { kind: 'copilot' } } }))
+    const at = scratch()
+    const temp = scratch('made-try-tmp-')
+    const card = privateFile(join(at, 'card.json'), JSON.stringify({ ...EXAMPLE, server: 'pilot', model: 'gpt-6-luna' }))
+    const sample = privateFile(join(at, 'sample.txt'), 'Sam sends the notes.')
+    // its own process group, as a terminal's foreground job is; the fake is first on PATH
+    const child = spawn(process.execPath, ['--import', HOOKS, RUNNER, '--try', '--from', card, '--input', sample], {
+      env: { PATH: `${fake.dir}:/usr/bin:/bin`, HOME: dir, AGENT_INBOX_MESH_DIR: dir, TMPDIR: temp }, stdio: 'ignore', detached: true,
+    })
+    const exited = new Promise<[number | null, string | null]>((resolve) => child.on('exit', (code, signal) => resolve([code, signal])))
+    cleanups.push(async () => { try { process.kill(-child.pid!, 'SIGKILL') } catch { /* gone */ } await exited })
+    await vi.waitFor(() => expect(fake.seen()).toHaveLength(1), { timeout: 15_000 })
+    const [seen] = fake.seen()
+    cleanups.push(() => { try { process.kill(-seen!.pid, 'SIGKILL') } catch { /* gone */ } })
+    expect(readdirSync(temp)).toHaveLength(1)
+    process.kill(-child.pid!, 'SIGINT')
+    // it exits as the signal would have, once the call is ended
+    expect(await exited).toEqual([null, 'SIGINT'])
+    await vi.waitFor(() => expect(() => process.kill(seen!.pid, 0)).toThrow(), { timeout: 5_000 })
+    expect(readdirSync(temp)).toEqual([])
+  }, 30_000)
+
   it('a Copilot server takes one task at a time and rejects the others as busy (code 12)', async () => {
     let release: () => void = () => {}
     const call: Transport = {

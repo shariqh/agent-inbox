@@ -6,14 +6,14 @@
 // wrote it, less one trailing newline; kill a child (and what it started) that runs past its limit or is cancelled; and
 // leave no call folder behind.
 import { EventEmitter } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { classify, requestBody } from '../src/backend.js'
 import { CALL_MAX_MS } from '../src/claude-post.js'
-import { AGENT_TEXT_MAX, COPILOT_EXCLUDED_TOOLS, copilotPost } from '../src/copilot-post.js'
+import { AGENT_TEXT_MAX, COPILOT_EXCLUDED_TOOLS, SWEEP_AFTER_MS, copilotPost } from '../src/copilot-post.js'
 import { runUnslop } from '../src/unslop.js'
 import { runCodeSlop } from '../src/unslop-code.js'
 import { COPILOT_HOME_PATHS, COPILOT_SYSTEM_PATHS, findCopilot } from '../src/mesh-config.js'
@@ -332,6 +332,52 @@ describe('copilotPost (Copilot as a model server)', () => {
     expect(await running).toBe('deadline')
     expect(children[0]!.killed).toEqual(['SIGKILL'])
     expect(readdirSync(root)).toEqual([])
+  })
+})
+
+describe('the leftovers of a dead caller (Copilot as a model server)', () => {
+  const OLD = (Date.now() - SWEEP_AFTER_MS - 60_000) / 1000
+  /** A folder named `name` in `root`, holding a file, its time set to `secs` (seconds since 1970). */
+  const folder = (root: string, name: string, secs = Date.now() / 1000): string => {
+    const path = join(root, name)
+    mkdirSync(join(path, 'home'), { recursive: true })
+    writeFileSync(join(path, 'home', 'events.jsonl'), 'USER TEXT')
+    utimesSync(path, secs, secs)
+    return path
+  }
+
+  it('are swept when the post is made and before each call: an old call folder goes; a fresh one, another name and an old file stay', async () => {
+    expect(SWEEP_AFTER_MS).toBe(CALL_MAX_MS + 60_000)
+    const root = scratch('copilot-root-')
+    folder(root, 'aaaaaaaaaaaaaaaa', OLD)
+    folder(root, 'bbbbbbbbbbbbbbbb')
+    folder(root, 'not-a-call-folder', OLD)
+    folder(root, 'ABCDEF0123456789', OLD)
+    folder(root, 'aaaaaaaaaaaaaaa', OLD)
+    writeFileSync(join(root, 'cccccccccccccccc'), 'a file')
+    utimesSync(join(root, 'cccccccccccccccc'), OLD, OLD)
+    const f = fake({ stdout: 'ok\n' })
+    const post = copilotPost({ program: f.program, env: ENV, root })
+    const left = ['ABCDEF0123456789', 'aaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb', 'cccccccccccccccc', 'not-a-call-folder']
+    expect(readdirSync(root).sort()).toEqual(left)
+    // a folder a caller left after the post was made goes before the next call
+    folder(root, 'dddddddddddddddd', OLD)
+    await post(URL_ANY, body(), {}, { timeoutMs: 10_000 })
+    expect(readdirSync(root).sort()).toEqual(left)
+  })
+
+  it('a link planted in the call root, or in an old call folder, is never followed', async () => {
+    const root = scratch('copilot-root-')
+    const elsewhere = scratch('copilot-elsewhere-')
+    const kept = folder(elsewhere, 'eeeeeeeeeeeeeeee', OLD)
+    symlinkSync(kept, join(root, 'ffffffffffffffff'))
+    const old = folder(root, '0123456789abcdef')
+    symlinkSync(elsewhere, join(old, 'home', 'link'))
+    utimesSync(old, OLD, OLD)
+    copilotPost({ program: '/x/copilot', env: ENV, root })
+    expect(readdirSync(root)).toEqual(['ffffffffffffffff'])
+    expect(readdirSync(join(kept, 'home'))).toEqual(['events.jsonl'])
+    expect(readdirSync(elsewhere)).toEqual(['eeeeeeeeeeeeeeee'])
   })
 })
 

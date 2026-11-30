@@ -14,7 +14,7 @@
 // is the answer; its stderr, its error sentence and its path are never forwarded, logged or printed.
 import { spawn as nodeSpawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { transportError } from './backend.js'
@@ -53,6 +53,35 @@ function request(body: string): { model: string; system: string; user: string } 
     return typeof system === 'string' && system.length <= AGENT_TEXT_MAX && typeof user === 'string' ? { model, system, user } : undefined
   } catch {
     return undefined
+  }
+}
+
+/** A call folder's name: 8 random bytes in hex. */
+const CALL_NAME = /^[0-9a-f]{16}$/
+/** No call outlives its time limit, so a call folder older than that and a minute is a dead caller's. */
+export const SWEEP_AFTER_MS = CALL_MAX_MS + 60_000
+
+/**
+ * Removes what dead callers left under `root` (a crash, a kill, a quit mid-call): folders named as a
+ * call's are, last changed over SWEEP_AFTER_MS ago. One call runs at a time per server, so such a
+ * folder has no live owner. A link is never followed, and no other name is touched.
+ */
+export function sweepCalls(root: string, now = Date.now()): void {
+  let names: string[]
+  try {
+    names = readdirSync(root)
+  } catch {
+    return
+  }
+  for (const name of names) {
+    if (!CALL_NAME.test(name)) continue
+    const folder = join(root, name)
+    try {
+      const stat = lstatSync(folder)
+      if (stat.isDirectory() && now - stat.mtimeMs > SWEEP_AFTER_MS) rmSync(folder, { recursive: true, force: true })
+    } catch {
+      // gone already, or not this user's to remove
+    }
   }
 }
 
@@ -106,10 +135,13 @@ export function copilotPost(options: CopilotPostOptions): Post {
   const spawn = options.spawn ?? nodeSpawn
   const now = options.now ?? (() => performance.now())
   const allowed = Object.fromEntries(CLAUDE_ENV.filter((name) => options.env[name] !== undefined).map((name) => [name, options.env[name]]))
+  // made when an agent or a made agent starts on the server: what a dead caller left goes now
+  sweepCalls(options.root)
   return (_url, body, _headers, { timeoutMs, signal }) => new Promise((resolve, reject) => {
     const asked = request(body)
     if (!asked) return reject(transportError('invalid'))
     if (signal?.aborted) return reject(transportError('aborted'))
+    sweepCalls(options.root)
     const call = join(options.root, randomBytes(8).toString('hex'))
     const remove = (): void => { try { rmSync(call, { recursive: true, force: true }) } catch { /* gone */ } }
     const home = join(call, 'home')

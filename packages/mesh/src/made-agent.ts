@@ -51,6 +51,8 @@ export const TRY_MS = 240_000
 /** Never contacted: a Claude Code or Copilot server's calls run its program (claudePost and copilotPost ignore the URL). */
 const PLACEHOLDER_URL: Record<ServerKindName, string> = { 'claude-code': 'http://127.0.0.1:9/claude-code', copilot: 'http://127.0.0.1:9/copilot' }
 const TRANSPORT: Record<TransportReason, string> = { unreachable: 'unreachable', deadline: 'deadline', aborted: 'cancelled', 'too-large': 'backend-too-large', invalid: 'backend-request' }
+/** The signals a try ends its call on: a terminal's Ctrl-C, a kill and a closed terminal. */
+const TRY_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const USAGE = 'usage: made-agent --id <id> | --card --from <card file> --port <port> | --try --from <card file> --input <file>\n'
 
 /** The system message: one fixed line, a blank line, then the person's instructions as they wrote them. */
@@ -338,8 +340,8 @@ const TRY_WORDS: Record<string, string> = {
   screen: 'the sample holds something shaped like a secret (a key or a token), so nothing was sent',
 }
 
-/** --try: one model call with the card file's instructions and the sample; nothing is written under the mesh folder. */
-async function tryCard(dir: string, from: string, input: string, seams: Seams): Promise<{ text: string } | { refused: string }> {
+/** --try: one model call with the card file's instructions and the sample, ended by `signal`; nothing is written under the mesh folder. */
+async function tryCard(dir: string, from: string, input: string, seams: Seams, signal: AbortSignal): Promise<{ text: string } | { refused: string }> {
   const card = cardFromFile(dir, from)
   let sample: string
   try {
@@ -355,7 +357,7 @@ async function tryCard(dir: string, from: string, input: string, seams: Seams): 
   let folder: string | undefined
   try {
     const call = transportFor(serverEntry(dir, card.server), card.server, seams, () => (folder = mkdtempSync(join(tmpdir(), 'made-try-'))))
-    const result = await madeRun(card, call, Date.now, TRY_MS)(sample, {}, new AbortController().signal, () => {})
+    const result = await madeRun(card, call, Date.now, TRY_MS)(sample, {}, signal, () => {})
     if (result.state === 'completed') return { text: result.text }
     if (result.state === 'failed' && result.reason === 'deadline') return { refused: `the server ${card.server} did not answer within ${TRY_MS / 1000} s: try again later, or with a shorter sample` }
     const words = (result.state === 'rejected' ? TRY_WORDS[result.reason] : undefined) ?? (result.data?.['code'] === 12 ? `the server ${card.server} is busy (${result.reason}): try again later` : `the model call failed (${result.reason})`)
@@ -393,7 +395,22 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, io: { out: (t
       return 0
     }
     if (mode === '--from --input --try') {
-      const result = await tryCard(dir, flag('--from'), flag('--input'), { env, ...seams })
+      // a Copilot call runs in its own process group, out of reach of a Ctrl-C: a signal ends the
+      // call (which kills the group and removes its folder), then the runner exits as it would have
+      const ending = new AbortController()
+      let caught: NodeJS.Signals | undefined
+      const onSignal = (signal: NodeJS.Signals): void => {
+        caught ??= signal
+        ending.abort()
+      }
+      for (const signal of TRY_SIGNALS) process.on(signal, onSignal)
+      let result: Awaited<ReturnType<typeof tryCard>>
+      try {
+        result = await tryCard(dir, flag('--from'), flag('--input'), { env, ...seams }, ending.signal)
+      } finally {
+        for (const signal of TRY_SIGNALS) process.off(signal, onSignal)
+        if (caught) process.kill(process.pid, caught)
+      }
       if ('refused' in result) {
         io.err(`made-agent: the try failed: ${result.refused}\n`)
         return 1

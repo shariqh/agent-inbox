@@ -2735,12 +2735,42 @@ button[data-press="sending"]::before {
 /* from the left edge to the right one: the bar's own width is 30% of the button's */
 @keyframes press-sweep { from { transform: translateX(0); } to { transform: translateX(233.33%); } }
 :root[data-motion="calm"] button[data-press="sending"]::before { animation: none !important; }
+/* sent: an answer took the press. Not the accent fill: a recommended pill and "I've done my part"
+   rest as solid accent, so a sent look that was solid accent would be their resting look. Success
+   border and a soft success fill, the bar along the bottom edge drawn full width and still. */
 button[data-press="sent"] {
-  border-color: var(--app-accent) !important;
-  background: var(--app-accent) !important;
-  color: var(--app-on-accent) !important;
+  border-color: var(--app-success) !important;
+  background: color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) !important;
+  color: var(--app-text) !important;
   opacity: 1 !important;
 }
+button[data-press="sent"]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--app-success);
+  pointer-events: none;
+  animation: none;
+}
+/* an option pill is a full-width row with room at its right end: the same pseudo-element also
+   carries a tick there (its text), over the pill's whole box, so the key hint (::after) stays */
+button.opt-pill[data-press="sent"]::before {
+  content: '\2713';
+  inset: 0;
+  width: auto;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 12px;
+  background: linear-gradient(var(--app-success), var(--app-success)) bottom / 100% 2px no-repeat;
+  color: var(--app-success);
+  font-weight: 700;
+}
+button.opt-pill[data-press="sent"][data-shortcut]::before { padding-right: calc(12px + 2.5em); }
 button[data-press="held"] { opacity: .45 !important; cursor: wait !important; }
 /* end of press feedback */
 

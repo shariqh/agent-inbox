@@ -36,9 +36,29 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(rule('button[data-press="sending"]')).toMatch(/border-color:\s*var\(--app-accent\)/)
     expect(rule('button[data-press="sending"]')).toMatch(/background:\s*var\(--app-accent-soft\)/)
     expect(rule('button[data-press="sending"]')).toMatch(/cursor:\s*progress/)
-    expect(rule('button[data-press="sent"]')).toMatch(/background:\s*var\(--app-accent\)/)
-    expect(rule('button[data-press="sent"]')).toMatch(/color:\s*var\(--app-on-accent\)/)
-    expect(rule('button[data-press="sent"]')).not.toMatch(/animation/)
+    // sent is not the resting look of a recommended pill or "I've done my part" (solid accent): success tokens, no accent
+    const sent = rule('button[data-press="sent"]')
+    expect(sent).toMatch(/border-color:\s*var\(--app-success\)/)
+    expect(sent).toMatch(/background:\s*color-mix\(in srgb, var\(--app-success\) 22%, var\(--app-surface\)\)/)
+    expect(sent).toMatch(/color:\s*var\(--app-text\)/)
+    expect(sent).toMatch(/opacity:\s*1/)
+    expect(sent).not.toMatch(/accent/)
+    expect(sent).not.toMatch(/animation/)
+    // the sending look keeps the accent
+    expect(rule('button[data-press="sending"]')).not.toMatch(/success/)
+    // its bar is drawn complete and still, in the success colour
+    const done = rule('button[data-press="sent"]::before')
+    expect(done).toMatch(/width:\s*100%/)
+    expect(done).toMatch(/bottom:\s*0/)
+    expect(done).toMatch(/background:\s*var\(--app-success\)/)
+    expect(done).toMatch(/animation:\s*none/)
+    expect(done).not.toMatch(/accent/)
+    // an option pill also carries a tick at its right end, in the same pseudo-element, never in its label
+    const tick = rule('button.opt-pill[data-press="sent"]::before')
+    expect(tick).toMatch(/content:\s*'\\2713'/)
+    expect(tick).toMatch(/justify-content:\s*flex-end/)
+    expect(tick).toMatch(/var\(--app-success\)/)
+    expect(rules(block).some((r) => /\.opt-pill/.test(r.selector) && /data-press="sent"\]::after/.test(r.selector))).toBe(false)
     expect(rule('button[data-press="held"]')).toMatch(/opacity:/)
     expect(rule('button[data-press="held"]')).toMatch(/cursor:\s*wait/)
     // the control itself: no size, spacing, border width, display or label change in any state
@@ -54,6 +74,12 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(sweep).toMatch(/bottom:\s*0/)
     expect(sweep).toMatch(/pointer-events:\s*none/)
     expect(sweep).toMatch(/animation:\s*press-sweep [^;]*infinite/)
+    // its timing comes from the motion tokens, so Calm and reduced motion scale it with the rest
+    const timing = /animation:\s*([^;]*);/.exec(sweep)?.[1] ?? ''
+    expect([...timing.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]).every((token) => token!.startsWith('--motion-'))).toBe(true)
+    expect(timing).toMatch(/var\(--motion-/)
+    // sending resets the opacity a held look would leave, so a pressed control is never dimmed
+    expect(rule('button[data-press="sending"]')).toMatch(/opacity:\s*1/)
     const frames = /@keyframes press-sweep\s*\{([\s\S]*?\})\s*\}/.exec(block)?.[1] ?? ''
     expect(frames).not.toBe('')
     const props = [...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])

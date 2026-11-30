@@ -18,7 +18,7 @@ import type { ClientRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { CLAUDE_MODELS, MODEL_NAME, SERVERS_REASONS, SERVER_NAME, findClaude, findCopilot, keyKind, meshDir, readPrivate, readServers, serversFile } from './mesh-config.js'
+import { CLAUDE_MODELS, MODEL_NAME, SERVERS_REASONS, SERVER_NAME, findClaude, findCopilot, keyKind, launchOf, meshDir, readPrivate, readServers, serversFile } from './mesh-config.js'
 import type { KeySource } from './mesh-config.js'
 
 export const SERVER_CHECK_USAGE = 'usage: agent-inbox-meshctl server check <name> [--json]\n'
@@ -98,7 +98,9 @@ function checkClaude(name: string, json: boolean, env: NodeJS.ProcessEnv, home: 
 function copilotVersion(program: string, env: NodeJS.ProcessEnv, ms: number): { version?: string } | Failure {
   // a fixed argv, no shell, stdin and stderr ignored; only a version number is ever taken from its output
   // COPILOT_DISABLE_LOGIN_SHELL_ENV: no `bash -l` run of the person's login profile, which can hold tokens
-  const run = spawnSync(program, ['--version'], { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, stdio: ['ignore', 'pipe', 'ignore'], env: { ...allowedEnv(env), COPILOT_DISABLE_LOGIN_SHELL_ENV: '1' }, cwd: tmpdir() })
+  // a #!/usr/bin/env node program runs with this Node, never one the child's PATH finds first
+  const { command, args } = launchOf(program)
+  const run = spawnSync(command, [...args, '--version'], { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, stdio: ['ignore', 'pipe', 'ignore'], env: { ...allowedEnv(env), COPILOT_DISABLE_LOGIN_SHELL_ENV: '1' }, cwd: tmpdir() })
   if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return 'timeout'
   if (run.error || run.status !== 0) return 'no-program'
   const version = /^GitHub Copilot CLI (\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z]{1,16}(?:\.[0-9A-Za-z]{1,16})*)?)\.?$/.exec(run.stdout.split('\n')[0]!.trim())?.[1]

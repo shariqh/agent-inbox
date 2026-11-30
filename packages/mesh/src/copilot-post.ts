@@ -20,7 +20,7 @@ import type { ChildProcess } from 'node:child_process'
 import { transportError } from './backend.js'
 import type { HttpReply, Post } from './backend.js'
 import { CALL_MAX_MS, CLAUDE_ENV, FLOOR_TOKENS_PER_S, STDOUT_MAX } from './claude-post.js'
-import { modelFits } from './mesh-config.js'
+import { launchOf, modelFits } from './mesh-config.js'
 
 /** The tools the program is denied: every one it has, so the model can only answer in text. */
 export const COPILOT_EXCLUDED_TOOLS: readonly string[] = [
@@ -136,10 +136,12 @@ export function copilotPost(options: CopilotPostOptions): Post {
     const started = now()
     let child: ChildProcess
     try {
+      // a #!/usr/bin/env node program runs with this Node, never one the child's PATH finds first
+      const { command, args } = launchOf(options.program)
       // its own process group, so the time limit also stops the program the npm loader starts.
       // COPILOT_DISABLE_LOGIN_SHELL_ENV: on macOS the program otherwise runs `bash -l` once and
       // applies what the person's login profile exports, which can hold tokens
-      child = spawn(options.program, argv, { cwd: join(call, 'cwd'), env: { ...allowed, COPILOT_DISABLE_LOGIN_SHELL_ENV: '1', COPILOT_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: true })
+      child = spawn(command, [...args, ...argv], { cwd: join(call, 'cwd'), env: { ...allowed, COPILOT_DISABLE_LOGIN_SHELL_ENV: '1', COPILOT_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: true })
     } catch {
       remove()
       return reject(transportError('unreachable'))

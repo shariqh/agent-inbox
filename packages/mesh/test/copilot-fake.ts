@@ -83,10 +83,13 @@ if (b.skipStdin) go('')
 else { let text = ''; process.stdin.setEncoding('utf8').on('data', (c) => { text += c }).on('end', () => go(text)) }
 `
 
-/** A folder holding a fake `copilot` (0755) behaving as `behaviour` says. */
-export function fakeCopilot(behaviour: Behaviour, dir = mkdtempSync(join(tmpdir(), 'copilot-fake-'))): { dir: string; program: string; set: (b: Behaviour) => void; seen: () => Seen[] } {
+/**
+ * A folder holding a fake `copilot` (0755) behaving as `behaviour` says; with `envNode`, its first line
+ * is `#!/usr/bin/env node`, as on the npm-installed program, instead of this Node's own path.
+ */
+export function fakeCopilot(behaviour: Behaviour, dir = mkdtempSync(join(tmpdir(), 'copilot-fake-')), { envNode = false } = {}): { dir: string; program: string; set: (b: Behaviour) => void; seen: () => Seen[] } {
   const program = join(dir, 'copilot')
-  writeFileSync(program, `#!${process.execPath}\n${SCRIPT}`)
+  writeFileSync(program, `#!${envNode ? '/usr/bin/env node' : process.execPath}\n${SCRIPT}`)
   chmodSync(program, 0o755)
   const set = (b: Behaviour): void => writeFileSync(join(dir, 'behaviour.json'), JSON.stringify(b))
   set(behaviour)

@@ -411,6 +411,28 @@ export const findClaude = (env: NodeJS.ProcessEnv, home: string, fixed: readonly
  */
 export const findCopilot = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = COPILOT_SYSTEM_PATHS): string | undefined => findProgram('copilot', env, home, fixed, COPILOT_HOME_PATHS)
 
+/** The first line npm gives a Node program such as copilot's loader (npm-loader.js). */
+const ENV_NODE = '#!/usr/bin/env node'
+/**
+ * How to start a program findCopilot found: when its file starts with `#!/usr/bin/env node`, with this
+ * process's own Node and the script as its first argument, so no `node` the child's PATH finds runs
+ * in place of the program that was checked; any other program directly.
+ */
+export function launchOf(program: string): { command: string; args: string[] } {
+  let head = ''
+  let fd: number | undefined
+  try {
+    fd = openSync(program, constants.O_RDONLY | constants.O_NONBLOCK)
+    const buffer = Buffer.alloc(64)
+    head = buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, 0)).toString('latin1')
+  } catch {
+    // unreadable: started directly, and the start says why it cannot run
+  } finally {
+    if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ }
+  }
+  return head.split('\n')[0]!.replace(/\r$/, '') === ENV_NODE ? { command: process.execPath, args: [program] } : { command: program, args: [] }
+}
+
 function findProgram(name: string, env: NodeJS.ProcessEnv, home: string, fixed: readonly string[], inHomeFolders: readonly string[]): string | undefined {
   const fromPath = (env['PATH'] ?? '').split(':').filter((dir) => dir && isAbsolute(dir)).map((dir) => join(dir, name))
   // an empty or relative home would make relative candidates, found from whatever folder this runs in

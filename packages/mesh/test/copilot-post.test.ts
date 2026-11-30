@@ -6,7 +6,7 @@
 // wrote it, less one trailing newline; kill a child (and what it started) that runs past its limit or is cancelled; and
 // leave no call folder behind.
 import { EventEmitter } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -254,6 +254,20 @@ describe('copilotPost (Copilot as a model server)', () => {
     expect(await reasonOf(copilotPost({ program: '/x/copilot', env: ENV, root, spawn: counting })(URL_ANY, body(), {}, { timeoutMs: 10_000, signal: AbortSignal.abort() }))).toBe('aborted')
     expect(spawned).toBe(0)
   }, 20_000)
+
+  it('a program whose first line is #!/usr/bin/env node runs with this process\'s own Node: a node planted earlier in PATH never runs', async () => {
+    const f = fakeCopilot({ stdout: 'the answer\n' }, undefined, { envNode: true })
+    made.push(f.dir)
+    const plant = scratch('copilot-plant-')
+    const marker = join(plant, 'ran')
+    writeFileSync(join(plant, 'node'), `#!/bin/sh\necho ran > '${marker}'\necho PLANTED interpreter\n`)
+    chmodSync(join(plant, 'node'), 0o755)
+    const reply = await copilotPost({ program: f.program, env: { ...ENV, PATH: `${plant}:/usr/bin:/bin` }, root: scratch('copilot-root-') })(URL_ANY, body(), {}, { timeoutMs: 10_000 })
+    expect(JSON.parse(reply.body).choices[0].message.content).toBe('the answer')
+    expect(existsSync(marker)).toBe(false)
+    // the script is the interpreter's first argument: the program still sees only its own argv
+    expect(f.seen()[0]!.argv.slice(0, 3)).toEqual(['-s', '--model', 'claude-haiku-5.5'])
+  })
 
   it('stdout over 1 MiB is too-large; a program that never reads stdin does not crash the caller', async () => {
     const f = fake({ flood: 1024 * 1024 + 10 })

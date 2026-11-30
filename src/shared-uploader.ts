@@ -84,7 +84,8 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     if (leaseUntil - now() >= LEASE_RENEW_MS) return true
     const got = claimSharedLease(db, owner, now(), LEASE_MS)
     if (got === 'refused') return false
-    if (got === 'taken') resetSharedUploading(db, new Date(now() - LEASE_MS).toISOString())
+    // a lease that was free or had expired: every upload in flight belonged to a job that is gone
+    if (got === 'taken') resetSharedUploading(db)
     leaseUntil = now() + LEASE_MS
     return true
   }
@@ -235,8 +236,9 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       return true
     } catch (error) {
       if (error instanceof Halted) {
-        // a stopped job writes nothing more; another viewer's takeover sets the copy waiting again
-        if (!stopped && error.why !== 'lease') write(copy, 'uploading', { state: 'waiting' })
+        // a stopped job writes nothing more (the next lease holder sets the copy waiting again); a job
+        // refused the lease drops its result and gives the copy back
+        if (!stopped) write(copy, 'uploading', { state: 'waiting' })
         return false
       }
       const word = error instanceof ProviderError ? error.word : 'refused'

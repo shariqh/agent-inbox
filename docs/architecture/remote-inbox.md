@@ -2035,8 +2035,10 @@ only.
 `src/viewer-server.ts` when the state is not `unavailable`; the service's changes nudge it. A tick
 every 15 s does nothing, and writes nothing, unless the sign-in is `connected` or `needs_reconnect`
 and a project is on. A lease in the database (5 minutes, renewed when under 4 are left) keeps two
-viewers from uploading one file; a viewer that takes an expired lease sets back to `waiting` any
-upload left `uploading` for over 5 minutes. A full pass (at start, after a nudge, when the items or
+viewers from uploading one file. A viewer that takes a free or expired lease sets back to `waiting`
+every upload left `uploading`, since only a job that is gone can have left one (a live lease is
+never taken); a job refused the lease before it writes a result drops the result and sets its copy
+back to `waiting`. A full pass (at start, after a nudge, when the items or
 rows move, and hourly) scans the candidates with the rule and records each card's links; once an
 hour it also rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the copy
 waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time, 300

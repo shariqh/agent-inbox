@@ -7015,9 +7015,9 @@ export function listSharedRecheck(db: Database.Database, sentBeforeMs: number, s
     ORDER BY sent_at, real_path`).all(sentBeforeMs, sentAfterMs) as SharedCopy[]
 }
 
-/** Uploads a stopped viewer left behind, last written before `olderThanIso`, wait again. */
-export function resetSharedUploading(db: Database.Database, olderThanIso: string): number {
-  return db.prepare(`UPDATE shared_copies SET state = 'waiting' WHERE state = 'uploading' AND updated_at < ?`).run(olderThanIso).changes
+/** Every upload left behind waits again: called by a job that has just taken a free or expired lease, so no live job owns one. */
+export function resetSharedUploading(db: Database.Database): number {
+  return db.prepare(`UPDATE shared_copies SET state = 'waiting' WHERE state = 'uploading'`).run().changes
 }
 
 export function sharedNameTaken(db: Database.Database, project: string, name: string): boolean {

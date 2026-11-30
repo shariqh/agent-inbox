@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  chooseSharedProjects, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCard, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken, updateSharedCopy,
+  chooseSharedProjects, claimSharedLease, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCard, resolveItem, SHARED_DAY_BYTES, takeSharedDayToken, updateSharedCopy,
   type SharedCopy,
 } from '../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared-location.js'
@@ -459,5 +459,51 @@ describe('two viewers (§8.2)', () => {
     await r.job({ ...r.shared, state: () => 'needs_reconnect' }).tick()
     expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0 })
     expect(files()).toEqual([])
+  })
+
+  it('picks up a copy a restart cut off, however late in the dead job’s lease it started', async () => {
+    let held = false
+    const r = await rig({
+      fetchImpl: (input, init) => (init?.method === 'PUT' && !held
+        ? (held = true, new Promise<Response>((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted')))))
+        : fetch(input, init)),
+    })
+    const first = r.job()
+    // the lease is claimed at t0; the upload starts 30 s later, so its row is younger than the lease
+    await first.tick()
+    r.clock.t += 30_000
+    const path = r.file('a.md')
+    r.card([path])
+    const ticking = first.tick()
+    await waitUntil(() => held, 'the PUT')
+    first.stop()
+    await ticking
+    expect(r.copy(real(path)).state).toBe('uploading')
+    // the dead job's lease runs out at t0 + 5 min; the new job takes it at the first tick after that
+    r.clock.t += 5 * 60_000 - 30_000 + 1_000
+    await r.job().tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0 })
+    expect(files()).toHaveLength(1)
+  })
+
+  it('writes a copy back to waiting when its job is refused the lease before the result', async () => {
+    const put = { held: false, release: () => {} }
+    const r = await rig({
+      fetchImpl: (input, init) => (init?.method === 'PUT' && !put.held
+        ? (put.held = true, new Promise<Response>((resolve) => { put.release = () => resolve(fetch(input, init)) }))
+        : fetch(input, init)),
+    })
+    const path = r.file('a.md')
+    r.card([path])
+    const job = r.job()
+    const ticking = job.tick()
+    await waitUntil(() => put.held, 'the PUT')
+    // the upload outlives the lease and another viewer claims it
+    r.clock.t += 5 * 60_000 + 1
+    expect(claimSharedLease(r.db, 'another viewer', r.clock.t, 300_000)).toBe('taken')
+    put.release()
+    await ticking
+    // its result is dropped: the next holder replaces nothing and starts again
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0, remote_id: null })
   })
 })

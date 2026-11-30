@@ -214,9 +214,12 @@ describe('the copies', () => {
     expect(listSharedRecheck(db, 5000, 1000).map((c) => c.real_path)).toEqual(['/real/a.md', '/real/b.md'])
     updateSharedCopy(db, '/real/c.md', 'shared', { state: 'uploading', updated_at: '2026-11-30T11:00:00.000Z' })
     updateSharedCopy(db, '/real/d.md', 'waiting', { state: 'uploading', updated_at: '2026-11-30T11:59:00.000Z' })
-    expect(resetSharedUploading(db, '2026-11-30T11:55:00.000Z')).toBe(1)
-    expect(copy('/real/c.md')!.state).toBe('waiting')
-    expect(copy('/real/d.md')!.state).toBe('uploading')
+    // a takeover resets every upload, however recent, and nothing else; the row keeps its place in the queue
+    expect(resetSharedUploading(db)).toBe(2)
+    expect(copy('/real/c.md')).toMatchObject({ state: 'waiting', updated_at: '2026-11-30T11:00:00.000Z' })
+    expect(copy('/real/d.md')).toMatchObject({ state: 'waiting', updated_at: '2026-11-30T11:59:00.000Z' })
+    expect(copy('/real/a.md')!.state).toBe('shared')
+    expect(resetSharedUploading(db)).toBe(0)
   })
 
   it('counts and lists copies by their links; needs_reconnect shows only on waiting ones while it lasts', () => {

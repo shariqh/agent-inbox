@@ -83,13 +83,16 @@ describe('sharedCardFiles', () => {
     file(join(down, '.hidden', 'inner.md'))
     symlinkSync(join(down, '.hidden', 'inner.md'), join(down, 'via-hidden.md'))
     symlinkSync(join(down, 'run.sh'), join(down, 'script.md'))
+    // named by a hidden or unlisted name, though the file they lead to would pass
+    symlinkSync(file(join(down, 'good.md')), join(down, '.alias.md'))
+    symlinkSync(join(down, 'good.md'), join(down, 'alias.sh'))
     // a real file outside every shared folder: this checkout's README
     symlinkSync(new URL('../README.md', import.meta.url).pathname, join(down, 'readme.md'))
     const library = join(home, 'Library', 'Prefs')
     file(join(library, 'settings.json'))
     const dropped = [
       join(down, '.secret.md'), join(down, 'run.sh'), join(down, 'via-hidden.md'), join(down, 'script.md'),
-      join(down, 'readme.md'), join(down, 'gone.md'), join(library, 'settings.json'),
+      join(down, 'readme.md'), join(down, 'gone.md'), join(library, 'settings.json'), join(down, '.alias.md'), join(down, 'alias.sh'),
     ]
     expect(sharedCardFiles(...card(dropped, library), home)).toEqual([])
     const many = Array.from({ length: SHARED_PER_CARD + 1 }, (_, n) => file(join(down, `f${n}.md`)))

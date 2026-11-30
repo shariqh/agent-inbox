@@ -9,7 +9,8 @@ paths:
   - "public/esc.js"
   - "public/structured-copy.js"
   - "public/messages.js"
-applyTo: "public/app.js,public/poll.js,public/drafts.js,public/selection.js,public/copy-on-select.js,public/keyboard-ui.js,public/esc.js,public/structured-copy.js,public/messages.js"
+  - "public/press.js"
+applyTo: "public/app.js,public/poll.js,public/drafts.js,public/selection.js,public/copy-on-select.js,public/keyboard-ui.js,public/esc.js,public/structured-copy.js,public/messages.js,public/press.js"
 ---
 
 # Viewer frontend: poll, render, drafts, focus and selection
@@ -32,6 +33,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   while in use (#563): the window had input in the last two minutes, a draft
   editor has focus in a focused window, or a New session dialog holding one is
   open. A poll's frame sets aside a draft whose target moved without navigating.
+- A press of a control that answers an ask shows at once (#669): `press()` in
+  `public/app.js` (state in `public/press.js`) marks it `data-press="sending"`
+  with `aria-busy`, holds the ask's other controls, gives its write
+  `PRESS_LIMIT_MS` (30 s), and ends every press it starts. A new control that
+  writes for an ask goes through `pressBtn()` or `press()`, never a bare `btn()`.
 - An idle tick paints nothing (#298): `load()` skips `renderIfIdle()` only when
   `pollMaySkipPaint` (`public/poll.js`) finds the frame on screen was painted
   from exactly this tick's `frameInputs()` (each snapshot's identical
@@ -257,6 +263,43 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   hint claiming "paused" over data already on screen. Pinned in `test/shell.test.ts` +
   `test/issue-31-followups.test.ts`; the behavioural half (including both the protected draft and
   live ambient signals) is `test/dom/silent-send.test.ts`.
+- **A pressed control shows at once (#669, `public/press.js`).** Over a slow link a press used to
+  change nothing until the write and a whole `reloadAndPaint()` came back, a second press sent a
+  second request, and most failures said nothing. Every control that answers an ask (a question's
+  or a plan step's option pills and their keys, the typed Send and Ctrl/Cmd+Enter, Needs
+  clarification, Decline, Acknowledge, Resolve and its key, Dismiss, the snoozes, Pin for later,
+  the "I'll take a while" choices, I've done my part, the session panel's Snooze 4h and Pin) goes
+  through `press(scope, control, run)`, where the scope is the ask's id. The states:
+  - **sending**, in the same tick as the press: the pressed control gets `data-press="sending"` and
+    `aria-busy="true"`, every other control of the ask `data-press="held"`. A press of any of them
+    does nothing and sends nothing until the press ends: that is the lock, a guard in `press()`,
+    never the `disabled` attribute (a disabled button drops keyboard focus).
+  - **sent**, once a write the press made is answered ok (2xx and not `ok: false`): the pressed
+    control reads `sent`, its siblings stay held, until the handler's `reloadAndPaint()` is done.
+  - **back at rest**, at once, when a write fails (no answer, a non-2xx answer, or the time limit):
+    the lock goes, and the ask's failure slot (`showWriteError`, `span.write-error`) says
+    `PRESS_FAILED` or `PRESS_TIMED_OUT` unless the handler gives a sentence of its own
+    (`WRITE_FAILED` beside a typed Send, the row's #636 sentences, the refusals). A failed
+    press's reason stands while its handler finishes (its `showWriteError(id, '')` keeps it); a
+    new press clears it. A refusal (`ok: false`) is the handler's to explain, so the press stays
+    sending until the handler ends; a refusal with no sentence of its own (act(), a snooze) says
+    `PRESS_FAILED` through `pressRefused()`. Every safety net is as it was: what went to the
+    unsent responses still does.
+  - **the limit**: `postJSON(url, body, { forPress })` gives a write a press made `PRESS_LIMIT_MS`
+    (an `AbortSignal` beside `keepalive`, and a race, so a fetch that ignores the signal still
+    ends). `forPress` defaults to the press whose handler is running its first, synchronous part
+    (`pressing`); a write made after an await (the row's resend after its re-read) passes the
+    token it captured. Every other write keeps no limit.
+
+  The state lives in module state by ask and control, because every render rebuilds the controls:
+  whatever builds one calls `pressControl()` (`pressBtn()` does), and a change repaints every
+  control of the ask on screen in place, on each surface showing it (Home, the Review queue, Find,
+  the session panel, an opened plan). `press()` is the one place a press starts and ends it in a
+  `finally`, so no early return, throw, refusal, recovery branch, superseded intent or vanished ask
+  leaves a control sending or held; a handler must return its promise for the press to last as
+  long as it does. A launch's approval answered through the app's bridge (`launchUi`) is not a
+  press. The look is one section of `public/style.css` (pinned by `test/press-style.test.ts`);
+  the behaviour is `test/dom/press-items.test.ts` and `test/dom/press-rows.test.ts`.
   Answer editors have two hosts and one rule: the ask's card in Home's list (and the Review queue's
   deck) and the session panel's Asking you section (`#dashFocus`, #454 A.2; #303's rail,
   `#dashRail`, retired by #454's PR 6). Each mounts the same `answerEl`/`rowAnswerEl`, so

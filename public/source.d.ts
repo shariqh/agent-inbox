@@ -126,7 +126,7 @@ export function linkStripHtml(
    * `copyFiles`: a file chip's click copies its path here, so its title says so;
    * `hubFiles` (#634, #645): in another Mac's Inbox, a file chip's markup (a repo-relative one's too) drawn from its escaped
    * chip and Copy path button (public/hub-files.js hubFileGroupHtml); `chip(attrs, title, extraClass)` draws the chip
-   * with more attributes, another title or one more class, so a click on a listed file opens its copy; '' or null keeps the plain chip
+   * with more attributes, another title or one more class, so a click on a listed file opens its copy; '' or null keeps the default chip
    */
   opts?: {
     key?: string; open?: boolean; actions?: { reveal: string } | null; copyFiles?: boolean

@@ -371,7 +371,7 @@ const COPY_ICON = '<svg class="link-action-icon" viewBox="0 0 16 16" aria-hidden
 // file's chip (a repo-relative one too) around this escaped markup (public/hub-files.js,
 // hubFileGroupHtml): `chip(attrs, title, extraClass)` is the chip with more
 // attributes, another title or one more class, which is how a click on a
-// listed file opens its copy; '' or null keeps the plain chip.
+// listed file opens its copy; '' or null keeps the default chip.
 function fileChipHtml(link, inner, actions, copyFiles, hubFile) {
   const path = esc(link.path)
   const root = rootAttr(link.root)

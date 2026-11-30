@@ -1879,8 +1879,9 @@ As on the hub, a joined path is offered only when it starts with `/`: a folder w
 the scanner never takes from a card, but a hand-made link could carry) gets no entity, no request and,
 on a press, the not_a_document reason.
 That is the chip in a card's Links strip and in the session panel's
-(`linkStripHtml`'s `hubFiles` option, whose callback gets `chip(attrs, title)`, the chip's own
-escaped markup with more attributes) and the inline link (`ctx.hubFile`, a function from a path to its
+(`linkStripHtml`'s `hubFiles` option, whose callback gets `chip(attrs, title, extraClass)`, the chip's own
+escaped markup with more attributes, another title or one more class; the extra class is how a chip
+that only copies gets its plain look, `hub-file-plain`) and the inline link (`ctx.hubFile`, a function from a path to its
 attributes and title that `textContext` binds to the owner, passed on by `links.js` to `fileLinkHtml`;
 `source.js` itself imports nothing from `hub-files.js`, which keeps it out of the MCP server's graph). The chip is still a group with its **Copy path** icon; a file off
 the list keeps its chip and the icon, a repo-relative one too, and so does a file in the session

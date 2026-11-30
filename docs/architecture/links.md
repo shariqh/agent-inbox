@@ -128,7 +128,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (`/usr/local/bin/node server.js`, `~/bin/tool docs/a.md`) is a program and its arguments, so it
   keeps the links it had too; a folder whose name only starts with "bin" (`~/Desktop/bin files/a.png`)
   still links whole. A no-break space or the narrow space macOS writes before AM and PM in a
-  screenshot's name counts as part of a name. Two limits are known and accepted. A sentence with no punctuation that starts
+  screenshot's name counts as part of a name in a line that also holds an ordinary space; a line
+  whose only spaces are those characters is still cut there. Two limits are known and accepted. A sentence with no punctuation that starts
   with a folder path and ends in a file name, such as `/Users/owner/repo has the new README.md`,
   is read as one path (the hub then answers that it is not found). And a whole line with a wrapper
   stays as it was: `- [ ] path`, `> path`, a quoted path, or a path followed by `,` or `;` is still

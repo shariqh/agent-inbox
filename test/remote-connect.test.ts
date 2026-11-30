@@ -2468,6 +2468,29 @@ describe('slow links, step 3: a probe whose time ran out is unreachable (#669, 1
     expect(await readJson(json({ pad: 'x'.repeat(2048) }), 1024, marker)).toBeUndefined()
     expect(await readJson(json({ ok: true }), 1024, marker)).toEqual({ ok: true })
   })
+
+  it('a body cut by a connection error (a plain TypeError, "terminated") is the caller\u2019s marker too; bad UTF-8 and bad JSON are not', async () => {
+    const cut = () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"current":"2.1'))
+        controller.error(new TypeError('terminated'))
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json', ...MARKER } })
+    const marker = Symbol('timed out')
+    expect(await readJson(cut(), 1024, marker)).toBe(marker)
+    // a caller that passes no marker is unchanged
+    expect(await readJson(cut(), 1024)).toBeUndefined()
+    expect(await readJson(new Response(new Uint8Array([0x7b, 0xff, 0x7d])), 1024, marker)).toBeUndefined()
+    expect(await readJson(new Response('{"current":'), 1024, marker)).toBeUndefined()
+    // and the probe says unreachable for a link that dropped, not "isn\u2019t sharing its Inbox"
+    const h = await connected()
+    const dropped = fakeFetch({ version: () => cut() })
+    const again = createRemoteConnect({
+      filePath: h.filePath, execFile: fakeTailscale({ peers: { raw: peersText() } }), exists: cliExists, fetch: dropped,
+      safeStorage: fakeSafeStorage(), platform: 'darwin', hostname: () => 'laptop', now: () => 0,
+    })
+    expect(await again.probeHub()).toEqual({ ok: true, state: 'unreachable', version: null, machine: null })
+  })
 })
 
 describe('slow links, step 3: a peer list without the hub is soft for 30 seconds (#669, 1c)', () => {

@@ -277,13 +277,14 @@ async function discard(response) {
 
 /**
  * The body as JSON, read up to `max` bytes as strict UTF-8; undefined when larger, not UTF-8 or not
- * JSON. Never reads past the limit. #669: a read stopped because the request's time ran out (or its
- * signal aborted) gives `timedOut` instead, undefined unless the caller passes one.
+ * JSON. Never reads past the limit. #669: a read that fails before the body is whole (the request's
+ * time ran out, its signal aborted or the connection dropped) gives `timedOut` instead, undefined
+ * unless the caller passes one; a body over the limit, bad UTF-8 and bad JSON stay undefined.
  */
 async function readJson(response, max, timedOut = undefined) {
+  const chunks = []
+  let total = 0
   try {
-    const chunks = []
-    let total = 0
     if (response.body) {
       const reader = response.body.getReader()
       for (;;) {
@@ -297,9 +298,16 @@ async function readJson(response, max, timedOut = undefined) {
         chunks.push(value)
       }
     }
+  } catch {
+    // the body did not arrive: the time ran out, the signal aborted or the connection dropped (a
+    // reset surfaces as a plain TypeError). That is the link, not the content, so a caller that passed
+    // its marker gets it for any of them; one that passed none gets undefined as before
+    return timedOut
+  }
+  try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
-  } catch (error) {
-    return error?.name === 'TimeoutError' || error?.name === 'AbortError' ? timedOut : undefined
+  } catch {
+    return undefined
   }
 }
 

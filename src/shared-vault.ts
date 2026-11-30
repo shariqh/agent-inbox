@@ -6,7 +6,7 @@
 // database; the client ID is plain (it is not secret). Only the app's in-process viewer has a real
 // vault (electron/shared-vault.cjs); a spawned or reused viewer has none, and the feature is off
 // there. Architecture notes: docs/architecture/remote-inbox.md.
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { createRequire } from 'node:module'
 
@@ -32,6 +32,8 @@ export interface SealedFile {
 }
 
 const FILE_MAX = 16 * 1024
+// how much of a file is read to learn whether a newer Agent Inbox wrote it
+const READ_MAX = 1024 * 1024
 const KEYS = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
 const TEST_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
 
@@ -74,7 +76,8 @@ export function sharedTestOrigin(value: string | undefined): string | null {
 /**
  * Reads the sealed file with remote.json's checks: opened without following a symlink, a regular
  * file this user owns with no group or other bits, at most 16 KiB, UTF-8 JSON of exactly
- * SealedFile's shape. A schema above 1 is `newer` (never written over); the rest is `unreadable`.
+ * SealedFile's shape; the rest is `unreadable`. A schema above 1 is `newer` (never written over),
+ * decided first from the bytes, whatever else is wrong with a file that can be read at all.
  */
 export function readSealedFile(file: string): { ok: true; value: SealedFile } | { ok: false; reason: 'missing' | 'unreadable' | 'newer' } {
   const unreadable = { ok: false, reason: 'unreadable' } as const
@@ -86,28 +89,37 @@ export function readSealedFile(file: string): { ok: true; value: SealedFile } | 
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { ok: false, reason: 'missing' } : unreadable
   }
-  let value: unknown
+  let stat: Stats
+  let bytes: Buffer
   try {
-    const stat = fstatSync(fd)
-    if (!stat.isFile() || stat.uid !== uid || (stat.mode & 0o077) !== 0 || stat.size > FILE_MAX) return unreadable
-    // one byte past the limit, so a file that grew after the fstat is still refused
-    const buffer = Buffer.alloc(FILE_MAX + 1)
+    stat = fstatSync(fd)
+    if (!stat.isFile()) return unreadable
+    // one byte past what is read, so a file larger than that is never taken for a whole one
+    const buffer = Buffer.alloc(READ_MAX + 1)
     let total = 0
     while (total < buffer.length) {
       const read = readSync(fd, buffer, total, buffer.length - total, null)
       if (read === 0) break
       total += read
     }
-    if (total > FILE_MAX) return unreadable
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, total)))
+    if (total > READ_MAX) return unreadable
+    bytes = buffer.subarray(0, total)
   } catch {
     return unreadable
   } finally {
     closeSync(fd)
   }
+  let value: unknown
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    return unreadable
+  }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return unreadable
   const v = value as Record<string, unknown>
   if (typeof v.schema === 'number' && Number.isInteger(v.schema) && v.schema > 1) return { ok: false, reason: 'newer' }
+  // the size checked twice: the fstat, and the bytes, so a file that grew after the fstat is refused
+  if (stat.uid !== uid || (stat.mode & 0o077) !== 0 || stat.size > FILE_MAX || bytes.length > FILE_MAX) return unreadable
   const text = (x: unknown, max: number) => typeof x === 'string' && x.length > 0 && x.length <= max
   const shaped = v.schema === 1 && Object.keys(v).sort().join() === KEYS.join()
     && (v.vault === 'safe-storage' || v.vault === 'test') && (v.endpoints === 'google' || v.endpoints === 'test')

@@ -198,4 +198,24 @@ describe('the sealed file', () => {
     await expect(writeSealedFile(file, sealed() as unknown as SealedFile)).rejects.toThrow('newer_file')
     expect(readFileSync(file, 'utf8')).toBe(newer)
   })
+
+  it('a newer file is newer whatever else is wrong with it, and is never written over', async () => {
+    const cases: Array<[string, (file: string) => string]> = [
+      ['open to others', (file) => { const text = JSON.stringify({ schema: 2, x: 1 }); put(file, text, 0o644); return text }],
+      ['open to the group', (file) => { const text = JSON.stringify({ schema: 3 }); put(file, text, 0o660); return text }],
+      ['over 16 KiB', (file) => { const text = JSON.stringify({ schema: 2, pad: 'x'.repeat(20 * 1024) }); put(file, text); return text }],
+    ]
+    for (const [name, make] of cases) {
+      const file = place()
+      const text = make(file)
+      expect(readSealedFile(file), name).toEqual({ ok: false, reason: 'newer' })
+      await expect(writeSealedFile(file, sealed() as unknown as SealedFile), name).rejects.toThrow('newer_file')
+      expect(readFileSync(file, 'utf8'), name).toBe(text)
+    }
+    // a file that can't be read as a file at all is still unreadable
+    const link = place()
+    put(`${link}.real`, JSON.stringify({ schema: 2 }))
+    symlinkSync(`${link}.real`, link)
+    expect(readSealedFile(link)).toEqual({ ok: false, reason: 'unreadable' })
+  })
 })

@@ -1495,15 +1495,11 @@ let pressing = null // the token of the press whose handler is running its first
 const pressAskStates = new Map()
 
 // `run` is the control's handler; `scope` null runs it as it is (no press look, no limit).
-// `held` runs instead of it when the lock holds the press. The one place a press starts, so
-// the one place it is guaranteed to end.
-async function press(scope, control, run, { held = null } = {}) {
+// The one place a press starts, so the one place it is guaranteed to end.
+async function press(scope, control, run) {
   if (scope == null) return run()
   const token = presses.start(scope, control)
-  if (token === null) {
-    held?.()
-    return undefined
-  }
+  if (token === null) return undefined
   try {
     showWriteError(scope, '') // a new press clears the last reason
     pressAskStates.set(scope, { token, state: askPressState(scope) }) // what its reason will be about
@@ -1563,12 +1559,21 @@ function pressBtn(label, scope, control, onClick, shortcut = null) {
   return scope == null ? button : pressControl(button, scope, control)
 }
 
-// A Send the lock holds behind another control of its ask (review P1): before the lock, its own
-// send took the typed draft from that control's in-flight write (a newer submission token in
-// `tokens`), so that write's success left the words where they were. The held press does the same
-// to ownership and sends nothing. A Send held behind its own press leaves ownership alone.
-function keepHeldDraft(scope, typed, tokens) {
-  if (typed.trim() && presses.look(scope, 'send') === 'held') bumpDraftGeneration(tokens, scope)
+// The typed Send (button or Ctrl/Cmd+Enter) of the ask `scope`, `typed` its editor's text. While
+// ANOTHER control of the ask has the live press (sending or sent), a Send with words is not held:
+// it runs `send` as it did before the lock, with no press of its own, so the intents, the
+// submission tokens, the row's revision check and the recovery stores decide what becomes of the
+// words (fix round 3, S1). Holding it lost them: that control's success cleared the draft and the
+// repaint erased the editor. A Send behind its own press, or with nothing typed, is held as any.
+function pressTypedSend(scope, typed, send) {
+  if (!typed.trim() || presses.look(scope, 'send') !== 'held') return press(scope, 'send', send)
+  const outer = pressing
+  pressing = null // its write is no press's: no time limit, and it reports to none
+  try {
+    return send()
+  } finally {
+    pressing = outer
+  }
 }
 
 // A refusal its handler explains with `msg` (review P2): the press's look and lock end in the same
@@ -5454,9 +5459,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     if (reminder) more.push(reminder)
   }
   // Ctrl/Cmd+Enter is the same press as Send (#669)
-  const pressSend = () => press(r.id, 'send', () => save(), {
-    held: () => keepHeldDraft(r.id, input.value, rowSubmissionTokens),
-  })
+  const pressSend = () => pressTypedSend(r.id, input.value, () => save())
   bindReplyEditor(input, pressSend)
   // #636 case 2: this ask moved under its draft (until a send of it lands). A
   // notice with no draft ends with the ask it was about.
@@ -12177,9 +12180,7 @@ function answerEl(it, { surface = null } = {}) {
     it.id, input.value, ctxInput.value, 'answer', editorGeneration, null, true, true, null, null, draftAnswerOf(it),
   )
   // Ctrl/Cmd+Enter is the same press as Send (#669)
-  const pressSend = () => press(it.id, 'send', submit, {
-    held: () => keepHeldDraft(it.id, input.value, itemSubmissionTokens),
-  })
+  const pressSend = () => pressTypedSend(it.id, input.value, submit)
   bindReplyEditor(input, pressSend)
   row.appendChild(input)
   row.appendChild(pressControl(btn('Send', pressSend, 'submit'), it.id, 'send'))

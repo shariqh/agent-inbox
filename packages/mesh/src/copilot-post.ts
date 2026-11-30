@@ -59,20 +59,6 @@ function request(body: string): { model: string; system: string; user: string } 
 /** The custom agent file: no tools, the system message as its text. */
 const agentText = (system: string): string => `---\ndescription: Agent Inbox model call\ntools: []\n---\n${system}`
 
-const FENCE_LINE = /^```/m
-/**
- * The answer in stdout: one trailing newline removed, and the fence lines removed when the whole
- * text is one fenced block (a line of three backticks with an optional language word, then a line
- * of three backticks, with no other fence line between them). Any other text is kept as it is.
- */
-export function answerText(stdout: string): string {
-  const text = stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout
-  const whole = /^```[\w+.#-]*\n(?:([\s\S]*)\n)?```$/.exec(text)
-  if (!whole) return text
-  const inside = whole[1] ?? ''
-  return FENCE_LINE.test(inside) ? text : inside
-}
-
 /** The token figures and API time in the usage file, when it is a JSON object (never more than 1 MiB is read). */
 function readUsage(file: string): { input?: number; output?: number; apiMs?: number } {
   let fd: number | undefined
@@ -202,7 +188,8 @@ export function copilotPost(options: CopilotPostOptions): Post {
       const stdout = Buffer.concat(chunks).toString('utf8')
       // a refused model exits non-zero before any answer: the word claudePost gives a model it refuses
       if (code !== 0) return finish(transportError(stdout ? 'unreachable' : 'invalid'))
-      const content = answerText(stdout)
+      // the answer as the model wrote it: its callers deal with a fence themselves
+      const content = stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout
       if (!content) return finish(transportError('unreachable'))
       finish(undefined, reply(content, readUsage(usageFile), now() - started))
     })

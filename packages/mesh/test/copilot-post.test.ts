@@ -2,8 +2,8 @@
 // (test/copilot-fake.ts) in a scratch folder; the real copilot is never run and nothing reaches the
 // network. It must pass the exact argv, the instructions in a 0600 agent file under COPILOT_HOME
 // and on no command line, the user text on stdin and an allow-listed environment with no token; map
-// the answer and the usage file to the HttpReply classify reads; remove a whole-text fence and
-// nothing else; kill a child (and what it started) that runs past its limit or is cancelled; and
+// the answer and the usage file to the HttpReply classify reads; pass the answer on as the model
+// wrote it, less one trailing newline; kill a child (and what it started) that runs past its limit or is cancelled; and
 // leave no call folder behind.
 import { EventEmitter } from 'node:events'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -13,7 +13,9 @@ import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { classify, requestBody } from '../src/backend.js'
 import { CALL_MAX_MS } from '../src/claude-post.js'
-import { AGENT_TEXT_MAX, COPILOT_EXCLUDED_TOOLS, answerText, copilotPost } from '../src/copilot-post.js'
+import { AGENT_TEXT_MAX, COPILOT_EXCLUDED_TOOLS, copilotPost } from '../src/copilot-post.js'
+import { runUnslop } from '../src/unslop.js'
+import { runCodeSlop } from '../src/unslop-code.js'
 import { COPILOT_HOME_PATHS, COPILOT_SYSTEM_PATHS, findCopilot } from '../src/mesh-config.js'
 import { fakeCopilot, usage } from './copilot-fake.js'
 
@@ -115,35 +117,49 @@ describe('copilotPost (Copilot as a model server)', () => {
     expect(readdirSync(root)).toEqual([])
   })
 
-  it('removes a fence only when it wraps the whole answer, and one trailing newline only', () => {
+  it('passes the answer on as the model wrote it: one trailing newline removed, and nothing else (a fence included)', async () => {
     const cases: Array<[string, string]> = [
       ['plain\n', 'plain'],
       ['plain\n\n', 'plain\n'],
-      ['```\nconst a = 1\n```\n', 'const a = 1'],
-      ['```js\nconst a = 1\n\nconst b = 2\n```', 'const a = 1\n\nconst b = 2'],
-      ['```typescript\n{"remove":[]}\n```\n', '{"remove":[]}'],
-      // a fence inside prose is kept
+      ['```\nconst a = 1\n```\n', '```\nconst a = 1\n```'],
+      ['```typescript\n{"remove":[]}\n```\n', '```typescript\n{"remove":[]}\n```'],
       ['Here it is:\n```js\nconst a = 1\n```\n', 'Here it is:\n```js\nconst a = 1\n```'],
-      ['```js\nconst a = 1\n```\nDone.', '```js\nconst a = 1\n```\nDone.'],
-      // two fenced blocks are kept
-      ['```js\na\n```\n```js\nb\n```\n', '```js\na\n```\n```js\nb\n```'],
-      // not a fence: a language with a space, a fence not on its own line
-      ['```js x\na\n```', '```js x\na\n```'],
-      ['```a```', '```a```'],
-      ['```\n```\n', ''],
-      // an inner fence line, with a language word or without, means the text is kept as it is
-      ['```\na\n```js\nb\n```\n', '```\na\n```js\nb\n```'],
-      ['```md\nintro\n```\nb\n```', '```md\nintro\n```\nb\n```'],
-      // three backticks that do not start a line are not a fence line
-      ['```md\nwrite ``` to fence\n```', 'write ``` to fence'],
+      ['```\n```\n', '```\n```'],
     ]
-    for (const [stdout, expected] of cases) expect(answerText(stdout), JSON.stringify(stdout)).toBe(expected)
+    const f = fake({ stdout: '' })
+    for (const [stdout, expected] of cases) {
+      f.set({ stdout })
+      const reply = await call(f.program, scratch('copilot-root-'))
+      expect(JSON.parse(reply.body).choices[0].message.content, JSON.stringify(stdout)).toBe(expected)
+    }
   })
 
-  it('a fenced answer reaches the caller without its fence; an answer with no usage file has no counts and no timings', async () => {
+  it('unslop on a Copilot server: a draft that is one fenced block, handed back unchanged, ends unchanged after one call, as on an address server', async () => {
+    const rules = { text: '# Rules\nCut filler words.', sha256: 'f'.repeat(64) }
+    for (const draft of ['```sh\nnpm ci --omit=dev\n```\n', '```\nThe build is slow on the shared runner.\n```\n']) {
+      const f = fake({ stdout: draft, usage: usage() })
+      const post = copilotPost({ program: f.program, env: ENV, root: scratch('copilot-root-') })
+      const result = await runUnslop({ text: draft, kind: 'pr', taskId: 't1' }, { profile: { baseUrl: 'http://127.0.0.1:9/copilot', model: 'gpt-6-luna' }, rules, post })
+      expect([result.code, result.status, f.seen().length], JSON.stringify(draft)).toEqual([0, 'unchanged', 1])
+    }
+  })
+
+  it('unslop-code on a Copilot server reads a fenced answer as it reads a plain one', async () => {
+    const outcome = async (stdout: string): Promise<unknown> => {
+      const f = fake({ stdout, usage: usage() })
+      const post = copilotPost({ program: f.program, env: ENV, root: scratch('copilot-root-') })
+      const result = await runCodeSlop({ files: [{ path: 'a.ts', text: 'export const a = 1 // one\n', added: [1] }] }, { profile: { baseUrl: 'http://127.0.0.1:9/copilot', model: 'gpt-6-luna' }, post })
+      return { code: result.code, status: result.status, files: result.files.map((r) => r.status), calls: f.seen().length }
+    }
+    const plain = await outcome('{"remove":[1],"keep":[],"suggest":[]}\n')
+    expect(plain).toMatchObject({ code: 0, calls: expect.any(Number) })
+    expect(await outcome('```json\n{"remove":[1],"keep":[],"suggest":[]}\n```\n')).toEqual(plain)
+  })
+
+  it('a fenced answer reaches the caller with its fence; an answer with no usage file has no counts and no timings', async () => {
     const f = fake({ stdout: '```json\n{"remove":[3]}\n```\n' })
     const reply = await call(f.program, scratch('copilot-root-'))
-    expect(JSON.parse(reply.body)).toEqual({ choices: [{ message: { role: 'assistant', content: '{"remove":[3]}' }, finish_reason: 'stop' }] })
+    expect(JSON.parse(reply.body)).toEqual({ choices: [{ message: { role: 'assistant', content: '```json\n{"remove":[3]}\n```' }, finish_reason: 'stop' }] })
     // a usage file that is not JSON, or holds figures that are not counts, gives none of them
     for (const [written, expected] of [
       ['not json', undefined],
@@ -171,7 +187,6 @@ describe('copilotPost (Copilot as a model server)', () => {
       [{ stdout: 'PLANTED partial answer', code: 1 }, 'unreachable'],
       [{ stdout: '' }, 'unreachable'],
       [{ stdout: '\n' }, 'unreachable'],
-      [{ stdout: '```\n```\n' }, 'unreachable'],
     ]
     for (const [behaviour, reason] of cases) {
       const f = fake(behaviour)

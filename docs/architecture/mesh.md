@@ -1672,8 +1672,8 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   check's `copilot --version` gets it too), and
   the user text on stdin. It runs in its own process group and the limit (the same 120 s cap) or
   the abort signal kills the group with `SIGKILL`, because the npm-installed `copilot` is a loader
-  that starts the native program as a child. The answer is stdout less one trailing newline, with
-  the fence lines removed only when the whole text is one fenced block (`answerText`); empty text
+  that starts the native program as a child. The answer is stdout less one trailing newline and
+  nothing else (a fence is the callers' to handle, as for any server); empty text
   is `unreachable`, a non-zero exit before any output `invalid` (a refused model, a missing sign-in
   or a spent plan: the program's stderr is never read), after output `unreachable`. Token counts
   come from `usage.json` (`tokenDetails`: input plus both cache counts, and output) and the timings

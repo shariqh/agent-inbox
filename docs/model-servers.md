@@ -360,8 +360,8 @@ copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable
   `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`. That last one stops Copilot from running your login shell
   (`bash -l`) to read what your profile exports, which can hold tokens and slows every call.
   `server check` sets it too.
-- The answer is what it prints. When the whole answer is one fenced code block, the fence lines are
-  removed; anything else is kept as it is. An empty answer fails the call. The token counts come
+- The answer is what it prints, less one trailing newline, and nothing else is changed: a fenced
+  answer keeps its fence, as on any other server. An empty answer fails the call. The token counts come
   from `usage.json`.
 - One call may take at most 120 seconds. At the limit the program is killed with everything it
   started (the npm-installed `copilot` is a small loader that starts the real program).

@@ -291,7 +291,8 @@ describe('one model call (D2)', () => {
     const before = files(dir)
     const r = await run(['--try', '--from', privateFile(join(at, 'card.json'), JSON.stringify({ ...EXAMPLE, server: 'pilot', model: 'gpt-6-luna' })), '--input', privateFile(join(at, 'sample.txt'), 'Sam sends the notes.')],
       { AGENT_INBOX_MESH_DIR: dir, PATH: `${fake.dir}:${claude.dir}:/usr/bin:/bin`, HOME: dir, GH_TOKEN: 'gho_never_passed_0123456789' }, { claudePaths: [], copilotPaths: [] })
-    expect([r.code, r.err, r.out]).toEqual([0, '', '- Send the notes [Sam]'])
+    // the answer as the model wrote it, fence and all, as on any other server
+    expect([r.code, r.err, r.out]).toEqual([0, '', '```\n- Send the notes [Sam]\n```'])
     expect(claude.seen()).toEqual([])
     const [call] = fake.seen()
     expect(fake.seen()).toHaveLength(1)

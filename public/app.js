@@ -5045,7 +5045,7 @@ function rowHandledEl(b, r) {
     await reloadAndPaint()
   }
   if (!r.handled_at) {
-    const mark = btn(HANDLED_LABEL, () => set(true))
+    const mark = pressBtn(HANDLED_LABEL, r.id, 'handled', () => set(true))
     mark.className = 'handled-btn'
     mark.title = 'takes this row out of your attention — the agent still has to acknowledge it'
     return mark
@@ -5156,6 +5156,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   // `choice`: an option or a disposition ({ text, kind }), sent as it is; the
   // editor and its draft are left as they were until the server takes it.
   const save = (choice = null) => withPendingResponse(async () => {
+    // the press this save is part of (#669), so its resend after the re-read below is too
+    const forPress = pressing
     const typed = choice ? choice.text : input.value
     if (!typed.trim()) return
     const kind = choice ? choice.kind : input.dataset.responseKind ?? 'answer'
@@ -5183,7 +5185,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
         kind,
         expected_revision: target.row.revision,
         expected_board_version: target.board.revision,
-      })
+      }, { forPress })
       if (res !== null && unconfirmedRowSends.get(r.id) === typed) unconfirmedRowSends.delete(r.id)
       if (res === null || res.ok || !owns()) break
       // #636: refused because the row or its plan moved. The server's guard
@@ -5326,7 +5328,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       const pill = document.createElement('button')
       pill.className = `opt-pill${option.recommended ? ' rec' : ''}`
       pill.innerHTML = optionPillHtml(option, surface)
-      pill.addEventListener('click', () => save({ text: option.label, kind: 'answer' }))
+      pill.addEventListener('click', () => press(r.id, `option:${option.label}`, () => save({ text: option.label, kind: 'answer' })))
+      pressControl(pill, r.id, `option:${option.label}`)
       box.appendChild(pill)
       if (option.detail) {
         const detail = document.createElement('div')
@@ -5352,11 +5355,12 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       (until) => snoozeAsk(entry, until, { onSaved }),
       `${keyPrefix}row:${r.id}`,
       surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
-      surface ? { label: 'More…' } : {},
+      { ...(surface ? { label: 'More…' } : {}), press: r.id },
     )
     more.push(menu)
     const waitStop = waitStopEl(r, {
       key: `${keyPrefix}wait:row:${r.id}`,
+      press: r.id,
       onStop: async (until) => {
         const url = `/api/boards/${b.id}/rows/${r.id}/stop-waiting`
         const pins = { expected_revision: r.revision, expected_board_version: b.revision }
@@ -5379,7 +5383,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     const reminder = waitStopEl(r, { answered: true, pickedUp: rowPickup(r).pickedUp })
     if (reminder) more.push(reminder)
   }
-  bindReplyEditor(input, () => save())
+  // Ctrl/Cmd+Enter is the same press as Send (#669)
+  bindReplyEditor(input, () => press(r.id, 'send', () => save()))
   // #636 case 2: this ask moved under its draft (until a send of it lands). A
   // notice with no draft ends with the ask it was about.
   const askNotice = rowAskNotices.get(r.id)
@@ -5402,7 +5407,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   const handledLeads = Boolean(handled?.matches('.handled-btn:not(.undo-btn)'))
   if (handledLeads) row.appendChild(handled)
   row.appendChild(input)
-  row.appendChild(btn('Send', () => save(), 'submit'))
+  row.appendChild(pressBtn('Send', r.id, 'send', () => save(), 'submit'))
   if (handled && !handledLeads) row.appendChild(handled)
   row.appendChild(writeErrorEl(r.id))
   // what is kept from an earlier ask, or was not sent, reads directly under the editor it is about

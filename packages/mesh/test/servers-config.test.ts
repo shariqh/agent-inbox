@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isClaudeServer, readServers } from '../src/mesh-config.js'
+import { isClaudeServer, kindOf, modelFits, readServers } from '../src/mesh-config.js'
 
 type Case = { name: string; verdict: string; doc?: unknown; text?: string; mode?: number; pad?: number; kind?: 'symlink' | 'directory' | 'missing'; servers?: string[] }
 const FIXTURES = new URL('../../../test/fixtures/servers-json/', import.meta.url).pathname
@@ -65,5 +65,21 @@ describe('servers.json reader parity (model servers D1)', () => {
   it('isClaudeServer tells the two kinds apart', () => {
     expect(isClaudeServer({ kind: 'claude-code' })).toBe(true)
     expect(isClaudeServer({ baseUrl: 'https://box.example' })).toBe(false)
+  })
+
+  it('a Copilot entry is never Claude Code: kindOf compares the kind, not its presence', () => {
+    expect(isClaudeServer({ kind: 'copilot' })).toBe(false)
+    expect([kindOf({ kind: 'copilot' }), kindOf({ kind: 'claude-code' }), kindOf({ baseUrl: 'https://box.example' })]).toEqual(['copilot', 'claude-code', 'address'])
+    const dir = scratch()
+    materialise({ name: 'pilot', verdict: 'present', doc: { schema: 1, servers: { pilot: { kind: 'copilot' } } } }, dir)
+    expect(readServers(dir)).toEqual({ kind: 'present', servers: { pilot: { kind: 'copilot' } } })
+  })
+
+  it('each kind\'s model rule: Claude Code takes haiku, sonnet or opus; Copilot and an address any plain name', () => {
+    expect(['haiku', 'sonnet', 'opus', 'gpt-6-luna', ''].map((m) => modelFits('claude-code', m))).toEqual([true, true, true, false, false])
+    for (const kind of ['copilot', 'address'] as const) {
+      expect(['claude-haiku-5.5', 'gpt-6.1-terra', 'a/b:c_d', 'x'.repeat(64)].every((m) => modelFits(kind, m)), kind).toBe(true)
+      expect([undefined, '', 'gpt 6', 'gpt\n6', 'x'.repeat(65), 7].some((m) => modelFits(kind, m)), kind).toBe(false)
+    }
   })
 })

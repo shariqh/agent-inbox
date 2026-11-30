@@ -65,8 +65,8 @@ export function readMesh(file: string): MeshRead {
 // `<mesh dir>/mesh/servers.json`, by the rule src/mesh-config.ts's readServers applies (the cases in
 // test/fixtures/servers-json/ hold both to the same verdicts): a regular file this user owns with
 // no group or other bits, at most 64 KiB, `{ "schema": 1, "servers": { "<name>": { "baseUrl",
-// "apiKey"? } or { "kind": "claude-code" } } }` with nothing else, at most 32 servers. Refused whole
-// on any broken rule.
+// "apiKey"? } or { "kind": "claude-code" | "copilot" } } }` with nothing else, at most 32 servers.
+// Refused whole on any broken rule.
 
 const SERVERS_SCHEMA = 1
 const SERVERS_FILE_MAX = 64 * 1024
@@ -75,13 +75,26 @@ export const SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 const PRINTABLE = /^[^\x00-\x1f\x7f]{0,4096}$/
 
-/** A model server: an address with an optional key source, or Claude Code on this Mac (no address, no key). */
-export type ServerEntry = { baseUrl: string; apiKey?: KeySource } | { kind: 'claude-code' }
+/** The kinds of model server that run a program on this Mac: no address, no key. */
+export const SERVER_KINDS = ['claude-code', 'copilot'] as const
+export type ServerKindName = (typeof SERVER_KINDS)[number]
+/** A model server: an address with an optional key source, or a kind (Claude Code or Copilot on this Mac). */
+export type ServerEntry = { baseUrl: string; apiKey?: KeySource } | { [K in ServerKindName]: { kind: K } }[ServerKindName]
 export type ServersReason = 'not-regular' | 'not-private' | 'too-large' | 'unreadable' | 'not-json' | 'not-object' | 'no-schema' | 'newer-schema'
   | 'unknown-key' | 'no-servers' | 'too-many' | 'bad-name' | 'bad-entry' | 'bad-kind' | 'bad-base-url' | 'bad-api-key'
 
+/** A server's kind by its value: 'address' for a server at an address. */
+export const kindOf = (entry: ServerEntry): ServerKindName | 'address' => ('kind' in entry ? entry.kind : 'address')
 /** Whether `entry` is Claude Code on this Mac: its model calls run the claude program, with no address and no key. */
-export const isClaudeServer = (entry: ServerEntry): entry is { kind: 'claude-code' } => 'kind' in entry
+export const isClaudeServer = (entry: ServerEntry): entry is { kind: 'claude-code' } => kindOf(entry) === 'claude-code'
+
+/** The models of a Claude Code server, as `--model` names them. */
+export const CLAUDE_MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
+/** A plain model name: the rule for an address server's model and a Copilot server's. */
+export const MODEL_NAME = /^[A-Za-z0-9._:/-]{1,64}$/
+/** Whether `model` is one a server of `kind` takes: haiku, sonnet or opus for Claude Code, else a plain name. */
+export const modelFits = (kind: ServerKindName | 'address', model: unknown): model is string =>
+  typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model))
 export type ServersRead =
   | { kind: 'missing' }
   | { kind: 'refused'; reason: ServersReason }
@@ -135,8 +148,9 @@ function parseServers(text: string): ServersRead {
     const e = entry as Record<string, unknown>
     if (Object.keys(e).some((key) => key !== 'baseUrl' && key !== 'apiKey' && key !== 'kind')) return { kind: 'refused', reason: 'unknown-key' }
     if (Object.hasOwn(e, 'kind')) {
-      if (e['kind'] !== 'claude-code' || Object.hasOwn(e, 'baseUrl') || Object.hasOwn(e, 'apiKey')) return { kind: 'refused', reason: 'bad-kind' }
-      servers[name] = { kind: 'claude-code' }
+      const kind = SERVER_KINDS.find((known) => known === e['kind'])
+      if (kind === undefined || Object.hasOwn(e, 'baseUrl') || Object.hasOwn(e, 'apiKey')) return { kind: 'refused', reason: 'bad-kind' }
+      servers[name] = { kind }
       continue
     }
     if (!baseUrlOk(e['baseUrl'])) return { kind: 'refused', reason: 'bad-base-url' }
@@ -169,8 +183,9 @@ export function readServers(dir: string): ServersRead {
   return parseServers(text)
 }
 
-/** The places findClaude looks after PATH that are not in home: a test passes [] for them. */
+/** The places findClaude and findCopilot look after PATH that are not in home: a test passes [] for them. */
 const CLAUDE_SYSTEM_PATHS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+const COPILOT_SYSTEM_PATHS = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot']
 
 /**
  * The claude program (Claude Code as a model server, D4; the same rule as src/mesh-config.ts's, held by the shared cases in test/fixtures/claude-finder/): the first candidate that is a regular
@@ -181,10 +196,15 @@ const CLAUDE_SYSTEM_PATHS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'
  * nor others may write it; the first candidate found decides, so an untrusted one gives undefined
  * rather than a later one. The path is never printed, logged or put in any output.
  */
-export function findClaude(env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = CLAUDE_SYSTEM_PATHS): string | undefined {
-  const fromPath = (env['PATH'] ?? '').split(':').filter((dir) => dir && isAbsolute(dir)).map((dir) => join(dir, 'claude'))
+export const findClaude = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = CLAUDE_SYSTEM_PATHS): string | undefined => findProgram('claude', env, home, fixed)
+
+/** The copilot program (Copilot as a model server), by findClaude's rule and in the same folders. */
+export const findCopilot = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = COPILOT_SYSTEM_PATHS): string | undefined => findProgram('copilot', env, home, fixed)
+
+function findProgram(name: string, env: NodeJS.ProcessEnv, home: string, fixed: readonly string[]): string | undefined {
+  const fromPath = (env['PATH'] ?? '').split(':').filter((dir) => dir && isAbsolute(dir)).map((dir) => join(dir, name))
   // an empty or relative home would make relative candidates, found from whatever folder this runs in
-  const inHome = isAbsolute(home) ? ['.local/bin/claude', '.claude/local/claude', '.npm-global/bin/claude'].map((rel) => join(home, rel)) : []
+  const inHome = isAbsolute(home) ? ['.local/bin', '.claude/local', '.npm-global/bin'].map((rel) => join(home, rel, name)) : []
   for (const candidate of [...fromPath, ...fixed, ...inHome]) {
     let real: string
     try {

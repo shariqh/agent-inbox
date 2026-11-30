@@ -11,6 +11,8 @@ export interface HeldPost {
   pass(): void
   /** Answer it with this HTTP status and no JSON body. */
   fail(status: number): void
+  /** Answer it 200 with `{ ok: false }`: the store's refusal, which has no sentence of its own. */
+  refuse(): void
   /** Fail it as a dropped connection does. */
   drop(): void
 }
@@ -39,6 +41,10 @@ export function slowLink(): SlowLink {
             url,
             pass: () => { settleOnce(); next().then(resolve, reject) },
             fail: (status) => { settleOnce(); resolve(new Response('boom', { status })) },
+            refuse: () => {
+              settleOnce()
+              resolve(new Response(JSON.stringify({ ok: false }), { status: 200, headers: { 'content-type': 'application/json' } }))
+            },
             drop: () => { settleOnce(); reject(new TypeError('Failed to fetch')) },
           }
           const settleOnce = () => {

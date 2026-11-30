@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem, listItems } from '../../src/store.js'
 import {
-  answerInput, bootApp, buttonLabelled, click, expectConsoleError, freshDb, row, sendButton, settle,
+  answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb, row, sendButton, settle,
   showInbox, type, useDomTest,
 } from './harness.js'
 import { pressOf, pressedControls, slowLink } from './press-link.js'
@@ -195,6 +195,34 @@ describe('an option pill of a question (#669)', () => {
   })
 })
 
+describe('the option keys of a question (#669)', () => {
+  // The keyboard layer clicks a visible pill itself (so the pill's own lock holds it). The page's own
+  // key handler, runIntent, answers the selected ask when no pill of it is on screen: a selected ask
+  // whose card is closed. That path is a press too.
+  it('hold the key of ANOTHER option while a press is in flight, from the document with no focus in the card', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+
+    click(pill(id, 'Hold'))
+    expect(pressOf(pill(id, 'Hold'))).toEqual(['sending', 'true'])
+    // the card closes while the write is in flight; the ask stays the selected one and no pill of it is drawn
+    await collapseRow(id)
+    expect(row(id)!.querySelector('.opt-pill')).toBeNull()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(row(id)!.contains(document.activeElement)).toBe(false)
+    // "1" is Ship it, the recommended option: a different option than the one pressed
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: '1', bubbles: true }))
+    await settle()
+    expect(posts(bridge, '/reply')).toBe(1)
+
+    link.post('/reply').pass()
+    await settle()
+    expect(getItem(db, id)?.reply).toBe('Hold')
+    expect(pressedControls()).toEqual([])
+  })
+})
+
 describe('the typed answer of a question (#669)', () => {
   it('reads sending on Send, keeps the text, holds Ctrl+Enter, and on a failure says WRITE_FAILED beside it', async () => {
     db = freshDb()
@@ -344,5 +372,57 @@ describe('the other controls of a question (#669)', () => {
     link.post('/resolve').pass()
     await settle()
     expect(pressedControls()).toEqual([])
+  })
+})
+
+describe('a refusal with no sentence of its own (#669)', () => {
+  // an answer 200 { ok: false }: the store's refusal. The page has no sentence for these, so PRESS_FAILED
+  // stands beside the control, and the ask's controls are pressable again.
+  it('Resolve says PRESS_FAILED, and a new press sends again', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+
+    click(buttonLabelled('Resolve', card(id)))
+    expect(pressOf(buttonLabelled('Resolve', card(id)))).toEqual(['sending', 'true'])
+    link.post('/resolve').refuse()
+    await settle()
+    expect(pressedControls()).toEqual([])
+    expect(slotText(id)).toBe(PRESS_FAILED)
+    click(buttonLabelled('Resolve', card(id)))
+    expect(slotText(id)).toBe('')
+    expect(posts(bridge, '/resolve')).toBe(2)
+    link.post('/resolve').pass()
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+
+  it('Acknowledge says PRESS_FAILED beside it', async () => {
+    db = freshDb()
+    const id = insertItem(db, { ...AGENT, kind: 'done', title: 'Draft is ready', detail: 'The draft is written.', next_step: 'Review the draft.' })
+    const { bridge, link } = await openAsk(db, id)
+
+    click(buttonLabelled('Acknowledge', card(id)))
+    link.post('/acknowledge').refuse()
+    await settle()
+    expect(pressedControls()).toEqual([])
+    expect(slotText(id)).toBe(PRESS_FAILED)
+    click(buttonLabelled('Acknowledge', card(id)))
+    expect(posts(bridge, '/acknowledge')).toBe(2)
+  })
+
+  it('a snooze, which has no refusal sentence, says PRESS_FAILED', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+
+    click(buttonLabelled('Tomorrow', card(id)))
+    link.post('/snooze').refuse()
+    await settle()
+    expect(pressedControls()).toEqual([])
+    expect(slotText(id)).toBe(PRESS_FAILED)
+    expect(getItem(db, id)?.snoozed_until ?? null).toBeNull()
+    click(buttonLabelled('Tomorrow', card(id)))
+    expect(posts(bridge, '/snooze')).toBe(2)
   })
 })

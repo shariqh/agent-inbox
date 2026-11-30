@@ -1565,9 +1565,20 @@ function keepHeldDraft(scope, typed, tokens) {
   if (typed.trim() && presses.look(scope, 'send') === 'held') bumpDraftGeneration(tokens, scope)
 }
 
+// A refusal its handler explains with `msg` (review P2): the press's look and lock end in the same
+// tick, not after the reload that follows. PRESS_FAILED, the page's own reason, is tied to the
+// ask's state (review F1); a sentence of the handler's own stands as it always has.
+function showRefusal(scope, msg) {
+  const live = pressAskStates.get(scope)
+  const own = msg !== PRESS_FAILED
+  if (live && presses.refused(live.token, own ? '' : msg) !== null) paintPresses(scope)
+  if (own) showWriteError(scope, msg)
+  else showWriteError(scope, msg, live?.state ?? null)
+}
+
 // A refusal whose handler has no sentence of its own says PRESS_FAILED beside the pressed control.
 function pressRefused(scope) {
-  if (presses.live(scope)) showWriteError(scope, PRESS_FAILED, pressAskStates.get(scope)?.state ?? null)
+  if (presses.live(scope)) showRefusal(scope, PRESS_FAILED)
 }
 // An app launch's approval (#412 step 3): only its driver closes it, after the
 // app's own window answers, so the page draws no Resolve or Dismiss for it.
@@ -4891,7 +4902,8 @@ async function deferAsk(entry, url, body, { refusal = '', onSaved = null } = {})
   const ask = entryEntity(entry)
   const res = await postJSON(url, body)
   if (res === null) return
-  if (refusal) showWriteError(ask.id, res.ok ? '' : refusal)
+  if (refusal && !res.ok) showRefusal(ask.id, refusal)
+  else if (refusal) showWriteError(ask.id, '')
   else if (!res.ok) pressRefused(ask.id)
   // A row snooze moves the revision but leaves the ask's words alone, so a draft
   // on it stays in its editor and follows the row (#636, which replaced #272's
@@ -5070,7 +5082,7 @@ function rowHandledEl(b, r) {
       // drew it, so approximate the stamp with now — the server has told us
       // definitively THAT a pickup happened, just not exactly when (≤3s stale).
       // Same shape, and the same reason, as changeAnswer's refusal path.
-      showWriteError(
+      showRefusal(
         r.id,
         res.reason === 'version_mismatch'
           ? ROW_CHANGED_REFUSAL
@@ -5311,7 +5323,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
           requestDraftRecovery(null)
           showWriteError(r.id, '')
         } else {
-          showWriteError(r.id, ROW_CHANGED_REFUSAL)
+          showRefusal(r.id, ROW_CHANGED_REFUSAL)
         }
         await reloadAndPaint()
         return
@@ -5413,7 +5425,8 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
         }
         const res = await postJSON(url, { until, ...pins })
         if (res === null) return
-        showWriteError(r.id, res.ok ? '' : refusal)
+        if (res.ok) showWriteError(r.id, '')
+        else showRefusal(r.id, refusal)
         await reloadAndPaint()
       },
     })
@@ -11882,7 +11895,7 @@ async function submitItemReply(
   // where it is, and the card says where to answer instead.
   if (res.ok === false && res.reason === 'launch_ask') {
     retireItemDraftSubmission(id, submittedGeneration, intent)
-    showWriteError(id, LAUNCH_ASK_REFUSED)
+    showRefusal(id, LAUNCH_ASK_REFUSED)
     resumeRender()
     return
   }
@@ -12205,7 +12218,8 @@ function answerEl(it, { surface = null } = {}) {
       }
       const res = await postJSON(url, { until })
       if (res === null) return
-      showWriteError(it.id, res.ok ? '' : refusal)
+      if (res.ok) showWriteError(it.id, '')
+      else showRefusal(it.id, refusal)
       await reloadAndPaint()
     },
   })
@@ -12868,7 +12882,7 @@ async function act(id, action) {
   const res = await postJSON(`/api/items/${id}/${action}`)
   if (res === null) return // network failure — postJSON already signaled it
   if (res.ok === false && res.reason === 'launch_ask') {
-    showWriteError(id, LAUNCH_ASK_REFUSED)
+    showRefusal(id, LAUNCH_ASK_REFUSED)
     return
   }
   if (res.ok === false) pressRefused(id)

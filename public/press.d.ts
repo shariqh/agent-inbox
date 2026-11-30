@@ -13,6 +13,8 @@ export interface Presses {
   start(scope: string, control: string): number | null
   /** A write made for the press `token` was answered. The scope whose look changed, or null. */
   answered(token: number, outcome: WriteOutcome): string | null
+  /** The handler of the press `token` has explained a refusal: its look and lock end now. The scope, or null. */
+  refused(token: number, reason?: string): string | null
   /** The handler of the press `token` has finished: the press is forgotten. Its scope, or null. */
   end(token: number): string | null
   /** How `control` of `scope` looks now. */

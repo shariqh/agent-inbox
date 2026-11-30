@@ -8,8 +8,10 @@
 // While a press of an ask is sending or sent, a press of any control of that ask does nothing.
 // A write that fails (no answer, an HTTP error, or no answer within PRESS_LIMIT_MS) ends the look
 // at once and the controls work again; the reason waits here until the handler that made the
-// write has finished. A refusal (an answer with ok: false) is the handler's to explain, so the
-// press stays sending until the handler ends. No DOM here: public/app.js draws these states.
+// write has finished. A refusal (an answer with ok: false) is the handler's to explain: the press
+// stays sending until the handler has said why (refused()), and then ends at once as a failure
+// does; a row's refused save that is re-read and sent once more stays one press until then.
+// No DOM here: public/app.js draws these states.
 
 export const PRESS_LIMIT_MS = 30_000
 export const PRESS_FAILED = 'Not sent. Try again.'
@@ -46,6 +48,17 @@ export function createPresses() {
         hit.press.phase = 'over'
         hit.press.reason = REASONS[outcome]
       } else return null
+      return hit.scope
+    },
+    /**
+     * The handler of the press `token` has explained a refusal: its look and lock end now, and
+     * `reason`, if any, waits as a failure's does. The scope whose look changed, or null.
+     */
+    refused(token, reason = '') {
+      const hit = byToken(token)
+      if (!hit || hit.press.phase === 'over') return null
+      hit.press.phase = 'over'
+      hit.press.reason = reason
       return hit.scope
     },
     /** The handler of the press `token` has finished: the press is forgotten. Its scope, or null. */

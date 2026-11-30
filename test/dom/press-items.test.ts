@@ -452,3 +452,49 @@ describe('a refusal with no sentence of its own (#669)', () => {
     expect(posts(bridge, '/snooze')).toBe(2)
   })
 })
+
+describe('a refusal ends the press at once (#669, review P2)', () => {
+  // the reload a refusal starts takes about 5 s on a slow link; the controls must not stay sending
+  // and inert through it while the slot already says to try again
+  it('a refused Resolve, reads held: no press state, the reason, and a new press sends', async () => {
+    db = freshDb()
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+
+    click(buttonLabelled('Resolve', card(id)))
+    link.holdReads()
+    link.post('/resolve').refuse()
+    await settle()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(pressedControls()).toEqual([])
+    expect(slotText(id)).toBe(PRESS_FAILED)
+    click(buttonLabelled('Resolve', card(id)))
+    expect(pressOf(buttonLabelled('Resolve', card(id)))).toEqual(['sending', 'true'])
+    expect(posts(bridge, '/resolve')).toBe(2)
+    link.releaseReads()
+    link.post('/resolve').pass()
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+
+  it('a refused Pin for later, reads held: its own sentence, no press state, and a new press sends', async () => {
+    db = freshDb()
+    localStorage.setItem('agent-inbox-later-section', 'true')
+    const id = question(db)
+    const { bridge, link } = await openAsk(db, id)
+
+    click(buttonLabelled('Pin for later', card(id)))
+    link.holdReads()
+    link.post('/later').refuse()
+    await settle()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(pressedControls()).toEqual([])
+    expect(slotText(id)).toBe('This question changed before your click, so nothing was applied. Check it and try again.')
+    click(buttonLabelled('Pin for later', card(id)))
+    expect(posts(bridge, '/later')).toBe(2)
+    link.releaseReads()
+    link.post('/later').pass()
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+})

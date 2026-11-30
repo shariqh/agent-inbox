@@ -76,6 +76,23 @@ describe('createPresses', () => {
     expect(presses.look('r1', 'send')).toBe('sent')
   })
 
+  it('ends a refusal its handler has explained at once, with that reason or none (review P2)', () => {
+    const presses = createPresses()
+    const token = presses.start('q1', 'resolve')!
+    presses.answered(token, 'refused')
+    expect(presses.refused(token, PRESS_FAILED)).toBe('q1')
+    expect(presses.look('q1', 'resolve')).toBeNull()
+    expect(presses.look('q1', 'dismiss')).toBeNull()
+    expect(presses.live('q1')).toBe(false)
+    expect(presses.reason('q1')).toBe(PRESS_FAILED)
+    // a second explanation, or one after the end, changes nothing
+    expect(presses.refused(token)).toBeNull()
+    expect(presses.start('q1', 'resolve')).not.toBeNull()
+    const other = presses.start('q2', 'pin')!
+    expect(presses.refused(other)).toBe('q2')
+    expect(presses.reason('q2')).toBe('')
+  })
+
   it('takes only the first answer that changes the look', () => {
     const presses = createPresses()
     const token = presses.start('q1', 'send')!

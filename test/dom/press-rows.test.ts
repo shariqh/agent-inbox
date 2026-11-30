@@ -328,3 +328,25 @@ describe('the same step on two surfaces (#669)', () => {
     expect(pressedControls()).toEqual([])
   })
 })
+
+describe('a refusal ends the press at once (#669, review P2)', () => {
+  it('a refused Pin for later on a step, reads held: ROW_CHANGED_REFUSAL, no press state, and a new press sends', async () => {
+    localStorage.setItem('agent-inbox-later-section', 'true')
+    const { d, rowId } = seed(true)
+    const { bridge, link } = await openStep(d, rowId)
+
+    click(buttonLabelled('Pin for later', card(rowId)))
+    link.holdReads()
+    link.post('/later').refuse()
+    await settle()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(pressedControls()).toEqual([])
+    expect(slotText(card(rowId), rowId)).toBe('This step changed before your click, so nothing was applied. Check it and try again.')
+    click(buttonLabelled('Pin for later', card(rowId)))
+    expect(bridge.posts.filter((p) => p.url.includes('/later'))).toHaveLength(2)
+    link.releaseReads()
+    link.post('/later').pass()
+    await settle()
+    expect(pressedControls()).toEqual([])
+  })
+})

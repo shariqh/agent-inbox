@@ -8,7 +8,7 @@
 // window, server, network or Keychain is touched. A direct `eval` closure appended to the source
 // sets the window's grants the way createWindow and the install binding would, so the local
 // window is trusted and the comparison means something.
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -118,7 +118,9 @@ function recorder(label: string, calls: string[], answer: unknown = { recorded: 
 // what BrowserWindow.fromWebContents answers: the test sets it to the window, for the local page AND the hub view, so a handler that trusts "it is in my window" is caught
 const windowFor: { value: unknown } = { value: null }
 
-function loadMain() {
+// `importer`: the viewer's dynamic import, which code built by `new Function` cannot run under vitest,
+// is routed to it, so startInProcess can be driven with a scratch entry
+function loadMain(importer?: (url: string) => Promise<unknown>) {
   const handlers = new Map<string, Handler>()
   const other: string[] = []
   const calls: string[] = []
@@ -157,11 +159,16 @@ function loadMain() {
   }
   const realRequire = createRequire(MAIN)
   const fakeProcess = Object.create(process, { platform: { value: 'darwin' }, arch: { value: 'arm64' }, env: { value: { HOME: scratch } } })
-  const source = readFileSync(MAIN, 'utf8')
+  let source = readFileSync(MAIN, 'utf8')
+  if (importer) {
+    const viewerImport = 'await import(pathToFileURL(entry).href)'
+    expect(source.split(viewerImport)).toHaveLength(2)
+    source = source.replace(viewerImport, 'await __importViewer(pathToFileURL(entry).href)')
+  }
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const run = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', `${source}\n;return (code) => eval(code)`) as
+  const run = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', '__importViewer', `${source}\n;return (code) => eval(code)`) as
     (...args: unknown[]) => (code: string) => unknown
-  const evaluate = run((id: string) => (id === 'electron' ? electron : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {})
+  const evaluate = run((id: string) => (id === 'electron' ? electron : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {}, importer)
   return { handlers, other, calls, evaluate, nativeTheme }
 }
 
@@ -752,5 +759,41 @@ describe('electron/main.cjs reports the update controller to the remote update l
     const start = main.slice(main.indexOf('function startRemoteEntry() {'), main.indexOf('\n}\n', main.indexOf('function startRemoteEntry() {')))
     expect(start).toContain("if (process.platform !== 'darwin' || !viewerOwned || remoteEntry !== null) return")
     expect(start).toContain('remoteUpdate = createRemoteUpdateLink({')
+  })
+})
+
+// The shared location's vault (spec §7.1): main hands the in-process viewer a safeStorage vault under a
+// global symbol for the length of the viewer's import, as it does the owner token.
+describe('electron/main.cjs hands the in-process viewer the shared location’s vault', () => {
+  const key = Symbol.for('agent-inbox.shared-vault')
+  const slot = globalThis as Record<string | symbol, unknown>
+
+  it('loading main calls no safeStorage method', () => {
+    const fresh = loadMain()
+    expect(fresh.calls.filter((call) => call.startsWith('safeStorage.'))).toEqual([])
+  })
+
+  it('sets the vault before the viewer’s import and removes it after, also when the import throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const fresh = loadMain((url) => import(url))
+    const dir = scratchDir('main-vault-')
+    const look = "const v = globalThis[Symbol.for('agent-inbox.shared-vault')]; globalThis.__vaultSeen = v ? [Object.keys(v).sort(), Object.isFrozen(v)] : null"
+    writeFileSync(join(dir, 'viewer.mjs'), `${look}\n`)
+    writeFileSync(join(dir, 'throws.mjs'), `${look}\nthrow new Error('boom')\n`)
+    try {
+      for (const [entry, started] of [['viewer.mjs', true], ['throws.mjs', false]] as const) {
+        slot.__vaultSeen = 'not run'
+        expect(await (fresh.evaluate(`startInProcess(${JSON.stringify(join(dir, entry))})`) as Promise<boolean>), entry).toBe(started)
+        expect(slot.__vaultSeen, entry).toEqual([['available', 'open', 'seal'], true])
+        expect(key in slot, entry).toBe(false)
+      }
+      // made and handed over, never used by main itself
+      expect(fresh.calls.filter((call) => call.startsWith('safeStorage.'))).toEqual([])
+    } finally {
+      delete slot.__vaultSeen
+      delete slot[key]
+      vi.restoreAllMocks()
+    }
   })
 })

@@ -64,6 +64,7 @@ const { quitWhenRestartManagerAsks, setWindowsAppIdentity } = require('./windows
 const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdapterPayload } = require('./reply-watch.cjs')
 const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
+const { VAULT_KEY, createSharedVault } = require('./shared-vault.cjs')
 
 // Windows (#87): the per-user MSI's Start-menu shortcut carries this app's
 // AppUserModelID and toast activator CLSID; claim them before any window or
@@ -1255,10 +1256,13 @@ async function reproveOwnership() {
  */
 async function startInProcess(entry) {
   const previousOwnerToken = process.env.AGENT_INBOX_OWNER_TOKEN
+  const vaultKey = Symbol.for(VAULT_KEY)
   try {
     // viewer-server serves static files from ./public relative to cwd
     process.chdir(REPO_ROOT)
     process.env.AGENT_INBOX_OWNER_TOKEN = OWNER_TOKEN
+    // the shared location's sealing, taken once by the viewer's top level (src/shared-vault.ts)
+    globalThis[vaultKey] = createSharedVault(safeStorage)
     await import(pathToFileURL(entry).href)
     console.log(`[agent-inbox] viewer running in-process on ${URL_BASE}`)
     return true
@@ -1266,6 +1270,7 @@ async function startInProcess(entry) {
     console.error(`[agent-inbox] in-process viewer failed (${err.message}); falling back to spawning node`)
     return false
   } finally {
+    delete globalThis[vaultKey]
     if (previousOwnerToken === undefined) delete process.env.AGENT_INBOX_OWNER_TOKEN
     else process.env.AGENT_INBOX_OWNER_TOKEN = previousOwnerToken
   }

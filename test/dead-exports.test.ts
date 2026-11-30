@@ -69,6 +69,11 @@ const ALLOWED = new Map<string, string>([
   ...['GOOGLE_ENDPOINTS', 'testEndpoints', 'googleDrive'].map((name): [string, string] => [
     `shared-google.ts:${name}`, 'wired by piece (c): src/viewer-server.ts builds the provider with it',
   ]),
+  // src/shared-vault.ts needs no NOT_YET_WIRED entry: main.cjs's require('./shared-vault.cjs') shares its
+  // basename, which the specifier match reads as an import, so readSealedFile counts as used by writeSealedFile
+  ...['SEALED_FILE', 'takeVault', 'testVault', 'sharedTestOrigin', 'writeSealedFile'].map((name): [string, string] => [
+    `shared-vault.ts:${name}`, 'wired by piece (c): the shared location’s service and src/viewer-server.ts',
+  ]),
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -283,8 +288,8 @@ describe('public/*.js and src/*.ts have no dead exports', () => {
     // …and the analyser rates real consumers alive rather than flagging everything
     expect(analysis.dead).not.toContain('esc.js:esc')
     expect(analysis.dead).not.toContain('store.ts:insertItem')
-    // 10, plus the 22 shared location exports built ahead of their wiring; piece (c) puts it back to 10
-    expect(analysis.dead.length).toBeLessThan(32)
+    // 10, plus the 27 shared location exports built ahead of their wiring; piece (c) puts it back to 10
+    expect(analysis.dead.length).toBeLessThan(37)
   })
 
   it('every export has a consumer that ships — an import or a call, not a word match', () => {

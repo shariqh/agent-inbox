@@ -1,0 +1,119 @@
+// The shared location's secrets at rest: the vault main hands over, the test switch, and the sealed
+// file. VIEWER PROCESS ONLY: nothing in the stdio MCP server's import graph may reach this module
+// (test/prstate.test.ts).
+//
+// The client secret and the refresh token are kept only sealed, in shared-location.json beside the
+// database; the client ID is plain (it is not secret). Only the app's in-process viewer has a real
+// vault (electron/shared-vault.cjs); a spawned or reused viewer has none, and the feature is off
+// there. Architecture notes: docs/architecture/remote-inbox.md.
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
+import fsPromises from 'node:fs/promises'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const { VAULT_KEY } = require('../electron/shared-vault.cjs') as { VAULT_KEY: string }
+// the lock main uses for its own files: temp file and rename, mode 0600, a sibling `.lock`
+const { createLockedFile } = require('../electron/update-preferences.cjs') as {
+  createLockedFile: (filePath: string, fsImpl: typeof fsPromises) => { atomicWrite(value: unknown): Promise<void>; mutate<T>(operation: () => Promise<T>): Promise<T> }
+}
+
+export interface Vault { available(): boolean; seal(text: string): string; open(sealed: string): string }
+
+export const SEALED_FILE = 'shared-location.json'
+
+export interface SealedFile {
+  schema: 1
+  vault: 'safe-storage' | 'test'
+  endpoints: 'google' | 'test'
+  client_id: string
+  client_secret: string
+  refresh_token: string | null
+  saved_at: string
+}
+
+const FILE_MAX = 16 * 1024
+const KEYS = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
+const TEST_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
+
+/** The vault main.cjs set for this import, once: the global is deleted whatever it held. */
+export function takeVault(): Vault | null {
+  const slot = globalThis as Record<symbol, unknown>
+  const key = Symbol.for(VAULT_KEY)
+  const value = slot[key] as Partial<Vault> | null | undefined
+  delete slot[key]
+  if (value === null || typeof value !== 'object') return null
+  return typeof value.available === 'function' && typeof value.seal === 'function' && typeof value.open === 'function' ? (value as Vault) : null
+}
+
+/** The test switch's vault: not a secret store, only a marked encoding that a real vault refuses. */
+export function testVault(): Vault {
+  return {
+    available: () => true,
+    seal: (text) => `test:${Buffer.from(text, 'utf8').toString('base64')}`,
+    open: (sealed) => {
+      if (!sealed.startsWith('test:')) throw new Error('not a test vault value')
+      return Buffer.from(sealed.slice(5), 'base64').toString('utf8')
+    },
+  }
+}
+
+/** AGENT_INBOX_SHARED_TEST's origin when it is exactly a loopback http origin with a port, else null. */
+export function sharedTestOrigin(value: string | undefined): string | null {
+  const match = value === undefined ? null : TEST_ORIGIN.exec(value)
+  return match && Number(match[1]) <= 65535 ? value! : null
+}
+
+/**
+ * Reads the sealed file with remote.json's checks: opened without following a symlink, a regular
+ * file this user owns with no group or other bits, at most 16 KiB, UTF-8 JSON of exactly
+ * SealedFile's shape. A schema above 1 is `newer` (never written over); the rest is `unreadable`.
+ */
+export function readSealedFile(file: string): { ok: true; value: SealedFile } | { ok: false; reason: 'missing' | 'unreadable' | 'newer' } {
+  const unreadable = { ok: false, reason: 'unreadable' } as const
+  const uid = process.getuid?.()
+  if (uid === undefined) return unreadable
+  let fd: number
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { ok: false, reason: 'missing' } : unreadable
+  }
+  let value: unknown
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || stat.uid !== uid || (stat.mode & 0o077) !== 0 || stat.size > FILE_MAX) return unreadable
+    // one byte past the limit, so a file that grew after the fstat is still refused
+    const buffer = Buffer.alloc(FILE_MAX + 1)
+    let total = 0
+    while (total < buffer.length) {
+      const read = readSync(fd, buffer, total, buffer.length - total, null)
+      if (read === 0) break
+      total += read
+    }
+    if (total > FILE_MAX) return unreadable
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, total)))
+  } catch {
+    return unreadable
+  } finally {
+    closeSync(fd)
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return unreadable
+  const v = value as Record<string, unknown>
+  if (typeof v.schema === 'number' && Number.isInteger(v.schema) && v.schema > 1) return { ok: false, reason: 'newer' }
+  const text = (x: unknown, max: number) => typeof x === 'string' && x.length > 0 && x.length <= max
+  const shaped = v.schema === 1 && Object.keys(v).sort().join() === KEYS.join()
+    && (v.vault === 'safe-storage' || v.vault === 'test') && (v.endpoints === 'google' || v.endpoints === 'test')
+    && text(v.client_id, 200) && text(v.client_secret, FILE_MAX) && (v.refresh_token === null || text(v.refresh_token, FILE_MAX))
+    && text(v.saved_at, 64)
+  return shaped ? { ok: true, value: v as unknown as SealedFile } : unreadable
+}
+
+/** Writes the sealed file under main's file lock (temp file and rename, 0600); never over a newer schema. */
+export async function writeSealedFile(file: string, value: SealedFile): Promise<void> {
+  const lock = createLockedFile(file, fsPromises)
+  await lock.mutate(async () => {
+    const current = readSealedFile(file)
+    if (!current.ok && current.reason === 'newer') throw new Error('newer_file')
+    await lock.atomicWrite(value)
+  })
+}

@@ -1079,15 +1079,53 @@ describe('createHubView: the page behind "Can\u2019t reach" retries by itself (#
     expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
   })
 
-  it('a hub page that loads ends the schedule: the next failed load starts again from 5 s', async () => {
+  it('a hub page that stayed up for 60 s ends the schedule: the next failed load starts again from 5 s', async () => {
     const w = await onlineWorld()
     failHub(w)
     await fire(w, 5_000)
     failHub(w)
     await fire(w, 15_000)
     w.contents().emit('did-finish-load')
+    w.clock.t += 60_000
     failHub(w)
     await fire(w, 5_000)
+  })
+
+  it('a page that loads and fails at once is not reloaded every 5 s: the waits keep growing', async () => {
+    const w = await onlineWorld()
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 5_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 15_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 59_999
+    failHub(w)
+    await fire(w, 30_000)
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 60_000)
+  })
+
+  it('a page that stayed up for 60 s and then fails starts again at 5 s, also after a long climb', async () => {
+    const w = await onlineWorld()
+    for (const ms of [5_000, 15_000, 30_000]) {
+      failHub(w)
+      await fire(w, ms)
+    }
+    w.contents().emit('did-finish-load')
+    w.clock.t += 60_000
+    failHub(w)
+    await fire(w, 5_000)
+    // and the count starts from nothing after that
+    w.contents().emit('did-finish-load')
+    w.clock.t += 1_000
+    failHub(w)
+    await fire(w, 15_000)
   })
 
   it('while the state is not online the view kicks nothing of its own, and the hub page loads once when it is online again', async () => {

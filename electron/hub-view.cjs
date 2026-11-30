@@ -49,6 +49,8 @@ const ERR_ABORTED = -3
 // #669: after the hub page fails, the Retry button's code runs by itself after these waits, the last
 // repeated, until the hub page loads again
 const RETRY_STEPS_MS = Object.freeze([5_000, 15_000, 30_000, 60_000])
+// a hub page that stayed loaded this long before it failed starts the retry steps over from 5 s
+const STEADY_MS = 60_000
 /**
  * Chromium's certificate errors, which a retry would not mend: net/base/net_error_list.h reserves
  * -200 to -299 for them, and net::IsCertificateError also counts ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN
@@ -321,7 +323,7 @@ function createHubView(options) {
   const offlineUrl = pathToFileURL(offlineFile).href
   // sessions whose handlers are in place (a partition is configured once per run)
   const configured = new WeakSet()
-  // { id, origin, ses, view, contents, loaded: null | 'hub' | 'offline', lastInputAt }
+  // { id, origin, ses, view, contents, loaded: null | 'hub' | 'offline', lastInputAt, tries, loadedAt }
   let active = null
   // the hub being made: its id, while its origin is read and its session set up
   let pending = null
@@ -458,6 +460,11 @@ function createHubView(options) {
    */
   function lost(entry, code) {
     if (entry !== active || entry.loaded !== 'hub') return
+    // a page that had been up for a while failed afresh: the first wait again. One that failed soon after
+    // its load keeps the count, so a page that loads and fails at once is not reloaded every 5 s for ever.
+    const upSince = entry.loadedAt
+    entry.loadedAt = null
+    if (Number.isFinite(upSince) && clock() - upSince >= STEADY_MS) entry.tries = 0
     load(entry, 'offline')
     if (!certificateError(code) && !holding()) arm(entry)
   }
@@ -483,7 +490,7 @@ function createHubView(options) {
     }
   }
 
-  /** #669: the next retry for `entry`: 5 s, 15 s, 30 s, then 60 s, counted since its hub page last loaded. */
+  /** #669: the next retry for `entry`: 5 s, 15 s, 30 s, then 60 s, counted since its hub page last stayed up (STEADY_MS). */
   function arm(entry) {
     disarm()
     const wait = RETRY_STEPS_MS[Math.min(entry.tries, RETRY_STEPS_MS.length - 1)]
@@ -574,10 +581,10 @@ function createHubView(options) {
       if (isMainFrame === true && code !== ERR_ABORTED) lost(entry, code)
     })
     contents.on('render-process-gone', () => lost(entry, null))
-    // #669: the hub page loaded: a later failure is retried from the first wait again
+    // #669: the hub page loaded: when it later fails is what decides whether the waits start over (lost())
     contents.on('did-finish-load', () => {
       try {
-        if (entry === active && entry.loaded === 'hub' && hubHref(contents.getURL(), entry.origin) !== null) entry.tries = 0
+        if (entry === active && entry.loaded === 'hub' && hubHref(contents.getURL(), entry.origin) !== null) entry.loadedAt = clock()
       } catch {
         // the page is going away
       }
@@ -692,7 +699,7 @@ function createHubView(options) {
     } catch {
       // the default background
     }
-    const entry = { id, origin, ses, view, contents: view.webContents, loaded: null, lastInputAt: null, tries: 0 }
+    const entry = { id, origin, ses, view, contents: view.webContents, loaded: null, lastInputAt: null, tries: 0, loadedAt: null }
     wire(entry)
     active = entry
     pending = null

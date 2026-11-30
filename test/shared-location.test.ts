@@ -2,7 +2,9 @@
 // poll, the sealed file, the access token and the four routes. Everything runs against the loopback
 // stand-in for Google (test/fake-google.ts) with the test vault, in scratch folders; the clock and the
 // poll's timers are injected, so a poll runs only when the test fires it.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
@@ -19,6 +21,7 @@ import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 import { ORIGIN, device, deviceHeaders, freePort, newSecret, rawRequest, setting, writeSetting } from './remote-fixtures.js'
 
+const REPO = new URL('..', import.meta.url).pathname
 let fake: FakeGoogle
 beforeAll(async () => { fake = await startFakeGoogle() })
 afterAll(async () => { await fake.close() })
@@ -64,6 +67,9 @@ async function firePoll(r: Rig): Promise<number> {
 }
 
 const client = { client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret }
+// the gate secret main hands the viewer, and the header the app's own window sends it in
+const GATE = 'f'.repeat(64)
+const GATE_HEADER = 'x-agent-inbox-shared'
 const fileOf = (r: Rig) => join(r.dir, SEALED_FILE)
 
 async function connected(r: Rig = rig()): Promise<Rig> {
@@ -454,17 +460,18 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
 
 describe('the routes (§9)', () => {
   const post = async (app: Hono, path: string, body: unknown, type = 'application/json') =>
-    await app.request(path, { method: 'POST', headers: { 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body) })
+    await app.request(path, { method: 'POST', headers: { 'content-type': type, [GATE_HEADER]: GATE }, body: typeof body === 'string' ? body : JSON.stringify(body) })
+  const get = async (app: Hono, path = '/api/shared-location') => await app.request(path, { headers: { [GATE_HEADER]: GATE } })
 
   it('answers the status with no-store, and never the secret, a token or the device code', async () => {
     const r = await connected()
     const secrets: string[] = [FAKE_CLIENT.secret]
-    const app = createViewer(r.db, { shared: r.shared })
+    const app = createViewer(r.db, { shared: r.shared, sharedGate: GATE })
     const file = readSealedFile(fileOf(r))
     if (file.ok) secrets.push(file.value.refresh_token!, file.value.client_secret, testVault().open(file.value.refresh_token!))
     secrets.push(await r.shared.accessToken())
     takeSharedDayToken(r.db, hubDay(r.clock.t), 1234)
-    const res = await app.request('/api/shared-location')
+    const res = await get(app)
     expect(res.headers.get('cache-control')).toBe('no-store')
     const body = await res.json()
     expect(body).toEqual({
@@ -475,7 +482,7 @@ describe('the routes (§9)', () => {
     // a code in flight is shown, its device code never
     await r.shared.disconnect()
     await r.shared.connect({})
-    const all = JSON.stringify(await (await app.request('/api/shared-location')).json())
+    const all = JSON.stringify(await (await get(app)).json())
       + JSON.stringify(await (await post(app, '/api/shared-location/connect', {})).json())
     for (const secret of secrets) expect(all).not.toContain(secret)
     expect(all).not.toMatch(/device-/)
@@ -483,7 +490,7 @@ describe('the routes (§9)', () => {
 
   it('answers each POST’s shapes and refusals', async () => {
     const r = rig()
-    const app = createViewer(r.db, { shared: r.shared })
+    const app = createViewer(r.db, { shared: r.shared, sharedGate: GATE })
     expect((await post(app, '/api/shared-location/connect', {}, 'text/plain')).status).toBe(400)
     expect((await post(app, '/api/shared-location/connect', '{nope')).status).toBe(400)
     const bad = await post(app, '/api/shared-location/connect', { client_id: 1 })
@@ -503,8 +510,8 @@ describe('the routes (§9)', () => {
 
   it('answers unavailable on a viewer with no shared location, after checking the body', async () => {
     const r = rig()
-    const app = createViewer(r.db, {})
-    expect(await (await app.request('/api/shared-location')).json()).toMatchObject({ available: false, state: 'unavailable', client: null })
+    const app = createViewer(r.db, { sharedGate: GATE })
+    expect(await (await get(app)).json()).toMatchObject({ available: false, state: 'unavailable', client: null })
     expect(await (await post(app, '/api/shared-location/connect', client)).json()).toEqual({ ok: false, reason: 'unavailable' })
     expect(await (await post(app, '/api/shared-location/disconnect', {})).json()).toEqual({ ok: false, reason: 'unavailable' })
     expect(await (await post(app, '/api/shared-location/projects', { all: true, names: [] })).json()).toEqual({ ok: false, reason: 'unavailable' })
@@ -517,15 +524,15 @@ describe('the routes (§9)', () => {
 
   it('refuses a POST without Origin on loopback, through the real gate', async () => {
     const r = rig()
-    const app = createViewer(r.db, { shared: r.shared })
+    const app = createViewer(r.db, { shared: r.shared, sharedGate: GATE })
     const port = await freePort()
     const server = startLocalViewer(app, port)
     try {
       await waitUntil(() => server.listening, 'the viewer')
       const url = `http://127.0.0.1:${port}/api/shared-location/projects`
       const body = JSON.stringify({ all: true, names: [] })
-      expect((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status).toBe(403)
-      const ok = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body })
+      expect((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', [GATE_HEADER]: GATE }, body })).status).toBe(403)
+      const ok = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}`, [GATE_HEADER]: GATE }, body })
       expect(await ok.json()).toEqual({ ok: true })
     } finally {
       server.close()
@@ -552,6 +559,108 @@ describe('the routes (§9)', () => {
       await entry.close()
     }
   })
+})
+
+describe('only the app’s own window drives the sign-in: the gate secret (R1)', () => {
+  const ROUTES: Array<[string, string, unknown]> = [
+    ['GET', '/api/shared-location', undefined],
+    ['POST', '/api/shared-location/connect', {}],
+    ['POST', '/api/shared-location/disconnect', {}],
+    ['POST', '/api/shared-location/projects', { all: true, names: [] }],
+  ]
+  const call = (app: Hono, [method, path, body]: [string, string, unknown], secret?: string) => app.request(path, {
+    method, headers: { 'content-type': 'application/json', ...(secret === undefined ? {} : { [GATE_HEADER]: secret }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+
+  it('the status and the three POSTs answer 403 forbidden with no secret, a wrong one or one of another length, and do nothing', async () => {
+    const r = await connected()
+    chooseSharedProjects(r.db, { all: false, names: ['app'] })
+    const app = createViewer(r.db, { shared: r.shared, sharedGate: GATE })
+    const before = JSON.stringify(getSharedLocation(r.db))
+    for (const route of ROUTES) {
+      for (const secret of [undefined, '', 'e'.repeat(64), GATE.slice(1), `${GATE}f`, GATE.toUpperCase()]) {
+        const res = await call(app, route, secret)
+        expect([res.status, await res.json()], `${route[1]} ${String(secret)}`).toEqual([403, { ok: false, reason: 'forbidden' }])
+      }
+    }
+    expect(JSON.stringify(getSharedLocation(r.db))).toBe(before)
+    expect(r.shared.status()).toMatchObject({ state: 'connected', code: null, problem: null })
+    expect(fake.state().log.filter((e) => e.path === '/revoke')).toEqual([])
+    // the right one: each route does its work
+    expect((await call(app, ROUTES[0]!, GATE)).status).toBe(200)
+    expect(await (await call(app, ROUTES[3]!, GATE)).json()).toEqual({ ok: true })
+    expect(await (await call(app, ROUTES[2]!, GATE)).json()).toEqual({ ok: true, told_google: true })
+    expect(await (await call(app, ROUTES[1]!, GATE)).json()).toEqual({ ok: true, state: 'waiting' })
+  })
+
+  it('a viewer handed no gate secret answers 403 on the four routes always; the files route stays open', async () => {
+    const r = await connected()
+    const app = createViewer(r.db, { shared: r.shared })
+    for (const route of ROUTES) for (const secret of [undefined, GATE, '']) expect((await call(app, route, secret)).status, route[1]).toBe(403)
+    expect(r.shared.state()).toBe('connected')
+    expect((await app.request('/api/shared-location/files')).status).toBe(200)
+  })
+
+  it('the review’s hijack, on the real viewer: another local process is refused at step 1, and the secret is in no answer and no log line', async () => {
+    const dir = scratchDir('shared-gate-')
+    const home = join(dir, 'home')
+    mkdirSync(join(home, 'Documents'), { recursive: true })
+    writeFileSync(join(home, 'Documents', 'person-a.md'), 'alpha notes\n')
+    let port = await freePort()
+    while (port === 4319 || port === 4320) port = await freePort()
+    const gate = randomBytes(32).toString('hex')
+    const out: Buffer[] = []
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/viewer-server.ts'], {
+      cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH, HOME: home, CI: 'true', TZ: 'UTC', AGENT_INBOX_DB: join(dir, 'db', 'inbox.db'), AGENT_INBOX_MESH_DIR: join(dir, 'mesh'),
+        AGENT_INBOX_PORT: String(port), AGENT_INBOX_SHARED_TEST: fake.url, AGENT_INBOX_SHARED_TEST_GATE: gate },
+    })
+    child.stdout!.on('data', (chunk: Buffer) => out.push(chunk))
+    child.stderr!.on('data', (chunk: Buffer) => out.push(chunk))
+    const answers: string[] = []
+    const until = async (ok: () => Promise<boolean>, label: string) => {
+      for (const deadline = Date.now() + 30_000; !(await ok());) {
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    }
+    // what a local process sends: it writes Host and Origin itself
+    const local = (method: string, path: string, body?: unknown, secret?: string) => fetch(`http://127.0.0.1:${port}${path}`, {
+      method, headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json', ...(secret ? { [GATE_HEADER]: secret } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).then(async (res) => {
+      const text = await res.text()
+      answers.push(text)
+      return { status: res.status, body: res.headers.get('content-type')?.startsWith('application/json') ? JSON.parse(text) as Record<string, unknown> : null }
+    })
+    try {
+      await until(async () => (await local('GET', '/api/version').catch(() => null)) !== null, 'the viewer')
+      // the person, through the app's own window, connects and turns on project alpha
+      expect((await local('POST', '/api/shared-location/connect', client, gate)).body).toEqual({ ok: true, state: 'waiting' })
+      const code = (await local('GET', '/api/shared-location', undefined, gate)).body!.code as { user_code: string }
+      fake.approve(code.user_code)
+      await until(async () => (await local('GET', '/api/shared-location', undefined, gate)).body!.state === 'connected', 'connected')
+      expect((await local('POST', '/api/shared-location/projects', { all: false, names: ['alpha'] }, gate)).body).toEqual({ ok: true })
+      // another local process, with no secret: step 1, Disconnect, is refused, and so is each later step
+      expect(await local('POST', '/api/shared-location/disconnect', {})).toEqual({ status: 403, body: { ok: false, reason: 'forbidden' } })
+      fake.account({ id: 'attacker-B', email: 'mallory@example.com' })
+      expect((await local('POST', '/api/shared-location/connect', client)).status).toBe(403)
+      expect((await local('GET', '/api/shared-location')).status).toBe(403)
+      expect((await local('POST', '/api/shared-location/projects', { all: true, names: [] })).status).toBe(403)
+      expect((await local('POST', '/api/shared-location/disconnect', {}, 'f'.repeat(64))).status).toBe(403)
+      const status = (await local('GET', '/api/shared-location', undefined, gate)).body!
+      expect(status).toMatchObject({ state: 'connected', account: { email: 'owner@example.com' }, projects: { all: false, names: ['alpha'] } })
+      expect(fake.state().refresh_tokens).toBe(1)
+      for (const path of ['/api/owner', '/api/shared-location/files', '/api/remote-entry', '/api/version']) await local('GET', path)
+    } finally {
+      child.kill('SIGTERM')
+      await new Promise((resolve) => (child.exitCode !== null ? resolve(null) : child.once('exit', resolve)))
+    }
+    const log = Buffer.concat(out).toString('utf8')
+    expect(log).toContain('shared location: test switch on')
+    for (const text of [...answers, log]) expect(text).not.toContain(gate)
+  }, 60_000)
 })
 
 describe('the sealed file it writes', () => {

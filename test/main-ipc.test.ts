@@ -764,7 +764,7 @@ describe('electron/main.cjs reports the update controller to the remote update l
 
 // The shared location's vault (spec §7.1): main hands the in-process viewer a safeStorage vault under a
 // global symbol for the length of the viewer's import, as it does the owner token.
-describe('electron/main.cjs hands the in-process viewer the shared location’s vault', () => {
+describe('electron/main.cjs hands the in-process viewer the shared location’s vault and gate secret', () => {
   const key = Symbol.for('agent-inbox.shared-vault')
   const slot = globalThis as Record<string | symbol, unknown>
 
@@ -780,21 +780,29 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
     expect(spawn).not.toMatch(/vault|shared/i)
   })
 
-  it('sets the vault before the viewer’s import and removes it after, also when the import throws', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.spyOn(console, 'log').mockImplementation(() => {})
+  it('sets the hand-over (the vault, the gate secret, packaged) before the viewer’s import and removes it after, also when the import throws', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
     const fresh = loadMain((url) => import(url))
     const dir = scratchDir('main-vault-')
-    const look = "const v = globalThis[Symbol.for('agent-inbox.shared-vault')]; globalThis.__vaultSeen = v ? [Object.keys(v).sort(), Object.isFrozen(v)] : null"
+    const look = "const h = globalThis[Symbol.for('agent-inbox.shared-vault')]; globalThis.__vaultSeen = h ? [Object.keys(h).sort(), Object.isFrozen(h), Object.keys(h.vault).sort(), h.gate, h.packaged] : null"
     writeFileSync(join(dir, 'viewer.mjs'), `${look}\n`)
     writeFileSync(join(dir, 'throws.mjs'), `${look}\nthrow new Error('boom')\n`)
     try {
+      const gates: string[] = []
       for (const [entry, started] of [['viewer.mjs', true], ['throws.mjs', false]] as const) {
         slot.__vaultSeen = 'not run'
         expect(await (fresh.evaluate(`startInProcess(${JSON.stringify(join(dir, entry))})`) as Promise<boolean>), entry).toBe(started)
-        expect(slot.__vaultSeen, entry).toEqual([['available', 'open', 'seal'], true])
+        const [keys, frozen, vaultKeys, gate, packaged] = slot.__vaultSeen as [string[], boolean, string[], string, boolean]
+        expect([keys, frozen, vaultKeys, packaged], entry).toEqual([['gate', 'packaged', 'vault'], true, ['available', 'open', 'seal'], true])
+        expect(gate, entry).toMatch(/^[0-9a-f]{64}$/)
+        gates.push(gate)
         expect(key in slot, entry).toBe(false)
       }
+      // one gate secret per launch, never the owner token, and never in main's output
+      expect(gates[1]).toBe(gates[0])
+      expect(gates[0]).not.toBe(fresh.evaluate('OWNER_TOKEN'))
+      expect(JSON.stringify([...errors.mock.calls, ...logs.mock.calls])).not.toContain(gates[0])
       // made and handed over, never used by main itself
       expect(fresh.calls.filter((call) => call.startsWith('safeStorage.'))).toEqual([])
     } finally {

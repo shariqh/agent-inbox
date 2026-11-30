@@ -2036,14 +2036,15 @@ minute before it expires, with one shared refresh.
 `shared-location.json` beside the database (`remoteDir()`), written under main's file lock (temp
 file and rename, 0600) and read with `remote.json`'s checks (`src/shared-vault.ts`). The vault seam
 follows the owner token: `electron/shared-vault.cjs` wraps `safeStorage`, `startInProcess` in
-`electron/main.cjs` sets it under a global symbol only around the in-process import, and
-`takeVault()` takes it once. A spawned or reused viewer has none, so there the feature is
-`unavailable`. The access token, the device code and upload session addresses live only in memory;
+`electron/main.cjs` sets it under a global symbol only around the in-process import, with the gate
+secret (below) and whether the app is packaged, and `takeHandOver()` takes it once. A spawned or
+reused viewer has none, so there the feature is `unavailable`. The access token, the device code and upload session addresses live only in memory;
 no answer, log or error carries a secret, a token or the device code. `AGENT_INBOX_SHARED_TEST`
 (exactly `http://127.0.0.1:<port>` or `http://[::1]:<port>`) points every request at the loopback
 stand-in `test/fake-google.ts` and, without a real vault, seals with the test vault; the file
 records both, and a file sealed for the other setup is `unreadable`. For tests and the proof rig
-only.
+only: a packaged app ignores it (main's hand-over says `packaged`), so it always talks to Google's
+own endpoints (`sharedSetup` in `src/shared-vault.ts`).
 
 **The job** (`src/shared-uploader.ts`, `startSharedUploader`), started only by
 `src/viewer-server.ts` when the state is not `unavailable`; the service's changes nudge it. A tick
@@ -2079,7 +2080,17 @@ projects, the counts and today's use; never a secret) and `POST
 reason and link, built per read with an ETag). Without a service they answer `unavailable`. A
 malformed body is 400 `bad_request`; any other refusal is 200 `{ ok: false, reason }`. The status and
 the three POSTs are for the hub's own page: not on `REMOTE_ROUTES`, so the remote entry refuses them,
-and on loopback the gate's `Origin` check applies. The files route is on `REMOTE_ROUTES`. The owner
+and on loopback the gate's `Origin` check applies. **Who may call them**: only the app's own window.
+Electron main makes a gate secret at launch (32 random bytes, hex) and hands it to the in-process
+viewer with the vault; it is never served over HTTP (not by `/api/owner`), logged or written to
+disk. Each of the four routes first requires it in the `X-Agent-Inbox-Shared` header, compared with
+`timingSafeEqual`; absent or wrong, the answer is 403 `{ ok: false, reason: 'forbidden' }` and nothing
+else happens. A local program can forge `Host` and `Origin`, so the loopback gate alone does not stop
+it; without the secret it can neither read the code to type, nor connect, disconnect or turn a
+project on. A viewer run without the app has no secret and answers 403 always, except with the test
+switch, where `AGENT_INBOX_SHARED_TEST_GATE` (at least 32 characters) is the secret. Nothing in this
+pull request gives the secret to a page: the screens' pull request does that through the app's own
+preload, so until then only a test calls the four routes. The files route is on `REMOTE_ROUTES`. The owner
 decided on 2026-11-30 that a paired Mac may set it up too; the PR that draws the screens moves the
 four. Agents read the copies: `pending` items and rows and a titled `board_get`'s rows gain
 `shared_files` (`withSharedFiles` in `src/shape.ts`, from `listSharedFilesFor`) where a copy exists.

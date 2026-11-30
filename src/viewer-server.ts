@@ -14,25 +14,24 @@ import { meshAgents } from './mesh-agents.js'
 import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from './shared-google.js'
 import { createSharedLocation } from './shared-location.js'
 import { startSharedUploader } from './shared-uploader.js'
-import { sharedTestOrigin, takeVault, testVault } from './shared-vault.js'
+import { sharedSetup, takeHandOver } from './shared-vault.js'
 
 const port = Number(process.env.AGENT_INBOX_PORT ?? 4319)
 const db = openDb()
 const mesh = meshAgents({ dir: meshDir() })
 // read once, now: the desktop app sets it only while it imports this module in-process
 const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN
-// The shared location (src/shared-location.ts): main hands the in-process viewer a vault as it hands it
-// the owner token; a spawned or reused viewer has none, and the feature is off there. The test switch
-// AGENT_INBOX_SHARED_TEST points it at a loopback stand-in for Google; set but invalid, it is off.
-const sharedTest = process.env.AGENT_INBOX_SHARED_TEST
-const sharedOrigin = sharedTestOrigin(sharedTest)
-const appVault = takeVault()
+// The shared location (src/shared-location.ts): main hands the in-process viewer a vault and the gate
+// secret as it hands it the owner token; a spawned or reused viewer has neither, and the feature is off
+// there. The test switch AGENT_INBOX_SHARED_TEST points it at a loopback stand-in for Google; set but
+// invalid, it is off; in a packaged app it is ignored (src/shared-vault.ts sharedSetup).
+const sharedSet = sharedSetup(takeHandOver(), process.env)
 const shared = createSharedLocation({
-  db, dir: remoteDir(), vault: sharedTest === undefined ? appVault : sharedOrigin === null ? null : appVault ?? testVault(),
-  provider: googleDrive(sharedOrigin === null ? GOOGLE_ENDPOINTS : testEndpoints(sharedOrigin)), endpoints: sharedOrigin === null ? 'google' : 'test',
+  db, dir: remoteDir(), vault: sharedSet.vault,
+  provider: googleDrive(sharedSet.origin === null ? GOOGLE_ENDPOINTS : testEndpoints(sharedSet.origin)), endpoints: sharedSet.origin === null ? 'google' : 'test',
 })
-if (sharedOrigin !== null) console.log(`shared location: test switch on, ${sharedOrigin}`)
-const app = createViewer(db, { ownerToken, mesh, shared })
+if (sharedSet.origin !== null) console.log(`shared location: test switch on, ${sharedSet.origin}`)
+const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })
 // issue #30 — this is the ONE process allowed to run `gh` (the stdio MCP server
 // never may). Started here rather than inside createViewer because every viewer
 // test constructs the app with app.request(...) and a timer there would leak

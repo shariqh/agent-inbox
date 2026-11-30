@@ -762,11 +762,14 @@ describe('the poller runs in the viewer process only', () => {
     expect(starters).toEqual(['viewer-server.ts'])
     expect(read('src/viewer.ts')).not.toMatch(/startSharedUploader|shared-uploader/)
     // src/viewer-server.ts runs on import (it listens), so its wiring is pinned by its text: the job only
-    // where the feature is on, nudged by every change of the service; the test vault only with a valid
-    // test switch, and nothing at all with an invalid one
+    // where the feature is on, nudged by every change of the service; its vault, endpoints and gate secret
+    // from main's hand-over and the environment (sharedSetup, tested in test/shared-vault.test.ts), the
+    // gate only on the hub's own app, never on the remote entry's
     const server = read('src/viewer-server.ts')
     expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
-    expect(server).toContain('vault: sharedTest === undefined ? appVault : sharedOrigin === null ? null : appVault ?? testVault(),')
+    expect(server).toContain('const sharedSet = sharedSetup(takeHandOver(), process.env)')
+    expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })')
+    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared })')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {

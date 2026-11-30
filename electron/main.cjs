@@ -64,7 +64,7 @@ const { quitWhenRestartManagerAsks, setWindowsAppIdentity } = require('./windows
 const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdapterPayload } = require('./reply-watch.cjs')
 const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
-const { VAULT_KEY, createSharedVault } = require('./shared-vault.cjs')
+const { VAULT_KEY, createSharedHandOver } = require('./shared-vault.cjs')
 
 // Windows (#87): the per-user MSI's Start-menu shortcut carries this app's
 // AppUserModelID and toast activator CLSID; claim them before any window or
@@ -83,6 +83,9 @@ const URL_BASE = `http://${VIEWER_HOST}:${PORT}/`
 const BOUNDARY_HEADER = 'x-agent-inbox-local-boundary'
 const BOUNDARY_VERSION = 'loopback-v1'
 const OWNER_TOKEN = randomBytes(32).toString('hex')
+// the shared location's gate secret: only the app's own window may drive its sign-in. Handed to the
+// in-process viewer with the vault; never served over HTTP, logged or written to disk
+const SHARED_GATE = randomBytes(32).toString('hex')
 const REPO_ROOT = path.resolve(__dirname, '..')
 const updateKeyRegistry = loadUpdateRegistry({
   registryPath: path.join(REPO_ROOT, 'release', 'update-keys.json'),
@@ -1261,8 +1264,8 @@ async function startInProcess(entry) {
     // viewer-server serves static files from ./public relative to cwd
     process.chdir(REPO_ROOT)
     process.env.AGENT_INBOX_OWNER_TOKEN = OWNER_TOKEN
-    // the shared location's sealing, taken once by the viewer's top level (src/shared-vault.ts)
-    globalThis[vaultKey] = createSharedVault(safeStorage)
+    // the shared location's sealing and gate secret, taken once by the viewer's top level (src/shared-vault.ts)
+    globalThis[vaultKey] = createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged })
     await import(pathToFileURL(entry).href)
     console.log(`[agent-inbox] viewer running in-process on ${URL_BASE}`)
     return true

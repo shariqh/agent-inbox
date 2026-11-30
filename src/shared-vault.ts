@@ -36,15 +36,29 @@ const FILE_MAX = 16 * 1024
 const READ_MAX = 1024 * 1024
 const KEYS = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
 const TEST_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
+// the shortest gate secret taken: main makes 64 hex characters
+const GATE_MIN = 32
 
-/** The vault main.cjs set for this import, once: the global is deleted whatever it held. */
-export function takeVault(): Vault | null {
+/** What main.cjs hands the in-process viewer (electron/shared-vault.cjs): the vault, the gate secret, whether the app is packaged. */
+export interface SharedHandOver { vault: Vault | null; gate: string | null; packaged: boolean }
+
+const isVault = (value: unknown): value is Vault => {
+  const v = value as Partial<Vault> | null
+  return v !== null && typeof v === 'object' && typeof v.available === 'function' && typeof v.seal === 'function' && typeof v.open === 'function'
+}
+
+/** The hand-over main.cjs set for this import, once: the global is deleted whatever it held. */
+export function takeHandOver(): SharedHandOver | null {
   const slot = globalThis as Record<symbol, unknown>
   const key = Symbol.for(VAULT_KEY)
-  const value = slot[key] as Partial<Vault> | null | undefined
+  const value = slot[key] as { vault?: unknown; gate?: unknown; packaged?: unknown } | null | undefined
   delete slot[key]
   if (value === null || typeof value !== 'object') return null
-  return typeof value.available === 'function' && typeof value.seal === 'function' && typeof value.open === 'function' ? (value as Vault) : null
+  return {
+    vault: isVault(value.vault) ? value.vault : null,
+    gate: typeof value.gate === 'string' && value.gate.length >= GATE_MIN ? value.gate : null,
+    packaged: value.packaged === true,
+  }
 }
 
 // the vaults testVault made, so the sealed file records which kind sealed it
@@ -71,6 +85,25 @@ export const vaultKind = (vault: Vault): SealedFile['vault'] => (TEST_VAULTS.has
 export function sharedTestOrigin(value: string | undefined): string | null {
   const match = value === undefined ? null : TEST_ORIGIN.exec(value)
   return match && Number(match[1]) <= 65535 ? value! : null
+}
+
+/**
+ * What the viewer's shared location runs with: the vault, the test switch's origin (null: Google's own
+ * endpoints) and the gate secret its four setup routes require. A packaged app ignores the test switch.
+ * The test switch's vault is the app's when it has one, else the test vault; set but invalid, the
+ * feature is off. With no hand-over (a viewer run without the app) there is no gate secret, except with
+ * the test switch on: then it is AGENT_INBOX_SHARED_TEST_GATE, at least 32 characters.
+ */
+export function sharedSetup(handOver: SharedHandOver | null, env: Record<string, string | undefined>): { vault: Vault | null; origin: string | null; gate: string | null } {
+  const test = handOver?.packaged === true ? undefined : env.AGENT_INBOX_SHARED_TEST
+  const origin = sharedTestOrigin(test)
+  const appVault = handOver?.vault ?? null
+  const testGate = env.AGENT_INBOX_SHARED_TEST_GATE
+  return {
+    vault: test === undefined ? appVault : origin === null ? null : appVault ?? testVault(),
+    origin,
+    gate: handOver !== null ? handOver.gate : origin !== null && testGate !== undefined && testGate.length >= GATE_MIN ? testGate : null,
+  }
 }
 
 /**

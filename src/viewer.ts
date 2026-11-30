@@ -95,6 +95,8 @@ export interface ViewerOpts {
   chatIndex?: ChatIndex
   /** The shared location (src/shared-location.ts); viewer-server.ts passes it. Without it its routes answer `unavailable`. */
   shared?: SharedLocation
+  /** The gate secret its status and setup routes require (src/shared-location.ts); without one they answer 403. */
+  sharedGate?: string | null
 }
 
 /** Split a fixed `darwin-arm64`/`darwin-x64` runtime key into platform/arch —
@@ -1137,7 +1139,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304)
     return c.body(body, 200, { 'Content-Type': 'application/json' })
   })
-  sharedLocationRoutes(app, opts.shared)
+  sharedLocationRoutes(app, opts.shared, opts.sharedGate ?? null)
 
   // Issue #103: the sub-issue graph, reconciled purely from cached GitHub
   // snapshots and the issues that open items and active or archived plans link

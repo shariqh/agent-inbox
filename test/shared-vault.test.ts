@@ -7,13 +7,15 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync,
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readSealedFile, SEALED_FILE, sharedTestOrigin, takeVault, testVault, writeSealedFile, type SealedFile, type Vault } from '../src/shared-vault.js'
+import { readSealedFile, SEALED_FILE, sharedSetup, sharedTestOrigin, takeHandOver, testVault, writeSealedFile, type SealedFile, type Vault } from '../src/shared-vault.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
-const { VAULT_KEY, createSharedVault } = createRequire(import.meta.url)('../electron/shared-vault.cjs') as {
+const { VAULT_KEY, createSharedVault, createSharedHandOver } = createRequire(import.meta.url)('../electron/shared-vault.cjs') as {
   VAULT_KEY: string
   createSharedVault: (safeStorage: unknown) => Vault
+  createSharedHandOver: (safeStorage: unknown, o: { gate: string; packaged: boolean }) => { vault: Vault; gate: string; packaged: boolean }
 }
+const GATE = 'a'.repeat(64)
 const slot = globalThis as Record<symbol, unknown>
 
 /** a safeStorage stand-in that records each call; its blobs start "enc:" */
@@ -78,19 +80,69 @@ describe('the vault main hands the viewer', () => {
     expect(() => test.open('secret')).toThrow()
   })
 
-  it('takeVault takes the vault once and deletes it; anything without the three functions is null', () => {
+  it('the hand-over: the vault, the gate secret and whether the app is packaged, frozen; making it calls no safeStorage method', () => {
+    const storage = fakeSafeStorage()
+    const handOver = createSharedHandOver(storage, { gate: GATE, packaged: true })
+    expect(Object.isFrozen(handOver)).toBe(true)
+    expect(Object.keys(handOver).sort()).toEqual(['gate', 'packaged', 'vault'])
+    expect(handOver).toMatchObject({ gate: GATE, packaged: true })
+    expect(Object.keys(handOver.vault).sort()).toEqual(['available', 'open', 'seal'])
+    expect(createSharedHandOver(storage, { gate: GATE, packaged: 'yes' as unknown as boolean }).packaged).toBe(false)
+    expect(storage.calls).toEqual([])
+  })
+
+  it('takeHandOver takes it once and deletes it; a vault without the three functions, or a gate under 32 characters, is null', () => {
     const key = Symbol.for(VAULT_KEY)
-    const vault = createSharedVault(fakeSafeStorage())
-    slot[key] = vault
-    expect(takeVault()).toBe(vault)
+    const handOver = createSharedHandOver(fakeSafeStorage(), { gate: GATE, packaged: false })
+    slot[key] = handOver
+    expect(takeHandOver()).toEqual({ vault: handOver.vault, gate: GATE, packaged: false })
     expect(key in slot).toBe(false)
-    expect(takeVault()).toBeNull()
-    for (const bad of [null, 'vault', { available: () => true, seal: (t: string) => t }, { available: true, seal: () => '', open: () => '' },
-      { available: () => true, seal: 'x', open: () => '' }]) {
+    expect(takeHandOver()).toBeNull()
+    for (const bad of [null, 'vault', 1]) {
       slot[key] = bad
-      expect(takeVault(), JSON.stringify(bad)).toBeNull()
+      expect(takeHandOver(), JSON.stringify(bad)).toBeNull()
       expect(key in slot).toBe(false)
     }
+    for (const vault of [{ available: () => true, seal: (t: string) => t }, { available: true, seal: () => '', open: () => '' }, { available: () => true, seal: 'x', open: () => '' }]) {
+      slot[key] = { vault, gate: GATE, packaged: true }
+      expect(takeHandOver()).toEqual({ vault: null, gate: GATE, packaged: true })
+    }
+    for (const gate of ['a'.repeat(31), 32, null]) {
+      slot[key] = { vault: handOver.vault, gate, packaged: 'true' }
+      expect(takeHandOver(), String(gate)).toEqual({ vault: handOver.vault, gate: null, packaged: false })
+    }
+  })
+})
+
+describe('what the viewer runs with (sharedSetup)', () => {
+  const vault = createSharedVault(fakeSafeStorage())
+  const origin = 'http://127.0.0.1:4555'
+  const testGate = 'g'.repeat(32)
+
+  it('the app’s hand-over: its vault and its gate, Google’s endpoints', () => {
+    expect(sharedSetup({ vault, gate: GATE, packaged: true }, {})).toEqual({ vault, origin: null, gate: GATE })
+    expect(sharedSetup({ vault, gate: GATE, packaged: false }, {})).toEqual({ vault, origin: null, gate: GATE })
+  })
+
+  it('a packaged app ignores the test switch and its gate', () => {
+    expect(sharedSetup({ vault, gate: GATE, packaged: true }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate }))
+      .toEqual({ vault, origin: null, gate: GATE })
+  })
+
+  it('an app that is not packaged takes the test switch, with its own vault and gate', () => {
+    expect(sharedSetup({ vault, gate: GATE, packaged: false }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate }))
+      .toEqual({ vault, origin, gate: GATE })
+  })
+
+  it('no hand-over: no vault and no gate, unless the test switch is on; then the test vault, and the gate from AGENT_INBOX_SHARED_TEST_GATE', () => {
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null })
+    const on = sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate })
+    expect(on).toMatchObject({ origin, gate: testGate })
+    expect(on.vault!.seal('x')).toMatch(/^test:/)
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: 'g'.repeat(31) })).toMatchObject({ origin, gate: null })
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin })).toMatchObject({ origin, gate: null })
+    // a test switch that is set but not a loopback origin turns the feature off
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: 'https://evil.example', AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null })
   })
 })
 

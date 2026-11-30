@@ -7,6 +7,7 @@
 // and the refresh token are kept only sealed (src/shared-vault.ts); the access token and the device
 // code live only in memory and never leave in an answer. src/shared-uploader.ts does the copying.
 // Architecture notes: docs/architecture/remote-inbox.md.
+import { timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
@@ -359,18 +360,33 @@ const UNAVAILABLE_STATUS: SharedStatus = Object.freeze({
   today: { files: 0, bytes: 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
 }) as SharedStatus
 
+/** The header the app's own window sends the gate secret in. */
+const GATE_HEADER = 'x-agent-inbox-shared'
+
 /**
- * The status and its three POSTs, for the hub's own page (not on REMOTE_ROUTES). A body that is not
- * `application/json`, not a JSON object, or of the wrong shape is 400 `bad_request`; any other
- * refusal is 200 `{ ok: false, reason }`. Without a shared location every route answers `unavailable`.
+ * The status and its three POSTs, for the hub's own page (not on REMOTE_ROUTES). Each first requires
+ * the gate secret main handed the viewer, in the X-Agent-Inbox-Shared header, so a local program that
+ * can forge Host and Origin still cannot drive the sign-in: absent or wrong, 403 `forbidden` and nothing
+ * else; a viewer with no gate secret answers 403 always. A body that is not `application/json`, not a
+ * JSON object, or of the wrong shape is 400 `bad_request`; any other refusal is 200 `{ ok: false, reason }`.
+ * Without a shared location every route answers `unavailable`.
  */
-export function sharedLocationRoutes(app: Hono, shared?: SharedLocation): void {
+export function sharedLocationRoutes(app: Hono, shared: SharedLocation | undefined, gate: string | null): void {
+  const expected = gate === null ? null : Buffer.from(gate)
+  const allowed = (given: string | undefined): boolean => {
+    if (expected === null || given === undefined) return false
+    const bytes = Buffer.from(given)
+    return bytes.length === expected.length && timingSafeEqual(bytes, expected)
+  }
+  const FORBIDDEN = { ok: false, reason: 'forbidden' } as const
   app.get('/api/shared-location', (c) => {
     c.header('Cache-Control', 'no-store')
+    if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
     return c.json(shared?.status() ?? UNAVAILABLE_STATUS)
   })
   const post = (path: string, act: (body: unknown) => Promise<{ ok: boolean; reason?: string }> | { ok: boolean; reason?: string }) =>
     app.post(path, async (c) => {
+      if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
       const json = /^application\/json\s*(;|$)/i.test(c.req.header('content-type') ?? '')
       const body: unknown = json ? await c.req.json().catch(() => undefined) : undefined
       const answer = await act(body)

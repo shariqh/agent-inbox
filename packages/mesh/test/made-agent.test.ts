@@ -7,7 +7,7 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BODY_MAX, BUILT_IN, INPUT_MAX, TRY_MS, madeCard, madeRun, main, systemMessage } from '../src/made-agent.js'
+import { BODY_MAX, BUILT_IN, INPUT_MAX, TRY_MS, madeCard, madeRun, main, startMade, systemMessage } from '../src/made-agent.js'
 import { transportError } from '../src/backend.js'
 import type { Post } from '../src/backend.js'
 import { TASK_MS } from '../src/unslop.js'
@@ -482,6 +482,70 @@ describe('serving a made agent (D2)', () => {
     expect(kept.child.child.exitCode).toBeNull()
     expect((await post(kept.port, send('notes'))).result.task.status.state).toBe('TASK_STATE_COMPLETED')
   }, 60_000)
+})
+
+describe('serving a made agent on a Copilot server (Copilot as a model server)', () => {
+  const COPILOT_CARD = { ...EXAMPLE, server: 'pilot', model: 'gpt-6-luna' }
+  async function serveOnCopilot(behaviour: Parameters<typeof fakeCopilot>[0]): Promise<{ dir: string; port: number; fake: ReturnType<typeof fakeCopilot>; made: Awaited<ReturnType<typeof startMade>>; tick: () => void }> {
+    const fake = fakeCopilot(behaviour)
+    const claude = fakeClaude({ stdout: answered('PLANTED from claude') })
+    cleanups.push(() => rmSync(fake.dir, { recursive: true, force: true }), () => rmSync(claude.dir, { recursive: true, force: true }))
+    const dir = scratch()
+    privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { pilot: { kind: 'copilot' }, claude: { kind: 'claude-code' } } }))
+    const port = await freePort()
+    madeFiles(dir, port, COPILOT_CARD, true)
+    let tick: () => void = () => {}
+    const made = await startMade({
+      meshDir: dir, id: ID, env: { AGENT_INBOX_MESH_DIR: dir, PATH: `${fake.dir}:${claude.dir}:/usr/bin:/bin`, HOME: dir },
+      every: (_ms, fn) => { tick = fn; return () => {} }, claudePaths: [], copilotPaths: [], write: () => {},
+    })
+    cleanups.push(() => made.stop('signal'))
+    expect(claude.seen()).toEqual([])
+    return { dir, port, fake, made, tick: () => tick() }
+  }
+
+  it('answers a task by running copilot in its own folder under mesh/copilot-call; a second task while the first runs is busy (code 12)', async () => {
+    const { dir, port, fake } = await serveOnCopilot({ stdout: '- Send the notes [Sam]\n', usage: copilotUsage(), delayMs: 1500 })
+    const first = post(port, send('Sam sends the notes.'))
+    await vi.waitFor(() => expect(fake.seen()).toHaveLength(1), { timeout: 10_000 })
+    const second = await post(port, send('more notes'))
+    expect(second.result.task.status.state).toBe('TASK_STATE_REJECTED')
+    expect(JSON.stringify(second.result.task.status.message.parts)).toContain('"code":12')
+    const done = await first
+    expect(done.result.task.status.state).toBe('TASK_STATE_COMPLETED')
+    expect(done.result.task.artifacts[0].parts).toEqual([{ text: '- Send the notes [Sam]', mediaType: 'text/plain' }])
+    expect(fake.seen()).toHaveLength(1)
+    const [call] = fake.seen()
+    expect(call!.argv.slice(0, 3)).toEqual(['-s', '--model', 'gpt-6-luna'])
+    expect(call!.cwd).toMatch(new RegExp(`^${realpathSync(join(dir, 'mesh', 'copilot-call'))}/[0-9a-f]{16}/cwd$`))
+    expect(existsSync(join(dir, 'mesh', 'claude-cwd'))).toBe(false)
+    expect(readdirSync(join(dir, 'mesh', 'copilot-call'))).toEqual([])
+  }, 30_000)
+
+  it('the gate keys a Copilot server by its kind: the same entry keeps it serving, a change to claude-code stops it with "server"', async () => {
+    const { dir, made, tick } = await serveOnCopilot({ stdout: 'ok\n' })
+    let stopped: string | undefined
+    void made.exited.then((reason) => { stopped = reason })
+    tick()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(stopped).toBeUndefined()
+    privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { pilot: { kind: 'claude-code' }, claude: { kind: 'claude-code' } } }))
+    tick()
+    expect(await made.exited).toBe('server')
+  }, 30_000)
+
+  it('refuses to start when mesh/copilot-call is open to others', async () => {
+    const dir = scratch()
+    privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { pilot: { kind: 'copilot' } } }))
+    const port = await freePort()
+    madeFiles(dir, port, COPILOT_CARD, true)
+    mkdirSync(join(dir, 'mesh', 'copilot-call'), { mode: 0o755 })
+    chmodSync(join(dir, 'mesh', 'copilot-call'), 0o755)
+    const fake = fakeCopilot({ stdout: 'ok\n' })
+    cleanups.push(() => rmSync(fake.dir, { recursive: true, force: true }))
+    const error = await startMade({ meshDir: dir, id: ID, env: { PATH: `${fake.dir}:/usr/bin:/bin`, HOME: dir }, every: () => () => {}, copilotPaths: [], write: () => {} }).then(() => undefined, (e: Error) => e)
+    expect(error?.message).toBe('mesh/copilot-call must be a folder you own that only you can open (chmod 700 it)')
+  })
 })
 
 describe('made end to end: meshctl new, call and remove with the real runner (D3-D5)', () => {

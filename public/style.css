@@ -2691,7 +2691,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 :root[data-motion="calm"] .sc.pulse .sc-dot::after, :root[data-motion="calm"] .dashboard-outcome.arrived::before, :root[data-motion="calm"] .dash-focus { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sc.pulse .sc-dot::after, .dashboard-outcome.arrived::before { animation: none !important; }
+  .sc.pulse .sc-dot::after, .dashboard-outcome.arrived::before, button[data-press="sending"]::before { animation: none !important; }
   *,
   *::before,
   *::after {
@@ -2703,6 +2703,46 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Press feedback (#669): a pressed control shows at once. press() in app.js marks the controls
+   of one ask: "sending" on the pressed one from the press until its write is answered, "sent"
+   once an answer took it, until the page has repainted, and "held" on the ask's other controls
+   meanwhile. Nothing here touches a control's box (no width, height, padding, border width,
+   display or label), so a press never moves what is under the pointer, and no state is the
+   disabled look: a held control keeps its focus. !important because these states outrank every
+   resting and hover look of the controls they mark (option pills, Send, I've done my part, the
+   menu buttons), each with a specificity of its own. The sweep is the one moving part: transform
+   only, off under reduced motion (the block above) and under Calm (below), as the other loops are. */
+button[data-press] { position: relative; }
+button[data-press="sending"] {
+  border-color: var(--app-accent) !important;
+  background: var(--app-accent-soft) !important;
+  color: var(--app-text) !important;
+  opacity: 1 !important;
+  cursor: progress !important;
+}
+button[data-press="sending"]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--app-accent);
+  pointer-events: none;
+  animation: press-sweep calc(var(--motion-slow) * 2) var(--motion-ease-in-out) infinite alternate;
+}
+/* from the left edge to the right one: the bar's own width is 30% of the button's */
+@keyframes press-sweep { from { transform: translateX(0); } to { transform: translateX(233.33%); } }
+:root[data-motion="calm"] button[data-press="sending"]::before { animation: none !important; }
+button[data-press="sent"] {
+  border-color: var(--app-accent) !important;
+  background: var(--app-accent) !important;
+  color: var(--app-on-accent) !important;
+  opacity: 1 !important;
+}
+button[data-press="held"] { opacity: .45 !important; cursor: wait !important; }
+/* end of press feedback */
 
 /* ── responsive (spec §14) ───────────────────────────────────────────────────
    The only width @media block in the file — deliberately last so it wins over the

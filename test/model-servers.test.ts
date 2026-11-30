@@ -860,3 +860,111 @@ describe('meshctl server check of a Copilot server (Copilot as a model server)',
     expect((await check(t.dir, ['pilot'], { PATH: hung.bin }, 1500)).out).toBe('Server pilot (Copilot on this Mac): timeout (no whole answer within 10 seconds).\n')
   }, 20_000)
 })
+
+describe('meshctl add, set, list, status and enable with a Copilot server (Copilot as a model server)', () => {
+  const LEAVES = 'Each call sends the agent\'s instructions and text to GitHub Copilot, on your Copilot plan.'
+  const NEEDS_MODEL = 'Refused: A Copilot server needs --model with a model name, for example the one Copilot shows under /model. Nothing changed.\n'
+
+  it('add --copilot is a dry run that says what leaves the Mac, then writes { "kind": "copilot" }; list, status and --json say what it is, never Claude Code', () => {
+    const t = setup()
+    const dry = t.run('server', 'add', 'pilot', '--copilot')
+    expect(dry.code, dry.err).toBe(0)
+    expect(dry.out).toBe(`Dry run.\n1/1 Would create ${serversFile(t.dir)} (0600) with the server pilot: Copilot on this Mac (its model calls run the copilot program). ${LEAVES}\nNothing changed. Re-run with --apply.\n`)
+    expect(listing(t.dir)).toEqual([])
+    serversJson(t.dir, { box: { baseUrl: 'https://box.example/llm', apiKey: { file: t.keyFile } }, cc: { kind: 'claude-code' } })
+    const plan = JSON.parse(t.run('server', 'add', 'pilot', '--copilot', '--json').out)
+    expect(plan).toEqual({ applied: false, steps: [`Would add the server pilot to ${serversFile(t.dir)}: Copilot on this Mac (its model calls run the copilot program), keeping every other server (and a backup beside it). ${LEAVES}`] })
+    const on = t.run('server', 'add', 'pilot', '--copilot', '--apply')
+    expect(on.code, on.err).toBe(0)
+    expect(on.out).toMatch(/^1\/1 Added the server pilot to .*servers\.json \(backup: .*\): Copilot on this Mac\.\n$/)
+    expect(read(serversFile(t.dir)).servers).toEqual({ box: { baseUrl: 'https://box.example/llm', apiKey: { file: t.keyFile } }, cc: { kind: 'claude-code' }, pilot: { kind: 'copilot' } })
+    expect(mode(serversFile(t.dir))).toBe('600')
+    expect(t.run('server', 'add', 'pilot', '--copilot').err).toBe(`Refused: the server pilot is already in ${serversFile(t.dir)}: meshctl server set changes it. Nothing changed.\n`)
+
+    profile(t.dir, 'unslop-code', { server: 'pilot', model: 'gpt-6-luna' })
+    meshOn(t.dir, 'unslop-code')
+    expect(t.run('server', 'list').out).toBe([
+      `Model servers in ${serversFile(t.dir)}:`,
+      'Server box: https://box.example/llm; key: file; agents: none.',
+      'Server cc: Claude Code on this Mac; agents: none.',
+      'Server pilot: Copilot on this Mac; agents: unslop-code.', '',
+    ].join('\n'))
+    expect(JSON.parse(t.run('server', 'list', '--json').out)).toEqual({
+      servers: [
+        { name: 'box', kind: 'http', baseUrl: 'https://box.example/llm', key: 'file', agents: [] },
+        { name: 'cc', kind: 'claude-code', baseUrl: '', key: 'none', agents: [] },
+        { name: 'pilot', kind: 'copilot', baseUrl: '', key: 'none', agents: ['unslop-code'] },
+      ],
+      inline: [],
+    })
+    expect(t.run('status').out).toContain('Server pilot: Copilot on this Mac; agents: unslop-code.\n')
+  })
+
+  it('--copilot stands alone: with --claude-code, an address, a key, --from or --move it is a usage error', () => {
+    const t = setup()
+    for (const args of [
+      ['add', 'pilot', '--copilot', '--claude-code'],
+      ['add', 'pilot', '--copilot', '--base-url', 'https://box.example'],
+      ['add', 'pilot', '--copilot', '--no-key'],
+      ['add', 'pilot', '--copilot', '--key-env', 'K'],
+      ['add', 'pilot', '--copilot', '--key-file', '/nonexistent/key'],
+      ['add', 'pilot', '--copilot', '--from', 'unslop'],
+      ['add', 'pilot', '--copilot', '--move'],
+      ['add', 'pilot', '--copilot', '--copilot'],
+      ['set', 'pilot', '--copilot'],
+      ['list', '--copilot'],
+    ]) {
+      const r = t.run('server', ...args)
+      expect(r.code, args.join(' ')).toBe(2)
+      expect(r.err).toContain('usage: agent-inbox-meshctl')
+    }
+    expect(listing(t.dir)).toEqual([])
+    expect(t.run('help').out + t.run('help').err).toContain('server add <name> --copilot [--apply]')
+  })
+
+  it('set on a Copilot server is refused: it has no address or key to change; remove works as for any server', () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' } })
+    const before = readFileSync(serversFile(t.dir), 'utf8')
+    for (const args of [['--base-url', 'https://box.example'], ['--no-key']]) {
+      const r = t.run('server', 'set', 'pilot', ...args, '--apply')
+      expect([r.code, r.err], args.join(' ')).toEqual([1, 'Refused: the server pilot is Copilot on this Mac: it has no address or key to change. Nothing changed.\n'])
+    }
+    expect(readFileSync(serversFile(t.dir), 'utf8')).toBe(before)
+    expect(t.run('server', 'remove', 'pilot', '--apply').code).toBe(0)
+  })
+
+  it('enable --server <copilot> needs --model, any plain name, unless the profile already holds one; Claude Code\'s names are not forced on it', () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' }, cc: { kind: 'claude-code' }, box: { baseUrl: 'https://box.example' } })
+    const codePath = join(t.dir, 'mesh', 'wrappers', 'unslop-code.json')
+    expect(t.enable('unslop-code', '--server', 'pilot', '--apply').err).toBe(NEEDS_MODEL)
+    expect(existsSync(codePath)).toBe(false)
+    expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'bad model', '--apply').err).toBe('Refused: a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-". Nothing changed.\n')
+    expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'gpt-6-luna', '--apply').code).toBe(0)
+    expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })
+    // an existing profile that holds a valid name keeps it; one that holds none is refused
+    const unslop = profile(t.dir, 'unslop', { skill: '/rules', server: 'box', model: 'claude-haiku-5.5' })
+    expect(t.enable('unslop', '--server', 'pilot', '--apply').code).toBe(0)
+    expect(read(unslop)).toEqual({ skill: '/rules', server: 'pilot', model: 'claude-haiku-5.5' })
+    profile(t.dir, 'unslop', { skill: '/rules', server: 'box' })
+    expect(t.enable('unslop', '--server', 'pilot', '--apply').err).toBe(NEEDS_MODEL)
+    // sonnet is a plain name for Copilot, and Claude Code still takes only its three
+    expect(t.enable('unslop', '--server', 'pilot', '--model', 'sonnet', '--apply').code).toBe(0)
+    expect(read(unslop)).toMatchObject({ server: 'pilot', model: 'sonnet' })
+    expect(t.enable('unslop', '--model', 'gpt-6.1-terra', '--apply').code).toBe(0)
+    expect(read(unslop).model).toBe('gpt-6.1-terra')
+    expect(t.enable('unslop', '--server', 'cc', '--model', 'gpt-6-luna', '--apply').err).toBe('Refused: the server cc is Claude Code on this Mac: its models are haiku, sonnet and opus. Nothing changed.\n')
+  })
+
+  it('enable --unslop-code that copies unslop\'s Copilot server needs --model too', () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' } })
+    profile(t.dir, 'unslop', { skill: '/rules', server: 'pilot', model: 'gpt-6-luna' })
+    const codePath = join(t.dir, 'mesh', 'wrappers', 'unslop-code.json')
+    expect(t.enable('unslop-code', '--apply').err).toBe(NEEDS_MODEL)
+    expect(existsSync(codePath)).toBe(false)
+    expect(t.enable('unslop-code', '--model', 'gpt-6.1-terra', '--apply').code).toBe(0)
+    expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6.1-terra' })
+  })
+})

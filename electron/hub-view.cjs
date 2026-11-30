@@ -526,7 +526,8 @@ function createHubView(options) {
     // (The timer's own `again !== armed` check already drops a step of a view that is gone.)
     if (!isOnline(entry)) return
     await retryNow()
-    if (!destroyed && entry === active && entry.loaded !== 'hub' && again === null && !holding()) arm(entry)
+    // (a destroyed view has no active entry, so `entry === active` also covers it)
+    if (entry === active && entry.loaded !== 'hub' && again === null && !holding()) arm(entry)
   }
 
   /**

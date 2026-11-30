@@ -41,8 +41,8 @@ export interface AttentionWatchOptions {
 }
 
 export interface AttentionWatch {
-  /** One pass; never rejects; a call during a pass gets that pass. */
-  poll(): Promise<void>
+  /** One pass; never rejects; a call during a pass gets that pass. #669: `ok` is false when any of its first three reads failed. */
+  poll(): Promise<{ ok: boolean }>
   /** Drops the source: a pass in flight announces and counts nothing. */
   stop(): void
 }

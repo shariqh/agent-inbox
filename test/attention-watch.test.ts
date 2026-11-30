@@ -242,7 +242,8 @@ describe('createAttentionWatch: This Mac, as before', () => {
     await a
     expect(src.calls.filter((call) => call.url.includes('api/items?scope=attention'))).toHaveLength(1)
     src.state.failing = true
-    await expect(w.watch.poll()).resolves.toBeUndefined()
+    // #669: poll() says whether the pass succeeded (it used to resolve to nothing)
+    await expect(w.watch.poll()).resolves.toEqual({ ok: false })
     src.state.failing = false
     ask(src.db)
     const pending = w.watch.poll()
@@ -254,7 +255,8 @@ describe('createAttentionWatch: This Mac, as before', () => {
 
   it('stays quiet when the shared modules failed to load', async () => {
     const w = watchOf(src, { mods: Promise.reject(new Error('no module')) })
-    await expect(w.watch.poll()).resolves.toBeUndefined()
+    // #669: nothing was read, so the pass did not succeed (it used to resolve to nothing)
+    await expect(w.watch.poll()).resolves.toEqual({ ok: false })
     expect(src.calls).toEqual([])
     expect(w.counts).toEqual([])
   })
@@ -420,6 +422,49 @@ describe('createAttentionWatch: the connected hub', () => {
     ask(src.db, 'Secret plan?')
     await w.watch.poll()
     expect(lines).toEqual(['[agent-inbox] notifying: 1 new from the connected hub'])
+  })
+})
+
+// #669: the hub's watch keeps a pace that follows its last pass (electron/poll-pace.cjs), so it
+// must say whether a pass succeeded: any of its first three reads failing fails it, and the fourth
+// (closed projects) still fails open.
+describe('createAttentionWatch: whether a pass succeeded (#669)', () => {
+  let src: Source
+  beforeEach(() => { src = source(HUB_BASE) })
+  afterEach(() => src.close())
+
+  /** The source's fetch, failing for every URL that holds `part`. */
+  const failingOn = (part: string) => vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url.includes(part)) throw new TypeError('fetch failed')
+    return src.fetchImpl(url, init)
+  })
+
+  it('is ok when its reads succeed, This Mac and a hub alike', async () => {
+    ask(src.db)
+    await expect(watchOf(src).watch.poll()).resolves.toEqual({ ok: true })
+    await expect(watchOf(src, { base: HUB_BASE, label: 'studio' }).watch.poll()).resolves.toEqual({ ok: true })
+  })
+
+  it.each([['the items', 'api/items?scope=attention'], ['the boards', 'api/boards?scope=attention'], ['the activity', 'api/activity']])(
+    'fails when %s cannot be read, and counts nothing', async (_label, part) => {
+      const w = watchOf(src, { base: HUB_BASE, label: 'studio', fetchImpl: failingOn(part) })
+      await expect(w.watch.poll()).resolves.toEqual({ ok: false })
+      expect(w.counts).toEqual([])
+    },
+  )
+
+  it('is still ok when only the closed projects cannot be read: that read fails open', async () => {
+    ask(src.db)
+    const w = watchOf(src, { base: HUB_BASE, label: 'studio', fetchImpl: failingOn('api/projects/closed') })
+    await expect(w.watch.poll()).resolves.toEqual({ ok: true })
+    expect(w.counts).toEqual([1])
+  })
+
+  it('a call during a pass gets that pass’s answer', async () => {
+    const w = watchOf(src, { base: HUB_BASE, label: 'studio' })
+    const a = w.watch.poll()
+    expect(w.watch.poll()).toBe(a)
+    await expect(a).resolves.toEqual({ ok: true })
   })
 })
 

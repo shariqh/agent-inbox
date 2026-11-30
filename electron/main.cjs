@@ -63,6 +63,7 @@ const { defaultWindowSize } = require('./window-size.cjs')
 const { quitWhenRestartManagerAsks, setWindowsAppIdentity } = require('./windows-app.cjs')
 const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdapterPayload } = require('./reply-watch.cjs')
 const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, waitingHubFetch } = require('./attention-watch.cjs')
+const { createPacedPoll } = require('./poll-pace.cjs')
 
 // Windows (#87): the per-user MSI's Start-menu shortcut carries this app's
 // AppUserModelID and toast activator CLSID; claim them before any window or
@@ -991,9 +992,6 @@ function startRemoteConnect(win) {
   }
   remoteConnect.onConnection(followHub)
   followHub(remoteConnect.connection())
-  setInterval(() => {
-    if (hubAttentionLive()) hubAttention.watch.poll()
-  }, HUB_POLL_MS)
   const kick = () => {
     remoteConnect?.kick()
   }
@@ -1012,10 +1010,11 @@ function startRemoteConnect(win) {
   remoteConnect.start()
 }
 
-// #617 PR 4a: the connected hub's attention watch, { id, base, count, watch }, or null. One per hub:
+// #617 PR 4a: the connected hub's attention watch, { id, base, count, watch, pace }, or null. One per hub:
 // made when the connection first names that hub, dropped (its count and what it announced with it)
 // when the hub changes or the mode returns to local. It survives the hub's offline stretches, so asks
-// that arrived meanwhile are announced once when it is back.
+// that arrived meanwhile are announced once when it is back. #669: its passes keep the pace of
+// electron/poll-pace.cjs (5 s, slower after a slow or failed pass), not a fixed interval.
 let hubAttention = null
 
 /** The hub's watch polls and counts only while that hub is online and its view may be shown. */
@@ -1027,13 +1026,14 @@ function syncHubAttention(win, connection) {
   const hub = connection?.mode === 'hub' && typeof connection.id === 'string' ? connection : null
   const base = hub === null ? null : remoteConnect.hubBase(hub.id)
   if (hubAttention !== null && (hub === null || hubAttention.id !== hub.id || hubAttention.base !== base)) {
+    hubAttention.pace.stop()
     hubAttention.watch.stop()
     hubAttention = null
   }
   if (hubAttention === null && hub !== null && base !== null) {
     const id = hub.id
     const firstLabel = hub.label
-    const entry = { id, base, count: 0, watch: null }
+    const entry = { id, base, count: 0, watch: null, pace: null }
     entry.watch = createAttentionWatch({
       base,
       // the hub's origin only, with the device header, no redirect and a timeout; an answer refused
@@ -1058,11 +1058,13 @@ function syncHubAttention(win, connection) {
         updateDockBadge()
       },
     })
+    // #669: the next pass follows the last one; nothing polls while the hub is not live
+    entry.pace = createPacedPoll({ run: () => entry.watch.poll(), live: () => hubAttention === entry && hubAttentionLive() })
     hubAttention = entry
   }
-  // a hub that is not live counts 0 at once; one that is live is read now, not at the next interval
+  // a hub that is not live counts 0 at once; one that is live is read now, and that pass sets the pace
   if (hubAttention !== null) {
-    if (hubAttentionLive()) hubAttention.watch.poll()
+    if (hubAttentionLive()) hubAttention.pace.now()
     else hubAttention.count = 0
   }
   updateDockBadge()
@@ -1093,7 +1095,6 @@ let attentionModsFailed = false
 // This Mac's share of the dock badge, as its watch last counted it
 let localAttentionCount = 0
 const LOCAL_POLL_MS = 3000
-const HUB_POLL_MS = 5000
 
 /** The dock badge: the sum of each source's last count (attention-watch.cjs's badgeTotal). */
 function updateDockBadge() {

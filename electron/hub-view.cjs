@@ -522,6 +522,19 @@ function createHubView(options) {
     if (!destroyed && entry === active && entry.loaded !== 'hub' && again === null && !holding()) arm(entry)
   }
 
+  /**
+   * Whether a request for the hub page would carry the device header right now, that is whether a
+   * node check has passed. Without it the hub answers the main document with its 403 and nothing
+   * would load it again, since the state does not change.
+   */
+  function headerWouldBeSent(entry) {
+    try {
+      return typeof connect.deviceHeaderFor(`${entry.origin}/`) === 'string'
+    } catch {
+      return false
+    }
+  }
+
   /** What the Retry button does: check the node and probe now, then the hub page if it is online and not loaded. */
   async function retryNow() {
     const entry = active
@@ -529,7 +542,7 @@ function createHubView(options) {
     await connect.kick()
     if (entry !== active) return { ok: false }
     const connection = connect.connection()
-    if (connection.mode === 'hub' && connection.id === entry.id && connection.state === 'online' && entry.loaded !== 'hub') load(entry, 'hub')
+    if (connection.mode === 'hub' && connection.id === entry.id && connection.state === 'online' && entry.loaded !== 'hub' && headerWouldBeSent(entry)) load(entry, 'hub')
     return { ok: true }
   }
 

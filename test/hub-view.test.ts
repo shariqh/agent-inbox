@@ -1118,6 +1118,27 @@ describe('createHubView: the page behind "Can\u2019t reach" retries by itself (#
     expect(w.contents().loads).toHaveLength(3)
   })
 
+  it('a retry loads the hub page only when the device header would be sent for its origin right now', async () => {
+    const w = await onlineWorld()
+    failHub(w)
+    // the state reads online, but no node check has passed (the header is withheld): the main document would get the hub's 403
+    w.connect.deviceHeaderFor.mockImplementation(() => null)
+    await fire(w, 5_000)
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    // the automatic schedule tries again at its next step
+    expect(armed(w).map((t) => t.ms)).toEqual([15_000])
+    expect(w.connect.deviceHeaderFor).toHaveBeenCalledWith(`${ORIGIN}/`)
+    // the Retry button follows the same rule
+    expect(await w.hub.retry()).toEqual({ ok: true })
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    // the header is back: the next step loads the hub page
+    w.connect.deviceHeaderFor.mockImplementation(fakeHeaderFor)
+    await fire(w, 15_000)
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
+    expect(armed(w)).toEqual([])
+  })
+
   it('arms nothing for a certificate error', async () => {
     for (const code of [-200, -202, -207, -219, -150]) {
       const w = await onlineWorld()

@@ -25,6 +25,8 @@ export const olderServer = (name: string, over: Json = {}): Json => {
 export const claudeServer = (name: string, over: Json = {}): Json => ({ name, kind: 'claude-code', baseUrl: '', key: 'none', agents: [], ...over })
 // the models a Claude Code server answers, in the command's own (sorted) order
 export const CLAUDE_MODELS = ['haiku', 'opus', 'sonnet']
+// Copilot on this Mac, as the command prints its row: no address, no key
+export const copilotServer = (name: string, over: Json = {}): Json => ({ name, kind: 'copilot', baseUrl: '', key: 'none', agents: [], ...over })
 
 /** The server list's answer, shaped by the real bridge from the command's own output. */
 export const listed = (servers: Json[], inline: string[] = []): Json =>
@@ -55,6 +57,17 @@ export const checkedClaude = (failure?: string, { models = CLAUDE_MODELS, kind =
   meshProcess.meshAnswer('check', JSON.stringify({
     server: 'claude', ...(kind ? { kind: 'claude-code' } : {}), baseUrl: '', key: 'none', reachable: failure === undefined,
     ...(failure === undefined ? {} : { failure }), models: failure === undefined ? models : [], skipped: 0,
+  }), failure === undefined ? 0 : 1) as Json
+
+/**
+ * A Copilot server's check, shaped by the real bridge: its kind, no models, and the version the
+ * command read (`version: null` leaves it out, as when the program's answer held none) or a failure
+ * (no-program, timeout). `kind: false`: as a command that names no kind prints it.
+ */
+export const checkedCopilot = (failure?: string, { version = '1.0.3' as unknown, kind = true }: { version?: unknown; kind?: boolean } = {}): Json =>
+  meshProcess.meshAnswer('check', JSON.stringify({
+    server: 'copilot', ...(kind ? { kind: 'copilot' } : {}), baseUrl: '', key: 'none', reachable: failure === undefined,
+    ...(failure === undefined ? {} : { failure }), ...(failure === undefined && version !== null ? { version } : {}), models: [], skipped: 0,
   }), failure === undefined ? 0 : 1) as Json
 
 /** An agent's card as add's `--json` card summary prints it (docs/mesh-call.md): the drawing's made-up agent. */

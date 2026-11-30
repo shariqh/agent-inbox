@@ -15,7 +15,7 @@ import { bootApp, buttonLabelled, click, freshDb, pollTick, settle, type, useDom
 import { agent, fakeMesh } from './agent-cards-fake.js'
 import meshProcess from '../../electron/mesh-process.cjs'
 import { heldIdRefusal } from '../../src/meshctl.js'
-import { ALL_OFFERED, CARD, CHECK_STEPS, HANDLE, LOCAL_CARD, OFFERED, PIN, blurWhenDisabled, carded, checked, checkedClaude, claudeServer, fakeBridge, olderServer, planned, server } from './agent-setup-fake.js'
+import { ALL_OFFERED, CARD, CHECK_STEPS, HANDLE, LOCAL_CARD, OFFERED, PIN, blurWhenDisabled, carded, checked, checkedClaude, checkedCopilot, claudeServer, copilotServer, fakeBridge, olderServer, planned, server } from './agent-setup-fake.js'
 
 useDomTest()
 let db: Database.Database | null = null
@@ -303,7 +303,7 @@ describe('adding a Claude Code server (Claude Code D3)', () => {
     expect(document.activeElement).toBe(field('name'))
     const choice = kindRadio('http').closest<HTMLElement>('fieldset')!
     expect(choice.querySelector('legend')?.textContent).toBe('What kind')
-    expect([...choice.querySelectorAll('label')].map((el) => el.textContent?.trim())).toEqual(['Claude Code on this Mac', 'A server at an address'])
+    expect([...choice.querySelectorAll('label')].map((el) => el.textContent?.trim())).toEqual(['Claude Code on this Mac', 'Copilot on this Mac', 'A server at an address'])
     expect([kindRadio('claude-code').checked, kindRadio('http').checked]).toEqual([false, true])
     // the choice comes before the Name field
     expect(choice.compareDocumentPosition(field('name')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1307,6 +1307,397 @@ describe('setting up an agent on a Claude Code server (Claude Code D4)', () => {
     expect(select('server').value).toBe('claude')
     expect(options()).toEqual(['Choose a model', 'haiku', 'sonnet', 'opus'])
     expect(bridge.ops().map(([op]) => op)).toEqual(['add-claude-server', 'add-claude-server', 'check-server'])
+  })
+})
+
+const COPILOT_HINT = 'Uses the Copilot you are signed in to. No key to enter. Each call is billed to your Copilot plan.'
+const COPILOT_MODEL_HINT = 'Type the model’s name as Copilot shows it under /model. Each call is billed to your Copilot plan.'
+const COPILOT_RULE = 'A Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-".'
+const COPILOT_FACTS = 'Copilot on this Mac · sends text to GitHub Copilot'
+
+describe('adding a Copilot server', () => {
+  const kindRadio = (value: string) => setup().querySelector<HTMLInputElement>(`input[type="radio"][name="msKind"][value="${value}"]`)!
+  const pick = (radio: HTMLInputElement) => {
+    radio.checked = true
+    radio.dispatchEvent(new window.Event('change', { bubbles: true }))
+  }
+  const address = () => field('baseUrl')!.closest<HTMLElement>('.ms-field')!
+  const keyChoice = () => setup().querySelector<HTMLInputElement>('input[name="msKey"]')!.closest<HTMLElement>('.ms-choice')!
+  const hint = (text: string) => [...setup().querySelectorAll<HTMLElement>('.ms-hint')].find((el) => el.textContent === text)
+  const claudeHint = () => hint('Uses the Claude Code you are signed in to. No key to enter.')
+
+  it('What kind offers three, in order: Claude Code, Copilot, then an address server, which is chosen', async () => {
+    await boot()
+    await enter()
+    click(buttonLabelled('Add a server', home()))
+    await settle()
+    const choice = kindRadio('copilot').closest<HTMLElement>('fieldset')!
+    expect([...choice.querySelectorAll('input')].map((el) => el.value)).toEqual(['claude-code', 'copilot', 'http'])
+    expect([...choice.querySelectorAll('label')].map((el) => el.textContent?.trim())).toEqual(['Claude Code on this Mac', 'Copilot on this Mac', 'A server at an address'])
+    expect([kindRadio('claude-code').checked, kindRadio('copilot').checked, kindRadio('http').checked]).toEqual([false, false, true])
+    expect(hint(COPILOT_HINT)).toBeDefined()
+    expect(shown(hint(COPILOT_HINT))).toBe(false)
+    expect([shown(address()), shown(keyChoice())]).toEqual([true, true])
+  })
+
+  it('Copilot on this Mac: only the Name and its quiet line; Save runs add-copilot-server dry, then applied, then checks the new row', async () => {
+    const { bridge } = await boot()
+    await enter()
+    click(buttonLabelled('Add a server', home()))
+    await settle()
+    pick(kindRadio('copilot'))
+    await settle()
+    expect([shown(address()), shown(keyChoice()), shown(buttonLabelled('Choose file…', setup()))]).toEqual([false, false, false])
+    expect([shown(hint(COPILOT_HINT)), shown(claudeHint())]).toEqual([true, false])
+    // the quiet line sits under the Name and describes it while it shows
+    expect(field('name')!.compareDocumentPosition(hint(COPILOT_HINT)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(field('name')!.getAttribute('aria-describedby')).toBe(hint(COPILOT_HINT)!.id)
+    expect(document.getElementById(hint(COPILOT_HINT)!.id)).toBe(hint(COPILOT_HINT))
+    type(field('name'), 'copilot')
+    bridge.s.servers = [copilotServer('copilot')]
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    click(buttonLabelled('Save', setup()))
+    await settle()
+    expect(bridge.ops()).toEqual([
+      ['add-copilot-server', { name: 'copilot', apply: false }],
+      ['add-copilot-server', { name: 'copilot', apply: true }],
+      ['check-server', { name: 'copilot' }],
+    ])
+    expect(shown(setup())).toBe(false)
+    expect(row('copilot')!.querySelector('.ms-row-facts')?.textContent).toBe(COPILOT_FACTS)
+    expect(row('copilot')!.querySelector('.ms-row-note')?.textContent).toBe('copilot 1.0.3 found · sign-in is not checked here')
+    expect(document.activeElement).toBe(buttonLabelled('Check', row('copilot')!))
+  })
+
+  it('the hidden Address and Key are not checked; moving between the three kinds shows each one’s own fields and line', async () => {
+    const { bridge } = await boot()
+    await enter()
+    click(buttonLabelled('Add a server', home()))
+    await settle()
+    type(field('baseUrl'), 'ftp://not-an-address')
+    pick(setup().querySelector<HTMLInputElement>('input[name="msKey"][value="file"]')!)
+    await settle()
+    pick(kindRadio('copilot'))
+    await settle()
+    type(field('name'), 'Not A Name')
+    click(buttonLabelled('Save', setup()))
+    await settle()
+    expect(message().textContent).toBe('Use lower-case letters, digits and hyphens for the name.')
+    pick(kindRadio('claude-code'))
+    await settle()
+    expect(message().textContent).toBe('')
+    expect([shown(hint(COPILOT_HINT)), shown(claudeHint()), shown(address())]).toEqual([false, true, false])
+    expect(field('name')!.getAttribute('aria-describedby')).toBe(claudeHint()!.id)
+    pick(kindRadio('http'))
+    await settle()
+    expect([shown(hint(COPILOT_HINT)), shown(claudeHint()), shown(address()), shown(keyChoice())]).toEqual([false, false, true, true])
+    expect(field('name')!.hasAttribute('aria-describedby')).toBe(false)
+    expect(field('baseUrl')!.value).toBe('ftp://not-an-address')
+    pick(kindRadio('copilot'))
+    await settle()
+    type(field('name'), 'copilot')
+    bridge.s.answers['add-copilot-server'] = () => meshProcess.meshAnswer('plan', JSON.stringify({ applied: false, steps: [], refused: 'the server <b>copilot</b> is already in servers.json' }), 1) as Json
+    click(buttonLabelled('Save', setup()))
+    await settle()
+    expect(bridge.ops()).toEqual([['add-copilot-server', { name: 'copilot', apply: false }]])
+    expect(message().textContent).toBe('the server <b>copilot</b> is already in servers.json')
+    expect(message().querySelector('b')).toBeNull()
+  })
+})
+
+describe('a Copilot server in Model servers', () => {
+  const facts = (name: string) => row(name)!.querySelector('.ms-row-facts')?.textContent
+  const note = (name: string) => row(name)!.querySelector<HTMLElement>('.ms-row-note')!
+
+  it('its row says where it runs and that text goes to GitHub Copilot, with who uses it; no address and no key words', async () => {
+    await boot({ bridge: { servers: [copilotServer('copilot', { agents: ['unslop-code'] }), copilotServer('spare'), claudeServer('claude'), server('lab', { key: 'command' })] } })
+    await enter()
+    expect(facts('copilot')).toBe(`${COPILOT_FACTS} · used by unslop-code`)
+    expect(facts('spare')).toBe(COPILOT_FACTS)
+    expect(facts('claude')).toBe('Claude Code on this Mac · sends text to Anthropic')
+    expect(facts('lab')).toBe('http://127.0.0.1:8080/lab · key from a command')
+    expect(row('copilot')!.textContent).not.toContain('key')
+    expect(shown(buttonLabelled('Check', row('copilot')!))).toBe(true)
+    expect(shown(buttonLabelled('Remove', row('copilot')!))).toBe(true)
+  })
+
+  it('Check: found with its version, or found; each failure in its own words; never signed in, reachable or a count of models', async () => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot'), server('lab')] } })
+    await enter()
+    const said: string[] = []
+    const press = async (answer: () => Json) => {
+      bridge.s.answers['check-server'] = answer
+      click(buttonLabelled('Check', row('copilot')!))
+      await settle()
+      said.push(note('copilot').textContent ?? '')
+      return note('copilot').textContent
+    }
+    expect(await press(() => checkedCopilot())).toBe('copilot 1.0.3 found · sign-in is not checked here')
+    expect(document.activeElement).toBe(buttonLabelled('Check', row('copilot')!))
+    expect(await press(() => checkedCopilot(undefined, { version: null }))).toBe('copilot found · sign-in is not checked here')
+    // the version as the command printed it, cut to 40 characters by the bridge
+    expect(await press(() => checkedCopilot(undefined, { version: `9.${'9'.repeat(45)}` }))).toBe(`copilot 9.${'9'.repeat(38)} found · sign-in is not checked here`)
+    // a version that is not a string is no version
+    expect(await press(() => checkedCopilot(undefined, { version: 103 }))).toBe('copilot found · sign-in is not checked here')
+    expect(await press(() => checkedCopilot('no-program'))).toBe('Copilot was not found on this Mac, or could not start from the app.')
+    expect(checkedCopilot('timeout')).toEqual({ ok: false, reachable: false, failure: 'timeout', models: [], skipped: 0, kind: 'copilot' })
+    expect(await press(() => checkedCopilot('timeout'))).toBe('Copilot did not answer in time.')
+    // a check that names no kind goes by the server list
+    expect(await press(() => checkedCopilot(undefined, { kind: false }))).toBe('copilot found · sign-in is not checked here')
+    expect(await press(() => checkedCopilot('timeout', { kind: false }))).toBe('Copilot did not answer in time.')
+    // a bridge reason keeps its own words
+    expect(await press(() => ({ ok: false, reason: 'busy' }))).toBe('Another setup step is still running.')
+    for (const words of said) expect(words).not.toMatch(/signed in|reachable|model/)
+    // the shared word keeps the address server's sentence on an address server
+    bridge.s.answers['check-server'] = () => checked('timeout')
+    click(buttonLabelled('Check', row('lab')!))
+    await settle()
+    expect(note('lab').textContent).toBe('The server did not answer in time.')
+  })
+
+  it('a hostile version shows as text and makes no element', async () => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot')] } })
+    await enter()
+    const hostile = '<img src=x onerror=alert(1)>'
+    bridge.s.answers['check-server'] = () => checkedCopilot(undefined, { version: hostile })
+    expect(bridge.s.answers['check-server']({})).toMatchObject({ version: hostile })
+    click(buttonLabelled('Check', row('copilot')!))
+    await settle()
+    expect(note('copilot').textContent).toBe(`copilot ${hostile} found · sign-in is not checked here`)
+    expect(note('copilot').children).toHaveLength(0)
+    expect(document.querySelector('img[src="x"]')).toBeNull()
+    expect(document.querySelector('[onerror]')).toBeNull()
+  })
+})
+
+describe('setting up an agent on a Copilot server', () => {
+  const why = () => setup().querySelector<HTMLElement>('.ms-model-why')!
+  const modelHint = () => [...setup().querySelectorAll<HTMLElement>('.ms-hint')].find((el) => el.textContent === COPILOT_MODEL_HINT)
+  const enables = (bridge: Awaited<ReturnType<typeof boot>>['bridge']) => bridge.ops().filter(([op]) => op === 'enable-model-agent')
+
+  it('the typed model field with its words, at once: no list, and no wait for the check', async () => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot')] } })
+    await enter()
+    const release = bridge.hold()
+    click(buttonLabelled('Set up', offer('unslop-code')!))
+    await settle()
+    // the check is still running: the field and its words show already, and it takes typing
+    expect(bridge.ops()).toEqual([['check-server', { name: 'copilot' }]])
+    expect(select('server').value).toBe('copilot')
+    expect([shown(select('model')), shown(field('model')), shown(modelHint())]).toEqual([false, true, true])
+    expect(field('model')!.disabled).toBe(false)
+    expect(setup().textContent).not.toContain('asking the server…')
+    expect(setup().querySelector('.ms-model-label')!.getAttribute('for')).toBe(field('model')!.id)
+    expect(field('model')!.getAttribute('aria-describedby')).toBe(modelHint()!.id)
+    type(field('model'), 'gpt-5.1')
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    release()
+    await settle()
+    // a check that passed adds no words
+    expect([shown(field('model')), shown(modelHint()), shown(why())]).toEqual([true, true, false])
+    expect(field('model')!.value).toBe('gpt-5.1')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(bridge.ops().at(-1)).toEqual(['enable-model-agent', { agent: 'unslop-code', server: 'copilot', model: 'gpt-5.1', apply: false }])
+    expect([...setup().querySelectorAll('.ms-steps li')].map((li) => li.textContent)[0]).toBe('Save its settings: server copilot, model gpt-5.1.')
+  })
+
+  it('the field takes typing only during its own server’s check: Check in flight disables it as every other field', async () => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot')] } })
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    await enter()
+    click(buttonLabelled('Set up', offer('unslop-code')!))
+    await settle()
+    type(field('model'), 'gpt-5.1')
+    const release = bridge.hold()
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect([field('model')!.disabled, select('server').disabled]).toEqual([true, true])
+    release()
+    await settle()
+    expect(shown(setup().querySelector('.ms-review'))).toBe(true)
+    // the review holds the page: the field stays disabled until Back
+    expect(field('model')!.disabled).toBe(true)
+  })
+
+  it.each([
+    ['no-program', () => checkedCopilot('no-program'), 'Copilot was not found on this Mac, or could not start from the app.'],
+    ['timeout', () => checkedCopilot('timeout'), 'Copilot did not answer in time.'],
+    ['timeout with no kind named', () => checkedCopilot('timeout', { kind: false }), 'Copilot did not answer in time.'],
+    ['a bridge reason', () => ({ ok: false, reason: 'timeout' }), 'The command did not answer in time.'],
+  ] as Array<[string, () => Json, string]>)('a check that fails (%s) still gives the field and its words, with the check’s words too', async (_label, answer, words) => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot'), server('lab')] } })
+    await enter()
+    click(offer('unslop-code')!.querySelector('.ma-description'))
+    await settle()
+    bridge.s.answers['check-server'] = answer
+    choose(select('server'), 'copilot')
+    await settle()
+    expect([shown(select('model')), shown(field('model')), shown(modelHint())]).toEqual([false, true, true])
+    expect(why().textContent).toBe(words)
+    expect(shown(why())).toBe(true)
+    expect(document.activeElement).toBe(field('model'))
+    type(field('model'), 'claude-sonnet-4.5')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(bridge.ops().at(-1)).toEqual(['enable-model-agent', { agent: 'unslop-code', server: 'copilot', model: 'claude-sonnet-4.5', apply: false }])
+  })
+
+  it.each([
+    ['starts with -', '-x'],
+    ['is empty', ''],
+    ['is 65 characters', 'm'.repeat(65)],
+    ['holds a space', 'gpt 5'],
+  ])('a name that %s is refused on the page, with the rule, and no command runs', async (_label, name) => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot')] } })
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    await enter()
+    click(buttonLabelled('Set up', offer('unslop-code')!))
+    await settle()
+    type(field('model'), name)
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe(COPILOT_RULE)
+    expect(enables(bridge)).toEqual([])
+    expect(shown(setup().querySelector('.ms-review'))).toBe(false)
+    // 64 characters is the most it may be
+    type(field('model'), 'm'.repeat(64))
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(enables(bridge)).toEqual([['enable-model-agent', { agent: 'unslop-code', server: 'copilot', model: 'm'.repeat(64), apply: false }]])
+  })
+
+  it('an address server’s typed field keeps its own words: the Copilot line and rule are Copilot’s only', async () => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot'), server('lab')] } })
+    await enter()
+    click(offer('unslop-code')!.querySelector('.ma-description'))
+    await settle()
+    bridge.s.answers['check-server'] = () => checked('timeout')
+    choose(select('server'), 'lab')
+    await settle()
+    expect([shown(field('model')), shown(modelHint())]).toEqual([true, false])
+    expect(why().textContent).toBe('The server did not answer in time.')
+    expect(field('model')!.hasAttribute('aria-describedby')).toBe(false)
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe('Type the model’s name.')
+    expect(enables(bridge)).toEqual([])
+    // as before: the page sends such a name on, and the bridge's own rule is what refuses it
+    bridge.s.answers['enable-model-agent'] = () => ({ ok: false, reason: 'invalid' })
+    type(field('model'), '-x')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(enables(bridge)).toEqual([['enable-model-agent', { agent: 'unslop-code', server: 'lab', model: '-x', apply: false }]])
+    expect(setup().textContent).not.toContain(COPILOT_RULE)
+  })
+
+  it('the field follows a server change: a name typed under Copilot never shows under another server, nor comes back', async () => {
+    const { bridge } = await boot({ bridge: { servers: [copilotServer('copilot'), claudeServer('claude'), server('lab')] } })
+    await enter()
+    click(offer('unslop-code')!.querySelector('.ma-description'))
+    await settle()
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    choose(select('server'), 'copilot')
+    await settle()
+    type(field('model'), 'gpt-5.1')
+    bridge.s.answers['check-server'] = () => checkedClaude()
+    choose(select('server'), 'claude')
+    await settle()
+    expect([shown(select('model')), shown(field('model')), shown(modelHint())]).toEqual([true, false, false])
+    expect([...select('model').options].map((o) => o.textContent)).toEqual(['Choose a model', 'haiku', 'sonnet', 'opus'])
+    bridge.s.answers['check-server'] = () => checked('unreachable')
+    choose(select('server'), 'lab')
+    await settle()
+    expect(field('model')!.value).toBe('')
+    expect(shown(modelHint())).toBe(false)
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    choose(select('server'), 'copilot')
+    await settle()
+    expect(field('model')!.value).toBe('')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe(COPILOT_RULE)
+    expect(enables(bridge)).toEqual([])
+  })
+
+  it('Change server on an agent that uses a Copilot server: its server chosen, the field, and the change runs once a name is typed', async () => {
+    const { bridge } = await boot({
+      agents: [on('unslop-code')], available: [OFFERED['unslop']!],
+      bridge: { servers: [copilotServer('copilot', { agents: ['unslop-code'] }), server('lab')] },
+    })
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await enter()
+    click(card('unslop-code'))
+    await settle()
+    click(buttonLabelled('Change server', agentPage().querySelector('.ms-foot')!))
+    await settle()
+    expect(select('server').value).toBe('copilot')
+    expect([shown(select('model')), shown(field('model')), shown(modelHint()), shown(why())]).toEqual([false, true, true, false])
+    // the page is not told the agent's current model: the field starts empty, and Check asks for a name
+    expect(field('model')!.value).toBe('')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe(COPILOT_RULE)
+    type(field('model'), 'gpt-5.1')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect([...setup().querySelectorAll('.ms-steps li')].map((li) => li.textContent)).toEqual([
+      'Point unslop-code at server copilot, model gpt-5.1.',
+      'Keep a backup of its old settings.',
+    ])
+    click(buttonLabelled('Change server', setup()))
+    await settle()
+    expect(bridge.ops()).toEqual([
+      ['check-server', { name: 'copilot' }],
+      ['enable-model-agent', { agent: 'unslop-code', server: 'copilot', model: 'gpt-5.1', apply: false }],
+      ['enable-model-agent', { agent: 'unslop-code', server: 'copilot', model: 'gpt-5.1', apply: true }],
+    ])
+    expect(shown(agentPage())).toBe(true)
+  })
+
+  it('Change server from another server to a Copilot one: the field starts empty, and an empty name is refused with the rule', async () => {
+    const { bridge } = await boot({
+      agents: [on('unslop-code')], available: [OFFERED['unslop']!],
+      bridge: { servers: [server('lab', { agents: ['unslop-code'] }), copilotServer('copilot')] },
+    })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await enter()
+    click(card('unslop-code'))
+    await settle()
+    click(buttonLabelled('Change server', agentPage().querySelector('.ms-foot')!))
+    await settle()
+    expect(select('server').value).toBe('lab')
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    choose(select('server'), 'copilot')
+    await settle()
+    expect([shown(field('model')), field('model')!.value]).toEqual([true, ''])
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe(COPILOT_RULE)
+    expect(enables(bridge)).toEqual([])
+  })
+
+  it('Add a server… from the form adds a Copilot server and comes back with it chosen and its typed field', async () => {
+    const { bridge } = await boot()
+    await enter()
+    click(buttonLabelled('Set up', offer('unslop-code')!))
+    await settle()
+    choose(select('server'), select('server').options[1]!.value)
+    await settle()
+    const copilot = setup().querySelector<HTMLInputElement>('input[name="msKind"][value="copilot"]')!
+    copilot.checked = true
+    copilot.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await settle()
+    type(field('name'), 'copilot')
+    bridge.s.servers = [copilotServer('copilot')]
+    bridge.s.answers['check-server'] = () => checkedCopilot()
+    click(buttonLabelled('Save', setup()))
+    await settle()
+    expect(title().textContent).toBe('unslop-code')
+    expect(select('server').value).toBe('copilot')
+    expect([shown(select('model')), shown(field('model')), shown(modelHint())]).toEqual([false, true, true])
+    expect(bridge.ops().map(([op]) => op)).toEqual(['add-copilot-server', 'add-copilot-server', 'check-server'])
   })
 })
 

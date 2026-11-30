@@ -25,8 +25,17 @@ const CLAUDE_FACTS = 'Claude Code on this Mac · sends text to Anthropic'
 const CLAUDE_HINT = 'Uses the Claude Code you are signed in to. No key to enter.'
 // a Claude Code server's models, in the page's own order whatever order its check answers
 const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus']
+// the third kind: Copilot on this Mac, also with no address and no key, and with no list of models:
+// its model is typed, by Copilot's own rule for a name (the command's COPILOT_MODEL_RULE, copied)
+const COPILOT = 'copilot'
+const COPILOT_FACTS = 'Copilot on this Mac · sends text to GitHub Copilot'
+const COPILOT_HINT = 'Uses the Copilot you are signed in to. No key to enter. Each call is billed to your Copilot plan.'
+const COPILOT_MODEL_HINT = 'Type the model’s name as Copilot shows it under /model. Each call is billed to your Copilot plan.'
+const COPILOT_RULE = 'A Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-".'
 // Add a server's "What kind" choice, in its order; an address server is chosen when the page opens
-const SERVER_KINDS = [[CLAUDE, 'Claude Code on this Mac'], ['http', 'A server at an address']]
+const SERVER_KINDS = [[CLAUDE, 'Claude Code on this Mac'], [COPILOT, 'Copilot on this Mac'], ['http', 'A server at an address']]
+// the kinds with no address and no key, and the quiet line each shows under the Name
+const LOCAL_HINTS = { [CLAUDE]: CLAUDE_HINT, [COPILOT]: COPILOT_HINT }
 // D6: the bridge's failure words; a cancel says nothing, every other reason names itself
 const REASONS = {
   'not-installed': 'The mesh command is not installed on this Mac. Run Setup first.',
@@ -55,6 +64,11 @@ const CLAUDE_CHECKS = {
   'no-program': 'Claude Code was not found on this Mac.',
   'signed-out': 'Claude Code is not signed in, or could not start from the app. Run claude in a terminal and sign in.',
   timeout: 'Claude Code did not answer in time.',
+}
+// a Copilot server's: its check runs the program only, so it never says signed in, reachable or how many models
+const COPILOT_CHECKS = {
+  'no-program': 'Copilot was not found on this Mac, or could not start from the app.',
+  timeout: 'Copilot did not answer in time.',
 }
 // a key the app could not read, by where it comes from. The app runs the command with a short fixed
 // environment, never the shell's: a variable is not there, and a command that needs one gives nothing.
@@ -98,6 +112,7 @@ function addRefusal(answer, words) {
 }
 const SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 const MODEL_NAME = /^[A-Za-z0-9._:/-]{1,64}$/
+const copilotModel = (name) => MODEL_NAME.test(name) && !name.startsWith('-')
 // the server list's last entry; no server name can start with a space
 const ADD = ' add'
 
@@ -120,10 +135,10 @@ function problem(answer) {
 const failedCheck = (answer) => Boolean(answer) && typeof answer === 'object' && answer.ok !== true && typeof answer.reason !== 'string'
   && !answer.refused && typeof answer.failure === 'string' && (Object.hasOwn(CHECKS, answer.failure) || Object.hasOwn(CLAUDE_CHECKS, answer.failure))
 
-/** Whether a check is of a Claude Code server: by the kind its answer names, else by the page's row for it. */
-function claudeCheck(answer, server) {
+/** A check's server kind: the kind its answer names, else the page's row for it. */
+function checkKind(answer, server) {
   const named = answer && typeof answer === 'object' ? answer.kind : undefined
-  return named === CLAUDE || (named !== 'http' && server?.kind === CLAUDE)
+  return typeof named === 'string' ? named : server?.kind
 }
 
 /**
@@ -131,14 +146,17 @@ function claudeCheck(answer, server) {
  * none and for where its key comes from when the key could not be read.
  */
 function checkText(answer, server) {
-  const claude = claudeCheck(answer, server)
+  const kind = checkKind(answer, server)
   if (!failedCheck(answer)) {
     const words = problem(answer)
     if (words !== null) return words
-    if (answer.reachable === true) return `${claude ? 'ready · signed in' : 'reachable'} · ${plural(strings(answer.models).length, 'model')}`
+    // the version is the program's own text: it is only ever set as text
+    if (answer.reachable === true && kind === COPILOT) return `${typeof answer.version === 'string' && answer.version ? `copilot ${answer.version}` : 'copilot'} found · sign-in is not checked here`
+    if (answer.reachable === true) return `${kind === CLAUDE ? 'ready · signed in' : 'reachable'} · ${plural(strings(answer.models).length, 'model')}`
   }
   const failure = answer.failure
-  if (claude && Object.hasOwn(CLAUDE_CHECKS, failure)) return CLAUDE_CHECKS[failure]
+  const own = kind === CLAUDE ? CLAUDE_CHECKS : kind === COPILOT ? COPILOT_CHECKS : null
+  if (own && Object.hasOwn(own, failure)) return own[failure]
   const keyKind = server?.key
   if (failure === 'key' && typeof keyKind === 'string' && Object.hasOwn(KEY_CHECKS, keyKind)) return KEY_CHECKS[keyKind]
   if (Object.hasOwn(CHECKS, failure)) return CHECKS[failure]
@@ -497,7 +515,8 @@ export function installMeshSetup(deps) {
           usedNotes.delete(name)
         }
         const used = agents.length ? `used by ${agents.join(', ')}` : ''
-        const facts = server.kind === CLAUDE ? [CLAUDE_FACTS, used] : [typeof server.baseUrl === 'string' ? server.baseUrl : '', KEYS[server.key] ?? '', used]
+        const facts = server.kind === CLAUDE ? [CLAUDE_FACTS, used] : server.kind === COPILOT ? [COPILOT_FACTS, used]
+          : [typeof server.baseUrl === 'string' ? server.baseUrl : '', KEYS[server.key] ?? '', used]
         setText(el.querySelector('.ms-row-facts'), facts.filter(Boolean).join(' · '))
         const note = el.querySelector('.ms-row-note')
         setText(note, notes.get(name) ?? '')
@@ -718,7 +737,7 @@ export function installMeshSetup(deps) {
     form.noValidate = true
     form.setAttribute('aria-label', title)
     form.addEventListener('submit', (event) => event.preventDefault())
-    const refs = { root, form, first: null, server: null, address: null, key: null, claudeHint: null, cardAddress: null, token: null }
+    const refs = { root, form, first: null, server: null, address: null, key: null, hints: null, cardAddress: null, token: null }
     const fields = make('div', 'ms-fields')
     const actions = make('div', 'ms-actions')
     if (page.kind === 'add' || page.kind === 'adopt') {
@@ -728,13 +747,16 @@ export function installMeshSetup(deps) {
       fields.append(field('Name', name, 'Lower-case letters, digits and hyphens.'))
       refs.first = name
       if (page.kind === 'add') {
-        // Claude Code needs only the name: the address and the key hide (and are not checked) while it is chosen
-        refs.claudeHint = make('p', 'ms-hint', CLAUDE_HINT)
-        refs.claudeHint.id = 'meshClaudeHint'
+        // Claude Code and Copilot need only the name: the address and the key hide (and are not checked) while one is chosen
+        refs.hints = {}
+        for (const [kind, id] of [[CLAUDE, 'meshClaudeHint'], [COPILOT, 'meshCopilotHint']]) {
+          refs.hints[kind] = make('p', 'ms-hint', LOCAL_HINTS[kind])
+          refs.hints[kind].id = id
+        }
         refs.address = field('Address', input('baseUrl', page.values.baseUrl))
         refs.key = radios('Key', 'msKey', 'key', [['none', 'No key'], ['file', 'Key file']])
         refs.key.append(chooser('key'))
-        fields.append(refs.claudeHint, refs.address, refs.key)
+        fields.append(refs.hints[CLAUDE], refs.hints[COPILOT], refs.address, refs.key)
       }
       actions.append(button('ms-save ms-primary', 'Save'))
       actions.firstChild.addEventListener('click', () => save())
@@ -775,9 +797,12 @@ export function installMeshSetup(deps) {
       const typed = input('model', page.values.model)
       typed.classList.add('ms-model-text')
       typed.id = 'meshModelText'
+      // a Copilot server's words under the typed field, above any check's
+      const copilotHint = make('span', 'ms-hint ms-model-copilot', COPILOT_MODEL_HINT)
+      copilotHint.id = 'meshCopilotModelHint'
       // one label, for whichever of the two shows
       const model = make('div', 'ms-field ms-model')
-      model.append(make('label', 'ms-label ms-model-label', 'Model'), list, typed, make('span', 'ms-hint ms-model-why'))
+      model.append(make('label', 'ms-label ms-model-label', 'Model'), list, typed, copilotHint, make('span', 'ms-hint ms-model-why'))
       fields.append(model)
       refs.first = server
       refs.server = server
@@ -857,20 +882,24 @@ export function installMeshSetup(deps) {
     if (!els || els.root !== root || !root.contains(els.form)) els = build(root)
     const disabled = busy() || Boolean(page.review)
     setDisabled(root.querySelector('.map-back'), busy())
-    for (const el of els.form.querySelectorAll('input, select')) if (!el.classList.contains('ms-model-list')) setDisabled(el, disabled)
+    // a Copilot server's typed field never waits for that server's check: it takes typing while the check runs
+    const typing = running === 'models' && page.model.copilot === true && !page.review
+    for (const el of els.form.querySelectorAll('input, select')) {
+      if (!el.classList.contains('ms-model-list')) setDisabled(el, disabled && !(typing && el.classList.contains('ms-model-text')))
+    }
     const message = els.form.querySelector('.ms-message')
     setText(message, page.message)
     setHidden(message, !page.message)
     // the token file is asked only for an agent on this Mac; a file chosen before is kept, unsent, while it hides
     if (els.token) setHidden(els.token, !page.values.address.trim().startsWith(LOOPBACK))
     if (els.address) {
-      const claude = page.values.kind === CLAUDE
-      setHidden(els.claudeHint, !claude)
-      setHidden(els.address, claude)
-      setHidden(els.key, claude)
+      const hint = els.hints[page.values.kind] ?? null
+      for (const el of Object.values(els.hints)) setHidden(el, el !== hint)
+      setHidden(els.address, Boolean(hint))
+      setHidden(els.key, Boolean(hint))
       // the quiet line describes the Name field while it shows
-      if (claude && els.first.getAttribute('aria-describedby') !== els.claudeHint.id) els.first.setAttribute('aria-describedby', els.claudeHint.id)
-      else if (!claude && els.first.hasAttribute('aria-describedby')) els.first.removeAttribute('aria-describedby')
+      if (hint && els.first.getAttribute('aria-describedby') !== hint.id) els.first.setAttribute('aria-describedby', hint.id)
+      else if (!hint && els.first.hasAttribute('aria-describedby')) els.first.removeAttribute('aria-describedby')
     }
     const choose = els.form.querySelector('.ms-choose')
     if (choose) {
@@ -948,6 +977,12 @@ export function installMeshSetup(deps) {
     setHidden(typed, !typing)
     // the field shows the model the page holds: a server change resets it, and a person typing keeps theirs
     if (typed.value !== page.values.model && doc.activeElement !== typed) typed.value = page.values.model
+    // a Copilot server's own words, which describe the field while they show
+    const copilotHint = els.form.querySelector('.ms-model-copilot')
+    const copilot = typing && model.copilot === true
+    setHidden(copilotHint, !copilot)
+    if (copilot && typed.getAttribute('aria-describedby') !== copilotHint.id) typed.setAttribute('aria-describedby', copilotHint.id)
+    else if (!copilot && typed.hasAttribute('aria-describedby')) typed.removeAttribute('aria-describedby')
     // why the server could not be asked: beside the typed field, or under a Claude Code server's fixed list
     setText(why, model.why)
     setHidden(why, !model.why)
@@ -969,20 +1004,37 @@ export function installMeshSetup(deps) {
 
   // Model: the chosen server's list, asked by check-server; a field to type it in when it cannot be asked.
   // A Claude Code server's list is the page's own three, also when its check fails, with the check's
-  // words under it. `focus`: the person chose the server, so focus goes on to the model; else it stays.
+  // words under it. A Copilot server has no list: its typed field shows at once, before its check
+  // answers, with the check's words under it when it fails. `focus`: the person chose the server, so
+  // focus goes on to the model; else it stays.
   function askModels(name, { focus }) {
     const mine = page
+    // what the field shows while the check runs: a Copilot server's typed field, or the list asking
+    const waiting = () => (serverOf(name)?.kind === COPILOT
+      ? { server: name, state: 'typed', models: [], why: '', copilot: true }
+      : { server: name, state: 'asking', models: [], why: '' })
     const ask = async () => {
       if (page !== mine || page.values.server !== name) return
-      page.model = { server: name, state: 'asking', models: [], why: '' }
+      page.model = waiting()
+      const copilot = page.model.copilot === true
+      if (copilot && focus) {
+        // the field is there now: focus goes to it before the check disables the server list
+        changed()
+        settleFocus(() => (page === mine && els ? els.form.querySelector('.ms-model-text') : null))
+      }
       await act('models', async () => {
         const answer = await call('check-server', { name })
         const said = checkText(answer, serverOf(name))
         notes.set(name, said)
         if (page !== mine || page.values.server !== name) return
         const reached = !failedCheck(answer) && problem(answer) === null && answer.reachable === true
-        if (claudeCheck(answer, serverOf(name))) {
+        const kind = checkKind(answer, serverOf(name))
+        if (kind === CLAUDE) {
           page.model = { server: name, state: 'list', models: CLAUDE_MODELS, why: reached ? '' : said }
+          return
+        }
+        if (kind === COPILOT) {
+          page.model = { server: name, state: 'typed', models: [], why: reached ? '' : said, copilot: true }
           return
         }
         const models = reached ? strings(answer.models) : []
@@ -994,11 +1046,12 @@ export function installMeshSetup(deps) {
         }
       })
       const model = () => (page === mine && els ? els.form.querySelector(page.model.state === 'typed' ? '.ms-model-text' : '.ms-model-list') : null)
-      if (focus) settleFocus(model)
+      // a person who moved on from a Copilot server's field while its check ran keeps where they went
+      if (focus) settleFocus(model, { lost: copilot })
       else settleFocus(() => (page === mine ? els?.server ?? null : null), { lost: true })
     }
     if (busy()) {
-      page.model = { server: name, state: 'asking', models: [], why: '' }
+      page.model = waiting()
       queued = ask
       changed()
       return
@@ -1009,6 +1062,8 @@ export function installMeshSetup(deps) {
   function agentValues() {
     if (MODEL_AGENTS.has(page.agent)) {
       if (!page.values.server) return 'Choose a model server.'
+      // Copilot's own rule, before any command runs; an empty field breaks it too
+      if (page.model.copilot === true && !copilotModel(page.values.model)) return COPILOT_RULE
       if (!MODEL_NAME.test(page.values.model)) return page.model.state === 'list' ? 'Choose a model.' : 'Type the model’s name.'
       return ['enable-model-agent', { agent: page.agent, server: page.values.server, model: page.values.model }]
     }
@@ -1144,7 +1199,7 @@ export function installMeshSetup(deps) {
   async function save() {
     if (!page || busy()) return
     const name = page.values.name.trim()
-    const address = page.kind === 'add' && page.values.kind !== CLAUDE
+    const address = page.kind === 'add' && !Object.hasOwn(LOCAL_HINTS, page.values.kind)
     const words = !SERVER_NAME.test(name) ? 'Use lower-case letters, digits and hyphens for the name.'
       : address && !httpAddress(page.values.baseUrl.trim()) ? 'Enter the address, starting with http:// or https://.'
         : address && page.values.key === 'file' && !page.file ? 'Choose the key file.' : ''
@@ -1155,7 +1210,7 @@ export function installMeshSetup(deps) {
     }
     const mine = page
     const values = address ? ['add-server', { name, baseUrl: page.values.baseUrl.trim(), key: page.values.key === 'file' ? page.file.handle : 'none' }]
-      : page.kind === 'add' ? ['add-claude-server', { name }]
+      : page.kind === 'add' ? [page.values.kind === COPILOT ? 'add-copilot-server' : 'add-claude-server', { name }]
         : ['adopt-server', { name, from: page.agent }]
     page.message = ''
     let done = false

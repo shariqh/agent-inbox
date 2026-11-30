@@ -9,8 +9,10 @@
 // profile's agent never reads servers.json. A server may be Claude Code on this Mac (`{ "kind":
 // "claude-code" }`): the agent then finds the claude program when it starts and makes each model
 // call by running it once (claude-post.ts) in the empty folder mesh/claude-cwd, with the model
-// haiku, sonnet or opus. Every path derives from the mesh dir. The
-// log gets one JSON line per task with sizes, timings and classes: never text,
+// haiku, sonnet or opus. A server may be Copilot on this Mac (`{ "kind": "copilot" }`): the agent
+// finds the copilot program and runs it once per call (copilot-post.ts) in a new folder under
+// mesh/copilot-call, with the profile's model, a plain name it must hold. Every path derives from
+// the mesh dir. The log gets one JSON line per task with sizes, timings and classes: never text,
 // never a matched value, never the token or the API key.
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -19,12 +21,13 @@ import { startServer } from './a2a.js'
 import type { Skill } from './a2a.js'
 import { checkBaseUrl } from './backend.js'
 import type { Post, Sampling } from './backend.js'
-import { CLAUDE_MODELS, claudePost } from './claude-post.js'
+import { claudePost } from './claude-post.js'
+import { copilotPost } from './copilot-post.js'
 import { ConfigError, appendPrivate, localDate, readPrivate, writePrivate } from './files.js'
 import { fixed, home, readApiKey, strings } from './key-source.js'
 import type { KeySource } from './key-source.js'
-import { SERVER_NAME, findClaude, isClaudeServer, meshDir, meshFile, readMesh, readServers } from './mesh-config.js'
-import type { ServerEntry, ServersRead } from './mesh-config.js'
+import { SERVER_NAME, findClaude, findCopilot, meshDir, meshFile, modelFits, readMesh, readServers } from './mesh-config.js'
+import type { ServerEntry, ServerKindName, ServersRead } from './mesh-config.js'
 import { createRulesLoader } from './rules.js'
 import { codeSkill, unslopSkill } from './skills.js'
 import { runUnslop } from './unslop.js'
@@ -36,13 +39,14 @@ const DAILY_TASKS = 200
 const DAILY_MODEL_MS = 180 * 60_000
 
 type BackendProfile = { baseUrl: string; apiKey?: KeySource; model?: string; sampling?: Partial<Sampling> }
-/** A profile's backend: an address with its key source, or the name of a Claude Code server. */
-type Backend = { baseUrl: string; apiKey?: KeySource } | { claude: string }
+/** A profile's backend: an address with its key source, or the name of a server of a kind (Claude Code or Copilot). */
+type Backend = { baseUrl: string; apiKey?: KeySource } | { kind: ServerKindName; server: string }
 /**
- * The base URL a Claude Code server's calls are given: never contacted (claudePost ignores it), it
- * only passes the run functions' own URL check, so that check stays as it is for address servers.
+ * The base URL a Claude Code or Copilot server's calls are given: never contacted (claudePost and
+ * copilotPost ignore it), it only passes the run functions' own URL check, so that check stays as it
+ * is for address servers.
  */
-const CLAUDE_PLACEHOLDER_URL = 'http://127.0.0.1:9/claude-code'
+const PLACEHOLDER_URL: Record<ServerKindName, string> = { 'claude-code': 'http://127.0.0.1:9/claude-code', copilot: 'http://127.0.0.1:9/copilot' }
 type Profile = BackendProfile & { skill: string; terms?: string[]; allowEmails?: string[]; customerPaths?: string[] }
 export type StopReason = 'mesh.json' | 'token' | 'server' | 'idle' | 'signal'
 export type AgentOptions = {
@@ -54,6 +58,8 @@ export type AgentOptions = {
   post?: Post
   /** the fixed system places findClaude looks in after PATH (a test seam: tests pass []) */
   claudePaths?: readonly string[]
+  /** the same for findCopilot */
+  copilotPaths?: readonly string[]
 }
 export type Agent = { port: number; exited: Promise<StopReason>; stop(reason: StopReason): Promise<void> }
 
@@ -96,7 +102,7 @@ function serverEntry(dir: string, server: string): ServerEntry {
   return read.servers[server]!
 }
 /** What the gate compares: the entry's address and key source, or its kind. */
-const entryKey = (entry: ServerEntry): string => JSON.stringify(isClaudeServer(entry) ? ['claude-code'] : [entry.baseUrl, entry.apiKey ?? null])
+const entryKey = (entry: ServerEntry): string => JSON.stringify('kind' in entry ? [entry.kind] : [entry.baseUrl, entry.apiKey ?? null])
 
 /** Resolves the server a profile names (startAgent records what it resolved, for the gate). */
 type Lookup = (server: string) => ServerEntry
@@ -113,12 +119,14 @@ function backendOf(p: BackendProfile & { server?: unknown }, agent: AgentName, l
   if (named) {
     if (typeof p.server !== 'string' || !SERVER_NAME.test(p.server)) throw new ConfigError(`the ${agent} profile's \`server\` is not a server name`)
     const entry = lookup(p.server)
-    if (!isClaudeServer(entry)) return entry
+    if (!('kind' in entry)) return entry
     // the default models (chat-long, coder-next) would reach --model: a missing one is refused too
-    if (typeof p.model !== 'string' || !CLAUDE_MODELS.includes(p.model)) {
-      throw new ConfigError(`the ${agent} profile names the server ${p.server}, which is Claude Code on this Mac: its model must be haiku, sonnet or opus`)
+    if (!modelFits(entry.kind, p.model)) {
+      throw new ConfigError(entry.kind === 'claude-code'
+        ? `the ${agent} profile names the server ${p.server}, which is Claude Code on this Mac: its model must be haiku, sonnet or opus`
+        : `the ${agent} profile names the server ${p.server}, which is Copilot on this Mac: its model must be a model name, 1 to 64 letters, digits, ".", "_", ":", "/" or "-"`)
     }
-    return { claude: p.server }
+    return { kind: entry.kind, server: p.server }
   }
   if (typeof p.baseUrl !== 'string') throw new ConfigError(`the ${agent} profile needs a \`baseUrl\` or a \`server\``)
   fixed(() => checkBaseUrl(p.baseUrl))
@@ -133,28 +141,41 @@ function parseProfile(text: string, lookup: Lookup): Profile & { backend: Backen
   return { ...p, backend, skill: home(p.skill) }
 }
 
-/**
- * The model calls of a Claude Code server: the claude program found now (D4), run in the empty
- * folder mesh/claude-cwd (made 0700 here, refused unless it is a real folder this user owns that
- * only they can open). The tests' own `post` seam wins over claudePost, but the program and the
- * folder are still checked.
- */
-function claudeCalls(c: Context, server: string): Post {
-  const program = findClaude(c.env, c.env['HOME'] ?? homedir(), c.claudePaths)
-  if (program === undefined) throw new ConfigError(`the profile names the server ${server}, which is Claude Code on this Mac, but no claude program was found`)
-  const cwd = join(c.root, 'claude-cwd')
-  mkdirSync(cwd, { recursive: true, mode: 0o700 })
-  const stat = lstatSync(cwd)
+/** The folder mesh/<name>, made 0700 here, refused unless it is a real folder this user owns that only they can open. */
+function ownFolder(root: string, name: string): string {
+  const folder = join(root, name)
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const stat = lstatSync(folder)
   if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()) || stat.mode & 0o077) {
-    throw new ConfigError('mesh/claude-cwd must be a folder you own that only you can open (chmod 700 it)')
+    throw new ConfigError(`mesh/${name} must be a folder you own that only you can open (chmod 700 it)`)
   }
-  return c.post ?? claudePost({ program, env: c.env, cwd })
+  return folder
 }
 
-/** What a run function is given for a backend: the address and key, or the placeholder and claudePost. */
-function transport(c: Context, backend: Backend): { baseUrl: string; apiKey?: string; post?: Post; claude: boolean } {
-  if ('claude' in backend) return { baseUrl: CLAUDE_PLACEHOLDER_URL, post: claudeCalls(c, backend.claude), claude: true }
-  return { baseUrl: backend.baseUrl, apiKey: readApiKey(backend.apiKey, c.env), post: c.post, claude: false }
+/**
+ * The model calls of a Claude Code server, the claude program found now (D4) run in the empty folder
+ * mesh/claude-cwd; or of a Copilot server, the copilot program found now run in a new folder under
+ * mesh/copilot-call for each call. The tests' own `post` seam wins over claudePost and copilotPost,
+ * but the program and the folder are still checked.
+ */
+function localCalls(c: Context, kind: ServerKindName, server: string): Post {
+  const home = c.env['HOME'] ?? homedir()
+  if (kind === 'claude-code') {
+    const program = findClaude(c.env, home, c.claudePaths)
+    if (program === undefined) throw new ConfigError(`the profile names the server ${server}, which is Claude Code on this Mac, but no claude program was found`)
+    const cwd = ownFolder(c.root, 'claude-cwd')
+    return c.post ?? claudePost({ program, env: c.env, cwd })
+  }
+  const program = findCopilot(c.env, home, c.copilotPaths)
+  if (program === undefined) throw new ConfigError(`the profile names the server ${server}, which is Copilot on this Mac, but no copilot program was found`)
+  const root = ownFolder(c.root, 'copilot-call')
+  return c.post ?? copilotPost({ program, env: c.env, root })
+}
+
+/** What a run function is given for a backend: the address and key, or the placeholder and the kind's post. */
+function transport(c: Context, backend: Backend): { baseUrl: string; apiKey?: string; post?: Post; kind: ServerKindName | 'address' } {
+  if ('kind' in backend) return { baseUrl: PLACEHOLDER_URL[backend.kind], post: localCalls(c, backend.kind, backend.server), kind: backend.kind }
+  return { baseUrl: backend.baseUrl, apiKey: readApiKey(backend.apiKey, c.env), post: c.post, kind: 'address' }
 }
 
 function createBudget(file: string, now: () => number): { take(): boolean; spend(ms: number): void } {
@@ -186,7 +207,7 @@ function createBudget(file: string, now: () => number): { take(): boolean; spend
 }
 
 /** What a profile's agent needs once its profile, port and token are read. */
-type Context = { root: string; env: NodeJS.ProcessEnv; now: () => number; post?: Post; log: (entry: object) => void; claudePaths?: readonly string[] }
+type Context = { root: string; env: NodeJS.ProcessEnv; now: () => number; post?: Post; log: (entry: object) => void; claudePaths?: readonly string[]; copilotPaths?: readonly string[] }
 /** Per agent: parse its profile (first, so a bad profile is reported before the token), then build its skill. */
 type AgentDef = (profileText: string, lookup: Lookup) => (c: Context) => Skill<any, any>
 
@@ -197,7 +218,7 @@ const AGENTS = {
       const { root, now, log } = c
       const denyFile = join(root, 'unslop-deny.txt')
       readPrivate(denyFile, true)
-      const { baseUrl, apiKey, post, claude } = transport(c, profile.backend)
+      const { baseUrl, apiKey, post, kind } = transport(c, profile.backend)
       const loadRules = createRulesLoader(profile.skill)
       let rules = fixed(loadRules)
       let loadedAt = new Date(now()).toISOString()
@@ -217,8 +238,8 @@ const AGENTS = {
           const deny = readPrivate(denyFile, true) ?? ''
           const result = await runUnslop(task, {
             profile: {
-              // a Claude Code server takes no sampling: a `sampling` key in its profile is ignored
-              baseUrl, apiKey, model: profile.model, sampling: claude ? undefined : profile.sampling, terms: profile.terms,
+              // a Claude Code or Copilot server takes no sampling: a `sampling` key in its profile is ignored
+              baseUrl, apiKey, model: profile.model, sampling: kind === 'address' ? profile.sampling : undefined, terms: profile.terms,
               screen: { deny, allowEmails: profile.allowEmails, customerPaths: profile.customerPaths },
             },
             rules: r, post, now, log, onState,
@@ -235,8 +256,8 @@ const AGENTS = {
     const backend = backendOf(p, 'unslop-code', lookup)
     return (c) => {
       const { now, log } = c
-      const { baseUrl, apiKey, post, claude } = transport(c, backend)
-      const profile = { baseUrl, apiKey, model: p.model, sampling: claude ? undefined : p.sampling }
+      const { baseUrl, apiKey, post, kind } = transport(c, backend)
+      const profile = { baseUrl, apiKey, model: p.model, sampling: kind === 'address' ? p.sampling : undefined }
       return codeSkill({ run: (task, onState) => runCodeSlop(task, { profile, post, now, log, onState }) })
     }
   },
@@ -269,7 +290,7 @@ export async function startAgent(o: AgentOptions): Promise<Agent> {
       process.stderr.write('agent-inbox-wrap: could not write the task log\n')
     }
   }
-  const skill = build({ root, env, now, post: o.post, log, claudePaths: o.claudePaths })
+  const skill = build({ root, env, now, post: o.post, log, claudePaths: o.claudePaths, copilotPaths: o.copilotPaths })
   const budget = createBudget(join(root, `${name}-budget.json`), now)
   const version = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
 

@@ -23,6 +23,7 @@ import { TASK_MS } from '../src/unslop.js'
 import type { Transport } from '../src/made-agent.js'
 import { CARD_PATH, MESH_PROOF_LABEL, proof } from '../src/kit/index.js'
 import { answered, fakeClaude } from './claude-fake.js'
+import { fakeCopilot, usage as copilotUsage } from './copilot-fake.js'
 
 type Json = Record<string, any>
 const HOOKS = fileURLToPath(new URL('./ts-hooks.mjs', import.meta.url))
@@ -267,7 +268,7 @@ describe('one model call (D2)', () => {
   it('a Claude Code server takes one task at a time and rejects the others as busy (code 12)', async () => {
     let release: () => void = () => {}
     const call: Transport = {
-      url: new URL('http://127.0.0.1:9/claude-code'), headers: {}, claude: true,
+      url: new URL('http://127.0.0.1:9/claude-code'), headers: {}, kind: 'claude-code',
       post: () => new Promise((resolve) => { release = () => resolve({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'done' } }] }) }) }),
     }
     const runIt = madeRun({ ...EXAMPLE }, call)
@@ -277,7 +278,51 @@ describe('one model call (D2)', () => {
     release()
     expect(await first).toMatchObject({ state: 'completed', text: 'done' })
     // an address server takes them side by side
-    expect(await madeRun({ ...EXAMPLE }, { ...call, claude: false, post: async () => ({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }) }) })('x', {}, new AbortController().signal, () => {})).toMatchObject({ state: 'completed' })
+    expect(await madeRun({ ...EXAMPLE }, { ...call, kind: 'address', post: async () => ({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }) }) })('x', {}, new AbortController().signal, () => {})).toMatchObject({ state: 'completed' })
+  })
+
+  it('--try on a Copilot server runs the fake copilot once (never claude) in a temporary folder it then removes, with no token, and makes nothing under the mesh folder', async () => {
+    const fake = fakeCopilot({ stdout: '```\n- Send the notes [Sam]\n```\n', usage: copilotUsage() })
+    const claude = fakeClaude({ stdout: answered('PLANTED from claude') })
+    cleanups.push(() => rmSync(fake.dir, { recursive: true, force: true }), () => rmSync(claude.dir, { recursive: true, force: true }))
+    const dir = scratch()
+    privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { pilot: { kind: 'copilot' }, claude: { kind: 'claude-code' } } }))
+    const at = scratch()
+    const before = files(dir)
+    const r = await run(['--try', '--from', privateFile(join(at, 'card.json'), JSON.stringify({ ...EXAMPLE, server: 'pilot', model: 'gpt-6-luna' })), '--input', privateFile(join(at, 'sample.txt'), 'Sam sends the notes.')],
+      { AGENT_INBOX_MESH_DIR: dir, PATH: `${fake.dir}:${claude.dir}:/usr/bin:/bin`, HOME: dir, GH_TOKEN: 'gho_never_passed_0123456789' }, { claudePaths: [], copilotPaths: [] })
+    expect([r.code, r.err, r.out]).toEqual([0, '', '- Send the notes [Sam]'])
+    expect(claude.seen()).toEqual([])
+    const [call] = fake.seen()
+    expect(fake.seen()).toHaveLength(1)
+    expect(call!.argv.slice(0, 5)).toEqual(['-s', '--model', 'gpt-6-luna', '--agent', 'inbox'])
+    expect(call!.agentFile).toBe(`---\ndescription: Agent Inbox model call\ntools: []\n---\n${systemMessage(ID, INSTRUCTIONS)}`)
+    expect(JSON.stringify(call!.argv)).not.toContain('meeting notes')
+    expect(call!.stdin).toBe('Sam sends the notes.')
+    expect(call!.cwd).toMatch(/made-try-.*\/[0-9a-f]{16}\/cwd$/)
+    expect(existsSync(join(call!.cwd, '..', '..'))).toBe(false)
+    expect(Object.keys(call!.env).filter((k) => k.endsWith('TOKEN'))).toEqual([])
+    expect(files(dir)).toEqual(before)
+    expect(r.err + r.out).not.toContain(fake.dir)
+    // a card for a Copilot server needs its model
+    const none = await run(['--try', '--from', privateFile(join(at, 'none.json'), JSON.stringify({ ...EXAMPLE, server: 'pilot', model: undefined })), '--input', join(at, 'sample.txt')],
+      { AGENT_INBOX_MESH_DIR: dir, PATH: `${fake.dir}:/usr/bin:/bin`, HOME: dir }, { claudePaths: [], copilotPaths: [] })
+    expect([none.code, none.err]).toEqual([1, 'made-agent: "model" is needed unless the server is Claude Code on this Mac\n'])
+    const missing = await run(['--try', '--from', join(at, 'card.json'), '--input', join(at, 'sample.txt')], { AGENT_INBOX_MESH_DIR: dir, PATH: '/nonexistent-planted', HOME: dir }, { claudePaths: [], copilotPaths: [] })
+    expect([missing.code, missing.err]).toEqual([1, 'made-agent: the server pilot is Copilot on this Mac, but no copilot program was found\n'])
+  })
+
+  it('a Copilot server takes one task at a time and rejects the others as busy (code 12)', async () => {
+    let release: () => void = () => {}
+    const call: Transport = {
+      url: new URL('http://127.0.0.1:9/copilot'), headers: {}, kind: 'copilot',
+      post: () => new Promise((resolve) => { release = () => resolve({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'done' } }] }) }) }),
+    }
+    const runIt = madeRun({ ...EXAMPLE, server: 'pilot', model: 'gpt-6-luna' }, call)
+    const first = runIt('notes', {}, new AbortController().signal, () => {})
+    expect(await runIt('more notes', {}, new AbortController().signal, () => {})).toEqual({ state: 'rejected', reason: 'busy', data: { code: 12, status: 'busy', reason: 'busy' } })
+    release()
+    expect(await first).toMatchObject({ state: 'completed', text: 'done' })
   })
 })
 
@@ -333,7 +378,7 @@ describe('the review round: limits, words and screens (F4, F5, F7, F8, T1, T8)',
       o.signal?.addEventListener('abort', () => reject(transportError('aborted')), { once: true })
     })
     const stop = new AbortController()
-    const task = madeRun({ ...EXAMPLE }, { url: new URL('https://box.example/v1/chat/completions'), headers: {}, post, claude: false })('notes', {}, stop.signal, () => {})
+    const task = madeRun({ ...EXAMPLE }, { url: new URL('https://box.example/v1/chat/completions'), headers: {}, post, kind: 'address' })('notes', {}, stop.signal, () => {})
     await vi.waitFor(() => expect(seen).toBeDefined())
     stop.abort()
     expect(await task).toMatchObject({ state: 'failed', reason: 'cancelled' })

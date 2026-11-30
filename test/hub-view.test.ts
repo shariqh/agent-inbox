@@ -1090,25 +1090,32 @@ describe('createHubView: the page behind "Can\u2019t reach" retries by itself (#
     await fire(w, 5_000)
   })
 
-  it('keeps going while the state is not online, without loading, and stops once the hub page loads again', async () => {
+  it('while the state is not online the view kicks nothing of its own, and the hub page loads once when it is online again', async () => {
     const w = await onlineWorld()
     failHub(w)
     w.connect.set(hubState('retrying', 'unreachable'))
     await settle()
-    await fire(w, 5_000)
-    expect(w.connect.kick).toHaveBeenCalledTimes(1)
-    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
-    expect(armed(w).map((t) => t.ms)).toEqual([15_000])
     const [waiting] = armed(w)
-    // online again: the view loads the hub page itself, and the waiting retry is cleared
+    // the first step comes due while retrying: no kick (a kick resets the connection's backoff), no load, no next step
+    await fire(w, 5_000)
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL])
+    expect(armed(w)).toEqual([])
+    // the connection's own backoff keeps checking, so 30 minutes of retrying make no kick from the view
+    for (let minute = 0; minute < 30; minute += 1) w.clock.t += 60_000
+    await settle()
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(armed(w)).toEqual([])
+    // online again: the view loads the hub page itself, once
     w.connect.set(hubState('online'))
     await settle()
     expect(w.contents().loads).toEqual([`${ORIGIN}/`, OFFLINE_URL, `${ORIGIN}/`])
     expect(armed(w)).toEqual([])
-    // a cleared retry that fires anyway does nothing, even for the same view
+    // a step that fires anyway does nothing
     waiting!.fn()
     await settle()
-    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    expect(w.contents().loads).toHaveLength(3)
   })
 
   it('arms nothing for a certificate error', async () => {

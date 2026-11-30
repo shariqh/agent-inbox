@@ -502,9 +502,22 @@ function createHubView(options) {
     }
   }
 
+  /** Whether the connection is this entry's hub and online. */
+  function isOnline(entry) {
+    try {
+      const connection = connect.connection()
+      return connection?.mode === 'hub' && connection.id === entry.id && connection.state === 'online'
+    } catch {
+      return false
+    }
+  }
+
   /** #669: a retry that came due: the Retry button's code, then the next one if the hub page was not loaded. */
   async function retryAgain(entry) {
-    if (destroyed || entry !== active || holding()) return
+    // not online: the connection's own backoff keeps checking, and a kick here would reset it. When the
+    // state is online again, render() loads the hub page. Nothing is armed, so the schedule ends here.
+    // (The timer's own `again !== armed` check already drops a step of a view that is gone.)
+    if (!isOnline(entry)) return
     await retryNow()
     if (!destroyed && entry === active && entry.loaded !== 'hub' && again === null && !holding()) arm(entry)
   }

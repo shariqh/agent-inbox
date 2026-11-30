@@ -3,7 +3,9 @@
 // run every 5 seconds whatever the link did, so on a slow link its four requests competed with the
 // hub's own page all the time. Now the next pass follows the last one: 5 seconds after a pass of
 // 2.5 seconds or less, twice the time of a slower one (at most 60 seconds), and 10, 20, 40 then 60
-// seconds after failed passes in a row, until one succeeds.
+// seconds after failed passes in a row, until one succeeds. A pass that was held back locally (the
+// connection was checking the hub again, so the watch's reads were refused before anything was sent)
+// is neither: it comes again in 5 seconds and neither adds to nor ends the row of failures.
 //
 // This Mac's own watch keeps its fixed 3 seconds (electron/main.cjs). Nothing here sends a request:
 // `run` is the watch's own poll, whose every request goes through the hub's fetch, and `live` is the
@@ -17,9 +19,11 @@ const MOST_MS = 60_000
 
 /**
  * How long after a pass the next one starts. `ok`: the pass succeeded; `durationMs`: how long it
- * took; `failures`: the failed passes in a row, this one included.
+ * took; `failures`: the failed passes in a row, this one included; `held`: nothing was sent (the
+ * pass was refused locally), so it only waits the usual 5 seconds.
  */
-function nextPollDelay({ ok, durationMs, failures } = {}) {
+function nextPollDelay({ ok, held, durationMs, failures } = {}) {
+  if (ok !== true && held === true) return EVERY_MS
   if (ok !== true) {
     const row = Number.isSafeInteger(failures) && failures > 0 ? failures : 1
     return Math.min(FAILED_FIRST_MS * 2 ** Math.min(row - 1, 8), MOST_MS)
@@ -29,11 +33,13 @@ function nextPollDelay({ ok, durationMs, failures } = {}) {
 }
 
 /**
- * Polls `run()` (a promise of `{ ok }`; anything else, or a rejection, is a failed pass) at the pace
+ * Polls `run()` (a promise of `{ ok }` or `{ ok: false, held: true }`; anything else, a rejection or
+ * a synchronous throw is a failed pass) at the pace
  * nextPollDelay gives, only while `live()` is true. While it is not, the timer only looks again every
  * 5 seconds and nothing runs. `now()` runs a pass at once (a connection change that makes the hub
- * live) unless one is running, whose answer it then waits for; that pass sets the next pace. Never
- * two passes at once. `stop()` clears the timer for good, and a pass in flight then sets nothing.
+ * live). A call while a pass is running is remembered, and one fresh pass starts as soon as that one
+ * ends (what the call knew may have changed since the running pass began); the last pass sets the
+ * next pace. Never two passes at once. `stop()` clears the timer for good, and a pass in flight then sets nothing.
  */
 function createPacedPoll(options) {
   const { run, live } = options
@@ -43,6 +49,8 @@ function createPacedPoll(options) {
   let timer = null
   let running = null
   let failures = 0
+  // a now() came while a pass ran: one fresh pass follows it
+  let again = false
   let stopped = false
 
   const clock = () => {
@@ -92,21 +100,29 @@ function createPacedPoll(options) {
 
   function pass() {
     if (stopped) return Promise.resolve()
-    if (running !== null) return running
+    if (running !== null) {
+      again = true
+      return running
+    }
     clear()
     const started = clock()
     running = (async () => {
-      let ok = false
+      let result
       try {
-        const result = await run()
-        ok = result !== null && typeof result === 'object' && result.ok === true
+        result = await run()
       } catch {
-        ok = false
+        result = null
       }
       running = null
       if (stopped) return
-      failures = ok ? 0 : failures + 1
-      schedule(nextPollDelay({ ok, durationMs: clock() - started, failures }))
+      const held = result !== null && typeof result === 'object' && result.ok !== true && result.held === true
+      const ok = result !== null && typeof result === 'object' && result.ok === true
+      if (!held) failures = ok ? 0 : failures + 1
+      schedule(nextPollDelay({ ok, held, durationMs: clock() - started, failures }))
+      if (again) {
+        again = false
+        await pass()
+      }
     })()
     return running
   }
@@ -117,6 +133,7 @@ function createPacedPoll(options) {
     now: pass,
     stop() {
       stopped = true
+      again = false
       clear()
     },
   })

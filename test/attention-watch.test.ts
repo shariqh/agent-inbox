@@ -319,6 +319,25 @@ describe('createAttentionWatch: the connected hub', () => {
     expect(named.made[1]!.options.body).toContain('was not saved on another Mac.')
   })
 
+  it('a pass whose first read the hub fetch refused locally is held, not failed (nothing was sent)', async () => {
+    const refusal = () => Object.assign(new Error('not the hub origin'), { code: 'not_hub_origin' })
+    const w = hubWatch({ fetchImpl: async () => { throw refusal() } })
+    await expect(w.watch.poll()).resolves.toEqual({ ok: false, held: true })
+    // a real failure of the first read is still a failed pass
+    const down = hubWatch({ fetchImpl: async () => { throw new TypeError('fetch failed') } })
+    await expect(down.watch.poll()).resolves.toEqual({ ok: false })
+    // a refusal later in a pass, after the first read was answered, is a failed pass as before
+    let reads = 0
+    const later = hubWatch({
+      fetchImpl: async (url: string, init: RequestInit = {}) => {
+        reads += 1
+        if (reads > 1) throw refusal()
+        return src.viewer.request(url, init)
+      },
+    })
+    await expect(later.watch.poll()).resolves.toEqual({ ok: false })
+  })
+
   it('refuses to be made without its own fetch, and never reaches for the global one', () => {
     const globalFetch = vi.spyOn(globalThis, 'fetch')
     const n = notifications()

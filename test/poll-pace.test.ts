@@ -29,6 +29,9 @@ describe('nextPollDelay', () => {
     ['the hundredth', { ok: false, durationMs: 100, failures: 100 }, 60_000],
     ['a slow failure: the failure decides', { ok: false, durationMs: 14_000, failures: 1 }, 10_000],
     ['a failure with no count', { ok: false, durationMs: 100, failures: 0 }, 10_000],
+    ['a pass held back locally: 5 s, whatever its time', { ok: false, held: true, durationMs: 100, failures: 0 }, 5_000],
+    ['a held pass after failures in a row: still 5 s', { ok: false, held: true, durationMs: 100, failures: 3 }, 5_000],
+    ['a held pass that took long: still 5 s', { ok: false, held: true, durationMs: 30_000, failures: 1 }, 5_000],
   ])('%s', (_label, pass, ms) => {
     expect(nextPollDelay(pass)).toBe(ms)
   })
@@ -149,18 +152,67 @@ describe('createPacedPoll', () => {
     expect(p.runs).toHaveLength(2)
   })
 
-  it('never runs two passes at once: a call during a pass waits for it, which sets the pace', async () => {
+  it('never runs two passes at once: a call during a pass is remembered, and one fresh pass follows as soon as it ends', async () => {
     const p = paced()
-    let release!: (value: unknown) => void
-    p.answer(() => new Promise((resolve) => { release = resolve }))
+    const releases: Array<(value: unknown) => void> = []
+    p.answer(() => new Promise((resolve) => { releases.push(resolve) }))
     const first = p.pace.now()
     const second = p.pace.now()
+    const third = p.pace.now()
     expect(p.runs).toHaveLength(1)
-    release({ ok: true })
+    releases[0]!({ ok: true })
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    // the remembered call started one fresh pass (not one per call), and the first had ended
+    expect(p.runs).toHaveLength(2)
+    expect(releases).toHaveLength(2)
+    releases[1]!({ ok: true })
     await first
     await second
-    expect(p.runs).toHaveLength(1)
+    await third
+    expect(p.runs).toHaveLength(2)
     expect(p.pending().map((t) => t.ms)).toEqual([5_000])
+  })
+
+  it('a call that arrives during a pass that fails still starts the fresh pass', async () => {
+    const p = paced()
+    const releases: Array<(value: unknown) => void> = []
+    p.answer(() => new Promise((resolve) => { releases.push(resolve) }))
+    void p.pace.now()
+    void p.pace.now()
+    releases[0]!({ ok: false })
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    expect(p.runs).toHaveLength(2)
+    releases[1]!({ ok: true })
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    // the row of failures ended with the fresh pass's success
+    expect(p.pending().map((t) => t.ms)).toEqual([5_000])
+  })
+
+  it('a held pass (refused locally, nothing sent) is retried in 5 s and neither adds to nor ends the row of failures', async () => {
+    const p = paced()
+    p.answer(() => ({ ok: false }))
+    await p.pace.now()
+    expect(p.pending().map((t) => t.ms)).toEqual([10_000])
+    await p.fire()
+    expect(p.pending().map((t) => t.ms)).toEqual([20_000])
+    // a kick's re-check refuses the reads locally: 5 s, and the row stays at two
+    p.answer(() => ({ ok: false, held: true }))
+    await p.fire()
+    expect(p.pending().map((t) => t.ms)).toEqual([5_000])
+    await p.fire()
+    expect(p.pending().map((t) => t.ms)).toEqual([5_000])
+    // the next real failure is the third in the row
+    p.answer(() => ({ ok: false }))
+    await p.fire()
+    expect(p.pending().map((t) => t.ms)).toEqual([40_000])
+    // and a success after held passes still ends the row
+    p.answer(() => ({ ok: false, held: true }))
+    await p.fire()
+    p.answer(() => ({ ok: true }))
+    await p.fire()
+    p.answer(() => ({ ok: false }))
+    await p.fire()
+    expect(p.pending().map((t) => t.ms)).toEqual([10_000])
   })
 
   it('stop() clears the timer, and a pass in flight sets nothing after it', async () => {

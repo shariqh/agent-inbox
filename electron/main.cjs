@@ -992,8 +992,10 @@ function startRemoteConnect(win) {
   }
   remoteConnect.onConnection(followHub)
   followHub(remoteConnect.connection())
+  // when the check is done, the hub's watch is read at once if the hub is live: no connection change
+  // fires when the state was and stays online, so a backed-off watch would wait out its pace
   const kick = () => {
-    remoteConnect?.kick()
+    Promise.resolve(remoteConnect?.kick()).then(readHubNow, () => {})
   }
   const woke = () => {
     lostHub.awake()
@@ -1020,6 +1022,11 @@ let hubAttention = null
 /** The hub's watch polls and counts only while that hub is online and its view may be shown. */
 function hubAttentionLive() {
   return hubAttention !== null && hubLive(remoteConnect?.connection() ?? null, hubAttention.id, hubView?.canShow() === true)
+}
+
+/** A pass of the hub's watch now, if the hub is live (a pass in flight is followed by one fresh pass). */
+function readHubNow() {
+  if (hubAttention !== null && hubAttentionLive()) hubAttention.pace.now()
 }
 
 function syncHubAttention(win, connection) {

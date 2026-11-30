@@ -184,7 +184,10 @@ describe('async draft ownership', () => {
     expect(document.querySelector('.stale-drafts-fold')?.textContent ?? '').not.toContain('submission A')
   })
 
-  it('does not apply the later of two option clicks when the earlier one wins the CAS race (#636)', async () => {
+  // #669: a plan step has no ★, so since its option pills are held while one is in flight, two
+  // clicks of one window can no longer race: the second sends nothing. (A choice whose step moved
+  // meanwhile is stranded-answers.test.ts's.)
+  it('does not apply the later of two option clicks: it is held while the earlier one is in flight (#636, #669)', async () => {
     db = freshDb()
     upsertBoard(db, {
       ...AGENT,
@@ -197,7 +200,7 @@ describe('async draft ownership', () => {
       }],
     })
     const rowId = getBoard(db, 'alpha', 'Option race')!.rows[0]!.id
-    await bootApp(db)
+    const bridge = await bootApp(db)
     click(row(rowId))
     await settle()
 
@@ -208,9 +211,9 @@ describe('async draft ownership', () => {
     await settle()
 
     expect(getBoard(db, 'alpha', 'Option race')!.rows[0]!.annotation).toBe('Ship now')
-    // the second click is never sent over the first: the row says a response was saved
-    expect(row(rowId)?.querySelector('.write-error')?.textContent)
-      .toBe('The response on this step changed before yours was sent. Read it, then choose again.')
+    // the second click is never sent over the first
+    expect(bridge.posts.filter((post) => post.url.includes(`/rows/${rowId}/annotate`))).toHaveLength(1)
+    expect(row(rowId)?.querySelector('.write-error')?.textContent ?? '').toBe('')
     expect(document.querySelector('.stale-drafts-fold')).toBeNull()
   })
 

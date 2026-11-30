@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { classify, requestBody } from '../src/backend.js'
 import { CALL_MAX_MS } from '../src/claude-post.js'
 import { AGENT_TEXT_MAX, COPILOT_EXCLUDED_TOOLS, answerText, copilotPost } from '../src/copilot-post.js'
-import { findCopilot } from '../src/mesh-config.js'
+import { COPILOT_HOME_PATHS, COPILOT_SYSTEM_PATHS, findCopilot } from '../src/mesh-config.js'
 import { fakeCopilot, usage } from './copilot-fake.js'
 
 const made: string[] = []
@@ -325,5 +325,24 @@ describe('findCopilot (Copilot as a model server)', () => {
     expect(findCopilot({}, join(dir, 'home'), [])).toBe(inHome)
     program('c/copilot', 0o775)
     expect(findCopilot({ PATH: join(dir, 'c') }, join(dir, 'home'), [fixed])).toBeUndefined()
+  })
+
+  it('looks in PATH, /opt/homebrew/bin, /usr/local/bin, ~/.local/bin and ~/.npm-global/bin, never in ~/.claude/local', () => {
+    expect(COPILOT_SYSTEM_PATHS).toEqual(['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot'])
+    expect(COPILOT_HOME_PATHS).toEqual(['.local/bin', '.npm-global/bin'])
+    const home = realpathSync(scratch('copilot-finder-'))
+    const program = (rel: string): string => {
+      const file = join(home, rel)
+      mkdirSync(join(file, '..'), { recursive: true })
+      writeFileSync(file, '#!/bin/sh\nexit 0\n')
+      chmodSync(file, 0o755)
+      return file
+    }
+    program('.claude/local/copilot')
+    expect(findCopilot({}, home, [])).toBeUndefined()
+    const npm = program('.npm-global/bin/copilot')
+    expect(findCopilot({}, home, [])).toBe(npm)
+    const local = program('.local/bin/copilot')
+    expect(findCopilot({}, home, [])).toBe(local)
   })
 })

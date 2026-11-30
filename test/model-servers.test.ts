@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import type { IncomingHttpHeaders, Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { meshFile, serversFile } from '../src/mesh-config.js'
+import { COPILOT_HOME_PATHS, COPILOT_SYSTEM_PATHS, findCopilot, meshFile, serversFile } from '../src/mesh-config.js'
 import { runMeshctl } from '../src/meshctl.js'
 import type { MeshctlIo } from '../src/meshctl.js'
 import { runServerCheck } from '../src/mesh-server-check.js'
@@ -977,5 +977,26 @@ describe('meshctl add, set, list, status and enable with a Copilot server (Copil
     expect(existsSync(codePath)).toBe(false)
     expect(t.enable('unslop-code', '--model', 'gpt-6.1-terra', '--apply').code).toBe(0)
     expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6.1-terra' })
+  })
+})
+
+describe('findCopilot in meshctl (Copilot as a model server)', () => {
+  it('looks in PATH, /opt/homebrew/bin, /usr/local/bin, ~/.local/bin and ~/.npm-global/bin, never in ~/.claude/local', () => {
+    expect(COPILOT_SYSTEM_PATHS).toEqual(['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot'])
+    expect(COPILOT_HOME_PATHS).toEqual(['.local/bin', '.npm-global/bin'])
+    const home = realpathSync(scratchDir('copilot-finder-'))
+    const program = (rel: string): string => {
+      const file = join(home, rel)
+      mkdirSync(join(file, '..'), { recursive: true })
+      writeFileSync(file, '#!/bin/sh\nexit 0\n')
+      chmodSync(file, 0o755)
+      return file
+    }
+    program('.claude/local/copilot')
+    expect(findCopilot({}, home, [])).toBeUndefined()
+    const npm = program('.npm-global/bin/copilot')
+    expect(findCopilot({}, home, [])).toBe(npm)
+    const local = program('.local/bin/copilot')
+    expect(findCopilot({}, home, [])).toBe(local)
   })
 })

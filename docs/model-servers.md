@@ -367,9 +367,9 @@ copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable
   before any answer; the agent reports `backend-request` (the same word as for a model a Claude
   Code server refuses) and never its error sentence. Run one prompt in `copilot` yourself to see why.
 
-The agent looks for `copilot` where it looks for `claude`: each folder on its `PATH`, then
-`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.claude/local` and `~/.npm-global/bin`,
-under the same rule. No command prints where it was found.
+The agent looks for `copilot` by the rule it uses for `claude`: each folder on its `PATH`, then
+`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and `~/.npm-global/bin` (not
+`~/.claude/local`, which is Claude Code's own folder). No command prints where it was found.
 
 **If something's off**
 

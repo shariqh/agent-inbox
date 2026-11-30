@@ -1654,7 +1654,8 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   `signed-out`, `timeout`).
 - **Copilot on this Mac** (`packages/mesh/src/copilot-post.ts`). A profile naming such a server must
   hold a plain `model` (else a configuration error at start); `sampling` is ignored. At start the
-  agent finds the program with `findCopilot` (`findClaude`'s rule and folders, for `copilot`) and
+  agent finds the program with `findCopilot` (`findClaude`'s rule, for `copilot`, in the `PATH` folders,
+  `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and `~/.npm-global/bin`, not `~/.claude/local`) and
   makes `mesh/copilot-call` (0700, refused unless this user's with no group or other bits).
   `copilotPost` is the run functions' `post`, with the placeholder base URL
   `http://127.0.0.1:9/copilot`. For each call it reads the model (refused as `invalid` unless it

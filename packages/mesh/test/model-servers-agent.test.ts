@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { startAgent } from '../src/agent.js'
 import type { Agent, AgentName } from '../src/agent.js'
-import { CODE_EXTENSION } from '../src/skills.js'
+import { CODE_EXTENSION, EXTENSION } from '../src/skills.js'
 import { answered, failed, fakeClaude } from './claude-fake.js'
 import type { Behaviour } from './claude-fake.js'
 import { fakeCopilot, usage as copilotUsage } from './copilot-fake.js'
@@ -390,6 +390,29 @@ describe('a profile that names a Copilot server (Copilot as a model server)', ()
     await cleanOne(port)
     expect(bodies.length).toBeGreaterThan(0)
     for (const sent of bodies) expect(sent).toMatchObject({ url: 'http://127.0.0.1:9/copilot/v1/chat/completions', model: 'gpt-6-luna', temperature: 0, top_p: 0.9 })
+  })
+
+  it('a sampling key in the unslop profile is ignored for a Copilot server too', async () => {
+    const { dir, port, skill } = await home('unslop')
+    servers(dir, { pilot: { kind: 'copilot' } })
+    profile(dir, 'unslop', { skill, server: 'pilot', model: 'claude-haiku-5.5', sampling: { temperature: 0.7, top_p: 0.1, presence_penalty: 1 } })
+    const fake = fakeCopilot({ stdout: 'x\n' })
+    made.push(fake.dir)
+    const bodies: Array<Record<string, unknown>> = []
+    const a = await startAgent({
+      meshDir: dir, profile: 'unslop', claudePaths: [], copilotPaths: [], env: { PATH: `${fake.dir}:/usr/bin:/bin`, HOME: dir, AGENT_INBOX_MESH_DIR: dir },
+      post: async (url, body) => {
+        bodies.push({ url: url.href, ...JSON.parse(body) })
+        return { status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'It does not ship today.' } }] }) }
+      },
+    })
+    stops.push(() => a.stop('signal'))
+    const sent = await rpc(port, 'SendMessage', { message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'It does not ship today, and it is really very important.\n' }], metadata: { [EXTENSION]: { kind: 'pr' } } } })
+    const id = sent.result.task.id as string
+    for (let i = 0; i < 300 && bodies.length === 0; i++) await new Promise((r) => setTimeout(r, 10))
+    for (let i = 0; i < 300 && ['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'].includes((await rpc(port, 'GetTask', { id })).result.status.state); i++) await new Promise((r) => setTimeout(r, 10))
+    expect(bodies.length).toBeGreaterThan(0)
+    for (const body of bodies) expect(body).toMatchObject({ url: 'http://127.0.0.1:9/copilot/v1/chat/completions', model: 'claude-haiku-5.5', temperature: 0.2, top_p: 0.9, presence_penalty: 0 })
   })
 
   it('unslop starts on a Copilot server too', async () => {

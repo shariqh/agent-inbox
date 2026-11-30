@@ -85,8 +85,6 @@ export type ServersReason = 'not-regular' | 'not-private' | 'too-large' | 'unrea
 
 /** A server's kind by its value: 'address' for a server at an address. */
 export const kindOf = (entry: ServerEntry): ServerKindName | 'address' => ('kind' in entry ? entry.kind : 'address')
-/** Whether `entry` is Claude Code on this Mac: its model calls run the claude program, with no address and no key. */
-export const isClaudeServer = (entry: ServerEntry): entry is { kind: 'claude-code' } => kindOf(entry) === 'claude-code'
 
 /** The models of a Claude Code server, as `--model` names them. */
 export const CLAUDE_MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
@@ -188,7 +186,10 @@ export function readServers(dir: string): ServersRead {
 
 /** The places findClaude and findCopilot look after PATH that are not in home: a test passes [] for them. */
 const CLAUDE_SYSTEM_PATHS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude']
-const COPILOT_SYSTEM_PATHS = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot']
+export const COPILOT_SYSTEM_PATHS: readonly string[] = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot']
+/** The folders in home each program is looked for in, after the fixed places. */
+const CLAUDE_HOME_PATHS = ['.local/bin', '.claude/local', '.npm-global/bin']
+export const COPILOT_HOME_PATHS: readonly string[] = ['.local/bin', '.npm-global/bin']
 
 /**
  * The claude program (Claude Code as a model server, D4; the same rule as src/mesh-config.ts's, held by the shared cases in test/fixtures/claude-finder/): the first candidate that is a regular
@@ -199,15 +200,18 @@ const COPILOT_SYSTEM_PATHS = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copil
  * nor others may write it; the first candidate found decides, so an untrusted one gives undefined
  * rather than a later one. The path is never printed, logged or put in any output.
  */
-export const findClaude = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = CLAUDE_SYSTEM_PATHS): string | undefined => findProgram('claude', env, home, fixed)
+export const findClaude = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = CLAUDE_SYSTEM_PATHS): string | undefined => findProgram('claude', env, home, fixed, CLAUDE_HOME_PATHS)
 
-/** The copilot program (Copilot as a model server), by findClaude's rule and in the same folders. */
-export const findCopilot = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = COPILOT_SYSTEM_PATHS): string | undefined => findProgram('copilot', env, home, fixed)
+/**
+ * The copilot program (Copilot as a model server), by findClaude's rule: PATH, then `fixed`, then
+ * `~/.local/bin` and `~/.npm-global/bin` (not `~/.claude/local`, which is Claude Code's own).
+ */
+export const findCopilot = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = COPILOT_SYSTEM_PATHS): string | undefined => findProgram('copilot', env, home, fixed, COPILOT_HOME_PATHS)
 
-function findProgram(name: string, env: NodeJS.ProcessEnv, home: string, fixed: readonly string[]): string | undefined {
+function findProgram(name: string, env: NodeJS.ProcessEnv, home: string, fixed: readonly string[], inHomeFolders: readonly string[]): string | undefined {
   const fromPath = (env['PATH'] ?? '').split(':').filter((dir) => dir && isAbsolute(dir)).map((dir) => join(dir, name))
   // an empty or relative home would make relative candidates, found from whatever folder this runs in
-  const inHome = isAbsolute(home) ? ['.local/bin', '.claude/local', '.npm-global/bin'].map((rel) => join(home, rel, name)) : []
+  const inHome = isAbsolute(home) ? inHomeFolders.map((rel) => join(home, rel, name)) : []
   for (const candidate of [...fromPath, ...fixed, ...inHome]) {
     let real: string
     try {

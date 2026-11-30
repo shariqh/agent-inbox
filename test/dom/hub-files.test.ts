@@ -19,6 +19,10 @@ const ITEM = { id: '6f1c2d3e-4a5b-4c6d-8e7f-001122334455', kind: 'note', title: 
 const ROW = { id: 'r1', label: 'one', status: 'tracked' }
 const SPEC = { kind: 'file' as const, key: 'file:/Users/owner/docs/spec.md', path: '/Users/owner/docs/spec.md', label: 'spec.md', title: '/Users/owner/docs/spec.md', own: false }
 const SCRIPT = { ...SPEC, key: 'file:/Users/owner/run.sh', path: '/Users/owner/run.sh', label: 'run.sh', title: '/Users/owner/run.sh' }
+// a repo-relative file (#324): asked for by the path it names in its card's folder
+const REPO_ROOT = '/Users/owner/repo'
+const JOINED = '/Users/owner/repo/docs/spec.md'
+const REL = { ...SPEC, key: `file:${JOINED}`, path: 'docs/spec.md', root: REPO_ROOT, title: JOINED }
 
 function hubDesk(files = true) {
   let listener: ((value: unknown) => void) | null = null
@@ -138,10 +142,20 @@ describe('a file chip in another Mac\'s Inbox', () => {
     expect(document.querySelector('.hub-file-only')?.textContent).toBe(ONLY_THERE)
   })
 
-  it('keeps today\'s chip for a repo-relative file, for a link with no entity, and without the option', () => {
-    const relative = { ...SPEC, key: 'file:/repo/docs/spec.md', path: 'docs/spec.md', root: '/repo' }
+  it('gives a repo-relative listed file the entity, its group and the full path in its title, and keeps the path as written', () => {
+    document.body.innerHTML = linkStripHtml([REL], { copyFiles: true, hubFiles: groupFor(entity) })
+    const chip = chipOf()
+    expect(chip.dataset).toMatchObject({ hubFileKind: 'item', hubFileId: ITEM.id, linkKind: 'file', linkPath: 'docs/spec.md', linkRoot: REPO_ROOT })
+    expect(chip.title).toBe(`${OPEN_COPY}: ${JOINED}`)
+    const copy = document.querySelector<HTMLElement>('[data-link-action="copy"]')!
+    expect(copy.dataset).toMatchObject({ linkPath: 'docs/spec.md', linkRoot: REPO_ROOT })
+    expect(document.querySelector('.link-file')?.getAttribute('role')).toBe('group')
+    expect(document.body.textContent).not.toContain(ONLY_THERE)
+  })
+
+  it('keeps today\'s chip for a link with no entity, and without the option', () => {
     for (const html of [
-      linkStripHtml([relative], { copyFiles: true, hubFiles: groupFor(entity) }),
+      linkStripHtml([REL], { copyFiles: true, hubFiles: groupFor(null) }),
       linkStripHtml([SPEC], { copyFiles: true, hubFiles: groupFor(null) }),
       linkStripHtml([SPEC], { copyFiles: true }),
     ]) {
@@ -183,10 +197,19 @@ describe('an inline file link in another Mac\'s Inbox', () => {
     expect(link.hasAttribute('href')).toBe(false)
   })
 
-  it('does not, for an unlisted file, a repo-relative one, no owner, or a page with no hub files', () => {
+  it('carries the entity for a repo-relative listed file, titled with the path it names in its folder', () => {
+    document.body.innerHTML = renderStructuredText('Read docs/spec.md please', { hubFile: ownedBy(entity), root: REPO_ROOT })
+    const link = linkOf()
+    expect(link.dataset).toMatchObject({ hubFileKind: 'item', hubFileId: ITEM.id, linkPath: 'docs/spec.md', linkRoot: REPO_ROOT })
+    expect(link.title).toBe(`${OPEN_COPY}: ${JOINED}`)
+  })
+
+  it('does not, for an unlisted file, a repo-relative one the rule refuses, no owner, or a page with no hub files', () => {
     for (const [text, ctx] of [
       [`Run ${SCRIPT.path}`, { hubFile: ownedBy(entity) }],
       ['Read docs/spec.md', { hubFile: ownedBy(entity), root: '/repo' }],
+      ['Read docs/spec.md', { hubFile: ownedBy(entity), root: '/Users/owner/.claude/worktrees/x' }],
+      ['Read docs/run.sh:3', { hubFile: ownedBy(entity), root: REPO_ROOT }],
       [`Read ${SPEC.path}`, { hubFile: null }],
       [`Read ${SPEC.path}`, {}],
       [`Read ${SPEC.path}`, { copyFiles: true }],
@@ -276,6 +299,22 @@ describe('installHubFiles', () => {
     expect(files.request(null)).toBeNull()
   })
 
+  it('reads a repo-relative link\'s request by the path it names in its folder, from the chip and the inline link', async () => {
+    const { files } = await ready()
+    const entity = { kind: 'item' as const, id: ITEM.id }
+    expect(files.request(chipFor(linkStripHtml([REL], { hubFiles: groupFor(entity) })))).toEqual({ kind: 'item', id: ITEM.id, path: JOINED })
+    expect(files.request(chipFor(renderStructuredText('Read docs/spec.md', { hubFile: ownedBy(entity), root: REPO_ROOT })))).toEqual({ kind: 'item', id: ITEM.id, path: JOINED })
+  })
+
+  it.each([
+    '/Users/owner/.claude/worktrees/x', '/etc', 'C:\\repo', '/Users//owner', '/Users/owner/..', '/repo',
+  ])('never lets a forged folder %j make the request name a path the rule refuses', async (root) => {
+    const { files } = await ready()
+    const forged = chipFor(linkStripHtml([REL], { hubFiles: groupFor({ kind: 'item', id: ITEM.id }) }))
+    forged.dataset.linkRoot = root
+    expect(files.request(forged)).toBeNull()
+  })
+
   it('reads no request while main has not said files open here', async () => {
     const { files } = await ready(hubDesk(false))
     expect(files.request(chipFor(linkStripHtml([SPEC], { hubFiles: groupFor({ kind: 'item', id: ITEM.id }) })))).toBeNull()
@@ -347,6 +386,26 @@ describe('a click on a file link', () => {
     await flush()
     expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id: ITEM.id, path: SPEC.path }]])
     expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the chip', linkStripHtml([REL], { hubFiles: groupFor(entity) })],
+    ['the inline link', renderStructuredText('Read docs/spec.md', { hubFile: ownedBy(entity), root: REPO_ROOT })],
+  ])('opens a repo-relative file\'s copy from %s by the path it names in its folder', async (_name, html) => {
+    const { desk } = await boot(html)
+    target().click()
+    await flush()
+    expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id: ITEM.id, path: JOINED }]])
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it('copies a repo-relative file\'s full path from its Copy path icon', async () => {
+    const { desk } = await boot(linkStripHtml([REL], { hubFiles: groupFor(entity) }))
+    target('[data-link-action="copy"]').click()
+    await flush()
+    expect(writeText).toHaveBeenCalledWith(JOINED)
+    expect(status().textContent).toBe('Copied the path.')
+    expect(desk.openFile).not.toHaveBeenCalled()
   })
 
   it('says Getting the file at once, and Opened a copy on this Mac once it answers, for the usual 2.6 seconds', async () => {

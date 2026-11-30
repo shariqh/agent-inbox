@@ -10,8 +10,10 @@
 //    space or a non-ASCII letter could not travel as plain text). A bad form is `bad_request`.
 // 2. The entity exists, and its card draws the path as a file link: the page's own scanner
 //    (public/link-strip.js cardLinks, which reads the same stored fields through public/links.js)
-//    finds a file link whose path is exactly the requested one, absolute or under `~/`. A
-//    repo-relative link is not served. Else `not_linked`, also for an unknown entity.
+//    finds a file link whose path is exactly the requested one, absolute or under `~/`; a
+//    repo-relative link counts by the path it names in the card's recorded folder (public/source.js
+//    repoFilePath, the page's own join, which is what the page sends). Else `not_linked`, also for an
+//    unknown entity.
 // 3. The path in the card is under an allowed root (`~/`, /Users, /tmp, /private/tmp,
 //    /var/folders, /private/var/folders), ends in a listed document extension and has no segment that
 //    starts with `.` (`not_a_document`). After symbolic links are resolved, the target must be a
@@ -36,6 +38,7 @@ import type { Handler } from 'hono'
 // reached only from src/viewer-remote.ts and src/viewer-server.ts, never from the stdio MCP server
 // (test/prstate.test.ts), so the scanner stays out of that server's import graph.
 import { cardLinks } from '../public/link-strip.js'
+import { repoFilePath } from '../public/source.js'
 import { getBoardRowWithPlan, getItem } from './store.js'
 
 /** On the remote entry only, registered by guardRemoteApp after the gate. */
@@ -157,15 +160,22 @@ type CardIdentity = Parameters<typeof cardLinks>[1]
 /**
  * The absolute and `~/` file paths the card of `entity` (an item, or a plan row read against its plan
  * `identity`) draws as file links: public/link-strip.js's cardLinks, the Links strip's own model, with
- * no link index (a PR or issue chip is never a file). A repo-relative link is left out.
+ * no link index (a PR or issue chip is never a file). A repo-relative link counts as the path it names in
+ * the card's recorded folder, `repoFilePath(root, path)` exactly as the page sends it, when that is
+ * absolute and passes linkedPathForm (a Windows-form folder, or one with `//` or a dot segment, adds nothing).
+ * No containment check: that string is one the same card could name as an absolute path, and
+ * openLinkedFile checks the real path as for any other.
  */
 export function cardFilePaths(entity: CardEntity, identity: CardIdentity): string[] {
-  const paths: string[] = []
+  const paths = new Set<string>()
   for (const link of cardLinks(entity, identity, null)) {
-    if (link.kind !== 'file' || typeof link.path !== 'string' || link.root !== undefined) continue
-    if (link.path.startsWith('/') || link.path.startsWith('~/')) paths.push(link.path)
+    if (link.kind !== 'file' || typeof link.path !== 'string') continue
+    if (link.root !== undefined) {
+      const joined = repoFilePath(link.root, link.path)
+      if (joined.startsWith('/') && linkedPathForm(joined)) paths.add(joined)
+    } else if (link.path.startsWith('/') || link.path.startsWith('~/')) paths.add(link.path)
   }
-  return paths
+  return [...paths]
 }
 
 /** The file paths the card of the item or plan row with this id links, from the store; null when there is none. Every item and every row of an active or archived plan is one the remote routes show. */

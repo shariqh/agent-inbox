@@ -31,7 +31,8 @@ export function hubFileLinkAttrs(path: unknown, entity: unknown): { attrs: strin
 export function hubFileGroupHtml(parts: {
   chip: (attrs?: string, title?: string | null) => string
   copy: string
-  link: { path: string; label: string }
+  /** `root` (#324): a repo-relative path's folder; the link is judged by the path it names there */
+  link: { path: string; label: string; root?: string }
   entity: { kind: string; id: string }
 }): string
 
@@ -42,7 +43,7 @@ export interface HubFiles {
   available(): boolean
   /** Resolves once the last ask has its answer. */
   ready(): Promise<void>
-  /** The request a file link opens with a click (it carries an entity and a listed, absolute path), or null while files do not open here. */
+  /** The request a file link opens with a click (it carries an entity and a listed path; a repo-relative one's joined to its folder), or null while files do not open here. */
   request(el: HTMLElement | null): HubFileRequest | null
   /** One open: `{ ok: true }`, or `{ ok: false, message }` with the sentence to say. Never throws. */
   open(request: HubFileRequest): Promise<{ ok: true } | { ok: false; message: string }>

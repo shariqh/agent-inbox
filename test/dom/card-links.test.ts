@@ -765,6 +765,29 @@ describe('a card’s files in another Mac’s Inbox (issue #634)', () => {
     expect(open.dataset.hubFileId).toMatch(/^[0-9a-f-]{36}$/)
   })
 
+  it('opens a repo-relative file by the path it names in the card\'s folder, from its chip and its inline link', async () => {
+    const desk = hubDesk()
+    db = freshDb()
+    const root = '/Users/s/Development/agent-inbox'
+    const id = seed(db, { detail: 'Spec at docs/spec.md:12', context: 'nothing else', repo_root: root })
+    const card = await openInspector(db, id)
+    await pollTick()
+    await settle()
+    const strip = stripOf(cardOf(id) ?? card)!
+    const chip = strip.querySelector<HTMLButtonElement>('button[data-hub-file-kind]')!
+    expect([chip.dataset.linkPath, chip.dataset.linkRoot, chip.title]).toEqual(['docs/spec.md', root, `Open a copy on this Mac: ${root}/docs/spec.md`])
+    expect(strip.querySelector<HTMLElement>('[data-link-action="copy"]')?.dataset.linkRoot).toBe(root)
+    click(chip)
+    await settle()
+    expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id, path: `${root}/docs/spec.md` }]])
+    desk.openFile.mockClear()
+    const inline = (cardOf(id) ?? card).querySelector<HTMLElement>('a.file-link[data-hub-file-kind]')!
+    expect(inline.dataset.linkPath).toBe('docs/spec.md')
+    click(inline)
+    await settle()
+    expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id, path: `${root}/docs/spec.md` }]])
+  })
+
   it('offers nothing where main does not say files open here', async () => {
     hubDesk(false)
     db = freshDb()

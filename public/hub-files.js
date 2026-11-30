@@ -11,12 +11,15 @@
 // Where it is on, a click on a listed document's file link (a chip in a card's Links strip, or the link
 // inline in a card's text) opens a copy on this Mac: the link carries the entity it belongs to
 // (`data-hub-file-kind`, `data-hub-file-id`) and says "Open a copy on this Mac: <path>" in its title. Any
-// other file keeps Copy path, and in the Links strip one line saying it opens only on the other Mac. The
+// other file keeps Copy path, and in the Links strip one line saying it opens only on the other Mac. A
+// repo-relative link is judged, and asked for, by the path it names in its card's recorded folder
+// (source.js repoFilePath, the hub's own join), while its attributes keep the path as written. The
 // click itself is handled by public/link-open.js, the one handler for a file link, which asks `request(el)`
 // and `open(request)` here and says what happened in its own status region. `open` sends `{ kind, id,
 // path }` and nothing else: main fetches the file from the hub itself, which answers only for a path that
 // card links. Every word reaches the DOM as textContent, or escaped in static markup.
 import { esc } from './esc.js'
+import { repoFilePath } from './source.js'
 
 // the hub's list (src/remote-file.ts), compared in a test
 export const HUB_FILE_EXTENSIONS = Object.freeze([
@@ -72,6 +75,9 @@ export function hubFileListed(path) {
   return dot > 0 && LISTED.has(name.slice(dot).toLowerCase())
 }
 
+// The path a link's open asks for: a repo-relative one joined to its folder, as the hub joins it.
+const sentPath = (path, root) => (typeof root === 'string' && root !== '' ? repoFilePath(root, path) : path)
+
 /** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null. */
 export function hubFileEntity(entity) {
   if (entity === null || typeof entity !== 'object' || typeof entity.id !== 'string' || !ENTITY_ID.test(entity.id)) return null
@@ -98,7 +104,7 @@ export function hubFileLinkAttrs(path, entity) {
  * the rest is escaped here.
  */
 export function hubFileGroupHtml({ chip, copy, link, entity }) {
-  const open = hubFileLinkAttrs(link.path, entity)
+  const open = hubFileLinkAttrs(sentPath(link.path, link.root), entity)
   const group = `<span class="link-file" role="group" aria-label="${esc(`File ${link.label}`)}">${open ? chip(open.attrs, open.title) : chip()}${copy}</span>`
   return open ? group : `<span class="hub-file">${group}<span class="hub-file-note hub-file-only">${esc(ONLY_THERE)}</span></span>`
 }
@@ -163,13 +169,14 @@ export function installHubFiles({
     ready: () => ready,
     /**
      * `{ kind, id, path }` for a file link that opens its copy on a click, else null: files open here, the
-     * link carries an entity (hubFileLinkAttrs), an absolute listed path and no repository folder.
+     * link carries an entity (hubFileLinkAttrs) and a listed path; a repo-relative link's path is the one
+     * it names in its folder.
      */
     request(el) {
       if (!files || !el || !el.dataset) return null
-      const { hubFileKind: kind, hubFileId: id, linkPath: path, linkRoot: root } = el.dataset
-      if (root) return null
-      const request = { kind, id, path }
+      const { hubFileKind: kind, hubFileId: id, linkPath, linkRoot: root } = el.dataset
+      if (typeof linkPath !== 'string') return null
+      const request = { kind, id, path: sentPath(linkPath, root) }
       return valid(request) ? request : null
     },
     /**

@@ -222,6 +222,8 @@ describe('a typed Send pressed in the "sent" window of an option ends as on main
       await repaint(ask)
       expect(ask.writes()).toBe(1)
       expect(getItem(db!, ask.id)?.reply).toBe('Hold')
+      // the answered card has no Send, so the sentence about Send is not drawn beside Resolve and Dismiss
+      expect(slot(ask.id)).toBe('')
     })
   }
 

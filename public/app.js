@@ -1422,16 +1422,24 @@ function withinLimit(promise, limit) {
 // the auto-clearing status line.
 const writeErrors = {} // item/row id → last write failure, shown beside its Send
 
-function writeErrorEl(id) {
+// `pressOnly`: a slot with no Send beside it (an answered card's Resolve and Dismiss, #669) draws
+// a press's reason only: an editor's sentence ("Send replaces it") has nothing to point at there.
+function writeErrorEl(id, { pressOnly = false } = {}) {
   const el = document.createElement('span')
   el.className = 'write-error'
   el.dataset.errorFor = id
+  if (pressOnly) el.dataset.pressOnly = ''
   // announced when showWriteError() rewrites it in place, as #321's notice does
   el.setAttribute('role', 'status')
-  const msg = liveWriteError(id)
+  const msg = slotText(el, liveWriteError(id))
   el.textContent = msg // never innerHTML — this text is rendered beside agent-authored content
   el.hidden = !msg
   return el
+}
+
+// what one slot draws of its ask's sentence: all of it, or only a press's reason (see writeErrorEl)
+function slotText(el, msg) {
+  return el.dataset.pressOnly !== undefined && !(el.dataset.errorFor in pressReasonStates) ? '' : msg
 }
 
 // #669 (review F1): a press's reason is about its ask as it was when the control was pressed, so
@@ -1467,8 +1475,9 @@ function showWriteError(id, msg, askState = undefined) {
   else delete writeErrors[id]
   msg = liveWriteError(id)
   for (const el of document.querySelectorAll(`.write-error[data-error-for="${CSS.escape(id)}"]`)) {
-    el.textContent = msg
-    el.hidden = !msg
+    const text = slotText(el, msg)
+    el.textContent = text
+    el.hidden = !text
   }
 }
 
@@ -12440,7 +12449,7 @@ function itemCardEl(it, {
     }
     actions.appendChild(itemNoteAction(it))
     // #669: the answer area holds the failure slot; without one it sits beside Resolve and Dismiss
-    if (!s.showAnswer && !isLaunchAskItem(it)) actions.appendChild(writeErrorEl(it.id))
+    if (!s.showAnswer && !isLaunchAskItem(it)) actions.appendChild(writeErrorEl(it.id, { pressOnly: true }))
     el.appendChild(actions)
     if (itemNoteEditors[it.id]) el.appendChild(itemNoteEditorEl(it))
   }

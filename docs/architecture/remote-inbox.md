@@ -1866,6 +1866,9 @@ is yes, a file link whose path `hubFileListed` accepts and whose owner
 this Mac: <path>". A repo-relative link is judged, titled and asked for by the path it names in its
 folder (`repoFilePath`, the same function the hub joins with), while its `data-link-path` (the path as
 written) and `data-link-root` stay as they are for Copy path, the strip's key and This Mac's own open.
+As on the hub, a joined path is offered only when it starts with `/`: a folder written as `~/…` (which
+the scanner never takes from a card, but a hand-made link could carry) gets no entity, no request and,
+on a press, the not_a_document reason.
 That is the chip in a card's Links strip and in the session panel's
 (`linkStripHtml`'s `hubFiles` option, whose callback gets `chip(attrs, title)`, the chip's own
 escaped markup with more attributes) and the inline link (`ctx.hubFile`, a function from a path to its

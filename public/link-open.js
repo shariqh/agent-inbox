@@ -266,7 +266,7 @@ export function initLinkOpening({
           return
         }
         if (links) void openFile(links, target, false)
-        else void copyPath(fullPath(target), hubOn() ? hubFileCopyReason(fullPath(target)) : COPY_NOTE)
+        else void copyPath(fullPath(target), hubOn() ? hubFileCopyReason(target.path, target.root) : COPY_NOTE)
         return
       }
       if (!links || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return

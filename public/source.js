@@ -346,12 +346,13 @@ const rootAttr = (root) => (rootedFile(root) ? ` data-link-root="${esc(root)}"` 
 
 // #645: in another Mac's Inbox, `hub(path)` gives the attributes and the title of a link whose click opens
 // a copy of a listed file, or null (public/hub-files.js hubFileLinkAttrs, bound to the item or plan row
-// whose text holds the link); a repo-relative path is asked about by the path it names in its folder; an
-// unlisted one or no owner keeps the plain link.
+// whose text holds the link); a repo-relative path is asked about by the path it names in its folder, and
+// only when that starts with `/`, as the hub serves no other joined path; an unlisted one or no owner keeps
+// the plain link.
 export function fileLinkHtml(path, label, title, copy = false, root = null, hub = null) {
   if (typeof path !== 'string' || !path) return esc(label)
   const shown = rootedFile(root) ? repoFilePath(root, path) : path
-  const open = typeof hub === 'function' ? hub(shown) : null
+  const open = typeof hub === 'function' && (!rootedFile(root) || shown.startsWith('/')) ? hub(shown) : null
   return `<a class="structured-link file-link" role="button" tabindex="0" data-link-kind="file" data-link-path="${esc(path)}"${rootAttr(root)}${open ? open.attrs : ''}` +
     ` title="${esc(open ? open.title : fileTitle(shown, title, copy))}">${esc(label)}</a>`
 }

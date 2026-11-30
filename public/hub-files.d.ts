@@ -21,9 +21,10 @@ export function hubFileRefusal(reason: unknown): string
 /**
  * Why a file link that does not open as a copy stays on the other Mac (said after "Copied the path."): a hidden
  * segment, then a path outside `~/` and the allowed roots, then one the rule takes but with no owner (ONLY_THERE),
- * else the not_a_document sentence. `path` is the one an open would ask for.
+ * else the not_a_document sentence (a repo-relative link whose joined path does not start with `/` among them).
+ * `path` is the link's path; `root`, a repo-relative link's folder, which it is judged joined to.
  */
-export function hubFileCopyReason(path: unknown): string
+export function hubFileCopyReason(path: unknown, root?: string | null): string
 /** Whether a path may open as a copy: the hub's rule (`~/` or an allowed root, a listed extension, nothing hidden). */
 export function hubFileListed(path: unknown): boolean
 /** `{ kind, id }` for an item or a plan row, else null. */

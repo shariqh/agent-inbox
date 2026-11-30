@@ -95,6 +95,18 @@ describe('the words and the rules', () => {
     expect(hubFileCopyReason(path)).toBe(reason)
   })
 
+  // A repo-relative link is judged on its joined path; the hub serves a joined path only when it starts with
+  // `/`, so a listed file in a `~/` folder is "anything else", and the other reasons still come first.
+  it.each([
+    ['a listed file in a ~/ folder', 'docs/spec.md', '~/repo', HUB_FILE_REFUSALS.not_a_document],
+    ['a hidden file in a ~/ folder', '.github/ci.yml', '~/repo', 'Hidden files stay on the other Mac.'],
+    ['a listed file in a hidden ~/ folder', 'docs/spec.md', '~/.claude/worktrees/x', 'Hidden files stay on the other Mac.'],
+    ['a listed file in an absolute folder', 'docs/spec.md', '/Users/owner/repo', ONLY_THERE],
+    ['a listed file in a system folder', 'docs/spec.md', '/repo', 'Apps and system files stay on the other Mac.'],
+  ])('says why a repo-relative link to %s only copies', (_name, path, root, reason) => {
+    expect(hubFileCopyReason(path, root)).toBe(reason)
+  })
+
   it('lists the same document types as the hub', () => {
     expect([...HUB_FILE_EXTENSIONS]).toEqual(['.md', '.markdown', '.txt', '.log', '.json', '.yaml', '.yml', '.csv', '.tsv', '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp'])
   })
@@ -167,6 +179,18 @@ describe('a file chip in another Mac\'s Inbox', () => {
     expect(document.querySelector('.hub-file-only, .hub-file-note, .hub-file')).toBeNull()
   })
 
+  it('offers no open for a repo-relative file in a ~/ folder, which the hub does not serve', () => {
+    const tilde = { ...REL, key: 'file:~/repo/docs/spec.md', root: '~/repo', title: '~/repo/docs/spec.md' }
+    document.body.innerHTML = linkStripHtml([tilde], { copyFiles: true, hubFiles: groupFor(entity) })
+    const chip = chipOf()
+    expect(chip.hasAttribute('data-hub-file-kind')).toBe(false)
+    expect(chip.hasAttribute('data-hub-file-id')).toBe(false)
+    expect(chip.title).toBe('Copy path: ~/repo/docs/spec.md')
+    expect(chip.classList.contains('hub-file-plain')).toBe(true)
+    expect(chip.dataset).toMatchObject({ linkPath: 'docs/spec.md', linkRoot: '~/repo' })
+    expect(document.querySelectorAll('.link-file[role="group"] [data-link-action="copy"]')).toHaveLength(1)
+  })
+
   it('keeps the link look for a chip that opens', () => {
     document.body.innerHTML = linkStripHtml([SPEC, REL], { copyFiles: true, hubFiles: groupFor(entity) })
     expect([...document.querySelectorAll('button[data-link-kind="file"]')].map((chip) => chip.className)).toEqual(['src-chip tone-link', 'src-chip tone-link'])
@@ -233,6 +257,16 @@ describe('an inline file link in another Mac\'s Inbox', () => {
     const link = linkOf()
     expect(link.dataset).toMatchObject({ hubFileKind: 'item', hubFileId: ITEM.id, linkPath: 'docs/spec.md', linkRoot: REPO_ROOT })
     expect(link.title).toBe(`${OPEN_COPY}: ${JOINED}`)
+  })
+
+  // The scanner takes only an absolute folder (links.js ROOT_RE), so a card never draws a `~/` one; a
+  // link drawn with one anyway gets no open, as the hub serves a joined path only when it starts with `/`.
+  it('does not for a repo-relative file in a ~/ folder', () => {
+    document.body.innerHTML = fileLinkHtml('docs/spec.md', 'docs/spec.md', null, true, '~/repo', ownedBy(entity))
+    expect(linkOf().hasAttribute('data-hub-file-kind')).toBe(false)
+    expect(linkOf().hasAttribute('data-hub-file-id')).toBe(false)
+    expect(linkOf().title).toBe('Copy path: ~/repo/docs/spec.md')
+    expect(linkOf().dataset).toMatchObject({ linkPath: 'docs/spec.md', linkRoot: '~/repo' })
   })
 
   it('does not, for an unlisted file, a repo-relative one the rule refuses, no owner, or a page with no hub files', () => {
@@ -337,8 +371,21 @@ describe('installHubFiles', () => {
     expect(files.request(chipFor(renderStructuredText('Read docs/spec.md', { hubFile: ownedBy(entity), root: REPO_ROOT })))).toEqual({ kind: 'item', id: ITEM.id, path: JOINED })
   })
 
+  it('reads no request for a repo-relative link in a ~/ folder, from the chip and the inline link', async () => {
+    const { files } = await ready()
+    const entity = { kind: 'item' as const, id: ITEM.id }
+    const tilde = { ...REL, root: '~/repo' }
+    expect(files.request(chipFor(linkStripHtml([tilde], { hubFiles: groupFor(entity) })))).toBeNull()
+    expect(files.request(chipFor(fileLinkHtml('docs/spec.md', 'docs/spec.md', null, false, '~/repo', ownedBy(entity))))).toBeNull()
+    // even when the entity is written on by hand
+    const forged = chipFor(fileLinkHtml('docs/spec.md', 'docs/spec.md', null, false, '~/repo', ownedBy(entity)))
+    forged.dataset.hubFileKind = 'item'
+    forged.dataset.hubFileId = ITEM.id
+    expect(files.request(forged)).toBeNull()
+  })
+
   it.each([
-    '/Users/owner/.claude/worktrees/x', '/etc', 'C:\\repo', '/Users//owner', '/Users/owner/..', '/repo',
+    '/Users/owner/.claude/worktrees/x', '/etc', 'C:\\repo', '/Users//owner', '/Users/owner/..', '/repo', '~/repo', '~',
   ])('never lets a forged folder %j make the request name a path the rule refuses', async (root) => {
     const { files } = await ready()
     const forged = chipFor(linkStripHtml([REL], { hubFiles: groupFor({ kind: 'item', id: ITEM.id }) }))
@@ -552,6 +599,7 @@ describe('a click on a file link', () => {
     ['a repo-relative file in a system folder', linkStripHtml([file('docs/spec.md', '/repo')], { hubFiles: groupFor(entity) }), '/repo/docs/spec.md', SYSTEM],
     ['a repo-relative file with no owner', linkStripHtml([REL], { hubFiles: groupFor(null) }), JOINED, ONLY_THERE],
     ['a repo-relative unlisted file', linkStripHtml([file('docs/run.sh', REPO_ROOT)], { hubFiles: groupFor(entity) }), `${REPO_ROOT}/docs/run.sh`, UNLISTED],
+    ['a repo-relative listed file in a ~/ folder', linkStripHtml([file('docs/spec.md', '~/repo')], { hubFiles: groupFor(entity) }), '~/repo/docs/spec.md', UNLISTED],
     ['an inline hidden file', renderStructuredText('Read ~/.config/gh/hosts.yml', { hubFile: ownedBy(entity) }), '~/.config/gh/hosts.yml', HIDDEN],
     ['an inline app', renderStructuredText('Open /Applications/QLMarkdown.app', { hubFile: ownedBy(entity) }), '/Applications/QLMarkdown.app', SYSTEM],
     ['an inline link with no owner', renderStructuredText(`Read ${SPEC.path}`, {}), SPEC.path, ONLY_THERE],
@@ -560,6 +608,7 @@ describe('a click on a file link', () => {
     ['an inline repo-relative file in a system folder', renderStructuredText('Read docs/spec.md', { hubFile: ownedBy(entity), root: '/repo' }), '/repo/docs/spec.md', SYSTEM],
     ['an inline repo-relative link with no owner', renderStructuredText('Read docs/spec.md', { root: REPO_ROOT }), JOINED, ONLY_THERE],
     ['an inline repo-relative unlisted file', renderStructuredText('Run docs/run.sh:3', { hubFile: ownedBy(entity), root: REPO_ROOT }), `${REPO_ROOT}/docs/run.sh`, UNLISTED],
+    ['an inline repo-relative listed file in a ~/ folder', fileLinkHtml('docs/spec.md', 'docs/spec.md', null, false, '~/repo', ownedBy(entity)), '~/repo/docs/spec.md', UNLISTED],
   ])('copies the path of %s and says why it stays on the other Mac', async (_name, html, path, reason) => {
     const { desk } = await boot(html)
     target().click()

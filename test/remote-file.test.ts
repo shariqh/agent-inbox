@@ -25,7 +25,7 @@ import {
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { cardLinks } from '../public/link-strip.js'
 import { repoFilePath } from '../public/source.js'
-import { HUB_FILE_ROOTS, hubFileListed } from '../public/hub-files.js'
+import { HUB_FILE_ROOTS, hubFileGroupHtml, hubFileListed } from '../public/hub-files.js'
 import hubFilesModule from '../electron/hub-files.cjs'
 import { waitUntil } from './wait.js'
 import { HOST, LOGIN, deviceHeaders, freePort, newSecret, rawRequest, setting, writeSetting, device } from './remote-fixtures.js'
@@ -199,6 +199,30 @@ describe('cardFilePaths: the file links a card draws, absolute or ~/', () => {
     expect(cardFilePaths(slash, slash)).toEqual(['/Users/o/repo/docs/spec.md', '/Users/o/a.md'])
   })
 
+  // The joined path must start with /, as the page offers an open only for one that does. The scanner
+  // takes only an absolute folder (public/links.js ROOT_RE), so a card never gives a `~/` one: the hub's
+  // own guard is pinned with the card's links stubbed.
+  it('adds nothing for a link in a ~/ folder, by the scanner and by its own guard', async () => {
+    const item = { id: ITEM, kind: 'note', title: 'see docs/spec.md and /Users/o/a.md', repo_root: '~/repo' }
+    expect(cardFilePaths(item, item)).toEqual(['/Users/o/a.md'])
+    vi.resetModules()
+    vi.doMock('../public/link-strip.js', () => ({
+      cardLinks: () => [
+        { kind: 'file', key: 'file:~/repo/docs/spec.md', path: 'docs/spec.md', root: '~/repo', label: 'spec.md' },
+        { kind: 'file', key: 'file:~/docs/plan.md', path: 'docs/plan.md', root: '~', label: 'plan.md' },
+        { kind: 'file', key: 'file:/Users/o/repo/docs/spec.md', path: 'docs/spec.md', root: '/Users/o/repo', label: 'spec.md' },
+      ],
+    }))
+    try {
+      const stubbed = await import('../src/remote-file.js')
+      expect(stubbed.linkedPathForm('~/repo/docs/spec.md')).toBe(true)
+      expect(stubbed.cardFilePaths(item, item)).toEqual(['/Users/o/repo/docs/spec.md'])
+    } finally {
+      vi.doUnmock('../public/link-strip.js')
+      vi.resetModules()
+    }
+  })
+
   it('answers a repo-relative link of a row by its plan\'s folder, and none for a row of another repository', () => {
     const plan = { id: 'b1', title: 'Plan', repo: 'owner/repo', repo_root: '/Users/o/repo' }
     expect(cardFilePaths({ id: 'r1', label: 'one', note: 'see docs/plan.md' }, plan)).toEqual(['/Users/o/repo/docs/plan.md'])
@@ -281,13 +305,16 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
   ]
   const { fileRequest, servablePath: mainServable } = hubFilesModule
 
-  // a repo-relative link is judged on the path it names in its folder, the one the page sends
+  // a repo-relative link is judged on the path it names in its folder, the one the page sends; what the page
+  // offers is read from its own chip (hubFileGroupHtml), and the connecting Mac's main sees only what it sends
   const sent = (link: ReturnType<typeof cardLinks>[number]) => (link.root === undefined ? link.path! : repoFilePath(link.root, link.path!))
+  const offered = (link: ReturnType<typeof cardLinks>[number]) =>
+    hubFileGroupHtml({ chip: (attrs = '') => (attrs ? 'OPEN' : 'PLAIN'), copy: '', link: link as never, entity: { kind: 'item', id: ITEM } }).includes('OPEN')
   const agree = (item: Record<string, unknown>) => {
     const strip = cardLinks(item as never, item as never, null).filter((link) => link.kind === 'file')
-    const page = strip.map(sent).filter((path) => hubFileListed(path))
+    const page = strip.filter(offered).map(sent)
     const hub = cardFilePaths(item as never, item as never).filter((path) => servablePath(path))
-    const main = strip.map(sent).filter((path) => fileRequest([{ kind: 'item', id: ITEM, path }]) !== null && mainServable(path))
+    const main = page.filter((path) => fileRequest([{ kind: 'item', id: ITEM, path }]) !== null && mainServable(path))
     expect(page).toEqual(hub)
     expect(main).toEqual(hub)
   }
@@ -299,6 +326,7 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
   const rooted = 'see docs/spec.md, docs/page.html, .github/ci.yml, docs/plan.txt:3 and /Users/owner/a.md'
   it.each([
     '/Users/owner/repo', '/Users/owner/repo/', '/Users/owner/.claude/worktrees/x', '/etc/repo', '/', 'C:\\repo', '/Users//owner/repo', '/tmp/repo',
+    '~/repo', '~',
   ])('agrees on repo-relative links in the folder %j', (root) => {
     agree({ id: ITEM, kind: 'note', title: rooted, repo_root: root })
   })

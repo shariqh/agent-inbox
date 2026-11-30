@@ -78,20 +78,29 @@ export function hubFileListed(path) {
   return dot > 0 && LISTED.has(name.slice(dot).toLowerCase())
 }
 
-// The path a link's open asks for: a repo-relative one joined to its folder, as the hub joins it.
-const sentPath = (path, root) => (typeof root === 'string' && root !== '' ? repoFilePath(root, path) : path)
+const rooted = (root) => typeof root === 'string' && root !== ''
+// The path a link's open asks for: a repo-relative one joined to its folder, as the hub joins it. The hub
+// serves a joined path only when it starts with `/` (src/remote-file.ts cardFilePaths), so for any other
+// (a `~/` folder) there is none, and the link only copies.
+const sentPath = (path, root) => {
+  if (!rooted(root)) return path
+  const joined = repoFilePath(root, path)
+  return joined.startsWith('/') ? joined : null
+}
 
 /**
  * Why a file link that does not open as a copy stays on the other Mac, said after "Copied the path.":
  * a hidden segment (any that starts with `.`), then a path outside `~/` and the allowed roots, then a path
  * the rule takes but whose link names no owner (ONLY_THERE), and anything else (an unlisted type, a folder, a
- * malformed path) as the hub's not_a_document. `path` is the one the open would ask for (joined, if repo-relative).
+ * malformed path, a repo-relative link whose joined path the hub does not serve) as the hub's not_a_document.
+ * `path` is the link's path; `root`, a repo-relative one's folder, joined to it as the open would.
  */
-export function hubFileCopyReason(path) {
+export function hubFileCopyReason(path, root = null) {
   if (typeof path !== 'string') return HUB_FILE_REFUSALS.not_a_document
-  if (path.split('/').some((segment) => segment.startsWith('.'))) return 'Hidden files stay on the other Mac.'
-  if (!path.startsWith('~/') && !HUB_FILE_ROOTS.some((root) => path.startsWith(root))) return 'Apps and system files stay on the other Mac.'
-  return hubFileListed(path) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
+  const full = rooted(root) ? repoFilePath(root, path) : path
+  if (full.split('/').some((segment) => segment.startsWith('.'))) return 'Hidden files stay on the other Mac.'
+  if (!full.startsWith('~/') && !HUB_FILE_ROOTS.some((allowed) => full.startsWith(allowed))) return 'Apps and system files stay on the other Mac.'
+  return hubFileListed(sentPath(path, root)) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
 }
 
 /** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null. */

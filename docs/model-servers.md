@@ -338,7 +338,7 @@ removed when the call ends, whatever the outcome, with everything Copilot wrote 
 runs without a shell, with the text on standard input:
 
 ```sh
-copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable-builtin-mcps   --no-custom-instructions --no-ask-user --no-auto-update --disable-client-telemetry --no-color   --sync-session=off --log-dir <call>/logs --usage-output-file <call>/usage.json
+copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable-builtin-mcps   --no-custom-instructions --no-ask-user --no-auto-update --disable-client-telemetry --no-color   --sync-session=off --dynamic-retrieval skills=off --log-dir <call>/logs   --usage-output-file <call>/usage.json
 ```
 
 - `COPILOT_HOME` is the call's own `home/` folder, so none of your Copilot settings, instructions,
@@ -351,7 +351,9 @@ copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable
 - `--excluded-tools` names every tool Copilot has (shell, file reading and editing, search, web
   fetch, sub-agents, memory), so the model can only answer in text. `--disable-builtin-mcps` turns
   off the built-in GitHub MCP servers and `--no-custom-instructions` the AGENTS.md family.
-  `--sync-session=off` keeps the session out of your GitHub account's history. `--no-auto-update`,
+  `--sync-session=off` keeps the session out of your GitHub account's history, and
+  `--dynamic-retrieval skills=off` stops Copilot from offering the model the skills in your own
+  skill folders. `--no-auto-update`,
   `--disable-client-telemetry` and `--no-color` keep the run plain.
 - The program works in the call's empty `cwd/` folder and gets only `PATH`, `HOME`, `USER`,
   `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `COPILOT_HOME` and

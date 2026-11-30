@@ -1665,8 +1665,8 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   front matter `description: Agent Inbox model call` and `tools: []`, then the system message),
   `cwd/` and `logs/`, and spawns, without a shell, in `cwd/`, `copilot -s --model <m> --agent inbox
   --excluded-tools <COPILOT_EXCLUDED_TOOLS…> --disable-builtin-mcps --no-custom-instructions
-  --no-ask-user --no-auto-update --disable-client-telemetry --no-color --sync-session=off --log-dir
-  <call>/logs --usage-output-file <call>/usage.json`, with claudePost's environment allow-list plus
+  --no-ask-user --no-auto-update --disable-client-telemetry --no-color --sync-session=off
+  --dynamic-retrieval skills=off --log-dir <call>/logs --usage-output-file <call>/usage.json`, with claudePost's environment allow-list plus
   `COPILOT_HOME=<call>/home` (so no token variable and none of the person's Copilot settings) and
   `COPILOT_DISABLE_LOGIN_SHELL_ENV=1` (so it never runs `bash -l` to read the login profile; the
   check's `copilot --version` gets it too), and

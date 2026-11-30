@@ -85,6 +85,7 @@ describe('copilotPost (Copilot as a model server)', () => {
       'bash', 'list_bash', 'read_bash', 'stop_bash', 'apply_patch', 'create', 'edit', 'view', 'list_agents', 'read_agent', 'task',
       'write_agent', 'ask_user', 'glob', 'grep', 'rg', 'skill', 'web_fetch', 'sql', 'fetch_copilot_cli_documentation', 'store_memory',
       '--disable-builtin-mcps', '--no-custom-instructions', '--no-ask-user', '--no-auto-update', '--disable-client-telemetry', '--no-color', '--sync-session=off',
+      '--dynamic-retrieval', 'skills=off',
       expect.any(String), expect.any(String), expect.any(String), expect.any(String),
     ])
     expect(COPILOT_EXCLUDED_TOOLS).toHaveLength(21)

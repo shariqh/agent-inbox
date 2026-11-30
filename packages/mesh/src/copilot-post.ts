@@ -7,9 +7,10 @@
 // instructions, agents or MCP servers is read), holding the system message as a custom agent's
 // text in a 0600 file (never on the command line, where other processes could read it); `cwd/` is
 // its empty working folder; `logs/` and `usage.json` take what it writes. It runs without a shell,
-// with every tool, the built-in MCP servers, custom instructions and account history sync switched
-// off, an allow-listed environment (so no COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN reaches
-// it: it runs on the stored Copilot sign-in or not at all), and the user text on stdin. Its stdout
+// with every tool, the built-in MCP servers, custom instructions, account history sync and the
+// retrieval of the person's skills switched off, an allow-listed environment (so no
+// COPILOT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN reaches it: it runs on the stored Copilot
+// sign-in or not at all), and the user text on stdin. Its stdout
 // is the answer; its stderr, its error sentence and its path are never forwarded, logged or printed.
 import { spawn as nodeSpawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -143,7 +144,8 @@ export function copilotPost(options: CopilotPostOptions): Post {
     const argv = [
       '-s', '--model', asked.model, '--agent', AGENT, '--excluded-tools', ...COPILOT_EXCLUDED_TOOLS, '--disable-builtin-mcps',
       '--no-custom-instructions', '--no-ask-user', '--no-auto-update', '--disable-client-telemetry', '--no-color', '--sync-session=off',
-      '--log-dir', join(call, 'logs'), '--usage-output-file', usageFile,
+      // the person's skills are never offered to the model by embedding retrieval (kept in this call's home only)
+      '--dynamic-retrieval', 'skills=off', '--log-dir', join(call, 'logs'), '--usage-output-file', usageFile,
     ]
     const started = now()
     let child: ChildProcess

@@ -40,7 +40,7 @@ const body = (system = 'SYSTEM text', user = 'USER text', model = PROFILE.model)
 const ENV = {
   PATH: '/usr/bin:/bin', HOME: '/home-planted', USER: 'u', LOGNAME: 'u', SHELL: '/bin/zsh', TMPDIR: '/tmp/x', LANG: 'en_US.UTF-8', LC_ALL: 'C',
   COPILOT_GITHUB_TOKEN: 'github_pat_planted', GH_TOKEN: 'gho_planted', GITHUB_TOKEN: 'ghs_planted', COPILOT_HOME: '/planted-home',
-  COPILOT_MODEL: 'planted-model', NODE_OPTIONS: '--planted', AGENT_INBOX_DB: '/planted.db',
+  COPILOT_MODEL: 'planted-model', NODE_OPTIONS: '--planted', AGENT_INBOX_DB: '/planted.db', COPILOT_DISABLE_LOGIN_SHELL_ENV: '0',
 }
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -97,8 +97,10 @@ describe('copilotPost (Copilot as a model server)', () => {
     expect(JSON.stringify(seen!.argv)).not.toMatch(/SYSTEM|secret-ish|USER/)
     expect(seen!.stdin).toBe('USER\ntext')
     const keys = Object.keys(seen!.env).filter((k) => !k.startsWith('__CF'))
-    expect(keys.sort()).toEqual(['COPILOT_HOME', 'HOME', 'LANG', 'LC_ALL', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'USER'])
+    expect(keys.sort()).toEqual(['COPILOT_DISABLE_LOGIN_SHELL_ENV', 'COPILOT_HOME', 'HOME', 'LANG', 'LC_ALL', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'USER'])
     expect(realpathSync(root) + seen!.env['COPILOT_HOME']!.slice(root.length)).toBe(join(folder, 'home'))
+    // the person's login shell is never run: its profile can hold tokens, and it costs start-up time
+    expect(seen!.env['COPILOT_DISABLE_LOGIN_SHELL_ENV']).toBe('1')
     expect(JSON.stringify(seen!.env)).not.toMatch(/_planted|gho_|ghs_|TOKEN|planted-home|planted-model|--planted|planted\.db/)
     expect(reply.status).toBe(200)
     expect(JSON.parse(reply.body)).toEqual({

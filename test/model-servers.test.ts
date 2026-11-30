@@ -827,14 +827,16 @@ describe('meshctl server check of a Copilot server (Copilot as a model server)',
     serversJson(t.dir, { pilot: { kind: 'copilot' }, cc: { kind: 'claude-code' } })
     const fake = fakeCopilot({ stdout: VERSION_OUT })
     const claude = fakeClaude({ stdout: JSON.stringify({ loggedIn: true }) })
-    const env = { PATH: `${fake.bin}:${claude.bin}:/usr/bin:/bin`, GH_TOKEN: KEY_VALUE, GITHUB_TOKEN: KEY_VALUE, COPILOT_GITHUB_TOKEN: KEY_VALUE, [ENV_MARK]: KEY_VALUE }
+    const env = { PATH: `${fake.bin}:${claude.bin}:/usr/bin:/bin`, GH_TOKEN: KEY_VALUE, GITHUB_TOKEN: KEY_VALUE, COPILOT_GITHUB_TOKEN: KEY_VALUE, [ENV_MARK]: KEY_VALUE, COPILOT_DISABLE_LOGIN_SHELL_ENV: '0' }
     const text = await check(t.dir, ['pilot'], env)
     expect([text.code, text.out]).toEqual([0, 'Server pilot (Copilot on this Mac): ready; copilot 1.0.113-0 found; its sign-in is not checked here (the first model call proves it); no list of models (use a name Copilot shows under /model).\n'])
     expect(existsSync(claude.seen)).toBe(false)
     const seen = read(fake.seen)
     expect(seen.argv).toEqual(['--version'])
     expect(seen.cwd).toBe(realpathSync(tmpdir()))
-    expect(Object.keys(seen.env).filter((name) => !name.startsWith('__CF') && name !== 'PWD' && name !== 'SHLVL' && name !== '_').sort()).toEqual(['HOME', 'PATH'])
+    expect(Object.keys(seen.env).filter((name) => !name.startsWith('__CF') && name !== 'PWD' && name !== 'SHLVL' && name !== '_').sort()).toEqual(['COPILOT_DISABLE_LOGIN_SHELL_ENV', 'HOME', 'PATH'])
+    // the person's login shell is never run, not even for --version
+    expect(seen.env['COPILOT_DISABLE_LOGIN_SHELL_ENV']).toBe('1')
     expect(JSON.stringify(seen.env)).not.toContain(KEY_VALUE)
     const json = await check(t.dir, ['pilot', '--json'], env)
     expect([json.code, JSON.parse(json.out)]).toEqual([0, { server: 'pilot', kind: 'copilot', baseUrl: '', key: 'none', reachable: true, version: '1.0.113-0', models: [], skipped: 0 }])

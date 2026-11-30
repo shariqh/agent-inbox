@@ -147,8 +147,10 @@ export function copilotPost(options: CopilotPostOptions): Post {
     const started = performance.now()
     let child: ChildProcess
     try {
-      // its own process group, so the time limit also stops the program the npm loader starts
-      child = spawn(options.program, argv, { cwd: join(call, 'cwd'), env: { ...allowed, COPILOT_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: true })
+      // its own process group, so the time limit also stops the program the npm loader starts.
+      // COPILOT_DISABLE_LOGIN_SHELL_ENV: on macOS the program otherwise runs `bash -l` once and
+      // applies what the person's login profile exports, which can hold tokens
+      child = spawn(options.program, argv, { cwd: join(call, 'cwd'), env: { ...allowed, COPILOT_DISABLE_LOGIN_SHELL_ENV: '1', COPILOT_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: true })
     } catch {
       remove()
       return reject(transportError('unreachable'))

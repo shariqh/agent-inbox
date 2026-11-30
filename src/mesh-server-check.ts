@@ -97,7 +97,8 @@ function checkClaude(name: string, json: boolean, env: NodeJS.ProcessEnv, home: 
 /** The version `copilot --version` prints, when its first line holds a plain version number; else undefined. */
 function copilotVersion(program: string, env: NodeJS.ProcessEnv, ms: number): { version?: string } | Failure {
   // a fixed argv, no shell, stdin and stderr ignored; only a version number is ever taken from its output
-  const run = spawnSync(program, ['--version'], { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, stdio: ['ignore', 'pipe', 'ignore'], env: allowedEnv(env), cwd: tmpdir() })
+  // COPILOT_DISABLE_LOGIN_SHELL_ENV: no `bash -l` run of the person's login profile, which can hold tokens
+  const run = spawnSync(program, ['--version'], { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, stdio: ['ignore', 'pipe', 'ignore'], env: { ...allowedEnv(env), COPILOT_DISABLE_LOGIN_SHELL_ENV: '1' }, cwd: tmpdir() })
   if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return 'timeout'
   if (run.error || run.status !== 0) return 'no-program'
   const version = /^GitHub Copilot CLI (\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z]{1,16}(?:\.[0-9A-Za-z]{1,16})*)?)\.?$/.exec(run.stdout.split('\n')[0]!.trim())?.[1]

@@ -352,7 +352,10 @@ copilot -s --model <model> --agent inbox --excluded-tools <every tool> --disable
   `--sync-session=off` keeps the session out of your GitHub account's history. `--no-auto-update`,
   `--disable-client-telemetry` and `--no-color` keep the run plain.
 - The program works in the call's empty `cwd/` folder and gets only `PATH`, `HOME`, `USER`,
-  `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL` and `COPILOT_HOME`.
+  `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `COPILOT_HOME` and
+  `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`. That last one stops Copilot from running your login shell
+  (`bash -l`) to read what your profile exports, which can hold tokens and slows every call.
+  `server check` sets it too.
 - The answer is what it prints. When the whole answer is one fenced code block, the fence lines are
   removed; anything else is kept as it is. An empty answer fails the call. The token counts come
   from `usage.json`.

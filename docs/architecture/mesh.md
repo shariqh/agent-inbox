@@ -1665,6 +1665,8 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   --no-ask-user --no-auto-update --disable-client-telemetry --no-color --sync-session=off --log-dir
   <call>/logs --usage-output-file <call>/usage.json`, with claudePost's environment allow-list plus
   `COPILOT_HOME=<call>/home` (so no token variable and none of the person's Copilot settings) and
+  `COPILOT_DISABLE_LOGIN_SHELL_ENV=1` (so it never runs `bash -l` to read the login profile; the
+  check's `copilot --version` gets it too), and
   the user text on stdin. It runs in its own process group and the limit (the same 120 s cap) or
   the abort signal kills the group with `SIGKILL`, because the npm-installed `copilot` is a loader
   that starts the native program as a child. The answer is stdout less one trailing newline, with

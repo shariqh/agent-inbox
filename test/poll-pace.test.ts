@@ -215,6 +215,31 @@ describe('createPacedPoll', () => {
     expect(p.pending().map((t) => t.ms)).toEqual([10_000])
   })
 
+  it('a run() that throws synchronously is a failed pass, and the next pass still runs', async () => {
+    let throws = true
+    const clock = { t: 1_000_000 }
+    const timers: { fn: () => void; ms: number; cleared: boolean }[] = []
+    let runs = 0
+    const pace = createPacedPoll({
+      run: () => {
+        runs += 1
+        if (throws) throw new Error('sync')
+        return Promise.resolve({ ok: true })
+      },
+      live: () => true,
+      now: () => clock.t,
+      setTimeout: (fn: () => void, ms: number) => { const timer = { fn, ms, cleared: false }; timers.push(timer); return timer },
+      clearTimeout: (timer: { cleared: boolean }) => { timer.cleared = true },
+    })
+    await pace.now()
+    expect(runs).toBe(1)
+    expect(timers.filter((t) => !t.cleared).map((t) => t.ms)).toEqual([10_000])
+    throws = false
+    await pace.now()
+    expect(runs).toBe(2)
+    expect(timers.filter((t) => !t.cleared).map((t) => t.ms)).toEqual([5_000])
+  })
+
   it('stop() clears the timer, and a pass in flight sets nothing after it', async () => {
     const p = paced()
     let release!: (value: unknown) => void

@@ -106,24 +106,27 @@ function createPacedPoll(options) {
     }
     clear()
     const started = clock()
-    running = (async () => {
-      let result
-      try {
-        result = await run()
-      } catch {
-        result = null
-      }
+    // run() may throw before it returns a promise: that is a failed pass too, and `running` is set
+    // before the pass is settled (a `then` never runs at once), so it is always cleared afterwards
+    let outcome
+    try {
+      outcome = Promise.resolve(run())
+    } catch (error) {
+      outcome = Promise.reject(error)
+    }
+    running = outcome.then((result) => result, () => null).then((result) => {
       running = null
-      if (stopped) return
+      if (stopped) return undefined
       const held = result !== null && typeof result === 'object' && result.ok !== true && result.held === true
       const ok = result !== null && typeof result === 'object' && result.ok === true
       if (!held) failures = ok ? 0 : failures + 1
       schedule(nextPollDelay({ ok, held, durationMs: clock() - started, failures }))
       if (again) {
         again = false
-        await pass()
+        return pass()
       }
-    })()
+      return undefined
+    })
     return running
   }
 

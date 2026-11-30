@@ -341,6 +341,80 @@ describe('the Drive requests', () => {
   })
 })
 
+describe('an upload whose answer was lost (research-drive-api.md §2: the resumable session’s status)', () => {
+  // the bytes' PUT reaches the stand-in, then `lose` decides what the caller sees instead of its answer
+  async function lost(lose: (landed: Response) => Response | never, query: 'ask' | 'offline' = 'ask') {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    let puts = 0
+    drive = googleDrive(testEndpoints(fake.url), async (input, init) => {
+      if (init?.method !== 'PUT') return recording(input, init)
+      puts += 1
+      if (puts === 1) return lose(await recording(input, init))
+      if (query === 'offline') throw new TypeError('fetch failed')
+      return recording(input, init)
+    })
+    sent = []
+    const bytes = Buffer.from('# spec\n')
+    const call = drive.upload(access, { remoteId: null, name: 'spec.md', parentId: root.id, mime: 'text/markdown', bytes })
+    return { call, bytes }
+  }
+  const timedOut = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError') }
+
+  it('a PUT that landed and then timed out: the session is asked, with no Bearer and no bytes, and its file is the answer', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const { call, bytes } = await lost(timedOut)
+    const result = await call
+    const [file] = fake.state().files
+    expect(fake.state().files).toHaveLength(1)
+    expect(result).toEqual({ id: file!.id, link: `${fake.url}/file/d/${file!.id}/view`, md5: createHash('md5').update(bytes).digest('hex') })
+    const [put, query] = sent.filter((s) => s.method === 'PUT')
+    expect(query!.url).toBe(put!.url)
+    expect(query!.headers).toEqual({ 'content-range': `bytes */${bytes.length}` })
+    expect(query!.body).toBe('')
+    expect(timeout.mock.calls.map((c) => c[0]).slice(-2)).toEqual([120_000, 15_000])
+  })
+
+  it('a 200 or 201 answer that is not JSON, or has no id: the session is asked too', async () => {
+    for (const landed of [
+      (r: Response) => new Response('done', { status: r.status, headers: { 'content-type': 'text/plain' } }),
+      () => new Response('{"webViewLink":"x"}', { status: 201, headers: { 'content-type': 'application/json' } }),
+    ]) {
+      const { call } = await lost(landed)
+      expect(await word(call)).toBe('ok')
+      expect(fake.state().files).toHaveLength(1)
+    }
+  })
+
+  it('a session that can’t be asked, or holds nothing, fails as before', async () => {
+    expect(await word((await lost(timedOut, 'offline')).call)).toBe('offline')
+    expect(await word((await lost(() => new Response('done', { status: 200, headers: { 'content-type': 'text/plain' } }), 'offline')).call)).toBe('refused')
+    // the bytes never arrived: the session answers 308, and nothing was made
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    let puts = 0
+    drive = googleDrive(testEndpoints(fake.url), async (input, init) => {
+      if (init?.method === 'PUT' && ++puts === 1) throw new TypeError('fetch failed')
+      return recording(input, init)
+    })
+    sent = []
+    expect(await word(drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') }))).toBe('offline')
+    expect(sent.filter((s) => s.method === 'PUT').map((s) => s.headers['content-range'])).toEqual(['bytes */1'])
+    expect(fake.state().files).toEqual([])
+    // a caller that stopped the upload asks nothing more
+    const stop = new AbortController()
+    sent = []
+    drive = googleDrive(testEndpoints(fake.url), async (input, init) => {
+      if (init?.method === 'PUT') stop.abort()
+      return recording(input, init)
+    })
+    expect(await word(drive.upload(access, { remoteId: null, name: 'b.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('b') }, stop.signal))).toBe('offline')
+    expect(sent.filter((s) => s.method === 'PUT')).toHaveLength(1)
+  })
+})
+
 describe('the rules for every request (§6.2)', () => {
   it('a session address off the upload host is upload_host, and nothing is sent to it', async () => {
     await fresh()

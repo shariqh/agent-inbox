@@ -40,7 +40,8 @@ interface FakeFile {
   bytes: Buffer | null
 }
 interface Device { code: string; userCode: string; status: 'pending' | 'approved' | 'denied' | 'expired' | 'used' }
-interface Session { fileId: string | null; name: string; parents: string[]; mime: string; length: number }
+// `done` is the file a finished session made, which a status query answers with
+interface Session { fileId: string | null; name: string; parents: string[]; mime: string; length: number; done?: string }
 export interface FakeState {
   folders: Array<{ id: string; name: string; parents: string[]; trashed: boolean }>
   files: Array<{ id: string; name: string; parents: string[]; trashed: boolean; mimeType: string; size: number; md5: string | null; sha256: string | null; revisions: number }>
@@ -243,8 +244,18 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     const sid = path.split('/').pop() ?? ''
     const session = sessions.get(sid)
     if (!session) return driveError(res, 404, 'notFound')
+    // a status query (an empty PUT with `Content-Range: bytes */<size>`): the file when the bytes
+    // arrived, else 308 with no Range (nothing received)
+    if (body.length === 0 && req.headers['content-range'] === `bytes */${session.length}`) {
+      const made = session.done === undefined ? undefined : files.get(session.done)
+      if (!made) {
+        res.writeHead(308)
+        return res.end()
+      }
+      return send(res, 200, { id: made.id, webViewLink: fileLink(made.id), md5Checksum: made.md5 })
+    }
+    if (session.done !== undefined) return driveError(res, 404, 'notFound')
     if (body.length !== session.length || Number(req.headers['content-length']) !== session.length) return driveError(res, 400, 'badContent')
-    sessions.delete(sid)
     const md5 = createHash('md5').update(body).digest('hex')
     const sha256 = createHash('sha256').update(body).digest('hex')
     const previous = session.fileId ? files.get(session.fileId) : undefined
@@ -254,6 +265,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       revisions: (previous?.revisions ?? 0) + 1, bytes: body,
     }
     files.set(id, file)
+    session.done = id
     const answer: Record<string, unknown> = { id, webViewLink: fileLink(id), md5Checksum: md5 }
     if (rule?.link !== undefined) answer.webViewLink = rule.link ?? undefined
     if (rule?.md5 !== undefined) answer.md5Checksum = rule.md5 ?? undefined

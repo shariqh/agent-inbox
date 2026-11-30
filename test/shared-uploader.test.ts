@@ -280,6 +280,22 @@ describe('outcomes (§6.5)', () => {
     expect(files()).toHaveLength(1)
   })
 
+  it.each([
+    ['times out after the bytes landed', async (landed: Promise<Response>) => { await landed; throw new Error('timeout') }],
+    ['answers 200 with a body that is not JSON', async (landed: Promise<Response>) => new Response('ok', { status: (await landed).status, headers: { 'content-type': 'text/plain' } })],
+  ])('keeps one Drive file when the PUT %s', async (_case, lose) => {
+    let puts = 0
+    const r = await rig({ fetchImpl: (input, init) => (init?.method === 'PUT' && ++puts === 1 ? lose(fetch(input, init)) : fetch(input, init)) })
+    const path = r.file('a.md')
+    r.card([path])
+    const job = r.job()
+    await job.tick()
+    r.clock.t += 31_000
+    await job.tick()
+    expect(files()).toHaveLength(1)
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0, remote_id: files()[0]!.id })
+  })
+
   it('refreshes once after a 401; a second 401 waits for a reconnect, with no attempt counted', async () => {
     const r = await rig()
     const a = r.file('a.md')

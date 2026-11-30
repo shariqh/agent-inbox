@@ -2047,7 +2047,10 @@ path, `openLinkedFile`, the same file by device and inode), read whole and hashe
 already holds with that MD5 is marked shared with no upload. Files go to `Agent Inbox/<project>/`,
 named `basename`, or `<stem> (<folder>)<ext>` when the project has that name already; folders are
 kept by id, so renaming or moving them in Drive changes nothing, and a binned root or project folder
-is made again. A replace keeps the Drive id and link. Outcomes: `offline` and `drive_busy` back off
+is made again. A replace keeps the Drive id and link. When the bytes' answer is lost (the PUT timed
+out, or its 200 was not JSON or had no id), the same attempt asks the upload session what it holds
+(an empty PUT with `Content-Range: bytes */<size>`, Google's documented status query); a file it
+names is the answer, so the retry makes no second Drive file. Outcomes: `offline` and `drive_busy` back off
 (30 s, 2, 10, 30, then 60 minutes, plus up to a second); `storage_full`, `upload_host` (an upload
 session outside the upload host) and `refused` (any other refusal, or a link outside
 `drive.google.com`/`docs.google.com`) wait 6 hours; `mismatch` (Drive's MD5 differs) backs off and

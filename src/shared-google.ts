@@ -46,6 +46,7 @@ const REFRESH_WORDS: Record<string, ProviderWord> = { '400 invalid_grant': 'inva
 
 type Json = Record<string, unknown>
 interface Answer { status: number; body: Json | null; location: string | null }
+type Uploaded = Awaited<ReturnType<SharedProvider['upload']>>
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 const seconds = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
@@ -175,6 +176,26 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
     return a.location
   }
 
+  // a finished upload's answer: the file, when it carries an id
+  const fileOf = (a: Answer): Uploaded | null => {
+    const id = a.body?.id
+    return typeof id === 'string' && DRIVE_ID.test(id) ? { id, link: text(a.body?.webViewLink), md5: text(a.body?.md5Checksum) } : null
+  }
+  /**
+   * After the bytes' answer was lost (it timed out, was not JSON or had no id), what the session
+   * holds: an empty PUT with `Content-Range: bytes *\/<size>`, Google's status query for a resumable
+   * session. Its 200 or 201 carries the file, so a retry does not make a second one; null when it
+   * can't be asked or the upload is incomplete.
+   */
+  async function sessionFile(session: string, size: number, signal?: AbortSignal): Promise<Uploaded | null> {
+    try {
+      const a = await send(session, { method: 'PUT', headers: { 'content-range': `bytes */${size}` }, body: '' }, signal)
+      return a.status === 200 || a.status === 201 ? fileOf(a) : null
+    } catch {
+      return null
+    }
+  }
+
   return {
     kind: 'google-drive',
     label: 'Google Drive',
@@ -250,8 +271,19 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
       for (let attempt = 0; ; attempt++) {
         const session = await startSession(access, u, replaceId, signal)
         // the bytes go to the session address alone: no Bearer
-        const a = await send(session, { method: 'PUT', headers: { 'content-type': u.mime, 'content-length': String(u.bytes.length) }, body: new Uint8Array(u.bytes), put: true }, signal)
-        if (a.status === 200 || a.status === 201) return { id: driveId(a.body?.id), link: text(a.body?.webViewLink), md5: text(a.body?.md5Checksum) }
+        let a: Answer
+        try {
+          a = await send(session, { method: 'PUT', headers: { 'content-type': u.mime, 'content-length': String(u.bytes.length) }, body: new Uint8Array(u.bytes), put: true }, signal)
+        } catch (error) {
+          const held = signal?.aborted ? null : await sessionFile(session, u.bytes.length, signal)
+          if (held !== null) return held
+          throw error
+        }
+        if (a.status === 200 || a.status === 201) {
+          const file = fileOf(a) ?? (await sessionFile(session, u.bytes.length, signal))
+          if (file !== null) return file
+          throw new ProviderError('refused')
+        }
         if (a.status !== 404) throw refusal(a)
         if (attempt > 0) throw new ProviderError('busy')
       }

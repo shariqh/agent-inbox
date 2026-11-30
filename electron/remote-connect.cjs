@@ -168,10 +168,16 @@ function createRemoteConnect(options = {}) {
     distrust()
   }
 
+  // Ends with the connection state: the version probe in flight carries its signal, so a stop, a forget
+  // or a new hub does not leave its request, with the device header, open for up to the probe's 15 s.
+  let stateAbort = new AbortController()
+
   function newState() {
     clearSecret()
     epoch += 1
     missingSince = null
+    stateAbort.abort()
+    stateAbort = new AbortController()
   }
 
   const hubConnection = (state, reason) => ({ mode: 'hub', id: hub.id, label: hub.label, state, reason, version: lastOnlineVersion })
@@ -389,7 +395,7 @@ function createRemoteConnect(options = {}) {
   async function requestVersion(snapshot) {
     let response
     try {
-      response = await hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS })
+      response = await hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS, signal: stateAbort.signal })
     } catch (error) {
       // held back since the node check (a kick, a stop, a forget): nothing was sent
       if (error?.code === 'not_hub_origin') return { state: 'held' }

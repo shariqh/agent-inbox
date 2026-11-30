@@ -2387,9 +2387,38 @@ describe('slow links, step 3: the version probe has 15 seconds (#669, 1a)', () =
 
   it('still sends the probe through hubFetch only, with the header, no redirect and one signal for the headers and the body', async () => {
     const code = readFileSync(new URL('../electron/remote-connect.cjs', import.meta.url), 'utf8')
-    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS })")
+    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS, signal: stateAbort.signal })")
     expect(code).toContain('const PROBE_TIMEOUT_MS = 15_000')
     expect(code).toContain('const FETCH_TIMEOUT_MS = 5_000')
+  })
+})
+
+describe('slow links, step 3: a probe in flight is aborted when its connection state ends (#669, F6)', () => {
+  it.each(['stop', 'forget'] as const)('%s() aborts the version probe that is still connecting, so its request does not outlive it', async (action) => {
+    const h = await connected()
+    const signals: (AbortSignal | null | undefined)[] = []
+    const slow = fakeFetch({
+      pair: pairOk,
+      version: (_url, init) => {
+        signals.push(init.signal)
+        // a real fetch fails with the signal's reason when the signal aborts
+        return new Promise<Response>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true }))
+      },
+    })
+    const again = createRemoteConnect({
+      filePath: h.filePath, execFile: fakeTailscale({ peers: { raw: peersText() } }), exists: cliExists, fetch: slow,
+      safeStorage: fakeSafeStorage(), platform: 'darwin', hostname: () => 'laptop', now: () => 0,
+    })
+    const probing = again.probeHub()
+    await until(() => signals.length === 1)
+    expect(signals[0]!.aborted).toBe(false)
+    if (action === 'stop') again.stop()
+    else void again.forget(h.id)
+    await until(() => signals[0]!.aborted)
+    expect(signals[0]!.aborted).toBe(true)
+    // the aborted probe's answer is dropped: it changes nothing
+    expect(await probing).toEqual({ ok: false, reason: 'changed' })
+    expect(again.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
   })
 })
 

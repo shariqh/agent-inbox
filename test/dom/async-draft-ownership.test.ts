@@ -82,6 +82,14 @@ function failSecondPost(match: string, status: number): void {
   }
 }
 
+// #669: while a press of an ask is in flight, a press of any control of that ask sends nothing.
+// A second answer can still overlap the first through the row's ★, which is not a press and
+// sends after its 5 s undo, so the intent rules below are exercised that way.
+async function starWhileInFlight(id: string): Promise<void> {
+  click(row(id)!.querySelector('.star-btn'))
+  await vi.advanceTimersByTimeAsync(5000)
+}
+
 function boardPanelInput(rowId: string): HTMLInputElement {
   return document.querySelector<HTMLInputElement>(
     `#boards [data-row-id="${rowId}"] + .row-panel-row .reply-input`,
@@ -247,13 +255,14 @@ describe('async draft ownership', () => {
     expect(document.querySelector('.stale-drafts-fold')?.textContent).toContain('newer draft B')
   })
 
-  it('starts same-item replies immediately and lets the store reject a late older intent', async () => {
+  it('holds a second option press while the first is in flight, and the store rejects a late older intent', async () => {
     db = freshDb()
     const id = insertItem(db, {
       ...AGENT,
       kind: 'question',
       title: 'Transport order',
-      options: [{ label: 'Intent A' }, { label: 'Intent B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Intent A' }, { label: 'Intent B', recommended: true }],
     })
     await bootApp(db)
     click(row(id))
@@ -261,8 +270,10 @@ describe('async draft ownership', () => {
 
     const held = holdFirstPost(`/items/${id}/reply`)
     click(buttonLabelled('Intent A', row(id)!))
-    click(buttonLabelled('Intent B', row(id)!))
+    click(row(id)!.querySelector('.opt-pill.rec'))
     await vi.advanceTimersByTimeAsync(0)
+    expect(held.started(), 'the second pill is held (#669)').toBe(1)
+    await starWhileInFlight(id)
     const startedBeforeRelease = held.started()
     const storedBeforeRelease = getItem(db, id)?.reply
     held.release()
@@ -330,16 +341,20 @@ describe('async draft ownership', () => {
       ...AGENT,
       kind: 'question',
       title: 'Latest failure',
-      options: [{ label: 'Intent A' }, { label: 'Intent B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Intent A' }, { label: 'Intent B', recommended: true }],
     })
     await bootApp(db)
     click(row(id))
     await settle()
 
     expectConsoleError(new RegExp(`/items/${id}/reply failed: HTTP 503`))
+    // the first answer is held and lands after the second, which fails
+    const held = holdFirstPost(`/items/${id}/reply`)
     failSecondPost(`/items/${id}/reply`, 503)
     click(buttonLabelled('Intent A', row(id)!))
-    click(buttonLabelled('Intent B', row(id)!))
+    await starWhileInFlight(id)
+    held.release()
     await settle()
 
     expect(getItem(db, id)?.reply).toBe('Intent A')
@@ -875,7 +890,8 @@ describe('async draft ownership', () => {
       ...AGENT,
       kind: 'question',
       title: 'Definitively stale recovery',
-      options: [{ label: 'Newer B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Newer B', recommended: true }],
     })
     insertItem(db, { ...AGENT, kind: 'question', title: 'Review target' })
     await bootApp(db)
@@ -899,8 +915,10 @@ describe('async draft ownership', () => {
     type(answerInput(id), 'Submission A')
     click(buttonLabelled('Send', row(id)!))
     await vi.advanceTimersByTimeAsync(0)
-    click(buttonLabelled('Newer B', row(id)!))
+    click(row(id)!.querySelector('.opt-pill.rec'))
     await vi.advanceTimersByTimeAsync(0)
+    expect(count, 'Newer B’s own pill is held while Send is in flight (#669)').toBe(1)
+    await starWhileInFlight(id)
     expect(count).toBe(2)
 
     removeAnswerEditor(db, id)
@@ -929,7 +947,8 @@ describe('async draft ownership', () => {
       ...AGENT,
       kind: 'question',
       title: 'Immutable recovery owner',
-      options: [{ label: 'Newer B' }],
+      detail: 'Choose one.',
+      options: [{ label: 'Newer B', recommended: true }],
     })
     insertItem(db, { ...AGENT, kind: 'question', title: 'Review target' })
     await bootApp(db)
@@ -956,8 +975,10 @@ describe('async draft ownership', () => {
     type(answerInput(id), 'Submission A')
     click(buttonLabelled('Send', row(id)!))
     await vi.advanceTimersByTimeAsync(0)
-    click(buttonLabelled('Newer B', row(id)!))
+    click(row(id)!.querySelector('.opt-pill.rec'))
     await vi.advanceTimersByTimeAsync(0)
+    expect(count, 'Newer B’s own pill is held while Send is in flight (#669)').toBe(1)
+    await starWhileInFlight(id)
     expect(count).toBe(2)
 
     removeAnswerEditor(db, id)

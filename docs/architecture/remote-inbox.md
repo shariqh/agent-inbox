@@ -1976,6 +1976,15 @@ first and only provider; the words stay generic ("shared location") so another c
 the hub core: no screen draws it yet, and nothing leaves the hub until someone connects and turns a
 project on.
 
+**Whose it is** (the owner, 2026-11-30, so a setup is never repeated per Mac). The shared location
+belongs to the Inbox, not to a Mac: one sign-in, held by the hub. Setting it up from any Mac that
+opens this Inbox sets it up for all of them; no Mac that shows another Mac's Inbox stores a Google
+value of its own, and nothing about it is configured per connecting Mac. Any Mac retrieves a copy
+by its link, opened in that Mac's own browser; all it needs is a browser signed in to the same
+Google account. Every write goes through the hub: every upload is done by the hub's job, of the
+files cards name, which live on the hub. A later piece may add files sent from the Mac a person sits
+at; it would extend the rule's one list of places, and nothing else here is designed for it.
+
 **What it is, and what it is not.** Agent Inbox copies files with fixed program code, using your
 own Google sign-in and the drive.file permission; no AI model chooses the files, the folder or the
 calls. It is not an agent, not AI access to Drive and not an MCP tool: no agent uploads, no tool
@@ -2003,8 +2012,11 @@ job's lease. `shared_copies`, one per real path: its project, its Drive name (ch
 state (`waiting`, `uploading`, `shared`, `failed`), the failure word, the Drive id and link, the
 size, mtime and MD5 last confirmed, the attempts and the next try. `shared_links`, one per card path,
 pointing at its copy. A copy no link names is deleted unless Drive holds it, so a card naming it
-again replaces the same Drive file. Disconnect forgets the account, the folders and every copy and
-link; the projects and the day's counts stay.
+again replaces the same Drive file. A copy Drive does not hold yet, whose first project no longer
+names it, moves to the project of its oldest remaining link (and chooses its name again), so a
+project that is turned off never becomes a Drive folder; a copy Drive holds stays in its folder.
+Disconnect forgets the account, the folders and every copy and link; the projects and the day's
+counts stay.
 
 **The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's device flow: Connect
 asks for a code, the person enters it on any device, the service polls at Google's interval (+5 s
@@ -2072,10 +2084,22 @@ decided on 2026-11-30 that a paired Mac may set it up too; the PR that draws the
 four. Agents read the copies: `pending` items and rows and a titled `board_get`'s rows gain
 `shared_files` (`withSharedFiles` in `src/shape.ts`, from `listSharedFilesFor`) where a copy exists.
 
-**Left out**: other providers; sharing or deleting copies (they stay in Drive after Disconnect, and
-a new Connect makes a second Agent Inbox folder); more types than #634's 15; agent-requested uploads;
-resumable sessions across a restart (a suspended viewer can leave a rare duplicate); files named only
-in history, replies or annotations.
+**Left out, and what each cut costs:**
+
+- Other providers; sharing; deleting or tidying copies: links open only for the owner; copies stay
+  in Drive after Disconnect, and a new Connect makes a second Agent Inbox folder.
+- More types than #634's 15; agent-requested uploads, MCP tools, Google's MCP servers, `gwscli`.
+- Folder search by tag: a lost database means a second Agent Inbox folder.
+- The incremental scan: more file system calls per change on a large Inbox.
+- Rows for paths the rule skips, `capped`, `gone`, separate unreadable reasons, account switching:
+  no trace of paths never tried; "waits for tomorrow" only in Settings; one can't-read sentence; a
+  Disconnect to switch accounts.
+- `shared_location: 'on'` on write results; chip titles and cases; other architecture doc
+  additions: no write-time hint; reasons only in Settings and to agents; fewer cross-links.
+- Phone access; proxy support; a card asking a remote owner to reconnect.
+- Resumable sessions across a restart: a suspended viewer can leave a rare duplicate.
+- Files named only in history, replies or annotations; links past the newest 2,000 on the page;
+  copying again after the root is binned (old links break).
 
 **Not checked with a real Google account yet** (the owner's step, after the screens ship): that
 copies still arrive after the Agent Inbox folder is renamed and moved; that file and folder links

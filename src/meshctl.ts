@@ -81,8 +81,8 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { createServer as createNetServer } from 'node:net'
 import type { LookupFunction } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { MESH_SCHEMA, MODEL_NAME, SERVERS_MAX, SERVERS_REASONS, SERVER_NAME, baseUrlRefusal, cardCopyFile, inTailnet, isClaudeServer, isKeySource, keyKind, loopbackPort, meshDir, meshFile, readCardCopy, readMesh, readPrivate, readServers, readTokenFile, removeCardCopy, requestPostEndpoint, serversFile, serversText, writeCardCopy, cardsFolderRefused } from './mesh-config.js'
-import type { KeySource, MeshDocument, MeshRead, ServerEntry } from './mesh-config.js'
+import { CLAUDE_MODELS, COPILOT_MODEL_RULE, MESH_SCHEMA, MODEL_NAME, SERVERS_MAX, SERVERS_REASONS, SERVER_NAME, baseUrlRefusal, cardCopyFile, inTailnet, isKeySource, keyKind, kindOf, modelFits, loopbackPort, meshDir, meshFile, readCardCopy, readMesh, readPrivate, readServers, readTokenFile, removeCardCopy, requestPostEndpoint, serversFile, serversText, writeCardCopy, cardsFolderRefused } from './mesh-config.js'
+import type { KeySource, MeshDocument, MeshRead, ServerEntry, ServerKindName } from './mesh-config.js'
 import { addSummary, cardEndpoint, cardSha256, cardSummary, checkedCard, fetchAddedCard, placeRefusal, reachOf, signatureRefusal, signedLine, type CardSummary } from './mesh-add.js'
 import { BUILT_IN_AGENTS, addedEntry, addedPlace, idFromName, idRefusal } from './mesh-entry.js'
 import { THUMBPRINT } from './card-signature.js'
@@ -137,6 +137,7 @@ const USAGE = `usage: agent-inbox-meshctl status
        agent-inbox-meshctl server add <name> --base-url <url> (--key-file <path> | --key-env <NAME> | --no-key) [--apply]
        agent-inbox-meshctl server add <name> --from unslop|unslop-code [--move] [--apply]
        agent-inbox-meshctl server add <name> --claude-code [--apply]
+       agent-inbox-meshctl server add <name> --copilot [--apply]
        agent-inbox-meshctl server set <name> [--base-url <url>] [--key-file <path> | --key-env <NAME> | --no-key] [--apply]
        agent-inbox-meshctl server remove <name> [--apply]
        agent-inbox-meshctl server check <name> [--json]
@@ -170,6 +171,11 @@ server add <name> --claude-code adds Claude Code on this Mac: no address and no 
 run the claude program in print mode (the text goes to Anthropic through your Claude sign-in), its
 models are haiku, sonnet and opus (sonnet unless --model says otherwise), and server check reads
 only whether claude is signed in. No command prints the claude program's path.
+server add <name> --copilot adds Copilot on this Mac: no address and no key; its model calls run the
+copilot program with no tools (each call sends the agent's instructions and text to GitHub Copilot,
+on your Copilot plan), --model is a model name it needs (the one Copilot shows under /model), and
+server check finds the program and its version but cannot check its sign-in. No command prints the
+copilot program's path.
 enable --request-post copies the per-device bearer token from --token-file (never printed);
 the endpoint is ${ENDPOINT_RULE}; a tailnet name must be on this Mac's tailnet (read from
 tailscale status), never another tailnet or a Funnel host (docs/request-post.md).
@@ -528,8 +534,6 @@ const objectOf = (value: unknown): Record<string, unknown> | undefined =>
 const LOCAL_AGENTS = ['unslop', 'unslop-code'] as const
 type LocalAgent = typeof LOCAL_AGENTS[number]
 type BackendChoice = { server?: string; model?: string }
-/** The models of a Claude Code server, as `--model` takes them. */
-const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus']
 const profileFile = (dir: string, agent: LocalAgent): string => join(dir, 'mesh', 'wrappers', `${agent}.json`)
 const SERVER_NAME_RULE = 'a server name is 1 to 40 lower-case letters, digits or "-", starting with a letter or digit'
 
@@ -592,7 +596,12 @@ function serverUsers(dir: string): { on: Map<string, string[]>; kept: Map<string
 
 /** One line per server, for `server list` and `status`: its name, address, key kind and the agents naming it. */
 const serverLine = (name: string, entry: ServerEntry, agents: string[]): string =>
-  `Server ${name}: ${isClaudeServer(entry) ? 'Claude Code on this Mac' : `${entry.baseUrl}; key: ${keyKind(entry)}`}; agents: ${agents.length ? agents.join(', ') : 'none'}.`
+  `Server ${name}: ${'kind' in entry ? KIND_WORDS[entry.kind] : `${entry.baseUrl}; key: ${keyKind(entry)}`}; agents: ${agents.length ? agents.join(', ') : 'none'}.`
+/** What `server list` and `status` call a server of each kind. */
+const KIND_WORDS: Record<ServerKindName, string> = { 'claude-code': 'Claude Code on this Mac', copilot: 'Copilot on this Mac' }
+/** enable's refusal for a Copilot server with no model (a sentence; refuse adds the full stop). */
+const MODEL_MALFORMED = 'a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-"'
+const COPILOT_NEEDS_MODEL = 'A Copilot server needs --model with a model name, for example the one Copilot shows under /model'
 
 /**
  * The profile with `server` in place of its inline baseUrl and apiKey (when a server is given) and
@@ -806,34 +815,51 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
   const sName = show(sFile)
   // enable's --server and --model (D5): the server must be in servers.json, the model a plain name
   // a Claude Code server (Claude Code D2) takes haiku, sonnet or opus only: with no --model, a
-  // profile's model is kept when it is already one of them, else it becomes sonnet. Without
-  // --server the rule holds for the server the profile will name: the one it names now, or, for a
-  // new profile, the one it copies from `copyFrom` (unslop's profile, for enable --unslop-code)
+  // profile's model is kept when it is already one of them, else it becomes sonnet. A Copilot
+  // server takes any plain name that does not start with "-" and needs one: with no --model, a
+  // profile's name is kept only when its server is already a Copilot server (sonnet kept from Claude
+  // Code, or a local model's name, would fail every call), else it is refused. Without --server the rule holds for the server the profile will
+  // name: the one it names now, or, for a new profile, the one it copies from `copyFrom` (unslop's
+  // profile, for enable --unslop-code)
   const backendChoice = (profilePath: string, copyFrom?: string): BackendChoice | { refused: string } => {
     const server = values.get('--server')
     const model = values.get('--model')
-    if (model !== undefined && !MODEL_NAME.test(model)) return { refused: 'a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-"' }
+    if (model !== undefined && !MODEL_NAME.test(model)) return { refused: MODEL_MALFORMED }
     if (server === undefined) {
-      if (model === undefined || CLAUDE_MODELS.includes(model)) return { model }
+      if (model !== undefined && CLAUDE_MODELS.includes(model)) return { model }
       const existing = readProfile(profilePath)
       const copied = existing === 'missing' && copyFrom !== undefined ? unslopBackend(copyFrom) : undefined
       const named = typeof existing === 'object' ? namedServer(existing.p) : copied && 'server' in copied ? copied.server : undefined
-      return named !== undefined && claudeServer(named) ? { refused: `the server ${named} is Claude Code on this Mac: its models are haiku, sonnet and opus` } : { model }
+      const kind = named === undefined ? undefined : serverKind(named)
+      if (model !== undefined && kind === 'claude-code') return { refused: `the server ${named} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+      // the name passed MODEL_NAME above: a Copilot refusal here is one that starts with "-"
+      if (model !== undefined && kind === 'copilot' && !modelFits(kind, model)) return { refused: COPILOT_MODEL_RULE }
+      // a new profile copying a Copilot server would otherwise get the template's model
+      if (model === undefined && kind === 'copilot' && existing === 'missing') return { refused: COPILOT_NEEDS_MODEL }
+      return { model }
     }
     if (!SERVER_NAME.test(server)) return { refused: SERVER_NAME_RULE }
     const read = readServers(dir)
     if (read.kind === 'refused') return { refused: `${sName} ${SERVERS_REASONS[read.reason]}` }
     if (read.kind === 'missing' || !Object.hasOwn(read.servers, server)) return { refused: `the server ${server} is not in ${sName}: meshctl server add ${server} adds it` }
-    if (!isClaudeServer(read.servers[server]!)) return { server, model }
-    if (model !== undefined) return CLAUDE_MODELS.includes(model) ? { server, model } : { refused: `the server ${server} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+    const kind = kindOf(read.servers[server]!)
+    if (kind === 'address') return { server, model }
+    if (model !== undefined) {
+      if (modelFits(kind, model)) return { server, model }
+      return { refused: kind === 'copilot' ? COPILOT_MODEL_RULE : `the server ${server} is Claude Code on this Mac: its models are haiku, sonnet and opus` }
+    }
     const existing = readProfile(profilePath)
-    const kept = typeof existing === 'object' && typeof existing.p['model'] === 'string' && CLAUDE_MODELS.includes(existing.p['model'])
+    const kept = typeof existing === 'object' && modelFits(kind, existing.p['model'])
+    if (kind === 'copilot') {
+      const from = typeof existing === 'object' ? namedServer(existing.p) : undefined
+      return kept && from !== undefined && serverKind(from) === 'copilot' ? { server, model: undefined } : { refused: COPILOT_NEEDS_MODEL }
+    }
     return { server, model: kept ? undefined : 'sonnet' }
   }
-  /** Whether `server` is a Claude Code server in servers.json. */
-  const claudeServer = (server: string): boolean => {
+  /** The kind of the server `server` in servers.json, or undefined when it holds none by that name. */
+  const serverKind = (server: string): ServerKindName | 'address' | undefined => {
     const read = readServers(dir)
-    return read.kind === 'present' && Object.hasOwn(read.servers, server) && isClaudeServer(read.servers[server]!)
+    return read.kind === 'present' && Object.hasOwn(read.servers, server) ? kindOf(read.servers[server]!) : undefined
   }
   // the one change enable makes to an existing profile (D5): server and model set, the inline
   // baseUrl and apiKey removed, every other key kept, a backup beside it; it names keys, never values
@@ -872,7 +898,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
         if (value === undefined || opts.has(arg)) return usage()
         opts.set(arg, value)
       } else if (arg.startsWith('-')) {
-        if (switches.has(arg) || !['--apply', '--json', '--no-key', '--move', '--claude-code'].includes(arg)) return usage()
+        if (switches.has(arg) || !['--apply', '--json', '--no-key', '--move', '--claude-code', '--copilot'].includes(arg)) return usage()
         switches.add(arg)
       } else names.push(arg)
     }
@@ -880,7 +906,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
     const allowed = {
       list: [[], ['--json']],
       add: [['--base-url', '--key-file', '--key-env', '--from'],
-        ['--apply', '--json', '--no-key', '--move', '--claude-code']],
+        ['--apply', '--json', '--no-key', '--move', '--claude-code', '--copilot']],
       set: [['--base-url', '--key-file', '--key-env'], ['--apply', '--json', '--no-key']],
       remove: [[], ['--apply', '--json']],
     }
@@ -895,8 +921,8 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
       const users = serverUsers(dir).on
       const listed = read.kind === 'present' ? read.servers : {}
       const rows = Object.entries(listed).map(([name, entry]) => ({
-        // a Claude Code row keeps baseUrl "" and key "none", the shape an older app's bridge requires
-        name, kind: isClaudeServer(entry) ? 'claude-code' : 'http', baseUrl: isClaudeServer(entry) ? '' : entry.baseUrl, key: keyKind(entry), agents: users.get(name) ?? [],
+        // a Claude Code or Copilot row keeps baseUrl "" and key "none", the shape an older app's bridge requires
+        name, kind: 'kind' in entry ? entry.kind : 'http', baseUrl: 'kind' in entry ? '' : entry.baseUrl, key: keyKind(entry), agents: users.get(name) ?? [],
       }))
       const inline = LOCAL_AGENTS.filter((agent) => {
         const profile = readProfile(profileFile(dir, agent))
@@ -930,10 +956,11 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
     // the key option of add and set: a key source, null for --no-key, undefined when none is given
     const keyGiven = [opts.has('--key-file'), opts.has('--key-env'), switches.has('--no-key')].filter(Boolean).length
     if (keyGiven > 1) return usage()
-    // --claude-code (Claude Code D2) stands alone: no address, no key option, no --from (add's only
-    // value options) and no --move
+    // --claude-code (Claude Code D2) and --copilot stand alone: no address, no key option, no --from
+    // (add's only value options), no --move and not each other
     const claude = switches.has('--claude-code')
-    if (claude && (opts.size || switches.has('--no-key') || switches.has('--move'))) return usage()
+    const copilot = switches.has('--copilot')
+    if ((claude || copilot) && (opts.size || switches.has('--no-key') || switches.has('--move') || (claude && copilot))) return usage()
     let key: KeySource | null | undefined
     if (opts.has('--key-file')) {
       const bad = keyFileRefusal(opts.get('--key-file')!)
@@ -948,7 +975,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
 
     if (sub === 'add') {
       const from = opts.get('--from')
-      if (!claude && (from === undefined ? url === undefined || !keyGiven || switches.has('--move') : url !== undefined || keyGiven)) return usage()
+      if (!claude && !copilot && (from === undefined ? url === undefined || !keyGiven || switches.has('--move') : url !== undefined || keyGiven)) return usage()
       if (Object.hasOwn(current, server)) return refuse(`the server ${server} is already in ${sName}: meshctl server set changes it`)
       if (Object.keys(current).length >= SERVERS_MAX) return refuse(`${sName} already holds ${SERVERS_MAX} servers, the most it may`)
       const steps: Step[] = []
@@ -960,6 +987,11 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
       if (claude) {
         entry = { kind: 'claude-code' }
         steps.push(create('Claude Code on this Mac (its model calls run the claude program; the text goes to Anthropic)', ': Claude Code on this Mac', ':'))
+      } else if (copilot) {
+        entry = { kind: 'copilot' }
+        const step = create('Copilot on this Mac (its model calls run the copilot program)', ': Copilot on this Mac', ':')
+        // the preview says in one line what leaves the Mac, and to whom
+        steps.push({ ...step, dry: `${step.dry} Each call sends the agent's instructions and text to GitHub Copilot, on your Copilot plan.` })
       } else if (from === undefined) {
         if (urlBad) return refuse(urlBad)
         entry = { baseUrl: url!, ...(key ? { apiKey: key } : {}) }
@@ -999,7 +1031,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
       if (url === undefined && !keyGiven) return usage()
       if (!Object.hasOwn(current, server)) return refuse(`the server ${server} is not in ${sName}: meshctl server add adds it`)
       const old = current[server]!
-      if (isClaudeServer(old)) return refuse(`the server ${server} is Claude Code on this Mac: it has no address or key to change`)
+      if ('kind' in old) return refuse(`the server ${server} is ${KIND_WORDS[old.kind]}: it has no address or key to change`)
       if (urlBad) return refuse(urlBad)
       const apiKey = keyGiven ? key ?? undefined : old.apiKey
       const entry = { baseUrl: url ?? old.baseUrl, ...(apiKey ? { apiKey } : {}) }
@@ -1389,7 +1421,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
     // --server names a server; without it the profile takes unslop's backend, inline or the server it names (D5)
     const backend: Backend | undefined = choice.server !== undefined ? { server: choice.server } : unslopBackend(paths.profile)
     // a Claude Code server taken from unslop's profile, with no --model, gets sonnet (Claude Code D2)
-    const copiedClaude = choice.server === undefined && choice.model === undefined && backend !== undefined && 'server' in backend && claudeServer(backend.server)
+    const copiedClaude = choice.server === undefined && choice.model === undefined && backend !== undefined && 'server' in backend && serverKind(backend.server) === 'claude-code'
     const template = codeProfileTemplate(start, backend, copiedClaude ? 'sonnet' : choice.model)
     // the dry run shows where the backend comes from, never the URL or the key source
     const hidden = '(taken from the unslop profile; not printed)'

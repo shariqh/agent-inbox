@@ -124,7 +124,9 @@ Any other key, a value of the wrong type, or text that is not well-formed Unicod
 
 Take the server from what \`~/.agent-inbox/bin/meshctl server list\` prints; never invent one. If it
 lists none, tell the person to add a model server first and stop. For a server at an address, run
-\`~/.agent-inbox/bin/meshctl server check <server>\` and pick a model it lists.
+\`~/.agent-inbox/bin/meshctl server check <server>\` and pick a model it lists. For a Copilot server
+(\`server list\` says \`Copilot on this Mac\`), ask the person which model to use, the name Copilot
+shows under \`/model\`, and never invent one: each try is a paid call on the person's Copilot plan.
 
 Never put a key, a token, a password or any other secret in the card file: meshctl refuses it, and
 the instructions go to the model server on every call. Keep private and customer material out too.

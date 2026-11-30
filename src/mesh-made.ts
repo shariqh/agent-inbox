@@ -7,16 +7,15 @@
 // to the same verdicts in the same words), and the readers status, remove, server and call use.
 // Node core and the config reader only; only meshctl imports it.
 import { join } from 'node:path'
-import { MODEL_NAME, SERVER_NAME, isClaudeServer, readPrivate, readServers } from './mesh-config.js'
+import { COPILOT_MODEL_RULE, SERVER_NAME, kindOf, modelFits, readPrivate, readServers, type ServerKindName } from './mesh-config.js'
 
 export type MadeCard = { name: string; description: string; instructions: string; server: string; model: string }
-/** What servers.json holds under a name: a Claude Code server, an address server, or nothing. */
-export type ServerKind = (name: string) => 'claude-code' | 'address' | undefined
+/** What servers.json holds under a name: a Claude Code or Copilot server, an address server, or nothing. */
+export type ServerKind = (name: string) => ServerKindName | 'address' | undefined
 
 export const CARD_FILE_MAX = 64 * 1024
 const ID = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
 const KEYS = ['name', 'description', 'instructions', 'server', 'model'] as const
-const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus']
 const ONE_LINE_BAD = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/
 const TEXT_BAD = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/
 const INSTRUCTIONS_MAX = 16384
@@ -37,8 +36,8 @@ const RULES = {
 /**
  * A card file (or, with `stored`, a stored description) for the agent `id`: one JSON object with
  * exactly name, description, instructions, server and model (optional for a Claude Code server,
- * where it is sonnet; a stored description also has `"schema": 1` and always its model). A
- * refusal names the key and the rule, never a value.
+ * where it is sonnet; a plain name for any other server, Copilot's included; a stored description
+ * also has `"schema": 1` and always its model). A refusal names the key and the rule, never a value.
  */
 export function parseMadeCard(text: string, id: string, kind: ServerKind, stored = false): { card: MadeCard } | { refused: string } {
   const what = stored ? 'the description' : 'the card file'
@@ -67,14 +66,16 @@ export function parseMadeCard(text: string, id: string, kind: ServerKind, stored
   if (serverKind === undefined) return { refused: RULES.noServer }
   const claude = serverKind === 'claude-code'
   if (model === undefined && !claude) return { refused: RULES.needsModel }
-  if (model !== undefined && (typeof model !== 'string' || !(claude ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model)))) return { refused: claude ? RULES.claudeModel : RULES.model }
+  if (model !== undefined && !modelFits(serverKind, model)) {
+    return { refused: claude ? RULES.claudeModel : serverKind === 'copilot' && typeof model === 'string' && model.startsWith('-') ? COPILOT_MODEL_RULE : RULES.model }
+  }
   return { card: { name, description: description.trim(), instructions, server, model: (model as string | undefined) ?? 'sonnet' } }
 }
 
 /** The kinds of the servers in `<dir>/mesh/servers.json`; none when it is missing or refused. */
 export function serverKinds(dir: string): ServerKind {
   const read = readServers(dir)
-  return (name) => (read.kind === 'present' && Object.hasOwn(read.servers, name) ? (isClaudeServer(read.servers[name]!) ? 'claude-code' : 'address') : undefined)
+  return (name) => (read.kind === 'present' && Object.hasOwn(read.servers, name) ? kindOf(read.servers[name]!) : undefined)
 }
 
 /** A made agent's files: its description, its start profile and its start log. */

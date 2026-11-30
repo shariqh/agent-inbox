@@ -230,15 +230,20 @@ export const SERVERS_SCHEMA = 1
 const SERVERS_FILE_MAX = 64 * 1024
 export const SERVERS_MAX = 32
 export const SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
-/** A model name, as `enable --model` takes it and `server check` lists it. */
+/** A model name, as `enable --model` takes it and `server check` lists it: the rule for an address server's model and a Copilot server's. */
 export const MODEL_NAME = /^[A-Za-z0-9._:/-]{1,64}$/
+/** The models of a Claude Code server, as `--model` takes them. */
+export const CLAUDE_MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 const PRINTABLE = /^[^\x00-\x1f\x7f]{0,4096}$/
 export const serversFile = (dir: string): string => join(dir, 'mesh', 'servers.json')
 
 export type KeySource = { file: string } | { command: string[] } | { env: string }
-/** A model server: an address with an optional key source, or Claude Code on this Mac (no address, no key). */
-export type ServerEntry = { baseUrl: string; apiKey?: KeySource } | { kind: 'claude-code' }
+/** The kinds of model server that run a program on this Mac: no address, no key. */
+export const SERVER_KINDS = ['claude-code', 'copilot'] as const
+export type ServerKindName = (typeof SERVER_KINDS)[number]
+/** A model server: an address with an optional key source, or a kind (Claude Code or Copilot on this Mac). */
+export type ServerEntry = { baseUrl: string; apiKey?: KeySource } | { [K in ServerKindName]: { kind: K } }[ServerKindName]
 export type ServersReason = 'not-regular' | 'not-private' | 'too-large' | 'unreadable' | 'not-json' | 'not-object' | 'no-schema' | 'newer-schema'
   | 'unknown-key' | 'no-servers' | 'too-many' | 'bad-name' | 'bad-entry' | 'bad-kind' | 'bad-base-url' | 'bad-api-key'
 export type ServersRead =
@@ -301,12 +306,20 @@ export function isKeySource(value: unknown): value is KeySource {
   return false
 }
 
-/** Whether `entry` is Claude Code on this Mac: its model calls run the claude program, with no address and no key. */
-export const isClaudeServer = (entry: ServerEntry): entry is { kind: 'claude-code' } => 'kind' in entry
+/** A server's kind by its value: 'address' for a server at an address. */
+export const kindOf = (entry: ServerEntry): ServerKindName | 'address' => ('kind' in entry ? entry.kind : 'address')
+/**
+ * Whether `model` is one a server of `kind` takes: haiku, sonnet or opus for Claude Code, else a plain
+ * name, which for Copilot (it reaches `--model`) never starts with "-".
+ */
+export const modelFits = (kind: ServerKindName | 'address', model: unknown): model is string =>
+  typeof model === 'string' && (kind === 'claude-code' ? CLAUDE_MODELS.includes(model) : MODEL_NAME.test(model) && !(kind === 'copilot' && model.startsWith('-')))
+/** The words for a Copilot model name refused because it starts with "-" (one that reads as a switch). */
+export const COPILOT_MODEL_RULE = 'a Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-"'
 
 /** The kind of a server's key source, the only thing about it meshctl prints. */
 export const keyKind = (entry: ServerEntry): 'file' | 'command' | 'env' | 'none' =>
-  isClaudeServer(entry) || entry.apiKey === undefined ? 'none' : 'file' in entry.apiKey ? 'file' : 'command' in entry.apiKey ? 'command' : 'env'
+  'kind' in entry || entry.apiKey === undefined ? 'none' : 'file' in entry.apiKey ? 'file' : 'command' in entry.apiKey ? 'command' : 'env'
 
 /** The servers in `text` by the one rule, or the first rule it breaks. */
 export function parseServers(text: string): { ok: true; servers: Record<string, ServerEntry> } | { ok: false; reason: ServersReason } {
@@ -334,8 +347,9 @@ export function parseServers(text: string): { ok: true; servers: Record<string, 
     const e = entry as Record<string, unknown>
     if (Object.keys(e).some((key) => key !== 'baseUrl' && key !== 'apiKey' && key !== 'kind')) return { ok: false, reason: 'unknown-key' }
     if (Object.hasOwn(e, 'kind')) {
-      if (e['kind'] !== 'claude-code' || Object.hasOwn(e, 'baseUrl') || Object.hasOwn(e, 'apiKey')) return { ok: false, reason: 'bad-kind' }
-      servers[name] = { kind: 'claude-code' }
+      const kind = SERVER_KINDS.find((known) => known === e['kind'])
+      if (kind === undefined || Object.hasOwn(e, 'baseUrl') || Object.hasOwn(e, 'apiKey')) return { ok: false, reason: 'bad-kind' }
+      servers[name] = { kind }
       continue
     }
     if (baseUrlRefusal(e['baseUrl'])) return { ok: false, reason: 'bad-base-url' }
@@ -373,8 +387,12 @@ export function readServers(dir: string): ServersRead {
 /** The text meshctl writes: schema 1 and the servers, in the order given. */
 export const serversText = (servers: Record<string, ServerEntry>): string => `${JSON.stringify({ schema: SERVERS_SCHEMA, servers }, null, 2)}\n`
 
-/** The places findClaude looks after PATH that are not in home: a test passes [] for them. */
+/** The places findClaude and findCopilot look after PATH that are not in home: a test passes [] for them. */
 const CLAUDE_SYSTEM_PATHS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+export const COPILOT_SYSTEM_PATHS: readonly string[] = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot']
+/** The folders in home each program is looked for in, after the fixed places. */
+const CLAUDE_HOME_PATHS = ['.local/bin', '.claude/local', '.npm-global/bin']
+export const COPILOT_HOME_PATHS: readonly string[] = ['.local/bin', '.npm-global/bin']
 
 /**
  * The claude program (Claude Code as a model server, D4): the first candidate that is a regular
@@ -385,10 +403,40 @@ const CLAUDE_SYSTEM_PATHS = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'
  * nor others may write it; the first candidate found decides, so an untrusted one gives undefined
  * rather than a later one. The path is never printed, logged or put in any output.
  */
-export function findClaude(env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = CLAUDE_SYSTEM_PATHS): string | undefined {
-  const fromPath = (env['PATH'] ?? '').split(':').filter((dir) => dir && isAbsolute(dir)).map((dir) => join(dir, 'claude'))
+export const findClaude = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = CLAUDE_SYSTEM_PATHS): string | undefined => findProgram('claude', env, home, fixed, CLAUDE_HOME_PATHS)
+
+/**
+ * The copilot program (Copilot as a model server), by findClaude's rule: PATH, then `fixed`, then
+ * `~/.local/bin` and `~/.npm-global/bin` (not `~/.claude/local`, which is Claude Code's own).
+ */
+export const findCopilot = (env: NodeJS.ProcessEnv, home: string, fixed: readonly string[] = COPILOT_SYSTEM_PATHS): string | undefined => findProgram('copilot', env, home, fixed, COPILOT_HOME_PATHS)
+
+/** The first line npm gives a Node program such as copilot's loader (npm-loader.js). */
+const ENV_NODE = '#!/usr/bin/env node'
+/**
+ * How to start a program findCopilot found: when its file starts with `#!/usr/bin/env node`, with this
+ * process's own Node and the script as its first argument, so no `node` the child's PATH finds runs
+ * in place of the program that was checked; any other program directly.
+ */
+export function launchOf(program: string): { command: string; args: string[] } {
+  let head = ''
+  let fd: number | undefined
+  try {
+    fd = openSync(program, constants.O_RDONLY | constants.O_NONBLOCK)
+    const buffer = Buffer.alloc(64)
+    head = buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, 0)).toString('latin1')
+  } catch {
+    // unreadable: started directly, and the start says why it cannot run
+  } finally {
+    if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ }
+  }
+  return head.split('\n')[0]!.replace(/\r$/, '') === ENV_NODE ? { command: process.execPath, args: [program] } : { command: program, args: [] }
+}
+
+function findProgram(name: string, env: NodeJS.ProcessEnv, home: string, fixed: readonly string[], inHomeFolders: readonly string[]): string | undefined {
+  const fromPath = (env['PATH'] ?? '').split(':').filter((dir) => dir && isAbsolute(dir)).map((dir) => join(dir, name))
   // an empty or relative home would make relative candidates, found from whatever folder this runs in
-  const inHome = isAbsolute(home) ? ['.local/bin/claude', '.claude/local/claude', '.npm-global/bin/claude'].map((rel) => join(home, rel)) : []
+  const inHome = isAbsolute(home) ? inHomeFolders.map((rel) => join(home, rel, name)) : []
   for (const candidate of [...fromPath, ...fixed, ...inHome]) {
     let real: string
     try {

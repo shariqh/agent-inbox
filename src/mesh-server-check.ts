@@ -8,14 +8,17 @@
 // A Claude Code server (`{ "kind": "claude-code" }`) is checked with no network request and no
 // model call: the claude program is found (findClaude) and `claude auth status --json` says whether
 // it is signed in. Only its `loggedIn` is read; nothing else from its output, and never the
-// program's path, is printed.
+// program's path, is printed. A Copilot server (`{ "kind": "copilot" }`) is checked the same way,
+// with `copilot --version`: the program has no way to say whether it is signed in without a model
+// call, so the check says it was found and its version (a plain version number only), that the
+// first model call proves the sign-in, and lists no models.
 import { spawnSync } from 'node:child_process'
 import { request as httpRequest } from 'node:http'
 import type { ClientRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { MODEL_NAME, SERVERS_REASONS, SERVER_NAME, findClaude, isClaudeServer, keyKind, meshDir, readPrivate, readServers, serversFile } from './mesh-config.js'
+import { CLAUDE_MODELS, MODEL_NAME, SERVERS_REASONS, SERVER_NAME, findClaude, findCopilot, keyKind, launchOf, meshDir, readPrivate, readServers, serversFile } from './mesh-config.js'
 import type { KeySource } from './mesh-config.js'
 
 export const SERVER_CHECK_USAGE = 'usage: agent-inbox-meshctl server check <name> [--json]\n'
@@ -34,6 +37,10 @@ const FAILURES: Record<Failure, string> = {
   timeout: 'timeout (no whole answer within 10 seconds)',
   key: 'no usable key (its source gave none: a missing or open file, an unset variable or a failed command); nothing was sent',
 }
+/** A Copilot server's own words where they differ. */
+const COPILOT_FAILURES: Partial<Record<Failure, string>> = {
+  'no-program': 'no copilot program found that runs (looked in PATH and the usual places)',
+}
 
 export interface ServerCheckIo {
   env?: NodeJS.ProcessEnv
@@ -44,16 +51,19 @@ export interface ServerCheckIo {
   checkMs?: number
   /** the fixed system places findClaude looks in after PATH (a test seam: tests pass []) */
   claudePaths?: readonly string[]
+  /** the same for findCopilot */
+  copilotPaths?: readonly string[]
 }
 
-/** The models of a Claude Code server: fixed names, so they are printed plainly. */
-const CLAUDE_MODELS = ['haiku', 'opus', 'sonnet']
-/** The only variables the claude program is given (the same allow-list as the agent's calls): never an ANTHROPIC_* one. */
+/** The models of a Claude Code server: fixed names, so they are printed plainly, sorted. */
+const CLAUDE_LISTED = [...CLAUDE_MODELS].sort()
+/** The only variables the claude and copilot programs are given (the same allow-list as the agent's calls): never an ANTHROPIC_* or token one. */
 const CLAUDE_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL']
+const allowedEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(CLAUDE_ENV.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]))
 
 /** Whether the claude program says it is signed in: `<program> auth status --json`, reading only `loggedIn`. */
 function claudeSignedIn(program: string, env: NodeJS.ProcessEnv, ms: number): true | Failure {
-  const childEnv = Object.fromEntries(CLAUDE_ENV.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]))
+  const childEnv = allowedEnv(env)
   // a fixed argv, no shell, stdin and stderr ignored; its output is parsed, never printed. spawnSync
   // returns only once the child has exited, so the limit kills it outright: SIGTERM could be ignored
   const run = spawnSync(program, ['auth', 'status', '--json'], { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, stdio: ['ignore', 'pipe', 'ignore'], env: childEnv, cwd: tmpdir() })
@@ -73,14 +83,45 @@ function checkClaude(name: string, json: boolean, env: NodeJS.ProcessEnv, home: 
   const got = program === undefined ? 'no-program' : claudeSignedIn(program, env, io.checkMs ?? CHECK_MS)
   const failure = got === true ? undefined : got
   if (json) {
-    out(`${JSON.stringify({ server: name, kind: 'claude-code', baseUrl: '', key: 'none', reachable: failure === undefined, ...(failure ? { failure } : {}), models: failure ? [] : CLAUDE_MODELS, skipped: 0 })}\n`)
+    out(`${JSON.stringify({ server: name, kind: 'claude-code', baseUrl: '', key: 'none', reachable: failure === undefined, ...(failure ? { failure } : {}), models: failure ? [] : CLAUDE_LISTED, skipped: 0 })}\n`)
     return failure ? 1 : 0
   }
   if (failure) {
     out(`Server ${name} (Claude Code on this Mac): ${FAILURES[failure]}.\n`)
     return 1
   }
-  out(`Server ${name} (Claude Code on this Mac): ready; signed in; ${CLAUDE_MODELS.length} models.\n${CLAUDE_MODELS.map((model) => `  ${model}\n`).join('')}`)
+  out(`Server ${name} (Claude Code on this Mac): ready; signed in; ${CLAUDE_LISTED.length} models.\n${CLAUDE_LISTED.map((model) => `  ${model}\n`).join('')}`)
+  return 0
+}
+
+/** The version `copilot --version` prints, when its first line holds a plain version number; else undefined. */
+function copilotVersion(program: string, env: NodeJS.ProcessEnv, ms: number): { version?: string } | Failure {
+  // a fixed argv, no shell, stdin and stderr ignored; only a version number is ever taken from its output
+  // COPILOT_DISABLE_LOGIN_SHELL_ENV: no `bash -l` run of the person's login profile, which can hold tokens
+  // a #!/usr/bin/env node program runs with this Node, never one the child's PATH finds first
+  const { command, args } = launchOf(program)
+  const run = spawnSync(command, [...args, '--version'], { encoding: 'utf8', timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, stdio: ['ignore', 'pipe', 'ignore'], env: { ...allowedEnv(env), COPILOT_DISABLE_LOGIN_SHELL_ENV: '1' }, cwd: tmpdir() })
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return 'timeout'
+  if (run.error || run.status !== 0) return 'no-program'
+  const version = /^GitHub Copilot CLI (\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z]{1,16}(?:\.[0-9A-Za-z]{1,16})*)?)\.?$/.exec(run.stdout.split('\n')[0]!.trim())?.[1]
+  return version === undefined ? {} : { version }
+}
+
+/** `server check` of a Copilot server: no network request and no model call, so no sign-in check and no models. */
+function checkCopilot(name: string, json: boolean, env: NodeJS.ProcessEnv, home: string, io: ServerCheckIo, out: (text: string) => void): number {
+  const program = findCopilot(env, home, io.copilotPaths)
+  const got = program === undefined ? 'no-program' : copilotVersion(program, env, io.checkMs ?? CHECK_MS)
+  const failure = typeof got === 'string' ? got : undefined
+  if (json) {
+    out(`${JSON.stringify({ server: name, kind: 'copilot', baseUrl: '', key: 'none', reachable: failure === undefined, ...(failure ? { failure } : {}), ...(typeof got === 'object' ? got : {}), models: [], skipped: 0 })}\n`)
+    return failure ? 1 : 0
+  }
+  if (typeof got === 'string') {
+    out(`Server ${name} (Copilot on this Mac): ${COPILOT_FAILURES[got] ?? FAILURES[got]}.\n`)
+    return 1
+  }
+  const found = got.version === undefined ? 'copilot found (its version could not be read)' : `copilot ${got.version} found`
+  out(`Server ${name} (Copilot on this Mac): ready; ${found}; its sign-in is not checked here (the first model call proves it); no list of models (use a name Copilot shows under /model).\n`)
   return 0
 }
 
@@ -180,7 +221,8 @@ export async function runServerCheck(args: string[], io: ServerCheckIo = {}): Pr
   if (read.kind === 'refused') return refuse(`${shownFile} ${SERVERS_REASONS[read.reason]}`)
   if (!Object.hasOwn(read.servers, name)) return refuse(`the server ${name} is not in ${shownFile}: meshctl server list lists them`)
   const entry = read.servers[name]!
-  if (isClaudeServer(entry)) return checkClaude(name, json, env, io.home ?? env['HOME'] ?? homedir(), io, out)
+  if ('kind' in entry && entry.kind === 'claude-code') return checkClaude(name, json, env, io.home ?? env['HOME'] ?? homedir(), io, out)
+  if ('kind' in entry && entry.kind === 'copilot') return checkCopilot(name, json, env, io.home ?? env['HOME'] ?? homedir(), io, out)
   const url = new URL(entry.baseUrl)
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/v1/models`
   const key = entry.apiKey === undefined ? undefined : readKey(entry.apiKey, env, home)

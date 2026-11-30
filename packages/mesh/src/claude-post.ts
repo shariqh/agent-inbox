@@ -15,16 +15,15 @@ import { join } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { transportError } from './backend.js'
 import type { HttpReply, Post } from './backend.js'
+import { CLAUDE_MODELS } from './mesh-config.js'
 
-/** The models a Claude Code server takes, as `--model` names them. */
-export const CLAUDE_MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
-/** The only variables the program is given, each when set. */
-const CLAUDE_ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL']
+/** The only variables the program is given, each when set (copilot-post.ts gives its program the same). */
+export const CLAUDE_ENV: readonly string[] = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL']
 /** One call's ceiling, whatever time the task has left. */
 export const CALL_MAX_MS = 120_000
-const STDOUT_MAX = 1024 * 1024
+export const STDOUT_MAX = 1024 * 1024
 /** The callers' own default speed: a shaped rate never reads below it. */
-const FLOOR_TOKENS_PER_S = 44
+export const FLOOR_TOKENS_PER_S = 44
 
 export type ClaudePostOptions = { program: string; env: NodeJS.ProcessEnv; cwd: string; spawn?: typeof nodeSpawn }
 

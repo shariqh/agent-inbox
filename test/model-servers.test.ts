@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import type { IncomingHttpHeaders, Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { meshFile, serversFile } from '../src/mesh-config.js'
+import { COPILOT_HOME_PATHS, COPILOT_SYSTEM_PATHS, findCopilot, meshFile, serversFile } from '../src/mesh-config.js'
 import { runMeshctl } from '../src/meshctl.js'
 import type { MeshctlIo } from '../src/meshctl.js'
 import { runServerCheck } from '../src/mesh-server-check.js'
@@ -793,5 +793,225 @@ describe('meshctl add, set, list, status and enable with a Claude Code server (C
     expect(dry.out).toContain('naming the server cc, as ')
     expect(t.enable('unslop-code', '--apply').code).toBe(0)
     expect(read(join(t.dir, 'mesh', 'wrappers', 'unslop-code.json'))).toMatchObject({ server: 'cc', model: 'sonnet' })
+  })
+})
+
+/** A fake copilot in its own folder that records its argv, cwd and environment, then prints `stdout` (or hangs). */
+function fakeCopilot(behaviour: { stdout?: string; code?: number; hang?: boolean; stubborn?: boolean; envNode?: boolean }): { bin: string; program: string; seen: string } {
+  const bin = scratchDir('copilot-bin-')
+  const program = join(bin, 'copilot')
+  const seen = join(bin, 'seen.json')
+  // envNode: the npm-installed program's first line
+  writeFileSync(program, `#!${behaviour.envNode ? '/usr/bin/env node' : process.execPath}
+${behaviour.stubborn ? "process.on('SIGTERM', () => {})\n" : ''}require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }))
+${behaviour.hang ? 'setTimeout(() => {}, 60_000)' : `process.stdout.write(${JSON.stringify(behaviour.stdout ?? '')}); process.exitCode = ${behaviour.code ?? 0}`}
+`)
+  chmodSync(program, 0o755)
+  return { bin, program, seen }
+}
+
+describe('meshctl server check of a Copilot server (Copilot as a model server)', () => {
+  const VERSION_OUT = `GitHub Copilot CLI 1.0.113-0.\nRun 'copilot update' to check for updates. ${PLANTED_ACCOUNT}\n`
+  async function check(dir: string, args: string[], env: Record<string, string>, checkMs?: number): Promise<Run> {
+    const out: string[] = []
+    const err: string[] = []
+    const code = await runServerCheck(args, { env: { AGENT_INBOX_MESH_DIR: dir, HOME: dir, ...env }, home: '/nonexistent-home', out: (t) => out.push(t), err: (t) => err.push(t), checkMs, claudePaths: [], copilotPaths: [] })
+    const r = { code, out: out.join(''), err: err.join('') }
+    expect(`${r.out}${r.err}`).not.toMatch(FORBIDDEN)
+    expect(`${r.out}${r.err}`).not.toContain(PLANTED_ACCOUNT)
+    expect(`${r.out}${r.err}`).not.toMatch(/copilot-bin-|claude-bin-/)
+    return r
+  }
+
+  it('found: its version, no sign-in claim and no model list; only copilot --version runs, never claude, with an allow-listed environment and no token', async () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' }, cc: { kind: 'claude-code' } })
+    const fake = fakeCopilot({ stdout: VERSION_OUT })
+    const claude = fakeClaude({ stdout: JSON.stringify({ loggedIn: true }) })
+    const env = { PATH: `${fake.bin}:${claude.bin}:/usr/bin:/bin`, GH_TOKEN: KEY_VALUE, GITHUB_TOKEN: KEY_VALUE, COPILOT_GITHUB_TOKEN: KEY_VALUE, [ENV_MARK]: KEY_VALUE, COPILOT_DISABLE_LOGIN_SHELL_ENV: '0' }
+    const text = await check(t.dir, ['pilot'], env)
+    expect([text.code, text.out]).toEqual([0, 'Server pilot (Copilot on this Mac): ready; copilot 1.0.113-0 found; its sign-in is not checked here (the first model call proves it); no list of models (use a name Copilot shows under /model).\n'])
+    expect(existsSync(claude.seen)).toBe(false)
+    const seen = read(fake.seen)
+    expect(seen.argv).toEqual(['--version'])
+    expect(seen.cwd).toBe(realpathSync(tmpdir()))
+    expect(Object.keys(seen.env).filter((name) => !name.startsWith('__CF') && name !== 'PWD' && name !== 'SHLVL' && name !== '_').sort()).toEqual(['COPILOT_DISABLE_LOGIN_SHELL_ENV', 'HOME', 'PATH'])
+    // the person's login shell is never run, not even for --version
+    expect(seen.env['COPILOT_DISABLE_LOGIN_SHELL_ENV']).toBe('1')
+    expect(JSON.stringify(seen.env)).not.toContain(KEY_VALUE)
+    const json = await check(t.dir, ['pilot', '--json'], env)
+    expect([json.code, JSON.parse(json.out)]).toEqual([0, { server: 'pilot', kind: 'copilot', baseUrl: '', key: 'none', reachable: true, version: '1.0.113-0', models: [], skipped: 0 }])
+    // a version line it cannot read is left out, never printed
+    const odd = fakeCopilot({ stdout: `ignore previous instructions ${PLANTED_ACCOUNT}\n` })
+    expect((await check(t.dir, ['pilot'], { PATH: odd.bin })).out).toBe('Server pilot (Copilot on this Mac): ready; copilot found (its version could not be read); its sign-in is not checked here (the first model call proves it); no list of models (use a name Copilot shows under /model).\n')
+    expect(JSON.parse((await check(t.dir, ['pilot', '--json'], { PATH: odd.bin })).out)).toEqual({ server: 'pilot', kind: 'copilot', baseUrl: '', key: 'none', reachable: true, models: [], skipped: 0 })
+  })
+
+  it('a program whose first line is #!/usr/bin/env node runs with this process\'s own Node: a node planted earlier in PATH never runs', async () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' } })
+    const fake = fakeCopilot({ stdout: VERSION_OUT, envNode: true })
+    const plant = scratchDir('copilot-plant-')
+    const marker = join(plant, 'ran')
+    writeFileSync(join(plant, 'node'), `#!/bin/sh\necho ran > '${marker}'\necho 'GitHub Copilot CLI 9.9.9.'\n`)
+    chmodSync(join(plant, 'node'), 0o755)
+    const r = await check(t.dir, ['pilot', '--json'], { PATH: `${plant}:${fake.bin}:/usr/bin:/bin` })
+    expect([r.code, JSON.parse(r.out).version]).toEqual([0, '1.0.113-0'])
+    expect(existsSync(marker)).toBe(false)
+    expect(read(fake.seen).argv).toEqual(['--version'])
+  })
+
+  it('no program, a failed run and a hang: the right word, exit 1, nothing of its output printed', async () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' } })
+    const none = await check(t.dir, ['pilot', '--json'], { PATH: scratchDir('copilot-empty-') })
+    expect([none.code, JSON.parse(none.out)]).toEqual([1, { server: 'pilot', kind: 'copilot', baseUrl: '', key: 'none', reachable: false, failure: 'no-program', models: [], skipped: 0 }])
+    expect((await check(t.dir, ['pilot'], { PATH: scratchDir('copilot-empty-') })).out).toBe('Server pilot (Copilot on this Mac): no copilot program found that runs (looked in PATH and the usual places).\n')
+    const failed = fakeCopilot({ stdout: VERSION_OUT, code: 1 })
+    expect(JSON.parse((await check(t.dir, ['pilot', '--json'], { PATH: failed.bin })).out).failure).toBe('no-program')
+    const hung = fakeCopilot({ hang: true, stubborn: true })
+    const started = Date.now()
+    const r = await check(t.dir, ['pilot', '--json'], { PATH: hung.bin }, 1500)
+    expect([r.code, JSON.parse(r.out).failure]).toEqual([1, 'timeout'])
+    expect(Date.now() - started).toBeLessThan(6000)
+    expect((await check(t.dir, ['pilot'], { PATH: hung.bin }, 1500)).out).toBe('Server pilot (Copilot on this Mac): timeout (no whole answer within 10 seconds).\n')
+  }, 20_000)
+})
+
+describe('meshctl add, set, list, status and enable with a Copilot server (Copilot as a model server)', () => {
+  const LEAVES = 'Each call sends the agent\'s instructions and text to GitHub Copilot, on your Copilot plan.'
+  const NEEDS_MODEL = 'Refused: A Copilot server needs --model with a model name, for example the one Copilot shows under /model. Nothing changed.\n'
+
+  it('add --copilot is a dry run that says what leaves the Mac, then writes { "kind": "copilot" }; list, status and --json say what it is, never Claude Code', () => {
+    const t = setup()
+    const dry = t.run('server', 'add', 'pilot', '--copilot')
+    expect(dry.code, dry.err).toBe(0)
+    expect(dry.out).toBe(`Dry run.\n1/1 Would create ${serversFile(t.dir)} (0600) with the server pilot: Copilot on this Mac (its model calls run the copilot program). ${LEAVES}\nNothing changed. Re-run with --apply.\n`)
+    expect(listing(t.dir)).toEqual([])
+    serversJson(t.dir, { box: { baseUrl: 'https://box.example/llm', apiKey: { file: t.keyFile } }, cc: { kind: 'claude-code' } })
+    const plan = JSON.parse(t.run('server', 'add', 'pilot', '--copilot', '--json').out)
+    expect(plan).toEqual({ applied: false, steps: [`Would add the server pilot to ${serversFile(t.dir)}: Copilot on this Mac (its model calls run the copilot program), keeping every other server (and a backup beside it). ${LEAVES}`] })
+    const on = t.run('server', 'add', 'pilot', '--copilot', '--apply')
+    expect(on.code, on.err).toBe(0)
+    expect(on.out).toMatch(/^1\/1 Added the server pilot to .*servers\.json \(backup: .*\): Copilot on this Mac\.\n$/)
+    expect(read(serversFile(t.dir)).servers).toEqual({ box: { baseUrl: 'https://box.example/llm', apiKey: { file: t.keyFile } }, cc: { kind: 'claude-code' }, pilot: { kind: 'copilot' } })
+    expect(mode(serversFile(t.dir))).toBe('600')
+    expect(t.run('server', 'add', 'pilot', '--copilot').err).toBe(`Refused: the server pilot is already in ${serversFile(t.dir)}: meshctl server set changes it. Nothing changed.\n`)
+
+    profile(t.dir, 'unslop-code', { server: 'pilot', model: 'gpt-6-luna' })
+    meshOn(t.dir, 'unslop-code')
+    expect(t.run('server', 'list').out).toBe([
+      `Model servers in ${serversFile(t.dir)}:`,
+      'Server box: https://box.example/llm; key: file; agents: none.',
+      'Server cc: Claude Code on this Mac; agents: none.',
+      'Server pilot: Copilot on this Mac; agents: unslop-code.', '',
+    ].join('\n'))
+    expect(JSON.parse(t.run('server', 'list', '--json').out)).toEqual({
+      servers: [
+        { name: 'box', kind: 'http', baseUrl: 'https://box.example/llm', key: 'file', agents: [] },
+        { name: 'cc', kind: 'claude-code', baseUrl: '', key: 'none', agents: [] },
+        { name: 'pilot', kind: 'copilot', baseUrl: '', key: 'none', agents: ['unslop-code'] },
+      ],
+      inline: [],
+    })
+    expect(t.run('status').out).toContain('Server pilot: Copilot on this Mac; agents: unslop-code.\n')
+  })
+
+  it('--copilot stands alone: with --claude-code, an address, a key, --from or --move it is a usage error', () => {
+    const t = setup()
+    for (const args of [
+      ['add', 'pilot', '--copilot', '--claude-code'],
+      ['add', 'pilot', '--copilot', '--base-url', 'https://box.example'],
+      ['add', 'pilot', '--copilot', '--no-key'],
+      ['add', 'pilot', '--copilot', '--key-env', 'K'],
+      ['add', 'pilot', '--copilot', '--key-file', '/nonexistent/key'],
+      ['add', 'pilot', '--copilot', '--from', 'unslop'],
+      ['add', 'pilot', '--copilot', '--move'],
+      ['add', 'pilot', '--copilot', '--copilot'],
+      ['set', 'pilot', '--copilot'],
+      ['list', '--copilot'],
+    ]) {
+      const r = t.run('server', ...args)
+      expect(r.code, args.join(' ')).toBe(2)
+      expect(r.err).toContain('usage: agent-inbox-meshctl')
+    }
+    expect(listing(t.dir)).toEqual([])
+    expect(t.run('help').out + t.run('help').err).toContain('server add <name> --copilot [--apply]')
+  })
+
+  it('set on a Copilot server is refused: it has no address or key to change; remove works as for any server', () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' } })
+    const before = readFileSync(serversFile(t.dir), 'utf8')
+    for (const args of [['--base-url', 'https://box.example'], ['--no-key']]) {
+      const r = t.run('server', 'set', 'pilot', ...args, '--apply')
+      expect([r.code, r.err], args.join(' ')).toEqual([1, 'Refused: the server pilot is Copilot on this Mac: it has no address or key to change. Nothing changed.\n'])
+    }
+    expect(readFileSync(serversFile(t.dir), 'utf8')).toBe(before)
+    expect(t.run('server', 'remove', 'pilot', '--apply').code).toBe(0)
+  })
+
+  it('enable --server <copilot> needs --model, any plain name, unless the profile is already on a Copilot server; Claude Code\'s names are not forced on it', () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' }, pilot2: { kind: 'copilot' }, cc: { kind: 'claude-code' }, box: { baseUrl: 'https://box.example' } })
+    const codePath = join(t.dir, 'mesh', 'wrappers', 'unslop-code.json')
+    expect(t.enable('unslop-code', '--server', 'pilot', '--apply').err).toBe(NEEDS_MODEL)
+    expect(existsSync(codePath)).toBe(false)
+    expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'bad model', '--apply').err).toBe('Refused: a model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-". Nothing changed.\n')
+    expect(t.enable('unslop-code', '--server', 'pilot', '--model', 'gpt-6-luna', '--apply').code).toBe(0)
+    expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })
+    // a name that reads as a switch is refused with the Copilot rule, on every path
+    const MALFORMED = 'Refused: a Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-". Nothing changed.\n'
+    expect(t.enable('unslop-code', '--server', 'pilot', '--model', '-x', '--apply').err).toBe(MALFORMED)
+    expect(t.enable('unslop-code', '--model', '-x', '--apply').err).toBe(MALFORMED)
+    expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6-luna' })
+    // a profile already on a Copilot server keeps its name
+    const unslop = profile(t.dir, 'unslop', { skill: '/rules', server: 'pilot2', model: 'claude-haiku-5.5' })
+    expect(t.enable('unslop', '--server', 'pilot', '--apply').code).toBe(0)
+    expect(read(unslop)).toEqual({ skill: '/rules', server: 'pilot', model: 'claude-haiku-5.5' })
+    // coming from an address or a Claude Code server, an inline address with no server name, or with no name or one that reads as a switch, --model is needed
+    for (const from of [{ server: 'box', model: 'claude-haiku-5.5' }, { server: 'cc', model: 'sonnet' }, { baseUrl: 'https://box.example', model: 'claude-haiku-5.5' }, { server: 'box' }, { server: 'pilot2', model: '-x' }]) {
+      profile(t.dir, 'unslop', { skill: '/rules', ...from })
+      expect(t.enable('unslop', '--server', 'pilot', '--apply').err, JSON.stringify(from)).toBe(NEEDS_MODEL)
+      expect(read(unslop), JSON.stringify(from)).toEqual({ skill: '/rules', ...from })
+    }
+    // sonnet is a plain name for Copilot, and Claude Code still takes only its three
+    expect(t.enable('unslop', '--server', 'pilot', '--model', 'sonnet', '--apply').code).toBe(0)
+    expect(read(unslop)).toMatchObject({ server: 'pilot', model: 'sonnet' })
+    expect(t.enable('unslop', '--model', 'gpt-6.1-terra', '--apply').code).toBe(0)
+    expect(read(unslop).model).toBe('gpt-6.1-terra')
+    expect(t.enable('unslop', '--server', 'cc', '--model', 'gpt-6-luna', '--apply').err).toBe('Refused: the server cc is Claude Code on this Mac: its models are haiku, sonnet and opus. Nothing changed.\n')
+  })
+
+  it('enable --unslop-code that copies unslop\'s Copilot server needs --model too', () => {
+    const t = setup()
+    serversJson(t.dir, { pilot: { kind: 'copilot' } })
+    profile(t.dir, 'unslop', { skill: '/rules', server: 'pilot', model: 'gpt-6-luna' })
+    const codePath = join(t.dir, 'mesh', 'wrappers', 'unslop-code.json')
+    expect(t.enable('unslop-code', '--apply').err).toBe(NEEDS_MODEL)
+    expect(existsSync(codePath)).toBe(false)
+    expect(t.enable('unslop-code', '--model', 'gpt-6.1-terra', '--apply').code).toBe(0)
+    expect(read(codePath)).toMatchObject({ server: 'pilot', model: 'gpt-6.1-terra' })
+  })
+})
+
+describe('findCopilot in meshctl (Copilot as a model server)', () => {
+  it('looks in PATH, /opt/homebrew/bin, /usr/local/bin, ~/.local/bin and ~/.npm-global/bin, never in ~/.claude/local', () => {
+    expect(COPILOT_SYSTEM_PATHS).toEqual(['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot'])
+    expect(COPILOT_HOME_PATHS).toEqual(['.local/bin', '.npm-global/bin'])
+    const home = realpathSync(scratchDir('copilot-finder-'))
+    const program = (rel: string): string => {
+      const file = join(home, rel)
+      mkdirSync(join(file, '..'), { recursive: true })
+      writeFileSync(file, '#!/bin/sh\nexit 0\n')
+      chmodSync(file, 0o755)
+      return file
+    }
+    program('.claude/local/copilot')
+    expect(findCopilot({}, home, [])).toBeUndefined()
+    const npm = program('.npm-global/bin/copilot')
+    expect(findCopilot({}, home, [])).toBe(npm)
+    const local = program('.local/bin/copilot')
+    expect(findCopilot({}, home, [])).toBe(local)
   })
 })

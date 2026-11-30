@@ -23,14 +23,15 @@ import { fileURLToPath } from 'node:url'
 import { DEFAULT_SAMPLING, checkBaseUrl, classify, post as httpPost, requestBody } from './backend.js'
 import type { Post, TransportReason } from './backend.js'
 import { claudePost } from './claude-post.js'
+import { copilotPost } from './copilot-post.js'
 import { ConfigError, appendPrivate, localDate, readPrivate } from './files.js'
 import { readApiKey } from './key-source.js'
 import { loadSigningKeys, meshCard, readToken, servedCard, startKitAgent } from './kit/index.js'
 import type { Run, RunResult } from './kit/index.js'
 import { CARD_FILE_MAX, MADE_ID, parseMadeCard } from './made-card.js'
 import type { MadeCard, ServerKind } from './made-card.js'
-import { findClaude, isClaudeServer, meshDir, meshFile, readMesh, readServers } from './mesh-config.js'
-import type { ServerEntry } from './mesh-config.js'
+import { findClaude, findCopilot, kindOf, meshDir, meshFile, readMesh, readServers } from './mesh-config.js'
+import type { ServerEntry, ServerKindName } from './mesh-config.js'
 import { screen } from './screen.js'
 import { TASK_MS } from './unslop.js'
 
@@ -47,9 +48,11 @@ export type StopReason = 'mesh.json' | 'token' | 'server' | 'idle' | 'signal'
 export const BUILT_IN: readonly string[] = ['unslop', 'unslop-code', 'request-post', 'web-search']
 /** A try's model call limit: below the 300 s meshctl gives the try's process, so a slow server is said, not killed. */
 export const TRY_MS = 240_000
-/** Never contacted: a Claude Code server's calls run the claude program (claudePost ignores the URL). */
-const CLAUDE_PLACEHOLDER_URL = 'http://127.0.0.1:9/claude-code'
+/** Never contacted: a Claude Code or Copilot server's calls run its program (claudePost and copilotPost ignore the URL). */
+const PLACEHOLDER_URL: Record<ServerKindName, string> = { 'claude-code': 'http://127.0.0.1:9/claude-code', copilot: 'http://127.0.0.1:9/copilot' }
 const TRANSPORT: Record<TransportReason, string> = { unreachable: 'unreachable', deadline: 'deadline', aborted: 'cancelled', 'too-large': 'backend-too-large', invalid: 'backend-request' }
+/** The signals a try ends its call on: a terminal's Ctrl-C, a kill and a closed terminal. */
+const TRY_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const USAGE = 'usage: made-agent --id <id> | --card --from <card file> --port <port> | --try --from <card file> --input <file>\n'
 
 /** The system message: one fixed line, a blank line, then the person's instructions as they wrote them. */
@@ -75,7 +78,7 @@ const idRefusal = (id: string): string | undefined =>
 /** What servers.json holds under each name, for the card rule; nothing when it is missing or refused. */
 function serverKinds(dir: string): ServerKind {
   const read = readServers(dir)
-  return (name) => (read.kind === 'present' && Object.hasOwn(read.servers, name) ? (isClaudeServer(read.servers[name]!) ? 'claude-code' : 'address') : undefined)
+  return (name) => (read.kind === 'present' && Object.hasOwn(read.servers, name) ? kindOf(read.servers[name]!) : undefined)
 }
 
 /** The entry of the server `name`, or a refusal that names the server only. */
@@ -85,18 +88,24 @@ function serverEntry(dir: string, name: string): ServerEntry {
   return read.servers[name]!
 }
 /** What the gate compares: the entry's address and key source, or its kind. */
-const entryKey = (entry: ServerEntry): string => JSON.stringify(isClaudeServer(entry) ? ['claude-code'] : [entry.baseUrl, entry.apiKey ?? null])
+const entryKey = (entry: ServerEntry): string => JSON.stringify('kind' in entry ? [entry.kind] : [entry.baseUrl, entry.apiKey ?? null])
 
-/** How one model call reaches the server: its URL, headers and post (claudePost for Claude Code). */
-export type Transport = { url: URL; headers: Record<string, string>; post: Post; claude: boolean }
-type Seams = { env: NodeJS.ProcessEnv; post?: Post; claudePaths?: readonly string[] }
+/** How one model call reaches the server: its URL, headers, post (claudePost for Claude Code, copilotPost for Copilot) and kind. */
+export type Transport = { url: URL; headers: Record<string, string>; post: Post; kind: ServerKindName | 'address' }
+type Seams = { env: NodeJS.ProcessEnv; post?: Post; claudePaths?: readonly string[]; copilotPaths?: readonly string[] }
 
-function transportFor(entry: ServerEntry, server: string, seams: Seams, cwd: () => string): Transport {
+/** `folder(name)` gives the folder a kind's calls run in: mesh/claude-cwd or mesh/copilot-call when serving. */
+function transportFor(entry: ServerEntry, server: string, seams: Seams, folder: (name: 'claude-cwd' | 'copilot-call') => string): Transport {
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' }
-  if (isClaudeServer(entry)) {
+  if ('kind' in entry && entry.kind === 'claude-code') {
     const program = findClaude(seams.env, seams.env['HOME'] ?? homedir(), seams.claudePaths)
     if (program === undefined) throw new ConfigError(`the server ${server} is Claude Code on this Mac, but no claude program was found`)
-    return { url: new URL(CLAUDE_PLACEHOLDER_URL), headers, post: seams.post ?? claudePost({ program, env: seams.env, cwd: cwd() }), claude: true }
+    return { url: new URL(PLACEHOLDER_URL[entry.kind]), headers, post: seams.post ?? claudePost({ program, env: seams.env, cwd: folder('claude-cwd') }), kind: entry.kind }
+  }
+  if ('kind' in entry && entry.kind === 'copilot') {
+    const program = findCopilot(seams.env, seams.env['HOME'] ?? homedir(), seams.copilotPaths)
+    if (program === undefined) throw new ConfigError(`the server ${server} is Copilot on this Mac, but no copilot program was found`)
+    return { url: new URL(PLACEHOLDER_URL[entry.kind]), headers, post: seams.post ?? copilotPost({ program, env: seams.env, root: folder('copilot-call') }), kind: entry.kind }
   }
   let url: URL
   try {
@@ -111,14 +120,14 @@ function transportFor(entry: ServerEntry, server: string, seams: Seams, cwd: () 
     throw new ConfigError(`the server ${server}'s key could not be read: meshctl server check ${server} says why`)
   }
   if (key) headers['authorization'] = `Bearer ${key}`
-  return { url, headers, post: seams.post ?? httpPost, claude: false }
+  return { url, headers, post: seams.post ?? httpPost, kind: 'address' }
 }
 
 const busy = (reason: string): RunResult => ({ state: 'rejected', reason, data: { code: 12, status: 'busy', reason } })
 
 /**
  * The run of a made agent: the input's limits and the secret screen before any network, then one
- * model call. A Claude Code server takes one task at a time and rejects the others as busy.
+ * model call. A Claude Code or Copilot server takes one task at a time and rejects the others as busy.
  */
 export function madeRun(card: MadeCard, call: Transport, now: () => number = Date.now, timeoutMs = TASK_MS): Run {
   const system = systemMessage(card.name, card.instructions)
@@ -127,7 +136,7 @@ export function madeRun(card: MadeCard, call: Transport, now: () => number = Dat
     if (!input.trim()) return { state: 'rejected', reason: 'empty' }
     if (Buffer.byteLength(input) > INPUT_MAX) return { state: 'rejected', reason: 'too-long' }
     if (!screen(input, {}, ['secret']).ok) return { state: 'rejected', reason: 'screen' }
-    if (call.claude && running) return busy('busy')
+    if (call.kind !== 'address' && running) return busy('busy')
     running = true
     const sent = now()
     const log = (): Json => ({ modelMs: now() - sent })
@@ -205,7 +214,7 @@ function entryPort(dir: string, id: string): number | undefined {
 export type MadeOptions = {
   meshDir: string; id: string; env?: NodeJS.ProcessEnv; now?: () => number
   every?: (ms: number, fn: () => void) => () => void
-  post?: Post; claudePaths?: readonly string[]
+  post?: Post; claudePaths?: readonly string[]; copilotPaths?: readonly string[]
   /** How long it may sit idle before it stops; 30 minutes (a test seam). */
   idleLimitMs?: number
   /** Where the output guard's fixed lines go; stderr by default. */
@@ -228,17 +237,17 @@ export async function startMade(o: MadeOptions): Promise<Made> {
   const token = readToken(tokenFile)
   const entry = serverEntry(o.meshDir, card.server)
   const key = entryKey(entry)
-  // the built-ins' empty folder for the claude program, checked the same way
-  const cwd = (): string => {
-    const folder = join(root, 'claude-cwd')
+  // the built-ins' folders for the claude and copilot programs, checked the same way
+  const own = (name: 'claude-cwd' | 'copilot-call'): string => {
+    const folder = join(root, name)
     mkdirSync(folder, { recursive: true, mode: 0o700 })
     const stat = lstatSync(folder)
-    if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()) || stat.mode & 0o077) throw new ConfigError('mesh/claude-cwd must be a folder you own that only you can open (chmod 700 it)')
+    if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()) || stat.mode & 0o077) throw new ConfigError(`mesh/${name} must be a folder you own that only you can open (chmod 700 it)`)
     return folder
   }
   // the kit reads the keys again; this read is the one whose refusal is said
   signingKeys(o.meshDir, id)
-  const call = transportFor(entry, card.server, { env, post: o.post, claudePaths: o.claudePaths }, cwd)
+  const call = transportFor(entry, card.server, { env, post: o.post, claudePaths: o.claudePaths, copilotPaths: o.copilotPaths }, own)
   const log = (line: Json): void => {
     try {
       appendPrivate(join(root, 'logs', `${id}-${localDate(now())}.log`), JSON.stringify({ at: new Date(now()).toISOString(), ...line }))
@@ -331,8 +340,8 @@ const TRY_WORDS: Record<string, string> = {
   screen: 'the sample holds something shaped like a secret (a key or a token), so nothing was sent',
 }
 
-/** --try: one model call with the card file's instructions and the sample; nothing is written under the mesh folder. */
-async function tryCard(dir: string, from: string, input: string, seams: Seams): Promise<{ text: string } | { refused: string }> {
+/** --try: one model call with the card file's instructions and the sample, ended by `signal`; nothing is written under the mesh folder. */
+async function tryCard(dir: string, from: string, input: string, seams: Seams, signal: AbortSignal): Promise<{ text: string } | { refused: string }> {
   const card = cardFromFile(dir, from)
   let sample: string
   try {
@@ -348,7 +357,7 @@ async function tryCard(dir: string, from: string, input: string, seams: Seams): 
   let folder: string | undefined
   try {
     const call = transportFor(serverEntry(dir, card.server), card.server, seams, () => (folder = mkdtempSync(join(tmpdir(), 'made-try-'))))
-    const result = await madeRun(card, call, Date.now, TRY_MS)(sample, {}, new AbortController().signal, () => {})
+    const result = await madeRun(card, call, Date.now, TRY_MS)(sample, {}, signal, () => {})
     if (result.state === 'completed') return { text: result.text }
     if (result.state === 'failed' && result.reason === 'deadline') return { refused: `the server ${card.server} did not answer within ${TRY_MS / 1000} s: try again later, or with a shorter sample` }
     const words = (result.state === 'rejected' ? TRY_WORDS[result.reason] : undefined) ?? (result.data?.['code'] === 12 ? `the server ${card.server} is busy (${result.reason}): try again later` : `the model call failed (${result.reason})`)
@@ -359,7 +368,7 @@ async function tryCard(dir: string, from: string, input: string, seams: Seams): 
 }
 
 /** The runner's command: 0 done, 1 refused or failed, 4 usage. Its lines are fixed words. */
-export async function main(args: string[], env: NodeJS.ProcessEnv, io: { out: (text: string) => void; err: (text: string) => void }, seams: { post?: Post; claudePaths?: readonly string[] } = {}): Promise<number> {
+export async function main(args: string[], env: NodeJS.ProcessEnv, io: { out: (text: string) => void; err: (text: string) => void }, seams: { post?: Post; claudePaths?: readonly string[]; copilotPaths?: readonly string[] } = {}): Promise<number> {
   const values = new Map<string, string>()
   const switches = new Set<string>()
   let bad = false
@@ -386,7 +395,22 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, io: { out: (t
       return 0
     }
     if (mode === '--from --input --try') {
-      const result = await tryCard(dir, flag('--from'), flag('--input'), { env, ...seams })
+      // a Copilot call runs in its own process group, out of reach of a Ctrl-C: a signal ends the
+      // call (which kills the group and removes its folder), then the runner exits as it would have
+      const ending = new AbortController()
+      let caught: NodeJS.Signals | undefined
+      const onSignal = (signal: NodeJS.Signals): void => {
+        caught ??= signal
+        ending.abort()
+      }
+      for (const signal of TRY_SIGNALS) process.on(signal, onSignal)
+      let result: Awaited<ReturnType<typeof tryCard>>
+      try {
+        result = await tryCard(dir, flag('--from'), flag('--input'), { env, ...seams }, ending.signal)
+      } finally {
+        for (const signal of TRY_SIGNALS) process.off(signal, onSignal)
+        if (caught) process.kill(process.pid, caught)
+      }
       if ('refused' in result) {
         io.err(`made-agent: the try failed: ${result.refused}\n`)
         return 1
@@ -408,7 +432,7 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, io: { out: (t
     return 1
   }
   io.err(`made-agent: ${id} listening on http://127.0.0.1:${made.port}/\n`)
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void made.stop('signal'))
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, () => void made.stop('signal'))
   io.err(`made-agent: stopped (${await made.exited})\n`)
   return 0
 }

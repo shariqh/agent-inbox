@@ -1588,27 +1588,30 @@ core, `./mesh-config.js`; meshctl only) writes and links them.
 ## Model servers
 
 User guide: [`docs/model-servers.md`](../model-servers.md). A model server is a local agent's
-OpenAI-compatible backend, or Claude Code on this Mac, added once by name; a profile names it
+OpenAI-compatible backend, or Claude Code or Copilot on this Mac, added once by name; a profile names it
 instead of holding `baseUrl` and `apiKey`. The command line and the agent program read it; the
 app shows it through the bridge (`docs/architecture/electron-app.md`).
 
 - **One file, one rule, two readers.** `<mesh dir>/mesh/servers.json` is `{ "schema": 1,
-  "servers": { "<name>": { "baseUrl", "apiKey"? } or { "kind": "claude-code" } } }`, mode 0600 in
+  "servers": { "<name>": { "baseUrl", "apiKey"? } or { "kind": "claude-code" | "copilot" } } }`, mode 0600 in
   a 0700 folder.
   `src/mesh-config.ts` (`readServers`, `parseServers`, `baseUrlRefusal`, `isKeySource`) and
   `packages/mesh/src/mesh-config.ts` (`readServers`) apply the same rule: a regular file (never a
   symlink) this user owns with no group or other bits, at most 64 KiB; nothing but `schema` and
   `servers` at the top and `baseUrl`, `apiKey` and `kind` in a server (an unknown key is
-  `unknown-key`, checked first; then a `kind` that is not `"claude-code"` or stands beside `baseUrl`
-  or `apiKey` is `bad-kind`, and a server without `kind` follows the address rule; `isClaudeServer`
-  tells the two shapes apart in each package); a name matching
+  `unknown-key`, checked first; then a `kind` that is not one of `SERVER_KINDS` (`"claude-code"`,
+  `"copilot"`) or stands beside `baseUrl` or `apiKey` is `bad-kind`, and a server without `kind`
+  follows the address rule); a name matching
   `^[a-z0-9][a-z0-9-]{0,39}$`; at most 32 servers; `baseUrl` by `checkBaseUrl`'s rule (https, or
   http on a loopback address; no credentials, query, fragment, `//` or backslash) plus printable
   ASCII of at most 2048 bytes; `apiKey` a key source by shape (exactly one of an absolute or `~/`
   `file`, a `command` whose first word is absolute, an `env` name of letters, digits and `_`).
   Anything else refuses the whole file with a reason code. `test/fixtures/servers-json/cases.json`
   holds the shared verdicts, run by `test/servers-json-parity.test.ts` and
-  `packages/mesh/test/servers-config.test.ts`. Reasons are fixed words, never a value.
+  `packages/mesh/test/servers-config.test.ts`. Reasons are fixed words, never a value. Any build
+  without the `copilot` kind, the current release included, refuses the whole file (`bad-kind`)
+  when it holds a Copilot server, and then no agent can use any server; the agents the app's own
+  runtime starts count.
 - **The agent** (`packages/mesh/src/agent.ts`, `backendOf`): a profile with `server` and an inline
   `baseUrl` or `apiKey`, or with neither, is a configuration error naming the profile and the
   rule. A named server is resolved when the agent starts (missing file, refused file or unknown
@@ -1617,7 +1620,17 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   reason `server` when the address or key source differs from the start's, or the entry, the file
   or its rule is gone. An inline profile never calls the lookup, so its agent never opens
   `servers.json` (`packages/mesh/test/model-servers-agent.test.ts` proves it with a refused file).
-  A Claude Code entry's gate key is `["claude-code"]`, so a change of kind stops the agent too.
+  A Claude Code or Copilot entry's gate key is its kind (`["claude-code"]`, `["copilot"]`), so a
+  change of kind stops the agent too.
+- **Kinds and model rules, one place per package.** Each `mesh-config.ts` exports `SERVER_KINDS`,
+  `kindOf(entry)` (the kind's value, or `address`), `CLAUDE_MODELS`, `MODEL_NAME` and
+  `modelFits(kind, model)`: `haiku`, `sonnet` or `opus` for Claude Code, a plain name of 1 to 64
+  letters, digits, `.`, `_`, `:`, `/` or `-` for Copilot and an address, and for Copilot (whose
+  model reaches `--model`) never one that starts with `-`. `enable --server <copilot>` with no
+  `--model` keeps the profile's model only when its server is already a Copilot server. Every branch compares the
+  kind's value, never whether a `kind` key is present, so a Copilot entry never runs the claude
+  program. The agent (`backendOf`), meshctl's `enable`, the made-card rule (both copies) and the
+  post functions apply it; a Copilot model is required (there is no default).
 - **Claude Code on this Mac** (`packages/mesh/src/claude-post.ts`). A profile naming such a server
   must hold `model` `haiku`, `sonnet` or `opus` (else a configuration error at start); `sampling`
   is ignored. At start the agent finds the program with `findClaude` (one copy in each package,
@@ -1633,8 +1646,7 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   message in `<file>`, a new 0600 `system-<hex>.txt` in the call's folder, deleted when the call ends
   whatever the outcome, so it is never on a command line), the user text on stdin, in `mesh/claude-cwd`, with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`,
   `TMPDIR`, `LANG` and `LC_ALL`; one call has at most the task's time left, capped at 120 s
-  (`SIGTERM`, then `SIGKILL` after 2 s: transport `deadline`), the abort signal kills it the same
-  way (`aborted`), stdout over 1 MiB is `too-large`, stderr is dropped. `is_error: false` with a
+  (`SIGKILL` at once: transport `deadline`), the abort signal kills it the same way (`aborted`), stdout over 1 MiB is `too-large`, stderr is dropped. `is_error: false` with a
   string `result` becomes a 200 OpenAI-shaped body: `usage.prompt_tokens` is input plus both cache
   counts, `completion_tokens` the output tokens, and `timings` are shaped so that the start-up
   counts as prompt time (no model load is booked) and the rate never reads below 44 tokens a
@@ -1643,6 +1655,46 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   `server check` of such a server sends nothing over the network: it runs `<program> auth status
   --json` (the same environment, 10 s, 64 KiB) and reads only `loggedIn` (`no-program`,
   `signed-out`, `timeout`).
+- **Copilot on this Mac** (`packages/mesh/src/copilot-post.ts`). A profile naming such a server must
+  hold a plain `model` (else a configuration error at start); `sampling` is ignored. At start the
+  agent finds the program with `findCopilot` (`findClaude`'s rule, for `copilot`, in the `PATH` folders,
+  `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and `~/.npm-global/bin`, not `~/.claude/local`) and
+  makes `mesh/copilot-call` (0700, refused unless this user's with no group or other bits).
+  `copilotPost` is the run functions' `post`, with the placeholder base URL
+  `http://127.0.0.1:9/copilot`. For each call it reads the model (refused as `invalid` unless it
+  fits the rule) and the first system and user messages (a system
+  message over 30,000 characters, Copilot's limit for an agent's text, is `invalid`), makes
+  `copilot-call/<16 hex>/` (0700) with `home/agents/inbox.agent.md` (0600, `O_EXCL|O_NOFOLLOW`:
+  front matter `description: Agent Inbox model call` and `tools: []`, then the system message),
+  `cwd/` and `logs/`, and spawns, without a shell, in `cwd/`, `copilot -s --model <m> --agent inbox
+  --excluded-tools <COPILOT_EXCLUDED_TOOLS…> --disable-builtin-mcps --no-custom-instructions
+  --no-ask-user --no-auto-update --disable-client-telemetry --no-color --sync-session=off
+  --dynamic-retrieval skills=off --log-dir <call>/logs --usage-output-file <call>/usage.json`, with claudePost's environment allow-list plus
+  `COPILOT_HOME=<call>/home` (so no token variable and none of the person's settings in
+  `~/.copilot`; Copilot's program cache in `~/Library/Caches/copilot`, with the unpacked program,
+  settings an organisation manages and feature switches, is not covered by it: it is shared with
+  the person's own Copilot and each call reads and writes it) and
+  `COPILOT_DISABLE_LOGIN_SHELL_ENV=1` (so it never runs `bash -l` to read the login profile; the
+  check's `copilot --version` gets it too), and
+  the user text on stdin. It runs in its own process group and the limit (the same 120 s cap) or
+  the abort signal kills the group with `SIGKILL`, because the npm-installed `copilot` is a loader
+  that starts the native program as a child. The answer is stdout less one trailing newline and
+  nothing else (a fence is the callers' to handle, as for any server); empty text
+  is `unreachable`, a non-zero exit before any output `invalid` (a refused model, a missing sign-in
+  or a spent plan: the program's stderr is never read), after output `unreachable`. Token counts
+  come from `usage.json` (`tokenDetails`: input plus both cache counts, and output) and the timings
+  from its `totalApiDurationMs`, shaped as claudePost shapes them. The call folder is removed in
+  every outcome, again once a killed child has closed. Each `copilotPost`, when it is made (an agent
+  or made agent starting) and before each call, sweeps its call root (`sweepCalls`): a folder named
+  with exactly 16 hex characters, last changed over the call's time limit plus one minute ago, is a
+  dead caller's and is removed, without following a link or touching another name; and `made-agent
+  --try`, the one path that calls it outside an agent's stop path, ends its call on `SIGINT`,
+  `SIGTERM` and `SIGHUP`, then exits by that signal. A program whose file starts with `#!/usr/bin/env
+  node` (the npm install) is started as `process.execPath <program> …` (`launchOf`, also for the
+  check), so no `node` the child's `PATH` finds runs first. `server check` runs `<program> --version`
+  (the same environment, 10 s, 64 KiB) and keeps only a plain version number (`no-program`,
+  `timeout`): Copilot cannot report its sign-in without a model call, so the check says the first
+  call proves it, and lists no models.
 - **meshctl** stays the only writer. `server add|set|remove` write through `writeAtomic` with a
   timestamped backup (`remove` of the last server deletes the file, keeping one); `add --from
   <agent>` takes a filled-in inline profile's settings (by `inlineSettings`, the servers.json
@@ -1654,9 +1706,17 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   `enable --unslop-code` names unslop's server when unslop's profile names one. `server add <name>
   --claude-code` writes `{ "kind": "claude-code" }`; `server set` refuses such a server; `enable
   --server` naming one takes `haiku`, `sonnet` or `opus` only (`sonnet` when none is given, unless
-  the profile already holds one of the three). `server list --json` rows and `server check --json`
-  carry `kind` (`http` or `claude-code`); a Claude Code row keeps `baseUrl: ""` and `key: "none"`,
-  the shape the released bridge requires.
+  the profile already holds one of the three). `server add <name> --copilot` writes `{ "kind":
+  "copilot" }`, its dry run saying in the same line that each call sends the agent's instructions
+  and text to GitHub Copilot on the person's Copilot plan; `server set` refuses it; `enable
+  --server` naming one needs `--model` unless the profile already holds a plain name and its server
+  is already a Copilot server, and `enable
+  --unslop-code` that would copy unslop's Copilot server into a new profile needs it too. `server
+  list --json` rows and `server check --json` carry `kind` (`http`, `claude-code` or `copilot`); a
+  Claude Code or Copilot row keeps `baseUrl: ""` and `key: "none"`, the shape the released bridge
+  requires. That bridge (`electron/mesh-process.cjs`) knows only `http` and `claude-code` and
+  refuses a list with any other kind, so until the app's screens learn the Copilot kind (a later,
+  separate change) no app shows the servers once a `copilot` entry exists, the current one included.
 - **`server check`** (`src/mesh-server-check.ts`; Node core and the config rule; never reached by
   the viewer or the frontend) of a server at an address reads the key from its source, then sends one
   `GET <baseUrl>/v1/models` through `node:http(s)` (no redirect, no proxy, 10 s for the whole
@@ -1670,8 +1730,9 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   `{ applied, steps, refused?, notes? }`; `add` adds `card` (below). A usage error stays text on
   stderr.
 - **Never printed:** a key, a key file's path, a key command, a key variable's name, a token, the
-  claude program's path, text sent to or returned by it, or anything from `claude auth status` but
-  whether it is signed in.
+  claude or copilot program's path, text sent to or returned by it, its error output, anything from
+  `claude auth status` but whether it is signed in, or anything from `copilot --version` but a plain
+  version number.
   Only the key's kind is shown. An address is printed by `server list`, `server check`, `status`
   and the `server add|set` that was given it; `enable --server` names keys, not values.
 
@@ -1696,13 +1757,14 @@ from it. User page: [`docs/made-agents.md`](../made-agents.md).
   kit: its card from the description (`made on this Mac`, profile id
   `agent-inbox.invalid/made/<id>`, one skill `run` with model egress to an operator-chosen host,
   residency `caller-host`, unsigned unless `keys/<id>.jwk` exists), one model call per task through
-  backend.ts's `post` and `classify` (or `claudePost`; one task at a time on a Claude Code server),
+  backend.ts's `post` and `classify` (or `claudePost` or `copilotPost`; one task at a time on a Claude
+  Code or Copilot server),
   the system message a fixed line then the instructions, the secret screen first, a body limit of
   six times 64 KiB plus the request (`bodyMax`), and the built-ins' gate copied (entry naming its
   port, token, server entry, 30 idle minutes via the kit's `idleMs()`). It takes its port from the
   start profile, so it serves before its entry exists, and stops at the first tick when the entry
   never appears. `--card` prints the card with no network; `--try` makes one call and writes
-  nothing under the mesh folder (a Claude Code call runs in a temporary folder it removes).
+  nothing under the mesh folder (a Claude Code or Copilot call runs in a temporary folder it removes).
 - **`new`** (`runNew`, async like `add`): refusals first, the lowest free port from 4430 to 4499
   that no entry names and nothing listens on, the runner's `--card` for add's summary and the pin,
   then five steps. Steps 1 to 3 write; step 4 starts the runner with unslop's `startAgent` (now

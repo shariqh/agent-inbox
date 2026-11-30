@@ -447,7 +447,7 @@ describe('the unslop-code agent process', () => {
     expect(out).toBe('agent-inbox-wrap: mesh.json is missing or unreadable: run meshctl enable --unslop-code\n')
   })
 
-  it('wrap.js runs either agent by --profile, as its own process, and stops on SIGTERM', async () => {
+  it('wrap.js runs either agent by --profile, as its own process, and stops on SIGTERM and on SIGHUP', async () => {
     const { dir, port } = await codeHome()
     const skill = join(dir, 'skill')
     mkdirSync(skill)
@@ -474,8 +474,9 @@ describe('the unslop-code agent process', () => {
     expect(unslop!.err()).toBe(`agent-inbox-wrap: unslop listening on http://127.0.0.1:${unslopPort}\n`)
     expect((await card(port)).body.name).toBe('unslop-code')
     expect((await card(unslopPort)).body.name).toBe('unslop')
-    for (const c of children) {
-      c.child.kill('SIGTERM')
+    for (const [index, c] of children.entries()) {
+      // a closed terminal (SIGHUP) stops an agent in order too, so no model call outlives it
+      c.child.kill(index === 0 ? 'SIGTERM' : 'SIGHUP')
       expect(await c.exit, c.profile).toBe(0)
       expect(c.err()).toMatch(/stopped \(signal\)\n$/)
       expect(c.err()).not.toContain('load-spy')

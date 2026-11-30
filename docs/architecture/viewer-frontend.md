@@ -288,9 +288,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   through `press(scope, control, run)`, where the scope is the ask's id. Wake, Un-archive, the
   Archive confirm and Withdraw are not presses: they keep a plain `btn()`. The states:
   - **sending**, in the same tick as the press: the pressed control gets `data-press="sending"` and
-    `aria-busy="true"`, every other control of the ask `data-press="held"`. A press of any of them
-    does nothing and sends nothing until the press ends: that is the lock, a guard in `press()`,
-    never the `disabled` attribute (a disabled button drops keyboard focus). The option keys
+    `aria-busy="true"`, every other control of the ask `data-press="held"` and
+    `aria-disabled="true"`. A press of any of them does nothing and sends nothing until the press
+    ends: that is the lock, a guard in `press()`, never the `disabled` attribute (a disabled button
+    drops keyboard focus). One thing a held press still does: a typed Send (button or
+    Ctrl/Cmd+Enter) held behind another control of its ask takes the typed draft from that
+    control's write (`keepHeldDraft()`, a newer submission token), as its own send did before the
+    lock, so the choice's success leaves the words in the editor or the unsent responses. The option keys
     hold too: the keyboard layer clicks a visible pill itself, so the pill's lock holds it, and the
     page's own key handler (`runIntent`, for a selected ask whose card is closed) is a press of
     the same scope.
@@ -302,10 +306,21 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     (`WRITE_FAILED` beside a typed Send or a plan step's Needs clarification and Decline, the row's
     #636 sentences, the refusals). A failed
     press's reason stands while its handler finishes (its `showWriteError(id, '')` keeps it); a
-    new press clears it. A refusal (`ok: false`) is the handler's to explain, so the press stays
-    sending until the handler ends; a refusal with no sentence of its own (`act()`, which Resolve,
-    Dismiss and Acknowledge call; a snooze with no refusal sentence) says `PRESS_FAILED` through
-    `pressRefused()`. Every safety net is as it was: what went to the unsent responses still does.
+    new press clears it. The reason is about the ask as it was when the control was pressed
+    (`askPressState()`: a question's status and answer, a row's revision, action version and
+    mark), so it is dropped as soon as the ask differs: never "not sent" beside an answer that
+    landed. A refusal (`ok: false`) is the handler's to explain, and `showRefusal()` ends the press
+    in the same tick as its sentence, not after the reload; a refusal with no sentence of its own
+    (`act()`, which Resolve, Dismiss and Acknowledge call; a snooze with no refusal sentence) says
+    `PRESS_FAILED` through `pressRefused()`. Both act only for the press the refused write was made
+    for (`act()` and `deferAsk()` capture it), so the staged dismiss's refusal touches no press. A
+    plan step's refused save stays one press through its re-read and its one resend. Every safety
+    net is as it was: what went to the unsent responses still does.
+  - **"Try again" applies an answer once.** A write given up at the limit may still land. A
+    question's option pressed again replays the intent its unsent response kept (`sendOption()`, as
+    that entry's Retry does), so the server answers "replayed"; a plan step's save that timed out
+    goes through the same re-read as a refused one and recognises a write that landed, and is never
+    resent from there.
   - **the limit**: `postJSON(url, body, { forPress })` gives a write a press made `PRESS_LIMIT_MS`
     (an `AbortSignal` beside `keepalive`, and a race, so a fetch that ignores the signal still
     ends). `forPress` defaults to the press whose handler is running its first, synchronous part
@@ -318,15 +333,17 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   press starts and ends it in a `finally`, so no early return, throw, refusal, recovery branch,
   superseded intent or vanished ask leaves a control sending or held; a handler must return its
   promise for the press to last as long as it does. A launch's approval answered through the app's
-  bridge (`launchUi`) is not a press (`itemPressScope()` gives it no scope); answered anywhere
-  else, it and its launch-only menu are.
+  bridge (`launchUi`) is not a press, nor is its launch-only menu (`itemPressScope()` gives both no
+  scope); answered anywhere else, they are.
 
   The look is one section of `public/style.css`. Sending is an accent border and soft accent fill
   with a thin bar sweeping along the bottom edge (a `transform`-only animation, off under
-  reduced motion and Calm). Sent is a success border and a soft success fill with no bar (a still
+  reduced motion and Calm), clipped to the button's own shape (`overflow: clip`) so it stays inside
+  the pill-shaped menu buttons too. Sizes come from the `--sp-*` tokens. Sent is a success border and a soft success fill with no bar (a still
   bar overhung the rounded corners), and on an option pill a tick at its right end in the pseudo-element the sweep used:
   not the accent fill, because a recommended pill and "I've done my part" rest as solid accent, so
-  that would have been their resting look. Held is dimmed with `cursor: wait`. No state changes
+  that would have been their resting look. Held is dimmed with `cursor: wait`, and undimmed while
+  it has keyboard focus so its focus ring stays readable. No state changes
   a control's box or label.
 
   What a test pins. Looks: `test/press-style.test.ts` (the section, its tokens, the three states,
@@ -341,7 +358,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   Pin for later, a snooze, Needs clarification, Decline and an "I'll take a while" choice, and the
   same step on the Home card and in an opened plan at once. In the session panel
   (`test/dom/press-panel.test.ts`): Acknowledge and the Snooze 4h and Pin icons. A launch's
-  approval, answered by the app or not, and its menu: `test/dom/driven-sessions.test.ts`. Not
+  approval, answered by the app or not, and its menu: `test/dom/driven-sessions.test.ts`. A held
+  Send keeping the typed words: `test/dom/press-typed-draft.test.ts`; a reason dropped once its
+  ask moves: `test/dom/press-reason-state.test.ts`. Not
   pinned: the same states on the Review queue's lightbox and on a Find row (they share the
   builders the tests exercise, but no test presses there).
 - **A viewer restart must not discard unsent responses.** A changed `x-inbox-boot`

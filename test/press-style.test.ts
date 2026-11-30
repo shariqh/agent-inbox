@@ -75,6 +75,9 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(block).toMatch(/to \{ transform: translateX\(calc\(233\.33% - 16px\)\); \}/)
     expect(sweep).toMatch(/pointer-events:\s*none/)
     expect(sweep).toMatch(/animation:\s*press-sweep [^;]*infinite/)
+    // and it is painted only within the button's own shape, whatever its corner radius (review LOOK-1:
+    // the 8px inset clears 8px corners, not the pill-shaped menu buttons); clip changes no box
+    expect(rule('button[data-press="sending"]')).toMatch(/overflow:\s*clip/)
     // its timing comes from the motion tokens, so Calm and reduced motion scale it with the rest
     const timing = /animation:\s*([^;]*);/.exec(sweep)?.[1] ?? ''
     expect([...timing.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]).every((token) => token!.startsWith('--motion-'))).toBe(true)

@@ -2720,6 +2720,9 @@ button[data-press="sending"] {
   color: var(--app-text) !important;
   opacity: 1 !important;
   cursor: progress !important;
+  /* the sweep is painted only inside the button's own shape, pill-shaped menu buttons included;
+     clip makes no scroll box and leaves the box, the in-flow key hint and the focus outline alone */
+  overflow: clip;
 }
 button[data-press="sending"]::before {
   content: '';

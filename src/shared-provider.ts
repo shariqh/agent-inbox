@@ -46,5 +46,8 @@ export interface SharedProvider {
   whoAmI(access: string, signal?: AbortSignal): Promise<{ id: string; email: string | null }>
   check(access: string, id: string, signal?: AbortSignal): Promise<{ usable: boolean; link: string | null }>
   makeFolder(access: string, f: { name: string; parentId: string | null }, signal?: AbortSignal): Promise<{ id: string; link: string | null }>
-  upload(access: string, u: SharedUpload, signal?: AbortSignal): Promise<{ id: string; link: string | null; md5: string | null }>
+  /** `onBytes` runs just before each bytes request; when it throws, no bytes are sent and upload throws its error. */
+  upload(access: string, u: SharedUpload, signal?: AbortSignal, onBytes?: () => void): Promise<{ id: string; link: string | null; md5: string | null }>
+  /** The bytes request's time limit for a file of `size` bytes. */
+  sendLimitMs(size: number): number
 }

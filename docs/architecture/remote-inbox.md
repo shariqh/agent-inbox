@@ -2056,21 +2056,36 @@ never taken); a job refused the lease before it writes a result drops the result
 back to `waiting`. A full pass (at start, after a nudge, when the items or
 rows move, and hourly) scans the candidates with the rule and records each card's links; once an
 hour it also rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the copy
-waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time, 300
-uploads and 500 MB started per hub day (failed ones count). Each copy is checked again (its real
+waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time.
+**Counting**: 300 uploads and 500 MB per hub day, charged just before the bytes request (the
+provider's `onBytes`), so a try that fails earlier (the folder, the session start, a refresh) costs
+nothing. Reaching a cap is not a failure: before any file is read, a day whose files are used up
+stops the uploads and the hourly recheck until the next hub day (a later day only: a clock set back
+keeps counting against the stored day), and a copy whose size (from `fstat`) does not fit the day's
+bytes is skipped, unread, while the tick goes on to the next. Each copy is checked again (its real
 path, `openLinkedFile`, the same file by device and inode), read whole and hashed; a copy Drive
-already holds with that MD5 is marked shared with no upload. Files go to `Agent Inbox/<project>/`,
+already holds with that MD5 is marked shared with no upload, and one Drive holds with no good link
+has its metadata asked, with no bytes sent. Files go to `Agent Inbox/<project>/`,
 named `basename`, or `<stem> (<folder>)<ext>` when the project has that name already; folders are
 kept by id, so renaming or moving them in Drive changes nothing, and a binned root or project folder
 is made again. A replace keeps the Drive id and link. When the bytes' answer is lost (the PUT timed
 out, or its 200 was not JSON or had no id), the same attempt asks the upload session what it holds
 (an empty PUT with `Content-Range: bytes */<size>`, Google's documented status query); a file it
-names is the answer, so the retry makes no second Drive file. Outcomes: `offline` and `drive_busy` back off
-(30 s, 2, 10, 30, then 60 minutes, plus up to a second); `storage_full`, `upload_host` (an upload
-session outside the upload host, or with a user name or password in its address) and `refused` (any other refusal, or a link outside
-`drive.google.com`/`docs.google.com`) wait 6 hours; `mismatch` (Drive's MD5 differs) backs off and
-replaces; `changed` waits 30 s; a word from `openLinkedFile` waits an hour. Logs carry counts and
-words only.
+names is the answer, so the retry makes no second Drive file; it is sent with `redirect: 'manual'`, so
+Google's 308 "incomplete" is read as such (no resume is built). The bytes request's time limit is
+120 s plus 1 s per 32 KiB (about 15 minutes for 25 MB). **Pacing**: trouble with the account or the
+link before the bytes leave (`offline`, `busy`, `storage_full`, `upload_host`, `bad_client`) puts
+the copy back as it was (no attempt, nothing charged), ends the tick and pauses the job in memory:
+30 s, 2, 10, 30, then 60 minutes, starting over after any success; 6 hours for `storage_full`. The
+status shows it as `paused: { reason, until }`. Trouble while the bytes leave counts against the
+copy: `offline` (a timeout or a network error) and `drive_busy` (a 5xx or 429) back off (30 s, 2,
+10, 30, then 60 minutes, plus up to a second); `refused` (any other refusal of this file) waits 6
+hours; `mismatch` (Drive's MD5 differs) backs off and replaces; `link` (the bytes reached Drive but
+neither the answer nor one metadata request gave a link on `drive.google.com`/`docs.google.com`)
+waits 6 hours and retries with metadata only; `changed` waits 30 s; a word from `openLinkedFile`
+waits an hour. After 8 attempts a copy is `gave_up`, with no next try, and records the size and
+modified time it tried; the hourly recheck sets it waiting, from 0 attempts, once either differs.
+Logs carry counts and words only.
 
 **Routes and callers.** `createViewer` registers `GET /api/shared-location` (the status: state,
 client ID, account email, root folder link, the code while waiting, the last problem word, the
@@ -2115,7 +2130,7 @@ four. Agents read the copies: `pending` items and rows and a titled `board_get`'
 **Not checked with a real Google account yet** (the owner's step, after the screens ship): that
 copies still arrive after the Agent Inbox folder is renamed and moved; that file and folder links
 are on `drive.google.com` or `docs.google.com`; that the upload session host is `www.googleapis.com`
-(else every copy fails `upload_host`); that a new copy's link refuses a signed-out browser; what
+(else the job pauses on `upload_host`); that a new copy's link refuses a signed-out browser; what
 Google answers to a code polled after it ran out; what an upload into a binned folder does.
 
 ## Checked against real Tailscale Serve

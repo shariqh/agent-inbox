@@ -23,6 +23,8 @@ export interface FailRule {
   status?: number
   error?: string
   location?: string | null
+  /** a Range header on the answer (a session's 308) */
+  range?: string
   link?: string | null
   md5?: string | null
 }
@@ -154,6 +156,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     const oauth = route === 'device' || route === 'token' || route === 'revoke'
     if (rule?.status !== undefined) {
       const headers: Record<string, string> = typeof rule.location === 'string' ? { location: rule.location } : {}
+      if (rule.range !== undefined) headers.range = rule.range
       if (oauth) return send(res, rule.status, { error: rule.error ?? 'fake_error' }, headers)
       return send(res, rule.status, { error: { code: rule.status, message: 'fake', errors: [{ reason: rule.error ?? 'fake' }] } }, headers)
     }
@@ -207,7 +210,9 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     if (route === 'get') {
       const f = files.get(path.split('/').pop() ?? '')
       if (!f) return driveError(res, 404, 'notFound')
-      return send(res, 200, { id: f.id, trashed: f.trashed, webViewLink: f.mimeType === FOLDER ? folderLink(f.id) : fileLink(f.id) })
+      const answer: Record<string, unknown> = { id: f.id, trashed: f.trashed, webViewLink: f.mimeType === FOLDER ? folderLink(f.id) : fileLink(f.id) }
+      if (rule?.link !== undefined) answer.webViewLink = rule.link ?? undefined
+      return send(res, 200, answer)
     }
     if (route === 'folder') {
       const meta = json(body)

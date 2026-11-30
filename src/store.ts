@@ -6948,6 +6948,13 @@ export function takeSharedDayToken(db: Database.Database, day: string, bytes: nu
     .run({ day, bytes, files: SHARED_DAY_FILES, max: SHARED_DAY_BYTES }).changes === 1
 }
 
+/** What is left of the hub day `day`: its files and bytes (a day later than the stored one starts over). Writes nothing. */
+export function sharedDayLeft(db: Database.Database, day: string): { files: number; bytes: number } {
+  const s = db.prepare(`SELECT day, day_count, day_bytes FROM shared_location WHERE id = 1`).get() as { day: string | null; day_count: number; day_bytes: number }
+  const fresh = s.day === null || day > s.day
+  return { files: SHARED_DAY_FILES - (fresh ? 0 : s.day_count), bytes: SHARED_DAY_BYTES - (fresh ? 0 : s.day_bytes) }
+}
+
 /** The cards whose files may be copied: open items not written by a hook, and rows of active plans, of projects turned on and not reserved. */
 export function listSharedCandidates(db: Database.Database): { items: Item[]; rows: Array<{ row: BoardRow; board: Board }> } {
   return db.transaction(() => {
@@ -6990,10 +6997,14 @@ export function pruneSharedLinks(db: Database.Database): void {
   }).immediate()
 }
 
-/** Waiting and failed copies that are due and that a card of a project turned on names, the longest waiting first. */
+/**
+ * Waiting and failed copies that are due and that an open card of a project turned on names, the longest
+ * waiting first. A failed copy with no next try (`gave_up`) is never due; the recheck may set it waiting.
+ */
 export function listDueSharedCopies(db: Database.Database, nowMs: number, limit: number): SharedCopy[] {
-  return db.prepare(`SELECT * FROM shared_copies c WHERE state IN ('waiting', 'failed') AND (next_try_at IS NULL OR next_try_at <= ?)
-    AND ${LINKED_ON} ORDER BY updated_at, real_path LIMIT ?`).all(nowMs, limit) as SharedCopy[]
+  return db.prepare(`SELECT * FROM shared_copies c WHERE (state = 'waiting' AND (next_try_at IS NULL OR next_try_at <= @now)
+      OR state = 'failed' AND next_try_at <= @now)
+    AND ${LINKED_ON} ORDER BY updated_at, real_path LIMIT @limit`).all({ now: nowMs, limit }) as SharedCopy[]
 }
 
 /** Writes `patch` to the copy only while it is in the `expected` state; `updated_at` is now unless the patch gives one. */
@@ -7018,10 +7029,13 @@ export function startSharedUpload(db: Database.Database, realPath: string, expec
     WHERE real_path = ? AND state = ? AND ${LINKED_ON}`).run(nowIso, realPath, expected).changes === 1
 }
 
-/** Shared copies sent between the two times, inclusive, that a card of a project turned on names: the hourly recheck. */
+/**
+ * The hourly recheck, of the copies an open card of a project turned on names: shared copies sent
+ * between the two times, inclusive, then the copies that gave up.
+ */
 export function listSharedRecheck(db: Database.Database, sentBeforeMs: number, sentAfterMs: number): SharedCopy[] {
-  return db.prepare(`SELECT * FROM shared_copies c WHERE state = 'shared' AND sent_at <= ? AND sent_at >= ? AND ${LINKED_ON}
-    ORDER BY sent_at, real_path`).all(sentBeforeMs, sentAfterMs) as SharedCopy[]
+  return db.prepare(`SELECT * FROM shared_copies c WHERE (state = 'shared' AND sent_at <= ? AND sent_at >= ? OR state = 'failed' AND reason = 'gave_up')
+    AND ${LINKED_ON} ORDER BY state = 'failed', sent_at, real_path`).all(sentBeforeMs, sentAfterMs) as SharedCopy[]
 }
 
 /** Every upload left behind waits again: called by a job that has just taken a free or expired lease, so no live job owns one. */

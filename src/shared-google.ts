@@ -27,7 +27,8 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const FOLDER = 'application/vnd.google-apps.folder'
 const TIMEOUT_MS = 15_000
-const PUT_TIMEOUT_MS = 120_000
+// the bytes request: 120 s, plus 1 s for each 32 KiB begun (a 25 MB file gets about 15 minutes)
+const sendLimitMs = (size: number): number => 120_000 + Math.ceil(size / 32_768) * 1000
 const BODY_MAX = 1024 * 1024
 // a Drive id, before it goes into a path
 const DRIVE_ID = /^[A-Za-z0-9_-]{1,200}$/
@@ -118,11 +119,12 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
   // only the test switch's endpoints are plain http (a loopback origin)
   const test = new URL(endpoints.api).protocol === 'http:'
 
-  async function send(url: string, init: { method: string; headers?: Record<string, string>; body?: string | Uint8Array<ArrayBuffer>; put?: boolean }, signal?: AbortSignal): Promise<Answer> {
-    const timeout = AbortSignal.timeout(init.put ? PUT_TIMEOUT_MS : TIMEOUT_MS)
+  async function send(url: string, init: { method: string; headers?: Record<string, string>; body?: string | Uint8Array<ArrayBuffer>; timeoutMs?: number; manual?: boolean },
+    signal?: AbortSignal): Promise<Answer> {
+    const timeout = AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS)
     try {
       const res = await fetchImpl(url, {
-        method: init.method, headers: init.headers, body: init.body, redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+        method: init.method, headers: init.headers, body: init.body, redirect: init.manual ? 'manual' : 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       })
       return { status: res.status, location: res.headers.get('location'), body: await readJson(res) }
     } catch {
@@ -195,11 +197,12 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
    * After the bytes' answer was lost (it timed out, was not JSON or had no id), what the session
    * holds: an empty PUT with `Content-Range: bytes *\/<size>`, Google's status query for a resumable
    * session. Its 200 or 201 carries the file, so a retry does not make a second one; null when it
-   * can't be asked or the upload is incomplete.
+   * can't be asked or the upload is incomplete. Sent with `redirect: 'manual'`, so the 308 that says
+   * "incomplete" is read as such, not as a network error; no resume is built on it.
    */
   async function sessionFile(session: string, size: number, signal?: AbortSignal): Promise<Uploaded | null> {
     try {
-      const a = await send(session, { method: 'PUT', headers: { 'content-range': `bytes */${size}` }, body: '' }, signal)
+      const a = await send(session, { method: 'PUT', headers: { 'content-range': `bytes */${size}` }, body: '', manual: true }, signal)
       return a.status === 200 || a.status === 201 ? fileOf(a) : null
     } catch {
       return null
@@ -275,15 +278,20 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
       return { id: driveId(a.body?.id), link: link(a.body?.webViewLink) }
     },
 
-    async upload(access, u, signal) {
+    sendLimitMs,
+
+    async upload(access, u, signal, onBytes) {
       driveId(u.parentId)
       const replaceId = u.remoteId !== null && (await check(access, u.remoteId, signal)).usable ? u.remoteId : null
       for (let attempt = 0; ; attempt++) {
         const session = await startSession(access, u, replaceId, signal)
+        onBytes?.()
         // the bytes go to the session address alone: no Bearer
         let a: Answer
         try {
-          a = await send(session, { method: 'PUT', headers: { 'content-type': u.mime, 'content-length': String(u.bytes.length) }, body: new Uint8Array(u.bytes), put: true }, signal)
+          a = await send(session, {
+            method: 'PUT', headers: { 'content-type': u.mime, 'content-length': String(u.bytes.length) }, body: new Uint8Array(u.bytes), timeoutMs: sendLimitMs(u.bytes.length),
+          }, signal)
         } catch (error) {
           const held = signal?.aborted ? null : await sessionFile(session, u.bytes.length, signal)
           if (held !== null) return held

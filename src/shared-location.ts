@@ -31,6 +31,8 @@ export interface SharedStatus {
   counts: { shared: number; waiting: number; failed: number }
   failures: Array<{ reason: string; count: number }>
   today: { files: number; bytes: number; files_limit: number; bytes_limit: number }
+  /** the job's pause for trouble with the account or the link: its word and when it ends */
+  paused: { reason: string; until: string } | null
 }
 type Refusal = { ok: false; reason: string }
 export interface SharedLocation {
@@ -46,6 +48,8 @@ export interface SharedLocation {
   dropAccess(): void
   markNeedsReconnect(): void
   onChange(fn: () => void): void
+  /** the job's pause, for the status (src/shared-uploader.ts); null when it is over */
+  setPause(pause: { reason: string; until: number } | null): void
 }
 export type Schedule = (fn: () => void, ms: number) => { cancel(): void }
 
@@ -109,6 +113,7 @@ export function createSharedLocation(o: {
   let code: { deviceCode: string; userCode: string; address: string; expiresAt: number; intervalMs: number; client: SharedClient
     before: 'unreadable' | null; timer: { cancel(): void } | null } | null = null
   let starting = false
+  let pause: { reason: string; until: number } | null = null
   // a sign-in's generation: a Disconnect or a new Connect ends the one in flight
   let generation = 0
 
@@ -332,6 +337,9 @@ export function createSharedLocation(o: {
     onChange(fn) {
       listeners.push(fn)
     },
+    setPause(p) {
+      pause = p
+    },
     status() {
       const s = getSharedLocation(db)
       const current = state()
@@ -349,6 +357,7 @@ export function createSharedLocation(o: {
         counts: { shared: counts.shared, waiting: counts.waiting, failed: counts.failed },
         failures: counts.failures,
         today: { files: today ? s.day_count : 0, bytes: today ? s.day_bytes : 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
+        paused: pause !== null && pause.until > now() ? { reason: pause.reason, until: new Date(pause.until).toISOString() } : null,
       }
     },
   }
@@ -358,7 +367,7 @@ export function createSharedLocation(o: {
 const UNAVAILABLE_STATUS: SharedStatus = Object.freeze({
   available: false, kind: 'google-drive', label: 'Google Drive', state: 'unavailable', client: null, account: null, folder: null,
   code: null, problem: null, projects: { all: false, names: [] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
-  today: { files: 0, bytes: 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
+  today: { files: 0, bytes: 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES }, paused: null,
 }) as SharedStatus
 
 /** The header the app's own window sends the gate secret in. */

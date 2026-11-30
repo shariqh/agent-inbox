@@ -480,7 +480,7 @@ describe('the routes (§9)', () => {
     expect(body).toEqual({
       available: true, kind: 'google-drive', label: 'Google Drive', state: 'connected', client: { id: FAKE_CLIENT.id },
       account: { email: 'owner@example.com' }, folder: null, code: null, problem: null, projects: { all: false, names: [] },
-      counts: { shared: 0, waiting: 0, failed: 0 }, failures: [], today: { files: 1, bytes: 1234, files_limit: 300, bytes_limit: 524288000 },
+      counts: { shared: 0, waiting: 0, failed: 0 }, failures: [], today: { files: 1, bytes: 1234, files_limit: 300, bytes_limit: 524288000 }, paused: null,
     })
     // a code in flight is shown, its device code never
     await r.shared.disconnect()

@@ -390,7 +390,7 @@ describe('an upload whose answer was lost (research-drive-api.md §2: the resuma
     expect(query!.url).toBe(put!.url)
     expect(query!.headers).toEqual({ 'content-range': `bytes */${bytes.length}` })
     expect(query!.body).toBe('')
-    expect(timeout.mock.calls.map((c) => c[0]).slice(-2)).toEqual([120_000, 15_000])
+    expect(timeout.mock.calls.map((c) => c[0]).slice(-2)).toEqual([121_000, 15_000])
   })
 
   it('a 200 or 201 answer that is not JSON, or has no id: the session is asked too', async () => {
@@ -429,6 +429,66 @@ describe('an upload whose answer was lost (research-drive-api.md §2: the resuma
     })
     expect(await word(drive.upload(access, { remoteId: null, name: 'b.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('b') }, stop.signal))).toBe('offline')
     expect(sent.filter((s) => s.method === 'PUT')).toHaveLength(1)
+  })
+})
+
+describe('the bytes request’s time and the session question (R3)', () => {
+  it('a 21 MB bytes request that takes 5 minutes passes (its limit grows with the size); the onBytes hook runs just before it', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    // a thousandth of the time: a limit of N seconds aborts after N milliseconds, and 5 minutes is 300 ms
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal)
+    const limits: number[] = []
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 15_000 ? realTimeout(ms) : (limits.push(ms), realTimeout(ms / 1000))))
+    const order: string[] = []
+    drive = googleDrive(testEndpoints(fake.url), async (input, init) => {
+      if (init?.method !== 'PUT') return fetch(input, init)
+      order.push('bytes')
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return fetch(input, init)
+    })
+    const bytes = Buffer.alloc(21 * 1024 * 1024, 7)
+    const result = await drive.upload(access, { remoteId: null, name: 'big.pdf', parentId: root.id, mime: 'application/pdf', bytes }, undefined, () => order.push('onBytes'))
+    expect(fake.state().files).toEqual([expect.objectContaining({ id: result.id, size: bytes.length })])
+    expect(limits).toEqual([120_000 + 672_000])
+    expect(order).toEqual(['onBytes', 'bytes'])
+  }, 30_000)
+
+  it('an onBytes hook that throws sends no bytes', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    sent = []
+    await expect(drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') }, undefined, () => { throw new Error('the day is used up') }))
+      .rejects.toThrow('the day is used up')
+    expect(sent.map((s) => s.method)).toEqual(['POST'])
+  })
+
+  it('a 308 to the session question is read as incomplete, not as a network error', async () => {
+    await fresh()
+    const { access } = await signIn()
+    const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
+    const outcomes: string[] = []
+    let puts = 0
+    drive = googleDrive(testEndpoints(fake.url), async (input, init) => {
+      if (init?.method === 'PUT' && ++puts === 1) throw new TypeError('fetch failed')
+      if (init?.method !== 'PUT') return fetch(input, init)
+      try {
+        const res = await recording(input, init)
+        outcomes.push(`${res.status} ${res.headers.get('range')}`)
+        return res
+      } catch (error) {
+        outcomes.push(`threw ${(error as Error).message}`)
+        throw error
+      }
+    })
+    sent = []
+    fake.fail({ route: 'put', count: 1, status: 308, range: 'bytes=0-0' })
+    expect(await word(drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('ab') }))).toBe('offline')
+    expect(sent.filter((s) => s.method === 'PUT').map((s) => [s.headers['content-range'], s.redirect])).toEqual([['bytes */2', 'manual']])
+    expect(outcomes).toEqual(['308 bytes=0-0'])
+    expect(fake.state().files).toEqual([])
   })
 })
 
@@ -473,13 +533,14 @@ describe('the rules for every request (§6.2)', () => {
     expect(sent.at(-1)!.redirect).toBe('error')
   })
 
-  it('timeouts: 15 seconds, the bytes 120 seconds; a caller’s signal aborts too', async () => {
+  it('timeouts: 15 seconds, the bytes 120 seconds plus 1 per 32 KiB begun; a caller’s signal aborts too', async () => {
     await fresh()
     const { access } = await signIn()
     const root = await drive.makeFolder(access, { name: 'Agent Inbox', parentId: null })
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     await drive.upload(access, { remoteId: null, name: 'a.txt', parentId: root.id, mime: 'text/plain', bytes: Buffer.from('a') })
-    expect(timeout.mock.calls.map((c) => c[0])).toEqual([15_000, 120_000])
+    expect(timeout.mock.calls.map((c) => c[0])).toEqual([15_000, 121_000])
+    expect([0, 1, 32_768, 32_769, 25 * 1024 * 1024].map((size) => drive.sendLimitMs(size))).toEqual([120_000, 121_000, 121_000, 122_000, 920_000])
     const stop = new AbortController()
     stop.abort()
     expect(await word(drive.whoAmI(access, stop.signal))).toBe('offline')

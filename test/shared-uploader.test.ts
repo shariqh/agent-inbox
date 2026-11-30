@@ -286,9 +286,7 @@ describe('outcomes (§6.5)', () => {
   it.each([
     ['offline', null, 30],
     ['drive_busy', { route: 'put' as const, count: 1, status: 429 }, 30],
-    ['drive_busy', { route: 'start' as const, count: 1, status: 403, error: 'userRateLimitExceeded' }, 30],
-    ['storage_full', { route: 'start' as const, count: 1, status: 403, error: 'storageQuotaExceeded' }, 21_600],
-    ['upload_host', { route: 'start' as const, count: 1, location: 'http://127.0.0.2:1/upload/session/x' }, 21_600],
+    ['drive_busy', { route: 'put' as const, count: 1, status: 503 }, 30],
     ['refused', { route: 'start' as const, count: 1, status: 400, error: 'badRequest' }, 21_600],
     ['refused', { route: 'start' as const, count: 2, status: 404 }, 21_600],
   ])('fails with %s and waits its time, then copies', async (reason, rule, waitMs) => {
@@ -303,11 +301,40 @@ describe('outcomes (§6.5)', () => {
     expect(failed).toMatchObject({ state: 'failed', reason, attempts: 1 })
     expect(failed.next_try_at! - r.clock.t).toBeGreaterThanOrEqual(waitMs)
     expect(failed.next_try_at! - r.clock.t).toBeLessThanOrEqual(waitMs + 1)
+    expect(r.shared.status().paused).toBeNull()
     offline = false
     due(r, path)
     await job.tick()
     expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0, reason: null })
     expect(files()).toHaveLength(1)
+  })
+
+  it.each([
+    ['busy', { route: 'start' as const, count: 1, status: 403, error: 'userRateLimitExceeded' }, 30],
+    ['busy', { route: 'start' as const, count: 1, status: 503 }, 30],
+    ['storage_full', { route: 'start' as const, count: 1, status: 403, error: 'storageQuotaExceeded' }, 21_600],
+    ['upload_host', { route: 'start' as const, count: 1, location: 'http://127.0.0.2:1/upload/session/x' }, 30],
+  ])('trouble with the account before the bytes leave (%s) pauses the job, not the copy, then copies', async (word, rule, waitMs) => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    fake.fail(rule)
+    const job = r.job()
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0, reason: null, next_try_at: null })
+    expect(getSharedLocation(r.db).day_count).toBe(0)
+    const paused = r.shared.status().paused!
+    expect(paused.reason).toBe(word)
+    expect(Date.parse(paused.until) - r.clock.t).toBe(waitMs)
+    // nothing is tried while paused
+    const sent = fake.state().log.length
+    r.clock.t += waitMs - 1
+    await job.tick()
+    expect(fake.state().log.length).toBe(sent)
+    r.clock.t += 1
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0 })
+    expect(r.shared.status().paused).toBeNull()
   })
 
   it.each([
@@ -389,20 +416,20 @@ describe('outcomes (§6.5)', () => {
     expect(files().find((f) => f.name === 'b.md')!.parents).toEqual([getSharedLocation(r.db).folders.app])
   })
 
-  it('keeps one Drive file after a bad link, and replaces after a checksum mismatch', async () => {
+  it('a bad link on the upload’s answer asks the file’s metadata once: one Drive file; a checksum mismatch replaces', async () => {
     const r = await rig()
     const path = r.file('a.md')
     r.card([path])
     fake.fail({ route: 'put', count: 1, link: 'https://example.com/x' })
     const job = r.job()
     await job.tick()
-    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'refused', link: null, remote_id: files()[0]!.id })
-    // 6 hours (retryScale 0.001)
-    expect(r.copy(real(path)).next_try_at! - r.clock.t).toBe(21_600)
-    due(r, path)
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0, remote_id: files()[0]!.id, link: `${fake.url}/file/d/${files()[0]!.id}/view` })
+    expect(fake.state().log.filter((e) => e.method === 'GET' && e.path === `/drive/v3/files/${files()[0]!.id}`)).toHaveLength(1)
+    writeFileSync(path, 'changed')
+    updateSharedCopy(r.db, real(path), 'shared', { state: 'waiting' })
     fake.fail({ route: 'put', count: 1, md5: '0'.repeat(32) })
     await job.tick()
-    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'mismatch', md5: null, attempts: 2 })
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'mismatch', md5: null, attempts: 1 })
     due(r, path)
     await job.tick()
     expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0 })
@@ -614,7 +641,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     expect(s.copy(real(path)).state).toBe('waiting')
   })
 
-  it('stores the mtime it sent, replaces a copy that has no link, and leaves an untouched file alone at a recheck', async () => {
+  it('stores the mtime it sent, asks for the link of a copy that has none, and leaves an untouched file alone at a recheck', async () => {
     const r = await rig()
     const path = r.file('a.md', 'one')
     r.card([path])
@@ -625,10 +652,12 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
     r.clock.t += 61 * 60_000
     await job.tick()
     expect(r.copy(real(path)).updated_at).toBe(stamped)
+    // a copy Drive holds with this checksum but no link: its metadata is asked, and no bytes are sent
     updateSharedCopy(r.db, real(path), 'shared', { state: 'waiting', link: null })
     await job.tick()
-    expect(r.copy(real(path)).link).toBe(`${fake.url}/file/d/${files()[0]!.id}/view`)
-    expect(files()[0]!.revisions).toBe(2)
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', link: `${fake.url}/file/d/${files()[0]!.id}/view` })
+    expect(files()[0]!.revisions).toBe(1)
+    expect(getSharedLocation(r.db).day_count).toBe(1)
   })
 
   it('a touched file found the same at a recheck stays shared, even while a reconnect is needed', async () => {
@@ -792,6 +821,151 @@ describe('stopping at once (§2 hard limit 2)', () => {
     const { r, calls, b } = await heldBatch((r, card, a) => recordSharedCard(r.db, 'item', card, 'app', [{ path: a, real_path: real(a) }], new Date(r.clock.t).toISOString()))
     expect(calls()).toBe(1)
     expect(r.copy(real(b)).state).toBe('waiting')
+  })
+})
+
+describe('counting and pacing (R3)', () => {
+  const due = (r: Rig, ...paths: string[]) => {
+    const next = paths.map((p) => r.copy(real(p)).next_try_at).filter((t): t is number => t !== null)
+    if (next.length > 0) r.clock.t = Math.max(r.clock.t, Math.min(...next))
+  }
+  const MB = 1024 * 1024
+
+  it('one always-failing 21 MB file next to a small one: the small one is copied, the big one gives up after 8, and the day’s bytes stay bounded', async () => {
+    let bigPuts = 0
+    const r = await rig({ fetchImpl: (input, init) => {
+      if (init?.method === 'PUT' && ((init.body as Uint8Array | undefined)?.byteLength ?? 0) >= 21 * MB) {
+        bigPuts += 1
+        return Promise.reject(new Error('the link is too slow'))
+      }
+      return fetch(input, init)
+    } })
+    const big = r.file('big.pdf', Buffer.alloc(21 * MB, 1))
+    r.card([big])
+    const job = r.job()
+    await job.tick()
+    const small = r.file('small.md', 'hi')
+    r.card([small])
+    for (let i = 0; i < 12; i++) {
+      due(r, big)
+      await job.tick()
+    }
+    expect(r.copy(real(small))).toMatchObject({ state: 'shared' })
+    expect(r.copy(real(big))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8, next_try_at: null, size: 21 * MB, mtime_ms: Math.floor(statSync(big).mtimeMs) })
+    expect(bigPuts).toBe(8)
+    expect(getSharedLocation(r.db)).toMatchObject({ day_count: 9, day_bytes: 8 * 21 * MB + 2 })
+    expect(r.shared.status().failures).toEqual([{ reason: 'gave_up', count: 1 }])
+    // the hourly recheck: an unchanged file stays given up; a changed one waits again from 0
+    r.clock.t += 61 * 60_000
+    await job.tick()
+    expect(r.copy(real(big))).toMatchObject({ state: 'failed', reason: 'gave_up' })
+    expect(bigPuts).toBe(8)
+    appendFileSync(big, 'more')
+    r.clock.t += 61 * 60_000
+    await job.tick()
+    expect(r.copy(real(big))).toMatchObject({ attempts: 1, state: 'failed', reason: 'offline' })
+    expect(bigPuts).toBe(9)
+  }, 60_000)
+
+  it('twelve due copies while the start request answers storageQuotaExceeded: nothing charged, no attempts, one paused job, copies untouched', async () => {
+    const r = await rig()
+    const paths = Array.from({ length: 12 }, (_, i) => r.file(`f${String(i).padStart(2, '0')}.md`))
+    r.card(paths)
+    fake.fail({ route: 'start', count: 1000, status: 403, error: 'storageQuotaExceeded' })
+    const job = r.job()
+    for (let i = 0; i < 3; i++) {
+      await job.tick()
+      r.clock.t += 1_000
+    }
+    const starts = fake.state().log.filter((e) => e.method === 'POST' && e.path === '/upload/drive/v3/files')
+    expect(starts).toHaveLength(1)
+    expect(getSharedLocation(r.db)).toMatchObject({ day_count: 0, day_bytes: 0 })
+    for (const path of paths) expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0, reason: null })
+    expect(r.shared.status().paused).toEqual({ reason: 'storage_full', until: new Date(r.clock.t - 3_000 + 21_600).toISOString() })
+  })
+
+  it('twelve due copies while offline: nothing charged, no attempts, the job paused 30 s, 2 min, and over again after a success', async () => {
+    let offline = false
+    const r = await rig({ fetchImpl: (input, init) => (offline ? Promise.reject(new Error('down')) : fetch(input, init)) })
+    const paths = Array.from({ length: 12 }, (_, i) => r.file(`f${String(i).padStart(2, '0')}.md`))
+    r.card(paths)
+    offline = true
+    const job = r.job()
+    await job.tick()
+    expect(Date.parse(r.shared.status().paused!.until) - r.clock.t).toBe(30)
+    r.clock.t += 30
+    await job.tick()
+    expect(r.shared.status().paused).toMatchObject({ reason: 'offline' })
+    expect(Date.parse(r.shared.status().paused!.until) - r.clock.t).toBe(120)
+    expect(getSharedLocation(r.db)).toMatchObject({ day_count: 0, day_bytes: 0 })
+    for (const path of paths) expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0 })
+    offline = false
+    r.clock.t += 120
+    await job.tick()
+    expect(r.shared.status().paused).toBeNull()
+    expect(files()).toHaveLength(5)
+    // after a success the pause starts over at 30 s
+    offline = true
+    await job.tick()
+    expect(Date.parse(r.shared.status().paused!.until) - r.clock.t).toBe(30)
+  })
+
+  it('the day’s count used up: no file is opened, read or hashed until the next hub day', async () => {
+    const r = await rig()
+    const day = hubDay(r.clock.t)
+    for (let i = 0; i < 300; i++) takeSharedDayToken(r.db, day, 0)
+    const path = r.file('a.md', 'one')
+    r.card([path])
+    let opens = 0
+    let reads = 0
+    hooks.afterOpen = () => { opens += 1 }
+    hooks.onRead = () => { reads += 1 }
+    const job = r.job()
+    for (let i = 0; i < 10; i++) {
+      await job.tick()
+      r.clock.t += 61 * 60_000 / 10
+    }
+    expect([opens, reads]).toEqual([0, 0])
+    expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0 })
+    r.clock.t = Date.UTC(2026, 11, 1, 12)
+    await job.tick()
+    expect(r.copy(real(path)).state).toBe('shared')
+    expect(opens).toBeGreaterThan(0)
+  })
+
+  it('only this copy’s size not fitting the day’s bytes skips it, unread, and the tick goes on', async () => {
+    const r = await rig()
+    takeSharedDayToken(r.db, hubDay(r.clock.t), SHARED_DAY_BYTES - 10)
+    const big = r.file('big.md', 'x'.repeat(11))
+    const small = r.file('small.md', 'x'.repeat(10))
+    r.card([big, small])
+    let reads = 0
+    hooks.onRead = () => { reads += 1 }
+    await r.job().tick()
+    expect(r.copy(real(big))).toMatchObject({ state: 'waiting', attempts: 0 })
+    expect(r.copy(real(small)).state).toBe('shared')
+    expect(reads).toBe(1)
+  })
+
+  it('a link that never passes: one upload, then the metadata only, then given up after 8', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    fake.fail({ route: 'put', count: 1000, link: 'https://example.com/x' })
+    fake.fail({ route: 'get', count: 1000, link: 'https://example.com/x' })
+    const job = r.job()
+    await job.tick()
+    const id = files()[0]!.id
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'link', attempts: 1, remote_id: id, link: null, md5: files()[0]!.md5 })
+    expect(r.copy(real(path)).next_try_at! - r.clock.t).toBe(21_600)
+    for (let i = 0; i < 10; i++) {
+      due(r, path)
+      await job.tick()
+    }
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8, next_try_at: null })
+    expect(puts()).toBe(1)
+    expect(fake.state().log.filter((e) => e.method === 'GET' && e.path === `/drive/v3/files/${id}`)).toHaveLength(8)
+    expect(getSharedLocation(r.db).day_count).toBe(1)
   })
 })
 

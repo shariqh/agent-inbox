@@ -4,8 +4,9 @@
 // graph may reach this module (test/prstate.test.ts). Started by src/viewer-server.ts alone.
 //
 // Fixed program code: no agent or AI model chooses a file, a folder or a call. Caps: 20 files per
-// card, 300 uploads and 500 MB started per hub day, 5 copies and 60 s per tick. A lease in the
-// database keeps two viewers from uploading the same file. Logs carry counts and words only.
+// card, 300 uploads and 500 MB per hub day, charged as the bytes are about to leave, 5 copies and 60 s
+// per tick, 8 attempts per copy. Trouble with the account or the link pauses the job, not the copy. A
+// lease in the database keeps two viewers from uploading the same file. Logs carry counts and words only.
 // Architecture notes: docs/architecture/remote-inbox.md.
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, fstatSync, realpathSync, statSync } from 'node:fs'
@@ -14,7 +15,7 @@ import { basename, dirname, extname } from 'node:path'
 import type Database from 'better-sqlite3'
 import {
   claimSharedLease, getSharedLocation, listDueSharedCopies, listSharedCandidates, listSharedRecheck, pruneSharedLinks, readSnapshotState,
-  recordSharedCard, resetSharedUploading, setSharedFolders, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
+  recordSharedCard, resetSharedUploading, setSharedFolders, sharedDayLeft, sharedNameTaken, startSharedUpload, takeSharedDayToken, updateSharedCopy,
   type SharedCopy, type SharedCopyState,
 } from './store.js'
 import { fileStream, openLinkedFile } from './remote-file.js'
@@ -27,13 +28,17 @@ const LEASE_RENEW_MS = 240_000
 const HOUR_MS = 3_600_000
 const LONG_MS = 6 * HOUR_MS
 const BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000]
+// the attempts after which a copy gives up until its file changes
+const GIVE_UP = 8
+// trouble with the account or the link: before the bytes leave, it pauses the job and puts the copy back
+const PAUSE_WORDS = new Set(['offline', 'busy', 'storage_full', 'upload_host', 'bad_client'])
 const MIME: Record<string, string> = {
   '.md': 'text/markdown', '.markdown': 'text/markdown', '.txt': 'text/plain', '.log': 'text/plain', '.json': 'application/json',
   '.yaml': 'application/yaml', '.yml': 'application/yaml', '.csv': 'text/csv', '.tsv': 'text/tab-separated-values', '.pdf': 'application/pdf',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
 }
-// the job's own outcomes: a lease another viewer holds, a job told to stop, a sign-in to renew
-type Halt = 'lease' | 'aborted' | 'reconnect'
+// the job's own outcomes: a lease another viewer holds, a job told to stop, a sign-in to renew, a day used up
+type Halt = 'lease' | 'aborted' | 'reconnect' | 'day'
 class Halted extends Error {
   constructor(readonly why: Halt) { super(`shared location: ${why}`) }
 }
@@ -71,13 +76,28 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
   const folderChecked = new Set<string>()
   let controller = new AbortController()
   let timer: NodeJS.Timeout | null = null
+  let pause: { reason: string; until: number } | null = null
+  let pauseStep = 0
   const iso = () => new Date(now()).toISOString()
   const write = (copy: SharedCopy, expected: SharedCopyState, patch: Partial<SharedCopy>) =>
     updateSharedCopy(db, copy.real_path, expected, { ...patch, updated_at: iso() })
-  const fail = (copy: SharedCopy, expected: SharedCopyState, reason: string, waitMs?: number, extra: Partial<SharedCopy> = {}) => {
+  const fail = (copy: SharedCopy, expected: SharedCopyState, reason: string, waitMs?: number, extra: Partial<SharedCopy> = {}): void => {
     const attempts = copy.attempts + 1
+    if (attempts >= GIVE_UP) {
+      write(copy, expected, { ...extra, state: 'failed', reason: 'gave_up', attempts, next_try_at: null })
+      return
+    }
     const wait = waitMs ?? BACKOFF_MS[Math.min(attempts, BACKOFF_MS.length) - 1]! + Math.random() * 1000
     write(copy, expected, { ...extra, state: 'failed', reason, attempts, next_try_at: Math.round(now() + wait * scale) })
+  }
+  // a copy put back as it was: no attempt counted, its place in the queue kept
+  const putBack = (copy: SharedCopy) => updateSharedCopy(db, copy.real_path, 'uploading', { state: copy.state, reason: copy.reason, updated_at: copy.updated_at })
+  /** Pauses the job for trouble with the account or the link: 30 s, 2, 10, 30, then 60 minutes; 6 hours for a full Drive. */
+  function holdJob(word: string): void {
+    const wait = word === 'storage_full' ? LONG_MS : BACKOFF_MS[Math.min(pauseStep, BACKOFF_MS.length - 1)]!
+    pauseStep += 1
+    pause = { reason: word, until: now() + Math.round(wait * scale) }
+    shared.setPause(pause)
   }
 
   /** Holds the lease, renewing it only when under 4 minutes are left; false when another viewer holds it. */
@@ -91,7 +111,8 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     return true
   }
 
-  async function fullPass(): Promise<void> {
+  /** The scan; with `readFiles`, also the hourly recheck, which reads files (not on a day whose files are used up). */
+  async function fullPass(readFiles: boolean): Promise<void> {
     const versions = readSnapshotState(db).domains
     const seen = `${versions.items}|${versions.board_rows}`
     if (!fullDue && seen === domains && now() - lastFull < HOUR_MS) return
@@ -102,7 +123,7 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     for (const item of items) recordSharedCard(db, 'item', item.id, item.project, sharedCardFiles(...([item, item, home] as unknown as Card)), iso())
     for (const { row, board } of rows) recordSharedCard(db, 'row', row.id, board.project, sharedCardFiles(...([row, board, home] as unknown as Card)), iso())
     pruneSharedLinks(db)
-    if (now() - lastRecheck < HOUR_MS) return
+    if (!readFiles || now() - lastRecheck < HOUR_MS) return
     lastRecheck = now()
     for (const copy of listSharedRecheck(db, now() - HOUR_MS, now() - 14 * 24 * HOUR_MS)) {
       const file = openLinkedFile(copy.real_path, home)
@@ -111,6 +132,12 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
         const mtime = Math.floor(fstatSync(file.fd).mtimeMs)
         if (file.size === copy.size && mtime === copy.mtime_ms) {
           closeSync(file.fd)
+          continue
+        }
+        // a copy that gave up waits again, from no attempts, once its file changes
+        if (copy.state === 'failed') {
+          closeSync(file.fd)
+          write(copy, 'failed', { state: 'waiting', reason: null, attempts: 0, next_try_at: null })
           continue
         }
         const sum = md5(await readWhole(file.fd, file.size, controller.signal))
@@ -166,16 +193,15 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     return name
   }
 
-  /** Requests the upload, with §6.5's repeats: a fresh token after a 401, a new file for a missing one, a folder made again. */
-  async function send(copy: SharedCopy, bytes: Buffer, signal: AbortSignal) {
+  /** Runs a Drive request for the copy in its project's folder, with §6.5's repeats: a fresh token after a 401, a new file for a missing one, a folder made again. */
+  async function inFolder<T>(copy: SharedCopy, signal: AbortSignal, request: (access: string, parentId: string, remoteId: string | null) => Promise<T>): Promise<T> {
     let remoteId = copy.remote_id
     let authRetried = false
     let folderRetried = false
-    const name = copy.name ?? chooseName(copy)
     for (;;) {
       try {
         const parentId = await projectFolder(copy.project, signal)
-        return await provider.upload(await shared.accessToken(), { remoteId, name, parentId, mime: MIME[extname(name).toLowerCase()] ?? 'application/octet-stream', bytes }, signal)
+        return await request(await shared.accessToken(), parentId, remoteId)
       } catch (error) {
         if (signal.aborted) throw new Halted('aborted')
         const word = error instanceof ProviderError ? error.word : 'refused'
@@ -196,8 +222,20 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     }
   }
 
-  /** One copy, by §8.2's steps; false ends this tick's uploads. */
-  async function upload(copy: SharedCopy, signal: AbortSignal): Promise<boolean> {
+  /** The copy's link is `link` (a good one, or null): shared, or failed `link` with the Drive id and checksum kept, so a retry asks for the link only. */
+  function linked(copy: SharedCopy, link: string | null, sent: Partial<SharedCopy>): void {
+    if (link === null) return fail(copy, 'uploading', 'link', LONG_MS, { md5: sent.md5, size: sent.size, mtime_ms: sent.mtime_ms })
+    write(copy, 'uploading', { state: 'shared', ...sent, link, sent_at: now() })
+    pauseStep = 0
+    pause = null
+    shared.setPause(null)
+  }
+
+  /**
+   * One copy, by §8.2's steps. `skip`: it does not fit the day's bytes, and the tick goes on; `stop`
+   * ends this tick's uploads (the day's files used up, a pause, the lease, a job told to stop).
+   */
+  async function upload(copy: SharedCopy, signal: AbortSignal): Promise<'done' | 'skip' | 'stop'> {
     let real: string | null = null
     try {
       real = realpathSync.native(copy.real_path)
@@ -205,7 +243,7 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       // gone
     }
     const file = real === copy.real_path ? openLinkedFile(copy.real_path, home) : ({ ok: false, reason: 'not_found' } as const)
-    if (!file.ok) return fail(copy, copy.state, file.reason, HOUR_MS), true
+    if (!file.ok) return fail(copy, copy.state, file.reason, HOUR_MS), 'done'
     let mtime = 0
     try {
       const opened = fstatSync(file.fd)
@@ -214,39 +252,77 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       if (opened.dev !== named.dev || opened.ino !== named.ino) throw new Error('replaced')
     } catch {
       closeSync(file.fd)
-      return fail(copy, copy.state, 'not_found', HOUR_MS), true
+      return fail(copy, copy.state, 'not_found', HOUR_MS), 'done'
+    }
+    // the day's room, by the size alone: nothing is read for a copy that can't leave today
+    const left = sharedDayLeft(db, hubDay(now()))
+    if (left.files <= 0 || file.size > left.bytes) {
+      closeSync(file.fd)
+      return left.files <= 0 ? 'stop' : 'skip'
     }
     let bytes: Buffer
     try {
       bytes = await readWhole(file.fd, file.size, signal)
     } catch {
-      if (signal.aborted) return false
-      return fail(copy, copy.state, 'changed', 30_000), true
+      if (signal.aborted) return 'stop'
+      return fail(copy, copy.state, 'changed', 30_000, { size: file.size, mtime_ms: mtime }), 'done'
     }
     const sum = md5(bytes)
-    const sent = { reason: null, attempts: 0, next_try_at: null, size: bytes.length, mtime_ms: mtime }
-    if (copy.remote_id !== null && copy.link !== null && sum === copy.md5) return write(copy, copy.state, { state: 'shared', ...sent }), true
-    if (!lease() || !takeSharedDayToken(db, hubDay(now()), bytes.length)) return false
-    if (!startSharedUpload(db, copy.real_path, copy.state, iso())) return true
+    const tried = { size: bytes.length, mtime_ms: mtime }
+    const sent = { reason: null, attempts: 0, next_try_at: null, md5: sum, ...tried }
+    // Drive already holds these bytes
+    const held = copy.remote_id !== null && sum === copy.md5
+    if (held && copy.link !== null) return write(copy, copy.state, { state: 'shared', ...sent }), 'done'
+    if (!lease()) return 'stop'
+    if (!startSharedUpload(db, copy.real_path, copy.state, iso())) return 'done'
+    let bytesLeft = false
     try {
-      const answer = await send(copy, bytes, signal)
+      if (held) {
+        // only the link is missing: the file's metadata is asked, and no bytes are sent
+        const found = await inFolder(copy, signal, (access) => provider.check(access, copy.remote_id!, signal))
+        if (found.usable) return linked(copy, found.link, sent), 'done'
+      }
+      const name = copy.name ?? chooseName(copy)
+      const mime = MIME[extname(name).toLowerCase()] ?? 'application/octet-stream'
+      // the day's count and bytes are charged here, as the bytes are about to leave
+      const charge = () => {
+        bytesLeft = true
+        if (!takeSharedDayToken(db, hubDay(now()), bytes.length)) throw new Halted('day')
+      }
+      const answer = await inFolder(copy, signal, (access, parentId, remoteId) => provider.upload(access, { remoteId, name, parentId, mime, bytes }, signal, charge))
       if (!lease()) throw new Halted('lease')
       write(copy, 'uploading', { remote_id: answer.id })
-      if (answer.link === null || !provider.linkOk(answer.link)) fail(copy, 'uploading', 'refused', LONG_MS)
-      else if (answer.md5 !== null && answer.md5 !== sum) fail(copy, 'uploading', 'mismatch', undefined, { md5: null })
-      else write(copy, 'uploading', { state: 'shared', ...sent, md5: sum, link: answer.link, sent_at: now() })
-      return true
+      if (answer.md5 !== null && answer.md5 !== sum) fail(copy, 'uploading', 'mismatch', undefined, { md5: null, ...tried })
+      else if (answer.link !== null && provider.linkOk(answer.link)) linked(copy, answer.link, sent)
+      else {
+        // the bytes reached Drive and only the link is bad: its checksum is kept, and the metadata asked once
+        write(copy, 'uploading', { md5: sum, ...tried })
+        let link: string | null = null
+        try {
+          link = (await inFolder(copy, signal, (access) => provider.check(access, answer.id, signal))).link
+        } catch (error) {
+          if (error instanceof Halted) throw error
+        }
+        linked(copy, link, sent)
+      }
+      return 'done'
     } catch (error) {
       if (error instanceof Halted) {
-        // a stopped job writes nothing more (the next lease holder sets the copy waiting again); a job
-        // refused the lease drops its result and gives the copy back
-        if (!stopped) write(copy, 'uploading', { state: 'waiting' })
-        return false
+        // a stopped job writes nothing more (the next lease holder sets the copy waiting again)
+        if (!stopped) putBack(copy)
+        return 'stop'
       }
       const word = error instanceof ProviderError ? error.word : 'refused'
-      if (word === 'offline' || word === 'busy') fail(copy, 'uploading', word === 'busy' ? 'drive_busy' : 'offline')
-      else fail(copy, 'uploading', word === 'storage_full' || word === 'upload_host' ? word : 'refused', LONG_MS)
-      return true
+      // a timeout, a network error or a busy answer while the bytes leave counts against the copy
+      const sending = bytesLeft && (word === 'offline' || word === 'busy')
+      if (PAUSE_WORDS.has(word) && !sending) {
+        putBack(copy)
+        holdJob(word)
+        return 'stop'
+      }
+      if (sending) fail(copy, 'uploading', word === 'busy' ? 'drive_busy' : 'offline', undefined, tried)
+      else fail(copy, 'uploading', 'refused', LONG_MS, tried)
+      return 'done'
     }
   }
 
@@ -262,14 +338,20 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       const state = shared.state()
       const s = getSharedLocation(db)
       if ((state !== 'connected' && state !== 'needs_reconnect') || (!s.projects_all && s.projects.length === 0) || !lease()) return
-      await fullPass()
+      // a day whose files are used up reads no file until the next hub day
+      const room = sharedDayLeft(db, hubDay(now())).files > 0
+      await fullPass(room)
+      if (!room || (pause !== null && now() < pause.until)) return
       const started = now()
-      let copied = 0
-      for (const copy of shared.state() === 'connected' ? listDueSharedCopies(db, now(), 5) : []) {
-        if (stopped || now() - started > 60_000 || shared.state() !== 'connected' || !(await upload(copy, controller.signal))) break
-        copied += 1
+      let handled = 0
+      // more are listed than are handled, so a copy too big for the day's bytes does not hold up the rest
+      for (const copy of shared.state() === 'connected' ? listDueSharedCopies(db, now(), 50) : []) {
+        if (handled === 5 || stopped || now() - started > 60_000 || shared.state() !== 'connected') break
+        const done = await upload(copy, controller.signal)
+        if (done === 'stop') break
+        if (done === 'done') handled += 1
       }
-      if (copied > 0) console.log(`shared location: ${copied} handled`)
+      if (handled > 0) console.log(`shared location: ${handled} handled`)
     } finally {
       busy = false
     }

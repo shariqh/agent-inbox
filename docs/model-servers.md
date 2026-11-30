@@ -36,10 +36,10 @@ the only thing that writes it; the agents only read it.
   only `schema` and `servers`. A file that breaks any rule is refused whole; the message names the
   rule, never a value from the file. A build older than the one that knows `kind` refuses a file
   that holds one, and then no agent can use any server: update meshctl and the agents' checkout
-  (`packages/mesh`) before you add a Claude Code server. The same goes for `copilot`: an Agent
-  Inbox app or checkout older than the release that adds that kind does not understand a
-  `servers.json` that holds a `copilot` entry, so add one on a Mac only after its app (and its
-  agents' checkout) is updated.
+  (`packages/mesh`) before you add a Claude Code or Copilot server. The app's own screens do not
+  know the `copilot` kind yet. Until a version that does is installed, a Mac whose servers file
+  holds a Copilot server shows no server list in the app, so add one only where the command line is
+  enough.
 
 ## In the app
 
@@ -378,8 +378,9 @@ The agent looks for `copilot` by the rule it uses for `claude`: each folder on i
   folders above. An agent that finds none exits at once and says so.
 - Calls fail with `backend-request`: run `copilot` in a terminal, check `/model` lists the model
   you named and that you are signed in (`/login`), then try again.
-- The app does not show this kind yet: its screens come in a later release. An app older than the
-  release that adds the kind cannot read a `servers.json` that holds a `copilot` entry.
+- The app's own screens do not know this kind yet. Until a version that does is installed, a Mac
+  whose servers file holds a Copilot server shows no server list in the app, so add one only where
+  the command line is enough.
 
 ## Output for programs (`--json`)
 

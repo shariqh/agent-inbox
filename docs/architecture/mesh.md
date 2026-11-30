@@ -1701,8 +1701,8 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   list --json` rows and `server check --json` carry `kind` (`http`, `claude-code` or `copilot`); a
   Claude Code or Copilot row keeps `baseUrl: ""` and `key: "none"`, the shape the released bridge
   requires. That bridge (`electron/mesh-process.cjs`) knows only `http` and `claude-code` and
-  refuses a list with any other kind, so an app before the release that adds Copilot cannot show
-  the servers once a `copilot` entry exists.
+  refuses a list with any other kind, so until the app's screens learn the Copilot kind (a later,
+  separate change) no app shows the servers once a `copilot` entry exists, the current one included.
 - **`server check`** (`src/mesh-server-check.ts`; Node core and the config rule; never reached by
   the viewer or the frontend) of a server at an address reads the key from its source, then sends one
   `GET <baseUrl>/v1/models` through `node:http(s)` (no redirect, no proxy, 10 s for the whole

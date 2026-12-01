@@ -1616,6 +1616,17 @@ body.ask-front .inspector-resizer { display: block; }
 .remote-add-message, .remote-message { color: var(--app-text-soft); }
 .remote-flag-facts { margin: var(--sp-1) 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
 .remote-login-approval { color: var(--app-warning); }
+/* Settings → Shared location (public/shared-settings.js), in Other devices' tokens */
+.shared-settings p:not(.setup-hint) { margin: var(--sp-1) 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.shared-settings button, .shared-settings .shared-link { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-border); border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-decoration: none; cursor: pointer; }
+.shared-settings button:disabled { opacity: .5; cursor: default; }
+.shared-what > summary { width: fit-content; font-size: var(--fs-meta); color: var(--app-text-soft); cursor: pointer; }
+.shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.shared-field { display: grid; gap: var(--sp-1); max-width: 420px; margin: var(--sp-2) 0; font-size: var(--fs-body); }
+.shared-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
+.shared-settings .shared-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-lane); letter-spacing: .2em; user-select: text; }
+.shared-settings .shared-address { user-select: text; }
+.shared-settings .shared-problem { color: var(--app-danger); }
 .theme-picker fieldset {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

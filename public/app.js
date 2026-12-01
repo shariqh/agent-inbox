@@ -53,6 +53,7 @@ import { SHELL_WARNING } from '/launches.js'
 import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js'
 // #617 PR 2d: Settings → Other devices, sharing this Inbox with the owner's other Macs
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
+import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
 import { installHubMode } from '/hub-mode.js'
 import { refreshConnectSettings, renderConnectSettings } from '/connect-settings.js'
@@ -7420,11 +7421,18 @@ function showPanel(id) {
     refreshLaunchSettings()
     refreshRemoteSettings()
     refreshConnectSettings()
+    refreshSharedSettings()
   }
 }
 
 function settingsOpen() {
   return !document.getElementById('setup').hidden
+}
+
+// the projects of the open items and active plans the page holds, for Settings → Shared location
+function pageProjects() {
+  const g = lastData?.g
+  return [...(g ? [...g.needsYou, ...g.notes].map((group) => group.project) : []), ...(lastData?.boards ?? []).map((board) => board.project)]
 }
 
 // #617: Settings… was chosen while another Mac's Inbox was on top, so main brought This Mac's page
@@ -14226,13 +14234,13 @@ async function renderSetup() {
   renderLaterSettings(host)
   renderPlanSettings(host)
   renderCopySettings(host)
+  if (!hubMode.local()) await hubMode.ready()
+  // the shared location belongs to the Inbox: set up here, or from a paired Mac through the hub's remote entry
+  renderSharedSettings(host, { hubName: hubMode.local() ? null : hubMode.name(), projects: pageProjects, open: settingsOpen })
   // #617 PR 3c: shown from another Mac, Settings ends here, with one line in place of the rest
   if (!hubMode.local()) {
-    await hubMode.ready()
-    if (!hubMode.local()) {
-      hubMode.renderSettingsNote(host)
-      return
-    }
+    hubMode.renderSettingsNote(host)
+    return
   }
   renderLinkSettings(host)
   // #586: which terminal Open in Terminal and Take over use; the buttons' titles follow at once

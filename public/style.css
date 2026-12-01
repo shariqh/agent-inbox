@@ -1628,7 +1628,7 @@ a.link-file-action { text-decoration: none; }
 .shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .shared-field { display: grid; gap: var(--sp-1); max-width: 420px; margin: var(--sp-2) 0; font-size: var(--fs-body); }
 .shared-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
-.shared-settings .shared-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-lane); letter-spacing: .2em; user-select: text; }
+.shared-settings p.shared-code { margin: var(--sp-2) 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 26px; font-weight: 600; letter-spacing: .12em; user-select: text; }
 .shared-settings .shared-address { user-select: text; }
 .shared-settings .shared-problem { color: var(--app-danger); }
 .theme-picker fieldset {

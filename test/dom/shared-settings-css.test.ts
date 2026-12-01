@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+// test/dom/shared-settings-css.test.ts — how Settings → Shared location looks, read from public/style.css
+// attached to the page. As hub-file-chip-css.test.ts explains, jsdom leaves var() unresolved, so a value
+// that holds a token is read from the declarations of the rules that match.
+import { describe, expect, it } from 'vitest'
+import { renderSharedSettings } from '../../public/shared-settings.js'
+import { attachStylesheet, useDomTest } from './harness.js'
+
+useDomTest()
+
+const declared = (el: Element) => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+  .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && el.matches(rule.selectorText))
+  .map((rule) => rule.style.cssText).join(' ')
+
+const SIGN_IN = 'wDJB-ZQ<b>9'
+const status = (state: 'waiting' | 'connected') => ({
+  available: true, kind: 'google-drive', label: 'Google Drive', state, client: { id: '1-a.apps.googleusercontent.com' },
+  account: { email: 'owner@example.com' }, folder: null, problem: null,
+  code: state === 'waiting' ? { user_code: SIGN_IN, address: 'https://www.google.com/device', expires_in: 1800, expires_at: '2026-11-30T12:05:00.000Z' } : null,
+  projects: { all: false, names: ['alpha'] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
+  today: { files: 0, bytes: 0, files_limit: 300, bytes_limit: 524288000 }, paused: null,
+})
+
+async function draw(state: 'waiting' | 'connected'): Promise<HTMLElement> {
+  attachStylesheet()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const section = renderSharedSettings(host, {
+    fetchRef: async () => ({ ok: true, json: async () => status(state) }) as Response, schedule: () => 0, bridge: () => undefined, projects: () => ['alpha'],
+  })
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  return section
+}
+
+describe('Settings → Shared location, as drawn', () => {
+  it('draws the code to type large, in monospace, as selectable text of its own class, with the characters the hub gave', async () => {
+    const section = await draw('waiting')
+    const code = section.querySelector<HTMLElement>('.shared-code')!
+    expect(code.textContent).toBe(SIGN_IN)
+    expect(code.querySelector('*')).toBeNull()
+    const style = getComputedStyle(code)
+    expect([style.fontSize, style.fontWeight]).toEqual(['26px', '600'])
+    expect(style.fontFamily).toContain('monospace')
+    expect(style.userSelect).toBe('text')
+    const rule = declared(code)
+    expect(rule).toContain('letter-spacing: 0.12em')
+    expect(rule).toMatch(/margin: var\(--sp-2\) 0/)
+  })
+})

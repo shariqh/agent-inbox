@@ -944,6 +944,25 @@ describe('counting and pacing (R3)', () => {
     expect(Date.parse(r.shared.status().paused!.until) - r.clock.t).toBe(30)
   })
 
+  it('the bytes request answers storageQuotaExceeded every time: counted against the copy, the job paused too, and given up after 8 bytes requests', async () => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    fake.fail({ route: 'put', count: 1000, status: 403, error: 'storageQuotaExceeded' })
+    const job = r.job()
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'storage_full', attempts: 1, size: statSync(path).size, mtime_ms: Math.floor(statSync(path).mtimeMs) })
+    expect(r.shared.status().paused).toMatchObject({ reason: 'storage_full' })
+    expect(Date.parse(r.shared.status().paused!.until) - r.clock.t).toBe(21_600)
+    for (let i = 0; i < 20 && r.copy(real(path)).reason !== 'gave_up'; i++) {
+      r.clock.t = Math.max(r.clock.t, Date.parse(r.shared.status().paused?.until ?? '0'), r.copy(real(path)).next_try_at ?? 0)
+      await job.tick()
+    }
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8 })
+    expect(puts()).toBe(8)
+    expect(getSharedLocation(r.db).day_count).toBe(8)
+  })
+
   it('the day’s count used up: no file is opened, read or hashed until the next hub day', async () => {
     const r = await rig()
     const day = hubDay(r.clock.t)

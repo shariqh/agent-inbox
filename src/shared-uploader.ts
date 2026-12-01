@@ -336,16 +336,18 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
         return 'stop'
       }
       const word = error instanceof ProviderError ? error.word : 'refused'
-      // a timeout, a network error or a busy answer while the bytes leave counts against the copy
-      const sending = bytesLeft && (word === 'offline' || word === 'busy')
-      if (PAUSE_WORDS.has(word) && !sending) {
+      if (PAUSE_WORDS.has(word) && !bytesLeft) {
         putBack(copy)
         holdJob(word)
         return 'stop'
       }
+      // once the bytes were charged, any failure counts against the copy; trouble with the account pauses the job too
+      const sending = word === 'offline' || word === 'busy'
       if (sending) fail(copy, 'uploading', word === 'busy' ? 'drive_busy' : 'offline', undefined, tried)
-      else fail(copy, 'uploading', 'refused', LONG_MS, tried)
-      return 'done'
+      else fail(copy, 'uploading', PAUSE_WORDS.has(word) ? word : 'refused', LONG_MS, tried)
+      if (!PAUSE_WORDS.has(word) || sending) return 'done'
+      holdJob(word)
+      return 'stop'
     }
   }
 

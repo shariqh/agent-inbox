@@ -15,6 +15,8 @@ const ROUTE = '/api/shared-location'
 const GATE_HEADER = 'X-Agent-Inbox-Shared'
 const POLL_MS = 3000
 const MB = 1024 * 1024
+// the problems about what was typed: they go when a field is edited
+const TYPED = new Set(['no_client', 'bad_client_id', 'bad_client_secret'])
 const STATES = new Set(['unavailable', 'unreadable', 'disconnected', 'waiting', 'connected', 'needs_reconnect'])
 
 const WORDS = {
@@ -127,6 +129,10 @@ export function renderSharedSettings(host, {
   let replacing = false
   let typedId = ''
   let reads = 0
+  // the problem line drawn now, and the word of one the person has edited away since the last Connect
+  let problemLine = null
+  let problemWord = null
+  let dismissed = null
   let polls = 0
   // the control a press came from, focused again once the section is drawn after its answer
   let held = null
@@ -172,6 +178,7 @@ export function renderSharedSettings(host, {
 
   async function post(action, payload) {
     held = section.contains(documentRef.activeElement) ? documentRef.activeElement.dataset?.sharedFocus ?? null : null
+    dismissed = null
     busy = true
     paint()
     let answer = null
@@ -224,6 +231,14 @@ export function renderSharedSettings(host, {
     return { row, input }
   }
 
+  // editing a field answers the sentence about what was typed, in place: nothing else is drawn again
+  function edited() {
+    if (problemLine === null || !TYPED.has(problemWord)) return
+    dismissed = problemWord
+    problemLine.remove()
+    problemLine = null
+  }
+
   function clientFields() {
     const id = make('input')
     id.type = 'text'
@@ -232,12 +247,13 @@ export function renderSharedSettings(host, {
     id.spellcheck = false
     id.value = typedId
     id.dataset.sharedFocus = 'client-id'
-    id.addEventListener('input', () => { typedId = id.value })
+    id.addEventListener('input', () => { typedId = id.value; edited() })
     const secret = make('input')
     secret.type = 'password'
     secret.id = 'shared-client-secret'
     secret.autocomplete = 'off'
     secret.dataset.sharedFocus = 'client-secret'
+    secret.addEventListener('input', edited)
     const field = (input, label) => {
       const row = make('div', 'shared-field')
       const text = make('label', '', label)
@@ -303,6 +319,8 @@ export function renderSharedSettings(host, {
   function paint() {
     const focused = (section.contains(documentRef.activeElement) ? documentRef.activeElement.dataset?.sharedFocus : undefined) ?? held ?? undefined
     body.replaceChildren()
+    problemLine = null
+    problemWord = null
     const s = status
     const state = s === null ? 'unavailable' : s.state
     if (state === 'unavailable') {
@@ -310,10 +328,12 @@ export function renderSharedSettings(host, {
       return
     }
     const word = s.problem ?? note
-    if (typeof word === 'string') {
+    if (typeof word === 'string' && word !== dismissed) {
       const problem = make('p', 'shared-problem', Object.hasOwn(PROBLEMS, word) ? PROBLEMS[word] : PROBLEMS.refused)
       problem.setAttribute('role', 'status')
       body.append(problem)
+      problemLine = problem
+      problemWord = word
     }
     if (state === 'unreadable' || (state === 'disconnected' && (s.client === null || replacing))) {
       if (state === 'unreadable') body.append(make('p', '', WORDS.unreadable))

@@ -531,6 +531,44 @@ describe('Settings → Shared location: what each control and word says', () => 
     expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
   })
 
+  it('takes a sentence about what was typed away when either field is edited, with focus, fields and values untouched; other sentences stay', async () => {
+    const r = rig()
+    const seen = await boot(r)
+    const idField = () => document.getElementById('shared-client-id') as HTMLInputElement
+    const secretField = () => document.getElementById('shared-client-secret') as HTMLInputElement
+    const refused = 'That client ID doesn’t look right: it ends in .apps.googleusercontent.com.'
+    type(idField(), 'not a client')
+    type(secretField(), FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    expect(lines()[0]).toBe(refused)
+    // one more character in the Client ID: the sentence goes, the same field keeps focus and its value
+    const id = idField()
+    const secret = secretField()
+    id.focus()
+    type(id, 'not a client!')
+    expect(body().querySelector('.shared-problem')).toBeNull()
+    expect(lines().some((line) => line === refused)).toBe(false)
+    expect([idField() === id, secretField() === secret, document.activeElement === id, id.value]).toEqual([true, true, true, 'not a client!'])
+    // a read that comes later does not bring it back
+    await reread(seen)
+    expect(body().querySelector('.shared-problem')).toBeNull()
+    // pressing Connect again with another refusal says it again; the secret field's edit takes it away
+    type(secretField(), FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    expect(lines()[0]).toBe(refused)
+    const again = secretField()
+    again.focus()
+    type(again, 'x')
+    expect(body().querySelector('.shared-problem')).toBeNull()
+    expect([secretField() === again, document.activeElement === again, again.value]).toEqual([true, true, 'x'])
+    // a sentence about Google stays while the fields are edited
+    rewrite = (answer) => ({ ...answer, problem: 'busy' })
+    await reread(seen)
+    expect(lines()[0]).toBe('Google asked to wait a little. Try again in a minute.')
+    type(idField(), 'not a client?')
+    expect(lines()[0]).toBe('Google asked to wait a little. Try again in a minute.')
+  })
+
   it('shows a code with markup as text', async () => {
     rewrite = (answer) => (answer.code === null ? answer : { ...answer, code: { ...(answer.code as object), user_code: '<b>ABCD</b>' } })
     const r = rig()

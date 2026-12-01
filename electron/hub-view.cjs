@@ -70,6 +70,10 @@ const DESK_CHANNELS = Object.freeze({
   // #634: a card's file, opened as a copy on this Mac, from the hub's own page only (electron/hub-files.cjs)
   filesAvailable: 'agent-inbox:desk-files-available',
   openFile: 'agent-inbox:desk-open-file',
+  // the shared location's browser sign-in, from the hub's own page only (electron/sign-in-listener.cjs)
+  signInListen: 'agent-inbox:desk-sign-in-listen',
+  signInOpen: 'agent-inbox:desk-sign-in-open',
+  signInCancel: 'agent-inbox:desk-sign-in-cancel',
   // main to the hub view only, with nothing in it: the preload asks `connection` again
   changed: 'agent-inbox:desk-changed',
 })
@@ -1054,9 +1058,11 @@ function connectInput(args) {
  * (never the offline file), and pass the call to `deskOpen()` (electron/desk-open.cjs), which checks
  * the sender again; connect-desk-command proposes the Open desk command, which main stores only
  * after its native confirmation. #634: desk-files-available and desk-open-file the same way, passed to
- * `hubFiles()` (electron/hub-files.cjs).
+ * `hubFiles()` (electron/hub-files.cjs). The shared location's browser sign-in: desk-sign-in-listen,
+ * -open and -cancel the same way, passed to `signIn()` (electron/sign-in-listener.cjs) with the hub
+ * view's webContents as the owner; listen also spends the view's fresh press (`takeGesture`).
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubFiles = () => null }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubFiles = () => null, signIn = () => null }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1163,6 +1169,45 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     } catch {
       return { ok: false, reason: 'failed' }
     }
+  })
+
+  // the same sender rule; listen needs the press, open and cancel the listener this page started
+  const signInFor = (event) => {
+    try {
+      const view = hubView()
+      const listener = signIn()
+      return view !== null && listener !== null && view.trusts(event) === 'hub' ? { view, listener } : null
+    } catch {
+      return null
+    }
+  }
+  ipcMain.handle(DESK_CHANNELS.signInListen, async (event, ...args) => {
+    const found = args.length === 0 ? signInFor(event) : null
+    try {
+      if (found === null || found.view.takeGesture(event) === null) return null
+      return await found.listener.listen(event.sender)
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle(DESK_CHANNELS.signInOpen, async (event, ...args) => {
+    if (args.length !== 1 || typeof args[0] !== 'string') return { problem: 'bad_url' }
+    const found = signInFor(event)
+    if (found === null) return { problem: 'no_listener' }
+    try {
+      return await found.listener.open(event.sender, args[0])
+    } catch {
+      return { problem: 'browser' }
+    }
+  })
+  ipcMain.handle(DESK_CHANNELS.signInCancel, (event, ...args) => {
+    const found = args.length === 0 ? signInFor(event) : null
+    try {
+      found?.listener.cancel(event.sender)
+    } catch {
+      // nothing to close
+    }
+    return null
   })
 
   ipcMain.handle(DESK_CHANNELS.connection, (event, ...args) => {

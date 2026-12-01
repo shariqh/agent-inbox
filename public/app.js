@@ -322,6 +322,7 @@ let contextEditorFor = null
 let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
+let openRowCardScrollTop = 0 // the wide card scrolls as a whole
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
 let lastInteractionScrollAt = null // bounded inspector/page scroll activity; never a suspension
@@ -419,6 +420,7 @@ function noteInspectorScroll(id, card) {
   if (openRowId !== id) return
   if (card.classList.contains('nrow-card-head')) openRowHeadScrollTop = card.scrollTop
   else if (card.classList.contains('nrow-card-compose')) openRowComposeScrollTop = card.scrollTop
+  else if (card.classList.contains('nrow-card')) openRowCardScrollTop = card.scrollTop
   else openRowScrollTop = card.scrollTop
   noteScrollActivity()
 }
@@ -553,6 +555,7 @@ function setOpenRow(id, { resume = true } = {}) {
     openRowScrollTop = 0
     openRowHeadScrollTop = 0
     openRowComposeScrollTop = 0
+    openRowCardScrollTop = 0
     clearScrollActivity()
     contextEditorFor = null // each ask opens at rest (answerEl)
   }
@@ -1864,10 +1867,6 @@ function focusItem(id, source = null) {
   // UX pass, slice 1: Why it matters, Then and who acts sit inside Details too
   if (['context', 'impact', 'next', 'owner'].includes(source?.field)) {
     openContexts.add(source.rowId ? `row:${source.rowId}` : `item:${id}`)
-  }
-  if (source?.field === 'option-detail') {
-    if (source.rowId) openRowCompares.add(source.rowId)
-    else openCompares.add(id)
   }
   const tab = board ? 'boards' : tabForItem(item)
   // `keepLens` (Home's "Plan" button): the filters, "Updates" and the search box stay as the person left them
@@ -5417,7 +5416,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   const more = []
   if (options.length) {
     choices = document.createElement('div')
-    choices.className = `options row-options${comparing(openRowCompares, r.id, surface) ? ' comparing' : ''}`
+    choices.className = `options row-options${surface && comparing(r.id) ? ' comparing' : ''}`
     for (const option of options) {
       const box = document.createElement('div')
       box.className = 'option'
@@ -5435,9 +5434,10 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       }
       choices.appendChild(box)
     }
-    if (options.some((option) => option.detail)) {
-      compare = btn(comparing(openRowCompares, r.id, surface) ? 'Hide option details' : 'Compare options', () => {
-        toggleCompare(openRowCompares, r.id, surface)
+    // only the compact surface hides details at rest; a card shows each one in full
+    if (surface && options.some((option) => option.detail)) {
+      compare = btn(comparing(r.id) ? 'Hide option details' : 'Compare options', () => {
+        toggleCompare(r.id)
         forceRender()
       })
       compare.className = 'compare-toggle'
@@ -5521,11 +5521,11 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     kept.push(warning)
   }
   // UX pass, slice 1: built in the order a question's answer area is drawn (the
-  // answers, Compare options, the editor, then More), so Tab follows what is seen.
-  // The compact surface keeps the order it had.
+  // answers, the editor, then More), so Tab follows what is seen. A card has no
+  // Compare; the compact surface keeps the order it had, with its own.
   const parts = surface
     ? [compare, choices, ...more, notice, row, ...kept]
-    : [choices, compare, notice, row, ...kept, ...more]
+    : [choices, notice, row, ...kept, ...more]
   for (const part of parts) if (part) wrap.appendChild(part)
   return wrap
 }
@@ -8351,6 +8351,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
     openRowScrollTop = cardScrollHost(openCard).scrollTop
     openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
     openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
+    openRowCardScrollTop = openCard.scrollTop
   }
   // §13: this rebuilds every row from scratch (poll tick or user action) — capture
   // this BEFORE the list gets cleared below, since clearing a focused element's
@@ -8439,6 +8440,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       const compose = restoredCard.querySelector('.nrow-card-compose')
       if (head) head.scrollTop = openRowHeadScrollTop
       if (compose) compose.scrollTop = openRowComposeScrollTop
+      restoredCard.scrollTop = openRowCardScrollTop
     }
     if (restoredRow && openRowViewportTop !== null) {
       const viewportDelta = restoredRow.getBoundingClientRect().top - openRowViewportTop
@@ -8995,11 +8997,27 @@ function rowCardBodyEl(entry, m, nowMs) {
     if (noteEditorEl) compose.appendChild(noteEditorEl)
     body.appendChild(compose)
   }
-  for (const host of body.children) {
+  for (const host of [body, ...body.children]) {
     const trackScroll = () => noteInspectorScroll(m.id, host)
     host.addEventListener('wheel', trackScroll, { passive: true })
     host.addEventListener('scroll', trackScroll, { passive: true })
   }
+  // In a wide window the card scrolls as a whole under its pinned head: a control Tab reaches is never left under it
+  const keepInView = (target) => {
+    if (!target.isConnected || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
+    const rect = target.getBoundingClientRect()
+    const under = head.getBoundingClientRect().bottom - rect.top
+    const below = rect.bottom - (body.getBoundingClientRect().bottom - body.clientTop)
+    if (under > 0) body.scrollTop -= under + 8
+    else if (below > 0) body.scrollTop += Math.max(0, Math.min(below + 8, rect.top - head.getBoundingClientRect().bottom - 8))
+  }
+  body.addEventListener('focusin', (ev) => {
+    const target = ev.target
+    if (!(target instanceof Element)) return
+    keepInView(target)
+    // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
+    requestAnimationFrame(() => keepInView(target))
+  })
   return body
 }
 
@@ -10680,18 +10698,14 @@ function archiveBtn(board) {
 }
 
 // answer-back UI state that must survive the 3s poll rebuild
-// UX pass, slice 1: every ask opens with each option's detail cut to one line;
-// Compare shows them in full, per ask, until the human hides them again.
-const openCompares = new Set()
-const openRowCompares = new Set()
-// The compact surface (the session panel, #454 A.2) opens with the options
-// alone; Compare stacks each option's tradeoff under it.
+// A card shows every option's detail in full. Only the compact surface (the session
+// panel, #454 A.2) opens with the options alone; Compare stacks each option's
+// tradeoff under it.
 const compactCompares = new Set()
-const comparing = (open, id, surface) => (surface ? compactCompares : open).has(id)
-function toggleCompare(open, id, surface) {
-  const set = surface ? compactCompares : open
-  if (set.has(id)) set.delete(id)
-  else set.add(id)
+const comparing = (id) => compactCompares.has(id)
+function toggleCompare(id) {
+  if (compactCompares.has(id)) compactCompares.delete(id)
+  else compactCompares.add(id)
 }
 const openDispositionMenus = new Set() // item/row keys with secondary responses expanded
 const draftReplies = {}          // item id → in-progress free-text answer
@@ -12130,11 +12144,12 @@ function optionPillHtml(option, surface = null) {
 }
 
 // the answer surface on an unanswered question: option pills (recommended
-// first), a Compare toggle for the tradeoffs, and a free-text answer
-// `surface: 'compact'`: the session panel's ask (#454); see rowAnswerEl.
+// first) with their details in full, and a free-text answer
+// `surface: 'compact'`: the session panel's ask (#454), whose options start
+// alone and whose Compare toggle stacks the details; see rowAnswerEl.
 function answerEl(it, { surface = null } = {}) {
   const wrap = document.createElement('div')
-  wrap.className = `options${comparing(openCompares, it.id, surface) ? ' comparing' : ''}`
+  wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)
   let editorGeneration = itemDraftGenerations[it.id] ?? 0
   const opts = optionOrder(it.options)
@@ -12162,9 +12177,9 @@ function answerEl(it, { surface = null } = {}) {
   const launchAsk = isLaunchAskItem(it)
   const row = document.createElement('div')
   row.className = 'reply-row'
-  if (opts.some((o) => o.detail)) {
-    const cmp = btn(comparing(openCompares, it.id, surface) ? 'Hide option details' : 'Compare options', () => {
-      toggleCompare(openCompares, it.id, surface)
+  if (surface && opts.some((o) => o.detail)) {
+    const cmp = btn(comparing(it.id) ? 'Hide option details' : 'Compare options', () => {
+      toggleCompare(it.id)
       forceRender()
     })
     cmp.className = 'compare-toggle'
@@ -12248,7 +12263,7 @@ function answerEl(it, { surface = null } = {}) {
     ctxRow.classList.add('shown')
   }
   if (contextEditorFor === it.id) ctxRow.classList.add('shown')
-  // on the way down, so a control that repaints (Compare options) draws it shown
+  // on the way down, so a control that repaints draws it shown
   wrap.addEventListener('click', showContextEditor, true)
   wrap.addEventListener('focusin', () => { if (!pressHeld(pressedAt, Date.now())) showContextEditor() })
   // Change answer's prefill was not typed here: pin it to the question it is shown against.

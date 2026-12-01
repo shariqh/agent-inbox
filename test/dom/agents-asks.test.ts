@@ -547,7 +547,7 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
     expect(options().classList.contains('comparing')).toBe(true)
     expect([...block(id)!.querySelectorAll('.opt-detail')].map((el) => el.textContent)).toEqual(['Safer.', 'Faster.'])
     expect(buttonLabelled('Hide option details', block(id)!)).not.toBeNull()
-    // the Inbox keeps its own state: one-line details until Compare there (UX pass, slice 1)
+    // the Inbox's card shows its details in full, with no Compare of its own
     await showInbox()
     click(row(id))
     await settle()

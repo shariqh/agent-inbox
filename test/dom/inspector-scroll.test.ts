@@ -10,7 +10,7 @@ let db: Database.Database | null = null
 afterEach(() => { db?.close(); db = null })
 
 describe('item inspector scroll', () => {
-  const scrollHosts = ['.nrow-card-scroll', '.nrow-card-head', '.nrow-card-compose']
+  const scrollHosts = ['.nrow-card', '.nrow-card-scroll', '.nrow-card-head', '.nrow-card-compose']
 
   it.each(scrollHosts)('keeps %s in position when the 3-second poll rebuilds the open card', async (selector) => {
     const d = freshDb()

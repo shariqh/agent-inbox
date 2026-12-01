@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getItem, insertItem, listItems, replyItem } from '../../src/store.js'
 import {
-  answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb, row, sendButton, settle,
+  answerInput, bootApp, buttonLabelled, click, collapseRow, expectConsoleError, freshDb, repaint, row, sendButton, settle,
   showInbox, type, useDomTest,
 } from './harness.js'
 import { pressOf, pressedControls, slowLink } from './press-link.js'
@@ -82,8 +82,7 @@ describe('an option pill of a question (#669)', () => {
     expect(posts(bridge, '/reply')).toBe(1)
 
     // a repaint while it is in flight draws the same states on the rebuilt controls
-    click(buttonLabelled('Compare options', card(id)))
-    await settle()
+    await repaint()
     expect(pressOf(pill(id, 'Hold'))).toEqual(['sending', 'true'])
     expect(pressOf(pill(id, 'Ship it'))).toEqual(['held', null])
 
@@ -561,8 +560,7 @@ describe('a held control says so (#669, review A11Y-1)', () => {
       expect(el!.hasAttribute('disabled')).toBe(false)
     }
     // a repaint while it is in flight draws it again
-    click(buttonLabelled('Compare options', card(id)))
-    await settle()
+    await repaint()
     expect(pill(id, 'Ship it')!.getAttribute('aria-disabled')).toBe('true')
     link.holdReads()
     link.post('/reply').pass()

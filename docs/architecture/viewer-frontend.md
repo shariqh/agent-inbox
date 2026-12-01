@@ -116,8 +116,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   acts and a row's waits chip are the first blocks of the card's one
   `details.card-context`, "Details" (`cardDetailsHtml`); a search hit in any of them
   opens it. Each option's
-  detail is one line until Compare (`openCompares`/`openRowCompares` hold the asks
-  opened; the compact session panel keeps `compactCompares`). The rest is CSS in one
+  detail shows in full under its answer on every card surface, wrapped and never
+  clamped (no Compare control, no state); only the compact session panel starts with
+  its options alone and keeps Compare (`compactCompares`). The rest is CSS in one
   block at the end of `public/style.css`: the context editor stays in the DOM, out of
   sight until the person works in the answer area or it holds text (`answerEl` marks
   its row `.shown` after a click or on keyboard focus, and `contextEditorFor` keeps
@@ -133,13 +134,16 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   open. Show a part after the click, on keyboard focus (`pressedAt` is null), or from
   what the person typed.
 - The open ask in a wide window is as tall as its content, up to `--card-max` on
-  `.nrow-card`. Its head is capped by a share of `--card-max`, because a share of an
-  auto-height card is no cap; when the parts do not fit, Details (`.nrow-card-scroll`)
-  gives way first and the answers after it, each down to a floor. These rules sit
-  beside the card's base rules, ahead of the one responsive block, which lays the
-  card out again for the inline card and the phone sheet.
+  `.nrow-card`, and past that the card itself is the one scroll area: its head, the
+  Details part (`.nrow-card-scroll`) and the answers (`.nrow-card-compose`) keep their
+  natural height in reading order and none of them shrinks or scrolls alone. The head
+  stays pinned, capped by a share of `--card-max` (a share of an auto-height card is no
+  cap), and the card's scrollbar lies in its own padding. A focused control is never
+  left under the pinned head (`focusin` in `rowCardBodyEl`). These rules sit beside the
+  card's base rules, ahead of the one responsive block, which lays the card out again
+  for the inline card and the phone sheet.
 - An answer area is built in the order it is drawn (`answerEl`, and `rowAnswerEl`
-  outside the compact surface): the answers, Compare options, the editor, then More,
+  outside the compact surface): the answers, the editor, then More,
   with a task's "I've done my part" first on its line. Do not reorder it with CSS
   `order`: Tab follows the DOM.
 - A plan on the Plans page is one line (UX pass, slice 3): its `summary` holds only the

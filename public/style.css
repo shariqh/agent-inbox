@@ -1508,6 +1508,10 @@ body.ask-front .inspector-resizer { display: block; }
 .link-file-action:last-child { border-radius: 0 999px 999px 0; }
 .link-file-action:hover { background: color-mix(in srgb, var(--app-link) 10%, transparent); }
 .link-file-action:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+/* The shared location: "Open the shared copy" is a web link, in a file chip's group and after an inline file link */
+a.link-file-action { text-decoration: none; }
+.link-shared-inline { display: inline-flex; margin-left: 2px; vertical-align: middle; color: var(--app-link); }
+.link-shared-inline:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 /* #634: in another Mac's Inbox, a file chip that only copies its path reads as plain text, not as a link:
    the same shape and size, a neutral border, dashed so that it differs by more than colour (the same 1px);
    a press says why it stays on the other Mac */

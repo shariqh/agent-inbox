@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, recordActivityCall, resolveItem, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
+import { insertItem, recordActivityCall, recordSharedCards, resolveItem, updateSharedCopy, upsertActivity, upsertBoard, upsertSourceLink } from '../../src/store.js'
 import {
   advanceClock, badgeCount, bootApp, click, freshDb, pollTick, row, settle, showInbox, tabCount, useDomTest, reach, openOnFind,
 } from './harness.js'
@@ -831,5 +831,86 @@ describe('a card’s files in another Mac’s Inbox (issue #634)', () => {
     await pollTick()
     await settle()
     expect((cardOf(id) ?? card).querySelector('[data-hub-file-kind], [data-hub-file-id], .hub-file-only, .hub-file-plain')).toBeNull()
+  })
+
+  it('puts Open the shared copy before Copy path in a file’s group, and the chip still opens its copy', async () => {
+    const desk = hubDesk()
+    db = freshDb()
+    const id = seed(db)
+    recordSharedCards(db, [{ kind: 'item', id, project: 'alpha', links: [{ path: '/Users/s/docs/spec.md', real_path: '/Users/s/docs/spec.md' }] }], new Date().toISOString())
+    updateSharedCopy(db, '/Users/s/docs/spec.md', 'waiting', { state: 'shared', link: 'https://drive.google.com/file/d/f1/view' })
+    await openInspector(db, id)
+    await pollTick()
+    await settle()
+    const action = stripOf(cardOf(id))!.querySelector<HTMLAnchorElement>('a.link-shared')!
+    expect([...action.parentElement!.children].map((el) => (el as HTMLElement).dataset.linkAction ?? el.className))
+      .toEqual(['src-chip tone-link', 'link-file-action link-shared', 'copy'])
+    click(action.parentElement!.querySelector('button[data-hub-file-kind]'))
+    await settle()
+    expect(desk.openFile.mock.calls).toEqual([[{ kind: 'item', id, path: '/Users/s/docs/spec.md' }]])
+  })
+})
+
+// The shared location: a file whose copy has a link gets one more small action, "Open the shared copy",
+// an ordinary web link; the chip's own press is unchanged everywhere. The page reads the links from the
+// real GET /api/shared-location/files, answering what the store holds.
+describe('the shared copy of a card’s file', () => {
+  const LINK = 'https://drive.google.com/file/d/f1/view'
+  function share(d: Database.Database, id: string, path: string, link: string | null) {
+    recordSharedCards(d, [{ kind: 'item', id, project: 'alpha', links: [{ path, real_path: path }] }], new Date().toISOString())
+    if (link !== null) updateSharedCopy(d, path, 'waiting', { state: 'shared', link })
+  }
+  const shared = (root: ParentNode) => [...root.querySelectorAll<HTMLAnchorElement>('a.link-shared')]
+  async function cardWithShared(over: { link?: string; desk?: boolean } = {}) {
+    db = freshDb()
+    const id = seed(db)
+    share(db, id, '/Users/s/docs/spec.md', over.link ?? LINK)
+    await openInspector(db, id)
+    await pollTick()
+    await settle()
+    return id
+  }
+
+  it('in a browser: the chip and the action as one group, the action a plain web link; the chip still copies; inline too', async () => {
+    const writeText = clipboard()
+    const id = await cardWithShared()
+    const strip = stripOf(cardOf(id))!
+    const [action] = shared(strip)
+    expect(shared(strip)).toHaveLength(1)
+    expect([action!.getAttribute('href'), action!.target, action!.rel, action!.dataset.linkKind, action!.title, action!.getAttribute('aria-label')])
+      .toEqual([LINK, '_blank', 'noopener noreferrer', 'web', 'Open the shared copy', 'Open the shared copy: spec.md:12'])
+    const group = action!.parentElement!
+    expect([group.className, group.getAttribute('role'), group.getAttribute('aria-label')]).toEqual(['link-file', 'group', 'File spec.md:12'])
+    expect([...group.children].map((el) => el.className)).toEqual(['src-chip tone-link', 'link-file-action link-shared'])
+    // the file nothing copied keeps its plain chip
+    expect(strip.querySelectorAll('.link-file')).toHaveLength(1)
+    click(group.querySelector('button[data-link-kind="file"]'))
+    await settle()
+    expect(writeText).toHaveBeenCalledWith('/Users/s/docs/spec.md')
+    const inline = [...cardOf(id)!.querySelectorAll<HTMLElement>('a.file-link')].find((link) => link.dataset.linkPath === '/Users/s/docs/spec.md')!
+    const after = inline.nextElementSibling as HTMLAnchorElement
+    expect([after.className, after.getAttribute('href'), after.dataset.linkKind, after.title]).toEqual(['link-shared-inline', LINK, 'web', 'Open the shared copy'])
+    expect(cardOf(id)!.querySelectorAll('a.link-shared-inline')).toHaveLength(1)
+  })
+
+  it('in the desktop app it follows Copy path', async () => {
+    bridge()
+    const id = await cardWithShared()
+    const group = shared(stripOf(cardOf(id))!)[0]!.parentElement!
+    expect([...group.children].map((el) => (el as HTMLElement).dataset.linkAction ?? el.className)).toEqual(['src-chip tone-link', 'reveal', 'copy', 'link-file-action link-shared'])
+  })
+
+  it('draws nothing for a link that is not http(s)', async () => {
+    await cardWithShared({ link: 'javascript:alert(1)' })
+    expect(document.querySelector('a.link-shared, a.link-shared-inline, [href^="javascript"]')).toBeNull()
+  })
+
+  it('draws nothing for a copy with no link yet', async () => {
+    db = freshDb()
+    const id = seed(db)
+    share(db, id, '/Users/s/docs/spec.md', null)
+    await openInspector(db, id)
+    await pollTick()
+    expect(document.querySelector('a.link-shared, a.link-shared-inline')).toBeNull()
   })
 })

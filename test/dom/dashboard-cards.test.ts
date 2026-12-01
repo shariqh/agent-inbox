@@ -469,7 +469,7 @@ describe('attention parity with the cards present (#304, #454)', () => {
     // dock read (`?scope=attention`), which the poll's whole-list read used to share a path with.
     expect([...reads].sort()).toEqual([
       '/api/activity', '/api/activity/history', '/api/boards', '/api/boards/archived/summary', '/api/boards/plans', '/api/boards/tags',
-      '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed',
+      '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/shared-location/files',
     ])
   })
 })

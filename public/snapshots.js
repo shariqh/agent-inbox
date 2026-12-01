@@ -57,6 +57,9 @@ const meshAgents = (value) => record(value) && typeof value.on === 'boolean' && 
 // Run history (cards view V5 §5.7): one agent's run records, newest end first.
 const meshRuns = (value) => record(value) && typeof value.on === 'boolean' && Array.isArray(value.runs)
   && value.runs.every((run) => strings(run, ['id', 'agent', 'op', 'at', 'outcome']))
+// The shared location's copies: each card path's copy state, with its link once copied.
+const sharedFiles = (value) => record(value) && Number.isInteger(value.more) && Array.isArray(value.files)
+  && value.files.every((file) => strings(file, ['kind', 'id', 'path', 'state']))
 const validators = new Map([
   ['/api/items', items],
   ['/api/items/history', history],
@@ -74,6 +77,7 @@ const validators = new Map([
   ['/api/launches', launches],
   ['/api/mesh/agents', meshAgents],
   ['/api/mesh/agents/runs', meshRuns],
+  ['/api/shared-location/files', sharedFiles],
 ])
 // The only routes whose query string selects one of their own representations:
 // the activity history window (#185), the lingering archived plans (#373), the

@@ -163,6 +163,8 @@ describe('Settings → Shared location', () => {
     const routes = seen.map((s) => `${s.method} ${s.path}`)
     expect(new Set(routes.filter((route) => FOUR.has(route))).size).toBe(4)
     for (const s of seen) expect(s.gate, `${s.method} ${s.path}`).toBe(FOUR.has(`${s.method} ${s.path}`) ? GATE : null)
+    // the copies' links are read by the poll, with no secret
+    expect(seen.some((s) => s.path === '/api/shared-location/files')).toBe(true)
     const everywhere = [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href,
       JSON.stringify(logs.flatMap((spy) => spy.mock.calls)), JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)].join('\n')
     expect(everywhere).not.toContain(GATE)

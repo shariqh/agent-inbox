@@ -110,6 +110,14 @@ describe('sharedCardFiles', () => {
     expect(sharedCardFiles(...card([plan], join(top, 'app-link')), home, roots)).toEqual([{ path: plan, real_path: plan }])
   })
 
+  it('copies a picture whose path has spaces when it ends its line after a short label, and nothing for a longer line', () => {
+    const { home, roots } = places()
+    const shot = file(join(home, 'Downloads', 'Shop colours (comparison)', 'colour-options.png'))
+    expect(sharedCardFiles(...card([`The picture: ${shot}`]), home, roots)).toEqual([{ path: shot, real_path: shot }])
+    // as before: the path is cut at its first space, which names no file
+    expect(sharedCardFiles(...card([`The picture: ${shot} is ready`]), home, roots)).toEqual([])
+  })
+
   it('drops hidden, unlisted, missing and Library files, links that leave the folders, and the 21st path', () => {
     const { home, roots } = places()
     const down = join(home, 'Downloads')

@@ -124,27 +124,21 @@ refuse_second() {
   echo "install-agents: $1" >&2
   exit 2
 }
-# Spelled out, never as a range: under a UTF-8 locale [a-z] also matches
-# letters outside ASCII.
-ASCII_ALNUM='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-valid_project_name() {
-  [ -n "$1" ] && [ "${#1}" -le 64 ] || return 1
-  case "$1" in
-    ["$ASCII_ALNUM"]*) ;;
-    *) return 1 ;;
-  esac
-  case "$1" in
-    *[!"$ASCII_ALNUM"._-]*) return 1 ;;
-  esac
-}
-real_dir() {
-  (cd "$1" 2>/dev/null && pwd -P)
-}
 [ "$PROJECT_GIVEN" -eq 0 ] || [ "$SECOND_DIR_COUNT" -gt 0 ] ||
   refuse_second "--project needs --claude-config-dir <dir>"
 [ "$TARGET" != claude-config-dir ] || [ "$SECOND_DIR_COUNT" -gt 0 ] ||
   refuse_second "--target claude-config-dir needs --claude-config-dir <dir>"
 [ "$SECOND_DIR_COUNT" -le 1 ] || refuse_second "--claude-config-dir can be given only once"
+if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
+  # The helpers shared with install-hooks.sh live in the checkout only.
+  [ "$RUNTIME_MODE" -eq 0 ] || refuse_second "a second Claude Code config folder needs a source checkout"
+  SECOND_DIR_HELPER="$SCRIPT_DIR/claude-config-dir.sh"
+  # shellcheck source=scripts/claude-config-dir.sh
+  if [ ! -r "$SECOND_DIR_HELPER" ] || ! source "$SECOND_DIR_HELPER"; then
+    echo "install-agents: failed to load shared helper: $SECOND_DIR_HELPER" >&2
+    exit 1
+  fi
+fi
 if [ "$PROJECT_GIVEN" -eq 1 ] && ! valid_project_name "$FIXED_PROJECT"; then
   refuse_second "--project must be ASCII letters, digits, '.', '_' or '-', start with a letter or a digit, and be at most 64 characters"
 fi
@@ -170,7 +164,6 @@ if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
   if [ "$SECOND_DIR/.claude.json" -ef "$HOME/.claude.json" ]; then
     refuse_second "$SECOND_DIR/.claude.json is the personal ~/.claude.json; --claude-config-dir is for a second one"
   fi
-  [ "$RUNTIME_MODE" -eq 0 ] || refuse_second "a second Claude Code config folder needs a source checkout"
   [ "$TARGET" = claude-config-dir ] || TARGETS+=(claude-config-dir)
 fi
 
@@ -515,29 +508,7 @@ registration_config_file() {
   esac
 }
 
-# Is the second folder's agent-inbox registration fixed to --project <name>
-# (#641)? One Node step reads <dir>/.claude.json and prints nothing at all (a
-# JSON parse error would quote the file), answering by exit code only: 0 no
-# agent-inbox entry, 10 one whose args end with exactly --project <name>, 11
-# one without it or with another name, 12 unreadable, 13 not JSON. With no
-# name passed (an empty one), an entry whose args end in --project <anything>
-# is 14, so a run without --project cannot leave the block and the
-# registration disagreeing; any other entry is 11.
-second_registration_project_status() {
-  "$JSON_NODE" -e '
-    const fs = require("node:fs")
-    let text
-    try { text = fs.readFileSync(process.argv[1], "utf8") } catch { process.exit(12) }
-    let parsed
-    try { parsed = JSON.parse(text) } catch { process.exit(13) }
-    const entry = parsed && parsed.mcpServers && parsed.mcpServers["agent-inbox"]
-    if (!entry) process.exit(0)
-    const args = Array.isArray(entry.args) ? entry.args : []
-    const fixed = args.length >= 2 && args[args.length - 2] === "--project"
-    if (process.argv[2] === "") process.exit(fixed ? 14 : 11)
-    process.exit(fixed && args[args.length - 1] === process.argv[2] ? 10 : 11)
-  ' "$SECOND_DIR/.claude.json" "$FIXED_PROJECT" >/dev/null 2>&1
-}
+# second_registration_project_status: scripts/claude-config-dir.sh (#641).
 
 # The refusal for a second-folder registration that is not fixed to the
 # project: it names the narrow remedy and never a config value.

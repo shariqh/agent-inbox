@@ -682,7 +682,8 @@ text.
 
 Detection is cautious, so some things that could be links stay text: a single-digit
 `#N` needs `issue`, `PR` or a word such as `Fixes` before it, a path that contains a
-space links only on a line or list item of its own, and routes such as `/api/items`,
+space links only on a line or list item of its own (a short label such as `The picture:`
+before it is fine), and routes such as `/api/items`,
 versions, dates and words such as `and/or` never link.
 
 In the desktop app a web link opens in your browser, and a common document (Markdown,

@@ -581,7 +581,9 @@ folder and is started with `CLAUDE_CONFIG_DIR` set to that folder, for example
 `~/.claude-work`. `--claude-config-dir` sets up Agent Inbox there as well: it registers
 the MCP server in that folder's `.claude.json` (user scope) and writes the managed block
 into its `CLAUDE.md`, through a symlink if that file is one. Only Agent Inbox is
-registered there: no other MCP server, no skill and no hook. Copilot is not involved.
+registered there: no other MCP server and no skill. Its hooks are a separate opt-in step,
+as for the personal install (see "The second folder's hooks" below). Copilot is not
+involved.
 
 ```sh
 npm run install:agents -- --claude-config-dir ~/.claude-work --project work            # dry run: both personal hosts and the second folder
@@ -630,11 +632,34 @@ An exported `CLAUDE_CONFIG_DIR` is ignored: the personal install always uses
 `~/.claude.json` and `~/.claude`, and the second folder is used only when
 `--claude-config-dir` names it.
 
+**The second folder's hooks.** As for the personal install, the hooks are a separate
+opt-in step, run after `install:agents` has registered the server there:
+
+```sh
+npm run install:hooks -- --claude-config-dir ~/.claude-work --project work            # dry run
+npm run install:hooks -- --apply --claude-config-dir ~/.claude-work --project work    # write ~/.claude-work/settings.json
+npm run install:hooks -- --apply --uninstall --claude-config-dir ~/.claude-work       # remove them there
+```
+
+The first prints the merged `settings.json` and changes nothing. The second writes the
+hooks into that folder's `settings.json`, with a timestamped backup first. The third
+removes them again. `~/.claude/settings.json` is not read or written by any of them.
+With `--project <name>`, every hook of that folder reports under `<name>` in any working
+directory, as its sessions do, so a session there wakes when you answer one of its
+questions or board rows. `--project` must name the project the folder's registration is
+fixed to, and must be left out when the registration is not fixed to one; the installer
+refuses otherwise, naming that project, and also refuses a folder with no Agent Inbox
+registration yet. `--force`, `--replace-existing` and `--uninstall` work as for the
+personal file; with `--uninstall`, `--project` is accepted and ignored. `--migrate` and
+`--move-only` belong to the personal file only.
+
+Something that rewrites the folder's files, such as a dotfiles tool, must run the
+`--target claude-config-dir` line above again if it drops the block from `CLAUDE.md`.
+The hooks need nothing unless it replaces `settings.json` itself; then run the
+`install:hooks -- --apply` line again.
+
 Not included yet:
 
-- **Hooks.** `install:hooks` writes only `~/.claude/settings.json`, and a hook files its
-  items under the working directory's project, so none are installed for the second
-  folder. Its sessions must call `pending()` between steps.
 - **The app's Setup** neither shows nor manages the second folder.
 - **The Agents view's host list** does not include the second folder.
 

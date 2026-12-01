@@ -805,11 +805,20 @@ export function buildHooksSettingsBlock(nodeBinPath, entryPath) {
   }
 }
 
-/** Is `entry` one of OUR hook entries — {command, args:[entryPath, subcommand]}? */
+/**
+ * Is `entry` one of OUR hook entries — {command, args:[entryPath, subcommand]},
+ * or, in a second Claude Code config folder (#641), {command, args:[entryPath,
+ * '--project', name, subcommand]}?
+ */
 function isCandidateHookEntry(entry) {
-  if (!isPlainObject(entry) || !Array.isArray(entry.args) || entry.args.length !== 2) return false
-  return HOOK_SUBCOMMANDS.has(entry.args[1])
+  if (!isPlainObject(entry) || !Array.isArray(entry.args)) return false
+  const { args } = entry
+  if (args.length === 2) return HOOK_SUBCOMMANDS.has(args[1])
+  return args.length === 4 && args[1] === '--project' && typeof args[2] === 'string' && HOOK_SUBCOMMANDS.has(args[3])
 }
+
+/** The subcommand of a candidate hook entry: its last argument, in either shape. */
+const hookSubcommand = (entry) => entry.args[entry.args.length - 1]
 
 /** Is `entry` one of the two legacy, hand-written `.sh` Stop hooks (CLAUDE.md's "superseded" scripts)? */
 function isLegacyHookEntry(entry) {
@@ -1036,13 +1045,18 @@ function shellQuote(value) {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
+/** `args` as they are typed after a printed command: quoted only where a shell needs it. */
+function shellArgs(args) {
+  return args.map((arg) => ` ${/^[A-Za-z0-9_./:@%+=,-]+$/.test(arg) ? arg : shellQuote(arg)}`).join('')
+}
+
 /** One line per launcher (its command, entry and subcommands), each followed by its problem, if any. */
 function listEntries(items) {
   const launchers = new Map()
   for (const { entry, problem } of items) {
     const key = JSON.stringify([entry.command, entry.args[0]])
     const known = launchers.get(key) ?? { entry, problem, subcommands: new Set() }
-    known.subcommands.add(entry.args[1])
+    known.subcommands.add(hookSubcommand(entry))
     launchers.set(key, known)
   }
   return [...launchers.values()].flatMap(({ entry, problem, subcommands }) => [
@@ -1074,7 +1088,7 @@ class HookRefusal extends Error {}
  * install's own uninstall that can succeed in this state. `others` lists the
  * look-alikes that block.
  */
-function hookRefusal({ settingsPath, sorted, others, installer, uninstall }) {
+function hookRefusal({ settingsPath, sorted, others, installer, uninstall, installerArgs = [] }) {
   const notDone = uninstall ? 'nothing was removed' : 'nothing was written'
   const byHand = [...sorted.unverifiable, ...(uninstall ? others.map((entry) => ({ entry })) : [])]
   if (byHand.length > 0) {
@@ -1106,11 +1120,13 @@ function hookRefusal({ settingsPath, sorted, others, installer, uninstall }) {
     : sorted.own.length > 0 ? "This install's hooks are there too, so every hook runs twice. Nothing was written."
       : "Adding this install's hooks beside them would run every hook twice, so nothing was written.")
   lines.push(`Recommended: replace every other Agent Inbox set with this install's hooks in one step${uninstall ? ', then run this uninstall again' : ''}:`)
-  lines.push(installer ? `  bash ${shellQuote(installer)} --apply --replace-existing` : '  this installer again with --apply --replace-existing')
+  // #641: the folder a second config folder's run named, so no command acts on the personal file
+  const target = shellArgs(installerArgs)
+  lines.push(installer ? `  bash ${shellQuote(installer)} --apply --replace-existing${target}` : `  this installer again with --apply --replace-existing${target}`)
   const alternatives = owners.filter((owner) => ownUninstallWorks(owner, sorted))
   if (alternatives.length > 0) {
     lines.push('Or remove them with their own installer first, then run this one again:')
-    lines.push(...alternatives.map((owner) => `  bash ${shellQuote(join(owner.path, 'scripts', 'install-hooks.sh'))} --apply --uninstall`))
+    lines.push(...alternatives.map((owner) => `  bash ${shellQuote(join(owner.path, 'scripts', 'install-hooks.sh'))} --apply --uninstall${target}`))
   }
   return new HookRefusal(lines.join('\n'))
 }
@@ -1488,6 +1504,8 @@ function runHooksCmd(argv) {
  *
  *   runtime-config.mjs foreign-hooks --settings <path> --entry <this install's entry>
  *     --runtime-root <abs> [--installer <abs>] [--replace-existing] [--manifest-file <name>]
+ *     [--installer-args <JSON array of strings>]  appended to every command a
+ *                            refusal prints (#641: --claude-config-dir <dir> ...)
  *
  * stdout: a JSON array of the entries --replace-existing removes, each
  *   {command, args, owner: {kind, path, runtimeId?, version?}}, where kind is
@@ -1510,9 +1528,21 @@ function runForeignHooksCmd(argv) {
       installer: { type: 'string' },
       'replace-existing': { type: 'boolean' },
       'manifest-file': { type: 'string' },
+      'installer-args': { type: 'string' },
     },
   })
   const settingsPath = resolve(requireString(values, 'settings', 'foreign-hooks'))
+  let installerArgs = []
+  if (values['installer-args'] !== undefined) {
+    try {
+      installerArgs = JSON.parse(values['installer-args'])
+    } catch {
+      installerArgs = null
+    }
+    if (!Array.isArray(installerArgs) || !installerArgs.every((arg) => typeof arg === 'string')) {
+      throw new UsageError('foreign-hooks: --installer-args must be a JSON array of strings')
+    }
+  }
   const selfEntry = requireString(values, 'entry', 'foreign-hooks')
   const runtimeRoot = resolve(requireString(values, 'runtime-root', 'foreign-hooks'))
   const replace = !!values['replace-existing']
@@ -1524,7 +1554,7 @@ function runForeignHooksCmd(argv) {
     manifestFileName: values['manifest-file'] ?? DEFAULT_MANIFEST_FILE,
   })
   if (sorted.unverifiable.length > 0 || (!replace && sorted.replaceable.length > 0)) {
-    throw hookRefusal({ settingsPath, sorted, others: [], installer: values.installer ?? null, uninstall: false })
+    throw hookRefusal({ settingsPath, sorted, others: [], installer: values.installer ?? null, uninstall: false, installerArgs })
   }
   const removed = replace ? sorted.replaceable : []
   reportReplaced(hookOwners(removed))

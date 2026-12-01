@@ -351,6 +351,23 @@ describe('one rule on three sides: the page, the connecting Mac and the hub', ()
     agree({ id: ITEM, kind: 'note', title: text })
   })
 
+  // "Label: path" with spaces links the whole path on every side; a refused shape gives what it gave before.
+  it('reads a path with spaces after a short label whole, and a refused shape as before', () => {
+    const shot = '/Users/owner/Downloads/Shop colours (comparison)/colour-options.png'
+    const cases: Array<[string, string[]]> = [
+      [`The picture: ${shot}`, [shot]],
+      [`- Before: \`${shot}\``, [shot]],
+      [`The picture: ${shot} is ready`, ['/Users/owner/Downloads/Shop']],
+      [`${'x'.repeat(59)}: ${shot}`, ['/Users/owner/Downloads/Shop']],
+      ['Note: ~/a.md and ~/b.md', ['~/a.md', '~/b.md']],
+    ]
+    for (const [text, paths] of cases) {
+      const item = { id: ITEM, kind: 'note', title: 'Colours', context: text }
+      expect(cardFilePaths(item, item), text).toEqual(paths)
+      agree(item)
+    }
+  })
+
   const rooted = 'see docs/spec.md, docs/page.html, .github/ci.yml, docs/plan.txt:3 and /Users/owner/a.md'
   it.each([
     '/Users/owner/repo', '/Users/owner/repo/', '/Users/owner/.claude/worktrees/x', '/etc/repo', '/', 'C:\\repo', '/Users//owner/repo', '/tmp/repo',

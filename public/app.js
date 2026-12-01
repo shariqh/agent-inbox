@@ -9003,11 +9003,20 @@ function rowCardBodyEl(entry, m, nowMs) {
     host.addEventListener('scroll', trackScroll, { passive: true })
   }
   // In a wide window the card scrolls as a whole under its pinned head: a control Tab reaches is never left under it
+  const keepInView = (target) => {
+    if (!target.isConnected || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
+    const rect = target.getBoundingClientRect()
+    const under = head.getBoundingClientRect().bottom - rect.top
+    const below = rect.bottom - (body.getBoundingClientRect().bottom - body.clientTop)
+    if (under > 0) body.scrollTop -= under + 8
+    else if (below > 0) body.scrollTop += Math.max(0, Math.min(below + 8, rect.top - head.getBoundingClientRect().bottom - 8))
+  }
   body.addEventListener('focusin', (ev) => {
     const target = ev.target
-    if (!(target instanceof Element) || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
-    const hidden = head.getBoundingClientRect().bottom - target.getBoundingClientRect().top
-    if (hidden > 0) body.scrollTop -= hidden + 8
+    if (!(target instanceof Element)) return
+    keepInView(target)
+    // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
+    requestAnimationFrame(() => keepInView(target))
   })
   return body
 }

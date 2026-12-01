@@ -432,6 +432,12 @@ describe('the open card in a wide window (UX ask, from the real app)', () => {
     pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
     // 40 px of it lie under the head, and a margin of 8 stays clear
     expect(card.scrollTop).toBe(252)
+    // one lying below the card's foot is brought up, but never under the head
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(at(0, 700))
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(at(660, 740))
+    card.scrollTop = 0
+    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
+    expect(card.scrollTop).toBe(48)
     vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ position: 'static' }) as CSSStyleDeclaration)
     card.scrollTop = 300
     pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))

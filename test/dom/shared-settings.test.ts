@@ -550,8 +550,30 @@ describe('Settings → Shared location: what each control and word says', () => 
     const paused = await drawn(() => ({ ...status, paused: { reason: 'offline', until: 'not a time' } }))
     expect(paused.text().filter((line) => line?.startsWith('Copies are paused'))).toEqual(['Copies are paused: Google Drive couldn’t be reached.'])
     expect(paused.host.textContent).not.toContain('Invalid')
-    const readable = await drawn(() => ({ ...status, paused: { reason: 'offline', until: '2026-11-30T12:00:00.000Z' } }))
-    expect(readable.text().filter((line) => line?.startsWith('Copies are paused'))).toEqual([`Copies are paused: Google Drive couldn’t be reached. Trying again at ${clock('2026-11-30T12:00:00.000Z')}.`])
+    const soon = new Date(Date.now() + 60_000).toISOString()
+    const readable = await drawn(() => ({ ...status, paused: { reason: 'offline', until: soon } }))
+    expect(readable.text().filter((line) => line?.startsWith('Copies are paused'))).toEqual([`Copies are paused: Google Drive couldn’t be reached. Trying again at ${clock(soon)}.`])
+  })
+
+  it('names the day a paused copy tries again when it is not today: today, tomorrow and a later day', async () => {
+    const r = rig()
+    await connected(r)
+    const status = r.shared.status()
+    // Monday 30 November 2026, 18:00 on the page's clock
+    vi.setSystemTime(new Date(2026, 10, 30, 18, 0, 0))
+    const said = async (until: Date) => {
+      const page = await drawn(() => ({ ...status, paused: { reason: 'offline', until: until.toISOString() } }))
+      return page.text().filter((line) => line?.startsWith('Copies are paused'))
+    }
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    const tonight = new Date(2026, 10, 30, 18, 40)
+    const tomorrow = new Date(2026, 11, 1, 0, 29)
+    const later = new Date(2026, 11, 2, 0, 29)
+    expect(await said(tonight)).toEqual([`Copies are paused: Google Drive couldn’t be reached. Trying again at ${time(tonight)}.`])
+    expect(await said(tomorrow)).toEqual([`Copies are paused: Google Drive couldn’t be reached. Trying again tomorrow at ${time(tomorrow)}.`])
+    const weekday = later.toLocaleDateString([], { weekday: 'long' })
+    expect(await said(later)).toEqual([`Copies are paused: Google Drive couldn’t be reached. Trying again on ${weekday} at ${time(later)}.`])
+    if (Intl.DateTimeFormat().resolvedOptions().locale.startsWith('en')) expect(weekday).toBe('Wednesday')
   })
 
   it('draws a waiting status with no code as not connected', async () => {

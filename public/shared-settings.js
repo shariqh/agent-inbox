@@ -74,6 +74,14 @@ export const SHARED_REASONS = Object.freeze({
 })
 
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+/** "at 6:40 PM" today, "tomorrow at 12:29 AM" the next calendar day, "on Wednesday at 12:29 AM" after that. */
+const when = (iso) => {
+  const at = new Date(iso)
+  const midnight = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()
+  const days = Math.round((midnight(at) - midnight(new Date())) / 86_400_000)
+  if (days <= 0) return `at ${clock(iso)}`
+  return `${days === 1 ? 'tomorrow' : `on ${at.toLocaleDateString([], { weekday: 'long' })}`} at ${clock(iso)}`
+}
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const count = (value) => (Number.isInteger(value) && value >= 0 ? value : 0)
 const validStatus = (body) => isRecord(body) && STATES.has(body.state) && isRecord(body.projects) && Array.isArray(body.projects.names)
@@ -278,7 +286,7 @@ export function renderSharedSettings(host, {
   function countsBlock(s) {
     const wrap = make('div', 'shared-counts')
     if (isRecord(s.paused) && Object.hasOwn(PAUSES, s.paused.reason)) {
-      const retry = Number.isNaN(Date.parse(s.paused.until)) ? '' : ` Trying again at ${clock(s.paused.until)}.`
+      const retry = Number.isNaN(Date.parse(s.paused.until)) ? '' : ` Trying again ${when(s.paused.until)}.`
       wrap.append(make('p', '', `Copies are paused: ${PAUSES[s.paused.reason]}.${retry}`))
     }
     wrap.append(make('p', '', `${count(s.counts.shared)} shared · ${count(s.counts.waiting)} waiting · ${count(s.counts.failed)} not copied`))

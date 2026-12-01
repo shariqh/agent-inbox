@@ -1713,10 +1713,13 @@ app shows it through the bridge (`docs/architecture/electron-app.md`).
   is already a Copilot server, and `enable
   --unslop-code` that would copy unslop's Copilot server into a new profile needs it too. `server
   list --json` rows and `server check --json` carry `kind` (`http`, `claude-code` or `copilot`); a
-  Claude Code or Copilot row keeps `baseUrl: ""` and `key: "none"`, the shape the released bridge
-  requires. That bridge (`electron/mesh-process.cjs`) knows only `http` and `claude-code` and
-  refuses a list with any other kind, so until the app's screens learn the Copilot kind (a later,
-  separate change) no app shows the servers once a `copilot` entry exists, the current one included.
+  Claude Code or Copilot row keeps `baseUrl: ""` and `key: "none"`, the shape the bridge requires.
+  The bridge (`electron/mesh-process.cjs`) knows `http`, `claude-code` and `copilot`, with the
+  operation `add-copilot-server` (`server add <name> --copilot --json`) beside `add-claude-server`,
+  and keeps a Copilot check's `version`; the app's screens add, check and remove a Copilot server
+  and set an agent up on it with a typed model name. An older app's bridge knows only `http` and
+  `claude-code` and refuses a list with any other kind, so it shows no servers once a `copilot`
+  entry exists.
 - **`server check`** (`src/mesh-server-check.ts`; Node core and the config rule; never reached by
   the viewer or the frontend) of a server at an address reads the key from its source, then sends one
   `GET <baseUrl>/v1/models` through `node:http(s)` (no redirect, no proxy, 10 s for the whole

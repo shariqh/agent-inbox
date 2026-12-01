@@ -40,6 +40,8 @@ const WORD_MAX = 40
 const BASE_URL_MAX = 2048
 const MODELS_MAX = 50
 const MODEL_MAX = 64
+// the version a Copilot server's check read from the program
+const VERSION_MAX = 40
 // an added agent's card summary: card text cut in UTF-16 units (the command caps it at 80, 300
 // and 200 characters plus `…`, so these leave room for characters outside the BMP), 16 skills
 const CARD_WORD_MAX = 162
@@ -62,9 +64,9 @@ const CARD_UNSAFE = /[\x00-\x1f\x7f-\x9f\p{Cf}]/u
 const MODEL_AGENTS = new Set(['unslop', 'unslop-code'])
 const DISABLE_AGENTS = new Set(['unslop', 'unslop-code', 'request-post'])
 const KEY_KINDS = new Set(['file', 'command', 'env', 'none'])
-// a server at an address, or Claude Code on this Mac (no address, no key)
-const SERVER_KINDS = new Set(['http', 'claude-code'])
-// a check's failure: the address kind's five, and Claude Code's program not found or not signed in
+// a server at an address, or Claude Code or Copilot on this Mac (no address, no key)
+const SERVER_KINDS = new Set(['http', 'claude-code', 'copilot'])
+// a check's failure: the address kind's five, a program on this Mac not found, or Claude Code not signed in
 const CHECK_FAILURES = new Set(['unreachable', 'unauthorized', 'not-a-model-server', 'timeout', 'key', 'no-program', 'signed-out'])
 const PURPOSES = new Set(['key', 'token'])
 // where an added agent runs, as add's card summary says it
@@ -239,6 +241,8 @@ const OPERATIONS = Object.freeze({
   },
   // Claude Code on this Mac: a name only; the command finds the program and its sign-in itself
   'add-claude-server': { kind: 'plan', required: ['name', 'apply'], argv: (v) => ['server', 'add', v.name, '--claude-code', '--json'] },
+  // Copilot on this Mac: the same, a name only
+  'add-copilot-server': { kind: 'plan', required: ['name', 'apply'], argv: (v) => ['server', 'add', v.name, '--copilot', '--json'] },
   'adopt-server': { kind: 'plan', required: ['name', 'from', 'apply'], argv: (v) => ['server', 'add', v.name, '--from', v.from, '--move', '--json'] },
   'set-server': {
     kind: 'plan', required: ['name', 'apply'], optional: ['baseUrl', 'key'],
@@ -391,6 +395,8 @@ function checkAnswer(parsed, code) {
   if (parsed.failure !== undefined) out.failure = parsed.failure
   // an older command names no kind: the page goes by its own server list then
   if (parsed.kind !== undefined) out.kind = parsed.kind
+  // the version a Copilot check read from the program: program text, shown only as text
+  if (parsed.kind === 'copilot' && typeof parsed.version === 'string') out.version = cut(parsed.version, VERSION_MAX)
   return out
 }
 

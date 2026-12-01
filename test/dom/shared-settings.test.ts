@@ -247,6 +247,12 @@ describe('Settings → Shared location', () => {
     expect(lines()[0]).toBe('Not connected.')
     expect([...body().querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Client ID', 'Client secret'])
     expect((document.getElementById('shared-client-secret') as HTMLInputElement).value).toBe('')
+    // a refused replacement keeps its fields, the ID as typed and the secret empty
+    type(document.getElementById('shared-client-id') as HTMLInputElement, 'not a client')
+    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    expect(lines().slice(0, 2)).toEqual(['That client ID doesn’t look right: it ends in .apps.googleusercontent.com.', 'Not connected.'])
+    expect([(document.getElementById('shared-client-id') as HTMLInputElement).value, (document.getElementById('shared-client-secret') as HTMLInputElement).value]).toEqual(['not a client', ''])
   })
 
   it('needs_reconnect, unreadable, a refused sign-in and a failed revoke, in their own words', async () => {

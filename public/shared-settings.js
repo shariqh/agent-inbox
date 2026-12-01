@@ -152,6 +152,8 @@ export function renderSharedSettings(host, {
     }
     if (mine !== reads) return
     status = next
+    // Replace the client keeps its fields until the sign-in moves on, a refusal included
+    if (status?.state !== 'disconnected') replacing = false
     paint()
     // while a code waits, the status every 3 s, and only while Settings is open
     if (status?.state === 'waiting' && open() && section.isConnected) {
@@ -308,7 +310,7 @@ export function renderSharedSettings(host, {
       if (state === 'unreadable') body.append(make('p', '', WORDS.unreadable))
       else if (s.client !== null) body.append(make('p', '', WORDS.notConnected))
       const fields = clientFields()
-      body.append(...fields.els, actions(button('Connect Google Drive', 'connect', () => { replacing = false; void post('connect', fields.connect()) })))
+      body.append(...fields.els, actions(button('Connect Google Drive', 'connect', () => void post('connect', fields.connect()))))
     } else if (state === 'disconnected') {
       body.append(make('p', '', WORDS.notConnected), make('p', '', `Client ID: ${s.client.id}`), actions(
         button('Connect Google Drive', 'connect', () => void post('connect', {})),

@@ -16,11 +16,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-/** The person's own client, as the stand-in knows it. */
-export const FAKE_CLIENT = Object.freeze({ id: '123-fake.apps.googleusercontent.com', secret: 'fake-secret' })
-/** The made-up built-in client that AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app (src/shared-vault.ts). */
+/** The made-up built-in client that AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app (src/shared-vault.ts): the one client the stand-in knows. */
 export const FAKE_BUILT_IN = Object.freeze({ id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'test-built-in-secret' })
-const CLIENTS = new Map<string, string>([[FAKE_CLIENT.id, FAKE_CLIENT.secret], [FAKE_BUILT_IN.id, FAKE_BUILT_IN.secret]])
+const CLIENTS = new Map<string, string>([[FAKE_BUILT_IN.id, FAKE_BUILT_IN.secret]])
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const FOLDER = 'application/vnd.google-apps.folder'
 const CODE_LIFE_MS = 10 * 60_000
@@ -444,7 +442,7 @@ export async function startCatcher(): Promise<{ port: number; caught: URLSearchP
  */
 export async function signInThrough(
   fake: FakeGoogle, shared: { connect(body: unknown): Promise<unknown>; finish(body: unknown): Promise<unknown> }, port: number,
-  body: Record<string, unknown> = { client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret }, how: 'approve' | 'deny' = 'approve',
+  body: Record<string, unknown> = {}, how: 'approve' | 'deny' = 'approve',
 ): Promise<unknown> {
   const started = await shared.connect({ redirect_port: port, ...body }) as { ok: boolean; auth_url?: string; reason?: string }
   if (!started.ok || started.auth_url === undefined) throw new Error(`Connect refused: ${started.reason}`)

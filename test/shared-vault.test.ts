@@ -1,7 +1,7 @@
 // The shared location's secrets (spec §7): the vault main hands the in-process viewer
 // (electron/shared-vault.cjs, src/shared-vault.ts) with the app's built-in client, the test switch,
-// and the sealed file (schema 2; a schema 1 file is read as the person's own client) that holds the
-// client and the refresh token. No real safeStorage, Keychain or Google here: a fake safeStorage
+// and the sealed file (schema 2, naming the built-in client; a file a person's own client wrote, from
+// 3.2.0 or an earlier build, reads as that kind only, a sign-in to renew) that holds the refresh token. No real safeStorage, Keychain or Google here: a fake safeStorage
 // stands in, and every file is in a scratch folder.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -38,13 +38,14 @@ function fakeSafeStorage(available: unknown = true) {
   }
 }
 
-const OWN = { kind: 'own', id: '123-fake.apps.googleusercontent.com', secret: 'test:c2VjcmV0' }
+// what a build before this one wrote for a person's own client
+const OWN = { kind: 'own', id: '123-made-up.apps.googleusercontent.com', secret: 'test:c2VjcmV0' }
 const sealed = (over: Partial<Record<keyof SealedFile, unknown>> = {}): Record<string, unknown> => ({
-  schema: 2, vault: 'test', endpoints: 'test', client: OWN, refresh_token: 'test:cmVmcmVzaA==', saved_at: '2026-11-30T12:00:00.000Z', ...over,
+  schema: 2, vault: 'test', endpoints: 'test', client: { kind: 'built_in' }, refresh_token: 'test:cmVmcmVzaA==', saved_at: '2026-11-30T12:00:00.000Z', ...over,
 })
 // what 3.2.0 wrote: the person's own client in two plain keys
 const sealedOne = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  schema: 1, vault: 'test', endpoints: 'test', client_id: '123-fake.apps.googleusercontent.com',
+  schema: 1, vault: 'test', endpoints: 'test', client_id: OWN.id,
   client_secret: 'test:c2VjcmV0', refresh_token: 'test:cmVmcmVzaA==', saved_at: '2026-11-30T12:00:00.000Z', ...over,
 })
 
@@ -252,22 +253,22 @@ describe('the sealed file', () => {
     expect(readSealedFile(place())).toEqual({ ok: false, reason: 'missing' })
   })
 
-  it('reads a well-formed file, with or without a refresh token, of either kind of client', () => {
+  it('reads a well-formed file, with or without a refresh token; one an own client wrote as that kind only, its ID and secret dropped', () => {
     const file = place()
     put(file, JSON.stringify(sealed()))
     expect(readSealedFile(file)).toEqual({ ok: true, value: sealed() })
     put(file, JSON.stringify(sealed({ refresh_token: null, vault: 'safe-storage', endpoints: 'google' })))
     expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ refresh_token: null, vault: 'safe-storage', endpoints: 'google' }) })
-    put(file, JSON.stringify(sealed({ client: { kind: 'built_in' } })))
-    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ client: { kind: 'built_in' } }) })
+    put(file, JSON.stringify(sealed({ client: OWN })))
+    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ client: { kind: 'own' } }) })
   })
 
-  it('reads a schema 1 file (3.2.0’s) as the person’s own client', () => {
+  it('reads a schema 1 file (3.2.0’s) as an own client’s: a sign-in to renew, its ID and secret dropped', () => {
     const file = place()
     put(file, JSON.stringify(sealedOne()))
-    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed() })
+    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ client: { kind: 'own' } }) })
     put(file, JSON.stringify(sealedOne({ refresh_token: null })))
-    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ refresh_token: null }) })
+    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ client: { kind: 'own' }, refresh_token: null }) })
     // schema 1 keeps its own shape: a client object in it is unreadable, as are two plain keys in schema 2
     put(file, JSON.stringify({ ...sealed(), schema: 1 }))
     expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })

@@ -13,7 +13,7 @@ import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared
 import { startSharedUploader } from '../src/shared-uploader.js'
 import { googleDrive, testEndpoints } from '../src/shared-google.js'
 import { testVault } from '../src/shared-vault.js'
-import { signInThrough, startCatcher, startFakeGoogle, type FakeGoogle } from './fake-google.js'
+import { FAKE_BUILT_IN, signInThrough, startCatcher, startFakeGoogle, type FakeGoogle } from './fake-google.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -106,7 +106,7 @@ async function rig(over: { fetchImpl?: typeof fetch; connect?: boolean; projects
   const clock = { t: Date.UTC(2026, 10, 30, 12) }
   const timers: Array<() => void> = []
   const shared = createSharedLocation({
-    db, dir, vault: testVault(), provider: googleDrive(testEndpoints(fake.url), over.fetchImpl), endpoints: 'test', now: () => clock.t,
+    db, dir, vault: testVault(), provider: googleDrive(testEndpoints(fake.url), over.fetchImpl), endpoints: 'test', now: () => clock.t, builtIn: FAKE_BUILT_IN,
     schedule: (fn) => { timers.push(fn); return { cancel: () => {} } },
   })
   const jobs: Rig['jobs'] = []

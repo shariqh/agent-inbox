@@ -43,7 +43,6 @@ const DRIVE_ID = /^[A-Za-z0-9_-]{1,200}$/
  * sign-in listener checks the address by it too (the hand-over checks the built-in client by it).
  */
 export const GOOGLE_CLIENT_ID = (createRequire(import.meta.url)('../electron/shared-vault.cjs') as { GOOGLE_CLIENT_ID: RegExp }).GOOGLE_CLIENT_ID
-const TEST_CLIENT_ID = /^[A-Za-z0-9._-]{1,200}$/
 const LINK_HOSTS = new Set(['drive.google.com', 'docs.google.com'])
 const BUSY_REASONS = new Set(['userRateLimitExceeded', 'rateLimitExceeded'])
 const BUSY_STATUS = new Set([429, 500, 502, 503, 504])
@@ -225,7 +224,6 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
   return {
     kind: 'google-drive',
     label: 'Google Drive',
-    clientIdOk: (id) => typeof id === 'string' && (test ? TEST_CLIENT_ID : GOOGLE_CLIENT_ID).test(id),
     linkOk,
 
     startSignIn(client, { redirectUri }) {

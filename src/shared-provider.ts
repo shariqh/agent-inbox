@@ -19,7 +19,7 @@ export class ProviderError extends Error {
   }
 }
 
-/** An OAuth client of the "Desktop app" type, the app's built-in one or the person's own: its ID (not secret) and its secret. */
+/** The app's built-in OAuth client, of Google's "Desktop app" type: its ID (not secret) and its secret. */
 export interface SharedClient { id: string; secret: string }
 
 /** A sign-in's address for the browser, its state, and the PKCE verifier only the hub keeps. */
@@ -35,7 +35,6 @@ export interface SharedUpload { remoteId: string | null; name: string; parentId:
 export interface SharedProvider {
   readonly kind: 'google-drive'
   readonly label: 'Google Drive'
-  clientIdOk(id: string): boolean
   linkOk(url: string): boolean
   /** makes no request: the address the browser opens, with a new state and verifier */
   startSignIn(client: SharedClient, o: { redirectUri: string }): SignInStart

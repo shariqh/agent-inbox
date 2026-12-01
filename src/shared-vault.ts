@@ -2,9 +2,10 @@
 // file. VIEWER PROCESS ONLY: nothing in the stdio MCP server's import graph may reach this module
 // (test/prstate.test.ts).
 //
-// The person's own client secret and the refresh token are kept only sealed, in shared-location.json
-// beside the database; the client ID is plain (it is not secret). A sign-in with the app's built-in
-// client records only that kind: the app carries the client, so the file holds nothing of it. Only the app's in-process viewer has a real
+// The refresh token is kept only sealed, in shared-location.json beside the database. The file names
+// the client only by its kind, the app's built-in one: the app carries the client, so the file holds
+// nothing of it. A file a person's own Google client wrote (3.2.0, or an earlier build) reads as that
+// kind alone, a sign-in that can only be renewed. Only the app's in-process viewer has a real
 // vault (electron/shared-vault.cjs); a spawned or reused viewer has none, and the feature is off
 // there. Architecture notes: docs/architecture/remote-inbox.md.
 import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 'node:fs'
@@ -26,22 +27,25 @@ export interface Vault { available(): boolean; seal(text: string): string; open(
 
 export const SEALED_FILE = 'shared-location.json'
 
-/** The sealed file's client: the app's built-in one, or the person's own with its secret sealed. */
-export type SealedClient = { kind: 'built_in' } | { kind: 'own'; id: string; secret: string }
 export interface SealedFile {
   schema: 2
   vault: 'safe-storage' | 'test'
   endpoints: 'google' | 'test'
-  client: SealedClient
+  client: { kind: 'built_in' }
   refresh_token: string | null
   saved_at: string
 }
+/**
+ * A sealed file as read: `own` when a person's own Google client wrote it (3.2.0's schema 1, or schema 2
+ * `own` from an earlier build). Its ID and secret are not kept: that sign-in can only be renewed.
+ */
+export type ReadSealed = Omit<SealedFile, 'client'> & { client: { kind: 'built_in' | 'own' } }
 
 const FILE_MAX = 16 * 1024
 // how much of a file is read to learn whether a newer Agent Inbox wrote it
 const READ_MAX = 1024 * 1024
 const KEYS = ['client', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
-// schema 1 (3.2.0): the person's own client in two plain keys
+// schema 1 (3.2.0): a person's own client in two plain keys
 const KEYS_1 = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
 const SCHEMA = 2
 // the shortest gate secret taken: main makes 64 hex characters
@@ -132,11 +136,11 @@ export function sharedSetup(handOver: SharedHandOver | null, env: Record<string,
 /**
  * Reads the sealed file with remote.json's checks: opened without following a symlink, a regular
  * file this user owns with no group or other bits, at most 16 KiB, UTF-8 JSON of exactly
- * SealedFile's shape, or schema 1's (read as the person's own client); the rest is `unreadable`. A
+ * SealedFile's shape, a person's own client's (schema 2 `own`, or schema 1), read as `own`; the rest is `unreadable`. A
  * schema above 2 is `newer` (never written over), decided first from the bytes, whatever else is wrong
  * with a file that can be read at all.
  */
-export function readSealedFile(file: string): { ok: true; value: SealedFile } | { ok: false; reason: 'missing' | 'unreadable' | 'newer' } {
+export function readSealedFile(file: string): { ok: true; value: ReadSealed } | { ok: false; reason: 'missing' | 'unreadable' | 'newer' } {
   const unreadable = { ok: false, reason: 'unreadable' } as const
   const uid = process.getuid?.()
   if (uid === undefined) return unreadable
@@ -179,9 +183,8 @@ export function readSealedFile(file: string): { ok: true; value: SealedFile } | 
   if (stat.uid !== uid || (stat.mode & 0o077) !== 0 || stat.size > FILE_MAX || bytes.length > FILE_MAX) return unreadable
   const text = (x: unknown, max: number) => typeof x === 'string' && x.length > 0 && x.length <= max
   const keysAre = (x: object, keys: string[]) => Object.keys(x).sort().join() === keys.join()
-  const ownClient = (id: unknown, secret: unknown): SealedClient | null =>
-    text(id, 200) && text(secret, FILE_MAX) ? { kind: 'own', id: id as string, secret: secret as string } : null
-  let client: SealedClient | null = null
+  const ownClient = (id: unknown, secret: unknown): ReadSealed['client'] | null => (text(id, 200) && text(secret, FILE_MAX) ? { kind: 'own' } : null)
+  let client: ReadSealed['client'] | null = null
   if (v.schema === SCHEMA && keysAre(v, KEYS)) {
     const c = v.client
     if (c !== null && typeof c === 'object' && !Array.isArray(c)) {

@@ -80,11 +80,13 @@ describe('takeGoogleClient', () => {
     expect(env).toEqual({})
   })
 
-  it('uses the client ID rule of src/shared-google.ts', () => {
+  // The rule lives in electron/shared-vault.cjs; src/shared-google.ts takes it from there.
+  it('uses the client ID rule of electron/shared-vault.cjs', () => {
     const rule = /const GOOGLE_CLIENT_ID = (\/.+\/)\n/
-    const viewer = readFileSync(join(root, 'src', 'shared-google.ts'), 'utf8').match(rule)?.[1]
-    expect(viewer).toBeTruthy()
-    expect(readFileSync(assemblePath, 'utf8').match(rule)?.[1]).toBe(viewer)
+    const vault = readFileSync(join(root, 'electron', 'shared-vault.cjs'), 'utf8').match(rule)?.[1]
+    expect(vault).toBeTruthy()
+    expect(readFileSync(assemblePath, 'utf8').match(rule)?.[1]).toBe(vault)
+    expect(readFileSync(join(root, 'src', 'shared-google.ts'), 'utf8')).toContain("('../electron/shared-vault.cjs')")
   })
 })
 
@@ -183,11 +185,12 @@ describe('where the client is written', () => {
     expect(body.split('writeGoogleClient(').length - 1).toBe(1)
   })
 
+  // Build scripts and workflows only: documentation may name the file.
   it('is named by no other build script, and the repository holds no such file', () => {
     const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
     expect(tracked.filter((path) => path.endsWith(GOOGLE_CLIENT_FILE))).toEqual([])
     for (const dir of ['', 'release', 'electron', 'dist']) expect(existsSync(join(root, dir, GOOGLE_CLIENT_FILE)), dir).toBe(false)
-    const naming = tracked.filter((path) => /^(scripts|release|\.github)\//.test(path))
+    const naming = tracked.filter((path) => /^(scripts|release|\.github\/(workflows|windows-msi))\//.test(path))
       .filter((path) => /GOOGLE_OAUTH|google-client/i.test(readFileSync(join(root, path), 'utf8')))
     expect(naming.sort()).toEqual(['.github/workflows/macos-release-protected.yml', 'scripts/assemble-macos-release.mjs'])
   })

@@ -14,7 +14,6 @@ const declared = (el: Element) => [...document.styleSheets].flatMap((sheet) => [
 
 const status = (state: 'waiting' | 'connected' | 'disconnected', builtIn: boolean) => ({
   available: true, kind: 'google-drive', label: 'Google Drive', state, built_in: builtIn,
-  client: state === 'disconnected' ? null : { kind: 'own', id: '1-a.apps.googleusercontent.com' },
   account: { email: 'owner@example.com' }, folder: null, problem: null,
   sign_in: state === 'waiting' ? { expires_at: '2026-11-30T12:05:00.000Z' } : null,
   projects: { all: false, names: ['alpha'] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
@@ -46,35 +45,38 @@ describe('Settings → Shared location, as drawn', () => {
     expect(rules.filter((rule) => /shared-code|shared-address/.test(rule.selectorText)).map((rule) => rule.selectorText)).toEqual([])
   })
 
-  it('draws Use my own Google client as What is copied is drawn', async () => {
-    const section = await draw('disconnected', true)
-    const own = section.querySelector('details.shared-own > summary')!
-    const what = section.querySelector('details.shared-what > summary')!
-    expect(own.textContent).toBe('Use my own Google client')
-    expect(declared(own)).toBe(declared(what))
-    expect(declared(own)).toContain('cursor: pointer')
+  it('keeps no style for the client fields and the disclosure that are gone', async () => {
+    await draw('disconnected', true)
+    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+    expect(rules.filter((rule) => /shared-field|shared-own/.test(rule.selectorText)).map((rule) => rule.selectorText)).toEqual([])
   })
 
   it('moves nothing on focus or hover: a rule for the section that only applies then sets no size, space or place', async () => {
-    const section = await draw('disconnected', true)
-    section.querySelector('details.shared-own')!.setAttribute('open', '')
     const layout = /^(?:margin(?:-.+)?|padding(?:-.+)?|border(?:-(?:top|right|bottom|left))?(?:-width)?|(?:min-|max-)?(?:width|height)|display|position|top|right|bottom|left|inset|font-size|font-weight|line-height|letter-spacing|(?:row-|column-)?gap|flex(?:-.+)?|grid(?:-.+)?|order|transform|visibility)$/
-    const dynamic = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+    const dynamicFor = (root: Element) => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && /:(?:hover|focus|focus-visible|focus-within|active)\b/.test(rule.selectorText))
       .filter((rule) => {
         const at = rule.selectorText.replace(/:(?:hover|focus|focus-visible|focus-within|active)\b/g, '')
         try {
-          return [...section.querySelectorAll('*')].some((el) => el.matches(at))
+          return [...root.querySelectorAll('*')].some((el) => el.matches(at))
         } catch {
           // a selector only a state makes whole (`:not(:focus-within)`) is not one of this section's
           return false
         }
       })
-    expect(dynamic.length).toBeGreaterThan(0)
-    for (const rule of dynamic) {
-      const props = [...Array(rule.style.length).keys()].map((i) => rule.style.item(i))
-      expect(props.filter((prop) => layout.test(prop)), rule.selectorText).toEqual([])
+    for (const [state, builtIn] of [['disconnected', true], ['disconnected', false], ['waiting', true], ['connected', true]] as const) {
+      const section = await draw(state, builtIn)
+      for (const rule of dynamicFor(section)) {
+        const props = [...Array(rule.style.length).keys()].map((i) => rule.style.item(i))
+        expect(props.filter((prop) => layout.test(prop)), `${state} ${rule.selectorText}`).toEqual([])
+      }
     }
+    // the scan finds a focus rule where one applies: the Add a file type input's, on the same sheet
+    const links = document.createElement('form')
+    links.className = 'link-add-type'
+    links.innerHTML = '<input type="text">'
+    document.body.append(links)
+    expect(dynamicFor(links).length).toBeGreaterThan(0)
   })
 
   it('draws the project checkboxes in the app\'s own accent, as the other styled checkboxes are', async () => {
@@ -89,26 +91,5 @@ describe('Settings → Shared location, as drawn', () => {
     inToggle.append(toggle)
     document.body.append(inToggle)
     expect(declared(toggle)).toContain('accent-color: var(--app-accent)')
-  })
-
-  it('draws the Client ID and Client secret inputs as the app draws the Add a file type input', async () => {
-    const section = await draw('disconnected')
-    const fields = section.querySelector('.shared-body')!
-    const links = document.createElement('form')
-    links.className = 'link-add-type'
-    links.innerHTML = '<label for="link-add-type-input">Add a file type</label><input id="link-add-type-input" type="text">'
-    document.body.append(links)
-    const own = (el: Element, property: string) => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
-      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && el.matches(rule.selectorText) && rule.style.getPropertyValue(property) !== '')
-      .map((rule) => rule.style.getPropertyValue(property)).pop()
-    const reference = links.querySelector('input')!
-    for (const property of ['border-radius', 'padding', 'border', 'background', 'color', 'font-size']) expect(own(reference, property), property).toBeTruthy()
-    expect(own(reference, 'border')).toContain('var(--app-border)')
-    for (const id of ['shared-client-id', 'shared-client-secret']) {
-      const input = fields.querySelector<HTMLInputElement>(`#${id}`)!
-      for (const property of ['border-radius', 'padding', 'border', 'background', 'color', 'font-size']) expect(own(input, property), `${id} ${property}`).toBe(own(reference, property))
-      expect(own(input, 'width'), id).toBe('100%')
-    }
-    expect(fields.querySelector<HTMLInputElement>('#shared-client-secret')!.type).toBe('password')
   })
 })

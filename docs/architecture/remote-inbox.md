@@ -2042,7 +2042,8 @@ revokes the token when it can read one (`revoke_failed` when Google answers neit
 `invalid_token`, which means the token was already dead), drops it from the file and keeps the
 client. When the sealed file or the Keychain can't be read, Disconnect removes the file (unless a
 newer Agent Inbox wrote it) and says `revoke_failed`, since a token that can't be read can't be
-revoked. The access token is cached until a
+revoked. A Connect straight from `unreadable`, with no Disconnect first, overwrites that file
+without revoking its token, which is then held nowhere. The access token is cached until a
 minute before it expires, with one shared refresh.
 
 **Secrets.** The client secret and the refresh token are kept only sealed, in
@@ -2081,8 +2082,9 @@ rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the cop
 **Counting**: 300 uploads and 500 MB per hub day, charged just before the bytes request (the
 provider's `onBytes`), so a try that fails earlier (the folder, the session start, a refresh) costs
 nothing. Reaching a cap is not a failure: before any file is read, a day whose files are used up
-stops the uploads and the hourly recheck until the next hub day (a later day only: a clock set back
-keeps counting against the stored day), and a copy whose size (from `fstat`) does not fit the day's
+stops the uploads and the hourly recheck until the next hub day (a later day, or a stored day more
+than one day ahead, from a clock that was once ahead; a clock set back by up to a day keeps counting
+against the stored day), and a copy whose size (from `fstat`) does not fit the day's
 bytes is skipped, unread, while the tick goes on to the next. Each copy is checked again (its real
 path, `openLinkedFile`, the same file by device and inode), read whole and hashed; a copy Drive
 already holds with that MD5 is marked shared with no upload, and one Drive holds with no good link
@@ -2096,17 +2098,19 @@ out, or its 200 was not JSON or had no id), the same attempt asks the upload ses
 names is the answer, so the retry makes no second Drive file; it is sent with `redirect: 'manual'`, so
 Google's 308 "incomplete" is read as such (no resume is built). The bytes request's time limit is
 120 s plus 1 s per 32 KiB (about 15 minutes for 25 MB). **Pacing**: trouble with the account or the
-link before the bytes leave (`offline`, `busy`, `storage_full`, `upload_host`, `bad_client`) puts
-the copy back as it was (no attempt, nothing charged), ends the tick and pauses the job in memory:
-30 s, 2, 10, 30, then 60 minutes, starting over after any success; 6 hours for `storage_full`. The
-status shows it as `paused: { reason, until }`. Trouble while the bytes leave counts against the
-copy: `offline` (a timeout or a network error) and `drive_busy` (a 5xx or 429) back off (30 s, 2,
+link before the bytes leave (`offline`, `busy`, `storage_full`, `upload_host`) puts the copy at
+the back of the queue (nothing charged, and no attempt counted except for `busy`, which counts one
+as `drive_busy`), ends the tick and pauses the job in memory:
+30 s, 2, 10, 30, then 60 minutes, starting over after any success; 6 hours for `storage_full`. A sign-in
+to renew (`bad_client` too) puts the copy back in its place and ends the tick. The status shows a pause as `paused: { reason, until }`. Once the bytes were charged, any failure counts
+against the copy: `offline` (a timeout or a network error) and `drive_busy` (a 5xx or 429) back off (30 s, 2,
 10, 30, then 60 minutes, plus up to a second); `refused` (any other refusal of this file) waits 6
-hours; `mismatch` (Drive's MD5 differs) backs off and replaces; `link` (the bytes reached Drive but
+hours, and so do `storage_full` and `upload_host`, which also pause the job; `mismatch` (Drive's MD5 differs) backs off and replaces; `link` (the bytes reached Drive but
 neither the answer nor one metadata request gave a link on `drive.google.com`/`docs.google.com`)
 waits 6 hours and retries with metadata only; `changed` waits 30 s; a word from `openLinkedFile`
-waits an hour. After 8 attempts a copy is `gave_up`, with no next try, and records the size and
-modified time it tried; the hourly recheck sets it waiting, from 0 attempts, once either differs.
+waits an hour. After 8 attempts a copy is `gave_up` and records the size and modified time it
+tried; it is tried again a day later, and a day after each further failure, and the hourly recheck
+sets it waiting, from 0 attempts, once either differs.
 Logs carry counts and words only.
 
 **Routes and callers.** `createViewer` registers `GET /api/shared-location` (the status: state,

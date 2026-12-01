@@ -221,7 +221,7 @@ DOM but becomes a full-viewport fixed surface. It has:
 - one primary scroll body;
 - a bounded response footer;
 - 2–4 direct options;
-- one line of detail under each option, in full behind **Compare options**;
+- each option's detail in full under it, never cut (only the compact session panel keeps **Compare options**);
 - secondary snooze/clarify/decline actions behind **More**.
 
 A wide window's inspector is as tall as its content and grows to the window's

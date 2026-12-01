@@ -116,8 +116,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   acts and a row's waits chip are the first blocks of the card's one
   `details.card-context`, "Details" (`cardDetailsHtml`); a search hit in any of them
   opens it. Each option's
-  detail is one line until Compare (`openCompares`/`openRowCompares` hold the asks
-  opened; the compact session panel keeps `compactCompares`). The rest is CSS in one
+  detail shows in full under its answer on every card surface, wrapped and never
+  clamped (no Compare control, no state); only the compact session panel starts with
+  its options alone and keeps Compare (`compactCompares`). The rest is CSS in one
   block at the end of `public/style.css`: the context editor stays in the DOM, out of
   sight until the person works in the answer area or it holds text (`answerEl` marks
   its row `.shown` after a click or on keyboard focus, and `contextEditorFor` keeps
@@ -139,7 +140,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   beside the card's base rules, ahead of the one responsive block, which lays the
   card out again for the inline card and the phone sheet.
 - An answer area is built in the order it is drawn (`answerEl`, and `rowAnswerEl`
-  outside the compact surface): the answers, Compare options, the editor, then More,
+  outside the compact surface): the answers, the editor, then More,
   with a task's "I've done my part" first on its line. Do not reorder it with CSS
   `order`: Tab follows the DOM.
 - A plan on the Plans page is one line (UX pass, slice 3): its `summary` holds only the

@@ -267,7 +267,8 @@ function relativeAt(value, slash, min, to, root) {
 }
 
 // A path with spaces ("…/Site menu change (7a)/1-before-after.png") links only
-// when it is a whole line or list item by itself, at most in one pair of
+// when it is a whole line or list item by itself, or ends one after a short
+// label ("The picture: <path>", see labelledSpacedPath), at most in one pair of
 // backticks: absolute under a PATH_ROOTS root or under ~/, segments of a path's
 // characters plus single inner spaces and ( ) , ' & [ ], a last segment with an
 // ASCII extension of at most 8 that has a letter (never a version: v1.2), an
@@ -284,12 +285,33 @@ const SPACED_SEGMENT_RE = /^[\p{L}\p{N}\p{M}._~@%+\-(),'&[\]\u00a0\u202f]+(?: [\
 const SPACED_NAME_RE = /\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/
 const SENTENCE_MARK_RE = /[,.;:] /
 const SPACED_LINE_RE = /:(\d{1,7})(?::\d{1,7})?(?:-\d{1,7})?$/
+// A label before a spaced path: at most MAX_LABEL characters with its colon and
+// space, ending at the line's first ": ", and holding no / ~ or backtick (so no
+// path, no URL and no code). A list marker ("- ", "1. ") is just more label.
+const MAX_LABEL = 60
+const LABEL_BAN_RE = /[/~`]/
 
 function spacedPathLine(value) {
   let start = 0
   let stop = value.length
   while (start < stop && /\s/.test(value[start])) start++
   while (stop > start && /\s/.test(value[stop - 1])) stop--
+  return spacedPath(value, start, stop) ?? labelledSpacedPath(value, start, stop)
+}
+
+// "The picture: /Users/owner/Shop colours/a.png": the label stays plain text and
+// the rest of the line must be a spaced path by every rule above. Only the first
+// MAX_LABEL characters are searched, so a long line costs no more than today.
+function labelledSpacedPath(value, start, stop) {
+  const colon = value.slice(start, Math.min(stop, start + MAX_LABEL)).indexOf(': ')
+  if (colon < 0 || LABEL_BAN_RE.test(value.slice(start, start + colon))) return null
+  const from = start + colon + 2
+  if (/\s/.test(value[from] ?? '')) return null
+  return spacedPath(value, from, stop)
+}
+
+// value[start, stop) as one spaced path, or null.
+function spacedPath(value, start, stop) {
   if (stop - start >= 2 && value[start] === '`' && value[stop - 1] === '`') {
     start++
     stop--
@@ -322,7 +344,8 @@ function spacedPathLine(value) {
 // Every reference and path in value[from, to), in order. The characters just
 // outside the run still decide its boundaries, so a link never ends inside a
 // token the next run continues. Relative paths only with a folder (ctx.root).
-// A whole run (a line or a list item) may be one path with spaces.
+// A whole run (a line or a list item) may be one path with spaces, alone or
+// after a short label.
 export function findPlainLinks(value, from = 0, to = value.length, ctx = {}) {
   const spaced = from === 0 && to === value.length ? spacedPathLine(value) : null
   if (spaced) return [spaced]

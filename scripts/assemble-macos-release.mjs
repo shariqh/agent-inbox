@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   closeSync,
   constants,
   cpSync,
@@ -113,6 +114,52 @@ function assertTreeHashes(root, expected) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new MacReleaseError(`runtime bytes changed after outer signing: ${root}`)
   }
+}
+
+// The Google client released apps sign in with, from two secrets of the protected signing
+// job. The ID rule is GOOGLE_CLIENT_ID of src/shared-google.ts (a test keeps them equal).
+const GOOGLE_CLIENT_ID = /^[0-9]+-[A-Za-z0-9_]+\.apps\.googleusercontent\.com$/
+const GOOGLE_CLIENT_SECRET = /^[\x21-\x7e]{10,200}$/
+export const GOOGLE_CLIENT_FILE = 'google-client.json'
+
+// Removes both variables from env first, so no tool this script starts later inherits them.
+// Errors name the variable, never its value.
+export function takeGoogleClient(env) {
+  const id = env.GOOGLE_OAUTH_CLIENT_ID ?? ''
+  const secret = env.GOOGLE_OAUTH_CLIENT_SECRET ?? ''
+  delete env.GOOGLE_OAUTH_CLIENT_ID
+  delete env.GOOGLE_OAUTH_CLIENT_SECRET
+  if (!id && !secret) return null
+  if (!id) {
+    throw new MacReleaseError('GOOGLE_OAUTH_CLIENT_ID is not set but GOOGLE_OAUTH_CLIENT_SECRET is: set both or neither')
+  }
+  if (!secret) {
+    throw new MacReleaseError('GOOGLE_OAUTH_CLIENT_SECRET is not set but GOOGLE_OAUTH_CLIENT_ID is: set both or neither')
+  }
+  if (!GOOGLE_CLIENT_ID.test(id)) {
+    throw new MacReleaseError('GOOGLE_OAUTH_CLIENT_ID does not look like a Google client ID')
+  }
+  if (!GOOGLE_CLIENT_SECRET.test(secret)) {
+    throw new MacReleaseError('GOOGLE_OAUTH_CLIENT_SECRET must be 10 to 200 visible ASCII characters')
+  }
+  return { client_id: id, client_secret: secret }
+}
+
+export function writeGoogleClient(appResources, client, log = (line) => process.stderr.write(`assemble-macos-release: ${line}\n`)) {
+  const path = join(appResources, GOOGLE_CLIENT_FILE)
+  if (existsSync(path)) {
+    throw new MacReleaseError(`the thin app already holds ${GOOGLE_CLIENT_FILE}; only the Developer ID assembly writes it`)
+  }
+  if (!client) {
+    log('no built-in Google client')
+    return false
+  }
+  const { client_id, client_secret } = client
+  writeFileSync(path, `${JSON.stringify({ schema: 1, client_id, client_secret })}\n`, { flag: 'wx', mode: 0o644 })
+  // The mode above is reduced by the umask.
+  chmodSync(path, 0o644)
+  log('built-in Google client written')
+  return true
 }
 
 export function validateSigningOptions({ mode, identity, keychain }) {
@@ -461,6 +508,7 @@ export async function assembleMacRelease({
 }) {
   if (process.platform !== 'darwin') throw new MacReleaseError('macOS release assembly requires macOS')
   const signing = validateSigningOptions({ mode, identity, keychain })
+  const googleClient = takeGoogleClient(process.env)
   const inputs = loadReleaseInputs(inputsPath)
   validateInstalledReleaseTools(inputs, repoRoot)
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
@@ -491,6 +539,8 @@ export async function assembleMacRelease({
     const appResources = join(app, 'Contents', 'Resources', 'app')
     const entitlementsRoot = join(repoRoot, 'release', 'entitlements')
     markBuildProperties(app, mode, inputs.minimumMacosVersion)
+    // Into the copy, never the checkout; the outer signature below seals it.
+    writeGoogleClient(appResources, googleClient)
 
     const manifests = {}
     const signedRuntimeMachOs = {}

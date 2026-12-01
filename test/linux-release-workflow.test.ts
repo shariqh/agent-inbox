@@ -16,6 +16,7 @@ describe('native Linux folder workflow', () => {
     expect(workflow).toContain('key: linux-x64')
     expect(workflow).toContain('key: linux-arm64')
     expect(workflow).not.toContain('secrets.')
+    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     expect(workflow).not.toMatch(/gh release|release create|release upload/)
   })

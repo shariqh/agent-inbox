@@ -74,6 +74,7 @@ describe('Linux x64 DEB workflow', () => {
     expect(workflow).not.toContain('linux-arm64')
     expect(workflow).not.toContain('linux/arm64')
     expect(workflow).not.toContain('secrets.')
+    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     expect(workflow).not.toMatch(/gh release|release create|release upload/)
 
@@ -251,6 +252,7 @@ describe('Linux arm64 DEB workflow', () => {
     expect(workflow).toContain('runs-on: ubuntu-22.04-arm')
     expect(workflow).toContain('architecture: arm64')
     expect(workflow).not.toContain('secrets.')
+    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     expect(workflow).not.toMatch(/gh release|release create|release upload/)
     // Architecture isolation: the arm64 workflow never references the x64

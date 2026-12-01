@@ -1393,28 +1393,22 @@ describe('direct overlay draft reconciliation', () => {
 
   it('falls back to the Review queue dialog when a focused control changes identity', async () => {
     db = freshDb()
-    insertItem(db, {
-      ...AGENT,
-      kind: 'question',
-      title: 'Compare focus',
-      options: [
-        { label: 'Ship', detail: 'Ship today.' },
-        { label: 'Hold', detail: 'Wait a day.' },
-      ],
-    })
+    const options = (ship: string) => [
+      { label: ship, detail: 'Ship today.' },
+      { label: 'Hold', detail: 'Wait a day.' },
+    ]
+    upsertBoard(db, { ...AGENT, title: 'Focus identity', rows: [{ label: 'Choose', status: 'blocked', note: 'Pick one.', options: options('Ship') }] })
     await bootApp(db)
     click(buttonLabelled('Review queue'))
     await settle()
 
     const lightbox = document.getElementById('lightbox')!
-    // UX pass, slice 1: an ask starts with one-line details, so the toggle starts as Compare
-    const compare = buttonLabelled('Compare options', lightbox)!
-    compare.focus()
-    click(compare)
-    await settle()
+    buttonLabelled('Ship', lightbox)!.focus()
+    // the agent renames the focused answer: its key no longer matches any control
+    upsertBoard(db, { ...AGENT, title: 'Focus identity', expectedVersion: 1, rows: [{ label: 'Choose', revision: 1, status: 'blocked', note: 'Pick one.', options: options('Ship now') }] })
+    await changedPollTick(db)
 
     expect(document.activeElement).toBe(lightbox.querySelector('.lb-panel'))
-    expect(buttonLabelled('Hide option details', lightbox)).not.toBeNull()
   })
 
   it('does not transfer focus from a removed Review queue entry to the next row', async () => {

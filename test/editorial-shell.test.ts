@@ -65,7 +65,7 @@ describe('the editorial desk shell', () => {
     // UX pass, slice 2: the list and the lanes keep clear of the card only while an ask is in front
     expect(css).toMatch(/body\.ask-front #needsYouList,\s*body\.ask-front #dashboard\s*\{\s*padding-right:\s*calc\(var\(--inspector-width\) \+ 28px\);\s*\}/)
     expect(css).not.toMatch(/\n#needsYouList\s*\{[^}]*padding-right/)
-    expect(css).toMatch(/\.nrow-card-compose\s*\{[^}]*max-height:\s*min\(50%,\s*360px\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
+    expect(css).toMatch(/\.nrow-card\s*\{[^}]*max-height:\s*var\(--card-max\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
   })
 
   it('lets inline card regions grow with the page instead of trapping wheel scrolling', () => {
@@ -80,13 +80,16 @@ describe('the editorial desk shell', () => {
 
   it('keeps fixed desktop and phone card scrolling bounded and contained', () => {
     const desktop = css.slice(0, css.indexOf('@media (max-width: 1279px)'))
-    expect(desktop).toMatch(/\.nrow-card-head\s*\{[^}]*max-height:\s*40%[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-    expect(desktop).toMatch(/\.nrow-card-scroll\s*\{[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
-    expect(desktop).toMatch(/\.nrow-card-compose\s*\{[^}]*max-height:\s*min\(50%,\s*360px\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
+    // the wide card is the one scroll area: its head is pinned and capped, the other parts are never scrollers
+    expect(desktop).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*sticky[^}]*max-height:\s*calc\(var\(--card-max\) \* \.3\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
+    expect(desktop).toMatch(/\.nrow-card-scroll\s*\{[^}]*flex:\s*0 0 auto/s)
+    expect(desktop).not.toMatch(/\.nrow-card-scroll\s*\{[^}]*overflow/s)
+    expect(desktop).not.toMatch(/\.nrow-card-compose\s*\{[^}]*overflow/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
     const phone = compact.slice(compact.indexOf('@container needs-queue (max-width: 440px)'))
     expect(phone).toMatch(/#needsYouList \.nrow-card\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0[^}]*height:\s*100dvh[^}]*overflow:\s*hidden/s)
-    expect(phone).toMatch(/\.nrow-card-scroll\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto/s)
+    expect(phone).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*static[^}]*max-height:\s*40%[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
+    expect(phone).toMatch(/\.nrow-card-scroll\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
     expect(phone).toMatch(/\.nrow-card-compose\s*\{[^}]*max-height:\s*min\(42dvh,\s*320px\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
     expect(phone).not.toMatch(/overscroll-behavior(?:-y)?:\s*auto/)
   })
@@ -106,7 +109,8 @@ describe('the editorial desk shell', () => {
     expect(css).toMatch(/\.nrow-card-head\s*\{[^}]*display:\s*flex/s)
     expect(css).toMatch(/\.opt-pill,\s*\.reply-row button,\s*\.disposition-btn\s*\{[^}]*min-height:\s*44px/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.nrow-card-compose \.options\.comparing\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s)
+    // a card has no Compare, so no .comparing layout is drawn for it
+    expect(compact).not.toMatch(/\.nrow-card-compose \.options\.comparing/)
   })
 
   it('exposes keyboard-accessible splitters for both adjustable panes', () => {

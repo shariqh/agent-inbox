@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, markRowHandled, replyItem, upsertBoard } from '../../src/store.js'
 import {
@@ -30,7 +30,7 @@ const rule = (selector: string, source = block) => {
 }
 // the open card's wide-window layout sits beside its base rules, ahead of the one responsive block
 const responsiveAt = css.indexOf('@media (max-width: 1279px)')
-const wide = css.slice(css.indexOf('/* UX pass, slice 1 (from the real app'), responsiveAt)
+const wide = css.slice(css.indexOf('/* The open ask in a wide window is one scroll area'), responsiveAt)
 const press = (el: Element) => el.dispatchEvent(new window.Event('pointerdown', { bubbles: true }))
 const release = (el: Element) => el.dispatchEvent(new window.Event('pointerup', { bubbles: true }))
 
@@ -48,46 +48,18 @@ function question(d: Database.Database, extra: Record<string, unknown> = {}): st
 }
 
 describe('option details (UX ask, point 2)', () => {
-  it('cuts a detail to one line at rest and only there, never in the session panel', () => {
+  it('draws a detail in full, never cut, and leaves the session panel’s own rules alone', () => {
     const scope = ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose)'
-    expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toMatch(/display:\s*-webkit-box;[^}]*overflow:\s*hidden;[^}]*-webkit-line-clamp:\s*1/)
+    expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toBe('')
+    expect(rule(`${scope} .opt-detail`)).toMatch(/display:\s*block/)
     expect(rule(`${scope} .opt-detail`)).toMatch(/font-size:\s*13px/)
     expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*44px;[^}]*font-size:\s*15px;[^}]*font-weight:\s*600/)
     expect(block).not.toMatch(/\.sp-ask/)
   })
 
-  it('starts every ask with one-line details; Compare shows them in full and Hide returns, across repaints', async () => {
+  it('starts every ask with its details in full and no Compare, across repaints', async () => {
     db = freshDb()
     const id = question(db)
-    await bootApp(db)
-    await showInbox()
-    click(row(id))
-    await settle()
-    const options = () => row(id)!.querySelector<HTMLElement>('.nrow-card-compose > .options')!
-    expect(options().classList.contains('comparing')).toBe(false)
-    expect([...options().querySelectorAll('.opt-detail')].map((el) => el.textContent))
-      .toEqual(['Check a small group first, then widen.', 'Update every customer at once.'])
-    expect(buttonLabelled('Compare options', options())).not.toBeNull()
-
-    click(buttonLabelled('Compare options', options()))
-    await settle()
-    expect(options().classList.contains('comparing')).toBe(true)
-    await pollTick()
-    await repaint()
-    expect(options().classList.contains('comparing')).toBe(true)
-    expect(buttonLabelled('Hide option details', options())).not.toBeNull()
-
-    click(buttonLabelled('Hide option details', options()))
-    await settle()
-    await pollTick()
-    expect(options().classList.contains('comparing')).toBe(false)
-    expect(buttonLabelled('Compare options', options())).not.toBeNull()
-  })
-
-  it('keeps one state per ask: opening one ask’s details leaves another’s one-line', async () => {
-    db = freshDb()
-    const first = question(db)
-    const second = question(db, { title: 'Choose the region' })
     upsertBoard(db, {
       ...AGENT,
       title: 'Launch',
@@ -100,19 +72,21 @@ describe('option details (UX ask, point 2)', () => {
     const rowId = listBoards(db)[0]!.rows[0]!.id
     await bootApp(db)
     await showInbox()
-    click(row(first))
-    await settle()
-    click(buttonLabelled('Compare options', row(first)!))
-    await settle()
-    click(row(second))
-    await settle()
-    expect(row(second)!.querySelector('.options')?.classList.contains('comparing')).toBe(false)
-    click(row(rowId))
-    await settle()
-    expect(row(rowId)!.querySelector('.row-options')?.classList.contains('comparing')).toBe(false)
-    click(row(first))
-    await settle()
-    expect(row(first)!.querySelector('.options')?.classList.contains('comparing')).toBe(true)
+    for (const [target, selector, details] of [
+      [id, '.nrow-card-compose > .options', ['Check a small group first, then widen.', 'Update every customer at once.']],
+      [rowId, '.nrow-card-compose .row-options', ['Closer to most customers.', 'Cheaper.']],
+    ] as const) {
+      click(row(target))
+      await settle()
+      const options = () => row(target)!.querySelector<HTMLElement>(selector)!
+      expect(options().classList.contains('comparing')).toBe(false)
+      expect([...options().querySelectorAll('.opt-detail')].map((el) => el.textContent)).toEqual(details)
+      expect(row(target)!.querySelector('.compare-toggle')).toBeNull()
+      await pollTick()
+      await repaint()
+      expect(options().classList.contains('comparing')).toBe(false)
+      expect([...options().querySelectorAll('.opt-detail')].map((el) => el.textContent)).toEqual(details)
+    }
   })
 })
 
@@ -179,7 +153,7 @@ describe('the answer area (UX ask, point 3)', () => {
     click(row(second))
     await settle()
     expect(shown(contextRow(second))).toBe(false)
-    click(buttonLabelled('Compare options', row(second)!))
+    click(row(second)!.querySelector('.nrow-card-compose .disposition-menu > summary'))
     await settle()
     expect(shown(contextRow(second))).toBe(true)
     click(row(id))
@@ -289,7 +263,7 @@ describe('the answer area (UX ask, point 3)', () => {
     await settle()
     const answer = row(rowId)!.querySelector('.nrow-card-compose > .row-answer')!
     expect([...answer.children].map((el) => el.className.split(' ')[0]))
-      .toEqual(['options', 'compare-toggle', 'reply-row', 'disposition-menu', 'wait-stop'])
+      .toEqual(['options', 'reply-row', 'disposition-menu', 'wait-stop'])
     expect(css).not.toMatch(/\.row-answer > [^{]*\{[^}]*\border:/)
   })
 
@@ -402,18 +376,72 @@ describe('the Inbox list row (UX ask, point 4)', () => {
 })
 
 describe('the open card in a wide window (UX ask, from the real app)', () => {
-  it('hugs its content up to a height it names, and caps the question by that height, not by the card’s', () => {
+  it('hugs its content up to a height it names, and caps the pinned head by that height, not by the card’s', () => {
     expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
     // a share of an auto-height card is no cap at all
-    expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.4\)/)
+    expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.3\)/)
     expect(rule('.nrow-card-head', wide)).not.toMatch(/%/)
   })
 
-  it('lets Details give way before the answers, and keeps a floor under each', () => {
-    expect(rule('.nrow-card-scroll', wide)).toMatch(/flex:\s*0 100000 auto;[^}]*min-height:\s*min\(44px, calc\(var\(--card-max\) \* \.12\)\)/)
-    expect(rule('.nrow-card-compose', wide)).toMatch(/flex:\s*0 1 auto;[^}]*min-height:\s*min\(120px, calc\(var\(--card-max\) \* \.3\)\)/)
-    // opened, Details is being read: it shares the room instead of shrinking to its line
-    expect(rule('.nrow-card-scroll:has(.card-context[open])', wide)).toMatch(/flex-shrink:\s*1/)
+  it('is one scroll area: the card scrolls as a whole and its parts keep their natural height', () => {
+    expect(rule('.nrow-card', wide)).toMatch(/overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/)
+    // no part shrinks, scrolls or sits behind a floor of its own; the old sharing is gone
+    expect(wide).not.toMatch(/100000/)
+    expect(wide).not.toMatch(/\.card-context\[open\]/)
+    expect(wide).not.toMatch(/\.nrow-card-scroll\s*\{/)
+    expect(wide).not.toMatch(/\.nrow-card-compose\s*\{[^}]*(?:min-height|max-height|overflow)/)
+    const base = css.slice(0, css.indexOf('/* The open ask in a wide window is one scroll area'))
+    expect(rule('.nrow-card-scroll', base)).toMatch(/flex:\s*0 0 auto/)
+    expect(rule('.nrow-card-scroll', base)).not.toMatch(/overflow|min-height|max-height/)
+    expect(rule('.nrow-card-compose', base.slice(base.indexOf('.nrow-card-compose {')))).toMatch(/flex:\s*0 0 auto/)
+    expect(rule('.nrow-card-compose', base.slice(base.indexOf('.nrow-card-compose {')))).not.toMatch(/overflow|min-height|max-height/)
+    expect(rule('.nrow-card-head', base)).not.toMatch(/overflow|max-height/)
+  })
+
+  it('pins the head, with room above it for its own padding so the title never touches the card’s edge', () => {
+    expect(rule('.nrow-card-head', wide)).toMatch(/position:\s*sticky;\s*top:\s*0;[^}]*background:\s*var\(--app-surface\)/)
+    expect(rule('.nrow-card-head', wide)).toMatch(/padding-top:\s*var\(--sp-5\)/)
+    expect(rule('.nrow-card', wide)).toMatch(/padding:\s*0 24px var\(--sp-5\)/)
+  })
+
+  it('puts the head, the Details part and the answers in one card, in reading order', async () => {
+    db = freshDb()
+    const id = question(db, { context: 'Why this matters.\n'.repeat(25) })
+    await bootApp(db)
+    click(row(id))
+    await settle()
+    const card = row(id)!.querySelector('.nrow-card')!
+    expect([...card.children].map((el) => el.className)).toEqual(['nrow-card-head', 'nrow-card-scroll', 'nrow-card-compose'])
+    expect(card.querySelectorAll(':scope > .nrow-card-compose .opt-detail')).toHaveLength(2)
+  })
+
+  it('scrolls a control Tab reaches out from under the pinned head, and leaves the page alone when the head is not pinned', async () => {
+    db = freshDb()
+    const id = question(db)
+    await bootApp(db)
+    attachStylesheet()
+    click(row(id))
+    await settle()
+    const card = row(id)!.querySelector<HTMLElement>('.nrow-card')!
+    const head = card.querySelector<HTMLElement>('.nrow-card-head')!
+    const pill = card.querySelector<HTMLElement>('.opt-pill')!
+    const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    vi.spyOn(head, 'getBoundingClientRect').mockReturnValue(at(0, 100))
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(at(60, 100))
+    card.scrollTop = 300
+    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
+    // 40 px of it lie under the head, and a margin of 8 stays clear
+    expect(card.scrollTop).toBe(252)
+    // one lying below the card's foot is brought up, but never under the head
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(at(0, 700))
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(at(660, 740))
+    card.scrollTop = 0
+    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
+    expect(card.scrollTop).toBe(48)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ position: 'static' }) as CSSStyleDeclaration)
+    card.scrollTop = 300
+    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
+    expect(card.scrollTop).toBe(300)
   })
 
   it('leaves the phone sheet, which has a height, its own cap on the question', () => {

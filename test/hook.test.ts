@@ -2713,3 +2713,166 @@ describe('hook: reserved projects (#412)', () => {
     db.close()
   })
 })
+
+// #641: a second Claude Code config folder registers its server fixed to one
+// project (`--project <name>`), so its hooks take the same fixed project, in any
+// working directory. `--project <name>` comes before the subcommand; without it
+// nothing changes.
+describe('hook: a fixed project (--project, #641)', () => {
+  // a working directory whose own project is `other`
+  function otherDir(): string {
+    const dir = join(scratchDir('hook-other-'), 'checkout')
+    mkdirSync(dir)
+    for (const args of [['init', '-q'], ['remote', 'add', 'origin', 'https://github.com/example/other.git']]) {
+      const git = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+      if (git.status !== 0) throw new Error(`git ${args[0]} failed: ${git.stderr}`)
+    }
+    return dir
+  }
+  const fixed = (sub: string, ...rest: string[]): string[] => ['--project', 'work', sub, ...rest]
+  const logLines = (dbPath: string): string[] => {
+    const file = join(dirname(dbPath), 'hook.log')
+    return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+  }
+
+  it('stop nudges for an answered question and an answered board row in the fixed project, naming it', async () => {
+    const { env, dbPath } = freshEnv()
+    const cwd = otherDir()
+    const db = openDb(dbPath)
+    replyItem(db, question(db, 'work', 'Which pool?'), 'tank')
+    const asked = JSON.parse((await runHook(fixed('stop'), ev({ cwd }), env)).stdout) as { decision: string; reason: string }
+    expect(asked.decision).toBe('block')
+    expect(asked.reason).toContain('in project work')
+    expect(asked.reason).toContain('pending({project:"work"})')
+
+    const { env: env2, dbPath: dbPath2 } = freshEnv()
+    const db2 = openDb(dbPath2)
+    markRowHandled(db2, waitingRow(db2, 'work').id)
+    const row = JSON.parse((await runHook(fixed('stop'), ev({ cwd }), env2)).stdout) as { decision: string; reason: string }
+    expect(row.decision).toBe('block')
+    expect(row.reason).toContain('in project work')
+    db.close()
+    db2.close()
+  })
+
+  it('stop ignores answers in the working directory\'s own project while nothing links the session to it', async () => {
+    const { env, dbPath } = freshEnv()
+    const cwd = otherDir()
+    const db = openDb(dbPath)
+    replyItem(db, question(db, 'other', 'Which pool?'), 'tank')
+    markRowHandled(db, waitingRow(db, 'other').id)
+    // today's scope from a working directory in `other` sees both
+    expect(JSON.parse((await runHook(['stop'], ev({ cwd }), env)).stdout).reason).toContain('in project other')
+    // fixed to `work`, and no live server of this session registered in `other`: the scope is `work` alone
+    expect(await runHook(fixed('stop'), ev({ cwd }), env)).toEqual({ stdout: '' })
+    // a live server of this session in `other` adds it, as today: `work` first, then `other`
+    linkServer(db, 'mcp-1', 'other')
+    replyItem(db, question(db, 'work', 'Which disk?'), 'ssd')
+    const both = JSON.parse((await runHook(fixed('stop'), ev({ cwd }), env)).stdout).reason as string
+    expect(both).toContain('(1 in project work, 2 in project other)')
+    db.close()
+  })
+
+  it('session-start and prompt-submit nudge for the fixed project, not the working directory\'s', async () => {
+    const { env, dbPath } = freshEnv()
+    const cwd = otherDir()
+    const db = openDb(dbPath)
+    replyItem(db, question(db, 'other', 'Which pool?'), 'tank')
+    expect(await runHook(fixed('session-start'), ev({ cwd }), env)).toEqual({ stdout: '' })
+    expect(await runHook(fixed('prompt-submit'), ev({ cwd }), env)).toEqual({ stdout: '' })
+    replyItem(db, question(db, 'work', 'Which disk?'), 'ssd')
+    expect((await runHook(fixed('session-start'), ev({ cwd }), env)).stdout).toContain('in project work')
+    const prompt = JSON.parse((await runHook(fixed('prompt-submit'), ev({ cwd }), env)).stdout)
+    expect(prompt.hookSpecificOutput.additionalContext).toContain('in project work')
+    expect(prompt.hookSpecificOutput.additionalContext).not.toContain('project other')
+    db.close()
+  })
+
+  it('the notification backstop and its committer file under the fixed project', async () => {
+    const { env, dbPath } = freshEnv()
+    const cwd = otherDir()
+    expect(await runHook(fixed('notification'), ev({ cwd }), env)).toEqual({ stdout: '' })
+    expect(await runHook(fixed('notification-commit', ev({ cwd })), '', env)).toEqual({ stdout: '' })
+    const items = listItems(openDb(dbPath))
+    expect(items.map((i) => [i.project, i.agent, i.title])).toEqual([['work', 'hook', 'Waiting on a permission prompt in work']])
+    // the session's next step clears it, in the fixed project
+    expect(await runHook(fixed('prompt-submit'), ev({ cwd }), env)).toEqual({ stdout: '' })
+    expect(listItems(openDb(dbPath), { status: 'open' })).toEqual([])
+  })
+
+  it('the detached committer the notification hook starts carries the fixed project', async () => {
+    const { env, dbPath } = freshEnv({ AGENT_INBOX_HOOK_GRACE_MS: '150' })
+    const cwd = otherDir()
+    const child = spawn(process.execPath, ['--import', TSX_LOADER, join(REPO, 'src', 'hook-cli.ts'), ...fixed('notification')], {
+      env: { ...process.env, ...env }, cwd: REPO,
+    })
+    let out = ''
+    child.stdout.on('data', (d) => { out += String(d) })
+    const closed = new Promise<number | null>((resolve) => child.on('close', resolve))
+    child.stdin.end(ev({ cwd }))
+    const code = await closed
+    expect(code).toBe(0)
+    expect(out).toBe('')
+    const db = openDb(dbPath)
+    const deadline = Date.now() + 9000
+    while (listItems(db).length === 0 && Date.now() < deadline) await sleep(100)
+    expect(listItems(db).map((i) => [i.project, i.agent])).toEqual([['work', 'hook']])
+    db.close()
+  }, 15_000)
+
+  it('activity and an idle notification stamp the linked session in a folder whose own project is reserved', async () => {
+    const { env, dbPath } = freshEnv()
+    const cwd = join(scratchDir('hook-reserved-'), '@sessions')
+    mkdirSync(cwd)
+    const db = openDb(dbPath)
+    linkServer(db, 'mcp-1', 'work')
+    const tool = () => listActivity(db).find((r) => r.session === 'mcp-1')?.host_tool_at
+    const idle = () => listActivity(db).find((r) => r.session === 'mcp-1')?.host_idle_at
+    expect(await runHook(['activity'], ev({ cwd }), env)).toEqual({ stdout: '' })
+    expect(tool()).toBeFalsy()
+    expect(await runHook(fixed('activity'), ev({ cwd }), env)).toEqual({ stdout: '' })
+    expect(tool()).toEqual(expect.any(String))
+    expect(await runHook(['notification'], ev({ cwd, notification_type: 'idle_prompt' }), env)).toEqual({ stdout: '' })
+    expect(idle()).toBeFalsy()
+    expect(await runHook(fixed('notification'), ev({ cwd, notification_type: 'idle_prompt' }), env)).toEqual({ stdout: '' })
+    expect(idle()).toEqual(expect.any(String))
+    db.close()
+  })
+
+  it.each([
+    ['a missing name', ['--project']],
+    ['an empty name', ['--project', '', 'stop']],
+    ['a malformed name', ['--project', 'two words', 'stop']],
+    ['a name with a leading dash', ['--project', '-x', 'stop']],
+    ['a reserved name', ['--project', '@sessions', 'stop']],
+    ['no subcommand after the name', ['--project', 'stop']],
+    ['an unknown subcommand after the name', ['--project', 'work', 'nope']],
+  ])('%s gives the empty result and one log line, and never blocks the session', async (_label, argv) => {
+    const { env, dbPath } = freshEnv()
+    const db = openDb(dbPath)
+    replyItem(db, question(db, PROJECT, 'Which pool?'), 'tank')
+    replyItem(db, question(db, 'work', 'Which disk?'), 'ssd')
+    expect(await runHook(argv, ev(), env)).toEqual({ stdout: '' })
+    const lines = logLines(dbPath)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/--project/)
+    // the value itself is never quoted into the log
+    if (argv[1] && argv[1] !== 'stop' && argv[1] !== 'work') expect(lines[0]).not.toContain(argv[1])
+    db.close()
+  })
+
+  it('a bad --project exits 0 and prints nothing from the real CLI', () => {
+    const { env } = freshEnv()
+    const r = spawnSync(process.execPath, ['--import', TSX_LOADER, join(REPO, 'src', 'hook-cli.ts'), '--project', 'two words', 'stop'], {
+      env: { ...process.env, ...env }, cwd: REPO, input: ev(), encoding: 'utf8',
+    })
+    expect({ code: r.status, out: r.stdout, err: r.stderr }).toEqual({ code: 0, out: '', err: '' })
+  })
+
+  it('AGENT_INBOX_HOOKS=0 still silences it, with nothing logged', async () => {
+    const { env, dbPath } = freshEnv({ AGENT_INBOX_HOOKS: '0' })
+    expect(await runHook(['--project', 'two words', 'stop'], ev(), env)).toEqual({ stdout: '' })
+    expect(await runHook(fixed('stop'), ev(), env)).toEqual({ stdout: '' })
+    expect(logLines(dbPath)).toEqual([])
+  })
+})

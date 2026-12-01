@@ -101,7 +101,8 @@ GitHub references (`#287`, `PR #284`, `owner/name#12`) and local file paths beco
 too, and every link a card shows is also listed at the top of the card. **Write local files
 the human should open as absolute paths** (`/Users/…/docs/spec.md` or `~/…/spec.md`, with
 an optional `:line`), never repo-relative ones (`docs/spec.md`); a path that contains a space
-links only on a line or list item of its own. Common documents (Markdown, text, JSON, YAML, CSV, PDF, images, HTML) open in
+links only on a line or list item of its own, or at the end of one after a short label
+(`The picture: /Users/owner/Downloads/Shop colours (comparison)/colour-options.png`). Common documents (Markdown, text, JSON, YAML, CSV, PDF, images, HTML) open in
 their default app; any other file is only shown in its folder. When the person has turned on a
 shared location (such as Google Drive) for a project, Agent Inbox itself copies a listed document or
 picture that a card names by full path, if it is in the project's folder, in Downloads, Desktop or

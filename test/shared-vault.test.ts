@@ -11,8 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readSealedFile, SEALED_FILE, sharedSetup, sharedTestOrigin, takeHandOver, testVault, writeSealedFile, type SealedFile, type Vault } from '../src/shared-vault.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
-const { VAULT_KEY, createSharedVault, createSharedHandOver } = createRequire(import.meta.url)('../electron/shared-vault.cjs') as {
+const { VAULT_KEY, createSharedVault, createSharedHandOver, readBuiltInClient } = createRequire(import.meta.url)('../electron/shared-vault.cjs') as {
   VAULT_KEY: string
+  readBuiltInClient: (o: { file: string; logger: { log: (line: string) => void } }) => { id: string; secret: string } | null
   createSharedVault: (safeStorage: unknown) => Vault
   createSharedHandOver: (safeStorage: unknown, o: { gate: string; packaged: boolean; builtIn?: unknown }) => { vault: Vault; gate: string; packaged: boolean; builtIn: unknown }
 }
@@ -183,6 +184,46 @@ describe('what the viewer runs with (sharedSetup)', () => {
     expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin })).toMatchObject({ origin, gate: null })
     // a test switch that is set but not a loopback origin turns the feature off
     expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: 'https://evil.example', AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null, builtIn: null })
+  })
+})
+
+// google-client.json beside setup-info.json in a released app (spec §3): main reads it once at start
+describe('readBuiltInClient: the built-in client file', () => {
+  function read(content: string | null) {
+    const dir = scratchDir('shared-client-')
+    const file = join(dir, 'google-client.json')
+    if (content !== null) writeFileSync(file, content)
+    const lines: string[] = []
+    return { client: readBuiltInClient({ file, logger: { log: (line) => lines.push(line) } }), lines }
+  }
+
+  it('is { id, secret }, frozen, from exactly { schema: 1, client_id, client_secret }, and logs nothing', () => {
+    const { client, lines } = read(JSON.stringify({ schema: 1, client_id: BUILT_IN.id, client_secret: BUILT_IN.secret }))
+    expect(client).toEqual(BUILT_IN)
+    expect(Object.isFrozen(client)).toBe(true)
+    expect(lines).toEqual([])
+  })
+
+  it('missing: null, with one line', () => {
+    expect(read(null)).toEqual({ client: null, lines: ['[agent-inbox] no built-in Google client'] })
+  })
+
+  it.each([
+    ['not JSON', '{'],
+    ['an array', '[]'],
+    ['another schema', JSON.stringify({ schema: 2, client_id: BUILT_IN.id, client_secret: BUILT_IN.secret })],
+    ['a key more', JSON.stringify({ schema: 1, client_id: BUILT_IN.id, client_secret: BUILT_IN.secret, extra: 1 })],
+    ['no secret', JSON.stringify({ schema: 1, client_id: BUILT_IN.id })],
+    ['an ID of another form', JSON.stringify({ schema: 1, client_id: 'evil.example.com', client_secret: BUILT_IN.secret })],
+    ['a secret with a space', JSON.stringify({ schema: 1, client_id: BUILT_IN.id, client_secret: 'built in' })],
+    ['a secret of 201 characters', JSON.stringify({ schema: 1, client_id: BUILT_IN.id, client_secret: 'x'.repeat(201) })],
+    ['larger than 4 KiB', JSON.stringify({ schema: 1, client_id: BUILT_IN.id, client_secret: BUILT_IN.secret, pad: ' '.repeat(5000) })],
+  ])('%s: null, with one line that names neither value', (_name, content) => {
+    const { client, lines } = read(content)
+    expect(client).toBeNull()
+    expect(lines).toEqual(['[agent-inbox] no built-in Google client: google-client.json is unreadable'])
+    expect(lines.join('\n')).not.toContain(BUILT_IN.secret)
+    expect(lines.join('\n')).not.toContain('agentinbox')
   })
 })
 

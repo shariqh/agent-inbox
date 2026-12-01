@@ -14,7 +14,9 @@ import { GOOGLE_CLIENT_ID } from './shared-google.js'
 import type { SharedClient } from './shared-provider.js'
 
 const require = createRequire(import.meta.url)
-const { VAULT_KEY } = require('../electron/shared-vault.cjs') as { VAULT_KEY: string }
+// the key, the client secret rule and the test switch's rule, shared with Electron's main
+const { VAULT_KEY, CLIENT_SECRET, sharedTestOrigin: testOrigin } = require('../electron/shared-vault.cjs') as
+  { VAULT_KEY: string; CLIENT_SECRET: RegExp; sharedTestOrigin: (value: string | undefined) => string | null }
 // the lock main uses for its own files: temp file and rename, mode 0600, a sibling `.lock`
 const { createLockedFile } = require('../electron/update-preferences.cjs') as {
   createLockedFile: (filePath: string, fsImpl: typeof fsPromises) => { atomicWrite(value: unknown): Promise<void>; mutate<T>(operation: () => Promise<T>): Promise<T> }
@@ -42,10 +44,8 @@ const KEYS = ['client', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vau
 // schema 1 (3.2.0): the person's own client in two plain keys
 const KEYS_1 = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
 const SCHEMA = 2
-const TEST_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
 // the shortest gate secret taken: main makes 64 hex characters
 const GATE_MIN = 32
-const CLIENT_SECRET = /^[\x21-\x7e]{1,200}$/
 // the made-up client AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app, known only to the stand-in for Google
 const TEST_BUILT_IN: SharedClient = Object.freeze({ id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'test-built-in-secret' })
 
@@ -103,8 +103,7 @@ export const vaultKind = (vault: Vault): SealedFile['vault'] => (TEST_VAULTS.has
 
 /** AGENT_INBOX_SHARED_TEST's origin when it is exactly a loopback http origin with a port, else null. */
 export function sharedTestOrigin(value: string | undefined): string | null {
-  const match = value === undefined ? null : TEST_ORIGIN.exec(value)
-  return match && Number(match[1]) <= 65535 ? value! : null
+  return testOrigin(value)
 }
 
 /**

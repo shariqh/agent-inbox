@@ -9,6 +9,7 @@
 // (AGENT_INBOX_SHARED_TEST) points all four endpoints at the loopback stand-in, test/fake-google.ts.
 // Architecture notes: docs/architecture/remote-inbox.md.
 import { createHash, randomBytes } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { ProviderError, type ProviderWord, type SharedProvider, type SharedUpload } from './shared-provider.js'
 
 /** `auth` is where the browser signs in; `oauth` takes the code, the refresh and the revoke. */
@@ -37,8 +38,11 @@ const sendLimitMs = (size: number): number => 120_000 + Math.ceil(size / 32_768)
 const BODY_MAX = 1024 * 1024
 // a Drive id, before it goes into a path
 const DRIVE_ID = /^[A-Za-z0-9_-]{1,200}$/
-/** Google's client ID form: the one rule for it (the hand-over checks the built-in client by it too). */
-export const GOOGLE_CLIENT_ID = /^[0-9]+-[A-Za-z0-9_]+\.apps\.googleusercontent\.com$/
+/**
+ * Google's client ID form: the one rule for it, kept in electron/shared-vault.cjs so the sitting Mac's
+ * sign-in listener checks the address by it too (the hand-over checks the built-in client by it).
+ */
+export const GOOGLE_CLIENT_ID = (createRequire(import.meta.url)('../electron/shared-vault.cjs') as { GOOGLE_CLIENT_ID: RegExp }).GOOGLE_CLIENT_ID
 const TEST_CLIENT_ID = /^[A-Za-z0-9._-]{1,200}$/
 const LINK_HOSTS = new Set(['drive.google.com', 'docs.google.com'])
 const BUSY_REASONS = new Set(['userRateLimitExceeded', 'rateLimitExceeded'])

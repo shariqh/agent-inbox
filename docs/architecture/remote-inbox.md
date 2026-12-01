@@ -49,7 +49,8 @@ paths:
   - "test/dom/hub-files.test.ts"
   - "src/shared-*.ts"
   - "electron/shared-vault.cjs"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs"
+  - "public/shared-*.js"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -1977,9 +1978,9 @@ app wrote (it is not quarantined: the app writes it itself).
 The owner is rarely at the hub. A card's file opens only there, or as a fetched copy on a paired Mac
 (#634), and his phone cannot open the Inbox at all. A shared location is a cloud folder the hub
 copies those files into with no click, so they open wherever he is signed in. Google Drive is the
-first and only provider; the words stay generic ("shared location") so another can follow. This is
-the hub core: no screen draws it yet, and nothing leaves the hub until someone connects and turns a
-project on.
+first and only provider; the words stay generic ("shared location") so another can follow. Nothing
+leaves the hub until someone connects and turns a project on. The person's guide is
+`docs/shared-location.md`.
 
 **Whose it is** (the owner, 2026-11-30, so a setup is never repeated per Mac). The shared location
 belongs to the Inbox, not to a Mac: one sign-in, held by the hub. Setting it up from any Mac that
@@ -2134,11 +2135,28 @@ disk. Each of the four routes first requires it in the `X-Agent-Inbox-Shared` he
 else happens. A local program can forge `Host` and `Origin`, so the loopback gate alone does not stop
 it; without the secret it can neither read the code to type, nor connect, disconnect or turn a
 project on. A viewer run without the app has no secret and answers 403 always, except with the test
-switch, where `AGENT_INBOX_SHARED_TEST_GATE` (at least 32 characters) is the secret. Nothing in this
-pull request gives the secret to a page: the screens' pull request does that through the app's own
-preload, so until then only a test calls the four routes. The files route is on `REMOTE_ROUTES`. The owner
-decided on 2026-11-30 that a paired Mac may set it up too; the PR that draws the screens moves the
-four. Agents read the copies: `pending` items and rows and a titled `board_get`'s rows gain
+switch, where `AGENT_INBOX_SHARED_TEST_GATE` (at least 32 characters) is the secret. **How the page
+gets it**: one IPC channel, `agent-inbox:shared-gate` in `electron/main.cjs`, answers the secret only
+when the sender is the app window's own webContents, its main frame (no parent), on the local
+viewer's origin, while that window shows the viewer this app started and owns (the file-link grant);
+anyone else (the other Mac's view, a child frame, another origin, a reused viewer, extra arguments)
+gets null. The window's preload (`electron/setup-preload.cjs`) exposes it as
+`agentInboxShared.gate()`, passing on only 64 lowercase hex characters; the hub view's preload has no
+such member. `public/shared-settings.js` keeps it in a module variable, never in the DOM, storage, a
+URL or a log, and sends it in the header on the four routes only. A browser has no preload: the
+status answers 403 and the section says the setup is done in the app. **From a paired Mac**: by the
+owner's decision of 2026-11-30 the four are on `REMOTE_ROUTES`, and the remote app is built with
+`sharedPaired: true`, so behind the remote gate the authenticated pairing is their key and no header
+is asked; the remote app never holds the gate secret, and an unpaired request is refused at the
+gate. The page there asks for no secret. The files route is on `REMOTE_ROUTES` too.
+
+**The screens.** Settings → Shared location (`public/shared-settings.js`) is drawn on this Mac's page
+and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: connect
+(the client ID and a password field never filled again), the code to type (the status every 3 s
+only while a code waits and Settings is open), the projects, the counts, a pause, the failures by
+reason and Disconnect. A file chip or inline file link whose copy has a link gets one small web
+link, "Open the shared copy" (`public/shared-files.js`, from `GET /api/shared-location/files` in
+the poll; `docs/architecture/links.md` has the chip's placement). Agents read the copies: `pending` items and rows and a titled `board_get`'s rows gain
 `shared_files` (`withSharedFiles` in `src/shape.ts`, from `listSharedFilesFor`) where a copy exists.
 
 **Left out, and what each cut costs:**

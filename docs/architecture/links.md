@@ -256,6 +256,16 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   buttons (`data-link-action`), never in a browser or a reused viewer. Opening, a rule's app or
   Quick Look, a Reveal rule and a Reveal request are all file requests, so `openLinkRequest`
   refuses each of them as `unowned` without the grant, before any rule is read.
+- **The shared location's copy is one more small web link, nothing else.** A file chip or inline
+  file link whose copy has a stored link (`public/shared-files.js`, keyed by the item or row and
+  the path as its text names it, joined to its folder when repo-relative) gets "Open the shared
+  copy": `anchorHtml` with a static cloud icon, `data-link-kind="web"`, so only an http(s) URL is
+  drawn and it opens as any web link does. In a strip it follows Copy path in the desktop app,
+  comes before Copy path in another Mac's Inbox (handed to `hubFile` inside `copy`, so
+  `hubFileGroupHtml` is unchanged), and in a browser joins the chip in a `link-file` group; inline
+  it follows the link as `link-shared-inline`. The chip's own press is unchanged everywhere.
+  `linkStripHtml` takes it as the `shared` option and `fileLinkHtml` as its 7th parameter;
+  `public/source.js` gains no import.
 - **Repo-relative paths (#324, #300 part 3) open against the folder the item or plan recorded,
   and never outside it.** `items.repo_root` and `boards.repo_root` are additive, nullable
   columns: the MCP server's `git rev-parse --show-toplevel` (`inferRepoRoot` in `src/infer.ts`,

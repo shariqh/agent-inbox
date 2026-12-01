@@ -47,7 +47,10 @@ paths:
   - "test/hub-files.test.ts"
   - "public/hub-files.js"
   - "test/dom/hub-files.test.ts"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts"
+  - "src/shared-*.ts"
+  - "electron/shared-vault.cjs"
+  - "public/shared-*.js"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -106,6 +109,9 @@ Later PRs add their files to the globs.
 - #634: opening a card's file from the connecting Mac. On the hub, the read-only route
   `src/remote-file.ts`; on the connecting Mac, `electron/hub-files.cjs` and the page's
   `public/hub-files.js` ("Opening a card's files from another Mac", below).
+- The shared location's hub core: `src/shared-*.ts` and `electron/shared-vault.cjs` copy the files
+  cards name to the person's Google Drive ("A shared location for a card's files", below). No
+  screen draws it yet.
 
 ## What is not built yet
 
@@ -228,7 +234,13 @@ Messaging a session is allowed: that is the owner's accepted risk (design §3.2)
 through step 7. Nor are `GET` and `POST /api/remote/update` (#637): they are `GUARDED_ROUTES`,
 served by the guarded app itself after every step of the gate, the device's included; step 9 lets
 exactly those through besides `REMOTE_ROUTES`. #634 adds a third, `GET /api/remote/file`, the same
-way (below).
+way (below). The shared location's copies, `GET /api/shared-location/files`, are allowed (read-only).
+**Decision (the owner, 2026-11-30): a paired Mac may see the shared location's status and run its
+setup**, so `GET /api/shared-location` and its three POSTs (`connect`, `disconnect`, `projects`) are
+allowed too, although setup is otherwise refused: the shared location belongs to the Inbox, and the
+owner sets it up from his other Mac. The remote app is built with `sharedPaired: true`, so there the
+pairing the gate authenticated is their key and no `X-Agent-Inbox-Shared` header is asked; the remote
+app never holds the gate secret ("A shared location for a card's files").
 
 The gate allows by concrete path, so the same test also asks Hono which handlers it would run for a
 sample path of each allowed pattern, on the app as the entry wraps it (`guardRemoteApp`): exactly the
@@ -1960,6 +1972,217 @@ Known limits, accepted:
 Not checked without the real app: a file fetched over the tailnet and opened in its default app,
 the time a large file takes over Tailscale (the 60-second limit), and how macOS treats a copy the
 app wrote (it is not quarantined: the app writes it itself).
+
+## A shared location for a card's files
+
+The owner is rarely at the hub. A card's file opens only there, or as a fetched copy on a paired Mac
+(#634), and his phone cannot open the Inbox at all. A shared location is a cloud folder the hub
+copies those files into with no click, so they open wherever he is signed in. Google Drive is the
+first and only provider; the words stay generic ("shared location") so another can follow. Nothing
+leaves the hub until someone connects and turns a project on. The person's guide is
+`docs/shared-location.md`.
+
+**Whose it is** (the owner, 2026-11-30, so a setup is never repeated per Mac). The shared location
+belongs to the Inbox, not to a Mac: one sign-in, held by the hub. Setting it up from any Mac that
+opens this Inbox sets it up for all of them; no Mac that shows another Mac's Inbox stores a Google
+value of its own, and nothing about it is configured per connecting Mac. Any Mac retrieves a copy
+by its link, opened in that Mac's own browser; all it needs is a browser signed in to the same
+Google account. Every write goes through the hub: every upload is done by the hub's job, of the
+files cards name, which live on the hub. A later piece may add files sent from the Mac a person sits
+at; it would extend the rule's one list of places, and nothing else here is designed for it.
+
+**What it is, and what it is not.** Agent Inbox copies files with fixed program code, using your
+own Google sign-in and the drive.file permission; no AI model chooses the files, the folder or the
+calls. It is not an agent, not AI access to Drive and not an MCP tool: no agent uploads, no tool
+exists for it, and the OAuth client is not marked for an AI-powered agent. The scope is
+`https://www.googleapis.com/auth/drive.file` only, so the hub sees only the folders and files it
+made; it makes no permissions call and deletes or trashes nothing in Drive. Plain `fetch`, no new
+dependency.
+
+**Which files.** A path is copied only when all hold: the card draws it as a file link and it
+passes #634's rule (`cardFilePaths`, `servablePath`, and at copy time `openLinkedFile`: one of the
+same 15 `DOCUMENT_EXTENSIONS`, on purpose, at most 25 MB, no hidden segment, nothing in a home's
+`Library`); its real path is inside the card's recorded project folder (counted only strictly inside
+the real home or a temp root), a temp root (`/tmp/`, `/private/tmp/`, `/var/folders/`,
+`/private/var/folders/`) or the home's Downloads, Desktop or Documents; the card is an open item not
+written by a hook, or a row of an active plan, of a project turned on and not reserved; and it is
+among the card's first 20 such paths. The rule is `src/shared-rule.ts`; its list of places is the
+one constant a later change may extend. A path the rule drops leaves no trace; one `openLinkedFile`
+refuses at copy time is a failed copy with that word. "Turned on" picks which projects' cards are
+read, by the card's project name; it does not pick which checkouts may be read, so an agent whose
+card carries a project that is on has the files that card names in its own checkout copied. A
+copy is uploaded, and rechecked, only while a card that is still open names it; a closed card keeps
+its links only so it can still show its copy.
+
+**Tables** (`src/store.ts`, no snapshot domain: `test/snapshot-domains.test.ts` lists them as
+`UNREAD`). `shared_location`, one row, nothing secret: the sign-in's state (`disconnected`,
+`connected`, `needs_reconnect`), the account (`permissionId`, email), the root folder's id and link,
+the project folders by name, which projects are on, the hub day's upload count and bytes, and the
+job's lease. `shared_copies`, one per real path: its project, its Drive name (chosen once), its
+state (`waiting`, `uploading`, `shared`, `failed`), the failure word, the Drive id and link, the
+size, mtime and MD5 last confirmed, the attempts and the next try. `shared_links`, one per card path,
+pointing at its copy. A copy no link names is deleted unless Drive holds it, so a card naming it
+again replaces the same Drive file. A copy Drive does not hold yet, whose first project no longer
+names it, moves to the project of its oldest remaining link (and chooses its name again), so a
+project that is turned off never becomes a Drive folder; a copy Drive holds keeps its project folder,
+even after that project is turned off, and that folder is made again if it was binned.
+Disconnect forgets the account, the folders and every copy and link; the projects and the day's
+counts stay.
+
+**The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's device flow: Connect
+asks for a code, the person enters it on any device, the service polls at Google's interval (+5 s
+for each `slow_down`, doubled after a network error or a 5xx or 429, at most 60 s, ended at the
+deadline), then asks who signed in. A Cancel (Disconnect) while the first request is in flight is
+honoured when it returns (`cancelled`). A client typed at Connect goes into the sealed file only
+once its tokens arrive, so a Connect that is refused, cancelled or cut off by a restart leaves the
+old file, the account, the copies, the links and the folder ids as they were. The address Google gives for typing the code must be `https` on `google.com`
+or a sub-domain of it (with the test switch, a loopback address), else Connect is `refused`.
+Memory-only states: `unavailable` (no vault, or an invalid test switch),
+`unreadable` (the sealed file or the Keychain can't be used; the database is not written) and
+`waiting`. A different Google account than the one stored is refused (`other_account`); a token
+received for a sign-in that then fails is revoked. A refresh answering `invalid_grant`, or
+`invalid_client` (the client deleted or its secret changed; the problem word `bad_client`), or a
+second 401 after a fresh refresh, is `needs_reconnect`: the queue waits, no attempt is counted, and
+the scan still runs. Disconnect first stops the job (its requests in flight are aborted), then
+revokes the token when it can read one (`revoke_failed` when Google answers neither 200 nor 400
+`invalid_token`, which means the token was already dead), drops it from the file and keeps the
+client. When the sealed file or the Keychain can't be read, Disconnect removes the file (unless a
+newer Agent Inbox wrote it) and says `revoke_failed`, since a token that can't be read can't be
+revoked. A Connect straight from `unreadable`, with no Disconnect first, overwrites that file
+without revoking its token, which is then held nowhere. The access token is cached until a
+minute before it expires, with one shared refresh.
+
+**Secrets.** The client secret and the refresh token are kept only sealed, in
+`shared-location.json` beside the database (`remoteDir()`), written under main's file lock (temp
+file and rename, 0600) and read with `remote.json`'s checks (`src/shared-vault.ts`). The vault seam
+follows the owner token: `electron/shared-vault.cjs` wraps `safeStorage`, `startInProcess` in
+`electron/main.cjs` sets it under a global symbol only around the in-process import, with the gate
+secret (below) and whether the app is packaged, and `takeHandOver()` takes it once. A spawned or
+reused viewer has none, so there the feature is `unavailable`. The access token, the device code and upload session addresses live only in memory;
+no answer, log or error carries a secret, a token or the device code. `AGENT_INBOX_SHARED_TEST`
+(exactly `http://127.0.0.1:<port>` or `http://[::1]:<port>`) points every request at the loopback
+stand-in `test/fake-google.ts` and, without a real vault, seals with the test vault; the file
+records both, and a file sealed for the other setup is `unreadable`. For tests and the proof rig
+only: a packaged app ignores it (main's hand-over says `packaged`), so it always talks to Google's
+own endpoints (`sharedSetup` in `src/shared-vault.ts`).
+
+**The job** (`src/shared-uploader.ts`, `startSharedUploader`), started only by
+`src/viewer-server.ts` when the state is not `unavailable`; the service's changes nudge it. A tick
+every 15 s does nothing, and writes nothing, unless the sign-in is `connected` or `needs_reconnect`
+and a project is on. A lease in the database (5 minutes, renewed when under 4 are left, and claimed
+before each upload until the bytes request's limit plus two minutes) keeps two viewers from
+uploading one file. A job's own lease is always `held`, expired or not, and resets nothing; a job
+that takes a free lease, or another owner's expired one, sets back to `waiting` every upload left
+`uploading`, since only a job that is gone can have left one. After the send the result is written
+without asking for the lease again: the write needs the copy still `uploading` (tried three times,
+100 ms apart, while SQLite answers busy), and when another viewer took it over meanwhile, the Drive id
+alone is kept where the copy has none, so a later upload replaces that file. A copy whose upload runs
+is never deleted by the orphan rule; the next pass after the upload ends keeps it if Drive then
+holds it and deletes it if not, so turning a project off and on during a first upload leaves one
+Drive file. Every unclear answer to the bytes request (a thrown error, a 5xx or 429, a 200 or 201
+with no id) asks the upload session before giving up. A full pass (at start, after a nudge, when the items or
+rows move, and hourly; at most once every 30 s unless a nudge asks for one) scans the candidates
+with the rule and records each card's links (`recordSharedCards`: a plain read to compare, then only
+what differs, all in one transaction, and none at all when nothing differs); once an hour it also
+rechecks copies sent between an hour and 14 days ago, and a new MD5 sets the copy waiting. Uploads run only while `connected`: at most 5 copies and 60 s per tick, one at a time.
+**Counting**: 300 uploads and 500 MB per hub day, charged just before the bytes request (the
+provider's `onBytes`), so a try that fails earlier (the folder, the session start, a refresh) costs
+nothing. Reaching a cap is not a failure: before any file is read, a day whose files are used up
+stops the uploads and the hourly recheck until the next hub day (a later day, or a stored day more
+than one day ahead, from a clock that was once ahead; a clock set back by up to a day keeps counting
+against the stored day), and a copy whose size (from `fstat`) does not fit the day's
+bytes is skipped, unread, while the tick goes on to the next. Each copy is checked again (its real
+path, `openLinkedFile`, the same file by device and inode), read whole and hashed; a copy Drive
+already holds with that MD5 is marked shared with no upload, and one Drive holds with no good link
+has its metadata asked, with no bytes sent. Files go to `Agent Inbox/<project>/`,
+named `basename`, or `<stem> (<folder>)<ext>` when the project has that name already; folders are
+kept by id, so renaming or moving them in Drive changes nothing. The root and each project folder are
+checked again once an hour (a binned folder, or one inside a binned folder, is not usable, since
+Drive accepts a new file there) and made again when not usable. A replace keeps the Drive id and link. When the bytes' answer is lost (the PUT timed
+out, or its 200 was not JSON or had no id), the same attempt asks the upload session what it holds
+(an empty PUT with `Content-Range: bytes */<size>`, Google's documented status query); a file it
+names is the answer, so the retry makes no second Drive file; it is sent with `redirect: 'manual'`, so
+Google's 308 "incomplete" is read as such (no resume is built). The bytes request's time limit is
+120 s plus 1 s per 32 KiB (about 15 minutes for 25 MB). **Pacing**: trouble with the account or the
+link before the bytes leave (`offline`, `busy`, `storage_full`, `upload_host`) puts the copy at
+the back of the queue (nothing charged, and no attempt counted except for `busy`, which counts one
+as `drive_busy`), ends the tick and pauses the job in memory:
+30 s, 2, 10, 30, then 60 minutes, starting over after any success; 6 hours for `storage_full`. A sign-in
+to renew (`bad_client` too) puts the copy back in its place and ends the tick. The status shows a pause as `paused: { reason, until }`. Once the bytes were charged, any failure counts
+against the copy: `offline` (a timeout or a network error) and `drive_busy` (a 5xx or 429) back off (30 s, 2,
+10, 30, then 60 minutes, plus up to a second); `refused` (any other refusal of this file) waits 6
+hours, and so do `storage_full` and `upload_host`, which also pause the job; `mismatch` (Drive's MD5 differs) backs off and replaces; `link` (the bytes reached Drive but
+neither the answer nor one metadata request gave a link on `drive.google.com`/`docs.google.com`)
+waits 6 hours and retries with metadata only; `changed` waits 30 s; a word from `openLinkedFile`
+waits an hour. After 8 attempts a copy is `gave_up` and records the size and modified time it
+tried; it is tried again a day later, and a day after each further failure, and the hourly recheck
+sets it waiting, from 0 attempts, once either differs.
+Logs carry counts and words only.
+
+**Routes and callers.** `createViewer` registers `GET /api/shared-location` (the status: state,
+client ID, account email, root folder link, the code while waiting, the last problem word, the
+projects, the counts and today's use; never a secret) and `POST
+/api/shared-location/connect`, `/disconnect` and `/projects` through `sharedLocationRoutes`, and
+`GET /api/shared-location/files` beside `/api/links` (the newest 2,000 links with each copy's state,
+reason and link, built per read with an ETag). Without a service they answer `unavailable`. A
+malformed body is 400 `bad_request`; any other refusal is 200 `{ ok: false, reason }`. The status and
+the three POSTs are for the hub's own page: not on `REMOTE_ROUTES`, so the remote entry refuses them,
+and on loopback the gate's `Origin` check applies. **Who may call them**: only the app's own window.
+Electron main makes a gate secret at launch (32 random bytes, hex) and hands it to the in-process
+viewer with the vault; it is never served over HTTP (not by `/api/owner`), logged or written to
+disk. Each of the four routes first requires it in the `X-Agent-Inbox-Shared` header, compared with
+`timingSafeEqual`; absent or wrong, the answer is 403 `{ ok: false, reason: 'forbidden' }` and nothing
+else happens. A local program can forge `Host` and `Origin`, so the loopback gate alone does not stop
+it; without the secret it can neither read the code to type, nor connect, disconnect or turn a
+project on. A viewer run without the app has no secret and answers 403 always, except with the test
+switch, where `AGENT_INBOX_SHARED_TEST_GATE` (at least 32 characters) is the secret. **How the page
+gets it**: one IPC channel, `agent-inbox:shared-gate` in `electron/main.cjs`, answers the secret only
+when the sender is the app window's own webContents, its main frame (no parent), on the local
+viewer's origin, while that window shows the viewer this app started and owns (the file-link grant);
+anyone else (the other Mac's view, a child frame, another origin, a reused viewer, extra arguments)
+gets null. The window's preload (`electron/setup-preload.cjs`) exposes it as
+`agentInboxShared.gate()`, passing on only 64 lowercase hex characters; the hub view's preload has no
+such member. `public/shared-settings.js` keeps it in a module variable, never in the DOM, storage, a
+URL or a log, and sends it in the header on the four routes only. A browser has no preload: the
+status answers 403 and the section says the setup is done in the app. **From a paired Mac**: by the
+owner's decision of 2026-11-30 the four are on `REMOTE_ROUTES`, and the remote app is built with
+`sharedPaired: true`, so behind the remote gate the authenticated pairing is their key and no header
+is asked; the remote app never holds the gate secret, and an unpaired request is refused at the
+gate. The page there asks for no secret. The files route is on `REMOTE_ROUTES` too.
+
+**The screens.** Settings → Shared location (`public/shared-settings.js`) is drawn on this Mac's page
+and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: connect
+(the client ID and a password field never filled again), the code to type (the status every 3 s
+only while a code waits and Settings is open), the projects, the counts, a pause, the failures by
+reason and Disconnect. A file chip or inline file link whose copy has a link gets one small web
+link, "Open the shared copy" (`public/shared-files.js`, from `GET /api/shared-location/files` in
+the poll; `docs/architecture/links.md` has the chip's placement). Agents read the copies: `pending` items and rows and a titled `board_get`'s rows gain
+`shared_files` (`withSharedFiles` in `src/shape.ts`, from `listSharedFilesFor`) where a copy exists.
+
+**Left out, and what each cut costs:**
+
+- Other providers; sharing; deleting or tidying copies: links open only for the owner; copies stay
+  in Drive after Disconnect, and a new Connect makes a second Agent Inbox folder.
+- More types than #634's 15; agent-requested uploads, MCP tools, Google's MCP servers, `gwscli`.
+- Folder search by tag: a lost database means a second Agent Inbox folder.
+- The incremental scan: more file system calls per change on a large Inbox.
+- Rows for paths the rule skips, `capped`, `gone`, separate unreadable reasons, account switching:
+  no trace of paths never tried; "waits for tomorrow" only in Settings; one can't-read sentence; a
+  Disconnect to switch accounts.
+- `shared_location: 'on'` on write results; chip titles and cases; other architecture doc
+  additions: no write-time hint; reasons only in Settings and to agents; fewer cross-links.
+- Phone access; proxy support; a card asking a remote owner to reconnect.
+- Resumable sessions across a restart: a viewer stopped during a send can leave a rare duplicate.
+- Two viewers on one database: when one takes over while the other's send is running, and starts the
+  same file itself before the other writes its Drive id, Drive gets a second file of the same name.
+- Files named only in history, replies or annotations; links past the newest 2,000 on the page;
+  copying again the copies already filed in a root that was then binned (their links break).
+
+**Not checked with a real Google account yet** (the owner's step, after the screens ship): that
+copies still arrive after the Agent Inbox folder is renamed and moved; that file and folder links
+are on `drive.google.com` or `docs.google.com`; that the upload session host is `www.googleapis.com`
+(else the job pauses on `upload_host`); that a new copy's link refuses a signed-out browser; what
+Google answers to a code polled after it ran out; what an upload into a binned folder does.
 
 ## Checked against real Tailscale Serve
 

@@ -33,7 +33,7 @@ export function installHubMode({ desk = () => globalThis.agentInboxDesk, documen
   function paint() {
     if (mode !== 'hub') return
     if (brand) brand.textContent = label !== '' ? `${label}’s Inbox` : 'Another Mac’s Inbox'
-    if (note) note.textContent = `Settings for this Inbox are changed on ${name()} itself.`
+    if (note) note.textContent = `Other settings for this Inbox are changed on ${name()} itself.`
     const retrying = state === 'retrying'
     if (!line && retrying) {
       line = documentRef.createElement('span')
@@ -96,6 +96,8 @@ export function installHubMode({ desk = () => globalThis.agentInboxDesk, documen
     ready: () => ready,
     /** True only when the page may call this Mac's own routes: no bridge, or the bridge said local. */
     local: () => mode === 'local',
+    /** The Mac that holds this Inbox, as it names itself, or "the other Mac". */
+    name,
     /** Settings in hub mode: the one line in place of every block that needs this app or a refused route. */
     renderSettingsNote(host) {
       note = documentRef.createElement('p')

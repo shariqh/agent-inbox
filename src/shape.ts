@@ -20,7 +20,7 @@
 // human's `annotation` (and `reply`/`reply_context`) is never omitted, on any
 // path, under any option — that is the whole point of #37 and #42 must not undo
 // it while saving tokens.
-import type { ActionOwner, BoardWithRows, BoardRow, Progress, QuestionOption, ResponseKind, RowStatus } from './store.js'
+import type { ActionOwner, BoardWithRows, BoardRow, Progress, QuestionOption, ResponseKind, RowStatus, SharedFileView } from './store.js'
 import type { IssueRel } from './issue-graph.js'
 
 interface HasContext {
@@ -321,4 +321,17 @@ function summariseRow(r: BoardRow): RowSummary {
     out.handled_seen_by = r.handled_seen_by
   }
   return out
+}
+
+/**
+ * The shared location's copies (docs/architecture/remote-inbox.md): an entry whose card names a file
+ * the hub copied, or tried to, gains `shared_files`, added after the shaping above. The rest are
+ * returned as they are, so a read with no copies is unchanged.
+ */
+export function withSharedFiles<T>(list: T[], idOf: (x: T) => string, files: Map<string, SharedFileView[]>): T[] {
+  if (files.size === 0) return list
+  return list.map((x) => {
+    const shared = files.get(idOf(x))
+    return shared?.length ? { ...x, shared_files: shared } : x
+  })
 }

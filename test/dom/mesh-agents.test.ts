@@ -170,11 +170,12 @@ function pointer(el: Element | null, type: 'pointerdown' | 'pointerup'): void {
 }
 const pressKey = (key: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
 
-// The boot reads, then one poll tick's nine reads (test/dom/agents-home.test.ts's BOOT_REQUESTS).
+// The boot reads, then one poll tick's ten reads (test/dom/agents-home.test.ts's BOOT_REQUESTS).
 // The active plans are read as their tags (slow links, step 2); with no plan, no plan is read by id.
+// Settings → Shared location reads its status once at boot.
 const POLL = ['/api/items', '/api/boards/tags', '/api/boards/archived/summary', '/api/activity',
-  '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/links', '/api/issues', '/api/messages']
-const BOOT_REQUESTS = ['/api/version', '/api/setup', ...POLL, ...POLL]
+  '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/shared-location/files']
+const BOOT_REQUESTS = ['/api/version', '/api/setup', ...POLL, '/api/shared-location', ...POLL]
 
 describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
   it('with no mesh key, the page makes exactly its old reads, posts no check and has no Agent cards tab', async () => {

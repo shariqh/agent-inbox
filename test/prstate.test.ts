@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import type Database from 'better-sqlite3'
 import {
@@ -742,6 +742,34 @@ describe('the poller runs in the viewer process only', () => {
     expect(read('src/viewer.ts')).toMatch(/import \{ isChatId \} from '\.\/chat-parse\.js'/)
     // the index is lazy: the server start-up reads nothing from either tool's folder
     expect(read('src/viewer-server.ts')).not.toMatch(/chat/i)
+  })
+
+  // the shared location: its modules talk to Google and read the person's files, so only the viewer process holds them
+  it('the shared location never enters the stdio MCP import graph, keeps its SQL in the store, and only the viewer starts its job', () => {
+    const SHARED = readdirSync(join(REPO, 'src')).filter((name) => /^shared-.*\.ts$/.test(name)).map((name) => `src/${name}`)
+    expect(SHARED).toEqual(expect.arrayContaining(['src/shared-location.ts', 'src/shared-uploader.ts', 'src/shared-google.ts', 'src/shared-vault.ts']))
+    for (const file of SHARED) {
+      expect(STDIO_GRAPH, `${file} is in the stdio graph`).not.toContain(file)
+      expect(read(file).slice(0, 400), `${file} opens with a header saying so`).toContain('VIEWER PROCESS ONLY')
+      expect(read(file), `${file} holds SQL: it belongs in src/store.ts`).not.toMatch(/\b(SELECT|INSERT|UPDATE|DELETE)\s|\bdb\.(prepare|exec|transaction)\(/)
+    }
+    for (const file of STDIO_GRAPH) {
+      const reached = specifiers(read(file)).map((spec) => resolveSpec(file, spec))
+      expect(reached.filter((target) => /\/shared-/.test(target)), `${file} pulls the shared location into MCP`).toEqual([])
+    }
+    const starters = readdirSync(join(REPO, 'src')).filter((name) => name.endsWith('.ts') && name !== 'shared-uploader.ts')
+      .filter((name) => /startSharedUploader\(/.test(read(`src/${name}`)))
+    expect(starters).toEqual(['viewer-server.ts'])
+    expect(read('src/viewer.ts')).not.toMatch(/startSharedUploader|shared-uploader/)
+    // src/viewer-server.ts runs on import (it listens), so its wiring is pinned by its text: the job only
+    // where the feature is on, nudged by every change of the service; its vault, endpoints and gate secret
+    // from main's hand-over and the environment (sharedSetup, tested in test/shared-vault.test.ts), the
+    // gate only on the hub's own app, never on the remote entry's, where the pairing is the key (2026-11-30)
+    const server = read('src/viewer-server.ts')
+    expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
+    expect(server).toContain('const sharedSet = sharedSetup(takeHandOver(), process.env)')
+    expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })')
+    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {

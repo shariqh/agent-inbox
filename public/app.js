@@ -53,6 +53,8 @@ import { SHELL_WARNING } from '/launches.js'
 import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js'
 // #617 PR 2d: Settings → Other devices, sharing this Inbox with the owner's other Macs
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
+import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
+import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
 import { installHubMode } from '/hub-mode.js'
 import { refreshConnectSettings, renderConnectSettings } from '/connect-settings.js'
@@ -1069,7 +1071,7 @@ async function load() {
   try {
     const [
       items, boardsRead, summaryRead, activityRead, historyRead, closedRead, linksRead, issuesRead, closedHistoryRead,
-      archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead,
+      archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead, sharedRead,
     ] = await Promise.allSettled([
       readSnapshot('/api/items').then(marked),
       readPlans().then(marked),
@@ -1105,6 +1107,8 @@ async function load() {
       wantMesh ? readSnapshot('/api/mesh/agents').then(marked) : null,
       // Run history: only while it shows (meshRunsUrl), with the same fallback.
       runsUrl ? readSnapshot(runsUrl).then(marked) : null,
+      // the shared location's copies, for "Open the shared copy" on a file: the messages fallback
+      readSnapshot('/api/shared-location/files').then(marked),
     ])
     if (reloadRequested || generation < appliedLoadGeneration) return false
     const res = settledValue(items)
@@ -1129,8 +1133,9 @@ async function load() {
       wantLaunches ? messagesBody(launchesRead) : null,
       wantMesh ? meshBody(meshRead) : null,
       runsUrl ? meshBody(runsRead) : null,
+      messagesBody(sharedRead),
     ])
-    const [g, boards, brief, activity, activityHistory, firstOlder, issues, links, firstArchived, firstLinger, messages, launches, meshFresh, runsFresh] =
+    const [g, boards, brief, activity, activityHistory, firstOlder, issues, links, firstArchived, firstLinger, messages, launches, meshFresh, runsFresh, sharedFilesBody] =
       bodies.map(settledValue)
     const closedSnapshot = settledValue(closedRead)
     if (reloadRequested || generation < appliedLoadGeneration) return false
@@ -1240,6 +1245,8 @@ async function load() {
       mesh,
       // Run history's last body, the agent it was read for, and whether the last read failed
       runs,
+      // the shared location's copies; null when the read failed or the viewer predates the route
+      sharedFiles: sharedFilesBody,
       // What this tick read, compared by identity (#298): a snapshot that
       // answered 304 resolves to the very representation it revalidated, and
       // the fresh reads compare by what they can show (activity without its
@@ -1251,6 +1258,7 @@ async function load() {
         links.length ? links : null, issues, older?.done ?? null, older?.error ?? null,
         complete?.plans ?? null, complete?.error ?? null, lingerReadUrl, linger?.plans ?? null, linger?.error ?? null,
         messages, launches ?? null, launchesReadFailed(wantLaunches, launches), mesh.body, mesh.stale, runs?.key ?? null, runs?.body ?? null, runs?.stale ?? null,
+        sharedFilesBody,
       ],
     }
     applyProjectMutationIntents()
@@ -2806,6 +2814,9 @@ const hubFileOwner = (entity) => (hubFiles.available() ? (hubFileEntity(entity) 
 // linkStripHtml's hubFiles option while files open here: a file chip's group for the entity `ownerOf(link)`
 // names, or with none (a plan's own text) the plain group that only copies
 const hubFileChips = (ownerOf) => (link, parts) => (hubFiles.available() ? hubFileGroupHtml({ ...parts, link, entity: ownerOf(link) }) : null)
+// the shared location's copies: "Open the shared copy" on a file named in the item's or row's text
+const sharedFiles = installSharedFiles()
+const sharedCopy = (entity) => (link) => sharedFiles.linkFor(entity, link)
 
 const agentsHome = installAgentsHome({
   deskOpen: () => deskOpen,
@@ -3358,6 +3369,7 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
   const links = new Map()
   // #634: which item or row first linked each file, for Open a copy on this Mac in another Mac's Inbox
   const owners = new Map()
+  const sharedOwners = new Map()
   const linked = [...card.asks.map((entry) => [dashboardEntryEntity(entry), entry.kind === 'row' ? entry.board : entry.item]),
     ...(focus.board ? [[focus.board, focus.board]] : [])]
   for (const [entity, identity] of linked) {
@@ -3365,12 +3377,14 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
       if (links.has(link.key)) continue
       links.set(link.key, link)
       owners.set(link.key, hubFileOwner(entity))
+      sharedOwners.set(link.key, entity)
     }
   }
   const linksKey = `links:session:${card.id}`
   setFocusPart(aside, aside.querySelector('.dash-focus-links'), linkStripHtml([...links.values()], {
     key: linksKey, open: openContexts.has(linksKey), actions: linkFileActions(), copyFiles: fileLinksCopy(),
     hubFiles: hubFileChips((link) => owners.get(link.key) ?? null),
+    shared: (link) => sharedFiles.linkFor(sharedOwners.get(link.key) ?? null, link),
   }))
 }
 
@@ -4024,6 +4038,7 @@ function paintAmbient() {
   // nothing in applyBadge / attentionCount on purpose: PR state is ambient, and
   // a red CI must never move the badge (tenets 1 and 2).
   linkIndex = indexLinks(lastData.links ?? [])
+  sharedFiles.set(lastData.sharedFiles ?? null)
   // issue #103 PR3 — the same frame's sub-issue view. Its activity labels READ
   // the attention set; nothing here reaches applyBadge, a count or the dock.
   issueView = buildIssueView(lastData.issues, {
@@ -5761,7 +5776,7 @@ function cardHeadingHtml(presentation, ctx) {
 function textContext(identity, entity = identity) {
   // #645: in another Mac's Inbox, a listed file link in this item's or row's text opens its copy
   const owner = hubFileOwner(entity)
-  return { ...textRepo(entity, identity), copyFiles: fileLinksCopy(), hubFile: owner ? (path) => hubFileLinkAttrs(path, owner) : null }
+  return { ...textRepo(entity, identity), copyFiles: fileLinksCopy(), hubFile: owner ? (path) => hubFileLinkAttrs(path, owner) : null, shared: sharedCopy(entity) }
 }
 
 // Issue #300: the Links strip under the card's origin, listing every link its
@@ -5772,6 +5787,7 @@ function cardLinksHtml(entity, identity) {
   const owner = hubFileOwner(entity)
   return linkStripHtml(cardLinks(entity, identity, linkIndex), {
     key, open: openContexts.has(key), actions: linkFileActions(), copyFiles: fileLinksCopy(), hubFiles: owner ? hubFileChips(() => owner) : null,
+    shared: sharedCopy(entity),
   })
 }
 
@@ -7420,11 +7436,18 @@ function showPanel(id) {
     refreshLaunchSettings()
     refreshRemoteSettings()
     refreshConnectSettings()
+    refreshSharedSettings()
   }
 }
 
 function settingsOpen() {
   return !document.getElementById('setup').hidden
+}
+
+// the projects of the open items and active plans the page holds, for Settings → Shared location
+function pageProjects() {
+  const g = lastData?.g
+  return [...(g ? [...g.needsYou, ...g.notes].map((group) => group.project) : []), ...(lastData?.boards ?? []).map((board) => board.project)]
 }
 
 // #617: Settings… was chosen while another Mac's Inbox was on top, so main brought This Mac's page
@@ -9411,7 +9434,8 @@ function updateFindRow(el, row, nowMs) {
   const it = row.entity
   const cardSignature = JSON.stringify([it, Boolean(itemNoteEditors[it.id]), itemNoteDrafts[it.id]?.pending ?? null,
     itemNoteDrafts[it.id]?.error ?? null, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available()])
-  if (body.dataset.signature !== cardSignature || !sameRead(body.findLinks, lastData.links) || !sameRead(body.findIssues, lastData.issues)) {
+  if (body.dataset.signature !== cardSignature || !sameRead(body.findLinks, lastData.links) || !sameRead(body.findIssues, lastData.issues)
+    || body.findShared !== lastData.sharedFiles) {
     // agent and stream are no longer on the row: one quiet line above the card says them (agent text: textContent)
     const from = [it.agent, it.stream].filter(Boolean).join(' · ')
     const origin = document.createElement('p')
@@ -9432,6 +9456,7 @@ function updateFindRow(el, row, nowMs) {
     body.dataset.signature = cardSignature
     body.findLinks = lastData.links
     body.findIssues = lastData.issues
+    body.findShared = lastData.sharedFiles
   }
 }
 
@@ -14226,13 +14251,13 @@ async function renderSetup() {
   renderLaterSettings(host)
   renderPlanSettings(host)
   renderCopySettings(host)
+  if (!hubMode.local()) await hubMode.ready()
+  // the shared location belongs to the Inbox: set up here, or from a paired Mac through the hub's remote entry
+  renderSharedSettings(host, { hubName: hubMode.local() ? null : hubMode.name(), projects: pageProjects, open: settingsOpen })
   // #617 PR 3c: shown from another Mac, Settings ends here, with one line in place of the rest
   if (!hubMode.local()) {
-    await hubMode.ready()
-    if (!hubMode.local()) {
-      hubMode.renderSettingsNote(host)
-      return
-    }
+    hubMode.renderSettingsNote(host)
+    return
   }
   renderLinkSettings(host)
   // #586: which terminal Open in Terminal and Take over use; the buttons' titles follow at once

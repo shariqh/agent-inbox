@@ -689,7 +689,53 @@ function runMigrations(db: Database.Database): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_launch_asks_launch ON launch_asks(launch_id);
+    -- the shared location (Google Drive first): its one settings row, a copy per real path and a
+    -- link per card path (the shared location section below). Nothing secret is stored here.
+    -- Older processes never name these tables.
+    CREATE TABLE IF NOT EXISTS shared_location (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      state TEXT NOT NULL DEFAULT 'disconnected',
+      account_id TEXT,
+      account_email TEXT,
+      root_id TEXT,
+      root_link TEXT,
+      folders TEXT NOT NULL DEFAULT '{}',
+      projects_all INTEGER NOT NULL DEFAULT 0,
+      projects TEXT NOT NULL DEFAULT '[]',
+      day TEXT,
+      day_count INTEGER NOT NULL DEFAULT 0,
+      day_bytes INTEGER NOT NULL DEFAULT 0,
+      lease_owner TEXT,
+      lease_until INTEGER,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS shared_copies (
+      real_path TEXT PRIMARY KEY,
+      project TEXT NOT NULL,
+      name TEXT,
+      state TEXT NOT NULL,
+      reason TEXT,
+      remote_id TEXT,
+      link TEXT,
+      size INTEGER,
+      mtime_ms INTEGER,
+      md5 TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_try_at INTEGER,
+      sent_at INTEGER,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS shared_links (
+      kind TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      project TEXT NOT NULL,
+      real_path TEXT NOT NULL,
+      PRIMARY KEY (kind, entity_id, path)
+    );
+    CREATE INDEX IF NOT EXISTS shared_links_real_path ON shared_links(real_path);
   `)
+  db.prepare(`INSERT OR IGNORE INTO shared_location (id, updated_at) VALUES (1, ?)`).run(new Date().toISOString())
   ensureColumn(db, 'board_rows', 'context', `TEXT NOT NULL DEFAULT ''`)
   ensureColumn(db, 'board_rows', 'annotated_at', 'TEXT')
   ensureColumn(db, 'boards', 'last_read_at', 'TEXT')
@@ -6764,4 +6810,321 @@ export function closedProjects(db: Database.Database): string[] {
     )
     .all() as { project: string }[]
   return rows.map((r) => r.project).filter((project) => !isReservedProject(project))
+}
+
+// ── the shared location: a card's files copied to the person's Google Drive ─────
+//
+// One settings row (id 1, made by the migration; nothing secret), a copy per real path
+// (shared_copies) and a link per path a card names (shared_links). The viewer's job and routes are
+// the only writers; no snapshot reads these tables. The orphan rule: a copy no link names is
+// deleted, unless Drive already holds it (remote_id), so the same Drive file is replaced if a card
+// names it again. Architecture notes: docs/architecture/remote-inbox.md.
+
+export type SharedState = 'disconnected' | 'connected' | 'needs_reconnect'
+export type SharedCopyState = 'waiting' | 'uploading' | 'shared' | 'failed'
+export interface SharedSettings {
+  state: SharedState
+  account_id: string | null
+  account_email: string | null
+  root_id: string | null
+  root_link: string | null
+  folders: Record<string, string>
+  projects_all: boolean
+  projects: string[]
+  day: string | null
+  day_count: number
+  day_bytes: number
+  lease_owner: string | null
+  lease_until: number | null
+  updated_at: string
+}
+export interface SharedCopy {
+  real_path: string
+  project: string
+  name: string | null
+  state: SharedCopyState
+  reason: string | null
+  remote_id: string | null
+  link: string | null
+  size: number | null
+  mtime_ms: number | null
+  md5: string | null
+  attempts: number
+  next_try_at: number | null
+  sent_at: number | null
+  updated_at: string
+}
+export interface SharedFileView { path: string; state: SharedCopyState; reason?: string; link?: string }
+
+/** Uploads started per hub day, failed ones included. */
+export const SHARED_DAY_FILES = 300
+/** Bytes of the uploads started per hub day (500 MB). */
+export const SHARED_DAY_BYTES = 524_288_000
+const COPY_COLUMNS = ['project', 'name', 'state', 'reason', 'remote_id', 'link', 'size', 'mtime_ms', 'md5', 'attempts', 'next_try_at', 'sent_at'] as const
+// whether the project in `column` is turned on
+const sharedOn = (column: string): string =>
+  `(SELECT projects_all = 1 OR ${column} IN (SELECT value FROM json_each(projects)) FROM shared_location WHERE id = 1)`
+// whether a card that is still open (an open item, or a row of an active plan) of a project turned on
+// names the copy: the condition for listing, starting and rechecking an upload. A closed card keeps its
+// links only so it can still show its copy.
+const LINKED_ON = `EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND ${sharedOn('l.project')} AND CASE l.kind
+    WHEN 'item' THEN EXISTS (SELECT 1 FROM items i WHERE i.id = l.entity_id AND i.status = 'open')
+    ELSE EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = l.entity_id AND b.status = 'active') END)`
+
+export function getSharedLocation(db: Database.Database): SharedSettings {
+  const { id: _id, folders, projects_all, projects, ...row } = db.prepare(`SELECT * FROM shared_location WHERE id = 1`).get() as
+    Omit<SharedSettings, 'folders' | 'projects_all' | 'projects'> & { id: number; folders: string; projects_all: number; projects: string }
+  return { ...row, folders: JSON.parse(folders) as Record<string, string>, projects_all: projects_all === 1, projects: JSON.parse(projects) as string[] }
+}
+
+/** The sign-in's state; an account field left out keeps its value. */
+export function setSharedConnection(db: Database.Database, s: { state: SharedState; account_id?: string | null; account_email?: string | null }): void {
+  db.prepare(`UPDATE shared_location SET state = @state, updated_at = @now,
+      account_id = CASE WHEN @setId = 1 THEN @id ELSE account_id END,
+      account_email = CASE WHEN @setEmail = 1 THEN @email ELSE account_email END WHERE id = 1`)
+    .run({ state: s.state, now: new Date().toISOString(), setId: s.account_id === undefined ? 0 : 1, id: s.account_id ?? null,
+      setEmail: s.account_email === undefined ? 0 : 1, email: s.account_email ?? null })
+}
+
+export function setSharedFolders(db: Database.Database, f: { root_id: string | null; root_link: string | null; folders: Record<string, string> }): void {
+  db.prepare(`UPDATE shared_location SET root_id = ?, root_link = ?, folders = ? WHERE id = 1`).run(f.root_id, f.root_link, JSON.stringify(f.folders))
+}
+
+/** Disconnect: forgets the account, the folders and every copy and link; the projects and the day's counts stay. */
+export function clearSharedAccount(db: Database.Database): void {
+  db.transaction(() => {
+    db.prepare(`UPDATE shared_location SET state = 'disconnected', account_id = NULL, account_email = NULL, root_id = NULL,
+        root_link = NULL, folders = '{}', updated_at = ? WHERE id = 1`).run(new Date().toISOString())
+    db.prepare(`DELETE FROM shared_links`).run()
+    db.prepare(`DELETE FROM shared_copies`).run()
+  }).immediate()
+}
+
+// The orphan rule, inside the caller's transaction. A copy Drive does not hold yet, and that no card
+// of its own project names any more, first moves to the project of its oldest link (with a new name
+// to choose), so a project turned off gives no folder its name. A copy whose upload is running is left
+// alone: the next pass after it ends keeps it if Drive then holds it, and deletes it if not.
+function dropOrphanCopies(db: Database.Database): void {
+  db.prepare(`UPDATE shared_copies AS c SET name = NULL,
+      project = (SELECT l.project FROM shared_links l WHERE l.real_path = c.real_path ORDER BY l.rowid LIMIT 1)
+    WHERE remote_id IS NULL AND state <> 'uploading'
+      AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND l.project = c.project)
+      AND EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path)`).run()
+  db.prepare(`DELETE FROM shared_copies AS c WHERE remote_id IS NULL AND state <> 'uploading'
+      AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path)`).run()
+}
+
+/** The projects whose cards' files are copied; the links of a project now off go, then the orphan rule. */
+export function chooseSharedProjects(db: Database.Database, p: { all: boolean; names: string[] }): void {
+  const names = JSON.stringify([...new Set(p.names)].sort())
+  db.transaction(() => {
+    db.prepare(`UPDATE shared_location SET projects_all = @all, projects = @names, updated_at = @now
+      WHERE id = 1 AND (projects_all IS NOT @all OR projects IS NOT @names)`).run({ all: p.all ? 1 : 0, names, now: new Date().toISOString() })
+    db.prepare(`DELETE FROM shared_links WHERE NOT ${sharedOn('shared_links.project')}`).run()
+    dropOrphanCopies(db)
+  }).immediate()
+}
+
+/**
+ * The job's lease, extended to `nowMs + ms` unless refused. `held`: it is this owner's, expired or not,
+ * and nothing is reset. `taken`: it was free, or another owner's had expired, so every upload left
+ * `uploading` belonged to a job that is gone, and each waits again (keeping its place in the queue).
+ * `refused`: another owner's lease is live.
+ */
+export function claimSharedLease(db: Database.Database, owner: string, nowMs: number, ms: number): 'held' | 'taken' | 'refused' {
+  return db.transaction((): 'held' | 'taken' | 'refused' => {
+    const lease = db.prepare(`SELECT lease_owner, lease_until FROM shared_location WHERE id = 1`).get() as { lease_owner: string | null; lease_until: number | null }
+    const mine = lease.lease_owner === owner
+    if (!mine && lease.lease_owner !== null && lease.lease_until !== null && lease.lease_until > nowMs) return 'refused'
+    db.prepare(`UPDATE shared_location SET lease_owner = ?, lease_until = ? WHERE id = 1`).run(owner, nowMs + ms)
+    if (mine) return 'held'
+    db.prepare(`UPDATE shared_copies SET state = 'waiting' WHERE state = 'uploading'`).run()
+    return 'taken'
+  }).immediate()
+}
+
+// whether the hub day @day starts the counts over: a day LATER than the stored one does, and so does a stored
+// day more than one day ahead (a clock that was once ahead); a clock set back by up to a day keeps counting
+// against the stored day
+const NEW_DAY = `(day IS NULL OR @day > day OR day > date(@day, '+1 day'))`
+
+/** Counts one upload of `bytes` against the hub day `day`, or answers false when the day's files or bytes are used up. */
+export function takeSharedDayToken(db: Database.Database, day: string, bytes: number): boolean {
+  return db.prepare(`UPDATE shared_location SET day = CASE WHEN ${NEW_DAY} THEN @day ELSE day END,
+      day_count = CASE WHEN ${NEW_DAY} THEN 1 ELSE day_count + 1 END,
+      day_bytes = CASE WHEN ${NEW_DAY} THEN @bytes ELSE day_bytes + @bytes END
+    WHERE id = 1 AND CASE WHEN ${NEW_DAY} THEN @bytes <= @max ELSE day_count < @files AND day_bytes + @bytes <= @max END`)
+    .run({ day, bytes, files: SHARED_DAY_FILES, max: SHARED_DAY_BYTES }).changes === 1
+}
+
+/** What is left of the hub day `day`: its files and bytes (a day that starts the counts over has them all). Writes nothing. */
+export function sharedDayLeft(db: Database.Database, day: string): { files: number; bytes: number } {
+  const s = db.prepare(`SELECT ${NEW_DAY} AS fresh, day_count, day_bytes FROM shared_location WHERE id = 1`).get({ day }) as { fresh: number; day_count: number; day_bytes: number }
+  const fresh = s.fresh === 1
+  return { files: SHARED_DAY_FILES - (fresh ? 0 : s.day_count), bytes: SHARED_DAY_BYTES - (fresh ? 0 : s.day_bytes) }
+}
+
+/** The cards whose files may be copied: open items not written by a hook, and rows of active plans, of projects turned on and not reserved. */
+export function listSharedCandidates(db: Database.Database): { items: Item[]; rows: Array<{ row: BoardRow; board: Board }> } {
+  return db.transaction(() => {
+    const items = (db.prepare(`SELECT * FROM items WHERE status = 'open' AND agent <> 'hook' AND ${sharedOn('items.project')}
+      ORDER BY created_at, rowid`).all() as StoredItem[]).filter((row) => !isReservedProject(row.project)).map(parseItem)
+    const boards = (db.prepare(`SELECT * FROM boards WHERE status = 'active' AND ${sharedOn('boards.project')} ORDER BY created_at, rowid`)
+      .all() as Board[]).filter((board) => !isReservedProject(board.project))
+    const read = db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows WHERE board_id = ? ORDER BY position`)
+    return { items, rows: boards.flatMap((board) => withUnseen(read.all(board.id) as BoardRowRecord[]).map((row) => ({ row, board }))) }
+  })()
+}
+
+/** One card's file links, as the rule found them. */
+export interface SharedCard { kind: 'item' | 'row'; id: string; project: string; links: Array<{ path: string; real_path: string }> }
+
+// a link of a deleted item or row, or of a project turned off (a closed card keeps its links)
+const PRUNABLE = `NOT ${sharedOn('shared_links.project')}
+  OR (kind = 'item' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = shared_links.entity_id))
+  OR (kind = 'row' AND NOT EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = shared_links.entity_id))`
+// a copy the orphan rule would move or delete
+const ORPHAN = `remote_id IS NULL AND state <> 'uploading'
+  AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND l.project = c.project)`
+
+/**
+ * Makes each card's links equal its list; a new real path gets a waiting copy. With `prune` (the full
+ * pass), the links of a deleted item or row, or of a project turned off, go too. Then the orphan rule.
+ * It compares with a plain read and writes only what differs, all in one transaction; with nothing to
+ * change it writes nothing and opens no write transaction.
+ */
+export function recordSharedCards(db: Database.Database, cards: SharedCard[], nowIso: string, opts: { prune?: boolean } = {}): void {
+  const had = new Map<string, Map<string, { project: string; real_path: string }>>()
+  for (const link of db.prepare(`SELECT kind, entity_id, path, project, real_path FROM shared_links`).all() as
+    Array<{ kind: string; entity_id: string; path: string; project: string; real_path: string }>) {
+    const key = `${link.kind} ${link.entity_id}`
+    had.set(key, (had.get(key) ?? new Map<string, { project: string; real_path: string }>()).set(link.path, link))
+  }
+  const copies = new Set(db.prepare(`SELECT real_path FROM shared_copies`).pluck().all() as string[])
+  const drop: Array<[string, string, string]> = []
+  const put: Array<[string, string, string, string, string]> = []
+  const fresh: Array<[string, string]> = []
+  for (const card of cards) {
+    const links = had.get(`${card.kind} ${card.id}`) ?? new Map<string, { project: string; real_path: string }>()
+    const want = new Map(card.links.map((link) => [link.path, link.real_path]))
+    for (const path of links.keys()) if (!want.has(path)) drop.push([card.kind, card.id, path])
+    for (const [path, real] of want) {
+      const old = links.get(path)
+      if (old === undefined || old.project !== card.project || old.real_path !== real) put.push([card.kind, card.id, path, card.project, real])
+      if (!copies.has(real)) {
+        copies.add(real)
+        fresh.push([real, card.project])
+      }
+    }
+  }
+  const prunable = opts.prune === true && db.prepare(`SELECT EXISTS (SELECT 1 FROM shared_links WHERE ${PRUNABLE})`).pluck().get() === 1
+  const orphans = db.prepare(`SELECT EXISTS (SELECT 1 FROM shared_copies c WHERE ${ORPHAN})`).pluck().get() === 1
+  if (drop.length === 0 && put.length === 0 && fresh.length === 0 && !prunable && !orphans) return
+  db.transaction(() => {
+    const del = db.prepare(`DELETE FROM shared_links WHERE kind = ? AND entity_id = ? AND path = ?`)
+    for (const link of drop) del.run(...link)
+    const upsert = db.prepare(`INSERT INTO shared_links (kind, entity_id, path, project, real_path) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (kind, entity_id, path) DO UPDATE SET project = excluded.project, real_path = excluded.real_path`)
+    for (const link of put) upsert.run(...link)
+    const copy = db.prepare(`INSERT OR IGNORE INTO shared_copies (real_path, project, state, updated_at) VALUES (?, ?, 'waiting', ?)`)
+    for (const [real, project] of fresh) copy.run(real, project, nowIso)
+    if (opts.prune === true) db.prepare(`DELETE FROM shared_links WHERE ${PRUNABLE}`).run()
+    dropOrphanCopies(db)
+  }).immediate()
+}
+
+/**
+ * Waiting and failed copies that are due and that an open card of a project turned on names, the longest
+ * waiting first. A copy that gave up (`gave_up`) is due once a day; the recheck may set it waiting sooner.
+ */
+export function listDueSharedCopies(db: Database.Database, nowMs: number, limit: number): SharedCopy[] {
+  return db.prepare(`SELECT * FROM shared_copies c WHERE (state = 'waiting' AND (next_try_at IS NULL OR next_try_at <= @now)
+      OR state = 'failed' AND next_try_at <= @now)
+    AND ${LINKED_ON} ORDER BY updated_at, real_path LIMIT @limit`).all({ now: nowMs, limit }) as SharedCopy[]
+}
+
+/** Writes `patch` to the copy only while it is in the `expected` state; `updated_at` is now unless the patch gives one. */
+export function updateSharedCopy(db: Database.Database, realPath: string, expected: SharedCopyState, patch: Partial<SharedCopy>): boolean {
+  const values: Record<string, unknown> = { real_path: realPath, expected, updated_at: patch.updated_at ?? new Date().toISOString() }
+  const sets = ['updated_at = @updated_at']
+  for (const column of COPY_COLUMNS) {
+    if (patch[column] === undefined) continue
+    sets.push(`${column} = @${column}`)
+    values[column] = patch[column]
+  }
+  return db.prepare(`UPDATE shared_copies SET ${sets.join(', ')} WHERE real_path = @real_path AND state = @expected`).run(values).changes === 1
+}
+
+/**
+ * Moves a copy from `expected` to uploading, only while a card of a project turned on still names it:
+ * a project turned off, or a path gone from its card, stops the upload at once (the orphan rule has
+ * already run for it). False when nothing was written.
+ */
+export function startSharedUpload(db: Database.Database, realPath: string, expected: SharedCopyState, nowIso: string): boolean {
+  return db.prepare(`UPDATE shared_copies AS c SET state = 'uploading', reason = NULL, updated_at = ?
+    WHERE real_path = ? AND state = ? AND ${LINKED_ON}`).run(nowIso, realPath, expected).changes === 1
+}
+
+/**
+ * The hourly recheck, of the copies an open card of a project turned on names: shared copies sent
+ * between the two times, inclusive, then the copies that gave up.
+ */
+export function listSharedRecheck(db: Database.Database, sentBeforeMs: number, sentAfterMs: number): SharedCopy[] {
+  return db.prepare(`SELECT * FROM shared_copies c WHERE (state = 'shared' AND sent_at <= ? AND sent_at >= ? OR state = 'failed' AND reason = 'gave_up')
+    AND ${LINKED_ON} ORDER BY state = 'failed', sent_at, real_path`).all(sentBeforeMs, sentAfterMs) as SharedCopy[]
+}
+
+/** The Drive id of an upload whose copy another viewer took over meanwhile: kept only where the copy has none yet. */
+export function keepSharedRemoteId(db: Database.Database, realPath: string, remoteId: string): boolean {
+  return db.prepare(`UPDATE shared_copies SET remote_id = ? WHERE real_path = ? AND remote_id IS NULL`).run(remoteId, realPath).changes === 1
+}
+
+export function sharedNameTaken(db: Database.Database, project: string, name: string): boolean {
+  return db.prepare(`SELECT 1 FROM shared_copies WHERE project = ? AND name = ? LIMIT 1`).get(project, name) !== undefined
+}
+
+/** The copies cards name, by state (waiting includes uploading), and the failed ones by reason, most first. */
+export function sharedCounts(db: Database.Database): { shared: number; waiting: number; failed: number; failures: Array<{ reason: string; count: number }> } {
+  const rows = db.prepare(`SELECT state, reason, COUNT(*) AS count FROM shared_copies c
+    WHERE EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path) GROUP BY state, reason`).all() as
+    Array<{ state: SharedCopyState; reason: string | null; count: number }>
+  const total = (...states: SharedCopyState[]): number => rows.filter((r) => states.includes(r.state)).reduce((sum, r) => sum + r.count, 0)
+  const failures = rows.filter((r) => r.state === 'failed').map((r) => ({ reason: r.reason ?? 'refused', count: r.count }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+  return { shared: total('shared'), waiting: total('waiting', 'uploading'), failed: total('failed'), failures }
+}
+
+type SharedLinkRow = { kind: 'item' | 'row'; id: string; path: string; state: SharedCopyState; reason: string | null; link: string | null }
+const SHARED_LINK_ROWS = `SELECT l.kind, l.entity_id AS id, l.path, c.state, c.reason, c.link FROM shared_links l JOIN shared_copies c ON c.real_path = l.real_path`
+
+// a link as cards and agents see it: the failure word when failed, needs_reconnect on a copy that waits for it
+function sharedView(row: SharedLinkRow, reconnect: boolean): SharedFileView {
+  const view: SharedFileView = { path: row.path, state: row.state }
+  if (row.state === 'failed' && row.reason !== null) view.reason = row.reason
+  else if (reconnect && (row.state === 'waiting' || row.state === 'uploading')) view.reason = 'needs_reconnect'
+  if (row.link !== null) view.link = row.link
+  return view
+}
+const needsReconnect = (db: Database.Database): boolean => db.prepare(`SELECT state FROM shared_location WHERE id = 1`).pluck().get() === 'needs_reconnect'
+
+/** The newest `limit` links, newest first, and how many more there are. */
+export function listSharedFiles(db: Database.Database, limit: number): { files: Array<SharedFileView & { kind: 'item' | 'row'; id: string }>; more: number } {
+  return db.transaction(() => {
+    const reconnect = needsReconnect(db)
+    const rows = db.prepare(`${SHARED_LINK_ROWS} ORDER BY l.rowid DESC LIMIT ?`).all(limit) as SharedLinkRow[]
+    const total = db.prepare(`SELECT COUNT(*) FROM shared_links l JOIN shared_copies c ON c.real_path = l.real_path`).pluck().get() as number
+    return { files: rows.map((row) => ({ kind: row.kind, id: row.id, ...sharedView(row, reconnect) })), more: total - rows.length }
+  })()
+}
+
+/** The links of these items or rows, by id, in the order they were made; an id with none is absent. */
+export function listSharedFilesFor(db: Database.Database, kind: 'item' | 'row', ids: string[]): Map<string, SharedFileView[]> {
+  return db.transaction(() => {
+    const reconnect = needsReconnect(db)
+    const rows = db.prepare(`${SHARED_LINK_ROWS} WHERE l.kind = ? AND l.entity_id IN (SELECT value FROM json_each(?)) ORDER BY l.rowid`)
+      .all(kind, JSON.stringify(ids)) as SharedLinkRow[]
+    const files = new Map<string, SharedFileView[]>()
+    for (const row of rows) files.set(row.id, [...(files.get(row.id) ?? []), sharedView(row, reconnect)])
+    return files
+  })()
 }

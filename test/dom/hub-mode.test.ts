@@ -148,7 +148,7 @@ describe('the page shown from another Mac (hub mode)', () => {
     expect(body.querySelector('pre, .setup-menu, .copy-btn')).toBeNull()
     expect(body.textContent).not.toMatch(/Everything lands in|Advanced ·/)
     const note = document.getElementById('hub-settings-note')
-    expect(note?.textContent).toBe('Settings for this Inbox are changed on MBP itself.')
+    expect(note?.textContent).toBe('Other settings for this Inbox are changed on MBP itself.')
     expect(body.lastElementChild).toBe(note)
     // the page's own preferences (theme, sort, motion and the rest) stay
     expect(body.querySelectorAll('.setup-block').length).toBeGreaterThan(0)
@@ -263,7 +263,7 @@ describe('hub mode never turns back', () => {
     expect(brandLine()).toBe('MBP’s Inbox')
     await walk()
     expect(requests.filter((request) => REFUSED.test(request.split(' ')[1]!))).toEqual([])
-    expect(document.getElementById('hub-settings-note')?.textContent).toBe('Settings for this Inbox are changed on MBP itself.')
+    expect(document.getElementById('hub-settings-note')?.textContent).toBe('Other settings for this Inbox are changed on MBP itself.')
   })
 })
 

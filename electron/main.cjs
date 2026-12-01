@@ -64,6 +64,7 @@ const { quitWhenRestartManagerAsks, setWindowsAppIdentity } = require('./windows
 const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdapterPayload } = require('./reply-watch.cjs')
 const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
+const { VAULT_KEY, createSharedHandOver } = require('./shared-vault.cjs')
 
 // Windows (#87): the per-user MSI's Start-menu shortcut carries this app's
 // AppUserModelID and toast activator CLSID; claim them before any window or
@@ -82,6 +83,9 @@ const URL_BASE = `http://${VIEWER_HOST}:${PORT}/`
 const BOUNDARY_HEADER = 'x-agent-inbox-local-boundary'
 const BOUNDARY_VERSION = 'loopback-v1'
 const OWNER_TOKEN = randomBytes(32).toString('hex')
+// the shared location's gate secret: only the app's own window may drive its sign-in. Handed to the
+// in-process viewer with the vault; never served over HTTP, logged or written to disk
+const SHARED_GATE = randomBytes(32).toString('hex')
 const REPO_ROOT = path.resolve(__dirname, '..')
 const updateKeyRegistry = loadUpdateRegistry({
   registryPath: path.join(REPO_ROOT, 'release', 'update-keys.json'),
@@ -409,6 +413,15 @@ ipcMain.handle('agent-inbox:install', async (event, target) => {
 // still open web links.
 const linkSender = (event) => isTrustedLinkSender({ sender: event.sender, senderFrame: event.senderFrame, window: linkWindow, viewerUrl: URL_BASE })
 const linkFilesPermitted = (event) => fileLinkWebContentsId !== null && event.sender.id === fileLinkWebContentsId
+// The shared location's gate secret, to ONE place: the window's main frame on the local viewer's origin,
+// while it shows the viewer this app started and owns. Nothing to the other Mac's view, a child frame,
+// another origin or a reused viewer. The page keeps it in memory and sends it only on the four routes.
+ipcMain.handle('agent-inbox:shared-gate', async (event, ...args) => {
+  if (args.length !== 0) return null
+  await installBinding?.settled()
+  return linkSender(event) && linkFilesPermitted(event) ? SHARED_GATE : null
+})
+
 // Settings → Links (part 2): main's own file, read on each open, so a change
 // applies to the next click. An unreadable file means the system defaults.
 let linkPreferences = null
@@ -1255,10 +1268,13 @@ async function reproveOwnership() {
  */
 async function startInProcess(entry) {
   const previousOwnerToken = process.env.AGENT_INBOX_OWNER_TOKEN
+  const vaultKey = Symbol.for(VAULT_KEY)
   try {
     // viewer-server serves static files from ./public relative to cwd
     process.chdir(REPO_ROOT)
     process.env.AGENT_INBOX_OWNER_TOKEN = OWNER_TOKEN
+    // the shared location's sealing and gate secret, taken once by the viewer's top level (src/shared-vault.ts)
+    globalThis[vaultKey] = createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged })
     await import(pathToFileURL(entry).href)
     console.log(`[agent-inbox] viewer running in-process on ${URL_BASE}`)
     return true
@@ -1266,6 +1282,7 @@ async function startInProcess(entry) {
     console.error(`[agent-inbox] in-process viewer failed (${err.message}); falling back to spawning node`)
     return false
   } finally {
+    delete globalThis[vaultKey]
     if (previousOwnerToken === undefined) delete process.env.AGENT_INBOX_OWNER_TOKEN
     else process.env.AGENT_INBOX_OWNER_TOKEN = previousOwnerToken
   }

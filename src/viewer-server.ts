@@ -11,13 +11,27 @@ import { linkedFiles } from './remote-file.js'
 import { AGENT_INBOX_VERSION } from './version.js'
 import { meshDir } from './mesh-config.js'
 import { meshAgents } from './mesh-agents.js'
+import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from './shared-google.js'
+import { createSharedLocation } from './shared-location.js'
+import { startSharedUploader } from './shared-uploader.js'
+import { sharedSetup, takeHandOver } from './shared-vault.js'
 
 const port = Number(process.env.AGENT_INBOX_PORT ?? 4319)
 const db = openDb()
 const mesh = meshAgents({ dir: meshDir() })
 // read once, now: the desktop app sets it only while it imports this module in-process
 const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN
-const app = createViewer(db, { ownerToken, mesh })
+// The shared location (src/shared-location.ts): main hands the in-process viewer a vault and the gate
+// secret as it hands it the owner token; a spawned or reused viewer has neither, and the feature is off
+// there. The test switch AGENT_INBOX_SHARED_TEST points it at a loopback stand-in for Google; set but
+// invalid, it is off; in a packaged app it is ignored (src/shared-vault.ts sharedSetup).
+const sharedSet = sharedSetup(takeHandOver(), process.env)
+const shared = createSharedLocation({
+  db, dir: remoteDir(), vault: sharedSet.vault,
+  provider: googleDrive(sharedSet.origin === null ? GOOGLE_ENDPOINTS : testEndpoints(sharedSet.origin)), endpoints: sharedSet.origin === null ? 'google' : 'test',
+})
+if (sharedSet.origin !== null) console.log(`shared location: test switch on, ${sharedSet.origin}`)
+const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })
 // issue #30 — this is the ONE process allowed to run `gh` (the stdio MCP server
 // never may). Started here rather than inside createViewer because every viewer
 // test constructs the app with app.request(...) and a timer there would leak
@@ -25,6 +39,11 @@ const app = createViewer(db, { ownerToken, mesh })
 // the poller only reaches the packaged app after `npm run build`. Issue #103:
 // one tick runs the issue class (sub-issues) first, then the PR class.
 startGithubPoller(db)
+// The shared location's job: it only scans and uploads once someone connects and turns a project on.
+if (shared.state() !== 'unavailable') {
+  const uploader = startSharedUploader(db, shared)
+  shared.onChange(() => uploader.nudge())
+}
 
 // #617: the remote entry, off unless remote.json beside the hub database turns it on
 // (src/viewer-remote.ts, docs/architecture/remote-inbox.md). remoteDir() is the database's
@@ -35,8 +54,10 @@ startGithubPoller(db)
 // the desktop app's main, which reports here (src/remote-update.ts)
 // #634: a file a card links, read-only, for a paired device: the card's file links from this database,
 // `~/` under this user's home (src/remote-file.ts)
+// The shared location's status and setup routes take the pairing as their key there (the owner's
+// decision, 2026-11-30): a paired Mac runs the one setup of this Inbox; the remote app has no gate secret.
 const update = createRemoteUpdate({ version: AGENT_INBOX_VERSION })
-const remoteApp = createViewer(db, { mesh })
+const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })
 remoteApp.get('/*', staticFiles('./public'))
 const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() } })
 // loopback only, and never on the remote allowlist: counts since start, no login or secret

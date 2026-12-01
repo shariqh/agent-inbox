@@ -4,10 +4,10 @@ import type { InitializeRequest, InitializeResult } from '@modelcontextprotocol/
 import { z } from 'zod'
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { insertItem, isHandoffInput, resolveItem, listPending, markReplySeen, markItemAnnotationDelivered, answerItem, upsertBoard, updateBoardRow, advanceBoardRow, findBoard, archiveBoard, getBoard, getBoardByTitle, listBoards, markBoardRead, markAnnotationDelivered, markHandledDelivered, listPendingRows, upsertActivity, endActivity, touchActivity, recordActivityCall, listIssueSnapshots, listSourceLinks, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, getItem, isDrivenSession, messageWatchRunning } from './store.js'
+import { insertItem, isHandoffInput, resolveItem, listPending, markReplySeen, markItemAnnotationDelivered, answerItem, upsertBoard, updateBoardRow, advanceBoardRow, findBoard, archiveBoard, getBoard, getBoardByTitle, listBoards, markBoardRead, markAnnotationDelivered, markHandledDelivered, listPendingRows, upsertActivity, endActivity, touchActivity, recordActivityCall, listIssueSnapshots, listSourceLinks, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, getItem, isDrivenSession, messageWatchRunning, listSharedFilesFor } from './store.js'
 import { isReservedProject } from '../public/reserved-projects.js'
 import type { ActionOwner, BoardRow, BoardWithRows, IssueLink, QuestionOption } from './store.js'
-import { makeContextLedger, deliverContext, shapeBoard, summariseBoard, rowKey, itemKey, agentItem } from './shape.js'
+import { makeContextLedger, deliverContext, shapeBoard, summariseBoard, rowKey, itemKey, agentItem, withSharedFiles } from './shape.js'
 import type { BoardIssueRelations } from './shape.js'
 import { issueRelations } from './issue-graph.js'
 import { issueKey, issueKeyFor } from '../public/issue-key.js'
@@ -560,8 +560,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       })() : {}
       return {
         content: [{ type: 'text', text: JSON.stringify({
-          items: items.map((it) => deliverContext(agentItem(it), itemKey(it.id), ledger, { full })),
-          rows: rows.map((r) => deliverContext(r, rowKey(r.row_id), ledger, { full })),
+          // the shared location's copies of each card's files, after the shaping
+          items: withSharedFiles(items.map((it) => deliverContext(agentItem(it), itemKey(it.id), ledger, { full })), (it) => it.id,
+            listSharedFilesFor(db, 'item', items.map((it) => it.id))),
+          rows: withSharedFiles(rows.map((r) => deliverContext(r, rowKey(r.row_id), ledger, { full })), (r) => r.row_id,
+            listSharedFilesFor(db, 'row', rows.map((r) => r.row_id))),
           messages,
           ...requestKeys,
           ...(pushedWake() ? { woken: 'pushed' } : {}),
@@ -1007,7 +1010,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
             .filter(({ ask }) => !watchStoppedForGood(ask))
             .map(({ row, ask }) => rowWatch(row, s.project, ask))
           : undefined
-        const payload = board ? shapeBoard(board, { full, ledger, issues: boardIssueRelations(board) }) : { found: false }
+        const shaped = board ? shapeBoard(board, { full, ledger, issues: boardIssueRelations(board) }) : null
+        const payload = shaped
+          ? { ...shaped, rows: withSharedFiles(shaped.rows, (r) => r.id, listSharedFilesFor(db, 'row', shaped.rows.map((r) => r.id))) }
+          : { found: false }
         return {
           content: [{ type: 'text', text: JSON.stringify({ ...payload, ...(watches ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}) }) }],
         }

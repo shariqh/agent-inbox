@@ -46,6 +46,15 @@ contextBridge.exposeInMainWorld('agentInboxTheme', {
   },
 })
 
+// The shared location's gate secret (public/shared-settings.js): main answers it only to this window's
+// main frame on the owned viewer's origin; anything but 64 lowercase hex characters is null.
+const SHARED_GATE = /^[0-9a-f]{64}$/
+contextBridge.exposeInMainWorld('agentInboxShared', {
+  gate() {
+    return ipcRenderer.invoke('agent-inbox:shared-gate').then((value) => (typeof value === 'string' && SHARED_GATE.test(value) ? value : null), () => null)
+  },
+})
+
 // Issue #300: the one method the viewer opens links through. It passes on a
 // fresh copy of a well-formed request and a checked copy of the answer; main
 // re-validates the sender and everything in the request, and alone decides

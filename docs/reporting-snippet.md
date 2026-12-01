@@ -102,7 +102,14 @@ too, and every link a card shows is also listed at the top of the card. **Write 
 the human should open as absolute paths** (`/Users/…/docs/spec.md` or `~/…/spec.md`, with
 an optional `:line`), never repo-relative ones (`docs/spec.md`); a path that contains a space
 links only on a line or list item of its own. Common documents (Markdown, text, JSON, YAML, CSV, PDF, images, HTML) open in
-their default app; any other file is only shown in its folder. A single-digit `#N` links
+their default app; any other file is only shown in its folder. When the person has turned on a
+shared location (such as Google Drive) for a project, Agent Inbox itself copies a listed document or
+picture that a card names by full path, if it is in the project's folder, in Downloads, Desktop or
+Documents, or in a temp folder (up to 25 MB, at most 20 per card), so it opens on their other
+devices; `pending` and a titled `board_get` list each copy under `shared_files`, with its `link` once
+copied. Keep writing full paths, and do not upload files or paste share links yourself. If a copy's
+`reason` is `needs_reconnect`, tell the person: "Google needs you to connect again: Settings →
+Shared location." A single-digit `#N` links
 only after `issue`, `PR` or a closing keyword such as `Fixes`, or in parentheses like
 `(#7)`, because on its own it reads as an ordinal.
 A bare `#N` on a plan row is read against the row's issue link, else the plan's pinned issue, else the

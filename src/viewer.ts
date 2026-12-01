@@ -10,7 +10,7 @@ import {
   listItems, listItemsPage, listOpenAsks, acknowledgeHandoff, resolveItem, dismissItem, annotateItem, replyItem, snoozeItem,
   stopItemWatch, stopBoardRowWatch, pinItem, pinBoardRow, listArchivedSummary, listArchivedPlans,
   listBoards, listBoardsWithBlockedRows, archiveBoard, unarchiveBoard, annotateBoardRow, snoozeBoardRow,
-  markRowHandled, clearRowHandled, listActivity, listActivitySpans, listSourceLinks, defaultDbPath,
+  markRowHandled, clearRowHandled, listActivity, listActivitySpans, listSourceLinks, listSharedFiles, defaultDbPath,
   closeProject, reopenProject, closedProjects, readSnapshotState, listIssueEntities, listIssueSnapshots,
   listSessionMessages, sendSessionMessage, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
@@ -34,6 +34,8 @@ import { chatsResponse, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
+import { sharedLocationRoutes } from './shared-location.js'
+import type { SharedLocation } from './shared-location.js'
 
 const require = createRequire(import.meta.url)
 const {
@@ -91,6 +93,12 @@ export interface ViewerOpts {
   mesh?: MeshAgents
   /** #586: the chat index behind GET /api/chats. Production builds one over `agentHome`; a test passes its own. */
   chatIndex?: ChatIndex
+  /** The shared location (src/shared-location.ts); viewer-server.ts passes it. Without it its routes answer `unavailable`. */
+  shared?: SharedLocation
+  /** The gate secret its status and setup routes require (src/shared-location.ts); without one they answer 403. */
+  sharedGate?: string | null
+  /** The remote entry's app only: a request reaches it only past the pairing, which is the key of those routes there. */
+  sharedPaired?: boolean
 }
 
 /** Split a fixed `darwin-arm64`/`darwin-x64` runtime key into platform/arch —
@@ -1121,6 +1129,19 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // through store.ts, and the previews it keeps follow open items and active
   // plans), so it is a retained representation with its own validator.
   app.get('/api/links', conditionalSnapshot(db, 'links', () => listSourceLinks(db)))
+
+  // The shared location's copies of the files cards name (src/shared-location.ts): the newest 2,000
+  // links, built fresh per read like /api/mesh/agents, with an ETag over the bytes; no snapshot reads
+  // its tables. Read-only, for the page and a paired Mac alike. Its status and setup routes follow.
+  app.get('/api/shared-location/files', (c) => {
+    c.header('Cache-Control', 'no-store')
+    const body = JSON.stringify(listSharedFiles(db, 2000))
+    const etag = `"shared-files-${createHash('sha256').update(body).digest('hex')}"`
+    c.header('ETag', etag)
+    if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304)
+    return c.body(body, 200, { 'Content-Type': 'application/json' })
+  })
+  sharedLocationRoutes(app, opts.shared, opts.sharedPaired === true ? 'paired' : opts.sharedGate ?? null)
 
   // Issue #103: the sub-issue graph, reconciled purely from cached GitHub
   // snapshots and the issues that open items and active or archived plans link

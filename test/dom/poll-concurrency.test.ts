@@ -22,7 +22,7 @@ const AGENT = { project: 'alpha', stream: 'main', agent: 'copilot' } as const
 // exactly these nine reads.
 const POLL_READS = [
   '/api/activity', '/api/activity/history', '/api/boards/archived/summary', '/api/boards/tags',
-  '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed',
+  '/api/issues', '/api/items', '/api/links', '/api/messages', '/api/projects/closed', '/api/shared-location/files',
 ]
 const route = (input: RequestInfo | URL): string => String(input).split('?')[0]!
 const isGet = (init: RequestInit | undefined): boolean => (init?.method ?? 'GET') === 'GET'

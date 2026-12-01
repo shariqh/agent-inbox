@@ -48,6 +48,8 @@ export interface LinkContext {
   copyFiles?: boolean
   /** #645 — in another Mac's Inbox, a path's attributes and title when a click on its link opens a copy (public/hub-files.js hubFileLinkAttrs for the item or row whose text this is), or null */
   hubFile?: ((path: string) => { attrs: string; title: string } | null) | null
+  /** the link of a file's copy in the shared location (public/shared-files.js linkFor, for the item or row whose text this is), or null */
+  shared?: ((link: { path: string; root: string | null }) => string | null) | null
 }
 
 export interface GithubRef {

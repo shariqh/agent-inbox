@@ -707,6 +707,14 @@ as `.command`, `.pkg` or `.dmg`) can't have a rule at all. In the desktop app ev
 file chip also has **Reveal in Finder** and **Copy path**. Both, and Settings →
 Links itself, work only in the viewer the app started itself.
 
+## A shared location for a card's files
+
+**Settings → Shared location** connects your own Google Drive: Agent Inbox then copies the
+documents and pictures that open cards of the projects you tick name, so they open on your other
+devices and your phone, and a file chip gains **Open the shared copy**. Set it up once for the
+Inbox, from the Mac that holds it or from a paired Mac. The steps, from making the Google client to
+what Disconnect does, are in [`docs/shared-location.md`](docs/shared-location.md).
+
 ## Using this Inbox from your other Macs (macOS, preview)
 
 On the Mac that runs your sessions, **Settings → Other devices** lets your other Macs use this

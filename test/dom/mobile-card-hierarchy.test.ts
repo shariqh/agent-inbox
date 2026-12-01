@@ -79,13 +79,12 @@ describe('mobile expanded action hierarchy', () => {
     expect(card?.querySelector('.nrow-card-scroll > .lb-row-card')).not.toBeNull()
     expect(card?.querySelector('.nrow-card-compose > .row-answer')).not.toBeNull()
     expect(card?.querySelectorAll('.nrow-card-compose .row-options .option')).toHaveLength(4)
-    // UX pass, slice 1: every ask starts with one-line option details
+    // every ask shows each option's detail in full, with nothing to open
     expect(card?.querySelector('.nrow-card-compose .row-options.comparing')).toBeNull()
-    expect(card?.querySelector('.nrow-card-compose .compare-toggle')?.textContent).toBe('Compare options')
-    click(card?.querySelector('.compare-toggle'))
-    await settle()
-    expect(rows()[0]?.querySelector('.row-options.comparing')).not.toBeNull()
-    expect(rows()[0]?.querySelector('.compare-toggle')?.textContent).toBe('Hide option details')
+    expect(card?.querySelector('.nrow-card-compose .compare-toggle')).toBeNull()
+    expect([...card!.querySelectorAll('.nrow-card-compose .row-options .opt-detail')].map((el) => el.textContent)).toEqual([
+      'Publish after the final checks.', 'Keep the release paused.', 'Publish to the canary channel only.', 'Stop this rollout.',
+    ])
     expect(card?.textContent?.match(/Rollout verified\./g)).toHaveLength(1)
   })
 })

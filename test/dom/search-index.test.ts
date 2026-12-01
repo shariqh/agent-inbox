@@ -280,7 +280,7 @@ describe('workspace search index', () => {
     expect(row(target)?.querySelector('.card-tldr')?.textContent).toContain('risks losing customer data')
   })
 
-  it('reveals a matching option consequence in full, from the one-line state', async () => {
+  it('lands on a matching option consequence, shown in full with no Compare to open', async () => {
     const d = open()
     const target = insertItem(d, {
       project: 'alpha', stream: 'main', agent: 'copilot', kind: 'question',
@@ -293,16 +293,17 @@ describe('workspace search index', () => {
     await bootApp(d)
     click(row(target))
     await settle()
-    // UX pass, slice 1: an ask starts with one-line option details
     expect(row(target)?.querySelector('.options.comparing')).toBeNull()
+    expect(row(target)?.querySelector('.compare-toggle')).toBeNull()
 
     await searchFor('downtime')
     click(option(target))
     await settle()
-    expect(row(target)?.querySelector('.options.comparing .opt-detail .search-jump-highlight')?.textContent)
+    expect(row(target)?.querySelector('.options.comparing')).toBeNull()
+    expect(row(target)?.querySelector('.options .opt-detail .search-jump-highlight')?.textContent)
       .toBe('downtime')
     await pollTick()
-    expect(row(target)?.querySelector('.options.comparing .opt-detail .search-jump-highlight')?.textContent)
+    expect(row(target)?.querySelector('.options .opt-detail .search-jump-highlight')?.textContent)
       .toBe('downtime')
   })
 

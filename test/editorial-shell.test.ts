@@ -106,7 +106,8 @@ describe('the editorial desk shell', () => {
     expect(css).toMatch(/\.nrow-card-head\s*\{[^}]*display:\s*flex/s)
     expect(css).toMatch(/\.opt-pill,\s*\.reply-row button,\s*\.disposition-btn\s*\{[^}]*min-height:\s*44px/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.nrow-card-compose \.options\.comparing\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s)
+    // a card has no Compare, so no .comparing layout is drawn for it
+    expect(compact).not.toMatch(/\.nrow-card-compose \.options\.comparing/)
   })
 
   it('exposes keyboard-accessible splitters for both adjustable panes', () => {

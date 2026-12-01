@@ -48,46 +48,18 @@ function question(d: Database.Database, extra: Record<string, unknown> = {}): st
 }
 
 describe('option details (UX ask, point 2)', () => {
-  it('cuts a detail to one line at rest and only there, never in the session panel', () => {
+  it('draws a detail in full, never cut, and leaves the session panel’s own rules alone', () => {
     const scope = ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose)'
-    expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toMatch(/display:\s*-webkit-box;[^}]*overflow:\s*hidden;[^}]*-webkit-line-clamp:\s*1/)
+    expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toBe('')
+    expect(rule(`${scope} .opt-detail`)).toMatch(/display:\s*block/)
     expect(rule(`${scope} .opt-detail`)).toMatch(/font-size:\s*13px/)
     expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*44px;[^}]*font-size:\s*15px;[^}]*font-weight:\s*600/)
     expect(block).not.toMatch(/\.sp-ask/)
   })
 
-  it('starts every ask with one-line details; Compare shows them in full and Hide returns, across repaints', async () => {
+  it('starts every ask with its details in full and no Compare, across repaints', async () => {
     db = freshDb()
     const id = question(db)
-    await bootApp(db)
-    await showInbox()
-    click(row(id))
-    await settle()
-    const options = () => row(id)!.querySelector<HTMLElement>('.nrow-card-compose > .options')!
-    expect(options().classList.contains('comparing')).toBe(false)
-    expect([...options().querySelectorAll('.opt-detail')].map((el) => el.textContent))
-      .toEqual(['Check a small group first, then widen.', 'Update every customer at once.'])
-    expect(buttonLabelled('Compare options', options())).not.toBeNull()
-
-    click(buttonLabelled('Compare options', options()))
-    await settle()
-    expect(options().classList.contains('comparing')).toBe(true)
-    await pollTick()
-    await repaint()
-    expect(options().classList.contains('comparing')).toBe(true)
-    expect(buttonLabelled('Hide option details', options())).not.toBeNull()
-
-    click(buttonLabelled('Hide option details', options()))
-    await settle()
-    await pollTick()
-    expect(options().classList.contains('comparing')).toBe(false)
-    expect(buttonLabelled('Compare options', options())).not.toBeNull()
-  })
-
-  it('keeps one state per ask: opening one ask’s details leaves another’s one-line', async () => {
-    db = freshDb()
-    const first = question(db)
-    const second = question(db, { title: 'Choose the region' })
     upsertBoard(db, {
       ...AGENT,
       title: 'Launch',
@@ -100,19 +72,21 @@ describe('option details (UX ask, point 2)', () => {
     const rowId = listBoards(db)[0]!.rows[0]!.id
     await bootApp(db)
     await showInbox()
-    click(row(first))
-    await settle()
-    click(buttonLabelled('Compare options', row(first)!))
-    await settle()
-    click(row(second))
-    await settle()
-    expect(row(second)!.querySelector('.options')?.classList.contains('comparing')).toBe(false)
-    click(row(rowId))
-    await settle()
-    expect(row(rowId)!.querySelector('.row-options')?.classList.contains('comparing')).toBe(false)
-    click(row(first))
-    await settle()
-    expect(row(first)!.querySelector('.options')?.classList.contains('comparing')).toBe(true)
+    for (const [target, selector, details] of [
+      [id, '.nrow-card-compose > .options', ['Check a small group first, then widen.', 'Update every customer at once.']],
+      [rowId, '.nrow-card-compose .row-options', ['Closer to most customers.', 'Cheaper.']],
+    ] as const) {
+      click(row(target))
+      await settle()
+      const options = () => row(target)!.querySelector<HTMLElement>(selector)!
+      expect(options().classList.contains('comparing')).toBe(false)
+      expect([...options().querySelectorAll('.opt-detail')].map((el) => el.textContent)).toEqual(details)
+      expect(row(target)!.querySelector('.compare-toggle')).toBeNull()
+      await pollTick()
+      await repaint()
+      expect(options().classList.contains('comparing')).toBe(false)
+      expect([...options().querySelectorAll('.opt-detail')].map((el) => el.textContent)).toEqual(details)
+    }
   })
 })
 
@@ -179,7 +153,7 @@ describe('the answer area (UX ask, point 3)', () => {
     click(row(second))
     await settle()
     expect(shown(contextRow(second))).toBe(false)
-    click(buttonLabelled('Compare options', row(second)!))
+    click(row(second)!.querySelector('.nrow-card-compose .disposition-menu > summary'))
     await settle()
     expect(shown(contextRow(second))).toBe(true)
     click(row(id))
@@ -289,7 +263,7 @@ describe('the answer area (UX ask, point 3)', () => {
     await settle()
     const answer = row(rowId)!.querySelector('.nrow-card-compose > .row-answer')!
     expect([...answer.children].map((el) => el.className.split(' ')[0]))
-      .toEqual(['options', 'compare-toggle', 'reply-row', 'disposition-menu', 'wait-stop'])
+      .toEqual(['options', 'reply-row', 'disposition-menu', 'wait-stop'])
     expect(css).not.toMatch(/\.row-answer > [^{]*\{[^}]*\border:/)
   })
 

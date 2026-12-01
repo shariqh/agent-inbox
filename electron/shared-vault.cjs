@@ -1,6 +1,6 @@
 // The shared location's hand-over: main hands the in-process viewer this object under a global symbol,
-// as it hands it the owner token. It carries the vault, so the viewer can keep the Google client secret
-// and refresh token sealed by safeStorage (the Keychain on a Mac); the gate secret the shared location's
+// as it hands it the owner token. It carries the vault, so the viewer can keep the Google refresh token
+// sealed by safeStorage (the Keychain on a Mac); the gate secret the shared location's
 // setup routes require (made once at launch, never served, logged or written); whether the app is
 // packaged, which turns the test switch off; and the app's built-in Google client ({ id, secret } read
 // from google-client.json in a released app's resources, else null), which is never logged.

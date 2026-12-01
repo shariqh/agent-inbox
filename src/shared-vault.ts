@@ -136,9 +136,9 @@ export function sharedSetup(handOver: SharedHandOver | null, env: Record<string,
 /**
  * Reads the sealed file with remote.json's checks: opened without following a symlink, a regular
  * file this user owns with no group or other bits, at most 16 KiB, UTF-8 JSON of exactly
- * SealedFile's shape, a person's own client's (schema 2 `own`, or schema 1), read as `own`; the rest is `unreadable`. A
- * schema above 2 is `newer` (never written over), decided first from the bytes, whatever else is wrong
- * with a file that can be read at all.
+ * SealedFile's shape, or of a person's own client's (schema 2 `own`, or schema 1), read as `own`; the
+ * rest is `unreadable`. A schema above 2 is `newer` (never written over), decided first from the
+ * bytes, whatever else is wrong with a file that can be read at all.
  */
 export function readSealedFile(file: string): { ok: true; value: ReadSealed } | { ok: false; reason: 'missing' | 'unreadable' | 'newer' } {
   const unreadable = { ok: false, reason: 'unreadable' } as const

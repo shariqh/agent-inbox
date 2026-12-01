@@ -133,6 +133,10 @@ if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
   if [ "$SECOND_DIR/settings.json" -ef "$HOME/.claude/settings.json" ]; then
     refuse_second "$SECOND_DIR/settings.json is the personal ~/.claude/settings.json; --claude-config-dir is for a second one"
   fi
+  # the registration read below must be the second folder's own, as install-agents.sh requires
+  if [ "$UNINSTALL" -eq 0 ] && [ "$SECOND_DIR/.claude.json" -ef "$HOME/.claude.json" ]; then
+    refuse_second "$SECOND_DIR/.claude.json is the personal ~/.claude.json; --claude-config-dir is for a second one"
+  fi
   SETTINGS="$SECOND_DIR/settings.json"
 fi
 

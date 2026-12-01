@@ -223,7 +223,7 @@ describe('Settings → Shared location', () => {
     await until(() => section()!.querySelectorAll('.shared-check').length === 3, 'the projects')
     expect(lines().slice(0, 2)).toEqual(['Connected as owner@example.com', 'Copy files from:'])
     expect([...section()!.querySelectorAll('.shared-check label')].map((l) => l.textContent)).toEqual(['All projects', 'alpha', 'beta'])
-    expect(lines()).toContain('No projects yet: nothing leaves this Mac.')
+    expect(lines()).toContain('No projects yet: nothing is copied.')
     expect(lines()).toContain('0 shared · 0 waiting · 0 not copied')
     click(section()!.querySelector('#shared-project-1'))
     await until(() => posts(seen, 'projects').length === 1, 'the first projects POST')
@@ -233,7 +233,7 @@ describe('Settings → Shared location', () => {
     await settle()
     expect(posts(seen, 'projects')).toEqual([{ all: false, names: ['beta'] }, { all: true, names: ['beta'] }])
     expect([...section()!.querySelectorAll<HTMLInputElement>('.shared-check input')].map((i) => [i.checked, i.disabled])).toEqual([[true, false], [false, true], [true, true]])
-    expect(lines()).not.toContain('No projects yet: nothing leaves this Mac.')
+    expect(lines()).not.toContain('No projects yet: nothing is copied.')
 
     await press('Disconnect')
     expect(lines()).toContain('Disconnect stops new copies and removes their links from cards. Copies already in your Drive stay.')
@@ -271,7 +271,7 @@ describe('Settings → Shared location', () => {
     fake.fail({ route: 'revoke', count: 1, status: 503 })
     await press('Disconnect')
     await press('Disconnect')
-    expect(lines()[0]).toBe('Disconnected here, but Google couldn\'t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.')
+    expect(lines()[0]).toBe('Disconnected here, but Google couldn’t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.')
   })
 
   it('unreadable: its sentence, the two fields and Connect', async () => {

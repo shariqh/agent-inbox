@@ -101,7 +101,7 @@ Connecting again later makes a new Agent Inbox folder.
   update.
 - "The shared location is set up in the Agent Inbox app, on the Mac that holds this Inbox": this page
   is not Agent Inbox's own window, for example a browser tab, or a viewer started with `npm run view`.
-- "Disconnected here, but Google couldn't be told": remove Agent Inbox at myaccount.google.com →
+- "Disconnected here, but Google couldn’t be told": remove Agent Inbox at myaccount.google.com →
   Security → Third-party access.
 
 `AGENT_INBOX_SHARED_TEST` points Agent Inbox at a stand-in for Google, for tests only; the packaged

@@ -30,7 +30,7 @@ const WORDS = {
   confirm: 'Disconnect stops new copies and removes their links from cards. Copies already in your Drive stay.',
   reconnect: 'Google needs you to connect again. Copies wait until you do. If this happens every week, your Google setup is still in Testing: see the guide.',
   copyFrom: 'Copy files from:',
-  noProjects: 'No projects yet: nothing leaves this Mac.',
+  noProjects: 'No projects yet: nothing is copied.',
   usedUp: 'Today’s copies are used up (300 files or 500 MB); the rest wait for tomorrow.',
 }
 const PROBLEMS = {
@@ -47,7 +47,7 @@ const PROBLEMS = {
   no_keychain: 'Agent Inbox can’t use this Mac’s Keychain to keep the sign-in safe. Unlock this Mac, choose Allow if macOS asks, then try again.',
   newer_file: 'A newer Agent Inbox saved this sign-in. Update this app to use it.',
   other_account: 'That’s a different Google account. Disconnect first, then connect the new one.',
-  revoke_failed: 'Disconnected here, but Google couldn\'t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.',
+  revoke_failed: 'Disconnected here, but Google couldn’t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.',
   refused: 'Google refused the sign-in. Try again.',
 }
 const PAUSES = {

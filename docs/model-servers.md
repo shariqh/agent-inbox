@@ -38,10 +38,9 @@ the only thing that writes it; the agents only read it.
   that holds one, and any build without the `copilot` kind, the current release included, refuses
   the whole file when it holds a Copilot server. Either way no agent can use any server, those
   the app's own runtime starts included: update meshctl and the agents' checkout (`packages/mesh`)
-  before you add a Claude Code or Copilot server. The app's own screens do not
-  know the `copilot` kind yet. Until a version that does is installed, a Mac whose servers file
-  holds a Copilot server shows no server list in the app, so add one only where the command line is
-  enough.
+  before you add a Claude Code or Copilot server. An app older than the one whose screens know the
+  `copilot` kind refuses the server list too: on a Mac whose servers file holds a Copilot server it
+  shows no servers, only `That did not work (output).`, until the app is updated.
 
 ## In the app
 
@@ -49,8 +48,9 @@ The app's Agent cards tab has a **Model servers** section that runs these same c
 run first, in the app's own window on the Mac that runs the agents (never in a browser or from
 another Mac). Each server shows its address, where its key comes from and the agents that name
 it, with **Check** (`server check`: reachable and how many models, or why not) and **Remove**,
-which asks first. **Add a server** first asks **What kind**: **A server at an address** (chosen
-when the page opens) or **Claude Code on this Mac**. A server at an address takes a name, an
+which asks first. **Add a server** first asks **What kind**, one of three in this order: **Claude
+Code on this Mac**, **Copilot on this Mac** or **A server at an address** (chosen when the page
+opens). A server at an address takes a name, an
 address and either no key or a key file picked in the app's own file dialog (the app keeps the
 file's path in the main process; the page sees only its name). A key from a command or a variable
 is added with `meshctl`. **Make it a server** turns an agent's inline settings into a server
@@ -72,6 +72,26 @@ Anthropic`, then the agents that name it. Its **Check** says:
 
 Setting up an agent on such a server offers `haiku`, `sonnet` and `opus`, in that order. When its
 check fails, the list still offers the three, with the check's words under it.
+
+A [Copilot](#copilot-on-this-mac) server also takes only a name; the page says `Uses the Copilot
+you are signed in to. No key to enter. Each call is billed to your Copilot plan.`, and Save runs
+`server add <name> --copilot`, a dry run first, then checks the new server. Its row reads `Copilot
+on this Mac · sends text to GitHub Copilot`, then the agents that name it. Its **Check** only runs
+the program, so it never says signed in, reachable or how many models:
+
+- `copilot <version> found · sign-in is not checked here` when the program is found, with the
+  version it printed (at most 40 characters), or `copilot found · sign-in is not checked here`
+  when it printed none;
+- `Copilot was not found on this Mac, or could not start from the app.` (`no-program`);
+- `Copilot did not answer in time.` (`timeout`).
+
+Setting up an agent on such a server, or **Change server** to it, has no list of models. The page
+shows the field to type the model's name at once, without waiting for the check, with `Type the
+model’s name as Copilot shows it under /model. Each call is billed to your Copilot plan.` under it,
+and the check's words too when the check fails. A name that breaks Copilot's rule is refused on the
+page before any command runs, an empty field included: `A Copilot model name is 1 to 64 letters,
+digits, ".", "_", ":", "/" or "-", and does not start with "-".` The field starts empty, also when
+the agent already uses that server, because the app is not told an agent's current model.
 
 ### A key the app cannot read
 
@@ -333,6 +353,9 @@ npm run meshctl -- enable --unslop-code --server pilot --model <name> --apply
 - An agent makes one call at a time on such a server; a made agent rejects a second task while one
   runs as busy.
 
+In the app, **Add a server** offers **Copilot on this Mac** too, its row has **Check** and
+**Remove**, and unslop-code is set up on it with a typed model name: see [In the app](#in-the-app).
+
 ### What a Copilot call runs
 
 Each call gets a new private folder, `<mesh dir>/mesh/copilot-call/<16 hex>/` (0700), which is
@@ -391,9 +414,9 @@ agent's own Node rather than whichever `node` comes first on `PATH`.
   folders above. An agent that finds none exits at once and says so.
 - Calls fail with `backend-request`: run `copilot` in a terminal, check `/model` lists the model
   you named and that you are signed in (`/login`), then try again.
-- The app's own screens do not know this kind yet. Until a version that does is installed, a Mac
-  whose servers file holds a Copilot server shows no server list in the app, so add one only where
-  the command line is enough.
+- The app's Model servers section shows no servers, only `That did not work (output).`: an app
+  older than the one whose screens know this kind refuses a servers file that holds a Copilot
+  server. Update the app; the command line works meanwhile.
 
 ## Output for programs (`--json`)
 

@@ -432,6 +432,7 @@ const MESH_OPERATIONS = Object.freeze({
   'check-server': ['name'],
   'add-server': ['name', 'baseUrl', 'key', 'apply'],
   'add-claude-server': ['name', 'apply'],
+  'add-copilot-server': ['name', 'apply'],
   'adopt-server': ['name', 'from', 'apply'],
   'set-server': ['name', 'baseUrl', 'key', 'apply'],
   'remove-server': ['name', 'apply'],
@@ -448,7 +449,7 @@ const MESH_REASONS = new Set([
   'outdated', 'output', 'timeout', 'failed', 'cancelled',
 ])
 const MESH_KEYS = new Set(['file', 'command', 'env', 'none'])
-const MESH_SERVER_KINDS = new Set(['http', 'claude-code'])
+const MESH_SERVER_KINDS = new Set(['http', 'claude-code', 'copilot'])
 const MESH_CHECK_FAILURES = new Set(['unreachable', 'unauthorized', 'not-a-model-server', 'timeout', 'key', 'no-program', 'signed-out'])
 const MESH_REACHES = new Set(['loopback', 'tailnet', 'public'])
 const MESH_AGENT_ID = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
@@ -515,6 +516,8 @@ function meshCheck(value) {
     if (!MESH_SERVER_KINDS.has(value.kind)) return null
     out.kind = value.kind
   }
+  // a Copilot check's version, as main keeps it: a string, cut to 40, and only for that kind
+  if (value.kind === 'copilot' && typeof value.version === 'string') out.version = meshCut(value.version, 40)
   return out
 }
 

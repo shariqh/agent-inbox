@@ -126,6 +126,7 @@ writer of the mesh folder, with all of its own checks.
   writing one takes `apply` (false is the dry run, true adds `--apply`): `servers` (`server list
   --json`), `check-server { name }`, `add-server { name, baseUrl, key }`, `add-claude-server { name }`
   (`server add <name> --claude-code`: Claude Code on this Mac, a name and nothing else),
+  `add-copilot-server { name }` (`server add <name> --copilot`: Copilot on this Mac, the same),
   `adopt-server { name, from }` (`server add <name> --from <agent> --move`), `set-server { name, baseUrl?, key? }`,
   `remove-server { name }`, `enable-model-agent { agent, server, model }` (`unslop` or
   `unslop-code`), `enable-request-post { endpoint, token }`, `disable { agent }` (never
@@ -154,7 +155,7 @@ writer of the mesh folder, with all of its own checks.
 - **Answers.** The `--json` output is parsed and rebuilt field by field: a plan or apply is
   `{ ok, applied, steps, refused?, notes? }`, `servers` is `{ ok, servers: [{ name, kind, baseUrl,
   key, agents }], inline, refused? }` with `key` one of `file|command|env|none`, and `check-server` is
-  `{ ok, reachable, failure?, models, skipped, refused?, kind? }`. `check-agent` and `add-agent`
+  `{ ok, reachable, failure?, models, skipped, refused?, kind?, version? }`. `check-agent` and `add-agent`
   answer the kind `add`: the plan plus `card?`, add's card summary rebuilt field by field (`id?`,
   `name?`, `description?`, `version?`, `publisher?`, `reach` one of `loopback|tailnet|public`,
   `endpoint` by the address rule and loopback exactly when `reach` is, `signed`, `keysNew?`, at most
@@ -162,13 +163,15 @@ writer of the mesh folder, with all of its own checks.
   publisher or skill id or name at 162 UTF-16 units, a description at 602, a skill's at 402); any
   card string holding a control or format character (Unicode Cf), or any field breaking its rule, fails the whole answer as
   `output`, refused or not. A plan with no refusal must carry a card with an id; a refusal may come
-  without a card (one before the card was pinned). A row's `kind` is `claude-code`
+  without a card (one before the card was pinned). A row's `kind` is `claude-code` or `copilot`
   when the command's row says so, else `http` (also for a row with no `kind`, as a command older than
-  the Claude Code kind prints it); a Claude Code row's `baseUrl` is `""`. A check carries `kind` only
+  the Claude Code kind prints it); a Claude Code or Copilot row's `baseUrl` is `""`. A check carries `kind` only
   when the command's JSON names a valid one, so the page falls back on its own server list. Any other
-  `kind` fails the answer as `output`. `failure` is one of a closed list: `unreachable`,
-  `unauthorized`, `not-a-model-server`, `timeout`, `key`, and Claude Code's `no-program` and
-  `signed-out`; any other word fails the answer as `output`. Strings are cut (a line at 4096
+  `kind` fails the answer as `output`. A Copilot check's `version` (what the program printed) is
+  kept only when it is a string, cut at 40 characters, and only for the kind `copilot`; it is
+  program text, which the page sets as text only. `failure` is one of a closed list: `unreachable`,
+  `unauthorized`, `not-a-model-server`, `timeout`, `key`, `no-program` (Claude Code's or Copilot's
+  program) and Claude Code's `signed-out`; any other word fails the answer as `output`. Strings are cut (a line at 4096
   characters, an address at 2048, a model at 64, a name at 40) and lists capped (32 steps, notes and
   servers, 50 models); unknown fields are dropped. Model names and step lines are plain text for the
   page to set as text. Anything else is `{ ok: false, reason }`, `reason` one word of a closed list

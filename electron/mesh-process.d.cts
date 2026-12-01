@@ -5,7 +5,7 @@ export type MeshReason =
   | 'outdated' | 'output' | 'timeout' | 'failed' | 'cancelled'
 export type MeshFailure = { ok: false; reason: MeshReason }
 export type MeshPlan = { ok: boolean; applied: boolean; steps: string[]; refused?: string; notes?: string[] }
-export type MeshServerKind = 'http' | 'claude-code'
+export type MeshServerKind = 'http' | 'claude-code' | 'copilot'
 export type MeshServers = {
   ok: boolean
   servers: Array<{ name: string; kind: MeshServerKind; baseUrl: string; key: 'file' | 'command' | 'env' | 'none'; agents: string[] }>
@@ -13,7 +13,7 @@ export type MeshServers = {
   refused?: string
 }
 export type MeshCheckFailure = 'unreachable' | 'unauthorized' | 'not-a-model-server' | 'timeout' | 'key' | 'no-program' | 'signed-out'
-export type MeshCheck = { ok: boolean; reachable: boolean; failure?: MeshCheckFailure; models: string[]; skipped: number; refused?: string; kind?: MeshServerKind }
+export type MeshCheck = { ok: boolean; reachable: boolean; failure?: MeshCheckFailure; models: string[]; skipped: number; refused?: string; kind?: MeshServerKind; version?: string }
 export type MeshReach = 'loopback' | 'tailnet' | 'public'
 /** add's card summary: every string but `endpoint` and `pin` is card text, unverified */
 export type MeshCard = {

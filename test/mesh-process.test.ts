@@ -174,6 +174,8 @@ describe('meshArgv: each fixed operation maps to exactly one argv', () => {
       ['server', 'add', 'box', '--base-url', 'http://127.0.0.1:8080', '--key-file', '/Users/me/.keys/box', '--json', '--apply'], 'plan'],
     ['add-claude-server', { name: 'claude', apply: false }, ['server', 'add', 'claude', '--claude-code', '--json'], 'plan'],
     ['add-claude-server', { name: 'claude-2', apply: true }, ['server', 'add', 'claude-2', '--claude-code', '--json', '--apply'], 'plan'],
+    ['add-copilot-server', { name: 'copilot', apply: false }, ['server', 'add', 'copilot', '--copilot', '--json'], 'plan'],
+    ['add-copilot-server', { name: 'copilot-2', apply: true }, ['server', 'add', 'copilot-2', '--copilot', '--json', '--apply'], 'plan'],
     ['adopt-server', { name: 'box', from: 'unslop', apply: false }, ['server', 'add', 'box', '--from', 'unslop', '--move', '--json'], 'plan'],
     ['adopt-server', { name: 'box', from: 'unslop-code', apply: true }, ['server', 'add', 'box', '--from', 'unslop-code', '--move', '--json', '--apply'], 'plan'],
     ['set-server', { name: 'box', baseUrl: 'https://models.example/v2', apply: false }, ['server', 'set', 'box', '--base-url', 'https://models.example/v2', '--json'], 'plan'],
@@ -222,6 +224,15 @@ describe('meshArgv: each fixed operation maps to exactly one argv', () => {
     ['add-claude-server', { name: 'claude', program: '/usr/local/bin/claude', apply: false }],
     ['add-claude-server', { name: 'Claude', apply: false }], ['add-claude-server', { name: '--claude-code', apply: false }],
     ['add-claude-server', { name: 'claude', apply: 'true' }],
+    // a Copilot server, the same: a name only
+    ['add-copilot-server', { name: 'copilot' }], ['add-copilot-server', { apply: false }],
+    ['add-copilot-server', { name: 'copilot', baseUrl: 'https://m.example', apply: false }],
+    ['add-copilot-server', { name: 'copilot', key: 'none', apply: false }],
+    ['add-copilot-server', { name: 'copilot', kind: 'copilot', apply: false }],
+    ['add-copilot-server', { name: 'copilot', program: '/opt/homebrew/bin/copilot', apply: false }],
+    ['add-copilot-server', { name: 'copilot', model: 'gpt-5', apply: false }],
+    ['add-copilot-server', { name: 'Copilot', apply: false }], ['add-copilot-server', { name: '--copilot', apply: false }],
+    ['add-copilot-server', { name: 'copilot', apply: 'true' }],
     // apply is a boolean
     ['remove-server', { name: 'box', apply: 'true' }], ['remove-server', { name: 'box', apply: 1 }],
     // a server name
@@ -394,6 +405,37 @@ describe('meshAnswer: meshctl’s JSON rebuilt field by field', () => {
     }
     // a Claude Code row still needs the address string, empty as the command prints it
     expect(meshAnswer('servers', JSON.stringify({ servers: [{ name: 'claude', kind: 'claude-code', key: 'none', agents: [] }], inline: [] }), 0)).toEqual({ ok: false, reason: 'output' })
+  })
+
+  it('a Copilot row keeps its kind, with no address, as the command prints it; a version on a row is dropped', () => {
+    const row = { name: 'copilot', kind: 'copilot', baseUrl: '', key: 'none', agents: ['unslop-code'] }
+    expect(meshAnswer('servers', JSON.stringify({ servers: [{ ...row, version: '1.0.3' }], inline: [] }), 0))
+      .toEqual({ ok: true, servers: [row], inline: [] })
+    for (const kind of ['Copilot', 'github-copilot', 'copilot ']) {
+      expect(meshAnswer('servers', JSON.stringify({ servers: [{ ...row, kind }], inline: [] }), 0), kind).toEqual({ ok: false, reason: 'output' })
+    }
+  })
+
+  it('a Copilot check: its kind, its failures, and the version it read, kept only as a string, cut to 40', () => {
+    const check = (over: Record<string, unknown>, code = 0) => meshAnswer('check', JSON.stringify({ server: 'copilot', kind: 'copilot', baseUrl: '', key: 'none', reachable: true, models: [], skipped: 0, ...over }), code)
+    expect(check({ version: '1.0.3' })).toEqual({ ok: true, reachable: true, models: [], skipped: 0, kind: 'copilot', version: '1.0.3' })
+    expect(check({})).toEqual({ ok: true, reachable: true, models: [], skipped: 0, kind: 'copilot' })
+    expect(check({ version: 'v'.repeat(41) })).toEqual({ ok: true, reachable: true, models: [], skipped: 0, kind: 'copilot', version: 'v'.repeat(40) })
+    for (const version of [7, null, true, ['1.0.3'], { v: '1' }]) {
+      expect(check({ version }), JSON.stringify(version)).toEqual({ ok: true, reachable: true, models: [], skipped: 0, kind: 'copilot' })
+    }
+    for (const failure of ['no-program', 'timeout']) {
+      expect(check({ reachable: false, failure }, 1), failure).toEqual({ ok: false, reachable: false, failure, models: [], skipped: 0, kind: 'copilot' })
+    }
+    // the version is Copilot's only: dropped for the other kinds, and from a check that names no kind
+    expect(meshAnswer('check', JSON.stringify({ server: 'claude', kind: 'claude-code', reachable: true, models: ['haiku'], skipped: 0, version: '2.0.0' }), 0))
+      .toEqual({ ok: true, reachable: true, models: ['haiku'], skipped: 0, kind: 'claude-code' })
+    expect(meshAnswer('check', JSON.stringify({ server: 'box', kind: 'http', reachable: true, models: ['m'], skipped: 0, version: '2.0.0' }), 0))
+      .toEqual({ ok: true, reachable: true, models: ['m'], skipped: 0, kind: 'http' })
+    expect(meshAnswer('check', JSON.stringify({ server: 'box', reachable: true, models: [], skipped: 0, version: '2.0.0' }), 0))
+      .toEqual({ ok: true, reachable: true, models: [], skipped: 0 })
+    // an unknown kind still fails the check
+    expect(check({ kind: 'Copilot', version: '1.0.3' })).toEqual({ ok: false, reason: 'output' })
   })
 
   it('passes a check’s kind only when the command names a valid one, and knows the two Claude Code failures', () => {
@@ -671,6 +713,12 @@ describe('createMeshBridge: the gates, the handles and a run', () => {
     expect(b.spawned.map((args) => args[1])).toEqual([[b.script, 'server', 'add', 'claude', '--claude-code', '--json', '--apply']])
   })
 
+  it('adds a Copilot server with its name only: the argv is main’s own', async () => {
+    const b = bridgeFixture({ answer: PLAN })
+    await expect(b.bridge.run('add-copilot-server', { name: 'copilot', apply: false })).resolves.toEqual({ ok: true, applied: false, steps: ['Would add the server box.'] })
+    expect(b.spawned.map((args) => args[1])).toEqual([[b.script, 'server', 'add', 'copilot', '--copilot', '--json']])
+  })
+
   it('checks an agent on this Mac with a chosen token file, and refuses that file for an agent elsewhere before anything runs', async () => {
     const card = { id: 'echo', name: 'Echo', reach: 'loopback', endpoint: 'http://127.0.0.1:9000/a2a', signed: false, skills: [], pin: PIN }
     const b = bridgeFixture({ answer: JSON.stringify({ applied: false, steps: ['Would copy the bearer token.'], card }) })
@@ -906,12 +954,14 @@ describe('agentInboxMesh: the page’s bridge', () => {
     await mesh.run('add-server', { name: 'box', baseUrl: 'https://m.example', key: KEY_HANDLE, apply: false })
     await mesh.run('servers', {})
     await mesh.run('add-claude-server', { name: 'claude', apply: false })
+    await mesh.run('add-copilot-server', { name: 'copilot', apply: true })
     await mesh.chooseFile('token')
     expect(invoke.mock.calls).toEqual([
       ['agent-inbox:mesh-available'],
       ['agent-inbox:mesh-run', 'add-server', { name: 'box', baseUrl: 'https://m.example', key: KEY_HANDLE, apply: false }],
       ['agent-inbox:mesh-run', 'servers', {}],
       ['agent-inbox:mesh-run', 'add-claude-server', { name: 'claude', apply: false }],
+      ['agent-inbox:mesh-run', 'add-copilot-server', { name: 'copilot', apply: true }],
       ['agent-inbox:mesh-choose-file', 'token'],
     ])
   })
@@ -931,6 +981,7 @@ describe('agentInboxMesh: the page’s bridge', () => {
     ['run', ['check-server', { name: 7 }]], ['run', ['check-server', { name: 'x'.repeat(2049) }]], ['run', ['disable', { agent: 'unslop', apply: false, purge: true }]],
     ['run', ['add-server', { name: 'box', baseUrl: 'https://m.example', key: { file: '/Users/me/.keys/box' }, apply: false }]],
     ['run', ['add-claude-server', { name: 'claude', baseUrl: 'https://m.example', apply: false }]], ['run', ['add-claude-server', { name: 'claude', program: 'claude', apply: false }]],
+    ['run', ['add-copilot-server', { name: 'copilot', baseUrl: 'https://m.example', apply: false }]], ['run', ['add-copilot-server', { name: 'copilot', model: 'gpt-5', apply: false }]],
     ['chooseFile', []], ['chooseFile', ['path']], ['chooseFile', ['key', '/Users/me/.keys/box']],
   ] as const)('refuses %s(%j) without asking main', async (method, args) => {
     const { mesh, invoke } = loadPreload(() => ({ ok: true }))
@@ -977,6 +1028,23 @@ describe('agentInboxMesh: the page’s bridge', () => {
         .toEqual({ ok: false, reachable: false, failure, models: [], skipped: 0, kind: 'claude-code' })
     }
     expect(await run('check-server', { ok: true, reachable: true, models: [], skipped: 0, kind: 'ollama' })).toEqual({ ok: false, reason: 'failed' })
+  })
+
+  it('passes a Copilot row and a Copilot check as main shaped them: the version kept as a string cut to 40, and only for Copilot', async () => {
+    const run = async (operation: string, value: unknown) => loadPreload(() => value).mesh.run(operation, operation === 'servers' ? {} : { name: 'x' })
+    const row = { name: 'copilot', kind: 'copilot', baseUrl: '', key: 'none', agents: ['unslop'] }
+    expect(await run('servers', { ok: true, inline: [], servers: [{ ...row, version: '1.0.3' }] })).toEqual({ ok: true, inline: [], servers: [row] })
+    const base = { ok: true, reachable: true, models: [], skipped: 0 }
+    expect(await run('check-server', { ...base, kind: 'copilot', version: '1.0.3' })).toEqual({ ...base, kind: 'copilot', version: '1.0.3' })
+    expect(await run('check-server', { ...base, kind: 'copilot', version: 'v'.repeat(41) })).toEqual({ ...base, kind: 'copilot', version: 'v'.repeat(40) })
+    expect(await run('check-server', { ...base, kind: 'copilot', version: 103 })).toEqual({ ...base, kind: 'copilot' })
+    expect(await run('check-server', { ...base, kind: 'claude-code', version: '1.0.3' })).toEqual({ ...base, kind: 'claude-code' })
+    expect(await run('check-server', { ...base, version: '1.0.3' })).toEqual(base)
+    for (const failure of ['no-program', 'timeout']) {
+      expect(await run('check-server', { ...base, ok: false, reachable: false, failure, kind: 'copilot' }), failure)
+        .toEqual({ ...base, ok: false, reachable: false, failure, kind: 'copilot' })
+    }
+    expect(await run('check-server', { ...base, kind: 'Copilot' })).toEqual({ ok: false, reason: 'failed' })
   })
 
   it('sends the three agent operations with exactly their values, and refuses any other key', async () => {
@@ -1097,7 +1165,7 @@ describe('agentInboxMesh: the page’s bridge', () => {
     expect([...literal('MESH_CHECK_FAILURES')].sort()).toEqual([...meshProcess.CHECK_FAILURES].sort())
     expect([...literal('MESH_REACHES')].sort()).toEqual([...meshProcess.REACHES].sort())
     expect([...meshProcess.REACHES].sort()).toEqual(['loopback', 'public', 'tailnet'])
-    expect([...meshProcess.SERVER_KINDS].sort()).toEqual(['claude-code', 'http'])
+    expect([...meshProcess.SERVER_KINDS].sort()).toEqual(['claude-code', 'copilot', 'http'])
     expect([...meshProcess.CHECK_FAILURES].sort()).toEqual(['key', 'no-program', 'not-a-model-server', 'signed-out', 'timeout', 'unauthorized', 'unreachable'])
   })
 

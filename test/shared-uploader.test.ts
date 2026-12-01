@@ -13,7 +13,7 @@ import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared
 import { startSharedUploader } from '../src/shared-uploader.js'
 import { googleDrive, testEndpoints } from '../src/shared-google.js'
 import { testVault } from '../src/shared-vault.js'
-import { FAKE_CLIENT, startFakeGoogle, type FakeGoogle } from './fake-google.js'
+import { signInThrough, startCatcher, startFakeGoogle, type FakeGoogle } from './fake-google.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -63,8 +63,10 @@ vi.mock('../src/remote-file.js', async (original) => {
 })
 
 let fake: FakeGoogle
-beforeAll(async () => { fake = await startFakeGoogle() })
-afterAll(async () => { await fake.close() })
+// the sitting Mac's listener: a loopback port this file holds, where the stand-in's redirect lands
+let catcher: Awaited<ReturnType<typeof startCatcher>>
+beforeAll(async () => { fake = await startFakeGoogle(); catcher = await startCatcher() })
+afterAll(async () => { await fake.close(); await catcher.close() })
 
 interface Rig {
   db: Database.Database
@@ -126,11 +128,8 @@ async function rig(over: { fetchImpl?: typeof fetch; connect?: boolean; projects
   }
   rigs.push(r)
   if (over.connect !== false) {
-    await shared.connect({ client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret })
-    fake.approve(shared.status().code!.user_code)
-    clock.t += 5_000
-    timers.shift()!()
-    await waitUntil(() => shared.state() === 'connected', 'connected')
+    await signInThrough(fake, shared, catcher.port)
+    expect(shared.state()).toBe('connected')
     chooseSharedProjects(db, { all: false, names: over.projects ?? ['app'] })
   }
   return r

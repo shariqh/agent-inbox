@@ -110,8 +110,7 @@ Later PRs add their files to the globs.
   `src/remote-file.ts`; on the connecting Mac, `electron/hub-files.cjs` and the page's
   `public/hub-files.js` ("Opening a card's files from another Mac", below).
 - The shared location's hub core: `src/shared-*.ts` and `electron/shared-vault.cjs` copy the files
-  cards name to the person's Google Drive ("A shared location for a card's files", below). No
-  screen draws it yet.
+  cards name to the person's Google Drive ("A shared location for a card's files", below).
 
 ## What is not built yet
 
@@ -2205,8 +2204,8 @@ projects, the counts and today's use; never a secret) and `POST /api/shared-loca
 `GET /api/shared-location/files` beside `/api/links` (the newest 2,000 links with each copy's state,
 reason and link, built per read with an ETag). Without a service they answer `unavailable`. A
 malformed body is 400 `bad_request`; any other refusal is 200 `{ ok: false, reason }`. The status and
-the four POSTs are for the hub's own page: not on `REMOTE_ROUTES`, so the remote entry refuses them,
-and on loopback the gate's `Origin` check applies. **Who may call them**: only the app's own window.
+the four POSTs are on `REMOTE_ROUTES`, so the remote entry serves them to a paired Mac ("From a paired
+Mac", below), and on loopback the gate's `Origin` check applies. **Who may call them**: only the app's own window.
 Electron main makes a gate secret at launch (32 random bytes, hex) and hands it to the in-process
 viewer with the vault; it is never served over HTTP (not by `/api/owner`), logged or written to
 disk. Each of the five routes first requires it in the `X-Agent-Inbox-Shared` header, compared with
@@ -2265,7 +2264,11 @@ the poll; `docs/architecture/links.md` has the chip's placement). Agents read th
 copies still arrive after the Agent Inbox folder is renamed and moved; that file and folder links
 are on `drive.google.com` or `docs.google.com`; that the upload session host is `www.googleapis.com`
 (else the job pauses on `upload_host`); that a new copy's link refuses a signed-out browser; what
-Google answers to a code polled after it ran out; what an upload into a binned folder does.
+Google answers to a code exchanged after it ran out, or from the hub when the browser was on a
+paired Mac; what an upload into a binned folder does; the status of `invalid_client` at the code
+exchange for a Desktop client; whether the exchange works without the secret; whether a bad verifier
+and an old code both answer `invalid_grant`; and the token endpoint's statuses for
+`admin_policy_enforced` and `org_internal`.
 
 ## Checked against real Tailscale Serve
 

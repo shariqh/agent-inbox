@@ -7,6 +7,7 @@
 // it hands out the port of a loopback listener this file owns, fetches the address the page gives it
 // from the stand-in for Google, lets the stand-in play the browser, and answers what main would. The
 // page's own 3 s poll runs on the harness's fake clock. Presses are real input events.
+import { readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,7 +26,8 @@ useDomTest()
 const realFetch = globalThis.fetch
 const GATE = 'c0ffee'.repeat(10) + 'abcd'
 const FIVE = new Set(['GET /api/shared-location', 'POST /api/shared-location/connect', 'POST /api/shared-location/finish', 'POST /api/shared-location/disconnect', 'POST /api/shared-location/projects'])
-const HELP = 'Make a Google client of the type “Desktop app” and paste its two values here. The steps are in Agent Inbox’s guide, “Shared location”.'
+// names the guide by its heading in docs/shared-location.md, and the section the steps are in
+const HELP = 'Make a Google client of the type “Desktop app” and paste its two values here. The steps are in Agent Inbox’s guide “A shared location for a card’s files”, under “Your own Google client”.'
 const NO_CLIENT = 'This build has no Google client of its own.'
 const FINISH = 'Finish in your browser: choose your Google account, then Allow.'
 let fake: FakeGoogle
@@ -625,6 +627,13 @@ describe('Settings → Shared location', () => {
     ]))
     const paused = lines().findIndex((line) => line?.startsWith('Copies are paused'))
     expect(paused).toBeLessThan(lines().indexOf('1 shared · 1 waiting · 2 not copied'))
+  })
+
+  it('the help line names the guide and its section by their real headings', () => {
+    const guide = readFileSync(`${process.cwd()}/docs/shared-location.md`, 'utf8').split('\n')
+    const [title, section] = [...HELP.matchAll(/“([^”]+)”/g)].map((m) => m[1]!.replace(/’/g, "'")).slice(1)
+    expect(guide[0]).toBe(`# ${title}`)
+    expect(guide).toContain(`### ${section}`)
   })
 
   it('every failure word has its sentence', () => {

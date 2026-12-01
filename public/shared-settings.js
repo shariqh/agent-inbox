@@ -33,7 +33,7 @@ const WORDS = {
   whatText: 'Only files that an open card of a ticked project names, in that project’s folder, in Downloads, Desktop or Documents, or in a temp folder. Documents and pictures up to 25 MB. They go to a folder named Agent Inbox in your Drive, one folder per project. Agent Inbox can only see the folders and files it makes.',
   unavailable: 'The shared location is set up in the Agent Inbox app, on the Mac that holds this Inbox.',
   unreadable: 'Agent Inbox can’t read its saved Google sign-in. Connect again to replace it.',
-  help: 'Make a Google client of the type “Desktop app” and paste its two values here. The steps are in Agent Inbox’s guide, “Shared location”.',
+  help: 'Make a Google client of the type “Desktop app” and paste its two values here. The steps are in Agent Inbox’s guide “A shared location for a card’s files”, under “Your own Google client”.',
   noBuiltIn: 'This build has no Google client of its own.',
   ownClient: 'Use my own Google client',
   notConnected: 'Not connected.',

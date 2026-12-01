@@ -48,9 +48,10 @@ paired Mac; the browser opens on the Mac you are sitting at.
 
 **Cancel** on the waiting screen stops the sign-in, from either Mac.
 
-Released macOS apps carry Agent Inbox's own Google client, so the steps above are all there is. A build
-from source and the Linux packages have none: there Settings says "This build has no Google client of
-its own." and shows the two fields for your own client straight away.
+A released macOS app may carry Agent Inbox's own Google client; then Connect needs nothing else. If
+Settings shows the two fields, this build has none: it says "This build has no Google client of its
+own." and shows the two fields for your own client straight away. A build from source and the Linux
+packages never have one.
 
 ### Your own Google client
 
@@ -83,8 +84,10 @@ Google client**, below **Connect Google Drive**.
    production. With only the drive.file permission Google asks for no review; it may ask for a
    homepage and a privacy policy.
 
-Agent Inbox keeps your own client after Disconnect, so **Connect Google Drive** uses it again with
-nothing to retype; **Replace the client** gives you the two fields for another one.
+In a build with no Google client of its own, Agent Inbox keeps your own client after Disconnect, so
+**Connect Google Drive** uses it again with nothing to retype; **Replace the client** gives you the
+two fields for another one. In a build that has one, **Connect Google Drive** uses Agent Inbox's
+client unless you fill in both fields under **Use my own Google client**.
 
 ## Using it
 
@@ -125,6 +128,9 @@ Connecting again later makes a new Agent Inbox folder.
   browser sign-in. Update it, or connect from the Mac that holds the Inbox.
 - "The sign-in ran out before it was finished. Connect again.": the browser was not finished within
   10 minutes.
+- "The sign-in was interrupted on this Mac. Connect again.": another program on the Mac you are
+  sitting at asked for the sign-in's address too, so Agent Inbox ended the sign-in. Press **Connect
+  Google Drive** again.
 - "That sign-in was replaced by a newer one. Connect again.": Connect was pressed again, here or on
   another Mac, before this sign-in came back. Finish the newer one, or connect again.
 - "Sign-in was refused on Google’s page.": Deny was pressed on Google's page.

@@ -484,7 +484,6 @@ describe('a path with spaces, alone on its line', () => {
   it.each([
     ['in a sentence', `See ${P} for the shot`, [['/Users/owner/Downloads/Site', '/Users/owner/Downloads/Site']]],
     ['in a sentence, going on across a space', 'See /Users/owner/My Documents/report.pdf for details.', []],
-    ['after a label', `Shots: ${P}`, [['/Users/owner/Downloads/Site', '/Users/owner/Downloads/Site']]],
     ['in a code span inside a sentence', `See \`${P}\` here`, [['/Users/owner/Downloads/Site', '/Users/owner/Downloads/Site']]],
     ['two paths on a line', '/Users/owner/a b.md /Users/owner/c d.md', []],
     ['two paths in backticks on a line', '`/Users/owner/a b.md` and `/Users/owner/c d.md`', []],
@@ -603,6 +602,106 @@ describe('a path with spaces, alone on its line', () => {
     const hostile = `/Users/owner/${'a b'.repeat(200_000)}.png`
     const started = performance.now()
     expect(findPlainLinks(hostile, 0, hostile.length, {}).map((link) => (link.kind === 'file' ? link.path : ''))).toEqual(['/Users/owner/a'])
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+// The second shape: a path with spaces that ends its line after a short label ("The picture: <path>").
+// The label stays plain text; the path passes every check the whole-line shape makes.
+describe('a path with spaces, after a short label', () => {
+  const R = '/Users/owner/Downloads/Shop colours (comparison)/colour-options.png'
+  const LINE = `The picture: ${R}`
+  const links = (text: string) =>
+    findPlainLinks(text, 0, text.length, {}).map((link) => [link.kind === 'file' ? link.path : link.text, link.start, link.end, link.kind === 'file' ? link.line : null])
+
+  it.each([
+    ['the report\'s line', LINE, 13, R, R, null],
+    ['with a list marker', `- The picture: ${R}`, 15, R, R, null],
+    ['with a number marker', `2. The report: ${R}`, 15, R, R, null],
+    ['with the path in backticks', `The picture: \`${R}\``, 14, R, R, null],
+    ['with a trailing full stop', `The picture: ${R}.`, 13, R, R, null],
+    ['with a line', `The picture: ${R}:12`, 13, `${R}:12`, R, 12],
+    ['after a label of 60 characters', `${'x'.repeat(58)}: ${R}`, 60, R, R, null],
+    ['under ~/', 'Sheet: ~/Desktop/Budget decisions.xlsx', 7, '~/Desktop/Budget decisions.xlsx', '~/Desktop/Budget decisions.xlsx', null],
+    ['after a label that was cut at its first space before', `Shots: ${'/Users/owner/Downloads/Site menu change (7a)/1-before-after.png'}`, 7,
+      '/Users/owner/Downloads/Site menu change (7a)/1-before-after.png', '/Users/owner/Downloads/Site menu change (7a)/1-before-after.png', null],
+  ])('links the whole path and nothing before it: %s', (_name, text, start, linkText, path, line) => {
+    const found = findPlainLinks(text, 0, text.length, {})
+    expect(found.map((link) => [link.kind, link.text, link.kind === 'file' ? link.path : '', link.kind === 'file' ? link.line : null]), text)
+      .toEqual([['file', linkText, path, line]])
+    expect(found[0]!.start).toBe(start)
+    expect(text.slice(found[0]!.start, found[0]!.end)).toBe(linkText)
+  })
+
+  it('keeps the label as plain text through the renderer, on a line and in a list item', () => {
+    for (const text of [LINE, `Shots:\n- ${LINE}`, `1. ${LINE}`]) {
+      const found: FoundLink[] = []
+      const html = renderStructuredText(text, { found })
+      expect(found.map((link) => (link.kind === 'file' ? link.path : '')), text).toEqual([R])
+      expect(html, text).toContain('The picture: <a class="structured-link file-link"')
+      expect(html, text).toContain(`data-link-path="${R}"`)
+    }
+  })
+
+  it('gives one chip named after the picture', () => {
+    const item = { id: 'i1', kind: 'note', title: 'Colours', context: LINE }
+    expect(cardLinks(item, item, null).map((link) => [link.kind, link.label, link.path])).toEqual([['file', 'colour-options.png', R]])
+  })
+
+  // Each refused shape gives exactly what the reader gave before this rule (recorded on main at 3e0371a).
+  const SHOP = '/Users/owner/Downloads/Shop'
+  it.each([
+    ['a label longer than 60 characters', `${'x'.repeat(59)}: ${R}`, [[SHOP, 61, 88, null]]],
+    ['a label holding a /', `See a/b: ${R}`, [[SHOP, 9, 36, null]]],
+    ['a label holding a ~', `Home ~: ${R}`, [[SHOP, 8, 35, null]]],
+    ['a label holding a backtick', `\`code\`: ${R}`, [[SHOP, 8, 35, null]]],
+    ['two labels', 'A: B: /p q.md', []],
+    ['two labels before a rooted path', `A: B: ${R}`, [[SHOP, 6, 33, null]]],
+    ['a colon with no space', `The picture:${R}`, []],
+    ['a colon with two spaces', `The picture:  ${R}`, [[SHOP, 14, 41, null]]],
+    ['a path followed by more words', `The picture: ${R} is ready`, [[SHOP, 13, 40, null]]],
+    ['a file, then a sentence', 'Error: /var/log/app.log not found in config.yaml', [['/var/log/app.log', 7, 23, null]]],
+    ['a command line', 'Run: /usr/local/bin/tool --flag file.txt', [['/usr/local/bin/tool', 5, 24, null]]],
+    ['two paths', 'Note: ~/a.md and ~/b.md', [['~/a.md', 6, 12, null], ['~/b.md', 17, 23, null]]],
+    ['a folder, then a sentence with a comma', 'See: /Users/owner/repo is ready, then open notes.md', [['/Users/owner/repo', 5, 22, null]]],
+    ['a label followed by a URL', 'Docs: https://example.com/Shop colours/colour-options.png', []],
+  ])('leaves it as before: %s', (_name, text, expected) => {
+    expect(links(text), text).toEqual(expected)
+  })
+
+  it('still links a reference written in the label', () => {
+    const shape = (text: string) => findPlainLinks(text, 0, text.length, { repo: 'owner/name' }).map((link) => [link.kind, link.text, link.start, link.end])
+    expect(shape(`PR #12: ${R}`)).toEqual([['pr', '#12', 3, 6], ['file', R, 8, 8 + R.length]])
+    expect(shape(`Fixes #284: ${R}`)).toEqual([['issue', '#284', 6, 10], ['file', R, 12, 12 + R.length]])
+  })
+
+  it('reads a label whose colon sits inside bold markers', () => {
+    expect(links(`**File:** ${R}`)).toEqual([[R, 10, 10 + R.length, null]])
+    expect(links(`**File**: ${R}`)).toEqual([[R, 10, 10 + R.length, null]])
+    expect(links(`- **Before:** \`${R}\``)).toEqual([[R, 15, 15 + R.length, null]])
+  })
+
+  it('ends the link before trailing whitespace', () => {
+    expect(links(`File: ${R}   `)).toEqual([[R, 6, 6 + R.length, null]])
+  })
+
+  // recorded on main at 3e0371a, as the table above
+  it.each([
+    ['a command under a bin folder, after a label', 'Run: /Users/owner/My Tool/bin/tool a.js', []],
+    ['a colon with no label before it', ': /tmp/a b.md', []],
+    ['a bold label with two spaces after it', `**File:**  ${R}`, [[SHOP, 11, 38, null]]],
+  ])('leaves it as before: %s', (_name, text, expected) => {
+    expect(links(text), text).toEqual(expected)
+  })
+
+  it('reads a line of 20,000 characters in linear time', () => {
+    const long = `The picture: /Users/owner/${'a b'.repeat(6_660)}.png`
+    const labels = 'x: '.repeat(6_667)
+    expect(long.length).toBeGreaterThanOrEqual(20_000)
+    expect(labels.length).toBeGreaterThanOrEqual(20_000)
+    const started = performance.now()
+    expect(links(long)).toEqual([['/Users/owner/a', 13, 27, null]])
+    expect(links(labels)).toEqual([])
     expect(performance.now() - started).toBeLessThan(500)
   })
 })

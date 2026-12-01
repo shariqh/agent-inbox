@@ -24,7 +24,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   stay under 350 lines) and drawn only by `public/source.js`. Detection is
   conservative: ordinals, counters, colours, routes such as `/api/items`,
   globs and paths with spaces stay plain, except a path with spaces that is a
-  whole line or list item by itself (below). A local file is never an href: it
+  whole line or list item by itself, or ends one after a short label (below). A local file is never an href: it
   carries its path in an escaped `data-link-path`. `public/link-strip.js`
   lists a card's links by collecting what `renderStructuredText` renders, so
   the strip never shows a link from a fence or quarantined markup, and nothing
@@ -121,8 +121,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   the folder, see README.md` keeps its folder link; a comma or dot inside a name, as in
   `(7a),draft` or `3.45.12 PM.png`, is fine). So `- /Users/owner/Downloads/Site menu change
   (7a)/1-before-after.png` links the picture, where it used to link `/Users/owner/Downloads/Site`.
-  Everything else stays as it was: a spaced path in a sentence, after a label (`Shots: /Users/…`),
-  in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
+  The same path also links whole when it ends its line after a short label (`The picture:
+  /Users/owner/Downloads/Shop colours (comparison)/colour-options.png`): the label is at most 60
+  characters with its colon and space, ends at the line's first `: ` (or `:** `, a colon inside bold
+  markers), holds no `/`, `~` or backtick (a list marker is part of it), and is read as any other
+  text, so `PR #12: <path>` still links the pull request, while the rest of the line must pass every
+  check above and have no `bin` or `sbin` folder anywhere. Everything else stays as it was: a spaced path in a sentence, after a label with more
+  words after the path, in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
   folder, `` `cd ~/x && npm test` `` (still the bare folder) and `~/bin/tool --flag x.json` (still
   the executable). A line whose part before the first space has a folder named `bin` or `sbin`
   (`/usr/local/bin/node server.js`, `~/bin/tool docs/a.md`) is a program and its arguments, so it

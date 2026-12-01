@@ -9,6 +9,8 @@
  "/api/links",
  "/api/issues",
  "/api/messages",
+ "/api/shared-location/files",
+ "/api/shared-location",
  "/api/chats",
  "/api/chats?all=1"
 ]

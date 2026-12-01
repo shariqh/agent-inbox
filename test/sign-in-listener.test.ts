@@ -107,15 +107,32 @@ describe('signInAddress: only Google’s sign-in, returning to this listener', (
     expect(AUTH_ADDRESS).toBe('https://accounts.google.com/o/oauth2/v2/auth')
     const url = address(PORT)
     expect(signInAddress(url, PORT, null)).toEqual({ href: url, state: STATE, test: false })
-    // a state up to 128 characters, and parameters Google adds no check for
+    // a state up to 128 characters
     const long = 'x'.repeat(128)
-    expect(signInAddress(address(PORT, { state: long, login_hint: 'owner@example.com' }), PORT, null)?.state).toBe(long)
-    expect(signInAddress(address(PORT, { access_type: null, prompt: null }), PORT, null)?.state).toBe(STATE)
+    expect(signInAddress(address(PORT, { state: long }), PORT, null)?.state).toBe(long)
+  })
+
+  // Exactly the hub's nine parameters, each once (src/shared-google.ts startSignIn): an extra one could
+  // change what Google does (prompt=none, include_granted_scopes, response_mode=form_post).
+  it.each([
+    ['prompt=none', { prompt: 'none' }],
+    ['prompt=select_account', { prompt: 'select_account' }],
+    ['no prompt', { prompt: null }],
+    ['prompt twice', { prompt: ['consent', 'consent'] }],
+    ['access_type=online', { access_type: 'online' }],
+    ['no access_type', { access_type: null }],
+    ['access_type twice', { access_type: ['offline', 'offline'] }],
+    ['include_granted_scopes', { include_granted_scopes: 'true' }],
+    ['response_mode=form_post', { response_mode: 'form_post' }],
+    ['login_hint', { login_hint: 'owner@example.com' }],
+    ['an empty extra parameter', { x: '' }],
+  ] as Array<[string, Record<string, string | string[] | null>]>)('refuses %s', (_name, over) => {
+    expect(signInAddress(address(PORT, over), PORT, null)).toBeNull()
   })
 
   it.each([
     ['not text', 7],
-    ['longer than 2,048 characters', address(PORT, { login_hint: 'a'.repeat(2048) })],
+    ['longer than 2,048 characters', address(PORT, { client_id: `1-${'a'.repeat(2048)}.apps.googleusercontent.com` })],
     ['not a URL', 'accounts.google.com/o/oauth2/v2/auth'],
     ['http', address(PORT, {}, 'http://accounts.google.com/o/oauth2/v2/auth')],
     ['another host', address(PORT, {}, 'https://accounts.google.com.example.com/o/oauth2/v2/auth')],
@@ -124,6 +141,8 @@ describe('signInAddress: only Google’s sign-in, returning to this listener', (
     ['a longer path', address(PORT, {}, 'https://accounts.google.com/o/oauth2/v2/auth/x')],
     ['a user name', address(PORT, {}, 'https://someone@accounts.google.com/o/oauth2/v2/auth')],
     ['a password', address(PORT, {}, 'https://a:b@accounts.google.com/o/oauth2/v2/auth')],
+    ['a password with no user name', address(PORT, {}, 'https://:pw@accounts.google.com/o/oauth2/v2/auth')],
+    ['a trailing slash after /auth', address(PORT, {}, 'https://accounts.google.com/o/oauth2/v2/auth/')],
     ['a fragment', `${address(PORT)}#x`],
     ['an empty fragment', `${address(PORT)}#`],
     ['no query', AUTH_ADDRESS],
@@ -396,6 +415,35 @@ describe('createSignInListener: the one-shot listener', () => {
       expect(await w.module.open(me, address(port))).toEqual({ problem: 'browser' })
       expect(await hit(port, `/?state=${STATE}&code=c`)).toEqual({ error: 'ECONNREFUSED' })
     }
+  })
+
+  it('a second open while the first is pending is no_listener, and the first goes on', async () => {
+    const w = world()
+    const me = owner()
+    const { port } = (await w.module.listen(me))!
+    const opening = w.module.open(me, address(port))
+    expect(await w.module.open(me, address(port))).toEqual({ problem: 'no_listener' })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(w.opened).toHaveLength(1)
+    await hit(port, `/?state=${STATE}&code=c`)
+    expect(await opening).toEqual({ code: 'c', state: STATE })
+  })
+
+  it('two listens in one tick: the replaced one resolves null and the second binds', async () => {
+    const w = world()
+    const first = owner()
+    const second = owner()
+    const one = w.module.listen(first)
+    const two = w.module.listen(second)
+    const settled = await Promise.race([one, new Promise((resolve) => setTimeout(() => resolve('unsettled'), 2_000))])
+    expect(settled).toBeNull()
+    const bound = await two
+    expect(bound).toEqual({ port: expect.any(Number) })
+    expect(await w.module.open(first, address(bound!.port))).toEqual({ problem: 'no_listener' })
+    const opening = w.module.open(second, address(bound!.port))
+    await hit(bound!.port, `/?state=${STATE}&code=c`)
+    expect(await opening).toEqual({ code: 'c', state: STATE })
+    expect(first.listenerCount('destroyed')).toBe(0)
   })
 
   // Fix round 1, item 1: Google's address (state, challenge, port) never reaches an opener, where a

@@ -45,8 +45,8 @@ const STATE = /^[A-Za-z0-9_-]{43,128}$/
 const CODE = /^[\x21-\x7e]{1,512}$/
 const ERROR = /^[\x21-\x7e]{1,200}$/
 const TEST_GET_MS = 5_000
-// the parameters each must appear exactly once
-const ONCE = ['client_id', 'redirect_uri', 'response_type', 'scope', 'code_challenge', 'code_challenge_method', 'state']
+// exactly the hub's nine parameters (src/shared-google.ts startSignIn), each once, and nothing else
+const PARAMETERS = ['client_id', 'redirect_uri', 'response_type', 'scope', 'code_challenge', 'code_challenge_method', 'state', 'access_type', 'prompt']
 const HOP_PREFIX = '/go/'
 const HOP = /^[A-Za-z0-9_-]{43}$/
 
@@ -91,10 +91,11 @@ function signInAddress(value, port, testOrigin) {
   const test = typeof testOrigin === 'string' && at === `${testOrigin}${AUTH_PATH}`
   if (at !== AUTH_ADDRESS && !test) return null
   const query = url.searchParams
-  if (ONCE.some((name) => query.getAll(name).length !== 1)) return null
+  if ([...query.keys()].length !== PARAMETERS.length || PARAMETERS.some((name) => query.getAll(name).length !== 1)) return null
   const field = (name) => query.get(name)
   if (field('redirect_uri') !== `http://${HOST}:${port}`) return null
   if (field('response_type') !== 'code' || field('scope') !== SCOPE || field('code_challenge_method') !== 'S256') return null
+  if (field('access_type') !== 'offline' || field('prompt') !== 'consent') return null
   if (!CHALLENGE.test(field('code_challenge')) || !STATE.test(field('state')) || !GOOGLE_CLIENT_ID.test(field('client_id'))) return null
   return { href: url.href, state: field('state'), test }
 }
@@ -134,6 +135,9 @@ function createSignInListener(options) {
       // never bound
     }
     log(`[agent-inbox] sign-in listener on ${HOST}: ${word}`)
+    const bound = entry.bound
+    entry.bound = null
+    bound?.(null)
     entry.settle?.(answer)
   }
 
@@ -211,6 +215,8 @@ function createSignInListener(options) {
         const entry = {
           owner, server: null, port: null, timer: null, deadline: now() + LIFETIME_MS, expected: null,
           href: null, hop: null, hopped: false, opened: false, answered: false, closed: false, settle: null, gone: null,
+          // the listen promise until the port is bound: a listen that replaces this one resolves it null
+          bound: resolve,
         }
         entry.gone = () => finish(entry, 'closed', { problem: 'cancelled' })
         current = entry
@@ -222,22 +228,18 @@ function createSignInListener(options) {
           entry.server.requestTimeout = 10_000
           entry.server.headersTimeout = 5_000
           entry.server.on('request', (req, res) => request(entry, req, res))
-          entry.server.once('error', () => {
-            finish(entry, 'failed', { problem: 'cancelled' })
-            resolve(null)
-          })
+          entry.server.once('error', () => finish(entry, 'failed', { problem: 'cancelled' }))
           entry.server.listen({ port: 0, host: HOST, exclusive: true }, () => {
             const bound = entry.server.address()
             if (entry.closed || bound === null || typeof bound !== 'object' || bound.address !== HOST) {
-              finish(entry, 'failed', { problem: 'cancelled' })
-              return resolve(null)
+              return finish(entry, 'failed', { problem: 'cancelled' })
             }
             entry.port = bound.port
+            entry.bound = null
             resolve({ port: bound.port })
           })
         } catch {
           finish(entry, 'failed', { problem: 'cancelled' })
-          resolve(null)
         }
       })
     },

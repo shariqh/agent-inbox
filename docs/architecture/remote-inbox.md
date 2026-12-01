@@ -2101,12 +2101,14 @@ origin); `agentInboxDesk`'s three in a paired Mac's window, where `signInListen(
 view's one fresh click or key press (`takeGesture`), so a page cannot start a sign-in by itself. An
 app older than this has none of them, and the page says to update it. `signInListen()` binds a
 one-shot HTTP listener on `127.0.0.1` only, on a random free port, for 10 minutes, one per app (a new
-one closes the one before), and answers `{ port }`. `signInOpen(url)` opens the address only when it
+one closes the one before, and a listen it replaces before that one bound answers null), and
+answers `{ port }`. `signInOpen(url)` opens the address only when it
 is exactly `https://accounts.google.com/o/oauth2/v2/auth` plus a query, with no user, password or
 fragment, whose `redirect_uri` is this listener's `http://127.0.0.1:<port>`, `response_type=code`,
 `scope` drive.file only, S256 PKCE with a 43-character challenge, a `state` of 43 to 128 base64url
-characters and a `client_id` by the one client ID rule (`GOOGLE_CLIENT_ID`), each once; else
-`bad_url` and nothing opens. It opens through the app's web-link opener, so Settings → Links holds,
+characters, a `client_id` by the one client ID rule (`GOOGLE_CLIENT_ID`), `access_type=offline` and
+`prompt=consent`: exactly these nine parameters, each once, and no other (an extra `prompt=none` or
+`response_mode` could change what Google does); else `bad_url` and nothing opens. It opens through the app's web-link opener, so Settings → Links holds,
 never in an embedded window. **The hop**: the opener never gets Google's address. A Links rule that
 names a browser app runs `/usr/bin/open -a <app> -- <address>` (on Linux the opener is a child
 process too), and a command line is readable by any local user with `ps`: with the state, the

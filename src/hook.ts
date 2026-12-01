@@ -21,6 +21,7 @@ import {
 import type { Item } from './store.js'
 import { isReservedProject } from '../public/reserved-projects.js'
 import { inferProject, inferStream } from './infer.js'
+import { parseServerArgs } from './scope.js'
 import { boardResponseState } from './watch.js'
 
 // Every subcommand the dispatcher answers to. docs/hooks.md is checked against
@@ -163,9 +164,13 @@ interface HookEntry {
 //
 // Exec form (`args`) is deliberate: `command` is resolved as a path, so a repo
 // path containing a quote, `$` or a backtick never reaches a shell parser.
-export function hooksSettingsBlock(nodeBin: string, entry: string): { hooks: Record<string, Array<{ matcher?: string; hooks: HookEntry[] }>> } {
+//
+// #641: with a project (a second Claude Code config folder's), every command
+// runs `<entry> --project <name> <subcommand>`.
+export function hooksSettingsBlock(nodeBin: string, entry: string, project?: string): { hooks: Record<string, Array<{ matcher?: string; hooks: HookEntry[] }>> } {
+  const fixed = project === undefined ? [] : ['--project', project]
   const h = (sub: Subcommand, timeout: number, extra: Partial<HookEntry> = {}): HookEntry => ({
-    type: 'command', command: nodeBin, args: [entry, sub], timeout, ...extra,
+    type: 'command', command: nodeBin, args: [entry, ...fixed, sub], timeout, ...extra,
   })
   return {
     hooks: {
@@ -502,13 +507,38 @@ interface Ctx {
   opts: HookOpts
   dbPath: string
   nowMs: number
+  // #641: `--project <name>` before the subcommand, from a second Claude Code
+  // config folder whose server is fixed to that project
+  fixedProject?: string
+}
+
+// #641: `--project <name>` comes first, so the argument after the subcommand
+// keeps its meaning. The name follows the server's own rule; the error never
+// quotes the value.
+function fixedProjectArgs(argv: string[]): { fixedProject?: string; rest: string[] } | { error: string } {
+  if (argv[0] !== '--project') return { rest: argv }
+  const parsed = parseServerArgs(argv.slice(0, 2))
+  if ('error' in parsed) return parsed
+  if (isReservedProject(parsed.fixedProject!)) return { error: '--project names a reserved project' }
+  const rest = argv.slice(2)
+  if (!rest[0] || !(SUBCOMMANDS as readonly string[]).includes(rest[0])) {
+    return { error: '--project <name> is not followed by a known subcommand' }
+  }
+  return { fixedProject: parsed.fixedProject, rest }
 }
 
 // Never throws, for any subcommand, for any stdin. The CLI entry adds a second
 // belt (unhandledRejection → exit 0); this is the braces.
-export async function runHook(argv: string[], stdinText: string, env: Env = process.env): Promise<HookResult> {
-  const sub = argv[0]
+export async function runHook(fullArgv: string[], stdinText: string, env: Env = process.env): Promise<HookResult> {
   if (env.AGENT_INBOX_HOOKS === '0') return EMPTY
+  const fixed = fixedProjectArgs(fullArgv)
+  if ('error' in fixed) {
+    // never blocks the session: the answer for an unknown subcommand, and why in the log
+    logLine(dbPathFrom(env), `hook: ${fixed.error}; nothing was done`)
+    return EMPTY
+  }
+  const argv = fixed.rest
+  const sub = argv[0]
   if (!sub || !(SUBCOMMANDS as readonly string[]).includes(sub)) return EMPTY
   const dbPath = dbPathFrom(env)
   try {
@@ -522,7 +552,7 @@ export async function runHook(argv: string[], stdinText: string, env: Env = proc
     if (!ev && sub === 'notification-commit') ev = parseEvent(argv[1] ?? '')
     if (!ev && sub === 'sweep') ev = {}
     if (!ev) return EMPTY
-    const ctx: Ctx = { sub: sub as Subcommand, ev, env, opts: hookOpts(env), dbPath, nowMs: Date.now() }
+    const ctx: Ctx = { sub: sub as Subcommand, ev, env, opts: hookOpts(env), dbPath, nowMs: Date.now(), fixedProject: fixed.fixedProject }
     switch (ctx.sub) {
       case 'notification': return cmdNotification(ctx)
       case 'notification-commit': return await cmdNotificationCommit(ctx)
@@ -557,9 +587,10 @@ function cmdSelftest(dbPath: string): HookResult {
   }
 }
 
-function scopeOf(ev: HookEvent): { project: string; stream: string; cwd: string } {
-  const cwd = ev.cwd ?? process.cwd()
-  return { project: inferProject(cwd), stream: inferStream(cwd), cwd }
+// #641: a fixed project replaces the working directory's; the stream still comes from it
+function scopeOf(ctx: Ctx): { project: string; stream: string; cwd: string } {
+  const cwd = ctx.ev.cwd ?? process.cwd()
+  return { project: ctx.fixedProject ?? inferProject(cwd), stream: inferStream(cwd), cwd }
 }
 
 // ── #10: the notification backstop ──────────────────────────────────────────
@@ -595,7 +626,7 @@ function cmdNotification(ctx: Ctx): HookResult {
     sweepStale(db, ctx.nowMs, ctx.opts.maxAgeMs)
     // #466: Claude Code says the turn ended about a minute ago; this also
     // closes a turn an interrupt ended, which fires no Stop
-    if (ctx.ev.notification_type === 'idle_prompt' && !isReservedProject(scopeOf(ctx.ev).project)) {
+    if (ctx.ev.notification_type === 'idle_prompt' && !isReservedProject(scopeOf(ctx).project)) {
       stampHost(ctx, db, liveServers(db, process.ppid), 'idle')
     }
     if (!notifyGate(ctx)) return EMPTY
@@ -607,7 +638,7 @@ function cmdNotification(ctx: Ctx): HookResult {
     const marker = readMarker(ctx.dbPath, sessionId)
     // a committer is already in flight for this session
     if (marker?.pendingPromptAt && ctx.nowMs - marker.pendingPromptAt < ctx.opts.graceMs) return EMPTY
-    const { project } = scopeOf(ctx.ev)
+    const { project } = scopeOf(ctx)
     if (isReservedProject(project)) return EMPTY
     if (!shouldBackstop({ pending: listPending(db, project), sessionId, nowMs: ctx.nowMs, marker, opts: ctx.opts })) return EMPTY
     writeMarker(ctx.dbPath, sessionId, {
@@ -644,7 +675,8 @@ function armCommitter(ctx: Ctx): void {
   })
   try {
     // execArgv is forwarded so this works under `tsx` as well as plain node
-    const child = spawn(process.execPath, [...process.execArgv, entry, 'notification-commit', payload], {
+    const fixed = ctx.fixedProject === undefined ? [] : ['--project', ctx.fixedProject]
+    const child = spawn(process.execPath, [...process.execArgv, entry, ...fixed, 'notification-commit', payload], {
       detached: true,
       stdio: 'ignore',
       env: { ...ctx.env } as NodeJS.ProcessEnv,
@@ -680,7 +712,7 @@ async function cmdNotificationCommit(ctx: Ctx): Promise<HookResult> {
   const db = openDb(ctx.dbPath)
   try {
     sweepStale(db, Date.now(), ctx.opts.maxAgeMs)
-    const { project, stream, cwd } = scopeOf(ctx.ev)
+    const { project, stream, cwd } = scopeOf(ctx)
     const nowMs = Date.now()
     if (isReservedProject(project)) {
       disarm(ctx.dbPath, sessionId)
@@ -735,7 +767,7 @@ function disarm(dbPath: string, sessionId: string): void {
 function cmdSessionStep(ctx: Ctx): HookResult {
   const db = openDb(ctx.dbPath)
   try {
-    const { project } = scopeOf(ctx.ev)
+    const { project } = scopeOf(ctx)
     sweepStale(db, ctx.nowMs, ctx.opts.maxAgeMs)
     if (isReservedProject(project)) return EMPTY
     if (ctx.ev.session_id) {
@@ -826,14 +858,14 @@ function cmdActivity(ctx: Ctx, kind: string): HookResult {
   try {
     if (ctx.nowMs - statSync(marker).mtimeMs < HOST_TOOL_STAMP_MS) return EMPTY
   } catch { /* no marker yet */ }
-  if (isReservedProject(scopeOf(ctx.ev).project)) return EMPTY
+  if (isReservedProject(scopeOf(ctx).project)) return EMPTY
   mkdirSync(stateDir(ctx.dbPath), { recursive: true })
   writeFileSync(marker, '')
   return stampLinked(ctx, host, 'tool')
 }
 
 function stampLinked(ctx: Ctx, host: number, kind: 'turn' | 'idle' | 'tool'): HookResult {
-  if (kind !== 'tool' && isReservedProject(scopeOf(ctx.ev).project)) return EMPTY
+  if (kind !== 'tool' && isReservedProject(scopeOf(ctx).project)) return EMPTY
   const db = openDb(ctx.dbPath)
   try {
     stampHost(ctx, db, liveServers(db, host), kind)
@@ -905,7 +937,7 @@ function visibleQuestions(db: Database.Database, scope: SessionScope): Item[] {
 // polls every 10 s instead of 2 s, and it refreshes its lease every 5 minutes so
 // the Agents view keeps showing that a message will wake this session.
 async function cmdWatch(ctx: Ctx): Promise<HookResult> {
-  const { project } = scopeOf(ctx.ev)
+  const { project } = scopeOf(ctx)
   if (isReservedProject(project)) return EMPTY
   const db = openDb(ctx.dbPath) // opened ONCE for the whole loop
   const parent = process.ppid

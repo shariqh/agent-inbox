@@ -18,7 +18,12 @@
 #   npm run install:hooks -- --apply --uninstall  # remove this install's hooks
 #   <runtime>/scripts/install-hooks.sh --apply --move-only  # Setup: only move a Setup runtime's set
 #   <runtime>/scripts/install-hooks.sh --move-only          # its dry run; exits 1 if there is nothing to move
+#   npm run install:hooks -- --apply --claude-config-dir ~/.claude-work --project work  # a second folder (#641)
+#   npm run install:hooks -- --apply --uninstall --claude-config-dir ~/.claude-work
 #
+# --claude-config-dir <dir> writes <dir>/settings.json instead of the personal
+# file, which is then neither read nor written; --project <name> must match the
+# project that folder's registration is fixed to (docs/INSTALL.md).
 # --move-only with --uninstall or --force is a usage error (exit 2).
 # Hooks from another Agent Inbox install (a Setup runtime, another checkout)
 # are refused, never doubled: docs/hooks.md, "One set of hooks".
@@ -29,18 +34,33 @@ SELF="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SETTINGS="${HOME}/.claude/settings.json"
 APPLY=0; FORCE=0; UNINSTALL=0; MIGRATE=0; REPLACE=0; MOVE_ONLY=0
+# A second Claude Code config folder (#641): its folder, how often the flag was
+# given, and the project its registration is fixed to.
+SECOND_DIR=""; SECOND_DIR_COUNT=0; FIXED_PROJECT=""; PROJECT_GIVEN=0
 
-for arg in "$@"; do
-  case "$arg" in
-    --apply) APPLY=1 ;;
-    --dry-run) APPLY=0 ;;
-    --force) FORCE=1 ;;
-    --uninstall) UNINSTALL=1 ;;
-    --migrate) MIGRATE=1 ;;
-    --replace-existing) REPLACE=1 ;;
-    --move-only) MOVE_ONLY=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
-    *) echo "unknown flag: $arg (try --help)" >&2; exit 2 ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --apply) APPLY=1; shift ;;
+    --dry-run) APPLY=0; shift ;;
+    --force) FORCE=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --migrate) MIGRATE=1; shift ;;
+    --replace-existing) REPLACE=1; shift ;;
+    --move-only) MOVE_ONLY=1; shift ;;
+    --claude-config-dir)
+      [ "$#" -ge 2 ] || { echo "install-hooks: --claude-config-dir needs a folder" >&2; exit 2; }
+      SECOND_DIR="$2"
+      SECOND_DIR_COUNT=$((SECOND_DIR_COUNT + 1))
+      shift 2
+      ;;
+    --project)
+      [ "$#" -ge 2 ] || { echo "install-hooks: --project needs a project name" >&2; exit 2; }
+      FIXED_PROJECT="$2"
+      PROJECT_GIVEN=1
+      shift 2
+      ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    *) echo "unknown flag: $1 (try --help)" >&2; exit 2 ;;
   esac
 done
 if [ "$UNINSTALL" -eq 1 ] && [ "$REPLACE" -eq 1 ]; then
@@ -59,6 +79,67 @@ if [ "$MOVE_ONLY" -eq 1 ] && [ "$FORCE" -eq 1 ]; then
   exit 2
 fi
 
+RUNTIME_MODE=0
+if [ -f "$ROOT/runtime-manifest.json" ]; then RUNTIME_MODE=1; fi
+
+# ── a second Claude Code config folder (#641) ────────────────────────────────
+# The checks install-agents.sh makes for the same option, before the setup lock
+# or anything else, so a refused run writes nothing. A malformed command line
+# exits 2; a folder that cannot take the hooks exits 1.
+refuse_usage() {
+  echo "install-hooks: $1" >&2
+  exit 2
+}
+refuse_second() {
+  echo "install-hooks: $1" >&2
+  exit 1
+}
+[ "$PROJECT_GIVEN" -eq 0 ] || [ "$SECOND_DIR_COUNT" -gt 0 ] ||
+  refuse_usage "--project needs --claude-config-dir <dir>"
+[ "$SECOND_DIR_COUNT" -le 1 ] || refuse_usage "--claude-config-dir can be given only once"
+if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
+  [ "$MOVE_ONLY" -eq 0 ] ||
+    refuse_usage "--move-only moves a Setup runtime's hooks; it cannot be combined with --claude-config-dir"
+  [ "$MIGRATE" -eq 0 ] ||
+    refuse_usage "--migrate retires the personal hand-written hooks; it cannot be combined with --claude-config-dir"
+  case "$SECOND_DIR" in
+    /*) ;;
+    *) refuse_usage "--claude-config-dir must be an absolute path" ;;
+  esac
+  case "$SECOND_DIR" in
+    *[[:cntrl:]]*) refuse_usage "--claude-config-dir must not contain a line break or another control character" ;;
+  esac
+  [ "$RUNTIME_MODE" -eq 0 ] || refuse_second "a second Claude Code config folder needs a source checkout"
+  SECOND_DIR_HELPER="$SCRIPT_DIR/claude-config-dir.sh"
+  # shellcheck source=scripts/claude-config-dir.sh
+  if [ ! -r "$SECOND_DIR_HELPER" ] || ! source "$SECOND_DIR_HELPER"; then
+    echo "install-hooks: failed to load shared helper: $SECOND_DIR_HELPER" >&2
+    exit 1
+  fi
+  # --uninstall ignores --project, so hooks can always be removed
+  if [ "$PROJECT_GIVEN" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] && ! valid_project_name "$FIXED_PROJECT"; then
+    refuse_usage "--project must be ASCII letters, digits, '.', '_' or '-', start with a letter or a digit, and be at most 64 characters"
+  fi
+  [ "$UNINSTALL" -eq 0 ] || { FIXED_PROJECT=""; PROJECT_GIVEN=0; }
+  while [ "${#SECOND_DIR}" -gt 1 ] && [ "${SECOND_DIR%/}" != "$SECOND_DIR" ]; do SECOND_DIR="${SECOND_DIR%/}"; done
+  [ -d "$SECOND_DIR" ] || refuse_second "$SECOND_DIR is not a folder; it is never created"
+  second_real="$(real_dir "$SECOND_DIR")"
+  # `pwd -P` keeps the case that was typed, so a different-case spelling on a
+  # case-insensitive file system also needs the same-file test.
+  if [ "$second_real" = "$(real_dir "$HOME")" ] || [ "$second_real" = "$(real_dir "$HOME/.claude")" ] ||
+      [ "$SECOND_DIR" -ef "$HOME" ] || [ "$SECOND_DIR" -ef "$HOME/.claude" ]; then
+    refuse_second "$SECOND_DIR is the personal Claude Code folder; --claude-config-dir is for a second one"
+  fi
+  if [ "$SECOND_DIR/settings.json" -ef "$HOME/.claude/settings.json" ]; then
+    refuse_second "$SECOND_DIR/settings.json is the personal ~/.claude/settings.json; --claude-config-dir is for a second one"
+  fi
+  # the registration read below must be the second folder's own, as install-agents.sh requires
+  if [ "$UNINSTALL" -eq 0 ] && [ "$SECOND_DIR/.claude.json" -ef "$HOME/.claude.json" ]; then
+    refuse_second "$SECOND_DIR/.claude.json is the personal ~/.claude.json; --claude-config-dir is for a second one"
+  fi
+  SETTINGS="$SECOND_DIR/settings.json"
+fi
+
 SETUP_LOCK_HELPER="$SCRIPT_DIR/setup-lock.sh"
 if [ ! -r "$SETUP_LOCK_HELPER" ]; then
   echo "install-hooks: failed to load shared setup lock helper: $SETUP_LOCK_HELPER" >&2
@@ -73,10 +154,8 @@ if ! declare -F acquire_setup_lock >/dev/null; then
   exit 1
 fi
 
-RUNTIME_MODE=0
 RUNTIME_ROOT="${AGENT_INBOX_RUNTIME_ROOT:-$HOME/.agent-inbox/runtime}"
 CONFIG_HELPER="$ROOT/scripts/runtime-config.mjs"
-if [ -f "$ROOT/runtime-manifest.json" ]; then RUNTIME_MODE=1; fi
 if [ "$MOVE_ONLY" -eq 1 ] && [ "$RUNTIME_MODE" -eq 0 ]; then
   echo "install-hooks: --move-only moves a Setup runtime's hooks; run it from a packaged runtime" >&2
   exit 2
@@ -145,6 +224,37 @@ trap cleanup EXIT
 if [ "$UNINSTALL" -eq 0 ]; then
   [ -n "$NODE" ] || { echo "install-hooks: no Node binary found — set AGENT_INBOX_NODE" >&2; exit 1; }
   [ -f "$ENTRY" ] || { echo "install-hooks: $ENTRY is missing — run 'npm run build' first" >&2; exit 1; }
+  # #641: hooks without the folder's server do nothing, and a hook's project
+  # must be the one its registration is fixed to. Read as install-agents.sh
+  # reads it; no message ever quotes the file.
+  if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
+    JSON_NODE="$NODE"
+    set_up="npm run install:agents -- --apply --claude-config-dir $SECOND_DIR"
+    [ "$PROJECT_GIVEN" -eq 0 ] || set_up="$set_up --project $FIXED_PROJECT"
+    [ -f "$SECOND_DIR/.claude.json" ] ||
+      refuse_second "$SECOND_DIR has no Agent Inbox registration, so its hooks would do nothing; run \`$set_up\` first"
+    registered="$(second_registration_project_status --print-project)"
+    second_status=$?
+    case "$second_status:$PROJECT_GIVEN" in
+      10:1 | 11:0) ;;
+      0:*) refuse_second "$SECOND_DIR has no Agent Inbox registration, so its hooks would do nothing; run \`$set_up\` first" ;;
+      14:0)
+        if [ -n "$registered" ]; then
+          refuse_second "the registration in $SECOND_DIR is fixed to the project $registered; pass --project $registered"
+        fi
+        refuse_second "the registration in $SECOND_DIR is fixed to a project; pass --project with its name"
+        ;;
+      11:1)
+        if [ -n "$registered" ]; then
+          refuse_second "the registration in $SECOND_DIR is fixed to the project $registered, not $FIXED_PROJECT; pass --project $registered"
+        fi
+        refuse_second "the registration in $SECOND_DIR is not fixed to a project; run this without --project, or set the folder up again first with \`$set_up\`"
+        ;;
+      12:*) refuse_second "could not read $SECOND_DIR/.claude.json (the file cannot be read)" ;;
+      13:*) refuse_second "could not read $SECOND_DIR/.claude.json (it is not valid JSON)" ;;
+      *) refuse_second "could not read $SECOND_DIR/.claude.json (the check failed)" ;;
+    esac
+  fi
   # Opening a database creates and migrates it, and the dry run promises to
   # change nothing. All the preview has to prove is that this Node loads
   # better-sqlite3, which any database proves, so it gets a throwaway one.
@@ -221,8 +331,10 @@ if [ "$RUNTIME_MODE" -eq 1 ]; then
   # --replace-existing, another Agent Inbox install's and dead ones (#218).
   MERGED="$("$NODE" "$CONFIG_HELPER" "${hook_args[@]}")" || exit 1
 else
-  BLOCK="$(jq -n --arg node "${NODE:-node}" --arg entry "$ENTRY" '
-    def h($sub; $t): { type: "command", command: $node, args: [$entry, $sub], timeout: $t };
+  # #641: with --project, every command runs `<entry> --project <name> <subcommand>`
+  BLOCK="$(jq -n --arg node "${NODE:-node}" --arg entry "$ENTRY" --arg project "$FIXED_PROJECT" '
+    def h($sub; $t): { type: "command", command: $node,
+      args: ([$entry] + (if $project == "" then [] else ["--project", $project] end) + [$sub]), timeout: $t };
     {
       Notification:     [ { hooks: [ h("notification"; 5) ] } ],
       SessionStart:     [ { matcher: "startup|resume", hooks: [ h("session-start"; 5) ] } ],
@@ -256,6 +368,11 @@ else
     [ -f "$CONFIG_HELPER" ] || { echo "install-hooks: the hook attribution helper is missing: $CONFIG_HELPER" >&2; exit 1; }
     owner_args=(foreign-hooks --settings "$TARGET" --entry "$ENTRY" --runtime-root "$RUNTIME_ROOT" --installer "$SELF")
     [ "$REPLACE" -eq 1 ] && owner_args+=(--replace-existing)
+    # a refusal's commands must act on this folder, never the personal file
+    if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
+      owner_args+=(--installer-args "$(jq -cn --arg dir "$SECOND_DIR" --arg project "$FIXED_PROJECT" \
+        '["--claude-config-dir", $dir] + (if $project == "" then [] else ["--project", $project] end)')") || unmergeable
+    fi
     FOREIGN="$("$NODE" "$CONFIG_HELPER" "${owner_args[@]}")" || exit 1
   fi
 

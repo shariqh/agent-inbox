@@ -218,6 +218,43 @@ documentation says its settings file watcher normally applies hook changes to ru
 sessions too. Setup cannot see whether a session picked the change up, so restart a
 session (exit it, then `claude --resume`) to be sure.
 
+## A second Claude Code config folder
+
+A second Claude Code account keeps its settings in its own config folder, started with
+`CLAUDE_CONFIG_DIR` set to it (#641). After `install:agents --claude-config-dir <dir>`
+has registered the server there, `install:hooks` can write that folder's hooks:
+
+```sh
+npm run install:hooks -- --apply --claude-config-dir ~/.claude-work --project work
+npm run install:hooks -- --apply --uninstall --claude-config-dir ~/.claude-work
+```
+
+The one file read and written is then `<dir>/settings.json`; `~/.claude/settings.json` is
+left alone. It gets the same seven events with the same timeouts. When the folder's
+registration is fixed to a project, every command puts `--project <name>` before the
+subcommand:
+
+```json
+{ "type": "command", "command": "/abs/node24", "args": ["/abs/agent-inbox/dist/hook-cli.js", "--project", "work", "stop"], "timeout": 10 }
+```
+
+With `--project <name>`, the hook takes `<name>` wherever it would take the working
+directory's project: what it nudges and waits for, where a backstop item is filed, and the
+reserved-project check. The stream still comes from the working directory, and the
+projects of the session's own servers are added as described in
+[#21: which answers reach a session](#21-which-answers-reach-a-session-issue-253). The
+name follows the server's rule (ASCII letters, digits, `.`, `_` and `-`, starting with a
+letter or a digit, at most 64 characters). A missing, malformed or reserved name, or no
+known subcommand after it, gives the empty result with exit 0, like an unknown
+subcommand, and one line in `hook.log` saying why.
+
+`--project` must be the project the folder's registration is fixed to, and is left out
+when the registration is not fixed to one. The installer checks this, refuses a folder
+with no Agent Inbox registration, and refuses `--migrate` and `--move-only` there; with
+`--uninstall`, `--project` is ignored. The commands with `--project` count as this
+install's own, so `--force`, `--uninstall` and `--replace-existing` treat them like the
+personal shape. See [docs/INSTALL.md](INSTALL.md#a-second-claude-code-config-folder).
+
 ## Events → subcommands
 
 One binary, `dist/hook-cli.js`, dispatches every event. `src/hook.ts` holds the
@@ -382,8 +419,9 @@ emits was not observed at runtime**, so the runtime is defensive about it:
 
 `session-start`, `prompt-submit`, `stop` and `watch` look for answers in the
 projects this Claude Code session uses. That is the project inferred from the
-hook's `cwd`, as before, plus, when the hook can see this session's Agent Inbox
-server:
+hook's `cwd`, as before (or the project a second config folder's hooks are fixed to, see
+[A second Claude Code config folder](#a-second-claude-code-config-folder)), plus, when
+the hook can see this session's Agent Inbox server:
 
 - the project that server is scoped to now, including one the session chose with
   `register` (which changes the project inside the server only);

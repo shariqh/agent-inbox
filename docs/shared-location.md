@@ -32,6 +32,10 @@ apps like this, this feature may change.
 
 ## Setting it up
 
+Connecting needs the released Mac app, which carries Agent Inbox's own Google client. A Linux package
+or a build from source can't connect yet: there Settings says "This build can’t connect to Google
+Drive. The released Mac app can."
+
 Agent Inbox signs in to Google in your browser. You can do it on the Mac that holds the Inbox or on a
 paired Mac; the browser opens on the Mac you are sitting at.
 
@@ -48,47 +52,6 @@ paired Mac; the browser opens on the Mac you are sitting at.
 
 **Cancel** on the waiting screen stops the sign-in, from either Mac.
 
-A released macOS app may carry Agent Inbox's own Google client; then Connect needs nothing else. If
-Settings shows the two fields, this build has none: it says "This build has no Google client of its
-own." and shows the two fields for your own client straight away. A build from source and the Linux
-packages never have one.
-
-### Your own Google client
-
-You need one only when your build has no Google client of its own, or when you want the sign-in to
-use a Google project you control. In a build that has a client, the two fields are under **Use my own
-Google client**, below **Connect Google Drive**.
-
-1. Open console.cloud.google.com, signed in with the Google account whose Drive should hold the
-   copies. Create a new project just for Agent Inbox. Don't reuse a project another app signs in
-   with: Disconnect would sign that app out too.
-   Expect: the new project's dashboard.
-2. Go to APIs & Services → Library, find "Google Drive API" and press **Enable**.
-   Expect: "API enabled". It costs nothing.
-3. Go to Google Auth Platform. Under Branding, set the app name "Agent Inbox" and your support email.
-   Under Audience, choose External and add your own address under Test users. Under Data access,
-   press Add or remove scopes, tick `.../auth/drive.file` and press Save.
-   Expect: the scope listed under non-sensitive scopes.
-4. Go to Clients → Create client. Choose the application type "Desktop app", give it a name and press
-   Create. Copy the Client ID and the Client secret now. Do not tick "Use this client for an
-   AI-powered agent".
-   Expect: both values on screen.
-5. In Agent Inbox, open Settings → Shared location (and **Use my own Google client**, if it is
-   there). Paste both values and press **Connect Google Drive**, then go on from step 2 above. Google
-   says the app is in testing: press **Continue**, then **Allow**.
-   Expect: "Connected as" and your account.
-6. Once, check with your own account that everything behaves as expected: copies still arrive after
-   you rename the Agent Inbox folder and move it into another folder; the links of files and folders
-   are on drive.google.com or docs.google.com; a new copy's link refuses you when you are signed out.
-7. Later, to stop Google asking you to connect again every week: Audience → Publish app → In
-   production. With only the drive.file permission Google asks for no review; it may ask for a
-   homepage and a privacy policy.
-
-In a build with no Google client of its own, Agent Inbox keeps your own client after Disconnect, so
-**Connect Google Drive** uses it again with nothing to retype; **Replace the client** gives you the
-two fields for another one. In a build that has one, **Connect Google Drive** uses Agent Inbox's
-client unless you fill in both fields under **Use my own Google client**.
-
 ## Using it
 
 On a card, a file whose copy is ready gets a small **Open the shared copy** button beside its chip,
@@ -99,19 +62,10 @@ in the Google Drive app under Agent Inbox.
 You can rename the Agent Inbox folder or move it anywhere in your Drive, and copies follow it. If
 you put it in a shared folder, the people it is shared with see the copies too.
 
-## Testing and In production
-
-While your own Google client is in Testing (its step 3), Google ends the sign-in after 7 days.
-Settings then says "Google needs you to connect again"; copies wait until you press **Connect
-again**, and agents tell you in chat when a copy waits for it. Publishing the app (its step 7) stops
-this. With Agent Inbox's own client, Settings says only "Google needs you to connect again. Copies
-wait until you do."
-
 ## Disconnect
 
 **Disconnect** stops new copies and removes their links from cards. It also tells Google to end
-Agent Inbox's sign-in, and keeps your own client if you used one, so connecting again needs no new
-client.
+Agent Inbox's sign-in.
 
 It does not delete anything in your Drive: copies already there stay until you delete them.
 Connecting again later makes a new Agent Inbox folder.
@@ -134,13 +88,15 @@ Connecting again later makes a new Agent Inbox folder.
 - "That sign-in was replaced by a newer one. Connect again.": Connect was pressed again, here or on
   another Mac, before this sign-in came back. Finish the newer one, or connect again.
 - "Sign-in was refused on Google’s page.": Deny was pressed on Google's page.
-- "Google didn’t accept the client. Check that its type is “Desktop app” and that the ID and secret
-  are copied whole.": your own client is of another type, or a value was cut short when you pasted
-  it. Make a new client of the type "Desktop app".
-- Google's page says access is blocked: with your own client, your address is not under Test users
-  (its step 3).
+- "Google didn’t accept Agent Inbox’s sign-in. Update the app, then try again.": update Agent Inbox
+  on the Mac that holds the Inbox, then press **Connect Google Drive** again.
 - "Your Google account’s admin doesn’t allow this sign-in": a work or school account. Use a personal one.
-- "Google needs you to connect again" every 7 days: your own client is still in Testing (its step 7).
+- "Google needs you to connect again. Copies wait until you do.": Google ended Agent Inbox's sign-in,
+  or it was made with a Google client of your own in an earlier version, which this version no longer
+  uses. Press **Connect again** and choose the same Google account; agents tell you in chat when a
+  copy waits for it.
+- "This build can’t connect to Google Drive. The released Mac app can.": the app that holds this
+  Inbox is a Linux package or a build from source, which can't connect yet.
 - A file does not appear: its project is not ticked, or its card is closed; or it is outside the
   project's folder, Downloads, Desktop, Documents and the temp folders; or it is hidden, not one of
   the 15 types, over 25 MB, the 21st file of its card, or named by a card a hook wrote. Settings gives

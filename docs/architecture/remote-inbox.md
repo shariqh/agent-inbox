@@ -2030,13 +2030,10 @@ counts stay.
 
 **The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's sign-in for installed
 apps, in the browser of the Mac the person sits at, with a loopback redirect and PKCE. The page asks
-that Mac's app to listen on `127.0.0.1` (below, "The sitting Mac"), then `POST connect` with
-`{ redirect_port }` and at most one client choice: the person's own `client_id` and `client_secret`,
-or `client: "built_in"` (the built-in client; `no_client` in a build with none). Both together, or any
-other `client`, is a 400. With no choice the client is the one the sealed file names (an own client,
-so Connect again needs no retyping, or the built-in one, `no_client` in a build with none), and with
-no sealed client the built-in one if this app has it, else `no_client`. The page sends the built-in
-choice from the built-in screen, so a saved own client never hides it. The hub makes a random `state` and PKCE
+that Mac's app to listen on `127.0.0.1` (below, "The sitting Mac"), then `POST connect` with exactly
+`{ redirect_port }`; any other key (a `client_id`, a `client_secret`, a `client`) is a 400. The client
+is always the app's built-in one, and a build with none answers `no_client`: a person never brings a
+Google client of their own (the owner's decision, 2026-12-01). The hub makes a random `state` and PKCE
 verifier (32 random bytes each, base64url), keeps them in memory with the redirect address
 `http://127.0.0.1:<port>`, the client and a deadline 10 minutes away, and answers `{ auth_url,
 expires_at }`; the verifier never leaves the hub. The page hands `auth_url` to its app, which opens
@@ -2050,31 +2047,33 @@ give a refresh token and the drive.file scope, else `no_lasting_signin` (a refre
 with another scope is revoked first). Then the service asks who
 signed in. The authorization code passes through the page: it is useless without the verifier and
 the secret, which only the hub holds. A new Connect replaces a pending sign-in; Disconnect cancels
-it, which is the waiting screen's Cancel. A client typed at Connect goes into the sealed file only
-once its tokens arrive, so a Connect that is refused, cancelled or cut off by a restart leaves the
-old file, the account, the copies, the links and the folder ids as they were.
+it, which is the waiting screen's Cancel. The sealed file is written only once a sign-in's tokens
+arrive, so a Connect that is refused, cancelled or cut off by a restart leaves the old file, the
+account, the copies, the links and the folder ids as they were.
 Memory-only states: `unavailable` (no vault, or an invalid test switch),
 `unreadable` (the sealed file or the Keychain can't be used; the database is not written) and
 `waiting`. A different Google account than the one stored is refused (`other_account`); a token
 received for a sign-in that then fails is revoked. A sign-in made with the built-in client, read by
-a build that has none, asks to connect again. A refresh answering `invalid_grant`, or
+a build that has none, asks to connect again, and so does one a person's own client made (a 3.2.0
+file, or one an earlier build of this change wrote). A refresh answering `invalid_grant`, or
 `invalid_client` (the client deleted or its secret changed; the problem word `bad_client`), or a
 second 401 after a fresh refresh, is `needs_reconnect`: the queue waits, no attempt is counted, and
 the scan still runs. Disconnect first stops the job (its requests in flight are aborted), then
 revokes the token when it can read one (`revoke_failed` when Google answers neither 200 nor 400
-`invalid_token`, which means the token was already dead), drops it from the file and keeps the
-client. When the sealed file or the Keychain can't be read, Disconnect removes the file (unless a
-newer Agent Inbox wrote it) and says `revoke_failed`, since a token that can't be read can't be
-revoked. A Connect straight from `unreadable`, with no Disconnect first, overwrites that file
+`invalid_token`, which means the token was already dead) and drops it from the file; a file a
+person's own client wrote is removed instead (Google's revoke needs only the token). When the sealed
+file or the Keychain can't be read, Disconnect removes the file (unless a newer Agent Inbox wrote it)
+and says `revoke_failed`, since a token that can't be read can't be revoked. A Connect straight from `unreadable`, with no Disconnect first, overwrites that file
 without revoking its token, which is then held nowhere. The access token is cached until a
 minute before it expires, with one shared refresh.
 
-**Secrets.** The person's own client secret and the refresh token are kept only sealed, in
-`shared-location.json` beside the database (`remoteDir()`), written under main's file lock (temp
-file and rename, 0600) and read with `remote.json`'s checks (`src/shared-vault.ts`). Its schema 2
-names the client as `{ kind: 'built_in' }` or `{ kind: 'own', id, secret }` (the secret sealed); a
-schema 1 file (3.2.0) is read as an own client, and a schema above 2 is "newer" and never written
-over. The built-in client is never in the file, the repository, a log, the status or an error: a
+**Secrets.** The refresh token is kept only sealed, in `shared-location.json` beside the database
+(`remoteDir()`), written under main's file lock (temp file and rename, 0600) and read with
+`remote.json`'s checks (`src/shared-vault.ts`). Its schema 2 names the client only as
+`{ kind: 'built_in' }`. A file a person's own client wrote, 3.2.0's schema 1 or a schema 2
+`{ kind: 'own', id, secret }`, reads as kind `own` with its ID and secret dropped: a sign-in that can
+only be renewed (Connect again replaces the file) or disconnected (its token revoked, the file
+removed). A schema above 2 is "newer" and never written over. The built-in client is never in the file, the repository, a log, the status or an error: a
 released macOS app carries `google-client.json` (`{ "schema": 1, "client_id", "client_secret" }`, at
 most 4 KiB) in its resources beside `setup-info.json`, which main reads once at start with
 `readBuiltInClient` (`electron/shared-vault.cjs`; missing or malformed, no built-in client and one
@@ -2199,8 +2198,7 @@ sets it waiting, from 0 attempts, once either differs.
 Logs carry counts and words only.
 
 **Routes and callers.** `createViewer` registers `GET /api/shared-location` (the status: state,
-whether this app has a built-in client, the client (built-in, or the own client's ID), account
-email, root folder link, the sign-in's `expires_at` while waiting, the last problem word, the
+whether this app has a built-in client (`built_in`), account email, root folder link, the sign-in's `expires_at` while waiting, the last problem word, the
 projects, the counts and today's use; never a secret) and `POST /api/shared-location/connect`,
 `/finish`, `/disconnect` and `/projects` through `sharedLocationRoutes`, and
 `GET /api/shared-location/files` beside `/api/links` (the newest 2,000 links with each copy's state,
@@ -2231,12 +2229,10 @@ gate. The page there asks for no secret. The files route is on `REMOTE_ROUTES` t
 
 **The screens.** Settings → Shared location (`public/shared-settings.js`) is drawn on this Mac's page
 and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: Connect
-Google Drive (with a built-in client, whatever was saved before, the own client's two fields behind
-"Use my own Google client", and Connect asks for the built-in client unless both fields are filled;
-without one, "This build has no Google client of its own." and the fields, or with an own client
-saved, "Client ID: <id>", Connect and Replace the client; the secret field is never filled again; a
-sign-in to renew whose built-in client this build lacks shows the no-client line, the fields and
-Connect Google Drive instead of Connect again), the signing-in screen ("Finish in your browser…", the time it waits until, and
+Google Drive (in a build with no built-in client, only "This build can’t connect to Google Drive.
+The released Mac app can." and no control; a sign-in to renew shows "Google needs you to connect
+again. Copies wait until you do." with Connect again and Disconnect, or in a build with no built-in
+client that sentence in place of Connect again), the signing-in screen ("Finish in your browser…", the time it waits until, and
 Cancel; the status every 3 s only while it waits and Settings is open), the projects, the counts, a pause, the failures by
 reason and Disconnect. A file chip or inline file link whose copy has a link gets one small web
 link, "Open the shared copy" (`public/shared-files.js`, from `GET /api/shared-location/files` in

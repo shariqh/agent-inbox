@@ -698,7 +698,8 @@ Before pushing a release tag, configure the repository's `macos-release` environ
 
    The two Google values are optional together: set both, or neither. With both, the
    Developer ID step writes them into the app as its built-in Google client for the shared
-   location; with neither, the release has no built-in client and people paste their own.
+   location; with neither, the release has no built-in client, and its Shared location can't
+   connect to Google Drive.
    Only one of them, or a value of the wrong shape, fails the build. Store them as two
    separate secrets, never as one JSON value.
 

@@ -236,8 +236,8 @@ served by the guarded app itself after every step of the gate, the device's incl
 exactly those through besides `REMOTE_ROUTES`. #634 adds a third, `GET /api/remote/file`, the same
 way (below). The shared location's copies, `GET /api/shared-location/files`, are allowed (read-only).
 **Decision (the owner, 2026-11-30): a paired Mac may see the shared location's status and run its
-setup**, so `GET /api/shared-location` and its three POSTs (`connect`, `disconnect`, `projects`) are
-allowed too, although setup is otherwise refused: the shared location belongs to the Inbox, and the
+setup**, so `GET /api/shared-location` and its four POSTs (`connect`, `finish`, `disconnect`,
+`projects`) are allowed too, although setup is otherwise refused: the shared location belongs to the Inbox, and the
 owner sets it up from his other Mac. The remote app is built with `sharedPaired: true`, so there the
 pairing the gate authenticated is their key and no `X-Agent-Inbox-Shared` header is asked; the remote
 app never holds the gate secret ("A shared location for a card's files").
@@ -2029,18 +2029,32 @@ even after that project is turned off, and that folder is made again if it was b
 Disconnect forgets the account, the folders and every copy and link; the projects and the day's
 counts stay.
 
-**The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's device flow: Connect
-asks for a code, the person enters it on any device, the service polls at Google's interval (+5 s
-for each `slow_down`, doubled after a network error or a 5xx or 429, at most 60 s, ended at the
-deadline), then asks who signed in. A Cancel (Disconnect) while the first request is in flight is
-honoured when it returns (`cancelled`). A client typed at Connect goes into the sealed file only
+**The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's sign-in for installed
+apps, in the browser of the Mac the person sits at, with a loopback redirect and PKCE. The page asks
+that Mac's app to listen on `127.0.0.1` (below, "The sitting Mac"), then `POST connect` with
+`{ redirect_port }`, or with the person's own `client_id` and `client_secret` too. The client is the
+one in the body, else the own client in the sealed file (so Connect again needs no retyping), else
+the app's built-in client, else the problem `no_client`. The hub makes a random `state` and PKCE
+verifier (32 random bytes each, base64url), keeps them in memory with the redirect address
+`http://127.0.0.1:<port>`, the client and a deadline 10 minutes away, and answers `{ auth_url,
+expires_at }`; the verifier never leaves the hub. The page hands `auth_url` to its app, which opens
+it in the browser and catches Google's redirect; the page then sends `POST finish` with `{ state,
+code }`, or `{ state, error }` when Google sent an error. `finish` compares `state` with the pending
+one in constant time; a sign-in replaced, ended, run out or already finishing answers `stale` and
+leaves the pending one as it was, so a newer sign-in started from the other Mac survives an old
+finish. `error=access_denied` ends the sign-in as `denied`, any other error as `refused`. A code is
+exchanged with the verifier, the client's secret and the same redirect address; the exchange must
+give a refresh token and the drive.file scope, else `no_lasting_signin`. Then the service asks who
+signed in. The authorization code passes through the page: it is useless without the verifier and
+the secret, which only the hub holds. A new Connect replaces a pending sign-in; Disconnect cancels
+it, which is the waiting screen's Cancel. A client typed at Connect goes into the sealed file only
 once its tokens arrive, so a Connect that is refused, cancelled or cut off by a restart leaves the
-old file, the account, the copies, the links and the folder ids as they were. The address Google gives for typing the code must be `https` on `google.com`
-or a sub-domain of it (with the test switch, a loopback address), else Connect is `refused`.
+old file, the account, the copies, the links and the folder ids as they were.
 Memory-only states: `unavailable` (no vault, or an invalid test switch),
 `unreadable` (the sealed file or the Keychain can't be used; the database is not written) and
 `waiting`. A different Google account than the one stored is refused (`other_account`); a token
-received for a sign-in that then fails is revoked. A refresh answering `invalid_grant`, or
+received for a sign-in that then fails is revoked. A sign-in made with the built-in client, read by
+a build that has none, asks to connect again. A refresh answering `invalid_grant`, or
 `invalid_client` (the client deleted or its secret changed; the problem word `bad_client`), or a
 second 401 after a fresh refresh, is `needs_reconnect`: the queue waits, no attempt is counted, and
 the scan still runs. Disconnect first stops the job (its requests in flight are aborted), then
@@ -2052,19 +2066,59 @@ revoked. A Connect straight from `unreadable`, with no Disconnect first, overwri
 without revoking its token, which is then held nowhere. The access token is cached until a
 minute before it expires, with one shared refresh.
 
-**Secrets.** The client secret and the refresh token are kept only sealed, in
+**Secrets.** The person's own client secret and the refresh token are kept only sealed, in
 `shared-location.json` beside the database (`remoteDir()`), written under main's file lock (temp
-file and rename, 0600) and read with `remote.json`'s checks (`src/shared-vault.ts`). The vault seam
+file and rename, 0600) and read with `remote.json`'s checks (`src/shared-vault.ts`). Its schema 2
+names the client as `{ kind: 'built_in' }` or `{ kind: 'own', id, secret }` (the secret sealed); a
+schema 1 file (3.2.0) is read as an own client, and a schema above 2 is "newer" and never written
+over. The built-in client is never in the file, the repository, a log, the status or an error: a
+released macOS app carries `google-client.json` (`{ "schema": 1, "client_id", "client_secret" }`, at
+most 4 KiB) in its resources beside `setup-info.json`, which main reads once at start with
+`readBuiltInClient` (`electron/shared-vault.cjs`; missing or malformed, no built-in client and one
+log line without the values) and passes on in the hand-over. A build from source and the Linux
+packages have none. The vault seam
 follows the owner token: `electron/shared-vault.cjs` wraps `safeStorage`, `startInProcess` in
 `electron/main.cjs` sets it under a global symbol only around the in-process import, with the gate
 secret (below) and whether the app is packaged, and `takeHandOver()` takes it once. A spawned or
-reused viewer has none, so there the feature is `unavailable`. The access token, the device code and upload session addresses live only in memory;
-no answer, log or error carries a secret, a token or the device code. `AGENT_INBOX_SHARED_TEST`
+reused viewer has none, so there the feature is `unavailable`. The access token, the PKCE verifier,
+the pending `state` and upload session addresses live only in memory; no answer, log or error
+carries a secret, a token, the verifier or the authorization code. `AGENT_INBOX_SHARED_TEST`
 (exactly `http://127.0.0.1:<port>` or `http://[::1]:<port>`) points every request at the loopback
 stand-in `test/fake-google.ts` and, without a real vault, seals with the test vault; the file
 records both, and a file sealed for the other setup is `unreadable`. For tests and the proof rig
 only: a packaged app ignores it (main's hand-over says `packaged`), so it always talks to Google's
-own endpoints (`sharedSetup` in `src/shared-vault.ts`).
+own endpoints (`sharedSetup` in `src/shared-vault.ts`). With the test switch,
+`AGENT_INBOX_SHARED_TEST_BUILT_IN=1` (exactly) gives the made-up built-in client
+`1234567890-agentinbox.apps.googleusercontent.com`, which only the stand-in knows.
+
+**The sitting Mac** (`electron/sign-in-listener.cjs`). Each window's preload has three sign-in
+methods: `agentInboxShared.signInListen()`, `signInOpen(url)` and `signInCancel()` in the hub's own
+window, beside `gate()` and behind the same guard (the owned window's main frame on the viewer's
+origin); `agentInboxDesk`'s three in a paired Mac's window, where `signInListen()` also spends the
+view's one fresh click or key press (`takeGesture`), so a page cannot start a sign-in by itself. An
+app older than this has none of them, and the page says to update it. `signInListen()` binds a
+one-shot HTTP listener on `127.0.0.1` only, on a random free port, for 10 minutes, one per app (a new
+one closes the one before), and answers `{ port }`. `signInOpen(url)` opens the address only when it
+is exactly `https://accounts.google.com/o/oauth2/v2/auth` plus a query, with no user, password or
+fragment, whose `redirect_uri` is this listener's `http://127.0.0.1:<port>`, `response_type=code`,
+`scope` drive.file only, S256 PKCE with a 43-character challenge, a `state` of 43 to 128 base64url
+characters and a `client_id` by the one client ID rule (`GOOGLE_CLIENT_ID`), each once; else
+`bad_url` and nothing opens. It opens through the app's web-link opener, so Settings → Links holds,
+never in an embedded window. The listener answers only `GET /` whose `Host` is `127.0.0.1:<port>` and
+whose `state` equals the opened address's (compared in constant time); anything else gets an empty
+400 or 404 and ends nothing, so another program on the Mac can neither finish nor end the sign-in.
+The first good request is answered with a fixed page ("You can close this tab and go back to Agent
+Inbox."; after an error, "Sign-in was not finished. You can close this tab and go back to Agent
+Inbox."), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a `default-src 'none'`
+policy, holding nothing from the request, and `signInOpen` resolves once with `{ code, state }`,
+`{ error: 'access_denied' | 'other' }` or `{ problem }` (`bad_url`, `no_listener`, `browser`,
+`timeout`, `cancelled`). The listener closes on its answer, its timeout, Cancel, the closing of the
+window that started it, and quit; its log lines name the host and the outcome word only. With the
+test switch (an unpackaged app), the stand-in's `<origin>/o/oauth2/v2/auth` is taken too and never
+opened in a browser: it gets one plain GET, no redirect followed, and the stand-in plays the browser.
+**The page** calls `signInListen()` first, in the press itself, then `connect`, `signInOpen(auth_url)`
+and `finish`. Any failure closes the listener and, when the hub's pending sign-in is still this
+attempt's (its `expires_at` is the one `connect` gave), cancels it there with `disconnect`.
 
 **The job** (`src/shared-uploader.ts`, `startSharedUploader`), started only by
 `src/viewer-server.ts` when the state is not `unavailable`; the service's changes nudge it. A tick
@@ -2120,21 +2174,21 @@ sets it waiting, from 0 attempts, once either differs.
 Logs carry counts and words only.
 
 **Routes and callers.** `createViewer` registers `GET /api/shared-location` (the status: state,
-client ID, account email, root folder link, the code while waiting, the last problem word, the
-projects, the counts and today's use; never a secret) and `POST
-/api/shared-location/connect`, `/disconnect` and `/projects` through `sharedLocationRoutes`, and
+whether this app has a built-in client, the client (built-in, or the own client's ID), account
+email, root folder link, the sign-in's `expires_at` while waiting, the last problem word, the
+projects, the counts and today's use; never a secret) and `POST /api/shared-location/connect`,
+`/finish`, `/disconnect` and `/projects` through `sharedLocationRoutes`, and
 `GET /api/shared-location/files` beside `/api/links` (the newest 2,000 links with each copy's state,
 reason and link, built per read with an ETag). Without a service they answer `unavailable`. A
 malformed body is 400 `bad_request`; any other refusal is 200 `{ ok: false, reason }`. The status and
-the three POSTs are for the hub's own page: not on `REMOTE_ROUTES`, so the remote entry refuses them,
+the four POSTs are for the hub's own page: not on `REMOTE_ROUTES`, so the remote entry refuses them,
 and on loopback the gate's `Origin` check applies. **Who may call them**: only the app's own window.
 Electron main makes a gate secret at launch (32 random bytes, hex) and hands it to the in-process
 viewer with the vault; it is never served over HTTP (not by `/api/owner`), logged or written to
-disk. Each of the four routes first requires it in the `X-Agent-Inbox-Shared` header, compared with
+disk. Each of the five routes first requires it in the `X-Agent-Inbox-Shared` header, compared with
 `timingSafeEqual`; absent or wrong, the answer is 403 `{ ok: false, reason: 'forbidden' }` and nothing
 else happens. A local program can forge `Host` and `Origin`, so the loopback gate alone does not stop
-it; without the secret it can neither read the code to type, nor connect, disconnect or turn a
-project on. A viewer run without the app has no secret and answers 403 always, except with the test
+it; without the secret it can neither start nor finish a sign-in, disconnect or turn a project on. A viewer run without the app has no secret and answers 403 always, except with the test
 switch, where `AGENT_INBOX_SHARED_TEST_GATE` (at least 32 characters) is the secret. **How the page
 gets it**: one IPC channel, `agent-inbox:shared-gate` in `electron/main.cjs`, answers the secret only
 when the sender is the app window's own webContents, its main frame (no parent), on the local
@@ -2143,17 +2197,19 @@ anyone else (the other Mac's view, a child frame, another origin, a reused viewe
 gets null. The window's preload (`electron/setup-preload.cjs`) exposes it as
 `agentInboxShared.gate()`, passing on only 64 lowercase hex characters; the hub view's preload has no
 such member. `public/shared-settings.js` keeps it in a module variable, never in the DOM, storage, a
-URL or a log, and sends it in the header on the four routes only. A browser has no preload: the
+URL or a log, and sends it in the header on the five routes only. A browser has no preload: the
 status answers 403 and the section says the setup is done in the app. **From a paired Mac**: by the
-owner's decision of 2026-11-30 the four are on `REMOTE_ROUTES`, and the remote app is built with
+owner's decision of 2026-11-30 the five are on `REMOTE_ROUTES`, and the remote app is built with
 `sharedPaired: true`, so behind the remote gate the authenticated pairing is their key and no header
 is asked; the remote app never holds the gate secret, and an unpaired request is refused at the
 gate. The page there asks for no secret. The files route is on `REMOTE_ROUTES` too.
 
 **The screens.** Settings → Shared location (`public/shared-settings.js`) is drawn on this Mac's page
-and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: connect
-(the client ID and a password field never filled again), the code to type (the status every 3 s
-only while a code waits and Settings is open), the projects, the counts, a pause, the failures by
+and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: Connect
+Google Drive (with a built-in client, the own client's two fields behind "Use my own Google client";
+without one, "This build has no Google client of its own." and the fields; the secret field is
+never filled again), the signing-in screen ("Finish in your browser…", the time it waits until, and
+Cancel; the status every 3 s only while it waits and Settings is open), the projects, the counts, a pause, the failures by
 reason and Disconnect. A file chip or inline file link whose copy has a link gets one small web
 link, "Open the shared copy" (`public/shared-files.js`, from `GET /api/shared-location/files` in
 the poll; `docs/architecture/links.md` has the chip's placement). Agents read the copies: `pending` items and rows and a titled `board_get`'s rows gain

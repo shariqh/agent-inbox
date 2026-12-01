@@ -299,7 +299,7 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
     const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth?x=1'
     const answers: unknown[] = [
       { code: '4/0AbC', state: STATE }, { error: 'access_denied' }, { error: 'other' },
-      ...['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled'].map((problem) => ({ problem })),
+      ...['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled', 'interrupted'].map((problem) => ({ problem })),
     ]
     for (const answer of answers) {
       const { exposed, invoke } = loadPreload('electron/remote-preload.cjs', () => ({ ...answer as object, extra: 'x' }))

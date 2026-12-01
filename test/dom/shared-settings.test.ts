@@ -634,6 +634,7 @@ describe('Settings → Shared location: what each control and word says', () => 
     ['no_listener', { open: { problem: 'no_listener' } }, 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.'],
     ['an answer main never gives', { open: { what: 'else' } }, 'The browser couldn’t be opened for the sign-in. Try again.'],
     ['timeout', { open: { problem: 'timeout' } }, 'The sign-in ran out before it was finished. Connect again.'],
+    ['interrupted', { open: { problem: 'interrupted' } }, 'The sign-in was interrupted on this Mac. Connect again.'],
     ['stale', { open: { code: 'c-1', state: 'A'.repeat(43) } }, 'That sign-in was replaced by a newer one. Connect again.'],
     ['denied', { open: 'deny' }, 'Sign-in was refused on Google’s page.'],
     ['another error from Google', { open: { error: 'other' } }, 'Google refused the sign-in. Try again.'],
@@ -654,7 +655,7 @@ describe('Settings → Shared location: what each control and word says', () => 
     expect(posts(seen, 'connect').length).toBe(unready ? 0 : 1)
     expect(posts(seen, 'finish').length).toBe(unready || !['stale', 'denied', 'another error from Google'].includes(name) ? 0 : 1)
     // a sign-in the hub still held for this attempt is cancelled there; one the hub ended is not asked about
-    const held = ['browser', 'bad_url', 'no_listener', 'an answer main never gives', 'timeout', 'stale'].includes(name)
+    const held = ['browser', 'bad_url', 'no_listener', 'an answer main never gives', 'timeout', 'interrupted', 'stale'].includes(name)
     expect(posts(seen, 'disconnect')).toEqual(held ? [{}] : [])
   })
 

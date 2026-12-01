@@ -2104,7 +2104,23 @@ fragment, whose `redirect_uri` is this listener's `http://127.0.0.1:<port>`, `re
 `scope` drive.file only, S256 PKCE with a 43-character challenge, a `state` of 43 to 128 base64url
 characters and a `client_id` by the one client ID rule (`GOOGLE_CLIENT_ID`), each once; else
 `bad_url` and nothing opens. It opens through the app's web-link opener, so Settings → Links holds,
-never in an embedded window. The listener answers only `GET /` whose `Host` is `127.0.0.1:<port>` and
+never in an embedded window. **The hop**: the opener never gets Google's address. A Links rule that
+names a browser app runs `/usr/bin/open -a <app> -- <address>` (on Linux the opener is a child
+process too), and a command line is readable by any local user with `ps`: with the state, the
+challenge and the port, another program could get a code for its own Google account and hand it to
+the listener, and on a first Connect the hub would connect to that account. So main makes a hop
+token (32 random bytes, base64url) and opens `http://127.0.0.1:<port>/go/<token>`, the only address
+that reaches an opener, a command line or a log. The first `GET /go/<token>` (with the same `Host`
+check as `/`) answers `302` to the checked address with `Cache-Control: no-store` and
+`Referrer-Policy: no-referrer` and no body. A second one means two programs have the hop, so the
+sign-in ends at once: the listener closes and `signInOpen` resolves `{ problem: 'interrupted' }`,
+and the page says "The sign-in was interrupted on this Mac. Connect again." and cancels the hub's
+sign-in. The person's browser always asks for the hop, so whichever asks first, the other request
+ends it: the attack fails closed. Any other `/go/…` is a 404 and changes nothing; the redirect to
+`/` is taken with or without the hop served (a browser may have the page cached). What remains: a
+program that wins the race for the hop while the person's browser never opens could finish with its
+own account. A first Connect then shows "Connected as <account>" and copies nothing until a project
+is ticked, and a later Connect with another account is refused (`other_account`). The listener answers only `GET /` whose `Host` is `127.0.0.1:<port>` and
 whose `state` equals the opened address's (compared in constant time); anything else gets an empty
 400 or 404 and ends nothing, so another program on the Mac can neither finish nor end the sign-in.
 The first good request is answered with a fixed page ("You can close this tab and go back to Agent
@@ -2112,10 +2128,11 @@ Inbox."; after an error, "Sign-in was not finished. You can close this tab and g
 Inbox."), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a `default-src 'none'`
 policy, holding nothing from the request, and `signInOpen` resolves once with `{ code, state }`,
 `{ error: 'access_denied' | 'other' }` or `{ problem }` (`bad_url`, `no_listener`, `browser`,
-`timeout`, `cancelled`). The listener closes on its answer, its timeout, Cancel, the closing of the
+`timeout`, `cancelled`, `interrupted`). The listener closes on its answer, its timeout, Cancel, the closing of the
 window that started it, and quit; its log lines name the host and the outcome word only. With the
 test switch (an unpackaged app), the stand-in's `<origin>/o/oauth2/v2/auth` is taken too and never
-opened in a browser: it gets one plain GET, no redirect followed, and the stand-in plays the browser.
+opened in a browser: it gets one plain GET, no redirect followed, no hop, and the stand-in plays the
+browser.
 **The page** calls `signInListen()` first, in the press itself, then `connect`, `signInOpen(auth_url)`
 and `finish`. Any failure closes the listener and, when the hub's pending sign-in is still this
 attempt's (its `expires_at` is the one `connect` gave), cancels it there with `disconnect`.

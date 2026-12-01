@@ -4,7 +4,7 @@
 export type SignInBack =
   | { code: string; state: string }
   | { error: 'access_denied' | 'other' }
-  | { problem: 'bad_url' | 'no_listener' | 'browser' | 'timeout' | 'cancelled' }
+  | { problem: 'bad_url' | 'no_listener' | 'browser' | 'timeout' | 'cancelled' | 'interrupted' }
 
 /**
  * The window preload's bridge: agentInboxShared in the hub's own window (electron/setup-preload.cjs), with

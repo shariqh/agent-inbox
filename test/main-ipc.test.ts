@@ -992,7 +992,7 @@ describe('agentInboxShared: the gate secret’s one bridge (electron/setup-prelo
     const STATE = 'a'.repeat(43)
     const answers: unknown[] = [
       { code: '4/0AbC', state: STATE }, { error: 'access_denied' }, { error: 'other' },
-      ...['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled'].map((problem) => ({ problem })),
+      ...['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled', 'interrupted'].map((problem) => ({ problem })),
     ]
     for (const answer of answers) {
       const { shared, invoke } = loadPreload(() => ({ ...answer as object, extra: 'x' }))

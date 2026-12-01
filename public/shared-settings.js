@@ -23,7 +23,7 @@ const MB = 1024 * 1024
 // the problems about what was typed: they go when a field is edited
 const TYPED = new Set(['no_client', 'bad_client_id', 'bad_client_secret'])
 // what the sitting Mac's signInOpen answers when no code came back, as a problem word
-const OPEN_PROBLEMS = { browser: 'browser', bad_url: 'browser', no_listener: 'listen', timeout: 'expired', cancelled: null }
+const OPEN_PROBLEMS = { browser: 'browser', bad_url: 'browser', no_listener: 'listen', timeout: 'expired', interrupted: 'interrupted', cancelled: null }
 const STATES = new Set(['unavailable', 'unreadable', 'disconnected', 'waiting', 'connected', 'needs_reconnect'])
 
 const WORDS = {
@@ -52,6 +52,7 @@ const PROBLEMS = {
   no_bridge: 'Update Agent Inbox on this Mac to connect from here.',
   listen: 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.',
   browser: 'The browser couldn’t be opened for the sign-in. Try again.',
+  interrupted: 'The sign-in was interrupted on this Mac. Connect again.',
   stale: 'That sign-in was replaced by a newer one. Connect again.',
   blocked: 'Your Google account’s admin doesn’t allow this sign-in.',
   no_lasting_signin: 'Google didn’t give a lasting sign-in. Try again.',

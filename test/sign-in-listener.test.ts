@@ -3,13 +3,18 @@
 // test runs the module on a real loopback socket with a fake opener and fake timers: no browser, no
 // Google, no Electron.
 import { EventEmitter } from 'node:events'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { createRequire } from 'node:module'
-import { afterEach, describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as Listener from '../electron/sign-in-listener.cjs'
+import { scratchDir } from './scratch.js'
 
+const require = createRequire(import.meta.url)
 const { AUTH_ADDRESS, LIFETIME_MS, createSignInListener, signInAddress, testOriginFor } =
-  createRequire(import.meta.url)('../electron/sign-in-listener.cjs') as typeof Listener
+  require('../electron/sign-in-listener.cjs') as typeof Listener
+const { openWebLink } = require('../electron/link-open.cjs') as typeof import('../electron/link-open.cjs')
 
 const STATE = 'S'.repeat(20) + '-_' + 'a'.repeat(21)
 const CHALLENGE = 'C'.repeat(43)
@@ -79,6 +84,17 @@ function world(options: { testOrigin?: string | null; opener?: (url: string) => 
 }
 
 const owner = () => new EventEmitter()
+
+/** The one address the opener received: the hop on this listener, holding nothing of Google's address. */
+function onlyHop(w: { opened: string[] }, port: number): string {
+  expect(w.opened).toHaveLength(1)
+  const hop = w.opened[0]!
+  expect(hop).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/go/[A-Za-z0-9_-]{43}$`))
+  expect(hop).not.toMatch(/state|code_challenge|accounts\.google\.com|client_id|redirect_uri/)
+  expect(hop).not.toContain(STATE)
+  expect(hop).not.toContain(CHALLENGE)
+  return hop
+}
 
 afterEach(() => {
   for (const w of worlds.splice(0)) w.module.closeAll()
@@ -172,8 +188,11 @@ describe('createSignInListener: the one-shot listener', () => {
     expect(LIFETIME_MS).toBe(10 * 60_000)
     const opening = w.module.open(me, address(port))
     await new Promise((resolve) => setImmediate(resolve))
-    expect(w.opened).toEqual([address(port)])
+    // the opener gets the hop on this listener, never Google's address
+    const hop = onlyHop(w, port)
     expect(w.fetched).toEqual([])
+    const hopped = await hit(port, new URL(hop).pathname, { host: `127.0.0.1:${port}` })
+    expect(hopped).toMatchObject({ status: 302, headers: { location: address(port) } })
     const page = await hit(port, `/?state=${STATE}&code=4%2F0AbC-xyz&scope=x`)
     expect(await opening).toEqual({ code: '4/0AbC-xyz', state: STATE })
     expect(page).toMatchObject({ status: 200 })
@@ -192,7 +211,8 @@ describe('createSignInListener: the one-shot listener', () => {
     expect(w.timers.pending.size).toBe(0)
     // the log names the host and the outcome word, never the code, the state or the address
     expect(w.logs.join('\n')).toContain('127.0.0.1')
-    expect(w.logs.join('\n')).not.toMatch(/AbC|SSSS|aaaa|oauth2|accounts\.google/)
+    expect(w.logs.join('\n')).not.toMatch(/AbC|SSSS|aaaa|oauth2|accounts\.google|\/go\//)
+    expect(w.logs.join('\n')).not.toContain(hop.split('/go/')[1])
     // used: a second open is no_listener
     expect(await w.module.open(me, address(port))).toEqual({ problem: 'no_listener' })
   })
@@ -378,6 +398,142 @@ describe('createSignInListener: the one-shot listener', () => {
     }
   })
 
+  // Fix round 1, item 1: Google's address (state, challenge, port) never reaches an opener, where a
+  // Settings → Links rule puts it on a command line any local user can read with ps. The opener gets
+  // http://127.0.0.1:<port>/go/<token>, and the listener sends the browser on to Google from there.
+  describe('the hop', () => {
+    async function opened() {
+      const w = world()
+      const me = owner()
+      const { port } = (await w.module.listen(me))!
+      let settled: unknown = 'pending'
+      const opening = w.module.open(me, address(port)).then((value) => { settled = value; return value })
+      await new Promise((resolve) => setImmediate(resolve))
+      const hop = onlyHop(w, port)
+      return { w, me, port, hop, path: new URL(hop).pathname, opening, settled: () => settled }
+    }
+
+    it('the first GET of the hop is a 302 to the checked address, with no-store and no-referrer and no body', async () => {
+      const { port, path, opening, settled } = await opened()
+      const answer = await hit(port, path)
+      expect(answer).toMatchObject({ status: 302, body: '' })
+      if (!('headers' in answer)) throw new Error('no answer')
+      expect(answer.headers).toMatchObject({ location: address(port), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+      expect(settled()).toBe('pending')
+      expect(await hit(port, `/?state=${STATE}&code=after-hop`)).toMatchObject({ status: 200 })
+      expect(await opening).toEqual({ code: 'after-hop', state: STATE })
+    })
+
+    it('a second GET of the hop ends the sign-in with interrupted and closes the listener', async () => {
+      const { w, port, path, opening } = await opened()
+      expect(await hit(port, path)).toMatchObject({ status: 302 })
+      const second = await hit(port, path)
+      expect(second).toMatchObject({ status: 400, body: '' })
+      expect(await opening).toEqual({ problem: 'interrupted' })
+      expect(await hit(port, `/?state=${STATE}&code=c`)).toEqual({ error: 'ECONNREFUSED' })
+      expect(w.timers.pending.size).toBe(0)
+      expect(w.logs.join('\n')).toContain('interrupted')
+    })
+
+    it('another token is a 404 and the sign-in goes on', async () => {
+      const { port, path, hop, opening, settled } = await opened()
+      const token = hop.split('/go/')[1]!
+      const other = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A')
+      for (const stray of [`/go/${other}`, '/go/', '/go/x', `/go/${token}x`, `/go/${token}/`, `/go/${token.slice(1)}`, `/go${token}`]) {
+        const answer = await hit(port, stray)
+        expect(answer, stray).toMatchObject({ status: 404, body: '' })
+      }
+      expect(settled()).toBe('pending')
+      expect(await hit(port, path)).toMatchObject({ status: 302 })
+      expect(await hit(port, `/?state=${STATE}&code=c`)).toMatchObject({ status: 200 })
+      expect(await opening).toEqual({ code: 'c', state: STATE })
+    })
+
+    it('a wrong Host or another method on the hop is refused without ending it, and the hop still serves once', async () => {
+      const { port, path, opening, settled } = await opened()
+      for (const [how, status] of [
+        [{ host: `localhost:${port}` }, 400], [{ host: 'evil.example.com' }, 400], [{ host: `127.0.0.1:${port + 1}` }, 400],
+        [{ method: 'POST' }, 400], [{ method: 'HEAD' }, 400],
+      ] as Array<[Parameters<typeof hit>[2], number]>) {
+        expect(await hit(port, path, how), JSON.stringify(how)).toMatchObject({ status })
+      }
+      expect(settled()).toBe('pending')
+      expect(await hit(port, path)).toMatchObject({ status: 302, headers: { location: address(port) } })
+      expect(await hit(port, `/?state=${STATE}&code=c`)).toMatchObject({ status: 200 })
+      expect(await opening).toEqual({ code: 'c', state: STATE })
+    })
+
+    it('the redirect works before any hop request (the browser may have the page cached)', async () => {
+      const { port, path, opening } = await opened()
+      expect(await hit(port, `/?state=${STATE}&code=c`)).toMatchObject({ status: 200 })
+      expect(await opening).toEqual({ code: 'c', state: STATE })
+      expect(await hit(port, path)).toEqual({ error: 'ECONNREFUSED' })
+    })
+
+    it('before the address is opened there is no hop', async () => {
+      const w = world()
+      const me = owner()
+      const { port } = (await w.module.listen(me))!
+      expect(await hit(port, `/go/${'A'.repeat(43)}`)).toMatchObject({ status: 404 })
+      const opening = w.module.open(me, address(port))
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(await hit(port, new URL(onlyHop(w, port)).pathname)).toMatchObject({ status: 302 })
+      await hit(port, `/?state=${STATE}&code=c`)
+      expect(await opening).toEqual({ code: 'c', state: STATE })
+    })
+
+    it('each open makes a new hop token', async () => {
+      const tokens = new Set<string>()
+      for (let i = 0; i < 3; i++) {
+        const { port, hop, opening } = await opened()
+        tokens.add(hop.split('/go/')[1]!)
+        await hit(port, `/?state=${STATE}&code=c`)
+        await opening
+      }
+      expect(tokens.size).toBe(3)
+    })
+
+    // The reviewer's scenario (argv-leak.cjs, inject.mts): a Links rule names a browser app, so the
+    // app runs /usr/bin/open -a <app> -- <address>. The arguments must hold only the hop.
+    it('with a Links rule naming a browser app, the spawn’s arguments hold no state and no challenge', async () => {
+      const root = scratchDir('sign-in-hop-')
+      const app = join(root, 'Browser.app')
+      mkdirSync(join(app, 'Contents'), { recursive: true })
+      writeFileSync(join(app, 'Contents', 'Info.plist'), '<plist/>')
+      const spawned: Array<{ command: string; args: string[] }> = []
+      const spawnImpl = (command: string, args: string[]) => {
+        spawned.push({ command, args })
+        const child = Object.assign(new EventEmitter(), { unref: () => {} })
+        queueMicrotask(() => { child.emit('spawn'); child.emit('exit', 0) })
+        return child
+      }
+      const external: string[] = []
+      const shell = { openExternal: async (url: string) => { external.push(url) } }
+      const rules = { web: { handler: 'app', app }, markdown: { handler: 'default' }, types: [] }
+      const timers = fakeTimers()
+      const module = createSignInListener({
+        createServer,
+        openWebLink: (url: string) => openWebLink(url, shell as never, { readRules: async () => rules as never, platform: 'darwin', spawnImpl: spawnImpl as never }),
+        setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+      })
+      worlds.push({ module })
+      const me = owner()
+      const { port } = (await module.listen(me))!
+      const opening = module.open(me, address(port))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1), { timeout: 2_000 })
+      expect(external).toEqual([])
+      const [{ command, args }] = spawned as [{ command: string; args: string[] }]
+      expect(command).toBe('/usr/bin/open')
+      expect(args.slice(0, 3)).toEqual(['-a', realpathSync(app), '--'])
+      expect(args).toHaveLength(4)
+      onlyHop({ opened: [args[3]!] }, port)
+      const line = args.join(' ')
+      for (const leak of [STATE, CHALLENGE, 'state=', 'code_challenge', 'accounts.google.com', 'redirect_uri', CLIENT]) expect(line).not.toContain(leak)
+      await hit(port, `/?state=${STATE}&code=c`)
+      expect(await opening).toEqual({ code: 'c', state: STATE })
+    })
+  })
+
   describe('the test switch', () => {
     const ORIGIN = 'http://127.0.0.1:4555'
 
@@ -392,6 +548,8 @@ describe('createSignInListener: the one-shot listener', () => {
       expect(w.fetched).toHaveLength(1)
       expect(w.fetched[0]![0]).toBe(url)
       expect(w.fetched[0]![1]).toMatchObject({ method: 'GET', redirect: 'manual' })
+      // no hop in test mode
+      expect(await hit(port, `/go/${'A'.repeat(43)}`)).toMatchObject({ status: 404 })
       await hit(port, `/?state=${STATE}&code=fake-code`)
       expect(await opening).toEqual({ code: 'fake-code', state: STATE })
       expect(w.fetched).toHaveLength(1)

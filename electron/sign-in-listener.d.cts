@@ -11,7 +11,7 @@ export const LIFETIME_MS: number
 export type SignInAnswer =
   | { code: string; state: string }
   | { error: 'access_denied' | 'other' }
-  | { problem: 'bad_url' | 'no_listener' | 'browser' | 'timeout' | 'cancelled' }
+  | { problem: 'bad_url' | 'no_listener' | 'browser' | 'timeout' | 'cancelled' | 'interrupted' }
 
 /** The webContents that asked: only it may open or cancel, and its `destroyed` event closes the listener. */
 export interface SignInOwner {

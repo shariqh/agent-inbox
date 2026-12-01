@@ -56,7 +56,7 @@ const SHARED_GATE = /^[0-9a-f]{64}$/
 const SIGN_IN_URL_MAX = 2048
 const SIGN_IN_STATE = /^[A-Za-z0-9_-]{43,128}$/
 const SIGN_IN_CODE = /^[\x21-\x7e]{1,512}$/
-const SIGN_IN_PROBLEMS = new Set(['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled'])
+const SIGN_IN_PROBLEMS = new Set(['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled', 'interrupted'])
 const SIGN_IN_BAD_URL = Object.freeze({ problem: 'bad_url' })
 const signInPort = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) && Number.isInteger(value.port)
   && value.port >= 1024 && value.port <= 65535 ? { port: value.port } : null)

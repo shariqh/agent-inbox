@@ -16,13 +16,20 @@
 // sign-in. The page it answers holds nothing from the request. The log names the host and the outcome
 // word only, never the code, the state or the address.
 //
+// The hop: Google's address carries the state, the challenge and this port, and a Settings → Links rule
+// that names a browser puts the opened address on a command line (`open -a <app> -- <address>`), where
+// any local user reads it with ps. So the opener never gets it: it gets `http://127.0.0.1:<port>/go/<token>`
+// (32 random bytes), and the first GET of that answers 302 to Google's address. A second GET of the hop
+// means two programs have it, so the sign-in ends at once with `interrupted`: whichever asks first, the
+// person's own browser always asks too, and the attack fails closed. Any other `/go/…` is a 404.
+//
 // With the test switch (AGENT_INBOX_SHARED_TEST, an unpackaged app only), the stand-in for Google's
 // address is taken too, and it is never opened in a browser: it gets ONE plain GET, no redirect
 // followed, and the stand-in then plays the browser.
 //
 // Policy only, with every dependency injected (the server factory, the opener, the fetch, the timers
 // and the clock), so test/sign-in-listener.test.ts runs on a real loopback socket with no browser.
-const { createHash, timingSafeEqual } = require('node:crypto')
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto')
 const http = require('node:http')
 const { GOOGLE_CLIENT_ID, sharedTestOrigin } = require('./shared-vault.cjs')
 
@@ -40,6 +47,8 @@ const ERROR = /^[\x21-\x7e]{1,200}$/
 const TEST_GET_MS = 5_000
 // the parameters each must appear exactly once
 const ONCE = ['client_id', 'redirect_uri', 'response_type', 'scope', 'code_challenge', 'code_challenge_method', 'state']
+const HOP_PREFIX = '/go/'
+const HOP = /^[A-Za-z0-9_-]{43}$/
 
 const page = (sentence) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Agent Inbox</title>'
   + '<style>body{font:16px -apple-system,system-ui,sans-serif;margin:4em auto;max-width:32em;text-align:center}</style>'
@@ -55,6 +64,7 @@ const PAGE_HEADERS = Object.freeze({
   Connection: 'close',
 })
 const REFUSAL_HEADERS = Object.freeze({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' })
+const HOP_HEADERS = Object.freeze({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Length': '0', Connection: 'close' })
 
 const digest = (text) => createHash('sha256').update(text, 'utf8').digest()
 
@@ -142,6 +152,7 @@ function createSignInListener(options) {
     } catch {
       return refuse(res, 400)
     }
+    if (url.pathname.startsWith(HOP_PREFIX)) return hop(entry, req, res, url.pathname.slice(HOP_PREFIX.length))
     if (url.pathname !== '/') return refuse(res, 404)
     if (req.method !== 'GET' || req.headers.host !== `${HOST}:${entry.port}`) return refuse(res, 400)
     if (entry.expected === null || now() > entry.deadline) return refuse(res, 400)
@@ -158,6 +169,20 @@ function createSignInListener(options) {
     res.once('close', () => finish(entry, answer.code === undefined ? 'error' : 'code', answer))
     res.writeHead(200, PAGE_HEADERS)
     res.end(answer.code === undefined ? PAGE_ERROR : PAGE_CODE)
+  }
+
+  // The hop: the first GET sends the browser on to Google's address; a second one ends the sign-in.
+  function hop(entry, req, res, token) {
+    if (entry.hop === null || !HOP.test(token) || !timingSafeEqual(digest(token), entry.hop)) return refuse(res, 404)
+    if (req.method !== 'GET' || req.headers.host !== `${HOST}:${entry.port}` || now() > entry.deadline) return refuse(res, 400)
+    if (entry.hopped) {
+      entry.answered = true
+      res.once('close', () => finish(entry, 'interrupted', { problem: 'interrupted' }))
+      return refuse(res, 400)
+    }
+    entry.hopped = true
+    res.writeHead(302, { ...HOP_HEADERS, Location: entry.href })
+    res.end()
   }
 
   // ONE plain GET to the stand-in's address: no redirect followed, the answer read and dropped
@@ -185,7 +210,7 @@ function createSignInListener(options) {
       return new Promise((resolve) => {
         const entry = {
           owner, server: null, port: null, timer: null, deadline: now() + LIFETIME_MS, expected: null,
-          opened: false, answered: false, closed: false, settle: null, gone: null,
+          href: null, hop: null, hopped: false, opened: false, answered: false, closed: false, settle: null, gone: null,
         }
         entry.gone = () => finish(entry, 'closed', { problem: 'cancelled' })
         current = entry
@@ -228,7 +253,14 @@ function createSignInListener(options) {
       }
       entry.expected = digest(address.state)
       const answer = new Promise((resolve) => { entry.settle = resolve })
-      const started = address.test ? await testGet(address.href) : await browser(address.href)
+      let started
+      if (address.test) started = await testGet(address.href)
+      else {
+        const token = randomBytes(32).toString('base64url')
+        entry.href = address.href
+        entry.hop = digest(token)
+        started = await browser(`http://${HOST}:${entry.port}${HOP_PREFIX}${token}`)
+      }
       if (!started) finish(entry, 'browser', { problem: 'browser' })
       return answer
     },

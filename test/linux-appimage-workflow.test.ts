@@ -131,6 +131,7 @@ describe('Linux x64 AppImage workflow', () => {
     expect(workflow).not.toContain('ubuntu-22.04-arm')
     expect(workflow).not.toContain('linux-arm64')
     expect(workflow).not.toContain('secrets.')
+    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     expect(workflow).not.toMatch(/gh release|release create|release upload/)
 
@@ -209,6 +210,7 @@ describe('Linux arm64 AppImage workflow', () => {
     expect(workflow).toContain('architecture: arm64')
     expect(workflow).toContain('squashfs-tools=1:4.5-3build1')
     expect(workflow).not.toContain('secrets.')
+    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     expect(workflow).not.toMatch(/gh release|release create|release upload/)
 

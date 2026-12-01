@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -959,6 +960,25 @@ describe('notarized macOS release workflow', () => {
     expect(render('').status).not.toBe(0)
   })
 
+  // The built-in Google client reaches one step of the one job that signs the app, and no
+  // other job, workflow or platform.
+  it('passes the Google client only to the Developer ID assemble step', () => {
+    const workflow = readFileSync(protectedPath, 'utf8')
+    const sign = workflow.slice(workflow.indexOf('  sign-developer-id:'), workflow.indexOf('  notarize-and-finalize:'))
+    const step = stepBlock(sign, 'Re-finalize the exact thin app with Developer ID')
+    for (const name of ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET']) {
+      expect(step).toContain(`          ${name}: \${{ secrets.${name} }}\n`)
+      expect(workflow.split(name).length - 1, name).toBe(2)
+    }
+    expect(step).toContain('npm run package:macos --')
+    expect(step).toContain('--mode developer-id')
+    const workflows = join(root, '.github', 'workflows')
+    for (const file of readdirSync(workflows)) {
+      if (file === 'macos-release-protected.yml') continue
+      expect(readFileSync(join(workflows, file), 'utf8'), file).not.toMatch(/GOOGLE_OAUTH|google-client/i)
+    }
+  })
+
   it('confines Apple secrets to protected jobs and names no secret in artifact paths', () => {
     const inputs = readFileSync(inputsPath, 'utf8')
     const workflow = readFileSync(protectedPath, 'utf8')
@@ -969,6 +989,8 @@ describe('notarized macOS release workflow', () => {
       'APPLE_DEVELOPER_ID_P12_BASE64',
       'APPLE_DEVELOPER_ID_P12_PASSWORD',
       'APPLE_NOTARY_PRIVATE_KEY_BASE64',
+      'GOOGLE_OAUTH_CLIENT_ID',
+      'GOOGLE_OAUTH_CLIENT_SECRET',
     ]))
     expect(secretRefs.filter((name) => name === 'AGENT_INBOX_UPDATE_PRIVATE_KEY_BASE64'))
       .toHaveLength(1)

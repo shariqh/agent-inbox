@@ -13,15 +13,15 @@ const declared = (el: Element) => [...document.styleSheets].flatMap((sheet) => [
   .map((rule) => rule.style.cssText).join(' ')
 
 const SIGN_IN = 'wDJB-ZQ<b>9'
-const status = (state: 'waiting' | 'connected') => ({
-  available: true, kind: 'google-drive', label: 'Google Drive', state, client: { id: '1-a.apps.googleusercontent.com' },
+const status = (state: 'waiting' | 'connected' | 'disconnected') => ({
+  available: true, kind: 'google-drive', label: 'Google Drive', state, client: state === 'disconnected' ? null : { id: '1-a.apps.googleusercontent.com' },
   account: { email: 'owner@example.com' }, folder: null, problem: null,
   code: state === 'waiting' ? { user_code: SIGN_IN, address: 'https://www.google.com/device', expires_in: 1800, expires_at: '2026-11-30T12:05:00.000Z' } : null,
   projects: { all: false, names: ['alpha'] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
   today: { files: 0, bytes: 0, files_limit: 300, bytes_limit: 524288000 }, paused: null,
 })
 
-async function draw(state: 'waiting' | 'connected'): Promise<HTMLElement> {
+async function draw(state: 'waiting' | 'connected' | 'disconnected'): Promise<HTMLElement> {
   attachStylesheet()
   const host = document.createElement('div')
   document.body.append(host)
@@ -61,5 +61,26 @@ describe('Settings → Shared location, as drawn', () => {
     inToggle.append(toggle)
     document.body.append(inToggle)
     expect(declared(toggle)).toContain('accent-color: var(--app-accent)')
+  })
+
+  it('draws the Client ID and Client secret inputs as the app draws the Add a file type input', async () => {
+    const section = await draw('disconnected')
+    const fields = section.querySelector('.shared-body')!
+    const links = document.createElement('form')
+    links.className = 'link-add-type'
+    links.innerHTML = '<label for="link-add-type-input">Add a file type</label><input id="link-add-type-input" type="text">'
+    document.body.append(links)
+    const own = (el: Element, property: string) => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && el.matches(rule.selectorText) && rule.style.getPropertyValue(property) !== '')
+      .map((rule) => rule.style.getPropertyValue(property)).pop()
+    const reference = links.querySelector('input')!
+    for (const property of ['border-radius', 'padding', 'border', 'background', 'color', 'font-size']) expect(own(reference, property), property).toBeTruthy()
+    expect(own(reference, 'border')).toContain('var(--app-border)')
+    for (const id of ['shared-client-id', 'shared-client-secret']) {
+      const input = fields.querySelector<HTMLInputElement>(`#${id}`)!
+      for (const property of ['border-radius', 'padding', 'border', 'background', 'color', 'font-size']) expect(own(input, property), `${id} ${property}`).toBe(own(reference, property))
+      expect(own(input, 'width'), id).toBe('100%')
+    }
+    expect(fields.querySelector<HTMLInputElement>('#shared-client-secret')!.type).toBe('password')
   })
 })

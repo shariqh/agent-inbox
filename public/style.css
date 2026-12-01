@@ -1578,7 +1578,7 @@ a.link-file-action { text-decoration: none; }
 /* A fixed third column, so a row without Remove keeps its select in line. */
 .link-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 220px) 76px; align-items: center; gap: 10px; }
 .link-rule-label { font-size: 12.5px; overflow-wrap: anywhere; }
-.link-rule select, .link-add-type input {
+.link-rule select, .link-add-type input, .shared-field input {
   min-width: 0;
   padding: 6px 9px;
   border: 1px solid var(--app-border);
@@ -1588,7 +1588,7 @@ a.link-file-action { text-decoration: none; }
   font: inherit;
   font-size: 12.5px;
 }
-.link-rule select:focus, .link-add-type input:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 24%, transparent); outline-offset: 1px; border-color: var(--app-focus); }
+.link-rule select:focus, .link-add-type input:focus, .shared-field input:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 24%, transparent); outline-offset: 1px; border-color: var(--app-focus); }
 .link-rule-remove, .link-add-type button { padding: 5px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; font-size: 12px; cursor: pointer; }
 .link-add-type { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .link-add-type label { font-size: 12.5px; }
@@ -1627,6 +1627,7 @@ a.link-file-action { text-decoration: none; }
 .shared-what > summary { width: fit-content; font-size: var(--fs-meta); color: var(--app-text-soft); cursor: pointer; }
 .shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .shared-field { display: grid; gap: var(--sp-1); max-width: 420px; margin: var(--sp-2) 0; font-size: var(--fs-body); }
+.shared-field input { width: 100%; }
 .shared-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .shared-check input { accent-color: var(--app-accent); }
 .shared-settings p.shared-code { margin: var(--sp-2) 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 26px; font-weight: 600; letter-spacing: .12em; user-select: text; }

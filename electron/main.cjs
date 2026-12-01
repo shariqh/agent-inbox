@@ -1328,11 +1328,15 @@ function spawnViewer() {
   // Prefer the Node binary that launched npm (Node 24 under `fnm exec --using=24 npm run electron`).
   // Bare `node` from PATH may be Node 26+, which cannot load better-sqlite3 — see CLAUDE.md.
   const nodeBin = process.env.npm_node_execpath || 'node'
+  // The shared location's test switch is an unpackaged app's (sharedSetup in the viewer): a spawned viewer has
+  // no hand-over to say packaged, so a packaged app never passes it on.
+  const env = { ...process.env, AGENT_INBOX_OWNER_TOKEN: OWNER_TOKEN }
+  if (app.isPackaged) for (const name of Object.keys(env)) if (name.startsWith('AGENT_INBOX_SHARED_TEST')) delete env[name]
   // cwd must be the repo root: viewer-server serves static files from ./public.
   const child = spawn(nodeBin, [entry], {
     cwd: REPO_ROOT,
     stdio: ['ignore', 'inherit', 'inherit'],
-    env: { ...process.env, AGENT_INBOX_OWNER_TOKEN: OWNER_TOKEN },
+    env,
   })
   child.on('error', (err) => {
     console.error(`[agent-inbox] failed to spawn viewer (${nodeBin}): ${err.message}`)

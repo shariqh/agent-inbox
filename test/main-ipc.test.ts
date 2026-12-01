@@ -132,7 +132,7 @@ const windowFor: { value: unknown } = { value: null }
 
 // `importer`: the viewer's dynamic import, which code built by `new Function` cannot run under vitest,
 // is routed to it, so startInProcess can be driven with a scratch entry
-function loadMain(importer?: (url: string) => Promise<unknown>) {
+function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<string, unknown> = {}) {
   const handlers = new Map<string, Handler>()
   const other: string[] = []
   const calls: string[] = []
@@ -180,7 +180,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>) {
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const run = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', '__importViewer', `${source}\n;return (code) => eval(code)`) as
     (...args: unknown[]) => (code: string) => unknown
-  const evaluate = run((id: string) => (id === 'electron' ? electron : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {}, importer)
+  const evaluate = run((id: string) => (id === 'electron' ? electron : Object.hasOwn(modules, id) ? modules[id] : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {}, importer)
   return { handlers, other, calls, evaluate, nativeTheme }
 }
 
@@ -903,11 +903,37 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
     expect(main).toContain('signIn: () => signInListener,')
   })
 
-  it('a spawned viewer gets no vault: its environment is the owner token alone on top of main’s', () => {
+  it('a spawned viewer gets no vault: its environment is the owner token on top of main’s', () => {
     const main = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8')
     const spawn = main.slice(main.indexOf('function spawnViewer() {'), main.indexOf('\n}\n', main.indexOf('function spawnViewer() {')))
-    expect(spawn).toContain('    env: { ...process.env, AGENT_INBOX_OWNER_TOKEN: OWNER_TOKEN },\n')
-    expect(spawn).not.toMatch(/vault|shared/i)
+    expect(spawn).toContain('AGENT_INBOX_OWNER_TOKEN: OWNER_TOKEN')
+    expect(spawn).not.toMatch(/vault/i)
+  })
+
+  // Fix round 1, item 3: the test switch is for an unpackaged app; a packaged app's fallback viewer never gets it.
+  it('a packaged app’s spawned viewer carries no AGENT_INBOX_SHARED_TEST* variable; an unpackaged one keeps them', () => {
+    const spawned: Array<Record<string, string | undefined>> = []
+    const childProcess = {
+      ...createRequire(MAIN)('node:child_process'),
+      spawn: (_command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {
+        spawned.push(options.env)
+        return { on: () => {} }
+      },
+    }
+    const switches = {
+      AGENT_INBOX_SHARED_TEST: 'http://127.0.0.1:4555', AGENT_INBOX_SHARED_TEST_GATE: 'g'.repeat(40), AGENT_INBOX_SHARED_TEST_BUILT_IN: '1',
+      AGENT_INBOX_SHARED_TESTING: 'x', OTHER_SETTING: 'kept',
+    }
+    for (const packaged of [true, false]) {
+      const fresh = loadMain(undefined, { 'node:child_process': childProcess })
+      fresh.evaluate(`app.isPackaged = ${packaged}; Object.assign(process.env, ${JSON.stringify(switches)})`)
+      fresh.evaluate('spawnViewer()')
+      const env = spawned.at(-1)!
+      expect(env.OTHER_SETTING).toBe('kept')
+      expect(env.AGENT_INBOX_OWNER_TOKEN).toBe(fresh.evaluate('OWNER_TOKEN'))
+      const tests = Object.keys(env).filter((name) => name.startsWith('AGENT_INBOX_SHARED_TEST')).sort()
+      expect(tests, `packaged: ${packaged}`).toEqual(packaged ? [] : Object.keys(switches).filter((name) => name !== 'OTHER_SETTING').sort())
+    }
   })
 
   it('sets the hand-over (the vault, the gate secret, packaged) before the viewer’s import and removes it after, also when the import throws', async () => {

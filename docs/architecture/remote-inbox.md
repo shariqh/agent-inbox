@@ -2090,7 +2090,8 @@ carries a secret, a token, the verifier or the authorization code. `AGENT_INBOX_
 stand-in `test/fake-google.ts` and, without a real vault, seals with the test vault; the file
 records both, and a file sealed for the other setup is `unreadable`. For tests and the proof rig
 only: a packaged app ignores it (main's hand-over says `packaged`), so it always talks to Google's
-own endpoints (`sharedSetup` in `src/shared-vault.ts`). With the test switch,
+own endpoints (`sharedSetup` in `src/shared-vault.ts`), and the viewer a packaged app spawns when the
+in-process one fails gets no `AGENT_INBOX_SHARED_TEST*` variable (`spawnViewer` in `electron/main.cjs`). With the test switch,
 `AGENT_INBOX_SHARED_TEST_BUILT_IN=1` (exactly) gives the made-up built-in client
 `1234567890-agentinbox.apps.googleusercontent.com`, which only the stand-in knows.
 

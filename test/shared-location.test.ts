@@ -237,6 +237,34 @@ describe('Connect and finish (§5.1, §8.1)', () => {
     expect(clientOf(await start(r, {}))).toBe(FAKE_CLIENT.id)
   })
 
+  // Fix round 1, item 2: the page asks for the built-in client by name, so a saved own client never hides it.
+  it('client "built_in" picks the built-in client even with an own client on file, and is no_client in a build with none', async () => {
+    const r = rig({ builtIn: FAKE_BUILT_IN })
+    const own = await start(r, client)
+    expect(await r.shared.finish(await browser(own.auth_url))).toMatchObject({ state: 'connected', client: { kind: 'own', id: FAKE_CLIENT.id } })
+    await r.shared.disconnect()
+    expect(r.shared.status()).toMatchObject({ client: { kind: 'own', id: FAKE_CLIENT.id }, built_in: true })
+    // neither choice: the sealed own client
+    expect(clientOf(await start(r, {}))).toBe(FAKE_CLIENT.id)
+    // choice 2: the built-in one, by name
+    const builtIn = await start(r, { client: 'built_in' })
+    expect(clientOf(builtIn)).toBe(FAKE_BUILT_IN.id)
+    expect(await r.shared.finish(await browser(builtIn.auth_url))).toMatchObject({ state: 'connected', client: { kind: 'built_in' } })
+    expect(readSealedFile(fileOf(r))).toMatchObject({ ok: true, value: { client: { kind: 'built_in' } } })
+    await r.shared.disconnect()
+    // neither choice now: the sealed built-in client
+    expect(clientOf(await start(r, {}))).toBe(FAKE_BUILT_IN.id)
+
+    // a build with no built-in client: by name it is no_client, and the sealed own client is not used instead
+    const none = rig()
+    const theirs = await start(none, client)
+    await none.shared.finish(await browser(theirs.auth_url))
+    await none.shared.disconnect()
+    expect(await none.shared.connect({ redirect_port: port(), client: 'built_in' })).toEqual({ ok: false, reason: 'no_client' })
+    expect(none.shared.status()).toMatchObject({ state: 'disconnected', problem: 'no_client' })
+    expect(clientOf(await start(none, {}))).toBe(FAKE_CLIENT.id)
+  })
+
   it('a sign-in runs out after 10 minutes: expired, and a late finish is stale with no exchange', async () => {
     const r = rig()
     const started = await start(r)
@@ -364,7 +392,11 @@ describe('Connect and finish refusals (§9.3)', () => {
     const r = rig({ builtIn: FAKE_BUILT_IN })
     for (const body of [null, [], 'x', {}, client, { redirect_port: 1023 }, { redirect_port: 65536 }, { redirect_port: '4000' }, { redirect_port: 4000.5 }, { redirect_port: -1 },
       { redirect_port: 4000, client_id: FAKE_CLIENT.id }, { redirect_port: 4000, client_secret: 'x' }, { redirect_port: 4000, client_id: 1, client_secret: 'x' },
-      { redirect_port: 4000, extra: 1 }, { ...client, redirect_port: 4000, extra: 1 }, { redirect_port: 4000, client_id: 'a'.repeat(2001), client_secret: 'x' }]) {
+      { redirect_port: 4000, extra: 1 }, { ...client, redirect_port: 4000, extra: 1 }, { redirect_port: 4000, client_id: 'a'.repeat(2001), client_secret: 'x' },
+      // at most one client choice, and "built_in" is the only named one
+      { ...client, redirect_port: 4000, client: 'built_in' }, { redirect_port: 4000, client_id: FAKE_CLIENT.id, client: 'built_in' },
+      { redirect_port: 4000, client: 'own' }, { redirect_port: 4000, client: 'BUILT_IN' }, { redirect_port: 4000, client: '' },
+      { redirect_port: 4000, client: true }, { redirect_port: 4000, client: null }, { redirect_port: 4000, client: { kind: 'built_in' } }]) {
       expect(await r.shared.connect(body), JSON.stringify(body)).toEqual({ ok: false, reason: 'bad_request' })
     }
     expect(r.shared.status()).toMatchObject({ problem: null, state: 'disconnected' })

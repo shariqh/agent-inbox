@@ -2032,9 +2032,12 @@ counts stay.
 **The sign-in** (`src/shared-location.ts`, `createSharedLocation`). Google's sign-in for installed
 apps, in the browser of the Mac the person sits at, with a loopback redirect and PKCE. The page asks
 that Mac's app to listen on `127.0.0.1` (below, "The sitting Mac"), then `POST connect` with
-`{ redirect_port }`, or with the person's own `client_id` and `client_secret` too. The client is the
-one in the body, else the own client in the sealed file (so Connect again needs no retyping), else
-the app's built-in client, else the problem `no_client`. The hub makes a random `state` and PKCE
+`{ redirect_port }` and at most one client choice: the person's own `client_id` and `client_secret`,
+or `client: "built_in"` (the built-in client; `no_client` in a build with none). Both together, or any
+other `client`, is a 400. With no choice the client is the one the sealed file names (an own client,
+so Connect again needs no retyping, or the built-in one, `no_client` in a build with none), and with
+no sealed client the built-in one if this app has it, else `no_client`. The page sends the built-in
+choice from the built-in screen, so a saved own client never hides it. The hub makes a random `state` and PKCE
 verifier (32 random bytes each, base64url), keeps them in memory with the redirect address
 `http://127.0.0.1:<port>`, the client and a deadline 10 minutes away, and answers `{ auth_url,
 expires_at }`; the verifier never leaves the hub. The page hands `auth_url` to its app, which opens
@@ -2223,9 +2226,12 @@ gate. The page there asks for no secret. The files route is on `REMOTE_ROUTES` t
 
 **The screens.** Settings → Shared location (`public/shared-settings.js`) is drawn on this Mac's page
 and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: Connect
-Google Drive (with a built-in client, the own client's two fields behind "Use my own Google client";
-without one, "This build has no Google client of its own." and the fields; the secret field is
-never filled again), the signing-in screen ("Finish in your browser…", the time it waits until, and
+Google Drive (with a built-in client, whatever was saved before, the own client's two fields behind
+"Use my own Google client", and Connect asks for the built-in client unless both fields are filled;
+without one, "This build has no Google client of its own." and the fields, or with an own client
+saved, "Client ID: <id>", Connect and Replace the client; the secret field is never filled again; a
+sign-in to renew whose built-in client this build lacks shows the no-client line, the fields and
+Connect Google Drive instead of Connect again), the signing-in screen ("Finish in your browser…", the time it waits until, and
 Cancel; the status every 3 s only while it waits and Settings is open), the projects, the counts, a pause, the failures by
 reason and Disconnect. A file chip or inline file link whose copy has a link gets one small web
 link, "Open the shared copy" (`public/shared-files.js`, from `GET /api/shared-location/files` in

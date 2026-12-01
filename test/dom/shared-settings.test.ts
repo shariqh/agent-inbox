@@ -349,7 +349,7 @@ describe('Settings → Shared location', () => {
     await until(() => lines().includes('Connected as owner@example.com'), 'connected')
     expect(order).toEqual(['listen', 'connect', 'open', 'finish'])
     expect(main.signInListen.mock.calls).toEqual([[]])
-    expect(posts(seen, 'connect')).toEqual([{ redirect_port: catcher.port }])
+    expect(posts(seen, 'connect')).toEqual([{ redirect_port: catcher.port, client: 'built_in' }])
     expect(main.opened).toHaveLength(1)
     expect(new URL(main.opened[0]!).searchParams.get('client_id')).toBe(FAKE_BUILT_IN.id)
     const [finished] = posts(seen, 'finish')
@@ -392,7 +392,72 @@ describe('Settings → Shared location', () => {
     type(idField(), '')
     expect(again.open).toBe(true)
     await press('Connect Google Drive')
-    expect(posts(seen, 'connect').at(-1)).toEqual({ redirect_port: catcher.port })
+    expect(posts(seen, 'connect').at(-1)).toEqual({ redirect_port: catcher.port, client: 'built_in' })
+  })
+
+  // Fix round 1, item 2: which client each screen's press asks the hub for.
+  it('with a built-in client and an own client saved before: the built-in screen, no Client ID line or Replace; empty fields ask for the built-in client by name', async () => {
+    const r = builtInRig()
+    await connected(r)
+    await driven(r.shared.disconnect())
+    expect(r.shared.status()).toMatchObject({ state: 'disconnected', built_in: true, client: { kind: 'own', id: FAKE_CLIENT.id } })
+    const seen = await boot(r, { main: mainSide({ open: 'hold' }) })
+    expect(lines()).toEqual([])
+    expect(buttons()).toEqual(['Connect Google Drive'])
+    expect(section()!.textContent).not.toContain('Client ID:')
+    expect(body().querySelector('details.shared-own')).not.toBeNull()
+    await press('Connect Google Drive')
+    expect(posts(seen, 'connect')).toEqual([{ redirect_port: catcher.port, client: 'built_in' }])
+    expect(lines()[0]).toBe(FINISH)
+    await press('Cancel')
+    await until(() => order.includes('cancel'), 'the listener closed')
+    await settle()
+    // both fields: the person's own client from them
+    await openOwn()
+    type(idField(), FAKE_CLIENT.id)
+    type(secretField(), FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    expect(posts(seen, 'connect').at(-1)).toEqual({ redirect_port: catcher.port, client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret })
+  })
+
+  it('no built-in client and an own client saved: Connect Google Drive asks for the saved client (no choice), Replace sends the fields', async () => {
+    const r = rig()
+    await connected(r)
+    await driven(r.shared.disconnect())
+    const main = mainSide({ open: 'hold' })
+    const seen = await boot(r, { main })
+    expect(lines()).toEqual(['Not connected.', `Client ID: ${FAKE_CLIENT.id}`])
+    expect(buttons()).toEqual(['Connect Google Drive', 'Replace the client'])
+    await press('Connect Google Drive')
+    expect(posts(seen, 'connect')).toEqual([{ redirect_port: catcher.port }])
+    expect(new URL(main.opened[0]!).searchParams.get('client_id')).toBe(FAKE_CLIENT.id)
+  })
+
+  it('needs_reconnect with the built-in client in a build that has none: the no-client line, the fields and help, Connect Google Drive with the fields, and Disconnect', async () => {
+    const first = builtInRig()
+    await connected(first, {})
+    setSharedConnection(db!, { state: 'needs_reconnect' })
+    // the same database and sealed file, read by a build with no built-in client
+    const r = rig(testVault(), first.dir)
+    expect(r.shared.status()).toMatchObject({ state: 'needs_reconnect', client: { kind: 'built_in' }, built_in: false })
+    const seen = await boot(r, { main: mainSide() })
+    expect(lines().slice(0, 2)).toEqual([NO_CLIENT, HELP])
+    expect(lines()).not.toContain('Google needs you to connect again. Copies wait until you do.')
+    expect(labels().slice(0, 2)).toEqual(['Client ID', 'Client secret'])
+    expect(buttons().slice(0, 2)).toEqual(['Connect Google Drive', 'Disconnect'])
+    expect(buttons()).not.toContain('Connect again')
+    // one field alone: the field's problem
+    type(idField(), FAKE_CLIENT.id)
+    await press('Connect Google Drive')
+    expect(lines()[0]).toBe('That client secret doesn’t look right. Copy it again from Google Cloud.')
+    type(secretField(), FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    await until(() => lines().includes('Connected as owner@example.com'), 'connected')
+    expect(posts(seen, 'connect')).toEqual([
+      { redirect_port: catcher.port, client_id: FAKE_CLIENT.id, client_secret: '' },
+      { redirect_port: catcher.port, client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret },
+    ])
+    expect(r.shared.status().client).toEqual({ kind: 'own', id: FAKE_CLIENT.id })
   })
 
   it('no built-in client: its line, the two fields and the help; Connect sends them once, the secret field never fills again; then the browser, until it comes back', async () => {

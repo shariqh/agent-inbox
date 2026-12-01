@@ -330,7 +330,8 @@ export function renderSharedSettings(host, {
     el.addEventListener('click', onPress)
     return el
   }
-  // Connect, with the person's own client from the fields (both empty: the hub's choice of client)
+  // Connect, with the person's own client from the fields; both empty send what the screen gives
+  // (the built-in client by name, or no choice: the client the sealed file names)
   const connectButton = (fields) => button('Connect Google Drive', 'connect', () => void signIn(fields ? fields.connect() : {}))
   const link = (label, url) => {
     const safe = safeHttpUrl(url)
@@ -370,7 +371,7 @@ export function renderSharedSettings(host, {
     problemLine = null
   }
 
-  function clientFields() {
+  function clientFields(empty = {}) {
     const id = make('input')
     id.type = 'text'
     id.id = 'shared-client-id'
@@ -396,16 +397,19 @@ export function renderSharedSettings(host, {
       const clientId = id.value.trim()
       const clientSecret = secret.value.trim()
       secret.value = ''
-      return clientId === '' && clientSecret === '' ? {} : { client_id: clientId, client_secret: clientSecret }
+      return clientId === '' && clientSecret === '' ? empty : { client_id: clientId, client_secret: clientSecret }
     }
     return { els: [field(id, 'Client ID'), field(secret, 'Client secret'), make('p', 'setup-hint', WORDS.help)], connect }
   }
 
-  // not connected: with a built-in client, Connect and the own client behind a disclosure; without
-  // one, a line saying so, then the fields and Connect
+  // not connected: with a built-in client, Connect (the built-in client by name) and the own client
+  // behind a disclosure; without one, a line saying so, then the fields and Connect
   function notConnected(s) {
-    const fields = clientFields()
-    if (s.built_in !== true) return [make('p', '', WORDS.noBuiltIn), ...fields.els, actions(connectButton(fields))]
+    if (s.built_in !== true) {
+      const fields = clientFields()
+      return [make('p', '', WORDS.noBuiltIn), ...fields.els, actions(connectButton(fields))]
+    }
+    const fields = clientFields({ client: 'built_in' })
     const own = make('details', 'shared-own')
     own.open = ownOpen
     own.append(make('summary', '', WORDS.ownClient), ...fields.els)
@@ -480,14 +484,18 @@ export function renderSharedSettings(host, {
       problemLine = problem
       problemWord = word
     }
-    // the person's own client on file: Connect uses it again, or the fields replace it
+    // the person's own client on file: Connect uses it again, or the fields replace it (a build with a
+    // built-in client shows its own screen instead, whatever was saved)
     const ownClient = isRecord(s.client) && s.client.kind === 'own' && typeof s.client.id === 'string' ? s.client.id : null
+    const ownOnFile = ownClient !== null && s.built_in !== true
+    // signed in with a built-in client this build does not have
+    const builtInGone = isRecord(s.client) && s.client.kind === 'built_in' && s.built_in !== true
     if (state === 'unreadable') {
       body.append(make('p', '', WORDS.unreadable), ...notConnected(s))
-    } else if (state === 'disconnected' && ownClient !== null && replacing) {
+    } else if (state === 'disconnected' && ownOnFile && replacing) {
       const fields = clientFields()
       body.append(make('p', '', WORDS.notConnected), ...fields.els, actions(connectButton(fields)))
-    } else if (state === 'disconnected' && ownClient !== null) {
+    } else if (state === 'disconnected' && ownOnFile) {
       body.append(make('p', '', WORDS.notConnected), make('p', '', `Client ID: ${ownClient}`), actions(
         connectButton(null),
         button('Replace the client', 'replace', () => { replacing = true; paint() }),
@@ -504,6 +512,11 @@ export function renderSharedSettings(host, {
         body.append(make('p', 'shared-account', email === null ? 'Connected' : `Connected as ${email}`))
         if (confirming) body.append(...disconnectButtons())
         else body.append(actions(link('Open the folder', s.folder), ...disconnectButtons()))
+      } else if (builtInGone) {
+        const fields = clientFields()
+        body.append(make('p', '', WORDS.noBuiltIn), ...fields.els)
+        if (confirming) body.append(...disconnectButtons())
+        else body.append(actions(connectButton(fields), ...disconnectButtons()))
       } else {
         body.append(make('p', '', ownClient === null ? WORDS.reconnectBuiltIn : WORDS.reconnect))
         if (confirming) body.append(...disconnectButtons())

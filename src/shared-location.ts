@@ -46,7 +46,7 @@ export interface SharedLocation {
   readonly provider: SharedProvider
   state(): SharedLocationState
   status(): SharedStatus
-  /** `{ redirect_port, client_id?, client_secret? }`: the address for the browser, and when the sign-in runs out */
+  /** `{ redirect_port }` plus `client_id` and `client_secret`, or `client: 'built_in'`: the address for the browser, and when the sign-in runs out */
   connect(body: unknown): Promise<{ ok: true; auth_url: string; expires_at: string } | Refusal>
   /** `{ state, code }` or `{ state, error }`: the status once the sign-in it belongs to has ended, else `stale` */
   finish(body: unknown): Promise<SharedStatus | Refusal>
@@ -94,11 +94,13 @@ export function hubDay(ms: number): string {
 const isObject = (body: unknown): body is Record<string, unknown> => body !== null && typeof body === 'object' && !Array.isArray(body)
 const keysAre = (body: Record<string, unknown>, keys: string[]): boolean => Object.keys(body).sort().join() === keys.join()
 const shortText = (value: unknown): value is string => typeof value === 'string' && value.length <= 2000
-function parseConnect(body: unknown): { redirect_port: number; client_id?: string; client_secret?: string } | null {
+// at most one client choice: the person's own from the fields, or the built-in one by name; neither is the sealed file's
+function parseConnect(body: unknown): { redirect_port: number; client_id?: string; client_secret?: string; client?: 'built_in' } | null {
   if (!isObject(body)) return null
   const port = body.redirect_port
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535) return null
   if (keysAre(body, ['redirect_port'])) return { redirect_port: port }
+  if (keysAre(body, ['client', 'redirect_port'])) return body.client === 'built_in' ? { redirect_port: port, client: 'built_in' } : null
   return keysAre(body, ['client_id', 'client_secret', 'redirect_port']) && shortText(body.client_id) && shortText(body.client_secret)
     ? { redirect_port: port, client_id: body.client_id, client_secret: body.client_secret } : null
 }
@@ -217,10 +219,16 @@ export function createSharedLocation(o: {
       problem = reason
       return { ok: false, reason }
     }
-    // the client: the one in the body, else the own one on file, else this app's built-in one
+    // the client: the one in the body, or the built-in one by name; else the one the sealed file names (an own
+    // client, or the built-in one), and with none on file this app's built-in one
     let next: SharedClient
     let nextSaved: SavedClient
-    if (asked.client_id !== undefined && asked.client_secret !== undefined) {
+    if (asked.client === 'built_in') {
+      if (builtIn === null) return refuse('no_client')
+      if (!vault!.available()) return refuse('no_keychain')
+      next = builtIn
+      nextSaved = { kind: 'built_in' }
+    } else if (asked.client_id !== undefined && asked.client_secret !== undefined) {
       if (!provider.clientIdOk(asked.client_id)) return refuse('bad_client_id')
       if (!SECRET.test(asked.client_secret)) return refuse('bad_client_secret')
       let sealedSecret: string

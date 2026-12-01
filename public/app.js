@@ -322,6 +322,7 @@ let contextEditorFor = null
 let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
+let openRowCardScrollTop = 0 // the wide card scrolls as a whole
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
 let lastInteractionScrollAt = null // bounded inspector/page scroll activity; never a suspension
@@ -419,6 +420,7 @@ function noteInspectorScroll(id, card) {
   if (openRowId !== id) return
   if (card.classList.contains('nrow-card-head')) openRowHeadScrollTop = card.scrollTop
   else if (card.classList.contains('nrow-card-compose')) openRowComposeScrollTop = card.scrollTop
+  else if (card.classList.contains('nrow-card')) openRowCardScrollTop = card.scrollTop
   else openRowScrollTop = card.scrollTop
   noteScrollActivity()
 }
@@ -553,6 +555,7 @@ function setOpenRow(id, { resume = true } = {}) {
     openRowScrollTop = 0
     openRowHeadScrollTop = 0
     openRowComposeScrollTop = 0
+    openRowCardScrollTop = 0
     clearScrollActivity()
     contextEditorFor = null // each ask opens at rest (answerEl)
   }
@@ -8348,6 +8351,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
     openRowScrollTop = cardScrollHost(openCard).scrollTop
     openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
     openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
+    openRowCardScrollTop = openCard.scrollTop
   }
   // §13: this rebuilds every row from scratch (poll tick or user action) — capture
   // this BEFORE the list gets cleared below, since clearing a focused element's
@@ -8436,6 +8440,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       const compose = restoredCard.querySelector('.nrow-card-compose')
       if (head) head.scrollTop = openRowHeadScrollTop
       if (compose) compose.scrollTop = openRowComposeScrollTop
+      restoredCard.scrollTop = openRowCardScrollTop
     }
     if (restoredRow && openRowViewportTop !== null) {
       const viewportDelta = restoredRow.getBoundingClientRect().top - openRowViewportTop
@@ -8992,11 +8997,18 @@ function rowCardBodyEl(entry, m, nowMs) {
     if (noteEditorEl) compose.appendChild(noteEditorEl)
     body.appendChild(compose)
   }
-  for (const host of body.children) {
+  for (const host of [body, ...body.children]) {
     const trackScroll = () => noteInspectorScroll(m.id, host)
     host.addEventListener('wheel', trackScroll, { passive: true })
     host.addEventListener('scroll', trackScroll, { passive: true })
   }
+  // In a wide window the card scrolls as a whole under its pinned head: a control Tab reaches is never left under it
+  body.addEventListener('focusin', (ev) => {
+    const target = ev.target
+    if (!(target instanceof Element) || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
+    const hidden = head.getBoundingClientRect().bottom - target.getBoundingClientRect().top
+    if (hidden > 0) body.scrollTop -= hidden + 8
+  })
   return body
 }
 

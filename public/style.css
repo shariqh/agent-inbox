@@ -1441,16 +1441,13 @@ body.ask-front .inspector-resizer { display: block; }
   background: var(--app-surface);
   box-shadow: var(--app-shadow);
 }
-.nrow-card-head { display: flex; flex: 0 0 auto; max-height: 40%; overflow-y: auto; overscroll-behavior: contain; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 8px; }
+.nrow-card-head { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 8px; }
 .nrow-card-head > div { display: grid; min-width: 0; gap: 3px; }
 .nrow-card-head > div > span { color: var(--app-text-soft); font-size: 11px; overflow-wrap: anywhere; }
-.nrow-card-scroll { min-width: 0; min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+.nrow-card-scroll { min-width: 0; flex: 0 0 auto; }
 .nrow-card-compose {
   flex: 0 0 auto;
-  max-height: min(50%, 360px);
   margin-top: 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding-top: 12px;
   border-top: 1px solid var(--app-border);
   background: var(--app-surface);
@@ -1463,22 +1460,14 @@ body.ask-front .inspector-resizer { display: block; }
 .nrow-card-compose .reply-input { background: var(--app-bg); }
 .nrow-card-close { display: grid; flex: 0 0 auto; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--app-border); border-radius: 7px; background: var(--app-surface); color: var(--app-text); font-size: 20px; cursor: pointer; }
 .nrow-card:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 34%, transparent); outline-offset: 2px; }
-/* UX pass, slice 1 (from the real app's screens): the open ask hugs its content, so the question, its one
-   line, Details and the answers read top to bottom with no empty band between them. It may grow to the
-   same margin from the window's foot as from its side. The card has no fixed height, so the question's cap
-   is a share of the tallest the card can be (--card-max), not of the card. When the parts do not fit,
-   the closed Details gives way first (it scrolls in place and keeps a line), then the answers, which keep
-   a floor; an opened Details shares the room with the answers. The floors are shares of --card-max too,
-   so a short window cannot push a part out of the card.
-   These sit here, not in the slice's block at the end of the file, because the one responsive block below
-   has to come after them: it lays the card out again for tablet and phone. */
-.nrow-card { --card-max: calc(100dvh - 144px); bottom: auto; max-height: var(--card-max); padding: var(--sp-5) 24px; }
-.nrow-card-head { max-height: calc(var(--card-max) * .4); }
-/* the weight is large on purpose: until Details is down to its line, the answers give up less than a pixel */
-.nrow-card-scroll { flex: 0 100000 auto; min-height: min(44px, calc(var(--card-max) * .12)); }
-/* opened, Details is what the person is reading: it shares the room with the answers instead of giving it all up */
-.nrow-card-scroll:has(.card-context[open]) { flex-shrink: 1; }
-.nrow-card-compose { flex: 0 1 auto; min-height: min(120px, calc(var(--card-max) * .3)); max-height: none; margin-top: var(--sp-4); padding-top: var(--sp-4); }
+/* The open ask in a wide window is one scroll area: the card. It hugs its content up to --card-max, and past
+   that the card scrolls as a whole, its parts at their natural height in reading order, none shrinking or
+   scrolling on its own. The head (title, project, close) stays pinned and capped; the scrollbar lies in the
+   card's own padding. The one responsive block below has to come after this: it lays the card out again
+   for tablet and phone. */
+.nrow-card { --card-max: calc(100dvh - 144px); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 24px var(--sp-5); }
+.nrow-card-head { position: sticky; top: 0; z-index: 3; max-height: calc(var(--card-max) * .3); overflow-y: auto; overscroll-behavior: contain; padding-top: var(--sp-5); background: var(--app-surface); }
+.nrow-card-compose { margin-top: var(--sp-4); padding-top: var(--sp-4); }
 /* More and an item's own actions share one quiet line while More is closed and ends the answer area */
 .nrow-card-compose:has(> .options > .disposition-menu:last-child:not([open])) > .actions { margin-top: -44px; justify-content: flex-end; pointer-events: none; }
 .nrow-card-compose:has(> .options > .disposition-menu:last-child:not([open])) > .actions > * { pointer-events: auto; }
@@ -3196,6 +3185,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
       overflow: visible;
       overscroll-behavior: auto;
     }
+    .nrow-card-head { position: static; padding-top: 0; background: none; }
   }
   .nrow-owner { display: inline-flex; }
   /* the desktop card's one-line footer (More beside the actions) is not for the inline card or the phone sheet */
@@ -3284,15 +3274,19 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
       display: flex;
       margin: 0;
       overflow: hidden;
+      scrollbar-gutter: auto;
       padding: 0;
       border: 0;
       border-radius: 0;
       background: var(--app-surface);
     }
     .nrow-card-head {
+      position: static;
       display: flex;
       min-height: 62px;
       max-height: 40%;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       flex: 0 0 auto;
       align-items: flex-start;
       justify-content: space-between;
@@ -3321,6 +3315,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
       min-height: 0;
       flex: 1 1 auto;
       overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 16px 14px 32px;
       scroll-padding-block-end: 32px;
     }

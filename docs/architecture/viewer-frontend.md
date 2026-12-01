@@ -134,11 +134,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   open. Show a part after the click, on keyboard focus (`pressedAt` is null), or from
   what the person typed.
 - The open ask in a wide window is as tall as its content, up to `--card-max` on
-  `.nrow-card`. Its head is capped by a share of `--card-max`, because a share of an
-  auto-height card is no cap; when the parts do not fit, Details (`.nrow-card-scroll`)
-  gives way first and the answers after it, each down to a floor. These rules sit
-  beside the card's base rules, ahead of the one responsive block, which lays the
-  card out again for the inline card and the phone sheet.
+  `.nrow-card`, and past that the card itself is the one scroll area: its head, the
+  Details part (`.nrow-card-scroll`) and the answers (`.nrow-card-compose`) keep their
+  natural height in reading order and none of them shrinks or scrolls alone. The head
+  stays pinned, capped by a share of `--card-max` (a share of an auto-height card is no
+  cap), and the card's scrollbar lies in its own padding. A focused control is never
+  left under the pinned head (`focusin` in `rowCardBodyEl`). These rules sit beside the
+  card's base rules, ahead of the one responsive block, which lays the card out again
+  for the inline card and the phone sheet.
 - An answer area is built in the order it is drawn (`answerEl`, and `rowAnswerEl`
   outside the compact surface): the answers, the editor, then More,
   with a task's "I've done my part" first on its line. Do not reorder it with CSS

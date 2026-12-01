@@ -30,7 +30,7 @@ const rule = (selector: string, source = block) => {
 }
 // the open card's wide-window layout sits beside its base rules, ahead of the one responsive block
 const responsiveAt = css.indexOf('@media (max-width: 1279px)')
-const wide = css.slice(css.indexOf('/* UX pass, slice 1 (from the real app'), responsiveAt)
+const wide = css.slice(css.indexOf('/* The open ask in a wide window is one scroll area'), responsiveAt)
 const press = (el: Element) => el.dispatchEvent(new window.Event('pointerdown', { bubbles: true }))
 const release = (el: Element) => el.dispatchEvent(new window.Event('pointerup', { bubbles: true }))
 
@@ -376,18 +376,43 @@ describe('the Inbox list row (UX ask, point 4)', () => {
 })
 
 describe('the open card in a wide window (UX ask, from the real app)', () => {
-  it('hugs its content up to a height it names, and caps the question by that height, not by the card’s', () => {
+  it('hugs its content up to a height it names, and caps the pinned head by that height, not by the card’s', () => {
     expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
     // a share of an auto-height card is no cap at all
-    expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.4\)/)
+    expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.3\)/)
     expect(rule('.nrow-card-head', wide)).not.toMatch(/%/)
   })
 
-  it('lets Details give way before the answers, and keeps a floor under each', () => {
-    expect(rule('.nrow-card-scroll', wide)).toMatch(/flex:\s*0 100000 auto;[^}]*min-height:\s*min\(44px, calc\(var\(--card-max\) \* \.12\)\)/)
-    expect(rule('.nrow-card-compose', wide)).toMatch(/flex:\s*0 1 auto;[^}]*min-height:\s*min\(120px, calc\(var\(--card-max\) \* \.3\)\)/)
-    // opened, Details is being read: it shares the room instead of shrinking to its line
-    expect(rule('.nrow-card-scroll:has(.card-context[open])', wide)).toMatch(/flex-shrink:\s*1/)
+  it('is one scroll area: the card scrolls as a whole and its parts keep their natural height', () => {
+    expect(rule('.nrow-card', wide)).toMatch(/overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/)
+    // no part shrinks, scrolls or sits behind a floor of its own; the old sharing is gone
+    expect(wide).not.toMatch(/100000/)
+    expect(wide).not.toMatch(/\.card-context\[open\]/)
+    expect(wide).not.toMatch(/\.nrow-card-scroll\s*\{/)
+    expect(wide).not.toMatch(/\.nrow-card-compose\s*\{[^}]*(?:min-height|max-height|overflow)/)
+    const base = css.slice(0, css.indexOf('/* The open ask in a wide window is one scroll area'))
+    expect(rule('.nrow-card-scroll', base)).toMatch(/flex:\s*0 0 auto/)
+    expect(rule('.nrow-card-scroll', base)).not.toMatch(/overflow|min-height|max-height/)
+    expect(rule('.nrow-card-compose', base.slice(base.indexOf('.nrow-card-compose {')))).toMatch(/flex:\s*0 0 auto/)
+    expect(rule('.nrow-card-compose', base.slice(base.indexOf('.nrow-card-compose {')))).not.toMatch(/overflow|min-height|max-height/)
+    expect(rule('.nrow-card-head', base)).not.toMatch(/overflow|max-height/)
+  })
+
+  it('pins the head, with room above it for its own padding so the title never touches the card’s edge', () => {
+    expect(rule('.nrow-card-head', wide)).toMatch(/position:\s*sticky;\s*top:\s*0;[^}]*background:\s*var\(--app-surface\)/)
+    expect(rule('.nrow-card-head', wide)).toMatch(/padding-top:\s*var\(--sp-5\)/)
+    expect(rule('.nrow-card', wide)).toMatch(/padding:\s*0 24px var\(--sp-5\)/)
+  })
+
+  it('puts the head, the Details part and the answers in one card, in reading order', async () => {
+    db = freshDb()
+    const id = question(db, { context: 'Why this matters.\n'.repeat(25) })
+    await bootApp(db)
+    click(row(id))
+    await settle()
+    const card = row(id)!.querySelector('.nrow-card')!
+    expect([...card.children].map((el) => el.className)).toEqual(['nrow-card-head', 'nrow-card-scroll', 'nrow-card-compose'])
+    expect(card.querySelectorAll(':scope > .nrow-card-compose .opt-detail')).toHaveLength(2)
   })
 
   it('leaves the phone sheet, which has a height, its own cap on the question', () => {

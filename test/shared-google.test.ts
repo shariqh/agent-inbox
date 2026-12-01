@@ -216,6 +216,23 @@ describe('the sign-in requests', () => {
     }
   })
 
+  // Fix round 1, item 3: a lasting token with the wrong scope is not kept, so it is not left live at Google either.
+  it('the exchange: a refresh token that came with the wrong scope is revoked before no_lasting_signin', async () => {
+    await fresh()
+    const start = drive.startSignIn(FAKE_CLIENT, { redirectUri: REDIRECT })
+    const back = await allow(start.url)
+    fake.fail({ route: 'token', count: 1, scope: 'https://www.googleapis.com/auth/drive.readonly' })
+    expect(await word(drive.completeSignIn(FAKE_CLIENT, { code: back.get('code')!, verifier: start.verifier, redirectUri: REDIRECT }))).toBe('no_lasting_signin')
+    expect(fake.state().log.filter((entry) => entry.path === '/revoke')).toEqual([{ method: 'POST', path: '/revoke', bearer: false }])
+    expect(fake.state().refresh_tokens).toBe(0)
+    // a revoke that fails still says no_lasting_signin
+    const again = drive.startSignIn(FAKE_CLIENT, { redirectUri: REDIRECT })
+    const second = await allow(again.url)
+    fake.fail({ route: 'token', count: 1, scope: 'https://www.googleapis.com/auth/drive.readonly' })
+    fake.fail({ route: 'revoke', count: 1, status: 503 })
+    expect(await word(drive.completeSignIn(FAKE_CLIENT, { code: second.get('code')!, verifier: again.verifier, redirectUri: REDIRECT }))).toBe('no_lasting_signin')
+  })
+
   it('the stand-in plays the browser for a refusal: error=access_denied and the state, no code', async () => {
     await fresh()
     const start = drive.startSignIn(FAKE_CLIENT, { redirectUri: REDIRECT })

@@ -2047,7 +2047,8 @@ one in constant time; a sign-in replaced, ended, run out or already finishing an
 leaves the pending one as it was, so a newer sign-in started from the other Mac survives an old
 finish. `error=access_denied` ends the sign-in as `denied`, any other error as `refused`. A code is
 exchanged with the verifier, the client's secret and the same redirect address; the exchange must
-give a refresh token and the drive.file scope, else `no_lasting_signin`. Then the service asks who
+give a refresh token and the drive.file scope, else `no_lasting_signin` (a refresh token that came
+with another scope is revoked first). Then the service asks who
 signed in. The authorization code passes through the page: it is useless without the verifier and
 the secret, which only the hub holds. A new Connect replaces a pending sign-in; Disconnect cancels
 it, which is the waiting screen's Cancel. A client typed at Connect goes into the sealed file only

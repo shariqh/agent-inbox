@@ -169,6 +169,16 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
     return value
   }
 
+  async function revoke(refreshToken: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      const a = await oauth('/revoke', { token: refreshToken }, signal)
+      // a 400 invalid_token: the token was already dead, so nothing is left to revoke
+      return a.status === 200 || (a.status === 400 && errorKey(a.body) === 'invalid_token')
+    } catch {
+      return false
+    }
+  }
+
   async function check(access: string, id: string, signal?: AbortSignal) {
     const a = await drive('api', 'GET', `/drive/v3/files/${driveId(id)}`, { fields: 'id,trashed,webViewLink' }, access, signal)
     if (a.status === 404) return { usable: false, link: null }
@@ -239,7 +249,11 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
       if (accessToken === null || expiresInS === null) throw new ProviderError('refused')
       const refreshToken = text(a.body?.refresh_token)
       const scopes = typeof a.body?.scope === 'string' ? a.body.scope.split(' ') : []
-      if (refreshToken === null || !scopes.includes(SCOPE)) throw new ProviderError('no_lasting_signin')
+      if (refreshToken === null || !scopes.includes(SCOPE)) {
+        // a lasting token that is not kept is not left live at Google either
+        if (refreshToken !== null) await revoke(refreshToken, signal)
+        throw new ProviderError('no_lasting_signin')
+      }
       return { refreshToken, accessToken, expiresInS }
     },
 
@@ -252,15 +266,7 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
       return { accessToken, expiresInS }
     },
 
-    async revoke(refreshToken, signal) {
-      try {
-        const a = await oauth('/revoke', { token: refreshToken }, signal)
-        // a 400 invalid_token: the token was already dead, so nothing is left to revoke
-        return a.status === 200 || (a.status === 400 && errorKey(a.body) === 'invalid_token')
-      } catch {
-        return false
-      }
-    },
+    revoke,
 
     async whoAmI(access, signal) {
       const a = await drive('api', 'GET', '/drive/v3/about', { fields: 'user(emailAddress,permissionId)' }, access, signal)

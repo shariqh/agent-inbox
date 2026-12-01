@@ -19,13 +19,12 @@ export class ProviderError extends Error {
   }
 }
 
-/** The person's own OAuth client: its ID (not secret) and its secret. */
+/** An OAuth client of the "Desktop app" type, the app's built-in one or the person's own: its ID (not secret) and its secret. */
 export interface SharedClient { id: string; secret: string }
 
-export interface SignInStart { deviceCode: string; userCode: string; address: string; expiresInS: number; intervalS: number }
-export type SignInPoll =
-  | { done: false; slowDown: boolean }
-  | { done: true; refreshToken: string; accessToken: string; expiresInS: number }
+/** A sign-in's address for the browser, its state, and the PKCE verifier only the hub keeps. */
+export interface SignInStart { url: string; state: string; verifier: string }
+export interface SignInTokens { refreshToken: string; accessToken: string; expiresInS: number }
 export interface SharedUpload { remoteId: string | null; name: string; parentId: string; mime: string; bytes: Buffer }
 
 /**
@@ -38,8 +37,10 @@ export interface SharedProvider {
   readonly label: 'Google Drive'
   clientIdOk(id: string): boolean
   linkOk(url: string): boolean
-  startSignIn(client: SharedClient, signal?: AbortSignal): Promise<SignInStart>
-  pollSignIn(client: SharedClient, deviceCode: string, signal?: AbortSignal): Promise<SignInPoll>
+  /** makes no request: the address the browser opens, with a new state and verifier */
+  startSignIn(client: SharedClient, o: { redirectUri: string }): SignInStart
+  /** exchanges the code the browser brought back; throws `no_lasting_signin` without a refresh token or drive.file */
+  completeSignIn(client: SharedClient, o: { code: string; verifier: string; redirectUri: string }, signal?: AbortSignal): Promise<SignInTokens>
   refresh(client: SharedClient, refreshToken: string, signal?: AbortSignal): Promise<{ accessToken: string; expiresInS: number }>
   /** true on a 200, or on a 400 invalid_token (the token was already dead); never throws */
   revoke(refreshToken: string, signal?: AbortSignal): Promise<boolean>

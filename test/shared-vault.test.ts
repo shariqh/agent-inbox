@@ -1,6 +1,7 @@
 // The shared location's secrets (spec §7): the vault main hands the in-process viewer
-// (electron/shared-vault.cjs, src/shared-vault.ts), the test switch, and the sealed file that holds
-// the client and the refresh token. No real safeStorage, Keychain or Google here: a fake safeStorage
+// (electron/shared-vault.cjs, src/shared-vault.ts) with the app's built-in client, the test switch,
+// and the sealed file (schema 2; a schema 1 file is read as the person's own client) that holds the
+// client and the refresh token. No real safeStorage, Keychain or Google here: a fake safeStorage
 // stands in, and every file is in a scratch folder.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -13,8 +14,10 @@ import { removeScratchDirs, scratchDir } from './scratch.js'
 const { VAULT_KEY, createSharedVault, createSharedHandOver } = createRequire(import.meta.url)('../electron/shared-vault.cjs') as {
   VAULT_KEY: string
   createSharedVault: (safeStorage: unknown) => Vault
-  createSharedHandOver: (safeStorage: unknown, o: { gate: string; packaged: boolean }) => { vault: Vault; gate: string; packaged: boolean }
+  createSharedHandOver: (safeStorage: unknown, o: { gate: string; packaged: boolean; builtIn?: unknown }) => { vault: Vault; gate: string; packaged: boolean; builtIn: unknown }
 }
+// made-up clients only: Google's ID form, and a secret of visible characters
+const BUILT_IN = { id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'built-in-secret' }
 const GATE = 'a'.repeat(64)
 const slot = globalThis as Record<symbol, unknown>
 
@@ -34,7 +37,12 @@ function fakeSafeStorage(available: unknown = true) {
   }
 }
 
+const OWN = { kind: 'own', id: '123-fake.apps.googleusercontent.com', secret: 'test:c2VjcmV0' }
 const sealed = (over: Partial<Record<keyof SealedFile, unknown>> = {}): Record<string, unknown> => ({
+  schema: 2, vault: 'test', endpoints: 'test', client: OWN, refresh_token: 'test:cmVmcmVzaA==', saved_at: '2026-11-30T12:00:00.000Z', ...over,
+})
+// what 3.2.0 wrote: the person's own client in two plain keys
+const sealedOne = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   schema: 1, vault: 'test', endpoints: 'test', client_id: '123-fake.apps.googleusercontent.com',
   client_secret: 'test:c2VjcmV0', refresh_token: 'test:cmVmcmVzaA==', saved_at: '2026-11-30T12:00:00.000Z', ...over,
 })
@@ -80,12 +88,13 @@ describe('the vault main hands the viewer', () => {
     expect(() => test.open('secret')).toThrow()
   })
 
-  it('the hand-over: the vault, the gate secret and whether the app is packaged, frozen; making it calls no safeStorage method', () => {
+  it('the hand-over: the vault, the gate secret, whether the app is packaged and its built-in client, frozen; making it calls no safeStorage method', () => {
     const storage = fakeSafeStorage()
     const handOver = createSharedHandOver(storage, { gate: GATE, packaged: true })
     expect(Object.isFrozen(handOver)).toBe(true)
-    expect(Object.keys(handOver).sort()).toEqual(['gate', 'packaged', 'vault'])
-    expect(handOver).toMatchObject({ gate: GATE, packaged: true })
+    expect(Object.keys(handOver).sort()).toEqual(['builtIn', 'gate', 'packaged', 'vault'])
+    expect(handOver).toMatchObject({ gate: GATE, packaged: true, builtIn: null })
+    expect(createSharedHandOver(storage, { gate: GATE, packaged: true, builtIn: BUILT_IN }).builtIn).toEqual(BUILT_IN)
     expect(Object.keys(handOver.vault).sort()).toEqual(['available', 'open', 'seal'])
     expect(createSharedHandOver(storage, { gate: GATE, packaged: 'yes' as unknown as boolean }).packaged).toBe(false)
     expect(storage.calls).toEqual([])
@@ -95,7 +104,7 @@ describe('the vault main hands the viewer', () => {
     const key = Symbol.for(VAULT_KEY)
     const handOver = createSharedHandOver(fakeSafeStorage(), { gate: GATE, packaged: false })
     slot[key] = handOver
-    expect(takeHandOver()).toEqual({ vault: handOver.vault, gate: GATE, packaged: false })
+    expect(takeHandOver()).toEqual({ vault: handOver.vault, gate: GATE, packaged: false, builtIn: null })
     expect(key in slot).toBe(false)
     expect(takeHandOver()).toBeNull()
     for (const bad of [null, 'vault', 1]) {
@@ -105,11 +114,29 @@ describe('the vault main hands the viewer', () => {
     }
     for (const vault of [{ available: () => true, seal: (t: string) => t }, { available: true, seal: () => '', open: () => '' }, { available: () => true, seal: 'x', open: () => '' }]) {
       slot[key] = { vault, gate: GATE, packaged: true }
-      expect(takeHandOver()).toEqual({ vault: null, gate: GATE, packaged: true })
+      expect(takeHandOver()).toEqual({ vault: null, gate: GATE, packaged: true, builtIn: null })
     }
     for (const gate of ['a'.repeat(31), 32, null]) {
       slot[key] = { vault: handOver.vault, gate, packaged: 'true' }
-      expect(takeHandOver(), String(gate)).toEqual({ vault: handOver.vault, gate: null, packaged: false })
+      expect(takeHandOver(), String(gate)).toEqual({ vault: handOver.vault, gate: null, packaged: false, builtIn: null })
+    }
+  })
+
+  it('takeHandOver takes a built-in client only of Google’s ID form with a secret of 1 to 200 visible characters, as a fresh object', () => {
+    const key = Symbol.for(VAULT_KEY)
+    const extra = { ...BUILT_IN, more: 1 }
+    slot[key] = createSharedHandOver(fakeSafeStorage(), { gate: GATE, packaged: true, builtIn: extra })
+    const taken = takeHandOver()!
+    expect(taken.builtIn).toEqual(BUILT_IN)
+    expect(taken.builtIn).not.toBe(extra)
+    for (const ok of [{ ...BUILT_IN, secret: 'x' }, { ...BUILT_IN, secret: '~'.repeat(200) }]) {
+      slot[key] = { vault: null, gate: GATE, packaged: true, builtIn: ok }
+      expect(takeHandOver()!.builtIn, ok.secret).toEqual(ok)
+    }
+    for (const bad of [null, 'client', { id: BUILT_IN.id }, { secret: BUILT_IN.secret }, { ...BUILT_IN, id: 'fake-client' }, { ...BUILT_IN, id: 7 },
+      { ...BUILT_IN, secret: '' }, { ...BUILT_IN, secret: 'has space' }, { ...BUILT_IN, secret: 'x'.repeat(201) }, { ...BUILT_IN, secret: 'é' }]) {
+      slot[key] = { vault: null, gate: GATE, packaged: true, builtIn: bad }
+      expect(takeHandOver()!.builtIn, JSON.stringify(bad)).toBeNull()
     }
   })
 })
@@ -119,30 +146,43 @@ describe('what the viewer runs with (sharedSetup)', () => {
   const origin = 'http://127.0.0.1:4555'
   const testGate = 'g'.repeat(32)
 
-  it('the app’s hand-over: its vault and its gate, Google’s endpoints', () => {
-    expect(sharedSetup({ vault, gate: GATE, packaged: true }, {})).toEqual({ vault, origin: null, gate: GATE })
-    expect(sharedSetup({ vault, gate: GATE, packaged: false }, {})).toEqual({ vault, origin: null, gate: GATE })
+  const TEST_BUILT_IN = { id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'test-built-in-secret' }
+
+  it('the app’s hand-over: its vault, its gate and its built-in client, Google’s endpoints', () => {
+    expect(sharedSetup({ vault, gate: GATE, packaged: true, builtIn: null }, {})).toEqual({ vault, origin: null, gate: GATE, builtIn: null })
+    expect(sharedSetup({ vault, gate: GATE, packaged: false, builtIn: BUILT_IN }, {})).toEqual({ vault, origin: null, gate: GATE, builtIn: BUILT_IN })
+    // the test client's switch means nothing without the test switch
+    expect(sharedSetup({ vault, gate: GATE, packaged: false, builtIn: null }, { AGENT_INBOX_SHARED_TEST_BUILT_IN: '1' })).toMatchObject({ builtIn: null })
   })
 
-  it('a packaged app ignores the test switch and its gate', () => {
-    expect(sharedSetup({ vault, gate: GATE, packaged: true }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate }))
-      .toEqual({ vault, origin: null, gate: GATE })
+  it('a packaged app ignores the test switch, its gate and its built-in client', () => {
+    expect(sharedSetup({ vault, gate: GATE, packaged: true, builtIn: BUILT_IN }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate, AGENT_INBOX_SHARED_TEST_BUILT_IN: '1' }))
+      .toEqual({ vault, origin: null, gate: GATE, builtIn: BUILT_IN })
   })
 
-  it('an app that is not packaged takes the test switch, with its own vault and gate', () => {
-    expect(sharedSetup({ vault, gate: GATE, packaged: false }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate }))
-      .toEqual({ vault, origin, gate: GATE })
+  it('an app that is not packaged takes the test switch, with its own vault and gate; the app’s own built-in client never meets the stand-in', () => {
+    expect(sharedSetup({ vault, gate: GATE, packaged: false, builtIn: BUILT_IN }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate }))
+      .toEqual({ vault, origin, gate: GATE, builtIn: null })
+    // AGENT_INBOX_SHARED_TEST_BUILT_IN=1, exactly: the made-up built-in client
+    expect(sharedSetup({ vault, gate: GATE, packaged: false, builtIn: BUILT_IN }, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_BUILT_IN: '1' }))
+      .toEqual({ vault, origin, gate: GATE, builtIn: TEST_BUILT_IN })
+    for (const value of ['0', 'true', '', ' 1']) {
+      expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_BUILT_IN: value }).builtIn, value).toBeNull()
+    }
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_BUILT_IN: '1' }).builtIn).toEqual(TEST_BUILT_IN)
+    // set but invalid, the feature is off, and so is the test client
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: 'https://evil.example', AGENT_INBOX_SHARED_TEST_BUILT_IN: '1' }).builtIn).toBeNull()
   })
 
   it('no hand-over: no vault and no gate, unless the test switch is on; then the test vault, and the gate from AGENT_INBOX_SHARED_TEST_GATE', () => {
-    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null })
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null, builtIn: null })
     const on = sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: testGate })
     expect(on).toMatchObject({ origin, gate: testGate })
     expect(on.vault!.seal('x')).toMatch(/^test:/)
     expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin, AGENT_INBOX_SHARED_TEST_GATE: 'g'.repeat(31) })).toMatchObject({ origin, gate: null })
     expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: origin })).toMatchObject({ origin, gate: null })
     // a test switch that is set but not a loopback origin turns the feature off
-    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: 'https://evil.example', AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null })
+    expect(sharedSetup(null, { AGENT_INBOX_SHARED_TEST: 'https://evil.example', AGENT_INBOX_SHARED_TEST_GATE: testGate })).toEqual({ vault: null, origin: null, gate: null, builtIn: null })
   })
 })
 
@@ -171,17 +211,32 @@ describe('the sealed file', () => {
     expect(readSealedFile(place())).toEqual({ ok: false, reason: 'missing' })
   })
 
-  it('reads a well-formed file, with or without a refresh token', () => {
+  it('reads a well-formed file, with or without a refresh token, of either kind of client', () => {
     const file = place()
     put(file, JSON.stringify(sealed()))
     expect(readSealedFile(file)).toEqual({ ok: true, value: sealed() })
     put(file, JSON.stringify(sealed({ refresh_token: null, vault: 'safe-storage', endpoints: 'google' })))
     expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ refresh_token: null, vault: 'safe-storage', endpoints: 'google' }) })
+    put(file, JSON.stringify(sealed({ client: { kind: 'built_in' } })))
+    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ client: { kind: 'built_in' } }) })
+  })
+
+  it('reads a schema 1 file (3.2.0’s) as the person’s own client', () => {
+    const file = place()
+    put(file, JSON.stringify(sealedOne()))
+    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed() })
+    put(file, JSON.stringify(sealedOne({ refresh_token: null })))
+    expect(readSealedFile(file)).toEqual({ ok: true, value: sealed({ refresh_token: null }) })
+    // schema 1 keeps its own shape: a client object in it is unreadable, as are two plain keys in schema 2
+    put(file, JSON.stringify({ ...sealed(), schema: 1 }))
+    expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })
+    put(file, JSON.stringify({ ...sealedOne(), schema: 2 }))
+    expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })
   })
 
   it('a newer schema is newer, whatever else it holds', () => {
     const file = place()
-    put(file, JSON.stringify({ schema: 2, something: 'else' }))
+    put(file, JSON.stringify({ schema: 3, something: 'else' }))
     expect(readSealedFile(file)).toEqual({ ok: false, reason: 'newer' })
   })
 
@@ -203,9 +258,18 @@ describe('the sealed file', () => {
       ['other endpoints', (file) => put(file, JSON.stringify(sealed({ endpoints: 'http://127.0.0.1:1' })))],
       ['an unknown key', (file) => put(file, JSON.stringify({ ...sealed(), extra: 1 }))],
       ['a missing key', (file) => { const { saved_at: _gone, ...rest } = sealed(); put(file, JSON.stringify(rest)) }],
-      ['an empty client ID', (file) => put(file, JSON.stringify(sealed({ client_id: '' })))],
-      ['a client ID of 201 characters', (file) => put(file, JSON.stringify(sealed({ client_id: 'a'.repeat(201) })))],
-      ['a missing secret', (file) => put(file, JSON.stringify(sealed({ client_secret: '' })))],
+      ['an empty client ID', (file) => put(file, JSON.stringify(sealed({ client: { ...OWN, id: '' } })))],
+      ['a client ID of 201 characters', (file) => put(file, JSON.stringify(sealed({ client: { ...OWN, id: 'a'.repeat(201) } })))],
+      ['a missing secret', (file) => put(file, JSON.stringify(sealed({ client: { ...OWN, secret: '' } })))],
+      ['an own client with no secret key', (file) => put(file, JSON.stringify(sealed({ client: { kind: 'own', id: OWN.id } })))],
+      ['a built-in client with an ID', (file) => put(file, JSON.stringify(sealed({ client: { kind: 'built_in', id: OWN.id } })))],
+      ['a built-in client with a secret', (file) => put(file, JSON.stringify(sealed({ client: { kind: 'built_in', secret: OWN.secret } })))],
+      ['another kind of client', (file) => put(file, JSON.stringify(sealed({ client: { ...OWN, kind: 'shared' } })))],
+      ['a client that is not an object', (file) => put(file, JSON.stringify(sealed({ client: 'own' })))],
+      ['a client that is an array', (file) => put(file, JSON.stringify(sealed({ client: [OWN] })))],
+      ['no client', (file) => put(file, JSON.stringify(sealed({ client: null })))],
+      ['schema 1 with an empty client ID', (file) => put(file, JSON.stringify(sealedOne({ client_id: '' })))],
+      ['schema 1 with a missing secret', (file) => put(file, JSON.stringify(sealedOne({ client_secret: '' })))],
       ['a refresh token that is not text', (file) => put(file, JSON.stringify(sealed({ refresh_token: 7 })))],
       ['an empty refresh token', (file) => put(file, JSON.stringify(sealed({ refresh_token: '' })))],
       ['no saving time', (file) => put(file, JSON.stringify(sealed({ saved_at: null })))],
@@ -228,7 +292,7 @@ describe('the sealed file', () => {
       spy.mockRestore()
     }
     expect(readSealedFile(file).ok).toBe(true)
-    const text = JSON.stringify(sealed({ client_id: 'aXb' }))
+    const text = JSON.stringify(sealed({ client: { ...OWN, id: 'aXb' } }))
     put(file, Buffer.concat([Buffer.from(text.slice(0, text.indexOf('aXb') + 1)), Buffer.from([0xff]), Buffer.from(text.slice(text.indexOf('aXb') + 2))]))
     expect(readSealedFile(file)).toEqual({ ok: false, reason: 'unreadable' })
     put(file, JSON.stringify(sealed({ saved_at: 'x'.repeat(65) })))
@@ -266,7 +330,7 @@ describe('the sealed file', () => {
     put(file, 'not json', 0o644)
     await writeSealedFile(file, sealed() as unknown as SealedFile)
     expect(readSealedFile(file)).toEqual({ ok: true, value: sealed() })
-    const newer = JSON.stringify({ schema: 2, client_id: 'kept' })
+    const newer = JSON.stringify({ schema: 3, client_id: 'kept' })
     put(file, newer)
     await expect(writeSealedFile(file, sealed() as unknown as SealedFile)).rejects.toThrow('newer_file')
     expect(readFileSync(file, 'utf8')).toBe(newer)
@@ -274,9 +338,9 @@ describe('the sealed file', () => {
 
   it('a newer file is newer whatever else is wrong with it, and is never written over', async () => {
     const cases: Array<[string, (file: string) => string]> = [
-      ['open to others', (file) => { const text = JSON.stringify({ schema: 2, x: 1 }); put(file, text, 0o644); return text }],
-      ['open to the group', (file) => { const text = JSON.stringify({ schema: 3 }); put(file, text, 0o660); return text }],
-      ['over 16 KiB', (file) => { const text = JSON.stringify({ schema: 2, pad: 'x'.repeat(20 * 1024) }); put(file, text); return text }],
+      ['open to others', (file) => { const text = JSON.stringify({ schema: 3, x: 1 }); put(file, text, 0o644); return text }],
+      ['open to the group', (file) => { const text = JSON.stringify({ schema: 4 }); put(file, text, 0o660); return text }],
+      ['over 16 KiB', (file) => { const text = JSON.stringify({ schema: 3, pad: 'x'.repeat(20 * 1024) }); put(file, text); return text }],
     ]
     for (const [name, make] of cases) {
       const file = place()
@@ -287,7 +351,7 @@ describe('the sealed file', () => {
     }
     // a file that can't be read as a file at all is still unreadable
     const link = place()
-    put(`${link}.real`, JSON.stringify({ schema: 2 }))
+    put(`${link}.real`, JSON.stringify({ schema: 3 }))
     symlinkSync(`${link}.real`, link)
     expect(readSealedFile(link)).toEqual({ ok: false, reason: 'unreadable' })
   })

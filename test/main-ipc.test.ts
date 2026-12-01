@@ -843,7 +843,8 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
         slot.__vaultSeen = 'not run'
         expect(await (fresh.evaluate(`startInProcess(${JSON.stringify(join(dir, entry))})`) as Promise<boolean>), entry).toBe(started)
         const [keys, frozen, vaultKeys, gate, packaged] = slot.__vaultSeen as [string[], boolean, string[], string, boolean]
-        expect([keys, frozen, vaultKeys, packaged], entry).toEqual([['gate', 'packaged', 'vault'], true, ['available', 'open', 'seal'], true])
+        // builtIn: the app's built-in Google client, null until main reads google-client.json (src/shared-vault.ts checks it)
+        expect([keys, frozen, vaultKeys, packaged], entry).toEqual([['builtIn', 'gate', 'packaged', 'vault'], true, ['available', 'open', 'seal'], true])
         expect(gate, entry).toMatch(/^[0-9a-f]{64}$/)
         gates.push(gate)
         expect(key in slot, entry).toBe(false)

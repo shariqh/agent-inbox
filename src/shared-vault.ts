@@ -2,13 +2,16 @@
 // file. VIEWER PROCESS ONLY: nothing in the stdio MCP server's import graph may reach this module
 // (test/prstate.test.ts).
 //
-// The client secret and the refresh token are kept only sealed, in shared-location.json beside the
-// database; the client ID is plain (it is not secret). Only the app's in-process viewer has a real
+// The person's own client secret and the refresh token are kept only sealed, in shared-location.json
+// beside the database; the client ID is plain (it is not secret). A sign-in with the app's built-in
+// client records only that kind: the app carries the client, so the file holds nothing of it. Only the app's in-process viewer has a real
 // vault (electron/shared-vault.cjs); a spawned or reused viewer has none, and the feature is off
 // there. Architecture notes: docs/architecture/remote-inbox.md.
 import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { GOOGLE_CLIENT_ID } from './shared-google.js'
+import type { SharedClient } from './shared-provider.js'
 
 const require = createRequire(import.meta.url)
 const { VAULT_KEY } = require('../electron/shared-vault.cjs') as { VAULT_KEY: string }
@@ -21,12 +24,13 @@ export interface Vault { available(): boolean; seal(text: string): string; open(
 
 export const SEALED_FILE = 'shared-location.json'
 
+/** The sealed file's client: the app's built-in one, or the person's own with its secret sealed. */
+export type SealedClient = { kind: 'built_in' } | { kind: 'own'; id: string; secret: string }
 export interface SealedFile {
-  schema: 1
+  schema: 2
   vault: 'safe-storage' | 'test'
   endpoints: 'google' | 'test'
-  client_id: string
-  client_secret: string
+  client: SealedClient
   refresh_token: string | null
   saved_at: string
 }
@@ -34,30 +38,46 @@ export interface SealedFile {
 const FILE_MAX = 16 * 1024
 // how much of a file is read to learn whether a newer Agent Inbox wrote it
 const READ_MAX = 1024 * 1024
-const KEYS = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
+const KEYS = ['client', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
+// schema 1 (3.2.0): the person's own client in two plain keys
+const KEYS_1 = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'saved_at', 'schema', 'vault']
+const SCHEMA = 2
 const TEST_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
 // the shortest gate secret taken: main makes 64 hex characters
 const GATE_MIN = 32
+const CLIENT_SECRET = /^[\x21-\x7e]{1,200}$/
+// the made-up client AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app, known only to the stand-in for Google
+const TEST_BUILT_IN: SharedClient = Object.freeze({ id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'test-built-in-secret' })
 
-/** What main.cjs hands the in-process viewer (electron/shared-vault.cjs): the vault, the gate secret, whether the app is packaged. */
-export interface SharedHandOver { vault: Vault | null; gate: string | null; packaged: boolean }
+/**
+ * What main.cjs hands the in-process viewer (electron/shared-vault.cjs): the vault, the gate secret,
+ * whether the app is packaged, and the app's built-in client (null when it has none).
+ */
+export interface SharedHandOver { vault: Vault | null; gate: string | null; packaged: boolean; builtIn: SharedClient | null }
 
 const isVault = (value: unknown): value is Vault => {
   const v = value as Partial<Vault> | null
   return v !== null && typeof v === 'object' && typeof v.available === 'function' && typeof v.seal === 'function' && typeof v.open === 'function'
+}
+// a built-in client as a fresh object: Google's ID form, and a secret of visible characters
+const clientOf = (value: unknown): SharedClient | null => {
+  const c = value as { id?: unknown; secret?: unknown } | null
+  if (c === null || typeof c !== 'object' || typeof c.id !== 'string' || typeof c.secret !== 'string') return null
+  return GOOGLE_CLIENT_ID.test(c.id) && CLIENT_SECRET.test(c.secret) ? { id: c.id, secret: c.secret } : null
 }
 
 /** The hand-over main.cjs set for this import, once: the global is deleted whatever it held. */
 export function takeHandOver(): SharedHandOver | null {
   const slot = globalThis as Record<symbol, unknown>
   const key = Symbol.for(VAULT_KEY)
-  const value = slot[key] as { vault?: unknown; gate?: unknown; packaged?: unknown } | null | undefined
+  const value = slot[key] as { vault?: unknown; gate?: unknown; packaged?: unknown; builtIn?: unknown } | null | undefined
   delete slot[key]
   if (value === null || typeof value !== 'object') return null
   return {
     vault: isVault(value.vault) ? value.vault : null,
     gate: typeof value.gate === 'string' && value.gate.length >= GATE_MIN ? value.gate : null,
     packaged: value.packaged === true,
+    builtIn: clientOf(value.builtIn),
   }
 }
 
@@ -89,12 +109,15 @@ export function sharedTestOrigin(value: string | undefined): string | null {
 
 /**
  * What the viewer's shared location runs with: the vault, the test switch's origin (null: Google's own
- * endpoints) and the gate secret its four setup routes require. A packaged app ignores the test switch.
- * The test switch's vault is the app's when it has one, else the test vault; set but invalid, the
- * feature is off. With no hand-over (a viewer run without the app) there is no gate secret, except with
- * the test switch on: then it is AGENT_INBOX_SHARED_TEST_GATE, at least 32 characters.
+ * endpoints), the gate secret its setup routes require, and the built-in client. A packaged app ignores
+ * the test switch. The test switch's vault is the app's when it has one, else the test vault; set but
+ * invalid, the feature is off. With no hand-over (a viewer run without the app) there is no gate
+ * secret, except with the test switch on: then it is AGENT_INBOX_SHARED_TEST_GATE, at least 32
+ * characters. The app's built-in client never meets the stand-in: with the test switch on, the built-in
+ * client is the made-up one when AGENT_INBOX_SHARED_TEST_BUILT_IN is exactly `1`, else none.
  */
-export function sharedSetup(handOver: SharedHandOver | null, env: Record<string, string | undefined>): { vault: Vault | null; origin: string | null; gate: string | null } {
+export function sharedSetup(handOver: SharedHandOver | null, env: Record<string, string | undefined>):
+  { vault: Vault | null; origin: string | null; gate: string | null; builtIn: SharedClient | null } {
   const test = handOver?.packaged === true ? undefined : env.AGENT_INBOX_SHARED_TEST
   const origin = sharedTestOrigin(test)
   const appVault = handOver?.vault ?? null
@@ -103,14 +126,16 @@ export function sharedSetup(handOver: SharedHandOver | null, env: Record<string,
     vault: test === undefined ? appVault : origin === null ? null : appVault ?? testVault(),
     origin,
     gate: handOver !== null ? handOver.gate : origin !== null && testGate !== undefined && testGate.length >= GATE_MIN ? testGate : null,
+    builtIn: test === undefined ? handOver?.builtIn ?? null : origin !== null && env.AGENT_INBOX_SHARED_TEST_BUILT_IN === '1' ? TEST_BUILT_IN : null,
   }
 }
 
 /**
  * Reads the sealed file with remote.json's checks: opened without following a symlink, a regular
  * file this user owns with no group or other bits, at most 16 KiB, UTF-8 JSON of exactly
- * SealedFile's shape; the rest is `unreadable`. A schema above 1 is `newer` (never written over),
- * decided first from the bytes, whatever else is wrong with a file that can be read at all.
+ * SealedFile's shape, or schema 1's (read as the person's own client); the rest is `unreadable`. A
+ * schema above 2 is `newer` (never written over), decided first from the bytes, whatever else is wrong
+ * with a file that can be read at all.
  */
 export function readSealedFile(file: string): { ok: true; value: SealedFile } | { ok: false; reason: 'missing' | 'unreadable' | 'newer' } {
   const unreadable = { ok: false, reason: 'unreadable' } as const
@@ -150,15 +175,27 @@ export function readSealedFile(file: string): { ok: true; value: SealedFile } | 
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return unreadable
   const v = value as Record<string, unknown>
-  if (typeof v.schema === 'number' && Number.isInteger(v.schema) && v.schema > 1) return { ok: false, reason: 'newer' }
+  if (typeof v.schema === 'number' && Number.isInteger(v.schema) && v.schema > SCHEMA) return { ok: false, reason: 'newer' }
   // the size checked twice: the fstat, and the bytes, so a file that grew after the fstat is refused
   if (stat.uid !== uid || (stat.mode & 0o077) !== 0 || stat.size > FILE_MAX || bytes.length > FILE_MAX) return unreadable
   const text = (x: unknown, max: number) => typeof x === 'string' && x.length > 0 && x.length <= max
-  const shaped = v.schema === 1 && Object.keys(v).sort().join() === KEYS.join()
+  const keysAre = (x: object, keys: string[]) => Object.keys(x).sort().join() === keys.join()
+  const ownClient = (id: unknown, secret: unknown): SealedClient | null =>
+    text(id, 200) && text(secret, FILE_MAX) ? { kind: 'own', id: id as string, secret: secret as string } : null
+  let client: SealedClient | null = null
+  if (v.schema === SCHEMA && keysAre(v, KEYS)) {
+    const c = v.client
+    if (c !== null && typeof c === 'object' && !Array.isArray(c)) {
+      const k = c as Record<string, unknown>
+      if (k.kind === 'built_in' && keysAre(k, ['kind'])) client = { kind: 'built_in' }
+      else if (k.kind === 'own' && keysAre(k, ['id', 'kind', 'secret'])) client = ownClient(k.id, k.secret)
+    }
+  } else if (v.schema === 1 && keysAre(v, KEYS_1)) client = ownClient(v.client_id, v.client_secret)
+  const shaped = client !== null
     && (v.vault === 'safe-storage' || v.vault === 'test') && (v.endpoints === 'google' || v.endpoints === 'test')
-    && text(v.client_id, 200) && text(v.client_secret, FILE_MAX) && (v.refresh_token === null || text(v.refresh_token, FILE_MAX))
-    && text(v.saved_at, 64)
-  return shaped ? { ok: true, value: v as unknown as SealedFile } : unreadable
+    && (v.refresh_token === null || text(v.refresh_token, FILE_MAX)) && text(v.saved_at, 64)
+  if (!shaped) return unreadable
+  return { ok: true, value: { schema: SCHEMA, vault: v.vault as SealedFile['vault'], endpoints: v.endpoints as SealedFile['endpoints'], client: client!, refresh_token: v.refresh_token as string | null, saved_at: v.saved_at as string } }
 }
 
 /** Removes the sealed file under main's file lock; false, and nothing removed, when a newer Agent Inbox wrote it. */

@@ -1,6 +1,8 @@
 // test/fake-google-cli.ts: starts the stand-in for Google (test/fake-google.ts) by hand, for the proof
 // rig: `npx tsx test/fake-google-cli.ts [port]`. It prints its URL, which goes into
-// AGENT_INBOX_SHARED_TEST, and runs until it is stopped. Never point a real client or account at it.
+// AGENT_INBOX_SHARED_TEST, and runs until it is stopped. Its sign-in page records the request; POST
+// /_approve (or /_deny) then plays the browser, sending the code to the request's loopback redirect.
+// Never point a real client or account at it.
 import { startFakeGoogle } from './fake-google.js'
 
 const port = Number(process.argv[2] ?? 0)

@@ -95,8 +95,9 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
     const wait = waitMs ?? BACKOFF_MS[Math.min(attempts, BACKOFF_MS.length) - 1]! + Math.random() * 1000
     write(copy, expected, { ...extra, state: 'failed', reason, attempts, next_try_at: Math.round(now() + wait * scale) })
   }
-  // a copy put back as it was: no attempt counted, its place in the queue kept
-  const putBack = (copy: SharedCopy) => updateSharedCopy(db, copy.real_path, 'uploading', { state: copy.state, reason: copy.reason, updated_at: copy.updated_at })
+  // a copy put back as it was, no attempt counted: in its place in the queue, or with `last` at its back
+  const putBack = (copy: SharedCopy, last = false) =>
+    updateSharedCopy(db, copy.real_path, 'uploading', { state: copy.state, reason: copy.reason, updated_at: last ? iso() : copy.updated_at })
   /** Pauses the job for trouble with the account or the link: 30 s, 2, 10, 30, then 60 minutes; 6 hours for a full Drive. */
   function holdJob(word: string): void {
     const wait = word === 'storage_full' ? LONG_MS : BACKOFF_MS[Math.min(pauseStep, BACKOFF_MS.length - 1)]!
@@ -337,7 +338,9 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
       }
       const word = error instanceof ProviderError ? error.word : 'refused'
       if (PAUSE_WORDS.has(word) && !bytesLeft) {
-        putBack(copy)
+        // the copy goes to the back of the queue, so the next tick starts with another; a busy answer counts an attempt
+        if (word === 'busy') fail(copy, 'uploading', 'drive_busy', undefined, tried)
+        else putBack(copy, true)
         holdJob(word)
         return 'stop'
       }

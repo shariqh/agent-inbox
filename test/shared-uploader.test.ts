@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  archiveBoard, chooseSharedProjects, claimSharedLease, findBoard, getSharedLocation, insertItem, listSharedFiles, openDb, recordSharedCards, resolveItem, SHARED_DAY_BYTES,
+  archiveBoard, chooseSharedProjects, claimSharedLease, findBoard, getSharedLocation, insertItem, listDueSharedCopies, listSharedFiles, openDb, recordSharedCards, resolveItem, SHARED_DAY_BYTES,
   takeSharedDayToken, updateSharedCopy, upsertBoard, type SharedCopy,
 } from '../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared-location.js'
@@ -337,8 +337,25 @@ describe('outcomes (§6.5)', () => {
   })
 
   it.each([
-    ['busy', { route: 'start' as const, count: 1, status: 403, error: 'userRateLimitExceeded' }, 30],
-    ['busy', { route: 'start' as const, count: 1, status: 503 }, 30],
+    ['403 userRateLimitExceeded', { route: 'start' as const, count: 1, status: 403, error: 'userRateLimitExceeded' }],
+    ['503', { route: 'start' as const, count: 1, status: 503 }],
+  ])('a busy answer before the bytes leave (%s) counts an attempt, charges nothing and pauses the job, then copies', async (_case, rule) => {
+    const r = await rig()
+    const path = r.file('a.md')
+    r.card([path])
+    fake.fail(rule)
+    const job = r.job()
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'drive_busy', attempts: 1, size: statSync(path).size })
+    expect(getSharedLocation(r.db).day_count).toBe(0)
+    expect(r.shared.status().paused).toMatchObject({ reason: 'busy' })
+    expect(Date.parse(r.shared.status().paused!.until) - r.clock.t).toBe(30)
+    r.clock.t = Math.max(Date.parse(r.shared.status().paused!.until), r.copy(real(path)).next_try_at!)
+    await job.tick()
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0 })
+  })
+
+  it.each([
     ['storage_full', { route: 'start' as const, count: 1, status: 403, error: 'storageQuotaExceeded' }, 21_600],
     ['upload_host', { route: 'start' as const, count: 1, location: 'http://127.0.0.2:1/upload/session/x' }, 30],
   ])('trouble with the account before the bytes leave (%s) pauses the job, not the copy, then copies', async (word, rule, waitMs) => {
@@ -906,6 +923,8 @@ describe('counting and pacing (R3)', () => {
     const paths = Array.from({ length: 12 }, (_, i) => r.file(`f${String(i).padStart(2, '0')}.md`))
     r.card(paths)
     fake.fail({ route: 'start', count: 1000, status: 403, error: 'storageQuotaExceeded' })
+    // the read takes a moment, so the failure comes after the copies were recorded
+    hooks.afterOpen = () => { r.clock.t += 1 }
     const job = r.job()
     for (let i = 0; i < 3; i++) {
       await job.tick()
@@ -916,6 +935,32 @@ describe('counting and pacing (R3)', () => {
     expect(getSharedLocation(r.db)).toMatchObject({ day_count: 0, day_bytes: 0 })
     for (const path of paths) expect(r.copy(real(path))).toMatchObject({ state: 'waiting', attempts: 0, reason: null })
     expect(r.shared.status().paused).toEqual({ reason: 'storage_full', until: new Date(r.clock.t - 3_000 + 21_600).toISOString() })
+    // the copy that was tried went to the back of the queue
+    expect(listDueSharedCopies(r.db, r.clock.t, 50).map((c) => c.real_path)).toEqual([...paths.slice(1), paths[0]!].map(real))
+  })
+
+  it('a copy whose start request always answers 503 does not hold the head of the queue: the other is copied, and it gives up after 8', async () => {
+    const r = await rig({ fetchImpl: async (input, init) => {
+      if (init?.method === 'POST' && String(input).includes('uploadType=resumable') && typeof init.body === 'string' && init.body.includes('"x.md"')) {
+        return new Response(JSON.stringify({ error: { code: 503, errors: [{ reason: 'backendError' }] } }), { status: 503, headers: { 'content-type': 'application/json' } })
+      }
+      return fetch(input, init)
+    } })
+    const x = r.file('x.md')
+    r.card([x])
+    const job = r.job()
+    await job.tick()
+    r.clock.t += 40_000
+    const y = r.file('y.md')
+    r.card([y])
+    r.clock.t += 40_000
+    for (let i = 0; i < 40 && r.copy(real(x)).reason !== 'gave_up'; i++) {
+      r.clock.t = Math.max(r.clock.t, Date.parse(r.shared.status().paused?.until ?? '0'), r.copy(real(x)).next_try_at ?? 0)
+      await job.tick()
+    }
+    expect(r.copy(real(y))).toMatchObject({ state: 'shared' })
+    expect(r.copy(real(x))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8 })
+    expect(getSharedLocation(r.db).day_count).toBe(1)
   })
 
   it('twelve due copies while offline: nothing charged, no attempts, the job paused 30 s, 2 min, and over again after a success', async () => {

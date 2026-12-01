@@ -30,8 +30,9 @@ const HOUR_MS = 3_600_000
 const PASS_MS = 30_000
 const LONG_MS = 6 * HOUR_MS
 const BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000]
-// the attempts after which a copy gives up until its file changes
+// the attempts after which a copy gives up: tried again once a day, and at once when its file changes
 const GIVE_UP = 8
+const DAY_MS = 24 * HOUR_MS
 // trouble with the account or the link: before the bytes leave, it pauses the job and puts the copy back
 // (a client Google refuses, `bad_client`, ends the tick too, as a sign-in to renew)
 const PAUSE_WORDS = new Set(['offline', 'busy', 'storage_full', 'upload_host'])
@@ -89,7 +90,7 @@ export function startSharedUploader(db: Database.Database, shared: SharedLocatio
   const fail = (copy: SharedCopy, expected: SharedCopyState, reason: string, waitMs?: number, extra: Partial<SharedCopy> = {}): void => {
     const attempts = copy.attempts + 1
     if (attempts >= GIVE_UP) {
-      write(copy, expected, { ...extra, state: 'failed', reason: 'gave_up', attempts, next_try_at: null })
+      write(copy, expected, { ...extra, state: 'failed', reason: 'gave_up', attempts, next_try_at: Math.round(now() + DAY_MS * scale) })
       return
     }
     const wait = waitMs ?? BACKOFF_MS[Math.min(attempts, BACKOFF_MS.length) - 1]! + Math.random() * 1000

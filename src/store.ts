@@ -7034,7 +7034,7 @@ export function recordSharedCards(db: Database.Database, cards: SharedCard[], no
 
 /**
  * Waiting and failed copies that are due and that an open card of a project turned on names, the longest
- * waiting first. A failed copy with no next try (`gave_up`) is never due; the recheck may set it waiting.
+ * waiting first. A copy that gave up (`gave_up`) is due once a day; the recheck may set it waiting sooner.
  */
 export function listDueSharedCopies(db: Database.Database, nowMs: number, limit: number): SharedCopy[] {
   return db.prepare(`SELECT * FROM shared_copies c WHERE (state = 'waiting' AND (next_try_at IS NULL OR next_try_at <= @now)

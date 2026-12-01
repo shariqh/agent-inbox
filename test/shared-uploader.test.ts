@@ -73,7 +73,7 @@ interface Rig {
   clock: { t: number }
   shared: SharedLocation
   jobs: Array<ReturnType<typeof startSharedUploader>>
-  job: (shared?: SharedLocation) => ReturnType<typeof startSharedUploader>
+  job: (shared?: SharedLocation, retryScale?: number) => ReturnType<typeof startSharedUploader>
   file: (rel: string, text?: string | Buffer) => string
   card: (paths: string[], over?: Record<string, unknown>) => string
   copy: (path: string) => SharedCopy
@@ -110,8 +110,8 @@ async function rig(over: { fetchImpl?: typeof fetch; connect?: boolean; projects
   const jobs: Rig['jobs'] = []
   const r: Rig = {
     db, dir, home, clock, shared, jobs,
-    job: (s = shared) => {
-      const job = startSharedUploader(db, s, { home, now: () => clock.t, retryScale: 0.001, firstDelayMs: 1e9, tickMs: 1e9 })
+    job: (s = shared, retryScale = 0.001) => {
+      const job = startSharedUploader(db, s, { home, now: () => clock.t, retryScale, firstDelayMs: 1e9, tickMs: 1e9 })
       jobs.push(job)
       return job
     },
@@ -892,17 +892,17 @@ describe('counting and pacing (R3)', () => {
     } })
     const big = r.file('big.pdf', Buffer.alloc(21 * MB, 1))
     r.card([big])
-    const job = r.job()
+    const job = r.job(undefined, 1)
     await job.tick()
     const small = r.file('small.md', 'hi')
     r.card([small])
     r.clock.t += 30_000
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 12 && r.copy(real(big)).reason !== 'gave_up'; i++) {
       due(r, big)
       await job.tick()
     }
     expect(r.copy(real(small))).toMatchObject({ state: 'shared' })
-    expect(r.copy(real(big))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8, next_try_at: null, size: 21 * MB, mtime_ms: Math.floor(statSync(big).mtimeMs) })
+    expect(r.copy(real(big))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8, next_try_at: r.clock.t + 86_400_000, size: 21 * MB, mtime_ms: Math.floor(statSync(big).mtimeMs) })
     expect(bigPuts).toBe(8)
     expect(getSharedLocation(r.db)).toMatchObject({ day_count: 9, day_bytes: 8 * 21 * MB + 2 })
     expect(r.shared.status().failures).toEqual([{ reason: 'gave_up', count: 1 }])
@@ -916,6 +916,41 @@ describe('counting and pacing (R3)', () => {
     await job.tick()
     expect(r.copy(real(big))).toMatchObject({ attempts: 1, state: 'failed', reason: 'offline' })
     expect(bigPuts).toBe(9)
+  }, 60_000)
+
+  it('a copy that gave up is tried again once a day: nothing for 23 hours, one bytes request at 24, a day more when it fails, shared when it succeeds', async () => {
+    let offline = true
+    let sent = 0
+    const r = await rig({ fetchImpl: (input, init) => {
+      if (init?.method !== 'PUT') return fetch(input, init)
+      if (((init.body as Uint8Array | undefined)?.byteLength ?? 0) > 0) sent += 1
+      return offline ? Promise.reject(new Error('down')) : fetch(input, init)
+    } })
+    const path = r.file('a.md')
+    r.card([path])
+    const job = r.job(undefined, 1)
+    await job.tick()
+    for (let i = 0; i < 12 && r.copy(real(path)).reason !== 'gave_up'; i++) {
+      due(r, path)
+      await job.tick()
+    }
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8 })
+    expect(sent).toBe(8)
+    for (let day = 1; day <= 2; day++) {
+      const gaveUp = r.clock.t
+      expect(r.copy(real(path)).next_try_at).toBe(gaveUp + 24 * 3_600_000)
+      for (let hour = 1; hour <= 23; hour++) {
+        r.clock.t = gaveUp + hour * 3_600_000
+        await job.tick()
+      }
+      expect(sent).toBe(7 + day)
+      if (day === 2) offline = false
+      r.clock.t = gaveUp + 24 * 3_600_000
+      await job.tick()
+      expect(sent).toBe(8 + day)
+    }
+    expect(r.copy(real(path))).toMatchObject({ state: 'shared', attempts: 0, reason: null, next_try_at: null })
+    expect(files()).toHaveLength(1)
   }, 60_000)
 
   it('twelve due copies while the start request answers storageQuotaExceeded: nothing charged, no attempts, one paused job, copies untouched', async () => {
@@ -1056,11 +1091,11 @@ describe('counting and pacing (R3)', () => {
     const id = files()[0]!.id
     expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'link', attempts: 1, remote_id: id, link: null, md5: files()[0]!.md5 })
     expect(r.copy(real(path)).next_try_at! - r.clock.t).toBe(21_600)
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 10 && r.copy(real(path)).reason !== 'gave_up'; i++) {
       due(r, path)
       await job.tick()
     }
-    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8, next_try_at: null })
+    expect(r.copy(real(path))).toMatchObject({ state: 'failed', reason: 'gave_up', attempts: 8, next_try_at: r.clock.t + 86_400 })
     expect(puts()).toBe(1)
     expect(fake.state().log.filter((e) => e.method === 'GET' && e.path === `/drive/v3/files/${id}`)).toHaveLength(8)
     expect(getSharedLocation(r.db).day_count).toBe(1)

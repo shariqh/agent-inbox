@@ -15,7 +15,10 @@ Inbox keeps the Google sign-in and does the copying; a paired Mac stores nothing
   closed keeps the links it had, but nothing of it is copied again.
 - Only files in that project's folder, in Downloads, Desktop or Documents, or in a temp folder.
 - Only documents and pictures (the 15 types Agent Inbox opens as copies on a paired Mac), up to
-  25 MB each, and at most 20 per card. Hidden files and anything in a Library folder are never copied.
+  25 MB each, and at most 20 per card. Hidden files are never copied. Neither is anything in your
+  home folder's Library folder (`~/Library`), where apps keep their data, except the two cloud
+  folders inside it, `Library/CloudStorage` and `Library/Mobile Documents`, where Google Drive,
+  iCloud Drive and other sync apps keep your own files.
 - They go to a folder named **Agent Inbox** in your Drive, with one folder per project. Agent Inbox
   can only see the folders and files it makes there.
 

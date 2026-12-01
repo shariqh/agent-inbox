@@ -278,7 +278,8 @@ export function renderSharedSettings(host, {
   function countsBlock(s) {
     const wrap = make('div', 'shared-counts')
     if (isRecord(s.paused) && Object.hasOwn(PAUSES, s.paused.reason)) {
-      wrap.append(make('p', '', `Copies are paused: ${PAUSES[s.paused.reason]}. Trying again at ${clock(s.paused.until)}.`))
+      const retry = Number.isNaN(Date.parse(s.paused.until)) ? '' : ` Trying again at ${clock(s.paused.until)}.`
+      wrap.append(make('p', '', `Copies are paused: ${PAUSES[s.paused.reason]}.${retry}`))
     }
     wrap.append(make('p', '', `${count(s.counts.shared)} shared · ${count(s.counts.waiting)} waiting · ${count(s.counts.failed)} not copied`))
     for (const failure of s.failures) {
@@ -316,7 +317,9 @@ export function renderSharedSettings(host, {
         button('Connect Google Drive', 'connect', () => void post('connect', {})),
         button('Replace the client', 'replace', () => { replacing = true; paint() }),
       ))
-    } else if (state === 'waiting' && isRecord(s.code)) {
+    } else if (state === 'waiting' && !isRecord(s.code)) {
+      body.append(make('p', '', WORDS.notConnected))
+    } else if (state === 'waiting') {
       body.append(make('p', '', WORDS.enterCode), make('p', 'shared-address', s.code.address), make('p', 'shared-code', s.code.user_code),
         make('p', '', `The code works until ${clock(s.code.expires_at)}.`),
         actions(link('Open the address', s.code.address), button('Cancel', 'cancel', () => void post('disconnect', {}))))

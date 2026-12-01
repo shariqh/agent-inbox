@@ -8,7 +8,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, recordSharedCards, setSharedConnection, takeSharedDayToken, updateSharedCopy, upsertBoard } from '../../src/store.js'
+import { insertItem, recordSharedCards, setSharedConnection, setSharedFolders, takeSharedDayToken, updateSharedCopy, upsertBoard } from '../../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../../src/shared-location.js'
 import { googleDrive, testEndpoints } from '../../src/shared-google.js'
 import { testVault, type Vault } from '../../src/shared-vault.js'
@@ -112,6 +112,28 @@ const press = async (label: string) => {
 }
 const posts = (seen: Seen[], action: string) => seen.filter((s) => s.method === 'POST' && s.path === `/api/shared-location/${action}`).map((s) => JSON.parse(s.body!))
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+/** The page's own module on its own, as the app draws it, over a status the test hands it. */
+async function drawn(status: () => unknown, opts: { hubName?: string | null; bridge?: unknown } = {}) {
+  const reqs: Array<{ method: string; gate: string | null }> = []
+  const fetchRef = async (_url: string, init: RequestInit) => {
+    reqs.push({ method: init.method ?? 'GET', gate: new Headers(init.headers).get('x-agent-inbox-shared') })
+    return { ok: true, json: async () => status() } as Response
+  }
+  vi.resetModules()
+  const mod = await import('../../public/shared-settings.js')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const render = (over: { hubName?: string | null; bridge?: unknown } = {}) => {
+    const hubName = 'hubName' in over ? over.hubName : opts.hubName
+    const bridge = 'bridge' in over ? over.bridge : opts.bridge
+    host.replaceChildren()
+    mod.renderSharedSettings(host, { fetchRef, schedule: () => 0, hubName: hubName ?? null, bridge: () => bridge as never })
+    return vi.advanceTimersByTimeAsync(0)
+  }
+  await render()
+  const text = () => [...host.querySelectorAll('.shared-body p')].map((p) => p.textContent)
+  return { host, reqs, render, text }
+}
 
 describe('Settings → Shared location', () => {
   it('in a browser (no bridge): the status route answers 403, the section says where the setup is, and offers no button', async () => {
@@ -347,3 +369,23 @@ describe('Settings → Shared location', () => {
   })
 })
 
+describe('Settings → Shared location: what each control and word says', () => {
+  // the status route gives neither of the next two answers; the page must not look broken if one ever came
+  it('does not draw "Trying again at" for a pause whose time cannot be read', async () => {
+    const r = rig()
+    await connected(r)
+    const status = r.shared.status()
+    const paused = await drawn(() => ({ ...status, paused: { reason: 'offline', until: 'not a time' } }))
+    expect(paused.text().filter((line) => line?.startsWith('Copies are paused'))).toEqual(['Copies are paused: Google Drive couldn’t be reached.'])
+    expect(paused.host.textContent).not.toContain('Invalid')
+    const readable = await drawn(() => ({ ...status, paused: { reason: 'offline', until: '2026-11-30T12:00:00.000Z' } }))
+    expect(readable.text().filter((line) => line?.startsWith('Copies are paused'))).toEqual([`Copies are paused: Google Drive couldn’t be reached. Trying again at ${clock('2026-11-30T12:00:00.000Z')}.`])
+  })
+
+  it('draws a waiting status with no code as not connected', async () => {
+    const r = rig()
+    await connected(r)
+    const waiting = await drawn(() => ({ ...r.shared.status(), state: 'waiting', code: null }))
+    expect(waiting.text()).toEqual(['Not connected.'])
+  })
+})

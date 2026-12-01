@@ -494,6 +494,43 @@ describe('Settings → Shared location: what each control and word says', () => 
     expect([...section()!.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel])).toEqual([['Open the folder', 'https://drive.google.com/drive/folders/root-1', '_blank', 'noopener noreferrer']])
   })
 
+  it('empties the client secret field as Connect is pressed, before the answer, and never fills it again, in the page, storage or a log', async () => {
+    const logs = ['log', 'info', 'warn', 'debug'].map((name) => vi.spyOn(console, name as 'log'))
+    const r = rig()
+    await boot(r)
+    const secretField = () => document.getElementById('shared-client-secret') as HTMLInputElement
+    const everywhere = () => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }),
+      JSON.stringify(logs.flatMap((spy) => spy.mock.calls)), JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)].join('\n')
+    const allValues = () => [...section()!.querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
+    // a refusal: the fields come back, the secret empty
+    const first = secretField()
+    type(document.getElementById('shared-client-id') as HTMLInputElement, 'not a client')
+    type(first, FAKE_CLIENT.secret)
+    expect(first.value).toBe(FAKE_CLIENT.secret)
+    click(buttonLabelled('Connect Google Drive', section()!))
+    expect(first.value).toBe('')
+    await until(() => !section()!.querySelector('button:disabled'), 'the refusal')
+    await settle()
+    expect(lines()[0]).toBe('That client ID doesn’t look right: it ends in .apps.googleusercontent.com.')
+    expect(secretField().value).toBe('')
+    expect(allValues()).not.toContain(FAKE_CLIENT.secret)
+    expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
+    // the sign-in starts: the old field was emptied before the answer, and no field holds it after
+    const second = secretField()
+    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
+    type(second, FAKE_CLIENT.secret)
+    click(buttonLabelled('Connect Google Drive', section()!))
+    expect(second.value).toBe('')
+    await until(() => !section()!.querySelector('button:disabled'), 'the code')
+    await settle()
+    expect(lines()[0]).toBe('On any device, open this address and enter the code:')
+    expect(second.value).toBe('')
+    expect(allValues()).toEqual([])
+    expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
+  })
+
   it('shows a code with markup as text', async () => {
     rewrite = (answer) => (answer.code === null ? answer : { ...answer, code: { ...(answer.code as object), user_code: '<b>ABCD</b>' } })
     const r = rig()

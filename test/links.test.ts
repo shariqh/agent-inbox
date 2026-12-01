@@ -669,6 +669,31 @@ describe('a path with spaces, after a short label', () => {
     expect(links(text), text).toEqual(expected)
   })
 
+  it('still links a reference written in the label', () => {
+    const shape = (text: string) => findPlainLinks(text, 0, text.length, { repo: 'owner/name' }).map((link) => [link.kind, link.text, link.start, link.end])
+    expect(shape(`PR #12: ${R}`)).toEqual([['pr', '#12', 3, 6], ['file', R, 8, 8 + R.length]])
+    expect(shape(`Fixes #284: ${R}`)).toEqual([['issue', '#284', 6, 10], ['file', R, 12, 12 + R.length]])
+  })
+
+  it('reads a label whose colon sits inside bold markers', () => {
+    expect(links(`**File:** ${R}`)).toEqual([[R, 10, 10 + R.length, null]])
+    expect(links(`**File**: ${R}`)).toEqual([[R, 10, 10 + R.length, null]])
+    expect(links(`- **Before:** \`${R}\``)).toEqual([[R, 15, 15 + R.length, null]])
+  })
+
+  it('ends the link before trailing whitespace', () => {
+    expect(links(`File: ${R}   `)).toEqual([[R, 6, 6 + R.length, null]])
+  })
+
+  // recorded on main at 3e0371a, as the table above
+  it.each([
+    ['a command under a bin folder, after a label', 'Run: /Users/owner/My Tool/bin/tool a.js', []],
+    ['a colon with no label before it', ': /tmp/a b.md', []],
+    ['a bold label with two spaces after it', `**File:**  ${R}`, [[SHOP, 11, 38, null]]],
+  ])('leaves it as before: %s', (_name, text, expected) => {
+    expect(links(text), text).toEqual(expected)
+  })
+
   it('reads a line of 20,000 characters in linear time', () => {
     const long = `The picture: /Users/owner/${'a b'.repeat(6_660)}.png`
     const labels = 'x: '.repeat(6_667)

@@ -123,9 +123,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (7a)/1-before-after.png` links the picture, where it used to link `/Users/owner/Downloads/Site`.
   The same path also links whole when it ends its line after a short label (`The picture:
   /Users/owner/Downloads/Shop colours (comparison)/colour-options.png`): the label is at most 60
-  characters with its colon and space, ends at the line's first `: `, holds no `/`, `~` or backtick
-  (a list marker is part of it), and stays plain text, while the rest of the line must pass every
-  check above. Everything else stays as it was: a spaced path in a sentence, after a label with more
+  characters with its colon and space, ends at the line's first `: ` (or `:** `, a colon inside bold
+  markers), holds no `/`, `~` or backtick (a list marker is part of it), and is read as any other
+  text, so `PR #12: <path>` still links the pull request, while the rest of the line must pass every
+  check above and have no `bin` or `sbin` folder anywhere. Everything else stays as it was: a spaced path in a sentence, after a label with more
   words after the path, in a code span inside a sentence, two paths on a line, a repo-relative path with spaces, a spaced
   folder, `` `cd ~/x && npm test` `` (still the bare folder) and `~/bin/tool --flag x.json` (still
   the executable). A line whose part before the first space has a folder named `bin` or `sbin`

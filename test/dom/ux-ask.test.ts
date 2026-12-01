@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, listBoards, markRowHandled, replyItem, upsertBoard } from '../../src/store.js'
 import {
@@ -413,6 +413,29 @@ describe('the open card in a wide window (UX ask, from the real app)', () => {
     const card = row(id)!.querySelector('.nrow-card')!
     expect([...card.children].map((el) => el.className)).toEqual(['nrow-card-head', 'nrow-card-scroll', 'nrow-card-compose'])
     expect(card.querySelectorAll(':scope > .nrow-card-compose .opt-detail')).toHaveLength(2)
+  })
+
+  it('scrolls a control Tab reaches out from under the pinned head, and leaves the page alone when the head is not pinned', async () => {
+    db = freshDb()
+    const id = question(db)
+    await bootApp(db)
+    attachStylesheet()
+    click(row(id))
+    await settle()
+    const card = row(id)!.querySelector<HTMLElement>('.nrow-card')!
+    const head = card.querySelector<HTMLElement>('.nrow-card-head')!
+    const pill = card.querySelector<HTMLElement>('.opt-pill')!
+    const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    vi.spyOn(head, 'getBoundingClientRect').mockReturnValue(at(0, 100))
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(at(60, 100))
+    card.scrollTop = 300
+    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
+    // 40 px of it lie under the head, and a margin of 8 stays clear
+    expect(card.scrollTop).toBe(252)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ position: 'static' }) as CSSStyleDeclaration)
+    card.scrollTop = 300
+    pill.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }))
+    expect(card.scrollTop).toBe(300)
   })
 
   it('leaves the phone sheet, which has a height, its own cap on the question', () => {

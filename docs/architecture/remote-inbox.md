@@ -2121,12 +2121,14 @@ check as `/`) answers `302` to the checked address with `Cache-Control: no-store
 `Referrer-Policy: no-referrer` and no body. A second one means two programs have the hop, so the
 sign-in ends at once: the listener closes and `signInOpen` resolves `{ problem: 'interrupted' }`,
 and the page says "The sign-in was interrupted on this Mac. Connect again." and cancels the hub's
-sign-in. The person's browser always asks for the hop, so whichever asks first, the other request
-ends it: the attack fails closed. Any other `/go/…` is a 404 and changes nothing; the redirect to
-`/` is taken with or without the hop served (a browser may have the page cached). What remains: a
-program that wins the race for the hop while the person's browser never opens could finish with its
-own account. A first Connect then shows "Connected as <account>" and copies nothing until a project
-is ticked, and a later Connect with another account is refused (`other_account`). The listener answers only `GET /` whose `Host` is `127.0.0.1:<port>` and
+sign-in. The person's browser always asks for the hop, so once both have asked, whichever came
+first, the sign-in is over. Any other `/go/…` is a 404 and changes nothing; the redirect to `/` is
+taken with or without the hop served. What remains is a race, and only where the opener is a child
+process (a Links rule that names an app, or Linux): a program that reads the hop from the command
+line, takes it first and delivers a code for its own account BEFORE the person's browser has asked
+for the hop (a browser that starts slowly, or never) finishes the sign-in with that account. A first
+Connect then shows "Connected as <account>" and copies nothing until a project is ticked, and a
+later Connect with another account is refused (`other_account`). The listener answers only `GET /` whose `Host` is `127.0.0.1:<port>` and
 whose `state` equals the opened address's (compared in constant time); anything else gets an empty
 400 or 404 and ends nothing, so another program on the Mac can neither finish nor end the sign-in.
 The first good request is answered with a fixed page ("You can close this tab and go back to Agent

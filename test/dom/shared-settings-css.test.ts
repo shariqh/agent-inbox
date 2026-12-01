@@ -48,4 +48,18 @@ describe('Settings → Shared location, as drawn', () => {
     expect(rule).toContain('letter-spacing: 0.12em')
     expect(rule).toMatch(/margin: var\(--sp-2\) 0/)
   })
+
+  it('draws the project checkboxes in the app\'s own accent, as the other styled checkboxes are', async () => {
+    const section = await draw('connected')
+    const boxes = [...section.querySelectorAll<HTMLInputElement>('.shared-check input[type="checkbox"]')]
+    expect(boxes.map((box) => box.id)).toEqual(['shared-all', 'shared-project-0'])
+    for (const box of boxes) expect(declared(box), box.id).toContain('accent-color: var(--app-accent)')
+    // the app's own switch and toggle say it the same way
+    const toggle = document.createElement('input')
+    const inToggle = document.createElement('label')
+    inToggle.className = 'settings-toggle'
+    inToggle.append(toggle)
+    document.body.append(inToggle)
+    expect(declared(toggle)).toContain('accent-color: var(--app-accent)')
+  })
 })

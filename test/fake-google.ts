@@ -72,6 +72,8 @@ export interface FakeState {
   authorizations: Array<Record<string, string>>
   /** each code exchange's form field names, as received */
   exchanges: string[][]
+  /** each code exchange's PKCE verifier, as received, so a test can look for it where it must not be */
+  verifiers: string[]
 }
 export interface FakeGoogle {
   url: string
@@ -100,6 +102,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
   let auths: Authorization[] = []
   let authLog: Array<Record<string, string>> = []
   let exchanges: string[][] = []
+  let verifiers: string[] = []
   let codes = new Map<string, Code>()
   // each refresh token, and the client it was issued to
   let refreshTokens = new Map<string, string>()
@@ -124,7 +127,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     trash: (id: string) => { const f = files.get(id); if (f) f.trashed = true },
     account: (a: { id: string | null; email: string | null }) => { who = { ...a } },
     reset: () => {
-      auths = []; authLog = []; exchanges = []; codes = new Map(); refreshTokens = new Map(); accessTokens = new Map(); files = new Map(); sessions = new Map()
+      auths = []; authLog = []; exchanges = []; verifiers = []; codes = new Map(); refreshTokens = new Map(); accessTokens = new Map(); files = new Map(); sessions = new Map()
       rules = []; log = []; who = { id: 'perm-owner', email: 'owner@example.com' }
     },
   }
@@ -157,6 +160,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       log: log.map((entry) => ({ ...entry })),
       authorizations: authLog.map((entry) => ({ ...entry })),
       exchanges: exchanges.map((keys) => [...keys]),
+      verifiers: [...verifiers],
     }
   }
   /** the first rule for this route, used up by one request */
@@ -241,6 +245,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       }
       if (grant !== 'authorization_code') return oauthError(res, 400, 'unsupported_grant_type')
       exchanges.push([...f.keys()].sort())
+      verifiers.push(f.get('code_verifier') ?? '')
       const code = codes.get(f.get('code') ?? '')
       if (!code || code.status !== 'issued' || Date.now() - code.at > CODE_LIFE_MS) return oauthError(res, 400, 'invalid_grant')
       // one use, whatever the outcome

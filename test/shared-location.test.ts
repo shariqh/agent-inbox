@@ -198,7 +198,9 @@ describe('Connect and finish (§5.1, §8.1)', () => {
     expect([query.get('client_id'), query.get('redirect_uri')]).toEqual([FAKE_CLIENT.id, REDIRECT()])
     // Connect makes no request to Google
     expect(fake.state().log).toEqual([])
-    expect(r.shared.status()).toMatchObject({ state: 'waiting', sign_in: { expires_at: started.expires_at }, problem: null })
+    expect(r.shared.status()).toMatchObject({ state: 'waiting', problem: null })
+    // exactly its end: nothing else of the sign-in
+    expect(r.shared.status().sign_in).toEqual({ expires_at: started.expires_at })
     const back = await browser(started.auth_url)
     const status = await r.shared.finish(back)
     expect(status).toEqual(r.shared.status())
@@ -325,6 +327,30 @@ describe('Connect and finish (§5.1, §8.1)', () => {
     expect(status).toEqual(r.shared.status())
     expect(getSharedLocation(r.db).state).toBe('disconnected')
     expect(readSealedFile(fileOf(r))).toEqual({ ok: false, reason: 'missing' })
+  })
+
+  // Fix round 1, item 3 (pins): a token that cannot be kept is not left live at Google.
+  it('revokes the received token when sealing it fails, and when a newer file appeared meanwhile', async () => {
+    let failSeal = false
+    const vault = testVault()
+    const r = rig({ vault: { ...vault, seal: (text: string) => { if (failSeal) throw new Error('locked'); return vault.seal(text) } } })
+    const started = await start(r)
+    const back = await browser(started.auth_url)
+    failSeal = true
+    expect(await r.shared.finish(back)).toMatchObject({ state: 'disconnected', problem: 'no_keychain' })
+    await waitUntil(() => fake.state().log.some((e) => e.path === '/revoke'), 'the revoke')
+    await waitUntil(() => fake.state().refresh_tokens === 0, 'no live token')
+    expect(readSealedFile(fileOf(r))).toEqual({ ok: false, reason: 'missing' })
+
+    await fetch(`${fake.url}/_reset`, { method: 'POST' })
+    const newer = rig()
+    const second = await start(newer)
+    const came = await browser(second.auth_url)
+    writeFileSync(fileOf(newer), JSON.stringify({ schema: 3 }), { mode: 0o600 })
+    expect(await newer.shared.finish(came)).toMatchObject({ state: 'disconnected', problem: 'newer_file' })
+    await waitUntil(() => fake.state().log.some((e) => e.path === '/revoke'), 'the revoke')
+    await waitUntil(() => fake.state().refresh_tokens === 0, 'no live token')
+    expect(JSON.parse(readFileSync(fileOf(newer), 'utf8'))).toEqual({ schema: 3 })
   })
 
   it('a finish that brings back an error asks Google nothing', async () => {
@@ -643,7 +669,9 @@ describe('the routes (§9)', () => {
     await keep(await post(app, '/api/shared-location/disconnect', {}))
     const again = await keep(await post(app, '/api/shared-location/connect', { redirect_port: port() }))
     expect(Object.keys(again).sort()).toEqual(['auth_url', 'expires_at', 'ok'])
-    expect(await keep(await get(app))).toMatchObject({ state: 'waiting', sign_in: { expires_at: again.expires_at }, client: { kind: 'own', id: FAKE_CLIENT.id } })
+    const waiting = await keep(await get(app))
+    expect(waiting).toMatchObject({ state: 'waiting', client: { kind: 'own', id: FAKE_CLIENT.id } })
+    expect(waiting.sign_in).toEqual({ expires_at: again.expires_at })
     expect(await keep(await post(app, '/api/shared-location/finish', { state: 'x'.repeat(43), code: back.code }))).toEqual({ ok: false, reason: 'stale' })
     const denied = await browser(again.auth_url as string, 'deny')
     expect(await keep(await post(app, '/api/shared-location/finish', denied))).toMatchObject({ problem: 'denied' })
@@ -968,6 +996,11 @@ describe('only the app’s own window drives the sign-in: the gate secret (R1)',
     const log = Buffer.concat(out).toString('utf8')
     expect(log).toContain('shared location: test switch on')
     expect(code.length).toBeGreaterThan(5)
+    // the PKCE verifier, as the stand-in's token request received it, is in no answer and no log line
+    const verifiers = fake.state().verifiers
+    expect(verifiers).toHaveLength(1)
+    expect(verifiers[0]).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    for (const text of [...answers, log]) expect(text).not.toContain(verifiers[0])
     for (const text of [...answers, log]) expect(text).not.toContain(gate)
     for (const text of [...answers, log]) for (const secret of [code, FAKE_BUILT_IN.secret]) expect(text).not.toContain(secret)
   }, 60_000)

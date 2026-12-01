@@ -65,11 +65,14 @@ let db: Database.Database | null = null
 let rewrite: ((answer: Record<string, unknown>) => Record<string, unknown>) | null = null
 // the order of the sitting Mac's calls and the page's sign-in POSTs
 let order: string[] = []
+// the hub's answers to connect, as the page received them
+let connectAnswers: Array<Record<string, unknown>> = []
 afterEach(() => {
   db?.close()
   db = null
   rewrite = null
   order = []
+  connectAnswers = []
   Reflect.deleteProperty(window, 'agentInboxShared')
   Reflect.deleteProperty(window, 'agentInboxDesk')
 })
@@ -199,6 +202,11 @@ async function boot(r: Rig, { gate = true, paired = false, main = mainSide() }: 
       const method = init?.method ?? 'GET'
       seen.push({ method, path: url.pathname, gate: new Headers(init?.headers).get('x-agent-inbox-shared'), body: typeof init?.body === 'string' ? init.body : null })
       if (method === 'POST' && (url.pathname.endsWith('/connect') || url.pathname.endsWith('/finish'))) order.push(url.pathname.split('/').pop()!)
+      if (method === 'POST' && url.pathname === '/api/shared-location/connect') {
+        const answered = await next()
+        connectAnswers.push(await answered.clone().json() as Record<string, unknown>)
+        return answered
+      }
       if (rewrite === null || method !== 'GET' || url.pathname !== '/api/shared-location') return next()
       const answered = await next()
       return new Response(JSON.stringify(rewrite(await answered.json() as Record<string, unknown>)), { status: answered.status, headers: { 'content-type': 'application/json' } })
@@ -351,6 +359,9 @@ describe('Settings → Shared location', () => {
     expect(main.signInListen.mock.calls).toEqual([[]])
     expect(posts(seen, 'connect')).toEqual([{ redirect_port: catcher.port, client: 'built_in' }])
     expect(main.opened).toHaveLength(1)
+    // the hub's address, handed to signInOpen exactly as it came
+    expect(connectAnswers).toHaveLength(1)
+    expect(main.signInOpen.mock.calls).toEqual([[connectAnswers[0]!.auth_url]])
     expect(new URL(main.opened[0]!).searchParams.get('client_id')).toBe(FAKE_BUILT_IN.id)
     const [finished] = posts(seen, 'finish')
     expect(Object.keys(finished).sort()).toEqual(['code', 'state'])
@@ -646,7 +657,13 @@ describe('Settings → Shared location', () => {
     const shared = (window as unknown as { agentInboxShared: Record<string, unknown> }).agentInboxShared
     expect(shared.gate).not.toHaveBeenCalled()
     expect(shared.signInListen).toBeUndefined()
+    // signInListen is called inside the press's own dispatch, where the paired view's gesture still holds
+    const during: number[] = []
+    const watch = () => { during.push(main.signInListen.mock.calls.length) }
+    window.addEventListener('click', watch)
     await press('Connect Google Drive')
+    window.removeEventListener('click', watch)
+    expect(during).toEqual([1])
     await until(() => lines().includes('Connected as owner@example.com'), 'connected')
     expect(order).toEqual(['listen', 'connect', 'open', 'finish'])
     expect(main.signInListen).toHaveBeenCalledTimes(1)

@@ -312,9 +312,13 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
       expect(await desk.signInOpen!(...args)).toEqual({ problem: 'bad_url' })
     }
     expect(invoke).not.toHaveBeenCalled()
-    for (const odd of [null, { code: 'c', state: 'short' }, { error: 'server_error' }, { problem: 'failed' }, { ok: true }]) {
-      expect(await (loadPreload('electron/remote-preload.cjs', () => odd).exposed.agentInboxDesk as Bridge).signInOpen!(AUTH)).toEqual({ problem: 'bad_url' })
+    for (const odd of [null, { code: 'c', state: 'short' }, { error: 'server_error' }, { problem: 'failed' }, { ok: true },
+      { code: 'a b', state: STATE }, { code: 'x'.repeat(513), state: STATE }]) {
+      expect(await (loadPreload('electron/remote-preload.cjs', () => odd).exposed.agentInboxDesk as Bridge).signInOpen!(AUTH), JSON.stringify(odd).slice(0, 60)).toEqual({ problem: 'bad_url' })
     }
+    // the longest code it passes on
+    expect(await (loadPreload('electron/remote-preload.cjs', () => ({ code: '~'.repeat(512), state: STATE })).exposed.agentInboxDesk as Bridge).signInOpen!(AUTH))
+      .toEqual({ code: '~'.repeat(512), state: STATE })
   })
 
   it('signInCancel() asks with nothing and answers null', async () => {

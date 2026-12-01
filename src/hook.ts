@@ -164,9 +164,13 @@ interface HookEntry {
 //
 // Exec form (`args`) is deliberate: `command` is resolved as a path, so a repo
 // path containing a quote, `$` or a backtick never reaches a shell parser.
-export function hooksSettingsBlock(nodeBin: string, entry: string): { hooks: Record<string, Array<{ matcher?: string; hooks: HookEntry[] }>> } {
+//
+// #641: with a project (a second Claude Code config folder's), every command
+// runs `<entry> --project <name> <subcommand>`.
+export function hooksSettingsBlock(nodeBin: string, entry: string, project?: string): { hooks: Record<string, Array<{ matcher?: string; hooks: HookEntry[] }>> } {
+  const fixed = project === undefined ? [] : ['--project', project]
   const h = (sub: Subcommand, timeout: number, extra: Partial<HookEntry> = {}): HookEntry => ({
-    type: 'command', command: nodeBin, args: [entry, sub], timeout, ...extra,
+    type: 'command', command: nodeBin, args: [entry, ...fixed, sub], timeout, ...extra,
   })
   return {
     hooks: {

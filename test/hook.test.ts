@@ -2494,6 +2494,395 @@ describe('hook: installer', () => {
   })
 })
 
+// #641: a second Claude Code config folder (started with CLAUDE_CONFIG_DIR) gets
+// the same hooks in its own settings.json, each run with `--project <name>`
+// when its registration is fixed to one. The personal file, ~/.claude/settings.json,
+// is neither read nor written, and the personal install writes exactly what it did.
+describe('hook: installer for a second Claude Code config folder (#641)', () => {
+  const SCRIPT = join(REPO, 'scripts', 'install-hooks.sh')
+  const GOLDEN = join(REPO, 'test', 'fixtures', 'install-hooks-personal.json')
+  const EVENTS = ['Notification', 'PostToolUse', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'UserPromptSubmit']
+  const SUBS = ['activity', 'activity', 'notification', 'prompt-submit', 'session-end', 'session-start', 'stop', 'watch']
+  const THEIRS = { hooks: [{ type: 'command', command: '/usr/local/bin/other-tool', args: ['notify'] }] }
+  const BEFORE = {
+    permissions: { allow: ['Bash(npm test)'], deny: ['Read(./secrets/**)'] },
+    env: { WORK_FLAG: '1' },
+    theme: 'dark',
+    hooks: { Stop: [THEIRS], PreCompact: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] },
+  }
+  const WORK_SETTINGS = `${JSON.stringify(BEFORE, null, 2)}\n`
+
+  type Hook = { type?: string; command: string; args: string[]; timeout?: number }
+  type Settings = Record<string, unknown> & { hooks?: Record<string, Array<{ matcher?: string; hooks: Hook[] }>> }
+
+  interface Work { home: string; entry: string; personal: string; dir: string; file: string; config: string }
+
+  // A scratch HOME with a stand-in hook CLI and ~/.claude-work: a .claude.json
+  // whose agent-inbox registration is fixed to `work` (unless told otherwise)
+  // and a settings.json with permissions, env and another tool's hooks.
+  function work(over: { registration?: unknown; personal?: string } = {}): Work {
+    const home = scratchDir('h641-home-')
+    mkdirSync(join(home, '.claude'))
+    const entry = join(home, 'stub-cli.js')
+    writeFileSync(entry, 'process.exit(0)\n') // stands in for a built, verified dist/hook-cli.js
+    const personal = join(home, '.claude', 'settings.json')
+    if (over.personal !== undefined) writeFileSync(personal, over.personal)
+    const dir = join(home, '.claude-work')
+    mkdirSync(dir)
+    const config = join(dir, '.claude.json')
+    const registration = 'registration' in over
+      ? over.registration
+      : { type: 'stdio', command: process.execPath, args: [join(home, 'mcp-server.js'), '--project', 'work'] }
+    const servers = { other: { command: 'keep-me' }, ...(registration === undefined ? {} : { 'agent-inbox': registration }) }
+    writeFileSync(config, `${JSON.stringify({ numStartups: 3, mcpServers: servers })}\n`)
+    const file = join(dir, 'settings.json')
+    writeFileSync(file, WORK_SETTINGS)
+    return { home, entry, personal, dir, file, config }
+  }
+
+  function run(w: Pick<Work, 'home' | 'entry'>, args: string[], extra: NodeJS.ProcessEnv = {}, script = SCRIPT): { code: number | null; out: string; err: string } {
+    const r = spawnSync('bash', [script, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: w.home, AGENT_INBOX_HOOK_ENTRY: w.entry, ...extra },
+    })
+    return { code: r.status, out: r.stdout, err: r.stderr }
+  }
+
+  const second = (w: Work, ...extra: string[]): string[] => ['--claude-config-dir', w.dir, '--project', 'work', ...extra]
+  const read = (file: string): Settings => JSON.parse(readFileSync(file, 'utf8')) as Settings
+  const backupsIn = (dir: string, base = 'settings.json'): string[] => readdirSync(dir).filter((f) => f.startsWith(`${base}.bak.`))
+  /** Every Agent Inbox hook entry in `s` that runs `entry`. */
+  const ours = (s: Settings, entry: string): Hook[] =>
+    Object.values(s.hooks ?? {}).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.args?.[0] === entry)
+  /** `before` with the Agent Inbox set `node`/`entry`/`project` appended, as the installer merges it. */
+  function merged(node: string, entry: string, project?: string): Settings {
+    const hooks: Record<string, unknown[]> = { ...BEFORE.hooks }
+    for (const [event, groups] of Object.entries(hooksSettingsBlock(node, entry, project).hooks)) hooks[event] = [...(hooks[event] ?? []), ...groups]
+    return { ...BEFORE, hooks } as Settings
+  }
+
+  // Every path under a folder with its kind, mode and content, so "nothing was
+  // written" covers new files, changed files and links alike.
+  function tree(root: string): string[] {
+    const out: string[] = []
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir).sort()) {
+        const path = join(dir, name)
+        const stat = lstatSync(path)
+        if (stat.isSymbolicLink()) out.push(`${path} -> ${readlinkSync(path)}`)
+        else if (stat.isDirectory()) { out.push(`${path}/`); walk(path) }
+        else out.push(`${path} ${stat.mode.toString(8)} ${readFileSync(path, 'utf8')}`)
+      }
+    }
+    walk(root)
+    return out
+  }
+
+  it('the personal file is written exactly as before #641 (dry run, apply, refused re-apply, --force, uninstall)', () => {
+    const w = work({ personal: WORK_SETTINGS })
+    const node = join(realpathSync(dirname(process.execPath)), 'node')
+    const env = { AGENT_INBOX_NODE: process.execPath }
+    const norm = (text: string): string => text.split(node).join('@NODE@').split(w.home).join('@HOME@')
+      .replace(/\.bak\.\d{14}\.\d+(\.\d+)?/g, '.bak.@STAMP@')
+    const step = (args: string[]): [number | null, string, string, string] => {
+      const r = run(w, args, env)
+      return [r.code, norm(r.out), norm(r.err), norm(readFileSync(w.personal, 'utf8'))]
+    }
+    const got = {
+      dryRun: step([]),
+      apply: step(['--apply']),
+      again: step(['--apply']),
+      force: step(['--apply', '--force']),
+      uninstall: step(['--apply', '--uninstall']),
+    }
+    expect(got).toEqual(JSON.parse(readFileSync(GOLDEN, 'utf8')))
+    // and the second folder is never touched by the personal install
+    expect(readFileSync(w.file, 'utf8')).toBe(WORK_SETTINGS)
+    expect(backupsIn(w.dir)).toEqual([])
+  })
+
+  it('the dry run prints the merged result and writes nothing anywhere', () => {
+    const w = work()
+    const before = tree(w.home)
+
+    const r = run(w, second(w))
+
+    expect(r.code, r.err).toBe(0)
+    expect(r.err).toMatch(/dry run/i)
+    const planned = JSON.parse(r.out) as Settings
+    expect(planned).toEqual(merged(ours(planned, w.entry)[0]!.command, w.entry, 'work'))
+    expect(tree(w.home)).toEqual(before)
+    expect(existsSync(w.personal)).toBe(false)
+  })
+
+  it('--apply writes the seven events as four-argument commands into <dir>/settings.json, keeps every other key, and leaves ~/.claude alone', () => {
+    const w = work()
+    chmodSync(w.file, 0o600)
+
+    const r = run(w, ['--apply', ...second(w)])
+
+    expect(r.code, r.err).toBe(0)
+    expect(r.err).toContain(`agent-inbox hooks installed in ${w.file}`)
+    const s = read(w.file)
+    const set = ours(s, w.entry)
+    expect(set.map((h) => h.args.slice(0, 3))).toEqual(Array(8).fill([w.entry, '--project', 'work']))
+    expect(set.map((h) => h.args[3]).sort()).toEqual(SUBS)
+    expect(Object.keys(s.hooks!).filter((k) => !(k in BEFORE.hooks)).sort()).toEqual(EVENTS.filter((e) => e !== 'Stop'))
+    expect(s).toEqual(merged(set[0]!.command, w.entry, 'work'))
+    for (const key of ['permissions', 'env', 'theme'] as const) expect(JSON.stringify(s[key])).toBe(JSON.stringify(BEFORE[key]))
+    expect(s.hooks!.Stop![0]).toEqual(THEIRS)
+    expect(s.hooks!.PreCompact).toEqual(BEFORE.hooks.PreCompact)
+    expect(lstatSync(w.file).mode & 0o777).toBe(0o600)
+    const backups = backupsIn(w.dir)
+    expect(backups).toHaveLength(1)
+    expect(readFileSync(join(w.dir, backups[0]!), 'utf8')).toBe(WORK_SETTINGS)
+    expect(existsSync(w.personal)).toBe(false)
+    expect(readdirSync(join(w.home, '.claude'))).toEqual([])
+  })
+
+  it('--apply leaves a present ~/.claude/settings.json byte for byte as it was', () => {
+    const personal = '{\n  "model": "x",\n  "hooks": { "PreCompact": [ { "hooks": [ { "type": "command", "command": "echo personal" } ] } ] }\n}\n'
+    const w = work({ personal })
+
+    expect(run(w, ['--apply', ...second(w)]).code).toBe(0)
+    expect(run(w, ['--apply', '--uninstall', ...second(w)]).code).toBe(0)
+
+    expect(readFileSync(w.personal, 'utf8')).toBe(personal)
+    expect(readdirSync(join(w.home, '.claude'))).toEqual(['settings.json'])
+  })
+
+  it('the block it writes with --project is the one hooksSettingsBlock describes', () => {
+    const w = work()
+    const fromShell = (JSON.parse(run(w, second(w)).out) as Settings).hooks!
+    const fromCode = hooksSettingsBlock('NODE', w.entry, 'work').hooks
+    const shape = (h: Record<string, Array<{ matcher?: string; hooks: Hook[] }>>, events: string[]): unknown =>
+      Object.fromEntries(events.map((k) => [k, h[k]!.filter((g) => g.hooks.some((e) => e.args?.[0] === w.entry))
+        .map((g) => ({ matcher: g.matcher, hooks: g.hooks.map((e) => ({ ...e, command: 'NODE' })) }))]))
+    expect(shape(fromShell, EVENTS)).toEqual(shape(fromCode, EVENTS))
+  })
+
+  it('a second --apply changes nothing and says so; --force rewrites the same single set', () => {
+    const w = work()
+    expect(run(w, ['--apply', ...second(w)]).code).toBe(0)
+    const once = readFileSync(w.file, 'utf8')
+
+    const again = run(w, ['--apply', ...second(w)])
+
+    expect(again.code).toBe(1)
+    expect(again.err).toContain(`agent-inbox hooks are already installed in ${w.file}.`)
+    expect(readFileSync(w.file, 'utf8')).toBe(once)
+    expect(backupsIn(w.dir)).toHaveLength(1)
+
+    const forced = run(w, ['--apply', '--force', ...second(w)])
+    expect(forced.code, forced.err).toBe(0)
+    expect(read(w.file)).toEqual(JSON.parse(once))
+  })
+
+  it('--uninstall removes exactly these entries and nothing else, with or without --project', () => {
+    for (const args of [(w: Work) => second(w), (w: Work) => ['--claude-config-dir', w.dir]]) {
+      const w = work()
+      expect(run(w, ['--apply', ...second(w)]).code).toBe(0)
+
+      const r = run(w, ['--apply', '--uninstall', ...args(w)])
+
+      expect(r.code, r.err).toBe(0)
+      expect(r.err).toContain(`agent-inbox hooks removed from ${w.file}`)
+      expect(read(w.file)).toEqual(BEFORE)
+      expect(existsSync(w.personal)).toBe(false)
+    }
+  })
+
+  it('--uninstall works with no registration left, and ignores a --project it would refuse when installing', () => {
+    const w = work()
+    expect(run(w, ['--apply', ...second(w)]).code).toBe(0)
+    writeFileSync(w.config, '{"mcpServers":{}}\n')
+
+    const r = run(w, ['--apply', '--uninstall', '--claude-config-dir', w.dir, '--project', 'not-this-one'])
+
+    expect(r.code, r.err).toBe(0)
+    expect(read(w.file)).toEqual(BEFORE)
+  })
+
+  it('writes through a symlinked settings.json: the link survives, its target is backed up and updated', () => {
+    const w = work()
+    const target = join(w.home, 'dotfiles', 'work-settings.json')
+    mkdirSync(dirname(target))
+    writeFileSync(target, WORK_SETTINGS)
+    rmSync(w.file)
+    symlinkSync('../dotfiles/work-settings.json', w.file)
+
+    const r = run(w, ['--apply', ...second(w)])
+
+    expect(r.code, r.err).toBe(0)
+    expect(readlinkSync(w.file)).toBe('../dotfiles/work-settings.json')
+    expect(ours(read(target), w.entry)).toHaveLength(8)
+    expect(backupsIn(dirname(target), 'work-settings.json')).toHaveLength(1)
+    expect(readdirSync(w.dir).sort()).toEqual(['.claude.json', 'settings.json'])
+  })
+
+  it('replaces this install\'s two-argument set with the four-argument one under --force, and back, never doubling', () => {
+    const w = work()
+    writeFileSync(w.file, JSON.stringify(merged(process.execPath, w.entry)))
+
+    const refused = run(w, ['--apply', ...second(w)])
+    expect(refused.code).toBe(1)
+    expect(refused.err).toContain('already installed')
+
+    expect(run(w, ['--apply', '--force', ...second(w)]).code).toBe(0)
+    let set = ours(read(w.file), w.entry)
+    expect(set).toHaveLength(8)
+    expect(set.every((h) => h.args.length === 4 && h.args[2] === 'work')).toBe(true)
+
+    // the registration is no longer fixed: without --project, back to two arguments
+    writeFileSync(w.config, `${JSON.stringify({ mcpServers: { 'agent-inbox': { command: process.execPath, args: [join(w.home, 'mcp-server.js')] } } })}\n`)
+    expect(run(w, ['--apply', '--force', '--claude-config-dir', w.dir]).code).toBe(0)
+    set = ours(read(w.file), w.entry)
+    expect(set).toHaveLength(8)
+    expect(set.every((h) => h.args.length === 2)).toBe(true)
+  })
+
+  it('refuses beside another Agent Inbox install\'s four-argument set, replaces it only with --replace-existing, and leaves another tool\'s look-alike alone', () => {
+    const w = work()
+    const other = join(w.home, 'other-checkout')
+    mkdirSync(join(other, 'dist'), { recursive: true })
+    writeFileSync(join(other, 'package.json'), JSON.stringify({ name: 'agent-inbox', version: '3.0.0' }))
+    writeFileSync(join(other, 'dist', 'hook-cli.js'), 'process.exit(0)\n')
+    const otherEntry = join(other, 'dist', 'hook-cli.js')
+    const lookAlike = { hooks: [{ type: 'command', command: process.execPath, args: [join(w.home, 'tool', 'notify.js'), '--project', 'work', 'stop'] }] }
+    const otherSet = hooksSettingsBlock(process.execPath, otherEntry, 'work').hooks
+    const hooks: Record<string, unknown[]> = { ...BEFORE.hooks, Stop: [...BEFORE.hooks.Stop, lookAlike] }
+    for (const [event, groups] of Object.entries(otherSet)) hooks[event] = [...(hooks[event] ?? []), ...groups]
+    writeFileSync(w.file, JSON.stringify({ ...BEFORE, hooks }))
+    const before = readFileSync(w.file, 'utf8')
+
+    const refused = run(w, ['--apply', ...second(w)])
+
+    expect(refused.code).toBe(1)
+    expect(refused.err).toContain(`${w.file} already has Claude hooks from another Agent Inbox install`)
+    expect(refused.err).toContain(`the source checkout at ${other} (8 hooks)`)
+    // the command it recommends acts on this folder, never the personal file
+    expect(refused.err).toContain(`\n  bash '${SCRIPT}' --apply --replace-existing --claude-config-dir ${w.dir} --project work\n`)
+    expect(readFileSync(w.file, 'utf8')).toBe(before)
+
+    const replaced = run(w, ['--apply', '--replace-existing', ...second(w)])
+
+    expect(replaced.code, replaced.err).toBe(0)
+    const s = read(w.file)
+    expect(ours(s, otherEntry)).toEqual([])
+    expect(ours(s, w.entry)).toHaveLength(8)
+    expect(s.hooks!.Stop).toContainEqual(lookAlike)
+
+    expect(run(w, ['--apply', '--uninstall', '--claude-config-dir', w.dir]).code).toBe(0)
+    expect(read(w.file).hooks!.Stop).toEqual([THEIRS, lookAlike])
+  })
+
+  it('the stop command it writes runs and nudges for the fixed project, from any working directory', () => {
+    const w = work()
+    // the REAL hook CLI, run from source through a Node that loads tsx
+    const node = join(w.home, 'node-with-tsx')
+    writeFileSync(node, `#!/bin/sh\nexec '${process.execPath}' --import '${TSX_LOADER}' "$@"\n`)
+    chmodSync(node, 0o755)
+    const entry = join(REPO, 'src', 'hook-cli.ts')
+    const dbPath = join(w.home, 'hub', 'inbox.db')
+    mkdirSync(dirname(dbPath))
+    const db = openDb(dbPath)
+    replyItem(db, question(db, 'work', 'Which pool?'), 'tank')
+    db.close()
+    const cwd = join(w.home, 'other')
+    mkdirSync(cwd)
+
+    const r = run({ home: w.home, entry }, ['--apply', ...second(w)], { AGENT_INBOX_NODE: node, AGENT_INBOX_DB: dbPath })
+
+    expect(r.code, r.err).toBe(0)
+    const stop = read(w.file).hooks!.Stop!.at(-1)!.hooks[0]!
+    expect(stop.args).toEqual([entry, '--project', 'work', 'stop'])
+    const hook = spawnSync(stop.command, stop.args, {
+      input: JSON.stringify({ session_id: 'S9', cwd, hook_event_name: 'Stop' }),
+      env: { ...process.env, HOME: w.home, AGENT_INBOX_DB: dbPath },
+      encoding: 'utf8',
+      cwd,
+    })
+    expect(hook.status, hook.stderr).toBe(0)
+    const answer = JSON.parse(hook.stdout) as { decision: string; reason: string }
+    expect(answer.decision).toBe('block')
+    expect(answer.reason).toContain('in project work')
+  })
+
+  // [label, arguments, exit code, the message, a change to make first]
+  type Refusal = [string, (w: Work) => string[], number, (w: Work) => string, ((w: Work) => void)?]
+  const REFUSALS: Refusal[] = [
+    ['--project without --claude-config-dir', () => ['--apply', '--project', 'work'], 2, () => 'install-hooks: --project needs --claude-config-dir <dir>'],
+    ['--claude-config-dir without a folder', () => ['--apply', '--claude-config-dir'], 2, () => 'install-hooks: --claude-config-dir needs a folder'],
+    ['--project without a name', (w) => ['--apply', '--claude-config-dir', w.dir, '--project'], 2, () => 'install-hooks: --project needs a project name'],
+    ['the folder given twice', (w) => ['--apply', ...second(w), '--claude-config-dir', w.dir], 2, () => 'install-hooks: --claude-config-dir can be given only once'],
+    ['a project name outside the pattern', (w) => ['--apply', '--claude-config-dir', w.dir, '--project', 'two words'], 2,
+      () => "install-hooks: --project must be ASCII letters, digits, '.', '_' or '-', start with a letter or a digit, and be at most 64 characters"],
+    ['a relative folder', () => ['--apply', '--claude-config-dir', '.claude-work', '--project', 'work'], 2, () => 'install-hooks: --claude-config-dir must be an absolute path'],
+    ['a folder with a control character', (w) => ['--apply', '--claude-config-dir', `${w.dir}\nx`, '--project', 'work'], 2,
+      () => 'install-hooks: --claude-config-dir must not contain a line break or another control character'],
+    ['--move-only with the folder', (w) => ['--apply', '--move-only', ...second(w)], 2,
+      () => "install-hooks: --move-only moves a Setup runtime's hooks; it cannot be combined with --claude-config-dir"],
+    ['--migrate with the folder', (w) => ['--apply', '--migrate', ...second(w)], 2,
+      () => 'install-hooks: --migrate retires the personal hand-written hooks; it cannot be combined with --claude-config-dir'],
+    ['a folder that does not exist', (w) => ['--apply', '--claude-config-dir', join(w.home, 'missing'), '--project', 'work'], 1,
+      (w) => `install-hooks: ${join(w.home, 'missing')} is not a folder; it is never created`],
+    ['the home folder', (w) => ['--apply', '--claude-config-dir', w.home, '--project', 'work'], 1,
+      (w) => `install-hooks: ${w.home} is the personal Claude Code folder; --claude-config-dir is for a second one`],
+    ['~/.claude', (w) => ['--apply', '--claude-config-dir', `${join(w.home, '.claude')}/`, '--project', 'work'], 1,
+      (w) => `install-hooks: ${join(w.home, '.claude')} is the personal Claude Code folder; --claude-config-dir is for a second one`],
+    ['a settings.json that is the personal one', (w) => ['--apply', ...second(w)], 1,
+      (w) => `install-hooks: ${w.file} is the personal ~/.claude/settings.json; --claude-config-dir is for a second one`,
+      (w) => { writeFileSync(w.personal, '{}\n'); rmSync(w.file); symlinkSync(w.personal, w.file) }],
+    ['a folder with no .claude.json', (w) => ['--apply', ...second(w)], 1,
+      (w) => `install-hooks: ${w.dir} has no Agent Inbox registration, so its hooks would do nothing; run \`npm run install:agents -- --apply --claude-config-dir ${w.dir} --project work\` first`,
+      (w) => rmSync(w.config)],
+    ['a folder with no agent-inbox registration', (w) => ['--apply', '--claude-config-dir', w.dir], 1,
+      (w) => `install-hooks: ${w.dir} has no Agent Inbox registration, so its hooks would do nothing; run \`npm run install:agents -- --apply --claude-config-dir ${w.dir}\` first`,
+      (w) => writeFileSync(w.config, '{"mcpServers":{"other":{"command":"keep-me"}}}\n')],
+    ['a registration fixed to a project, without --project', (w) => ['--apply', '--claude-config-dir', w.dir], 1,
+      (w) => `install-hooks: the registration in ${w.dir} is fixed to the project work; pass --project work`],
+    ['a registration fixed to another project', (w) => ['--apply', '--claude-config-dir', w.dir, '--project', 'home'], 1,
+      (w) => `install-hooks: the registration in ${w.dir} is fixed to the project work, not home; pass --project work`],
+    ['--project with a registration that is not fixed', (w) => ['--apply', ...second(w)], 1,
+      (w) => `install-hooks: the registration in ${w.dir} is not fixed to a project; run this without --project, or set the folder up again first with \`npm run install:agents -- --apply --claude-config-dir ${w.dir} --project work\``,
+      (w) => writeFileSync(w.config, `${JSON.stringify({ mcpServers: { 'agent-inbox': { command: 'node', args: ['/x/mcp-server.js'] } } })}\n`)],
+    ['a .claude.json that is not valid JSON', (w) => ['--apply', ...second(w)], 1,
+      (w) => `install-hooks: could not read ${w.dir}/.claude.json (it is not valid JSON)`,
+      (w) => writeFileSync(w.config, '{"oauthAccount":"secret-value",')],
+    ['a dry run with a registration fixed to another project', (w) => ['--claude-config-dir', w.dir, '--project', 'home'], 1,
+      (w) => `install-hooks: the registration in ${w.dir} is fixed to the project work, not home; pass --project work`],
+  ]
+
+  it.each(REFUSALS)('refuses %s, changing nothing', (_label, args, code, message, prepare) => {
+    const w = work()
+    prepare?.(w)
+    const before = tree(w.home)
+
+    const r = run(w, args(w))
+
+    expect(r.code, r.err).toBe(code)
+    expect(r.out).toBe('')
+    expect(r.err).toBe(`${message(w)}\n`)
+    expect(r.err).not.toContain('secret-value')
+    expect(tree(w.home)).toEqual(before)
+  })
+
+  it('refuses a packaged runtime: the second folder needs a source checkout', () => {
+    const w = work()
+    const runtime = join(w.home, 'runtime-copy')
+    mkdirSync(join(runtime, 'scripts'), { recursive: true })
+    for (const name of ['install-hooks.sh', 'setup-lock.sh']) writeFileSync(join(runtime, 'scripts', name), readFileSync(join(REPO, 'scripts', name)))
+    writeFileSync(join(runtime, 'runtime-manifest.json'), '{}\n')
+    const before = tree(w.home)
+
+    const r = run(w, ['--apply', ...second(w)], {}, join(runtime, 'scripts', 'install-hooks.sh'))
+
+    expect(r.code).toBe(1)
+    expect(r.err).toBe('install-hooks: a second Claude Code config folder needs a source checkout\n')
+    expect(tree(w.home)).toEqual(before)
+  })
+})
+
 // #466: the host's turns and tools, stamped on the linked session's presence
 // row. A stamp never changes what a hook prints or returns.
 describe('hook: host stamps (#466)', () => {

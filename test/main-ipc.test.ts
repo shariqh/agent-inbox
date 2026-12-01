@@ -9,6 +9,7 @@
 // sets the window's grants the way createWindow and the install binding would, so the local
 // window is trusted and the comparison means something.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -97,6 +98,8 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // #637: the hub's update, read and started by the owned local page only
   'agent-inbox:connect-hub-update': { allows: 'local page only', args: [ID] },
   'agent-inbox:connect-hub-update-start': { allows: 'local page only', args: [ID] },
+  // the shared location's gate secret: the owned local page's main frame only
+  'agent-inbox:shared-gate': { allows: 'local page only', args: [] },
   // the only six the hub view may use: its connection (label, state, version), Retry from the offline
   // file, (#617 PR 4b) Open desk and (#634) a card's file from the hub's own page
   'agent-inbox:desk-connection': { allows: 'hub view', args: [] },
@@ -301,6 +304,7 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     // #637: the harness's hub is online and its fetch answers an empty list, which reads as unreadable
     ['agent-inbox:connect-hub-update', [ID]],
     ['agent-inbox:remote-entry', []],
+    ['agent-inbox:shared-gate', []],
   ])('%s does answer the owned local page, so the comparison above is meaningful', async (channel, args) => {
     const handler = main.handlers.get(channel)!
     const e = events()
@@ -322,6 +326,27 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
       main.evaluate('fileLinkWebContentsId = 7')
     }
     expect(shown).toHaveLength(shownBefore)
+  })
+
+  // the shared location: its gate secret goes to ONE place, the owned local page's main frame on the viewer's origin
+  it('answers the gate secret only to the window’s main frame on the local viewer’s origin while it shows the owned viewer', async () => {
+    const gate = main.handlers.get('agent-inbox:shared-gate')!
+    const e = events()
+    const secret = main.evaluate('SHARED_GATE') as string
+    expect(secret).toMatch(/^[0-9a-f]{64}$/)
+    expect(await gate(e.local)).toBe(secret)
+    // nothing to a child frame, the other Mac's view (whatever its frame claims), a stranger, another origin, or extra arguments
+    for (const [name, event] of Object.entries({ ...e, localOtherOrigin: { sender: local, senderFrame: frame('https://example.com/') } })) {
+      if (name !== 'local') expect(await gate(event), name).toBeNull()
+    }
+    expect(await gate(e.local, 'more')).toBeNull()
+    // a reused viewer (the window's page with no file-link grant) gets nothing either
+    main.evaluate('fileLinkWebContentsId = null')
+    try {
+      expect(await gate(e.local)).toBeNull()
+    } finally {
+      main.evaluate('fileLinkWebContentsId = 7')
+    }
   })
 
   // agent setup in the app, step 2a
@@ -489,7 +514,8 @@ describe('electron/main.cjs never hands the hub view a grant (source)', () => {
       'agentInboxMesh', 'meshBridge', 'meshWebContentsId', 'mesh-process',
     ]
     // hub-view.cjs registers agentInboxConnect's channels for the local page; the preload must not know them
-    for (const [file, names] of [['electron/hub-view.cjs', privileged], ['electron/remote-preload.cjs', [...privileged, 'agentInboxConnect', 'connect-', 'mesh-', 'meshctl']]] as const) {
+    for (const [file, names] of [['electron/hub-view.cjs', [...privileged, 'shared-gate', 'agentInboxShared']],
+      ['electron/remote-preload.cjs', [...privileged, 'agentInboxConnect', 'connect-', 'mesh-', 'meshctl', 'shared-gate', 'agentInboxShared']]] as const) {
       const text = read(file)
       for (const name of names) {
         expect(text.includes(name), `${file} names ${name}`).toBe(false)
@@ -810,5 +836,36 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
       delete slot[key]
       vi.restoreAllMocks()
     }
+  })
+})
+
+// The page's side of the gate: agentInboxShared in electron/setup-preload.cjs, run for real against a fake
+// `electron`. It asks one channel with no argument, and passes on only a 64-character hex secret.
+describe('agentInboxShared: the gate secret’s one bridge (electron/setup-preload.cjs)', () => {
+  function loadPreload(answer: () => unknown) {
+    const exposed: Record<string, unknown> = {}
+    const invoke = vi.fn(async (..._args: unknown[]) => answer())
+    const electron = {
+      contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { exposed[name] = api } },
+      ipcRenderer: { invoke, on: () => {}, removeListener: () => {} },
+    }
+    const factory = vm.runInThisContext(`(function (require, process) {\n${read('electron/setup-preload.cjs')}\n})`, { filename: 'setup-preload.cjs' }) as
+      (require: (id: string) => unknown, process: { argv: string[] }) => void
+    factory((id) => (id === 'electron' ? electron : null), { argv: [] })
+    return { shared: exposed.agentInboxShared as { gate(...args: unknown[]): Promise<unknown> }, invoke }
+  }
+
+  it('has gate() alone, which asks agent-inbox:shared-gate with nothing and passes on only a hex secret', async () => {
+    const secret = 'a'.repeat(64)
+    const { shared, invoke } = loadPreload(() => secret)
+    expect(Object.keys(shared)).toEqual(['gate'])
+    expect(await shared.gate('ignored')).toBe(secret)
+    expect(invoke.mock.calls).toEqual([['agent-inbox:shared-gate']])
+    for (const answer of [null, 'A'.repeat(64), 'a'.repeat(63), { gate: secret }, 7]) expect(await loadPreload(() => answer).shared.gate()).toBeNull()
+    expect(await loadPreload(() => { throw new Error('refused') }).shared.gate()).toBeNull()
+  })
+
+  it('the app’s own window loads it, and no other view does', () => {
+    expect(read('electron/main.cjs').match(/setup-preload\.cjs/g)).toHaveLength(1)
   })
 })

@@ -413,6 +413,15 @@ ipcMain.handle('agent-inbox:install', async (event, target) => {
 // still open web links.
 const linkSender = (event) => isTrustedLinkSender({ sender: event.sender, senderFrame: event.senderFrame, window: linkWindow, viewerUrl: URL_BASE })
 const linkFilesPermitted = (event) => fileLinkWebContentsId !== null && event.sender.id === fileLinkWebContentsId
+// The shared location's gate secret, to ONE place: the window's main frame on the local viewer's origin,
+// while it shows the viewer this app started and owns. Nothing to the other Mac's view, a child frame,
+// another origin or a reused viewer. The page keeps it in memory and sends it only on the four routes.
+ipcMain.handle('agent-inbox:shared-gate', async (event, ...args) => {
+  if (args.length !== 0) return null
+  await installBinding?.settled()
+  return linkSender(event) && linkFilesPermitted(event) ? SHARED_GATE : null
+})
+
 // Settings → Links (part 2): main's own file, read on each open, so a change
 // applies to the next click. An unreadable file means the system defaults.
 let linkPreferences = null

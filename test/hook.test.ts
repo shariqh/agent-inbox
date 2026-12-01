@@ -2849,6 +2849,9 @@ describe('hook: installer for a second Claude Code config folder (#641)', () => 
     ['a .claude.json that is not valid JSON', (w) => ['--apply', ...second(w)], 1,
       (w) => `install-hooks: could not read ${w.dir}/.claude.json (it is not valid JSON)`,
       (w) => writeFileSync(w.config, '{"oauthAccount":"secret-value",')],
+    ['a settings.json that is not valid JSON (dry run)', (w) => second(w), 1,
+      (w) => `install-hooks: ${w.file} is not valid JSON — refusing to touch it`,
+      (w) => writeFileSync(w.file, '{"env":{"TOKEN":"secret-value"},')],
     ['a dry run with a registration fixed to another project', (w) => ['--claude-config-dir', w.dir, '--project', 'home'], 1,
       (w) => `install-hooks: the registration in ${w.dir} is fixed to the project work, not home; pass --project work`],
   ]

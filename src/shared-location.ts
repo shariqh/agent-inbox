@@ -393,16 +393,19 @@ const UNAVAILABLE_STATUS: SharedStatus = Object.freeze({
 const GATE_HEADER = 'x-agent-inbox-shared'
 
 /**
- * The status and its three POSTs, for the hub's own page (not on REMOTE_ROUTES). Each first requires
- * the gate secret main handed the viewer, in the X-Agent-Inbox-Shared header, so a local program that
- * can forge Host and Origin still cannot drive the sign-in: absent or wrong, 403 `forbidden` and nothing
- * else; a viewer with no gate secret answers 403 always. A body that is not `application/json`, not a
+ * The status and its three POSTs. On the loopback app each first requires the gate secret main handed
+ * the viewer, in the X-Agent-Inbox-Shared header, so a local program that can forge Host and Origin
+ * still cannot drive the sign-in: absent or wrong, 403 `forbidden` and nothing else; a viewer with no
+ * gate secret answers 403 always. On the remote entry's app (`'paired'`) a request arrives only past
+ * the remote gate, which authenticated a paired Mac: that pairing is the key, and no header is asked
+ * (the owner's decision, 2026-11-30). A body that is not `application/json`, not a
  * JSON object, or of the wrong shape is 400 `bad_request`; any other refusal is 200 `{ ok: false, reason }`.
  * Without a shared location every route answers `unavailable`.
  */
-export function sharedLocationRoutes(app: Hono, shared: SharedLocation | undefined, gate: string | null): void {
-  const expected = gate === null ? null : Buffer.from(gate)
+export function sharedLocationRoutes(app: Hono, shared: SharedLocation | undefined, gate: string | null | 'paired'): void {
+  const expected = gate === null || gate === 'paired' ? null : Buffer.from(gate)
   const allowed = (given: string | undefined): boolean => {
+    if (gate === 'paired') return true
     if (expected === null || given === undefined) return false
     const bytes = Buffer.from(given)
     return bytes.length === expected.length && timingSafeEqual(bytes, expected)

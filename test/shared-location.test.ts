@@ -531,7 +531,40 @@ describe('the routes (§9)', () => {
     }
   })
 
-  it('the remote entry refuses the status and the three POSTs, and serves the files route', async () => {
+  it('the remote entry serves the status, the three POSTs and the files route to a paired Mac with no gate header, and refuses an unpaired one', async () => {
+    const r = await connected()
+    const port = await freePort()
+    const secret = newSecret()
+    writeSetting(r.dir, setting(port, [device(secret)]))
+    // built as src/viewer-server.ts builds the remote app: the pairing is the key, no gate secret
+    const entry = startRemoteEntry({ app: createViewer(r.db, { shared: r.shared, sharedPaired: true }), dir: r.dir, viewerPort: 4319 })
+    const post = (path: string, body: unknown, who = secret) => rawRequest(port, {
+      method: 'POST', target: `/api/shared-location/${path}`, headers: deviceHeaders(who, [['Origin', ORIGIN]]), body: JSON.stringify(body),
+    })
+    try {
+      await waitUntil(() => entry.status().listening, 'the remote entry')
+      const status = await rawRequest(port, { target: '/api/shared-location', headers: deviceHeaders(secret) })
+      expect([status.status, JSON.parse(status.body)]).toMatchObject([200, { state: 'connected', account: { email: 'owner@example.com' } }])
+      expect(status.headers['cache-control']).toBe('no-store')
+      // an unpaired request reaches nothing: the status, and a POST that would change the projects
+      expect((await rawRequest(port, { target: '/api/shared-location', headers: deviceHeaders(newSecret()) })).status).toBe(403)
+      expect((await post('projects', { all: true, names: [] }, newSecret())).status).toBe(403)
+      expect(getSharedLocation(r.db).projects_all).toBe(false)
+      expect(JSON.parse((await post('projects', { all: true, names: [] })).body)).toEqual({ ok: true })
+      expect(getSharedLocation(r.db).projects_all).toBe(true)
+      expect((await post('disconnect', {}, newSecret())).status).toBe(403)
+      expect(r.shared.state()).toBe('connected')
+      expect(JSON.parse((await post('disconnect', {})).body)).toEqual({ ok: true, told_google: true })
+      expect(r.shared.state()).toBe('disconnected')
+      expect(JSON.parse((await post('connect', {})).body)).toEqual({ ok: true, state: 'waiting' })
+      const files = await rawRequest(port, { target: '/api/shared-location/files', headers: deviceHeaders(secret) })
+      expect([files.status, JSON.parse(files.body)]).toEqual([200, { files: [], more: 0 }])
+    } finally {
+      await entry.close()
+    }
+  })
+
+  it('a remote app built without sharedPaired still asks for the gate header, which no paired Mac has', async () => {
     const r = await connected()
     const port = await freePort()
     const secret = newSecret()
@@ -539,14 +572,8 @@ describe('the routes (§9)', () => {
     const entry = startRemoteEntry({ app: createViewer(r.db, { shared: r.shared }), dir: r.dir, viewerPort: 4319 })
     try {
       await waitUntil(() => entry.status().listening, 'the remote entry')
-      expect((await rawRequest(port, { target: '/api/shared-location', headers: deviceHeaders(secret) })).status).toBe(403)
-      for (const path of ['connect', 'disconnect', 'projects']) {
-        const res = await rawRequest(port, { method: 'POST', target: `/api/shared-location/${path}`, headers: deviceHeaders(secret, [['Origin', ORIGIN], ['Content-Type', 'application/json']]), body: '{}' })
-        expect(res.status, path).toBe(403)
-      }
-      expect(r.shared.state()).toBe('connected')
-      const files = await rawRequest(port, { target: '/api/shared-location/files', headers: deviceHeaders(secret) })
-      expect([files.status, JSON.parse(files.body)]).toEqual([200, { files: [], more: 0 }])
+      const res = await rawRequest(port, { target: '/api/shared-location', headers: deviceHeaders(secret) })
+      expect([res.status, JSON.parse(res.body)]).toEqual([403, { ok: false, reason: 'forbidden' }])
     } finally {
       await entry.close()
     }

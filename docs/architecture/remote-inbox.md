@@ -233,8 +233,13 @@ Messaging a session is allowed: that is the owner's accepted risk (design §3.2)
 through step 7. Nor are `GET` and `POST /api/remote/update` (#637): they are `GUARDED_ROUTES`,
 served by the guarded app itself after every step of the gate, the device's included; step 9 lets
 exactly those through besides `REMOTE_ROUTES`. #634 adds a third, `GET /api/remote/file`, the same
-way (below). The shared location's copies, `GET /api/shared-location/files`, are allowed (read-only);
-its status and its three POSTs are refused as setup for now ("A shared location for a card's files").
+way (below). The shared location's copies, `GET /api/shared-location/files`, are allowed (read-only).
+**Decision (the owner, 2026-11-30): a paired Mac may see the shared location's status and run its
+setup**, so `GET /api/shared-location` and its three POSTs (`connect`, `disconnect`, `projects`) are
+allowed too, although setup is otherwise refused: the shared location belongs to the Inbox, and the
+owner sets it up from his other Mac. The remote app is built with `sharedPaired: true`, so there the
+pairing the gate authenticated is their key and no `X-Agent-Inbox-Shared` header is asked; the remote
+app never holds the gate secret ("A shared location for a card's files").
 
 The gate allows by concrete path, so the same test also asks Hono which handlers it would run for a
 sample path of each allowed pattern, on the app as the entry wraps it (`guardRemoteApp`): exactly the

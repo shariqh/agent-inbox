@@ -764,12 +764,12 @@ describe('the poller runs in the viewer process only', () => {
     // src/viewer-server.ts runs on import (it listens), so its wiring is pinned by its text: the job only
     // where the feature is on, nudged by every change of the service; its vault, endpoints and gate secret
     // from main's hand-over and the environment (sharedSetup, tested in test/shared-vault.test.ts), the
-    // gate only on the hub's own app, never on the remote entry's
+    // gate only on the hub's own app, never on the remote entry's, where the pairing is the key (2026-11-30)
     const server = read('src/viewer-server.ts')
     expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
     expect(server).toContain('const sharedSet = sharedSetup(takeHandOver(), process.env)')
     expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })')
-    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared })')
+    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {

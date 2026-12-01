@@ -54,8 +54,10 @@ if (shared.state() !== 'unavailable') {
 // the desktop app's main, which reports here (src/remote-update.ts)
 // #634: a file a card links, read-only, for a paired device: the card's file links from this database,
 // `~/` under this user's home (src/remote-file.ts)
+// The shared location's status and setup routes take the pairing as their key there (the owner's
+// decision, 2026-11-30): a paired Mac runs the one setup of this Inbox; the remote app has no gate secret.
 const update = createRemoteUpdate({ version: AGENT_INBOX_VERSION })
-const remoteApp = createViewer(db, { mesh, shared })
+const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })
 remoteApp.get('/*', staticFiles('./public'))
 const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() } })
 // loopback only, and never on the remote allowlist: counts since start, no login or secret

@@ -6,7 +6,9 @@
 // when it acts on the hub's processes or files, hands out a credential, or belongs to setup or
 // launching, which only make sense at the hub. GET /api/chats, GET /api/mesh/agents and
 // GET /api/mesh/agents/runs carry the owner's own hub-side details (a folder path, command hints) to
-// the owner's paired device, by decision.
+// the owner's paired device, by decision. GET /api/shared-location and its three POSTs (a sign-in code,
+// Connect, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
+// his other Mac (2026-11-30); the remote app serves them with the pairing as the key, never a gate secret.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -47,8 +49,6 @@ const REFUSED = new Map<string, string>([
   ['POST /api/launches/:id/hand-off/withdraw', 'acts on the hub\'s processes'],
   ['POST /api/launches/:id/forget', 'acts on the hub\'s files: deletes log folders'],
   ['POST /api/launch-asks/:id/answer', 'acts on the hub\'s processes: approves a command a driven session runs'],
-  ...['GET /api/shared-location', 'POST /api/shared-location/connect', 'POST /api/shared-location/disconnect', 'POST /api/shared-location/projects']
-    .map((name): [string, string] => [name, 'belongs to setup: the shared location\'s sign-in, its code and its account']),
 ])
 
 // Routes src/viewer-server.ts adds to the LOOPBACK app only (not createViewer's), each refused remotely.
@@ -76,12 +76,14 @@ describe('REMOTE_ROUTES', () => {
     expect(REMOTE_ROUTES.map((r) => key(r.method, r.path)).sort()).toEqual([
       ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived', '/api/boards/archived/summary',
         '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues',
-        '/api/messages', '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files'].map((p) => `GET ${p}`),
+        '/api/messages', '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files',
+        '/api/shared-location'].map((p) => `GET ${p}`),
       ...items,
       'POST /api/boards/:id/archive', 'POST /api/boards/:id/unarchive',
       ...rows,
       'POST /api/projects/close', 'POST /api/projects/reopen',
       'POST /api/sessions/:session/messages', 'POST /api/messages/:id/withdraw', 'POST /api/mesh/agents/refresh',
+      ...['connect', 'disconnect', 'projects'].map((a) => `POST /api/shared-location/${a}`),
     ].sort())
   })
 
@@ -248,7 +250,7 @@ describe('the remote app', () => {
   it('is built in src/viewer-server.ts with no owner token, one static route, then the entry, and nothing after', () => {
     const server = readFileSync(join(REPO, 'src/viewer-server.ts'), 'utf8')
     expect(server).toContain([
-      'const remoteApp = createViewer(db, { mesh, shared })',
+      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })',
       "remoteApp.get('/*', staticFiles('./public'))",
       'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() } })',
     ].join('\n'))
@@ -271,6 +273,8 @@ describe('the remote app', () => {
     const remote = /const remoteApp = createViewer\(db, (\{[^}]*\})\)/.exec(server)
     expect(remote, 'viewer-server.ts builds the remote app with createViewer(db, {...})').not.toBeNull()
     expect(remote![1]).not.toMatch(/owner/i)
+    // the shared location's routes take the pairing as their key there: the remote app holds no gate secret
+    expect(remote![1]).not.toMatch(/gate/i)
   })
 
   describe('over the real listener', () => {
@@ -285,10 +289,21 @@ describe('the remote app', () => {
       db = openDb(join(dir, 'inbox.db'))
       port = await freePort()
       writeSetting(dir, setting(port, [device(secret)]))
-      const remoteApp = createViewer(db, { agentHome: dir, runtimeRoot: join(dir, 'runtime') })
+      const remoteApp = createViewer(db, { agentHome: dir, runtimeRoot: join(dir, 'runtime'), sharedPaired: true })
       remoteApp.get('/*', staticFiles('./public'))
       entry = startRemoteEntry({ app: remoteApp, dir, viewerPort: 4319 })
       await waitUntil(() => entry.status().listening, 'the remote entry')
+    })
+
+    // the owner's decision (2026-11-30): a paired Mac sees the shared location's status and runs its setup, with no gate header
+    it.each(['connect', 'disconnect', 'projects'])('serves POST /api/shared-location/%s to a paired device with no gate header, and refuses it without one', async (action) => {
+      const body = action === 'projects' ? JSON.stringify({ all: false, names: [] }) : '{}'
+      const paired = await rawRequest(port, { method: 'POST', target: `/api/shared-location/${action}`, headers: deviceHeaders(secret, [['Origin', ORIGIN]]), body })
+      // this remote app has no shared location: the route itself answers, past the pairing
+      expect([paired.status, JSON.parse(paired.body)]).toEqual([200, { ok: false, reason: 'unavailable' }])
+      const unpaired = await rawRequest(port, { method: 'POST', target: `/api/shared-location/${action}`, headers: deviceHeaders(newSecret(), [['Origin', ORIGIN]]), body })
+      expect(unpaired.status).toBe(403)
+      expect(unpaired.body).not.toContain('unavailable')
     })
     afterAll(async () => {
       await entry.close()

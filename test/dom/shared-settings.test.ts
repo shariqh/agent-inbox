@@ -28,9 +28,12 @@ afterAll(async () => { await fake.close() })
 beforeEach(async () => { await realFetch(`${fake.url}/_reset`, { method: 'POST' }) })
 
 let db: Database.Database | null = null
+// what a test makes the page read instead of the status route's own body, which it is applied to
+let rewrite: ((answer: Record<string, unknown>) => Record<string, unknown>) | null = null
 afterEach(() => {
   db?.close()
   db = null
+  rewrite = null
   Reflect.deleteProperty(window, 'agentInboxShared')
   Reflect.deleteProperty(window, 'agentInboxDesk')
 })
@@ -93,7 +96,9 @@ async function boot(r: Rig, { gate = true, paired = false }: { gate?: boolean; p
     interceptFetch: async (input, init, next) => {
       const url = new URL(String(input), 'http://127.0.0.1')
       seen.push({ method: init?.method ?? 'GET', path: url.pathname, gate: new Headers(init?.headers).get('x-agent-inbox-shared'), body: typeof init?.body === 'string' ? init.body : null })
-      return next()
+      if (rewrite === null || (init?.method ?? 'GET') !== 'GET' || url.pathname !== '/api/shared-location') return next()
+      const answered = await next()
+      return new Response(JSON.stringify(rewrite(await answered.json() as Record<string, unknown>)), { status: answered.status, headers: { 'content-type': 'application/json' } })
     },
   })
   click(document.getElementById('gear'))
@@ -112,6 +117,17 @@ const press = async (label: string) => {
 }
 const posts = (seen: Seen[], action: string) => seen.filter((s) => s.method === 'POST' && s.path === `/api/shared-location/${action}`).map((s) => JSON.parse(s.body!))
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const statusReads = (seen: Seen[]) => seen.filter((s) => s.method === 'GET' && s.path === '/api/shared-location').length
+/** Closes and opens Settings, which reads the status again, and waits for that read to be drawn. */
+async function reread(seen: Seen[]): Promise<void> {
+  const before = statusReads(seen)
+  click(document.getElementById('gear'))
+  await settle()
+  click(document.getElementById('gear'))
+  await until(() => statusReads(seen) > before, 'the status read')
+  await settle()
+}
+
 /** The page's own module on its own, as the app draws it, over a status the test hands it. */
 async function drawn(status: () => unknown, opts: { hubName?: string | null; bridge?: unknown } = {}) {
   const reqs: Array<{ method: string; gate: string | null }> = []
@@ -370,6 +386,125 @@ describe('Settings → Shared location', () => {
 })
 
 describe('Settings → Shared location: what each control and word says', () => {
+  const MINUTES = (n: number) => Date.now() + n * 60_000
+
+  it('Cancel on the waiting screen stops the sign-in: it posts disconnect, sends no second connect, and shows the two fields again', async () => {
+    const r = rig()
+    const seen = await boot(r)
+    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
+    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    expect(lines()[0]).toBe('On any device, open this address and enter the code:')
+    expect(r.shared.state()).toBe('waiting')
+    await press('Cancel')
+    expect(posts(seen, 'disconnect')).toEqual([{}])
+    expect(posts(seen, 'connect')).toHaveLength(1)
+    expect(r.shared.state()).toBe('disconnected')
+    expect(lines()).toEqual(['Make a Google client of the type “TVs and Limited Input devices” and paste its two values here. The steps are in Agent Inbox’s guide, “Shared location”.'])
+    expect([...body().querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Client ID', 'Client secret'])
+  })
+
+  it('each reason a copy pauses has its words, and the day is used up within 25 MB of the byte limit', async () => {
+    const r = rig()
+    await connected(r)
+    const seen = await boot(r)
+    const paused = [
+      ['offline', 'Google Drive couldn’t be reached'],
+      ['busy', 'Google Drive asked to wait'],
+      ['storage_full', 'your Google Drive is full'],
+      ['upload_host', 'Google Drive answered from an unexpected address, and Agent Inbox needs an update'],
+    ] as const
+    for (const [reason, words] of paused) {
+      const until = MINUTES(10)
+      r.shared.setPause({ reason, until })
+      await reread(seen)
+      expect(lines().filter((line) => line?.startsWith('Copies are paused')), reason)
+        .toEqual([`Copies are paused: ${words}. Trying again at ${clock(new Date(until).toISOString())}.`])
+    }
+    r.shared.setPause(null)
+    const MB = 1024 * 1024
+    const used = 'Today’s copies are used up (300 files or 500 MB); the rest wait for tomorrow.'
+    takeSharedDayToken(db!, hubDay(Date.now()), 470 * MB)
+    await reread(seen)
+    expect(lines()).not.toContain(used)
+    takeSharedDayToken(db!, hubDay(Date.now()), 10 * MB)
+    await reread(seen)
+    expect(r.shared.status().today.bytes).toBe(480 * MB)
+    expect(r.shared.status().today.files).toBe(2)
+    expect(lines()).toContain(used)
+  })
+
+  it('every problem has its own sentence', async () => {
+    const r = rig()
+    const seen = await boot(r)
+    const problems: Array<[string, string]> = [
+      ['bad_client', 'Google didn’t accept the client. Check that its type is “TVs and Limited Input devices” and that the ID and secret are copied whole.'],
+      ['denied', 'Sign-in was refused on Google’s page.'],
+      ['expired', 'The code ran out before it was used. Connect again for a new one.'],
+      ['blocked', 'Your Google account’s admin doesn’t allow this sign-in.'],
+      ['no_lasting_signin', 'Google didn’t give a lasting sign-in. Try again.'],
+      ['offline', 'Google couldn’t be reached. Check the internet connection, then try again.'],
+      ['busy', 'Google asked to wait a little. Try again in a minute.'],
+      ['no_client', 'Paste the client ID and secret first.'],
+      ['bad_client_id', 'That client ID doesn’t look right: it ends in .apps.googleusercontent.com.'],
+      ['bad_client_secret', 'That client secret doesn’t look right. Copy it again from Google Cloud.'],
+      ['no_keychain', 'Agent Inbox can’t use this Mac’s Keychain to keep the sign-in safe. Unlock this Mac, choose Allow if macOS asks, then try again.'],
+      ['newer_file', 'A newer Agent Inbox saved this sign-in. Update this app to use it.'],
+      ['other_account', 'That’s a different Google account. Disconnect first, then connect the new one.'],
+      ['revoke_failed', 'Disconnected here, but Google couldn’t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.'],
+      ['refused', 'Google refused the sign-in. Try again.'],
+    ]
+    for (const [word, sentence] of problems) {
+      rewrite = (answer) => ({ ...answer, problem: word })
+      await reread(seen)
+      const shown = [...body().querySelectorAll('.shared-problem')]
+      expect(shown.map((p) => [p.textContent, p.getAttribute('role')]), word).toEqual([[sentence, 'status']])
+    }
+    rewrite = null
+    await reread(seen)
+    expect(body().querySelector('.shared-problem')).toBeNull()
+  })
+
+  it('shows text from Google, the store and a card as text: markup in an email, a folder link that is not http, and failure and pause words that exist on every object', async () => {
+    const hostile = '<img src=x onerror="window.__pwn=1">@example.com'
+    fake.account({ id: 'perm-markup', email: hostile })
+    const r = rig()
+    await connected(r)
+    setSharedFolders(db!, { root_id: 'root-1', root_link: 'javascript:alert(1)', folders: {} })
+    recordSharedCards(db!, ['a', 'b'].map((n) => ({ kind: 'item' as const, id: `i-${n}`, project: 'alpha', links: [{ path: `/tmp/${n}.md`, real_path: `/private/tmp/${n}.md` }] })), new Date().toISOString())
+    updateSharedCopy(db!, '/private/tmp/a.md', 'waiting', { state: 'failed', reason: 'constructor' })
+    updateSharedCopy(db!, '/private/tmp/b.md', 'waiting', { state: 'failed', reason: '__proto__' })
+    r.shared.setPause({ reason: 'constructor', until: MINUTES(10) })
+    const seen = await boot(r)
+    expect(r.shared.status().account).toEqual({ email: hostile })
+    expect(section()!.querySelectorAll('img, script')).toHaveLength(0)
+    expect((window as unknown as { __pwn?: number }).__pwn).toBeUndefined()
+    expect(section()!.querySelector('.shared-account')!.textContent).toBe(`Connected as ${hostile}`)
+    expect(section()!.querySelectorAll('a')).toHaveLength(0)
+    expect(lines().filter((line) => line?.includes('not copied'))).toEqual([
+      '0 shared · 0 waiting · 2 not copied',
+      '1 not copied: Google Drive refused the file; trying again in 6 hours.',
+      '1 not copied: Google Drive refused the file; trying again in 6 hours.',
+    ])
+    expect(lines().filter((line) => line?.startsWith('Copies are paused'))).toEqual([])
+    expect(section()!.textContent).not.toMatch(/function|\[object|native code/)
+    // the same folder, as a link a person may follow
+    setSharedFolders(db!, { root_id: 'root-1', root_link: 'https://drive.google.com/drive/folders/root-1', folders: {} })
+    await reread(seen)
+    expect([...section()!.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel])).toEqual([['Open the folder', 'https://drive.google.com/drive/folders/root-1', '_blank', 'noopener noreferrer']])
+  })
+
+  it('shows a code with markup as text', async () => {
+    rewrite = (answer) => (answer.code === null ? answer : { ...answer, code: { ...(answer.code as object), user_code: '<b>ABCD</b>' } })
+    const r = rig()
+    await boot(r)
+    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
+    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
+    await press('Connect Google Drive')
+    expect(section()!.querySelector('.shared-code')!.textContent).toBe('<b>ABCD</b>')
+    expect(section()!.querySelectorAll('b')).toHaveLength(0)
+  })
+
   // the status route gives neither of the next two answers; the page must not look broken if one ever came
   it('does not draw "Trying again at" for a pause whose time cannot be read', async () => {
     const r = rig()
@@ -387,5 +522,28 @@ describe('Settings → Shared location: what each control and word says', () => 
     await connected(r)
     const waiting = await drawn(() => ({ ...r.shared.status(), state: 'waiting', code: null }))
     expect(waiting.text()).toEqual(['Not connected.'])
+  })
+
+  it('never sends the gate secret from a paired Mac’s page, even after this page held it', async () => {
+    const r = rig()
+    const status = r.shared.status()
+    const page = await drawn(() => status, { bridge: { gate: async () => GATE } })
+    expect(page.reqs).toEqual([{ method: 'GET', gate: GATE }])
+    page.reqs.length = 0
+    await page.render({ hubName: 'MBP' })
+    expect(page.host.querySelector('h3')!.textContent).toBe('Shared location for MBP')
+    expect(page.reqs).toEqual([{ method: 'GET', gate: null }])
+  })
+
+  it('uses a gate answer only when it is 64 lowercase hex characters', async () => {
+    const r = rig()
+    const status = r.shared.status()
+    const unfit: unknown[] = ['zz', '', GATE.toUpperCase(), GATE.slice(1), `${GATE}0`, `${GATE.slice(0, 63)}g`, 7, null, undefined]
+    for (const answer of unfit) {
+      const page = await drawn(() => status, { bridge: { gate: async () => answer } })
+      expect(page.reqs, String(answer)).toEqual([{ method: 'GET', gate: null }])
+    }
+    const page = await drawn(() => status, { bridge: { gate: async () => GATE } })
+    expect(page.reqs).toEqual([{ method: 'GET', gate: GATE }])
   })
 })

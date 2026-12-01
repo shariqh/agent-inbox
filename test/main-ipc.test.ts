@@ -349,6 +349,29 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     }
   })
 
+  // the grant a launch sets (fileLinkWebContentsId) is read only once the install binding has settled
+  it('answers the gate secret only after the install binding has settled, so a window asking at launch is not refused', async () => {
+    const gate = main.handlers.get('agent-inbox:shared-gate')!
+    const secret = main.evaluate('SHARED_GATE') as string
+    let settle: () => void = () => {}
+    const settled = new Promise<void>((resolve) => { settle = () => { main.evaluate('fileLinkWebContentsId = 7'); resolve() } })
+    ;(globalThis as Record<string, unknown>).__lateBinding = { settled: () => settled, refresh: () => {} }
+    main.evaluate('installBinding = globalThis.__lateBinding; fileLinkWebContentsId = null')
+    try {
+      let answer: unknown = 'not yet'
+      const asked = (async () => { answer = await gate(events().local) })()
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+      await new Promise<void>((resolve) => setTimeout(resolve, 20))
+      expect(answer).toBe('not yet')
+      settle()
+      await asked
+      expect(answer).toBe(secret)
+    } finally {
+      main.evaluate('installBinding = globalThis.__mainIpcHarness.installBinding; fileLinkWebContentsId = 7')
+      delete (globalThis as Record<string, unknown>).__lateBinding
+    }
+  })
+
   // agent setup in the app, step 2a
   it('the mesh bridge answers only the window holding its grant: dropped, it answers that window as a stranger and calls nothing', async () => {
     const e = events()

@@ -6943,9 +6943,10 @@ export function claimSharedLease(db: Database.Database, owner: string, nowMs: nu
   }).immediate()
 }
 
-// whether the hub day @day starts the counts over: only a day LATER than the stored one does, so a clock
-// set back keeps counting against the stored day
-const NEW_DAY = `(day IS NULL OR @day > day)`
+// whether the hub day @day starts the counts over: a day LATER than the stored one does, and so does a stored
+// day more than one day ahead (a clock that was once ahead); a clock set back by up to a day keeps counting
+// against the stored day
+const NEW_DAY = `(day IS NULL OR @day > day OR day > date(@day, '+1 day'))`
 
 /** Counts one upload of `bytes` against the hub day `day`, or answers false when the day's files or bytes are used up. */
 export function takeSharedDayToken(db: Database.Database, day: string, bytes: number): boolean {
@@ -6956,10 +6957,10 @@ export function takeSharedDayToken(db: Database.Database, day: string, bytes: nu
     .run({ day, bytes, files: SHARED_DAY_FILES, max: SHARED_DAY_BYTES }).changes === 1
 }
 
-/** What is left of the hub day `day`: its files and bytes (a day later than the stored one starts over). Writes nothing. */
+/** What is left of the hub day `day`: its files and bytes (a day that starts the counts over has them all). Writes nothing. */
 export function sharedDayLeft(db: Database.Database, day: string): { files: number; bytes: number } {
-  const s = db.prepare(`SELECT day, day_count, day_bytes FROM shared_location WHERE id = 1`).get() as { day: string | null; day_count: number; day_bytes: number }
-  const fresh = s.day === null || day > s.day
+  const s = db.prepare(`SELECT ${NEW_DAY} AS fresh, day_count, day_bytes FROM shared_location WHERE id = 1`).get({ day }) as { fresh: number; day_count: number; day_bytes: number }
+  const fresh = s.fresh === 1
   return { files: SHARED_DAY_FILES - (fresh ? 0 : s.day_count), bytes: SHARED_DAY_BYTES - (fresh ? 0 : s.day_bytes) }
 }
 

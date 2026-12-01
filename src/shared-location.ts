@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
 import { isReservedProject } from '../public/reserved-projects.js'
-import { chooseSharedProjects, clearSharedAccount, getSharedLocation, setSharedConnection, sharedCounts, SHARED_DAY_BYTES, SHARED_DAY_FILES } from './store.js'
+import { chooseSharedProjects, clearSharedAccount, getSharedLocation, setSharedConnection, sharedCounts, sharedDayLeft, SHARED_DAY_BYTES, SHARED_DAY_FILES } from './store.js'
 import { ProviderError, type SharedClient, type SharedProvider } from './shared-provider.js'
 import { readSealedFile, removeSealedFile, SEALED_FILE, vaultKind, writeSealedFile, type Vault } from './shared-vault.js'
 
@@ -363,8 +363,8 @@ export function createSharedLocation(o: {
       const s = getSharedLocation(db)
       const current = state()
       const counts = sharedCounts(db)
-      // the stored day counts while it is today or later (a clock set back keeps counting against it)
-      const today = s.day !== null && s.day >= hubDay(now())
+      // what the stored day has used, while it is the day the counts are taken against
+      const left = sharedDayLeft(db, hubDay(now()))
       return {
         available: current !== 'unavailable', kind: provider.kind, label: provider.label, state: current,
         client: saved !== null && current !== 'unreadable' ? { id: saved.id } : null,
@@ -375,7 +375,7 @@ export function createSharedLocation(o: {
         projects: { all: s.projects_all, names: s.projects },
         counts: { shared: counts.shared, waiting: counts.waiting, failed: counts.failed },
         failures: counts.failures,
-        today: { files: today ? s.day_count : 0, bytes: today ? s.day_bytes : 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
+        today: { files: SHARED_DAY_FILES - left.files, bytes: SHARED_DAY_BYTES - left.bytes, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
         paused: pause !== null && pause.until > now() ? { reason: pause.reason, until: new Date(pause.until).toISOString() } : null,
       }
     },

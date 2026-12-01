@@ -8,7 +8,7 @@ import Database from 'better-sqlite3'
 import {
   archiveBoard, chooseSharedProjects, claimSharedLease, clearSharedAccount, dismissItem, findBoard, getSharedLocation, insertItem,
   listDueSharedCopies, listSharedCandidates, resolveItem, startSharedUpload, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb,
-  recordSharedCards, setSharedConnection, setSharedFolders, sharedCounts, sharedNameTaken, takeSharedDayToken,
+  recordSharedCards, setSharedConnection, setSharedFolders, sharedCounts, sharedDayLeft, sharedNameTaken, takeSharedDayToken,
   updateSharedCopy, upsertBoard,
 } from '../src/store.js'
 import type { SharedCopy } from '../src/store.js'
@@ -212,6 +212,19 @@ describe('the lease and the day', () => {
     expect(takeSharedDayToken(db, '2026-12-02', 1)).toBe(true)
     expect(takeSharedDayToken(db, '2026-12-01', 5)).toBe(true)
     expect(getSharedLocation(db)).toMatchObject({ day: '2026-12-02', day_count: 2, day_bytes: 6 })
+  })
+
+  it('a stored day more than one day ahead (a clock that was once ahead) starts the counts over; one day ahead keeps counting', () => {
+    for (let n = 0; n < 300; n += 1) expect(takeSharedDayToken(db, '2099-01-01', 1)).toBe(true)
+    expect(sharedDayLeft(db, '2026-11-30')).toEqual({ files: 300, bytes: 524_288_000 })
+    expect(takeSharedDayToken(db, '2026-11-30', 7)).toBe(true)
+    expect(getSharedLocation(db)).toMatchObject({ day: '2026-11-30', day_count: 1, day_bytes: 7 })
+    for (let n = 1; n < 300; n += 1) expect(takeSharedDayToken(db, '2026-12-01', 1)).toBe(true)
+    expect(sharedDayLeft(db, '2026-11-30')).toEqual({ files: 1, bytes: 524_288_000 - 299 })
+    expect(takeSharedDayToken(db, '2026-11-30', 1)).toBe(true)
+    expect(takeSharedDayToken(db, '2026-11-30', 1)).toBe(false)
+    expect(getSharedLocation(db)).toMatchObject({ day: '2026-12-01', day_count: 300 })
+    expect(sharedDayLeft(db, '2026-11-29')).toEqual({ files: 300, bytes: 524_288_000 })
   })
 })
 

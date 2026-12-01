@@ -1066,6 +1066,18 @@ describe('counting and pacing (R3)', () => {
     expect(opens).toBeGreaterThan(0)
   })
 
+  it('a day stored far ahead (a clock that was once ahead) does not freeze the caps: the real day starts over at 1', async () => {
+    const r = await rig()
+    for (let i = 0; i < 300; i++) takeSharedDayToken(r.db, '2099-01-01', 1)
+    expect(r.shared.status().today).toMatchObject({ files: 0, bytes: 0 })
+    const path = r.file('a.md')
+    r.card([path])
+    await r.job().tick()
+    expect(r.copy(real(path)).state).toBe('shared')
+    expect(getSharedLocation(r.db)).toMatchObject({ day: hubDay(r.clock.t), day_count: 1 })
+    expect(r.shared.status().today).toMatchObject({ files: 1 })
+  })
+
   it('only this copy’s size not fitting the day’s bytes skips it, unread, and the tick goes on', async () => {
     const r = await rig()
     takeSharedDayToken(r.db, hubDay(r.clock.t), SHARED_DAY_BYTES - 10)

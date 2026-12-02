@@ -277,8 +277,8 @@ export function remoteSettingCache(
  * belongs to setup or launching, which only make sense at the hub. GET /api/chats (each chat's
  * folder, Copilot's automatic titles), GET /api/mesh/agents (endpoint and fix hints) and
  * GET /api/mesh/agents/runs (a forget command) carry the owner's own hub-side details to the
- * owner's paired device, by decision. GET /api/shared-location and its three POSTs (a sign-in code,
- * Connect, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
+ * owner's paired device, by decision. GET /api/shared-location and its four POSTs (Connect,
+ * finish with the code the browser brought back, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
  * his other Mac (2026-11-30); the remote app serves them with the pairing as the key (`sharedPaired`).
  * test/remote-routes.test.ts classifies every route createViewer
  * registers, so a new route is refused here and fails that test until someone classifies it.
@@ -302,7 +302,7 @@ export const REMOTE_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string
     '/api/sessions/:session/messages', '/api/messages/:id/withdraw',
     // public/app.js posts it whenever an agent tab opens
     '/api/mesh/agents/refresh',
-    '/api/shared-location/connect', '/api/shared-location/disconnect', '/api/shared-location/projects',
+    '/api/shared-location/connect', '/api/shared-location/finish', '/api/shared-location/disconnect', '/api/shared-location/projects',
   ].map((path) => ({ method: 'POST' as const, path })),
 ]
 

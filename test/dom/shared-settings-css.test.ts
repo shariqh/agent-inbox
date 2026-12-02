@@ -12,21 +12,23 @@ const declared = (el: Element) => [...document.styleSheets].flatMap((sheet) => [
   .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && el.matches(rule.selectorText))
   .map((rule) => rule.style.cssText).join(' ')
 
-const SIGN_IN = 'wDJB-ZQ<b>9'
-const status = (state: 'waiting' | 'connected' | 'disconnected') => ({
-  available: true, kind: 'google-drive', label: 'Google Drive', state, client: state === 'disconnected' ? null : { id: '1-a.apps.googleusercontent.com' },
+const status = (state: 'waiting' | 'connected' | 'disconnected', builtIn: boolean) => ({
+  available: true, kind: 'google-drive', label: 'Google Drive', state, built_in: builtIn,
   account: { email: 'owner@example.com' }, folder: null, problem: null,
-  code: state === 'waiting' ? { user_code: SIGN_IN, address: 'https://www.google.com/device', expires_in: 1800, expires_at: '2026-11-30T12:05:00.000Z' } : null,
+  sign_in: state === 'waiting' ? { expires_at: '2026-11-30T12:05:00.000Z' } : null,
   projects: { all: false, names: ['alpha'] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
   today: { files: 0, bytes: 0, files_limit: 300, bytes_limit: 524288000 }, paused: null,
 })
 
-async function draw(state: 'waiting' | 'connected' | 'disconnected'): Promise<HTMLElement> {
+async function draw(state: 'waiting' | 'connected' | 'disconnected', builtIn = false): Promise<HTMLElement> {
+  // one section in the document at a time: an id is looked up in the whole document
+  document.head.replaceChildren()
+  document.body.replaceChildren()
   attachStylesheet()
   const host = document.createElement('div')
   document.body.append(host)
   const section = renderSharedSettings(host, {
-    fetchRef: async () => ({ ok: true, json: async () => status(state) }) as Response, schedule: () => 0, bridge: () => undefined, projects: () => ['alpha'],
+    fetchRef: async () => ({ ok: true, json: async () => status(state, builtIn) }) as Response, schedule: () => 0, bridge: () => undefined, projects: () => ['alpha'],
   })
   await Promise.resolve()
   await Promise.resolve()
@@ -35,18 +37,46 @@ async function draw(state: 'waiting' | 'connected' | 'disconnected'): Promise<HT
 }
 
 describe('Settings → Shared location, as drawn', () => {
-  it('draws the code to type large, in monospace, as selectable text of its own class, with the characters the hub gave', async () => {
+  it('draws the signing-in screen as plain lines and a Cancel, with nothing left of the code to type', async () => {
     const section = await draw('waiting')
-    const code = section.querySelector<HTMLElement>('.shared-code')!
-    expect(code.textContent).toBe(SIGN_IN)
-    expect(code.querySelector('*')).toBeNull()
-    const style = getComputedStyle(code)
-    expect([style.fontSize, style.fontWeight]).toEqual(['26px', '600'])
-    expect(style.fontFamily).toContain('monospace')
-    expect(style.userSelect).toBe('text')
-    const rule = declared(code)
-    expect(rule).toContain('letter-spacing: 0.12em')
-    expect(rule).toMatch(/margin: var\(--sp-2\) 0/)
+    expect([...section.querySelectorAll('.shared-body p')].map((p) => p.className)).toEqual(['', ''])
+    expect(section.querySelectorAll('.shared-code, .shared-address, a')).toHaveLength(0)
+    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+    expect(rules.filter((rule) => /shared-code|shared-address/.test(rule.selectorText)).map((rule) => rule.selectorText)).toEqual([])
+  })
+
+  it('keeps no style for the client fields and the disclosure that are gone', async () => {
+    await draw('disconnected', true)
+    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+    expect(rules.filter((rule) => /shared-field|shared-own/.test(rule.selectorText)).map((rule) => rule.selectorText)).toEqual([])
+  })
+
+  it('moves nothing on focus or hover: a rule for the section that only applies then sets no size, space or place', async () => {
+    const layout = /^(?:margin(?:-.+)?|padding(?:-.+)?|border(?:-(?:top|right|bottom|left))?(?:-width)?|(?:min-|max-)?(?:width|height)|display|position|top|right|bottom|left|inset|font-size|font-weight|line-height|letter-spacing|(?:row-|column-)?gap|flex(?:-.+)?|grid(?:-.+)?|order|transform|visibility)$/
+    const dynamicFor = (root: Element) => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && /:(?:hover|focus|focus-visible|focus-within|active)\b/.test(rule.selectorText))
+      .filter((rule) => {
+        const at = rule.selectorText.replace(/:(?:hover|focus|focus-visible|focus-within|active)\b/g, '')
+        try {
+          return [...root.querySelectorAll('*')].some((el) => el.matches(at))
+        } catch {
+          // a selector only a state makes whole (`:not(:focus-within)`) is not one of this section's
+          return false
+        }
+      })
+    for (const [state, builtIn] of [['disconnected', true], ['disconnected', false], ['waiting', true], ['connected', true]] as const) {
+      const section = await draw(state, builtIn)
+      for (const rule of dynamicFor(section)) {
+        const props = [...Array(rule.style.length).keys()].map((i) => rule.style.item(i))
+        expect(props.filter((prop) => layout.test(prop)), `${state} ${rule.selectorText}`).toEqual([])
+      }
+    }
+    // the scan finds a focus rule where one applies: the Add a file type input's, on the same sheet
+    const links = document.createElement('form')
+    links.className = 'link-add-type'
+    links.innerHTML = '<input type="text">'
+    document.body.append(links)
+    expect(dynamicFor(links).length).toBeGreaterThan(0)
   })
 
   it('draws the project checkboxes in the app\'s own accent, as the other styled checkboxes are', async () => {
@@ -61,26 +91,5 @@ describe('Settings → Shared location, as drawn', () => {
     inToggle.append(toggle)
     document.body.append(inToggle)
     expect(declared(toggle)).toContain('accent-color: var(--app-accent)')
-  })
-
-  it('draws the Client ID and Client secret inputs as the app draws the Add a file type input', async () => {
-    const section = await draw('disconnected')
-    const fields = section.querySelector('.shared-body')!
-    const links = document.createElement('form')
-    links.className = 'link-add-type'
-    links.innerHTML = '<label for="link-add-type-input">Add a file type</label><input id="link-add-type-input" type="text">'
-    document.body.append(links)
-    const own = (el: Element, property: string) => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
-      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && el.matches(rule.selectorText) && rule.style.getPropertyValue(property) !== '')
-      .map((rule) => rule.style.getPropertyValue(property)).pop()
-    const reference = links.querySelector('input')!
-    for (const property of ['border-radius', 'padding', 'border', 'background', 'color', 'font-size']) expect(own(reference, property), property).toBeTruthy()
-    expect(own(reference, 'border')).toContain('var(--app-border)')
-    for (const id of ['shared-client-id', 'shared-client-secret']) {
-      const input = fields.querySelector<HTMLInputElement>(`#${id}`)!
-      for (const property of ['border-radius', 'padding', 'border', 'background', 'color', 'font-size']) expect(own(input, property), `${id} ${property}`).toBe(own(reference, property))
-      expect(own(input, 'width'), id).toBe('100%')
-    }
-    expect(fields.querySelector<HTMLInputElement>('#shared-client-secret')!.type).toBe('password')
   })
 })

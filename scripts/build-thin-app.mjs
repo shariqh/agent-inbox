@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { packager } from '@electron/packager'
 import { installAppDependencies } from './app-dependencies.mjs'
+import { googleUrlTypes } from './google-url-type.mjs'
 import { copyAgentInboxLicense } from './license.mjs'
 import { runElectronSqliteCheck } from './electron-sqlite-check.mjs'
 import { assertEnglishOnlyElectronLocales, pruneElectronLocales } from './prune-electron-locales.mjs'
@@ -214,6 +215,12 @@ export async function buildThinApp({
     })
 
     const packagerOut = join(work, 'packager')
+    // the Google sign-in's link scheme, from the client ID the staged app carries (none when it is empty)
+    const extendInfo = {
+      NSUserNotificationAlertStyle: 'alert',
+      CFBundleIconFile: 'icon.icns',
+      ...googleUrlTypes(join(stageRoot, 'release', 'google-client.json')),
+    }
     const paths = await packager({
       dir: stageRoot,
       name: APP_NAME,
@@ -232,10 +239,7 @@ export async function buildThinApp({
       appBundleId: inputs.bundleId,
       appVersion: pkg.version,
       osxSign: false,
-      extendInfo: {
-        NSUserNotificationAlertStyle: 'alert',
-        CFBundleIconFile: 'icon.icns',
-      },
+      extendInfo,
     })
     if (paths.length !== 1) throw new ThinAppBuildError(`packager returned ${paths.length} output paths`)
     const app = join(paths[0], `${APP_NAME}.app`)

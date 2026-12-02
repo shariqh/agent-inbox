@@ -1,11 +1,13 @@
-// The A2A server of unslop and unslop-code (#483, unslop design §7.2-§7.3, §8.3): a minimal,
-// hand-rolled JSON-RPC subset of A2A 1.0 on node:http. What one agent does is its
+// The A2A server of unslop and unslop-code (#483, unslop design §7.2-§7.3, §8.3), hand-written on
+// node:http: it implements A2A 1.0 (specification release 1.0.1) over the JSON-RPC 2.0 binding,
+// answering all eleven operations (docs/a2a-conformance.md). What one agent does is its
 // Skill (src/skills.ts): the card's identity, the extension, the proof label, how a
 // message becomes a task, the run and the artifact; the protocol here is shared. 127.0.0.1 only. Every
 // request with an Origin header, or a Host other than 127.0.0.1:<port>, is
 // refused; every request but the card needs a bearer token. SendMessage,
-// SendStreamingMessage (status updates only: the edited text arrives once, with
-// COMPLETED), GetTask and CancelTask; no push notifications. One task runs and one
+// SendStreamingMessage and SubscribeToTask (status updates only: the edited text arrives once,
+// with COMPLETED), GetTask, ListTasks and CancelTask; push notifications (-32003), the extended
+// card (-32004) and continuing a task (-32004) are refused with the spec's errors. One task runs and one
 // waits; a task the queue cannot finish within the caller's timeout is refused
 // up front as busy. A task belongs to the token that created it. A card request that
 // carries an `A2A-Mesh-Challenge` nonce is answered with `A2A-Mesh-Proof` =
@@ -15,6 +17,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { PUSH_CONFIG_METHODS, VERSION_1_0, cardHeaders, listPage, listQuery, pathOf, requestedVersion, rpcErrorObject } from './a2a-rpc.js'
 import { ConfigError } from './files.js'
 import { unslopSkill } from './skills.js'
 import { TASK_MS } from './unslop.js'
@@ -209,7 +212,27 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }).end(JSON.stringify(body))
   }
   const rpc = (res: ServerResponse, id: unknown, result: Json): void => reply(res, 200, { jsonrpc: '2.0', id, result })
-  const rpcError = (res: ServerResponse, id: unknown, code: number, message: string): void => reply(res, 200, { jsonrpc: '2.0', id: id ?? null, error: { code, message } })
+  const rpcError = (res: ServerResponse, id: unknown, code: number, message: string): void => reply(res, 200, { jsonrpc: '2.0', id: id ?? null, error: rpcErrorObject(code, message) })
+  const notFound = (res: ServerResponse, id: unknown): void => rpcError(res, id, -32001, 'Task not found')
+
+  /** The SSE stream of one task (§3.1.2, §3.1.6): the Task first, then its updates, closed at a terminal state. */
+  function stream(res: ServerResponse, id: unknown, t: Task): void {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+    const write = (events: Json[]): boolean => res.write(events.map((result) => `data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`).join(''))
+    write([{ task: view(t) }])
+    if (TERMINAL.has(t.status.state)) return void res.end()
+    // each stream has its own listener: every one gets the same events, and closing one leaves the others (§3.5)
+    const listener = (events: Json[], end: boolean): void => {
+      write(events)
+      if (end) res.end()
+    }
+    t.listeners.add(listener)
+    res.on('close', () => t.listeners.delete(listener))
+  }
+
+  /** A part's media type: its own, else what its kind implies; url and raw parts have none without one. */
+  const mediaTypeOf = (part: Json): string | undefined =>
+    typeof part.mediaType === 'string' ? part.mediaType : part.text !== undefined ? 'text/plain' : part.data !== undefined ? 'application/json' : undefined
 
   function readBody(req: IncomingMessage): Promise<string | undefined> {
     return new Promise((resolve) => {
@@ -225,12 +248,27 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
     })
   }
 
-  async function send(res: ServerResponse, id: unknown, params: Json, owner: number, stream: boolean): Promise<void> {
+  async function send(res: ServerResponse, id: unknown, params: Json, owner: number, streamed: boolean): Promise<void> {
     const message = obj(params.message)
     const config = obj(params.configuration)
     if (config.taskPushNotificationConfig !== undefined || config.pushNotificationConfig !== undefined) return rpcError(res, id, -32003, 'Push notifications are not supported')
-    if (message.taskId !== undefined) return rpcError(res, id, -32004, 'One call is one task: a message cannot continue a task')
+    // §3.3.2 "Servers MUST validate all input parameters before processing": a messageId (§4.1.4),
+    // and a part holding exactly one of text, raw, url and data (§4.1.6)
+    if (typeof message.messageId !== 'string' || !message.messageId) return rpcError(res, id, -32602, 'message.messageId is required')
     const parts = Array.isArray(message.parts) ? message.parts : []
+    if (parts.some((p) => ['text', 'raw', 'url', 'data'].filter((k) => obj(p)[k] !== undefined).length !== 1)) return rpcError(res, id, -32602, 'A part holds exactly one of text, raw, url and data')
+    if (config.returnImmediately !== undefined && typeof config.returnImmediately !== 'boolean') return rpcError(res, id, -32602, 'returnImmediately is a boolean')
+    if (config.historyLength !== undefined && (!Number.isSafeInteger(config.historyLength) || (config.historyLength as number) < 0)) return rpcError(res, id, -32602, 'historyLength is a non-negative integer')
+    // §3.4.2: a taskId "MUST reference an existing task", else TaskNotFoundError; another token's task
+    // is not found either (§3.3.2); one of this token's tasks cannot be continued (one call, one task)
+    if (message.taskId !== undefined) {
+      const named = typeof message.taskId === 'string' ? tasks.get(message.taskId) : undefined
+      return named && named.owner === owner ? rpcError(res, id, -32004, 'One call is one task: a message cannot continue a task') : notFound(res, id)
+    }
+    // §3.4.1: a contextId the agent will not keep is refused, never replaced
+    if (message.contextId !== undefined && (typeof message.contextId !== 'string' || message.contextId.length < 1 || message.contextId.length > 128)) return rpcError(res, id, -32602, 'contextId is not accepted: a string of 1 to 128 characters')
+    // §3.1.1 ContentTypeNotSupportedError: "A Media Type provided in the request's message parts is not supported by the agent"
+    if (parts.some((p) => !skill.modes.input.includes(mediaTypeOf(obj(p)) ?? ''))) return rpcError(res, id, -32005, `Content type not supported: this agent takes ${skill.modes.input.join(', ')}`)
     const meta = obj(obj(message.metadata)[skill.extension.uri])
     const accepted = message.role === 'ROLE_USER' && parts.length === 1 ? skill.accept(obj(parts[0]), meta) : undefined
     if (!accepted) return rpcError(res, id, -32602, skill.malformed)
@@ -239,7 +277,7 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
     let settle = (): void => {}
     const done = new Promise<void>((resolve) => { settle = resolve })
     const t: Task = {
-      id: randomUUID(), contextId: typeof message.contextId === 'string' && message.contextId.length <= 128 ? message.contextId : randomUUID(),
+      id: randomUUID(), contextId: typeof message.contextId === 'string' ? message.contextId : randomUUID(),
       owner, input: 'input' in accepted ? accepted.input : undefined, log: accepted.log, timeoutMs: timeoutMs as number,
       estimateMs: 'input' in accepted ? accepted.estimateMs : 0, submittedAt: now(), startedAt: 0,
       status: { state: S.submitted }, abort: new AbortController(), listeners: new Set(), done, settle,
@@ -248,33 +286,43 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
     setState(t, S.submitted, 'waiting')
     if ('refuse' in accepted) refuse(t, 11, accepted.refuse)
     else admit(t)
-    if (!stream) {
+    if (!streamed) {
       if (config.returnImmediately !== true) await t.done
       return rpc(res, id, { task: view(t) })
     }
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
-    const write = (events: Json[]): boolean => res.write(events.map((result) => `data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`).join(''))
-    write([{ task: view(t) }])
-    if (TERMINAL.has(t.status.state)) return void res.end()
-    const listener = (events: Json[], end: boolean): void => {
-      write(events)
-      if (end) res.end()
-    }
-    t.listeners.add(listener)
-    res.on('close', () => t.listeners.delete(listener))
+    stream(res, id, t)
+  }
+
+  /** ListTasks (§3.1.4): this token's tasks only (§13.1 "MUST only return tasks visible to the authenticated client"). */
+  function listTasks(res: ServerResponse, id: unknown, params: Json, owner: number): void {
+    const q = listQuery(params)
+    if (!q) return rpcError(res, id, -32602, 'Invalid ListTasks parameters')
+    const rows = [...tasks.values()].filter((t) => t.owner === owner)
+      .map((t) => ({ id: t.id, contextId: t.contextId, state: t.status.state, timestamp: String(t.status.timestamp), value: t }))
+    const page = listPage(rows, q)
+    // "When includeArtifacts is false (the default), the artifacts field MUST be omitted entirely"; no history is kept, so none is ever returned
+    const tasksOut = page.items.map((t) => {
+      const { artifacts, ...rest } = view(t)
+      return q.includeArtifacts ? { ...rest, artifacts: artifacts ?? [] } : rest
+    })
+    rpc(res, id, { tasks: tasksOut, nextPageToken: page.nextPageToken, pageSize: page.pageSize, totalSize: page.totalSize })
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.headers.origin !== undefined) return reply(res, 403, { error: 'origin' })
     if (req.headers.host !== host) return reply(res, 403, { error: 'host' })
-    if (req.method === 'GET' && req.url === '/.well-known/agent-card.json') {
+    if (req.method === 'GET' && pathOf(req.url) === '/.well-known/agent-card.json') {
       // the same exchange as web search's front door, under this skill's own label (#492)
       const nonce = req.headers['a2a-mesh-challenge']
       const proof: Record<string, string> = typeof nonce === 'string' && /^[\w-]{43}$/.test(nonce) && o.tokens[0]
         ? { 'a2a-mesh-proof': createHmac('sha256', o.tokens[0]).update(`${skill.proofLabel}\n${nonce}`).digest('base64url') } : {}
-      return reply(res, 200, card(), proof)
+      // §8.6.1: a max-age and an ETag; the card is built per request (its rules may reload), so the ETag hashes its bytes
+      const bytes = JSON.stringify(card())
+      res.writeHead(200, { 'content-type': 'application/json', ...cardHeaders(bytes), ...proof }).end(bytes)
+      return
     }
-    if (req.method !== 'POST' || req.url !== '/') return reply(res, 404, { error: 'not found' })
+    // §3.6.1: the version may come as a request parameter, `POST /?A2A-Version=1.0`
+    if (req.method !== 'POST' || pathOf(req.url) !== '/') return reply(res, 404, { error: 'not found' })
     const owner = authorize(req.headers.authorization)
     if (owner < 0) return reply(res, 401, { error: 'token' }, { 'www-authenticate': 'Bearer' })
     lastActivity = now()
@@ -289,7 +337,7 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
     }
     const id = typeof msg.id === 'string' || typeof msg.id === 'number' ? msg.id : null
     if (msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return rpcError(res, id, -32600, 'Request payload validation error')
-    if (!/^1\.0(?:\.\d+)?$/.test(String(req.headers['a2a-version'] ?? ''))) return rpcError(res, id, -32009, 'A2A-Version 1.0 is required')
+    if (!VERSION_1_0.test(requestedVersion(req))) return rpcError(res, id, -32009, 'A2A-Version 1.0 is required')
     const params = obj(msg.params)
     const t = typeof params.id === 'string' ? tasks.get(params.id) : undefined
     const mine = t && t.owner === owner ? t : undefined
@@ -298,9 +346,23 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
       case 'SendStreamingMessage':
         return send(res, id, params, owner, msg.method === 'SendStreamingMessage')
       case 'GetTask':
-        return mine ? rpc(res, id, view(mine)) : rpcError(res, id, -32001, 'Task not found')
+        // §3.2.4: historyLength is taken; no history is kept, so none is returned at any length
+        if (params.historyLength !== undefined && (!Number.isSafeInteger(params.historyLength) || (params.historyLength as number) < 0)) return rpcError(res, id, -32602, 'historyLength is a non-negative integer')
+        return mine ? rpc(res, id, view(mine)) : notFound(res, id)
+      case 'ListTasks':
+        return listTasks(res, id, params, owner)
+      case 'SubscribeToTask':
+        // §3.1.6: TaskNotFoundError for a task that "does not exist or is not accessible"; UnsupportedOperationError in a terminal state
+        if (!mine) return notFound(res, id)
+        if (TERMINAL.has(mine.status.state)) return rpcError(res, id, -32004, 'The task is in a terminal state')
+        return stream(res, id, mine)
+      case 'GetExtendedAgentCard':
+        // §3.3.4: with capabilities.extendedAgentCard absent this "MUST return UnsupportedOperationError"
+        return rpcError(res, id, -32004, 'The extended agent card is not supported')
       case 'CancelTask': {
-        if (!mine) return rpcError(res, id, -32001, 'Task not found')
+        if (!mine) return notFound(res, id)
+        // §3.3.1: cancelling is idempotent, so a cancelled task is returned as it is
+        if (mine.status.state === S.canceled) return rpc(res, id, view(mine))
         if (TERMINAL.has(mine.status.state)) return rpcError(res, id, -32002, 'Task is not cancelable')
         mine.abort.abort()
         const queued = waiting.indexOf(mine)
@@ -312,7 +374,8 @@ export async function startServer<I, R extends SkillResult>(o: ServerOptions<I, 
         return rpc(res, id, view(mine))
       }
       default:
-        return /PushNotificationConfig/.test(msg.method) ? rpcError(res, id, -32003, 'Push notifications are not supported') : rpcError(res, id, -32601, 'Method not found')
+        // §3.3.4: with pushNotifications false the four config operations "MUST return PushNotificationNotSupportedError"
+        return PUSH_CONFIG_METHODS.includes(msg.method) ? rpcError(res, id, -32003, 'Push notifications are not supported') : rpcError(res, id, -32601, 'Method not found')
     }
   }
 

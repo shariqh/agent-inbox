@@ -293,7 +293,8 @@ describe('tasks', () => {
     expect(cancelled.body.result.status.state).toBe('TASK_STATE_CANCELED')
     await seen[0]!.closed
     expect((await rpc(port, 'GetTask', { id })).body.result.status.state).toBe('TASK_STATE_CANCELED')
-    expect((await rpc(port, 'CancelTask', { id })).body.error.code).toBe(-32002)
+    // A2A 1.0 §3.3.1: cancelling is idempotent, so a second cancel returns the cancelled task
+    expect((await rpc(port, 'CancelTask', { id })).body.result.status.state).toBe('TASK_STATE_CANCELED')
 
     const other = 'c3'.repeat(32)
     const server: A2AServer = await startServer({

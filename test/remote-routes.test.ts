@@ -297,7 +297,7 @@ describe('the remote app', () => {
 
     // the owner's decision (2026-11-30): a paired Mac sees the shared location's status and runs its setup, with no gate header
     it.each(['connect', 'finish', 'disconnect', 'projects'])('serves POST /api/shared-location/%s to a paired device with no gate header, and refuses it without one', async (action) => {
-      const bodies: Record<string, unknown> = { connect: { redirect_port: 4000 }, finish: { state: 's', code: 'c' }, disconnect: {}, projects: { all: false, names: [] } }
+      const bodies: Record<string, unknown> = { connect: {}, finish: { state: 's', code: 'c' }, disconnect: {}, projects: { all: false, names: [] } }
       const body = JSON.stringify(bodies[action])
       const paired = await rawRequest(port, { method: 'POST', target: `/api/shared-location/${action}`, headers: deviceHeaders(secret, [['Origin', ORIGIN]]), body })
       // this remote app has no shared location: the route itself answers, past the pairing

@@ -3,21 +3,23 @@
 // (test/prstate.test.ts).
 //
 // The refresh token is kept only sealed, in shared-location.json beside the database. The file names
-// the client only by its kind, the app's built-in one: the app carries the client, so the file holds
-// nothing of it. A file a person's own Google client wrote (3.2.0, or an earlier build) reads as that
+// the client only by its kind, the app's built-in one: the app carries its public client ID
+// (release/google-client.json, electron/google-client.cjs), so the file holds nothing of it. A file a person's own Google client wrote (3.2.0, or an earlier build) reads as that
 // kind alone, a sign-in that can only be renewed. Only the app's in-process viewer has a real
 // vault (electron/shared-vault.cjs); a spawned or reused viewer has none, and the feature is off
 // there. Architecture notes: docs/architecture/remote-inbox.md.
 import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { GOOGLE_CLIENT_ID } from './shared-google.js'
 import type { SharedClient } from './shared-provider.js'
 
 const require = createRequire(import.meta.url)
-// the key, the client secret rule and the test switch's rule, shared with Electron's main
-const { VAULT_KEY, CLIENT_SECRET, sharedTestOrigin: testOrigin } = require('../electron/shared-vault.cjs') as
-  { VAULT_KEY: string; CLIENT_SECRET: RegExp; sharedTestOrigin: (value: string | undefined) => string | null }
+// the key and the test switch's rule, shared with Electron's main
+const { VAULT_KEY, sharedTestOrigin: testOrigin } = require('../electron/shared-vault.cjs') as
+  { VAULT_KEY: string; sharedTestOrigin: (value: string | undefined) => string | null }
+// who can sign in, and with which client: decided once for the viewer and Electron's main
+const { appClient } = require('../electron/google-client.cjs') as
+  { appClient: (o: { packaged: boolean; platform: string; env: Record<string, string | undefined>; file?: string }) => (SharedClient & { scheme: string }) | null }
 // the lock main uses for its own files: temp file and rename, mode 0600, a sibling `.lock`
 const { createLockedFile } = require('../electron/update-preferences.cjs') as {
   createLockedFile: (filePath: string, fsImpl: typeof fsPromises) => { atomicWrite(value: unknown): Promise<void>; mutate<T>(operation: () => Promise<T>): Promise<T> }
@@ -50,38 +52,26 @@ const KEYS_1 = ['client_id', 'client_secret', 'endpoints', 'refresh_token', 'sav
 const SCHEMA = 2
 // the shortest gate secret taken: main makes 64 hex characters
 const GATE_MIN = 32
-// the made-up client AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app, known only to the stand-in for Google
-const TEST_BUILT_IN: SharedClient = Object.freeze({ id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'test-built-in-secret' })
 
-/**
- * What main.cjs hands the in-process viewer (electron/shared-vault.cjs): the vault, the gate secret,
- * whether the app is packaged, and the app's built-in client (null when it has none).
- */
-export interface SharedHandOver { vault: Vault | null; gate: string | null; packaged: boolean; builtIn: SharedClient | null }
+/** What main.cjs hands the in-process viewer (electron/shared-vault.cjs): the vault, the gate secret and whether the app is packaged. */
+export interface SharedHandOver { vault: Vault | null; gate: string | null; packaged: boolean }
 
 const isVault = (value: unknown): value is Vault => {
   const v = value as Partial<Vault> | null
   return v !== null && typeof v === 'object' && typeof v.available === 'function' && typeof v.seal === 'function' && typeof v.open === 'function'
-}
-// a built-in client as a fresh object: Google's ID form, and a secret of visible characters
-const clientOf = (value: unknown): SharedClient | null => {
-  const c = value as { id?: unknown; secret?: unknown } | null
-  if (c === null || typeof c !== 'object' || typeof c.id !== 'string' || typeof c.secret !== 'string') return null
-  return GOOGLE_CLIENT_ID.test(c.id) && CLIENT_SECRET.test(c.secret) ? { id: c.id, secret: c.secret } : null
 }
 
 /** The hand-over main.cjs set for this import, once: the global is deleted whatever it held. */
 export function takeHandOver(): SharedHandOver | null {
   const slot = globalThis as Record<symbol, unknown>
   const key = Symbol.for(VAULT_KEY)
-  const value = slot[key] as { vault?: unknown; gate?: unknown; packaged?: unknown; builtIn?: unknown } | null | undefined
+  const value = slot[key] as { vault?: unknown; gate?: unknown; packaged?: unknown } | null | undefined
   delete slot[key]
   if (value === null || typeof value !== 'object') return null
   return {
     vault: isVault(value.vault) ? value.vault : null,
     gate: typeof value.gate === 'string' && value.gate.length >= GATE_MIN ? value.gate : null,
     packaged: value.packaged === true,
-    builtIn: clientOf(value.builtIn),
   }
 }
 
@@ -112,14 +102,16 @@ export function sharedTestOrigin(value: string | undefined): string | null {
 
 /**
  * What the viewer's shared location runs with: the vault, the test switch's origin (null: Google's own
- * endpoints), the gate secret its setup routes require, and the built-in client. A packaged app ignores
+ * endpoints), the gate secret its setup routes require, and the app's client. A packaged app ignores
  * the test switch. The test switch's vault is the app's when it has one, else the test vault; set but
  * invalid, the feature is off. With no hand-over (a viewer run without the app) there is no gate
  * secret, except with the test switch on: then it is AGENT_INBOX_SHARED_TEST_GATE, at least 32
- * characters. The app's built-in client never meets the stand-in: with the test switch on, the built-in
- * client is the made-up one when AGENT_INBOX_SHARED_TEST_BUILT_IN is exactly `1`, else none.
+ * characters. The client is electron/google-client.cjs appClient's: a packaged macOS app's own ID (the
+ * one app that receives the link), or with the test switch the made-up client when
+ * AGENT_INBOX_SHARED_TEST_BUILT_IN is exactly `1`; else none. `where` is for tests.
  */
-export function sharedSetup(handOver: SharedHandOver | null, env: Record<string, string | undefined>):
+export function sharedSetup(handOver: SharedHandOver | null, env: Record<string, string | undefined>,
+  where: { platform?: string; file?: string } = {}):
   { vault: Vault | null; origin: string | null; gate: string | null; builtIn: SharedClient | null } {
   const test = handOver?.packaged === true ? undefined : env.AGENT_INBOX_SHARED_TEST
   const origin = sharedTestOrigin(test)
@@ -129,7 +121,7 @@ export function sharedSetup(handOver: SharedHandOver | null, env: Record<string,
     vault: test === undefined ? appVault : origin === null ? null : appVault ?? testVault(),
     origin,
     gate: handOver !== null ? handOver.gate : origin !== null && testGate !== undefined && testGate.length >= GATE_MIN ? testGate : null,
-    builtIn: test === undefined ? handOver?.builtIn ?? null : origin !== null && env.AGENT_INBOX_SHARED_TEST_BUILT_IN === '1' ? TEST_BUILT_IN : null,
+    builtIn: appClient({ packaged: handOver?.packaged === true, platform: where.platform ?? process.platform, env, file: where.file }),
   }
 }
 

@@ -1989,11 +1989,11 @@ describe('registerHubIpc', () => {
       CONNECT_CHANNELS.hubUpdate, CONNECT_CHANNELS.hubUpdateStart,
       DESK_CHANNELS.connection, DESK_CHANNELS.retry, DESK_CHANNELS.available, DESK_CHANNELS.open,
       DESK_CHANNELS.filesAvailable, DESK_CHANNELS.openFile,
-      DESK_CHANNELS.signInListen, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel,
+      DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel,
     ].sort())
     // the shared location's browser sign-in: added deliberately
-    expect([DESK_CHANNELS.signInListen, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel])
-      .toEqual(['agent-inbox:desk-sign-in-listen', 'agent-inbox:desk-sign-in-open', 'agent-inbox:desk-sign-in-cancel'])
+    expect([DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel])
+      .toEqual(['agent-inbox:desk-sign-in-begin', 'agent-inbox:desk-sign-in-open', 'agent-inbox:desk-sign-in-cancel'])
     // #634: added deliberately
     expect([DESK_CHANNELS.filesAvailable, DESK_CHANNELS.openFile]).toEqual(['agent-inbox:desk-files-available', 'agent-inbox:desk-open-file'])
     expect([DESK_CHANNELS.available, DESK_CHANNELS.open, CONNECT_CHANNELS.deskCommand])
@@ -2063,14 +2063,14 @@ describe('registerHubIpc', () => {
     })
   })
 
-  // the shared location's browser sign-in from the hub's own page (electron/sign-in-listener.cjs)
+  // the shared location's browser sign-in from the hub's own page (electron/sign-in.cjs)
   describe('the browser sign-in', () => {
     const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth?x=1'
     function recordingSignIn() {
       const seen: Array<[string, unknown, ...unknown[]]> = []
       return {
         seen,
-        listen: async (owner: unknown) => { seen.push(['listen', owner]); return { port: 51234 } },
+        begin: (owner: unknown) => { seen.push(['begin', owner]); return true },
         open: async (owner: unknown, url: unknown) => { seen.push(['open', owner, url]); return { code: 'c', state: 's' } },
         cancel: (owner: unknown) => { seen.push(['cancel', owner]) },
       }
@@ -2086,25 +2086,25 @@ describe('registerHubIpc', () => {
       return { hubContents, hubView, taken }
     }
 
-    it('listen needs the hub’s own page and a fresh press, and spends the press only after the checks', async () => {
+    it('begin needs the hub’s own page and a fresh press, and spends the press only after the checks', async () => {
       const signIn = recordingSignIn()
       const g = gestures(['0123abcd', null])
       const w = ipcWorld({ hubView: g.hubView, signIn })
       const hubEvent = { sender: g.hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
-      expect(await w.call(DESK_CHANNELS.signInListen, hubEvent, 'extra')).toBeNull()
+      expect(await w.call(DESK_CHANNELS.signInBegin, hubEvent, 'extra')).toBe(false)
       expect(g.taken).toEqual([])
-      expect(await w.call(DESK_CHANNELS.signInListen, hubEvent)).toEqual({ port: 51234 })
+      expect(await w.call(DESK_CHANNELS.signInBegin, hubEvent)).toBe(true)
       // the press is used up
-      expect(await w.call(DESK_CHANNELS.signInListen, hubEvent)).toBeNull()
+      expect(await w.call(DESK_CHANNELS.signInBegin, hubEvent)).toBe(false)
       const subFrame = { sender: g.hubContents, senderFrame: { url: `${ORIGIN}/`, parent: {} } }
       const stranger = { sender: { id: 99 }, senderFrame: { url: `${ORIGIN}/`, parent: null } }
       const offline = { sender: g.hubContents, senderFrame: { url: OFFLINE_URL, parent: null } }
-      for (const event of [offline, w.local, subFrame, stranger]) expect(await w.call(DESK_CHANNELS.signInListen, event)).toBeNull()
+      for (const event of [offline, w.local, subFrame, stranger]) expect(await w.call(DESK_CHANNELS.signInBegin, event)).toBe(false)
       expect(g.taken).toHaveLength(2)
-      expect(signIn.seen).toEqual([['listen', g.hubContents]])
+      expect(signIn.seen).toEqual([['begin', g.hubContents]])
     })
 
-    it('open and cancel reach the listener from the hub’s own page only, as that page’s webContents', async () => {
+    it('open and cancel reach the sign-in from the hub’s own page only, as that page’s webContents', async () => {
       const signIn = recordingSignIn()
       const g = gestures([])
       const w = ipcWorld({ hubView: g.hubView, signIn })
@@ -2115,23 +2115,23 @@ describe('registerHubIpc', () => {
       expect(await w.call(DESK_CHANNELS.signInCancel, hubEvent, 'more')).toBeNull()
       const offline = { sender: g.hubContents, senderFrame: { url: OFFLINE_URL, parent: null } }
       for (const event of [offline, w.local, { sender: g.hubContents, senderFrame: { url: `${ORIGIN}/`, parent: {} } }]) {
-        expect(await w.call(DESK_CHANNELS.signInOpen, event, AUTH)).toEqual({ problem: 'no_listener' })
+        expect(await w.call(DESK_CHANNELS.signInOpen, event, AUTH)).toEqual({ problem: 'no_wait' })
         expect(await w.call(DESK_CHANNELS.signInCancel, event)).toBeNull()
       }
       expect(signIn.seen).toEqual([['open', g.hubContents, AUTH], ['cancel', g.hubContents]])
       expect(g.taken).toEqual([])
     })
 
-    it('without the listener (before main made it) or with one that throws, nothing opens', async () => {
+    it('without the sign-in (before main made it) or with one that throws, nothing opens', async () => {
       const g = gestures(['0123abcd', '0123abcd'])
       const w = ipcWorld({ hubView: g.hubView })
       const hubEvent = { sender: g.hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
-      expect(await w.call(DESK_CHANNELS.signInListen, hubEvent)).toBeNull()
-      expect(await w.call(DESK_CHANNELS.signInOpen, hubEvent, AUTH)).toEqual({ problem: 'no_listener' })
+      expect(await w.call(DESK_CHANNELS.signInBegin, hubEvent)).toBe(false)
+      expect(await w.call(DESK_CHANNELS.signInOpen, hubEvent, AUTH)).toEqual({ problem: 'no_wait' })
       expect(await w.call(DESK_CHANNELS.signInCancel, hubEvent)).toBeNull()
       const boom = () => { throw new Error('x') }
-      const throwing = ipcWorld({ hubView: g.hubView, signIn: { listen: boom, open: boom, cancel: boom } })
-      expect(await throwing.call(DESK_CHANNELS.signInListen, hubEvent)).toBeNull()
+      const throwing = ipcWorld({ hubView: g.hubView, signIn: { begin: boom, open: boom, cancel: boom } })
+      expect(await throwing.call(DESK_CHANNELS.signInBegin, hubEvent)).toBe(false)
       expect(await throwing.call(DESK_CHANNELS.signInOpen, hubEvent, AUTH)).toEqual({ problem: 'browser' })
       expect(await throwing.call(DESK_CHANNELS.signInCancel, hubEvent)).toBeNull()
     })

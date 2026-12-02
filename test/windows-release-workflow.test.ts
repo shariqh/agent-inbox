@@ -14,7 +14,6 @@ describe('native Windows folder workflow', () => {
     expect(workflow).toContain('runs-on: windows-2022')
     expect(workflow).toContain('permissions:\n  contents: read')
     expect(workflow).not.toContain('secrets.')
-    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     // No restored npm cache: prebuild-install trusts whatever <cache>/_prebuilds holds (#315).
     expect(workflow).not.toMatch(/^\s*cache:/m)

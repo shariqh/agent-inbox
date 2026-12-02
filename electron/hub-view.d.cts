@@ -1,7 +1,7 @@
 // Type declarations for electron/hub-view.cjs (#617, PR 3b): the hub's page in its own sealed-off
 // view on the connecting Mac, and the IPC that view and the local page may use. Runtime lives in
 // the .cjs.
-import type { SignInListener } from './sign-in-listener.cjs'
+import type { SignIn } from './sign-in.cjs'
 import type { Connection, RemoteConnect } from './remote-connect.cjs'
 import type { DeskOpen } from './desk-open.cjs'
 import type { HubFiles } from './hub-files.cjs'
@@ -26,7 +26,7 @@ export const DESK_CHANNELS: Readonly<{
   available: 'agent-inbox:desk-available'; open: 'agent-inbox:desk-open'
   filesAvailable: 'agent-inbox:desk-files-available'; openFile: 'agent-inbox:desk-open-file'
   /** the shared location's browser sign-in */
-  signInListen: 'agent-inbox:desk-sign-in-listen'; signInOpen: 'agent-inbox:desk-sign-in-open'; signInCancel: 'agent-inbox:desk-sign-in-cancel'
+  signInBegin: 'agent-inbox:desk-sign-in-begin'; signInOpen: 'agent-inbox:desk-sign-in-open'; signInCancel: 'agent-inbox:desk-sign-in-cancel'
   changed: 'agent-inbox:desk-changed'
 }>
 export const CONNECT_CHANNELS: Readonly<{
@@ -168,7 +168,7 @@ export interface HubIpcOptions {
   hubUpdate?: () => HubUpdate | null
   /** #634: a card's files, opened as copies here (electron/hub-files.cjs), or null; null when left out. */
   hubFiles?: () => HubFiles | null
-  /** The shared location's browser sign-in (electron/sign-in-listener.cjs), or null; null when left out. */
-  signIn?: () => SignInListener | null
+  /** The shared location's browser sign-in (electron/sign-in.cjs), or null; null when left out. */
+  signIn?: () => SignIn | null
 }
 export function registerHubIpc(options: HubIpcOptions): void

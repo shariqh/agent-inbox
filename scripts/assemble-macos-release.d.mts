@@ -43,12 +43,3 @@ export function signPortableRuntime(options: {
   signing: { mode: 'adhoc' | 'developer-id'; identity: string; keychain?: string }
   entitlementsRoot: string
 }): string[]
-export const GOOGLE_CLIENT_FILE: string
-export function takeGoogleClient(
-  env: Record<string, string | undefined>,
-): { client_id: string; client_secret: string } | null
-export function writeGoogleClient(
-  appResources: string,
-  client: { client_id: string; client_secret: string } | null,
-  log?: (line: string) => void,
-): boolean

@@ -10,10 +10,11 @@
 // card is set with textContent; a link only through safeHttpUrl.
 //
 // Connect signs in through the browser on the Mac the person sits at. Its app's bridge
-// (agentInboxShared here, agentInboxDesk on a paired Mac) listens on a loopback port and opens
-// Google's sign-in page; the hub makes that page's address and exchanges the code that comes back.
-// The four calls, in order: signInListen(), POST connect, signInOpen(auth_url), POST finish. The
-// client is always the app's built-in one: a build without it can't connect, and says so.
+// (agentInboxShared here, agentInboxDesk on a paired Mac) begins a wait and opens Google's sign-in
+// page; Google's answer comes back as a link the browser opens in the app. The hub makes the page's
+// address and exchanges the code that comes back. The four calls, in order: signInBegin(), POST
+// connect, signInOpen(auth_url), POST finish. Only an app that has its client and receives the link
+// (the released Mac app) can connect; any other build says so.
 import { isReservedProject } from '/reserved-projects.js'
 import { safeHttpUrl } from '/source.js'
 
@@ -22,7 +23,7 @@ const GATE_HEADER = 'X-Agent-Inbox-Shared'
 const POLL_MS = 3000
 const MB = 1024 * 1024
 // what the sitting Mac's signInOpen answers when no code came back, as a problem word
-const OPEN_PROBLEMS = { browser: 'browser', bad_url: 'browser', no_listener: 'listen', timeout: 'expired', interrupted: 'interrupted', cancelled: null }
+const OPEN_PROBLEMS = { browser: 'browser', bad_url: 'browser', no_wait: 'no_wait', timeout: 'expired', cancelled: null }
 const STATES = new Set(['unavailable', 'unreadable', 'disconnected', 'waiting', 'connected', 'needs_reconnect'])
 
 const WORDS = {
@@ -34,7 +35,7 @@ const WORDS = {
   unreadable: 'Agent Inbox can’t read its saved Google sign-in. Connect again to replace it.',
   cant: 'This build can’t connect to Google Drive. The released Mac app can.',
   notConnected: 'Not connected.',
-  finish: 'Finish in your browser: choose your Google account, then Allow.',
+  finish: 'Finish in your browser: choose your Google account, press Allow, then let the browser open Agent Inbox.',
   confirm: 'Disconnect stops new copies and removes their links from cards. Copies already in your Drive stay.',
   reconnect: 'Google needs you to connect again. Copies wait until you do.',
   copyFrom: 'Copy files from:',
@@ -46,9 +47,8 @@ const PROBLEMS = {
   denied: 'Sign-in was refused on Google’s page.',
   expired: 'The sign-in ran out before it was finished. Connect again.',
   no_bridge: 'Update Agent Inbox on this Mac to connect from here.',
-  listen: 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.',
+  no_wait: 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.',
   browser: 'The browser couldn’t be opened for the sign-in. Try again.',
-  interrupted: 'The sign-in was interrupted on this Mac. Connect again.',
   stale: 'That sign-in was replaced by a newer one. Connect again.',
   blocked: 'Your Google account’s admin doesn’t allow this sign-in.',
   no_lasting_signin: 'Google didn’t give a lasting sign-in. Try again.',
@@ -95,7 +95,6 @@ const when = (iso) => {
 }
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const signingIn = (s) => isRecord(s.sign_in) && typeof s.sign_in.expires_at === 'string' && !Number.isNaN(Date.parse(s.sign_in.expires_at))
-const isPort = (value) => Number.isInteger(value) && value >= 1024 && value <= 65535
 const count = (value) => (Number.isInteger(value) && value >= 0 ? value : 0)
 const validStatus = (body) => isRecord(body) && STATES.has(body.state) && isRecord(body.projects) && Array.isArray(body.projects.names)
   && isRecord(body.counts) && Array.isArray(body.failures) && isRecord(body.today)
@@ -208,15 +207,15 @@ export function renderSharedSettings(host, {
     }
   }
 
-  // Connect: listen on the sitting Mac, ask the hub for the sign-in address, open it in the browser, and
-  // hand the hub what came back. signInListen is called first, in the press itself: on a paired Mac it
-  // spends that press. Each failure closes the listener, cancels the hub's sign-in of this attempt if it
-  // still holds it, and leaves one problem word.
+  // Connect: begin the wait on the sitting Mac, ask the hub for the sign-in address, open it in the
+  // browser, and hand the hub what the link brought back. signInBegin is called first, in the press
+  // itself, before any network call: on a paired Mac it spends that press. Each failure ends the wait,
+  // cancels the hub's sign-in of this attempt if it still holds it, and leaves one problem word.
   async function signIn() {
     held = section.contains(documentRef.activeElement) ? documentRef.activeElement.dataset?.sharedFocus ?? null : null
     const mine = ++attempts
     const api = bridge()
-    const listening = api && typeof api.signInListen === 'function' ? api.signInListen() : null
+    const beginning = api && typeof api.signInBegin === 'function' ? api.signInBegin() : null
     note = null
     busy = true
     paint()
@@ -239,15 +238,15 @@ export function renderSharedSettings(host, {
       await read()
       held = null
     }
-    if (listening === null) return end('no_bridge')
-    let listened = null
+    if (beginning === null) return end('no_bridge')
+    let began = false
     try {
-      listened = await listening
+      began = await beginning
     } catch {
-      listened = null
+      began = false
     }
-    if (!isRecord(listened) || !isPort(listened.port)) return end('listen')
-    const answer = await answerOf(call('POST', `${ROUTE}/connect`, { redirect_port: listened.port }))
+    if (began !== true) return end('no_wait')
+    const answer = await answerOf(call('POST', `${ROUTE}/connect`, {}))
     if (!isRecord(answer) || answer.ok !== true || typeof answer.auth_url !== 'string' || typeof answer.expires_at !== 'string') {
       return end(isRecord(answer) && Object.hasOwn(PROBLEMS, answer.reason) ? answer.reason : null)
     }
@@ -267,7 +266,7 @@ export function renderSharedSettings(host, {
     let finish = null
     if (isRecord(back) && typeof back.code === 'string' && typeof back.state === 'string') finish = { state: back.state, code: back.code }
     else if (isRecord(back) && (back.error === 'access_denied' || back.error === 'other')) {
-      // the listener gives no state with an error: it is the one the hub's address carried
+      // the app gives no state with an error: it is the one the hub's address carried
       let state = null
       try {
         state = new URL(started.auth_url).searchParams.get('state')
@@ -342,7 +341,7 @@ export function renderSharedSettings(host, {
     return { row, input }
   }
 
-  // not connected: Connect Google Drive, or in a build with no built-in client one sentence and no control
+  // not connected: Connect Google Drive, or in a build that can't sign in one sentence and no control
   const notConnected = (s) => (s.built_in === true
     ? [actions(button('Connect Google Drive', 'connect', () => void signIn()))]
     : [make('p', '', WORDS.cant)])
@@ -403,7 +402,7 @@ export function renderSharedSettings(host, {
       return
     }
     // this page's own attempt says why it ended first; the hub's word after it
-    // a build with no built-in client says so once, under the section's lines, whatever was refused
+    // a build that can't sign in says so once, under the section's lines, whatever was refused
     const word = [note, s.problem].find((w) => typeof w === 'string' && !(w === 'no_client' && s.built_in !== true))
     if (word !== undefined) {
       const problem = make('p', 'shared-problem', Object.hasOwn(PROBLEMS, word) ? PROBLEMS[word] : PROBLEMS.refused)
@@ -425,7 +424,7 @@ export function renderSharedSettings(host, {
         if (confirming) body.append(...disconnectButtons())
         else body.append(actions(link('Open the folder', s.folder), ...disconnectButtons()))
       } else {
-        // a build with no built-in client says so in place of Connect again, and keeps Disconnect
+        // a build that can't sign in says so in place of Connect again, and keeps Disconnect
         const canConnect = s.built_in === true
         body.append(make('p', '', canConnect ? WORDS.reconnect : WORDS.cant))
         if (confirming) body.append(...disconnectButtons())

@@ -4,7 +4,7 @@
 export type SignInBack =
   | { code: string; state: string }
   | { error: 'access_denied' | 'other' }
-  | { problem: 'bad_url' | 'no_listener' | 'browser' | 'timeout' | 'cancelled' | 'interrupted' }
+  | { problem: 'bad_url' | 'no_wait' | 'browser' | 'timeout' | 'cancelled' }
 
 /**
  * The window preload's bridge: agentInboxShared in the hub's own window (electron/setup-preload.cjs), with
@@ -13,7 +13,7 @@ export type SignInBack =
  */
 export interface SharedBridge {
   gate?(): Promise<string | null>
-  signInListen?(): Promise<{ port: number } | null>
+  signInBegin?(): Promise<boolean>
   signInOpen?(url: string): Promise<SignInBack>
   signInCancel?(): Promise<null>
 }

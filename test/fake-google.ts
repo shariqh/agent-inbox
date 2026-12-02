@@ -7,22 +7,28 @@
 // one by hand. Its own hooks live under /_ (state, failure rules, approving a sign-in); the viewer
 // never calls them.
 //
-// The sign-in is Google's for a desktop app: GET /o/oauth2/v2/auth records a well-formed request and
-// answers a small page; /_approve and /_deny then play the browser, sending one GET to the request's
-// loopback redirect_uri with a code (or error=access_denied) and its state; the token endpoint's
-// authorization_code grant checks the code (one use, 10 minutes), the redirect, the client and its
-// secret, and the verifier against the recorded challenge.
+// The sign-in is Google's for an iOS-type client: GET /o/oauth2/v2/auth records a well-formed request
+// (its redirect_uri exactly the client's reversed-ID link; a loopback address is refused, as Google
+// refuses it for this type) and answers a small page; /_approve and /_deny then answer the link the
+// browser would be sent to, with a code (or error=access_denied) and the state. They fetch nothing: the
+// stand-in cannot follow a link with a custom scheme, so a test hands the link to Electron main's
+// handler itself. The token endpoint's authorization_code grant checks the code (one use, 10 minutes),
+// the redirect, the client, and the verifier against the recorded challenge. No client has a secret;
+// the field names of every exchange and refresh are recorded, so a test can see none was sent.
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-/** The made-up built-in client that AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app (src/shared-vault.ts): the one client the stand-in knows. */
-export const FAKE_BUILT_IN = Object.freeze({ id: '1234567890-agentinbox.apps.googleusercontent.com', secret: 'test-built-in-secret' })
-const CLIENTS = new Map<string, string>([[FAKE_BUILT_IN.id, FAKE_BUILT_IN.secret]])
+/** The made-up client that AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app (electron/google-client.cjs): the one client the stand-in knows. */
+export const FAKE_BUILT_IN = Object.freeze({
+  id: '1234567890-agentinbox.apps.googleusercontent.com',
+  redirect: 'com.googleusercontent.apps.1234567890-agentinbox:/oauth2redirect',
+})
+// each client and its one redirect link
+const CLIENTS = new Map<string, string>([[FAKE_BUILT_IN.id, FAKE_BUILT_IN.redirect]])
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const FOLDER = 'application/vnd.google-apps.folder'
 const CODE_LIFE_MS = 10 * 60_000
-const LOOPBACK_REDIRECT = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
 const BASE64URL_43 = /^[A-Za-z0-9_-]{43}$/
 
 /** Which request a failure rule catches. */
@@ -70,6 +76,8 @@ export interface FakeState {
   authorizations: Array<Record<string, string>>
   /** each code exchange's form field names, as received */
   exchanges: string[][]
+  /** each refresh's form field names, as received */
+  refreshes: string[][]
   /** each code exchange's PKCE verifier, as received, so a test can look for it where it must not be */
   verifiers: string[]
 }
@@ -78,13 +86,13 @@ export interface FakeGoogle {
   state(): FakeState
   fail(rule: FailRule): void
   /**
-   * Plays the browser for a recorded sign-in (by state, else the newest pending one): a new code, then
-   * one GET to `<redirect_uri>/?code=…&state=…`, no redirect followed, its outcome ignored. Answers the
-   * address it asked, or null when no sign-in was pending.
+   * Allows a recorded sign-in (by state, else the newest pending one) with a new code, and answers the
+   * link the browser would be sent to, `<redirect_uri>?code=…&state=…`; null when no sign-in was pending.
+   * It fetches nothing.
    */
-  approve(state?: string): Promise<string | null>
+  approve(state?: string): string | null
   /** as approve, with `?error=access_denied&state=…` */
-  deny(state?: string): Promise<string | null>
+  deny(state?: string): string | null
   /** pending sign-ins and codes not yet exchanged run out */
   expire(): void
   revokeAll(): void
@@ -100,6 +108,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
   let auths: Authorization[] = []
   let authLog: Array<Record<string, string>> = []
   let exchanges: string[][] = []
+  let refreshes: string[][] = []
   let verifiers: string[] = []
   let codes = new Map<string, Code>()
   // each refresh token, and the client it was issued to
@@ -125,11 +134,11 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     trash: (id: string) => { const f = files.get(id); if (f) f.trashed = true },
     account: (a: { id: string | null; email: string | null }) => { who = { ...a } },
     reset: () => {
-      auths = []; authLog = []; exchanges = []; verifiers = []; codes = new Map(); refreshTokens = new Map(); accessTokens = new Map(); files = new Map(); sessions = new Map()
+      auths = []; authLog = []; exchanges = []; refreshes = []; verifiers = []; codes = new Map(); refreshTokens = new Map(); accessTokens = new Map(); files = new Map(); sessions = new Map()
       rules = []; log = []; who = { id: 'perm-owner', email: 'owner@example.com' }
     },
   }
-  async function playBrowser(state: string | undefined, status: 'approved' | 'denied'): Promise<string | null> {
+  function playBrowser(state: string | undefined, status: 'approved' | 'denied'): string | null {
     const auth = state === undefined ? auths.filter((a) => a.status === 'pending').at(-1) : auths.find((a) => a.state === state && a.status === 'pending')
     if (!auth) return null
     auth.status = status
@@ -140,9 +149,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       query.set('code', code)
     } else query.set('error', 'access_denied')
     query.set('state', auth.state)
-    const address = `${auth.redirectUri}/?${query}`
-    await fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(5_000) }).then((res) => res.body?.cancel()).catch(() => {})
-    return address
+    return `${auth.redirectUri}?${query}`
   }
   function trashedNow(f: FakeFile, seen = new Set<string>()): boolean {
     if (f.trashed) return true
@@ -158,6 +165,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       log: log.map((entry) => ({ ...entry })),
       authorizations: authLog.map((entry) => ({ ...entry })),
       exchanges: exchanges.map((keys) => [...keys]),
+      refreshes: refreshes.map((keys) => [...keys]),
       verifiers: [...verifiers],
     }
   }
@@ -232,8 +240,9 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     if (route === 'token') {
       const f = form(body)
       const clientId = f.get('client_id') ?? ''
-      if (!CLIENTS.has(clientId) || f.get('client_secret') !== CLIENTS.get(clientId)) return oauthError(res, 401, 'invalid_client')
       const grant = f.get('grant_type')
+      if (grant === 'refresh_token') refreshes.push([...f.keys()].sort())
+      if (!CLIENTS.has(clientId)) return oauthError(res, 401, 'invalid_client')
       if (grant === 'refresh_token') {
         const refresh = f.get('refresh_token') ?? ''
         if (refreshTokens.get(refresh) !== clientId) return oauthError(res, 400, 'invalid_grant')
@@ -361,7 +370,8 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     const once = (name: string) => q.getAll(name).length === 1
     const checks: Array<[string, (v: string) => boolean]> = [
       ['client_id', (v) => CLIENTS.has(v)],
-      ['redirect_uri', (v) => { const m = LOOPBACK_REDIRECT.exec(v); return m !== null && Number(m[1]) <= 65535 }],
+      // exactly the client's own link: Google refuses a loopback address for this client type
+      ['redirect_uri', (v) => CLIENTS.has(q.get('client_id') ?? '') && v === CLIENTS.get(q.get('client_id')!)],
       ['response_type', (v) => v === 'code'],
       ['scope', (v) => v === SCOPE],
       ['code_challenge', (v) => BASE64URL_43.test(v)],
@@ -384,8 +394,10 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     const value = json(body) ?? {}
     const text = (key: string) => (typeof value[key] === 'string' ? (value[key] as string) : '')
     if (path === '/_fail') api.fail(value as unknown as FailRule)
-    else if (path === '/_approve') return api.approve(text('state') || undefined).then((to) => send(res, 200, { ok: to !== null }))
-    else if (path === '/_deny') return api.deny(text('state') || undefined).then((to) => send(res, 200, { ok: to !== null }))
+    else if (path === '/_approve' || path === '/_deny') {
+      const link = (path === '/_approve' ? api.approve : api.deny)(text('state') || undefined)
+      return send(res, 200, link === null ? { ok: false } : { ok: true, link })
+    }
     else if (path === '/_expire') api.expire()
     else if (path === '/_revoke-all') api.revokeAll()
     else if (path === '/_trash') api.trash(text('id'))
@@ -415,40 +427,23 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
   }
 }
 
-/**
- * A loopback listener the tests own, standing in for the sitting Mac's one-shot listener: its port is
- * the `redirect_port` a test sends Connect, so the stand-in's redirect lands on a port no other program
- * holds. It answers every request 204 and keeps each request's query.
- */
-export async function startCatcher(): Promise<{ port: number; caught: URLSearchParams[]; close(): Promise<void> }> {
-  const caught: URLSearchParams[] = []
-  const server = createServer((req, res) => {
-    caught.push(new URL(req.url ?? '/', 'http://catcher').searchParams)
-    res.writeHead(204)
-    res.end()
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return {
-    port: (server.address() as AddressInfo).port,
-    caught,
-    close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()) }),
-  }
-}
+/** The query of a link the stand-in answered, as the page would hand it to finish. */
+export const linkQuery = (link: string): Record<string, string> => Object.fromEntries(new URLSearchParams(link.slice(link.indexOf('?') + 1)))
 
 /**
- * A hub test's whole sign-in, playing the page, the sitting Mac and the browser: Connect with `body`
- * and `port` as the redirect port, the browser's request to the sign-in page, the stand-in's Allow (or
- * Deny), then finish with what came back. Answers what finish answered.
+ * A hub test's whole sign-in, playing the page, the sitting Mac and the browser: Connect (with `body`,
+ * `{}` unless a test sends another), the browser's request to the sign-in page, the stand-in's Allow
+ * (or Deny), then finish with what the link brought back. Answers what finish answered.
  */
 export async function signInThrough(
-  fake: FakeGoogle, shared: { connect(body: unknown): Promise<unknown>; finish(body: unknown): Promise<unknown> }, port: number,
+  fake: FakeGoogle, shared: { connect(body: unknown): Promise<unknown>; finish(body: unknown): Promise<unknown> },
   body: Record<string, unknown> = {}, how: 'approve' | 'deny' = 'approve',
 ): Promise<unknown> {
-  const started = await shared.connect({ redirect_port: port, ...body }) as { ok: boolean; auth_url?: string; reason?: string }
+  const started = await shared.connect(body) as { ok: boolean; auth_url?: string; reason?: string }
   if (!started.ok || started.auth_url === undefined) throw new Error(`Connect refused: ${started.reason}`)
   const page = await fetch(started.auth_url)
   await page.body?.cancel()
   if (page.status !== 200) throw new Error(`the stand-in refused the sign-in request (${page.status})`)
-  const back = await fake[how](new URL(started.auth_url).searchParams.get('state')!)
-  return shared.finish(Object.fromEntries(new URL(back!).searchParams))
+  const link = fake[how](new URL(started.auth_url).searchParams.get('state')!)
+  return shared.finish(linkQuery(link!))
 }

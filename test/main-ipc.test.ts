@@ -28,6 +28,15 @@ const ID = '0123abcd'
 const CHAT_ID = '0f1e2d3c-4b5a-4968-8776-655443322110'
 const LAUNCH_ID = '11111111-2222-4333-8444-555555555555'
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth'
+const MADE_UP_ID = '1234567890-agentinbox.apps.googleusercontent.com'
+const REDIRECT = 'com.googleusercontent.apps.1234567890-agentinbox:/oauth2redirect'
+const googleClient = createRequire(import.meta.url)('../electron/google-client.cjs') as typeof import('../electron/google-client.cjs')
+const signInModule = createRequire(import.meta.url)('../electron/sign-in.cjs') as typeof import('../electron/sign-in.cjs')
+/** Google's sign-in address for the made-up client, as the hub builds it. */
+const address = (state: string) => `${AUTH}?${new URLSearchParams({
+  client_id: MADE_UP_ID, redirect_uri: REDIRECT, response_type: 'code', scope: 'https://www.googleapis.com/auth/drive.file',
+  code_challenge: 'C'.repeat(43), code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent',
+})}`
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 
@@ -101,8 +110,8 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   'agent-inbox:connect-hub-update-start': { allows: 'local page only', args: [ID] },
   // the shared location's gate secret: the owned local page's main frame only
   'agent-inbox:shared-gate': { allows: 'local page only', args: [] },
-  // the shared location's browser sign-in (electron/sign-in-listener.cjs), from the owned local page's main frame
-  'agent-inbox:shared-sign-in-listen': { allows: 'local page only', args: [] },
+  // the shared location's browser sign-in (electron/sign-in.cjs), from the owned local page's main frame
+  'agent-inbox:shared-sign-in-begin': { allows: 'local page only', args: [] },
   'agent-inbox:shared-sign-in-open': { allows: 'local page only', args: [`${AUTH}?state=x`] },
   'agent-inbox:shared-sign-in-cancel': { allows: 'local page only', args: [] },
   // the only six the hub view may use: its connection (label, state, version), Retry from the offline
@@ -114,8 +123,8 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // #634: a card's file, opened as a copy on this Mac, from the hub's own page
   'agent-inbox:desk-files-available': { allows: 'hub view', args: [] },
   'agent-inbox:desk-open-file': { allows: 'hub view', args: [{ kind: 'item', id: 'item-1', path: '/Users/owner/docs/spec.md' }] },
-  // the shared location's browser sign-in, from the hub's own page, with a press for listen
-  'agent-inbox:desk-sign-in-listen': { allows: 'hub view', args: [] },
+  // the shared location's browser sign-in, from the hub's own page, with a press for begin
+  'agent-inbox:desk-sign-in-begin': { allows: 'hub view', args: [] },
   'agent-inbox:desk-sign-in-open': { allows: 'hub view', args: [`${AUTH}?state=x`] },
   'agent-inbox:desk-sign-in-cancel': { allows: 'hub view', args: [] },
 }
@@ -132,8 +141,10 @@ const windowFor: { value: unknown } = { value: null }
 
 // `importer`: the viewer's dynamic import, which code built by `new Function` cannot run under vitest,
 // is routed to it, so startInProcess can be driven with a scratch entry
-function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<string, unknown> = {}) {
+function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<string, unknown> = {}, over: { packaged?: boolean; env?: Record<string, string> } = {}) {
   const handlers = new Map<string, Handler>()
+  // what main registers with app.on, by event name
+  const appEvents = new Map<string, Array<(...args: unknown[]) => unknown>>()
   const other: string[] = []
   const calls: string[] = []
   const scratch = scratchDir('main-ipc-')
@@ -141,9 +152,10 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
   const dialog = recorder('dialog', calls, Promise.resolve({ canceled: true, filePaths: [], response: 1 }))
   const nativeTheme = { on: () => {}, themeSource: 'system', shouldUseDarkColors: false }
   const app = {
-    isPackaged: true, name: 'Agent Inbox', runningUnderARM64Translation: false,
+    isPackaged: over.packaged ?? true, name: 'Agent Inbox', runningUnderARM64Translation: false,
     getVersion: () => '2.12.0', getPath: (name: string) => join(scratch, name),
-    whenReady: () => new Promise(() => {}), on: () => {}, setBadgeCount: () => {}, isReady: () => false,
+    whenReady: () => new Promise(() => {}), setBadgeCount: () => {}, isReady: () => false,
+    on: (name: string, fn: (...args: unknown[]) => unknown) => { appEvents.set(name, [...appEvents.get(name) ?? [], fn]) },
     quit: () => calls.push('app.quit'), exit: () => calls.push('app.exit'), relaunch: () => calls.push('app.relaunch'),
   }
   const ipcMain = {
@@ -170,7 +182,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
     session: { defaultSession: recorder('defaultSession', calls), fromPartition: () => recorder('partition', calls) },
   }
   const realRequire = createRequire(MAIN)
-  const fakeProcess = Object.create(process, { platform: { value: 'darwin' }, arch: { value: 'arm64' }, env: { value: { HOME: scratch } } })
+  const fakeProcess = Object.create(process, { platform: { value: 'darwin' }, arch: { value: 'arm64' }, env: { value: { HOME: scratch, ...over.env } } })
   let source = readFileSync(MAIN, 'utf8')
   if (importer) {
     const viewerImport = 'await import(pathToFileURL(entry).href)'
@@ -181,7 +193,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
   const run = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', '__importViewer', `${source}\n;return (code) => eval(code)`) as
     (...args: unknown[]) => (code: string) => unknown
   const evaluate = run((id: string) => (id === 'electron' ? electron : Object.hasOwn(modules, id) ? modules[id] : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {}, importer)
-  return { handlers, other, calls, evaluate, nativeTheme }
+  return { handlers, other, calls, evaluate, nativeTheme, appEvents }
 }
 
 describe('electron/main.cjs: every IPC channel, and the hub view', () => {
@@ -198,7 +210,8 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
   beforeAll(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'log').mockImplementation(() => {})
-    main = loadMain()
+    // the made-up client, as a packaged Mac app with its ID set has its own (electron/google-client.cjs)
+    main = loadMain(undefined, { './google-client.cjs': { ...googleClient, appClient: () => googleClient.clientFor(MADE_UP_ID) } })
     urlBase = main.evaluate('URL_BASE') as string
     const win = { webContents: local, isDestroyed: () => false, show: () => {}, setBackgroundColor: () => {} }
     windowFor.value = win
@@ -382,53 +395,86 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
   })
 
   // the shared location's browser sign-in: the local page as the gate secret's guard has it
-  it('the sign-in listener answers only the window’s main frame on the local viewer’s origin while it shows the owned viewer', async () => {
+  it('the sign-in answers only the window’s main frame on the local viewer’s origin while it shows the owned viewer', async () => {
     const e = events()
-    const listen = main.handlers.get('agent-inbox:shared-sign-in-listen')!
+    const begin = main.handlers.get('agent-inbox:shared-sign-in-begin')!
     const open = main.handlers.get('agent-inbox:shared-sign-in-open')!
     const cancel = main.handlers.get('agent-inbox:shared-sign-in-cancel')!
     const local = e.local
     main.calls.length = 0
     try {
       for (const [name, event] of Object.entries(e)) {
-        if (name !== 'local') expect(await listen(event), name).toBeNull()
+        if (name !== 'local') expect(await begin(event), name).toBe(false)
       }
-      expect(await listen(local, 'more')).toBeNull()
+      expect(await begin(local, 'more')).toBe(false)
       main.evaluate('fileLinkWebContentsId = null')
       try {
-        expect(await listen(local)).toBeNull()
+        expect(await begin(local)).toBe(false)
       } finally {
         main.evaluate('fileLinkWebContentsId = 7')
       }
-      const listened = await listen(local) as { port: number }
-      expect(listened).toEqual({ port: expect.any(Number) })
-      // only the sender that started it may open it, and only with one string
+      expect(await begin(local)).toBe(true)
+      // only the sender that began it may open it, and only with one string
       for (const [name, event] of Object.entries(e)) {
-        if (name !== 'local') expect(await open(event, `${AUTH}?state=x`), name).toEqual({ problem: 'no_listener' })
+        if (name !== 'local') expect(await open(event, address('s'.repeat(43))), name).toEqual({ problem: 'no_wait' })
       }
       for (const args of [[], [7], [`${AUTH}?state=x`, 'more']]) expect(await open(local, ...args), JSON.stringify(args)).toEqual({ problem: 'bad_url' })
-      // another sender's cancel leaves it; a bad address ends it and opens nothing
+      // another sender's cancel leaves it; a bad address (a loopback redirect) ends it and opens nothing
       expect(await cancel(e.hub)).toBeNull()
-      expect(await open(local, `https://example.com/?redirect_uri=http://127.0.0.1:${listened.port}`)).toEqual({ problem: 'bad_url' })
-      expect(await open(local, `${AUTH}?state=x`)).toEqual({ problem: 'no_listener' })
+      expect(await open(local, address('s'.repeat(43)).replace(encodeURIComponent(REDIRECT), encodeURIComponent('http://127.0.0.1:51234')))).toEqual({ problem: 'bad_url' })
+      expect(await open(local, address('s'.repeat(43)))).toEqual({ problem: 'no_wait' })
       expect(main.calls, 'nothing was opened').toEqual([])
-      // cancel by its sender closes the next one
-      expect(await listen(local)).toEqual({ port: expect.any(Number) })
+      // cancel by its sender ends the next one
+      expect(await begin(local)).toBe(true)
       expect(await cancel(local)).toBeNull()
-      expect(await open(local, `${AUTH}?state=x`)).toEqual({ problem: 'no_listener' })
+      expect(await open(local, address('s'.repeat(43)))).toEqual({ problem: 'no_wait' })
     } finally {
-      main.evaluate('signInListener.closeAll()')
+      main.evaluate('signIn.closeAll()')
     }
   })
 
-  it('the hub view’s sign-in channels answer only its top frame on the hub’s own page, and listen needs a press', async () => {
+  // macOS hands main the redirect link (open-url), registered at main's top level, before the app is ready
+  it('open-url: the link goes to the sign-in, whose waiting one only the right state ends; any other link changes nothing', async () => {
+    const handlers = main.appEvents.get('open-url') ?? []
+    expect(handlers).toHaveLength(1)
+    const deliver = (url: unknown) => {
+      const event = { preventDefault: vi.fn() }
+      handlers[0]!(event, url)
+      expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    }
+    const source = read('electron/main.cjs')
+    expect(source.indexOf("app.on('open-url', (event, url) => {")).toBeGreaterThan(-1)
+    expect(source.indexOf("app.on('open-url', (event, url) => {")).toBeLessThan(source.indexOf('app.whenReady()'))
+    const slot = globalThis as Record<string, unknown>
+    // a link with no wait: nothing changes
+    deliver(`${REDIRECT}?code=c&state=${'s'.repeat(43)}`)
+    expect(await main.handlers.get('agent-inbox:shared-sign-in-begin')!(events().local)).toBe(true)
+    try {
+      const STATE = 't'.repeat(43)
+      main.calls.length = 0
+      main.evaluate(`signIn.open(globalThis.__mainIpcHarness.win.webContents, ${JSON.stringify(address(STATE))}).then((a) => { globalThis.__signedIn = a })`)
+      await vi.waitFor(() => expect(main.calls.some((call) => call.startsWith('shell.'))).toBe(true))
+      // stray links during the wait: nothing changes
+      for (const stray of [`${REDIRECT}?code=c&state=${'s'.repeat(43)}`, `https://example.com/?code=c&state=${STATE}`, 'not a link', 7]) deliver(stray)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(slot.__signedIn).toBeUndefined()
+      deliver(`${REDIRECT}?code=the-code&state=${STATE}`)
+      await vi.waitFor(() => expect(slot.__signedIn).toEqual({ code: 'the-code', state: STATE }))
+    } finally {
+      delete slot.__signedIn
+      main.evaluate('signIn.closeAll()')
+    }
+  })
+
+  it('the hub view’s sign-in channels answer only its top frame on the hub’s own page, and begin needs a press', async () => {
     const e = events()
-    const listen = main.handlers.get('agent-inbox:desk-sign-in-listen')!
+    const begin = main.handlers.get('agent-inbox:desk-sign-in-begin')!
     const open = main.handlers.get('agent-inbox:desk-sign-in-open')!
     const cancel = main.handlers.get('agent-inbox:desk-sign-in-cancel')!
+    main.calls.length = 0
     // the harness has no press: the hub's own page is refused at the gesture check
-    for (const event of Object.values(e)) expect(await listen(event)).toBeNull()
-    for (const event of Object.values(e)) expect(await open(event, `${AUTH}?state=x`)).toEqual({ problem: 'no_listener' })
+    for (const event of Object.values(e)) expect(await begin(event)).toBe(false)
+    for (const event of Object.values(e)) expect(await open(event, address('s'.repeat(43)))).toEqual({ problem: 'no_wait' })
     for (const event of Object.values(e)) expect(await cancel(event)).toBeNull()
     expect(main.calls).toEqual([])
   })
@@ -883,24 +929,62 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
     expect(fresh.calls.filter((call) => call.startsWith('safeStorage.'))).toEqual([])
   })
 
-  it('reads the built-in client once at start from google-client.json beside setup-info.json, and hands it over', () => {
+  it('hands the viewer no client: main and the viewer each read the app’s own (electron/google-client.cjs appClient)', () => {
     const main = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8')
-    expect(main).toContain("const BUILT_IN_CLIENT = readBuiltInClient({ file: path.join(REPO_ROOT, 'google-client.json') })\n")
-    expect(main.match(/readBuiltInClient\(/g)).toHaveLength(1)
-    expect(main).toContain('createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged, builtIn: BUILT_IN_CLIENT })')
-    // nothing else of main names it
-    expect(main.match(/BUILT_IN_CLIENT/g)).toHaveLength(2)
+    expect(main).toContain('createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged })')
+    expect(main).not.toMatch(/BUILT_IN|readBuiltInClient|google-client\.json/)
+    expect(main.match(/appClient\(/g)).toHaveLength(1)
+    expect(main).toContain('client: appClient({ packaged: app.isPackaged, platform: process.platform, env: process.env }),')
   })
 
-  it('the sign-in listener opens through the app’s web-link opener, takes the test switch only unpackaged, and closes when the app quits', () => {
+  it('the sign-in opens through the app’s web-link opener, takes the test switch only unpackaged, and ends when the app quits', () => {
     const main = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8')
-    const made = main.slice(main.indexOf('const signInListener = createSignInListener({'), main.indexOf('})\n', main.indexOf('const signInListener = createSignInListener({')))
+    const made = main.slice(main.indexOf('const signIn = createSignIn({'), main.indexOf('})\n', main.indexOf('const signIn = createSignIn({')))
     expect(made).toContain('openWebLink: (url) => openWebLink(url, shell, { readRules: linkRules, ...linkOpening }),')
-    expect(made).toContain('testOrigin: testOriginFor({ packaged: app.isPackaged, env: process.env }),')
-    expect(made).toContain('createServer: http.createServer,')
+    expect(made).toContain('testOrigin: signInTestOrigin,')
+    expect(main).toContain('const signInTestOrigin = testOriginFor({ packaged: app.isPackaged, env: process.env })\n')
     const quit = main.slice(main.indexOf("app.on('before-quit', (event) => {"), main.indexOf("app.on('will-quit'"))
-    expect(quit).toContain('signInListener.closeAll()')
-    expect(main).toContain('signIn: () => signInListener,')
+    expect(quit).toContain('signIn.closeAll()')
+    expect(main).toContain('signIn: () => signIn,')
+  })
+
+  // The test door (electron/sign-in.cjs startTestDoor): how the picture rig hands the stand-in's link to a
+  // real unpackaged app. A packaged app never opens it, whatever its environment says.
+  it('the test door: opened only by an unpackaged app with the test switch, never by a packaged one, and it hands links to the same sign-in', () => {
+    const switches = { AGENT_INBOX_SHARED_TEST: 'http://127.0.0.1:4555', AGENT_INBOX_SHARED_TEST_BUILT_IN: '1' }
+    const made: unknown[] = []
+    const fakeServer = () => { made.push(1); return { listen: () => {}, unref: () => {}, address: () => null, requestTimeout: 0, headersTimeout: 0 } }
+    for (const packaged of [true, false]) {
+      const asked: Array<{ testOrigin: string | null; deliver: (link: string) => unknown }> = []
+      const opened: unknown[] = []
+      made.length = 0
+      const wrapped = {
+        ...signInModule,
+        startTestDoor: (o: { testOrigin: string | null; deliver: (link: string) => unknown }) => {
+          asked.push(o)
+          const door = signInModule.startTestDoor({ ...o, createServer: fakeServer as never })
+          opened.push(door)
+          return door
+        },
+      }
+      loadMain(undefined, { './sign-in.cjs': wrapped }, { packaged, env: switches })
+      expect(asked, `packaged: ${packaged}`).toHaveLength(1)
+      if (packaged) {
+        expect(asked[0]!.testOrigin).toBeNull()
+        expect(opened).toEqual([null])
+        expect(made).toEqual([])
+      } else {
+        expect(asked[0]!.testOrigin).toBe('http://127.0.0.1:4555')
+        expect(opened[0]).not.toBeNull()
+        expect(made).toEqual([1])
+        // what it hands on goes to the sign-in's link handler, as open-url's does
+        expect(asked[0]!.deliver(`${REDIRECT}?code=c&state=${'s'.repeat(43)}`)).toBe('ignored')
+      }
+    }
+    // the main source gives the door nothing but the one test origin
+    const source = read('electron/main.cjs')
+    expect(source).toContain('startTestDoor({ testOrigin: signInTestOrigin, deliver: (link) => signIn.link(link), log: (line) => console.log(line) })')
+    expect(source.match(/startTestDoor\(/g)).toHaveLength(1)
   })
 
   it('a spawned viewer gets no vault: its environment is the owner token on top of main’s', () => {
@@ -941,7 +1025,7 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
     const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
     const fresh = loadMain((url) => import(url))
     const dir = scratchDir('main-vault-')
-    const look = "const h = globalThis[Symbol.for('agent-inbox.shared-vault')]; globalThis.__vaultSeen = h ? [Object.keys(h).sort(), Object.isFrozen(h), Object.keys(h.vault).sort(), h.gate, h.packaged, h.builtIn] : null"
+    const look = "const h = globalThis[Symbol.for('agent-inbox.shared-vault')]; globalThis.__vaultSeen = h ? [Object.keys(h).sort(), Object.isFrozen(h), Object.keys(h.vault).sort(), h.gate, h.packaged] : null"
     writeFileSync(join(dir, 'viewer.mjs'), `${look}\n`)
     writeFileSync(join(dir, 'throws.mjs'), `${look}\nthrow new Error('boom')\n`)
     try {
@@ -949,16 +1033,14 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
       for (const [entry, started] of [['viewer.mjs', true], ['throws.mjs', false]] as const) {
         slot.__vaultSeen = 'not run'
         expect(await (fresh.evaluate(`startInProcess(${JSON.stringify(join(dir, entry))})`) as Promise<boolean>), entry).toBe(started)
-        const [keys, frozen, vaultKeys, gate, packaged, builtIn] = slot.__vaultSeen as [string[], boolean, string[], string, boolean, unknown]
-        expect(builtIn, entry).toBeNull()
-        // builtIn: the app's built-in Google client from google-client.json, which a checkout does not have (src/shared-vault.ts checks it)
-        expect([keys, frozen, vaultKeys, packaged], entry).toEqual([['builtIn', 'gate', 'packaged', 'vault'], true, ['available', 'open', 'seal'], true])
+        const [keys, frozen, vaultKeys, gate, packaged] = slot.__vaultSeen as [string[], boolean, string[], string, boolean]
+        // no client: the viewer reads the app's own public ID itself (src/shared-vault.ts sharedSetup)
+        expect([keys, frozen, vaultKeys, packaged], entry).toEqual([['gate', 'packaged', 'vault'], true, ['available', 'open', 'seal'], true])
         expect(gate, entry).toMatch(/^[0-9a-f]{64}$/)
         gates.push(gate)
         expect(key in slot, entry).toBe(false)
       }
       // one gate secret per launch, never the owner token, and never in main's output
-      expect(fresh.evaluate('BUILT_IN_CLIENT')).toBeNull()
       expect(gates[1]).toBe(gates[0])
       expect(gates[0]).not.toBe(fresh.evaluate('OWNER_TOKEN'))
       expect(JSON.stringify([...errors.mock.calls, ...logs.mock.calls])).not.toContain(gates[0])
@@ -985,13 +1067,13 @@ describe('agentInboxShared: the gate secret’s one bridge (electron/setup-prelo
     const factory = vm.runInThisContext(`(function (require, process) {\n${read('electron/setup-preload.cjs')}\n})`, { filename: 'setup-preload.cjs' }) as
       (require: (id: string) => unknown, process: { argv: string[] }) => void
     factory((id) => (id === 'electron' ? electron : null), { argv: [] })
-    return { shared: exposed.agentInboxShared as Record<'gate' | 'signInListen' | 'signInOpen' | 'signInCancel', (...args: unknown[]) => Promise<unknown>>, invoke }
+    return { shared: exposed.agentInboxShared as Record<'gate' | 'signInBegin' | 'signInOpen' | 'signInCancel', (...args: unknown[]) => Promise<unknown>>, invoke }
   }
 
   it('has gate() and the three sign-in methods, and gate() asks agent-inbox:shared-gate with nothing and passes on only a hex secret', async () => {
     const secret = 'a'.repeat(64)
     const { shared, invoke } = loadPreload(() => secret)
-    expect(Object.keys(shared)).toEqual(['gate', 'signInListen', 'signInOpen', 'signInCancel'])
+    expect(Object.keys(shared)).toEqual(['gate', 'signInBegin', 'signInOpen', 'signInCancel'])
     expect(await shared.gate('ignored')).toBe(secret)
     expect(invoke.mock.calls).toEqual([['agent-inbox:shared-gate']])
     for (const answer of [null, 'A'.repeat(64), 'a'.repeat(63), { gate: secret }, 7]) expect(await loadPreload(() => answer).shared.gate()).toBeNull()
@@ -1002,23 +1084,23 @@ describe('agentInboxShared: the gate secret’s one bridge (electron/setup-prelo
     expect(read('electron/main.cjs').match(/setup-preload\.cjs/g)).toHaveLength(1)
   })
 
-  it('signInListen() asks with nothing and passes on only { port } of 1024 to 65535', async () => {
-    const yes = loadPreload(() => ({ port: 51234, secret: 'x' }))
-    expect(await yes.shared.signInListen!()).toEqual({ port: 51234 })
-    expect(yes.invoke.mock.calls).toEqual([['agent-inbox:shared-sign-in-listen']])
-    expect(await yes.shared.signInListen!('more')).toBeNull()
+  it('signInBegin() asks with nothing and passes on only true; anything else is false', async () => {
+    const yes = loadPreload(() => true)
+    expect(await yes.shared.signInBegin!()).toBe(true)
+    expect(yes.invoke.mock.calls).toEqual([['agent-inbox:shared-sign-in-begin']])
+    expect(await yes.shared.signInBegin!('more')).toBe(false)
     expect(yes.invoke).toHaveBeenCalledTimes(1)
-    for (const answer of [null, { port: 80 }, { port: 65536 }, { port: '51234' }, { port: 5123.4 }, [51234], 51234]) {
-      expect(await loadPreload(() => answer).shared.signInListen!(), JSON.stringify(answer)).toBeNull()
+    for (const answer of [null, false, 'true', 1, { port: 51234 }, [true]]) {
+      expect(await loadPreload(() => answer).shared.signInBegin!(), JSON.stringify(answer)).toBe(false)
     }
-    expect(await loadPreload(() => { throw new Error('gone') }).shared.signInListen!()).toBeNull()
+    expect(await loadPreload(() => { throw new Error('gone') }).shared.signInBegin!()).toBe(false)
   })
 
   it('signInOpen(url) passes on only a string of at most 2,048 characters, and only a fresh answer of the known shapes', async () => {
     const STATE = 'a'.repeat(43)
     const answers: unknown[] = [
       { code: '4/0AbC', state: STATE }, { error: 'access_denied' }, { error: 'other' },
-      ...['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled', 'interrupted'].map((problem) => ({ problem })),
+      ...['bad_url', 'no_wait', 'browser', 'timeout', 'cancelled'].map((problem) => ({ problem })),
     ]
     for (const answer of answers) {
       const { shared, invoke } = loadPreload(() => ({ ...answer as object, extra: 'x' }))
@@ -1032,7 +1114,7 @@ describe('agentInboxShared: the gate secret’s one bridge (electron/setup-prelo
     expect(invoke).not.toHaveBeenCalled()
     expect(await shared.signInOpen!('x'.repeat(2048))).toEqual(answers[0])
     for (const odd of [null, 'code', { code: 7, state: STATE }, { code: 'a b', state: STATE }, { code: 'c', state: 'short' }, { code: 'c' },
-      { error: 'server_error' }, { problem: 'other' }, { ok: true }, { code: 'x'.repeat(513), state: STATE }]) {
+      { error: 'server_error' }, { problem: 'other' }, { problem: 'no_listener' }, { problem: 'interrupted' }, { ok: true }, { code: 'x'.repeat(513), state: STATE }]) {
       expect(await loadPreload(() => odd).shared.signInOpen!(AUTH), JSON.stringify(odd).slice(0, 60)).toEqual({ problem: 'bad_url' })
     }
     expect(await loadPreload(() => { throw new Error('gone') }).shared.signInOpen!(AUTH)).toEqual({ problem: 'bad_url' })

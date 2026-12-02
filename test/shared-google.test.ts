@@ -6,16 +6,17 @@ import { createHash } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from '../src/shared-google.js'
 import { ProviderError, type SharedProvider } from '../src/shared-provider.js'
-import { FAKE_BUILT_IN, startCatcher, startFakeGoogle, type FakeGoogle } from './fake-google.js'
+import { FAKE_BUILT_IN, linkQuery, startFakeGoogle, type FakeGoogle } from './fake-google.js'
 
 interface Sent { method: string; url: string; headers: Record<string, string>; body: string; redirect: string | undefined; signal: boolean }
 
 let fake: FakeGoogle
 let sent: Sent[]
 let drive: SharedProvider
-// the sitting Mac's listener: a loopback port this test holds, so the stand-in's redirect lands nowhere else
-let catcher: Awaited<ReturnType<typeof startCatcher>>
-let REDIRECT = ''
+// the made-up client's redirect link: the stand-in answers it, and nothing here follows it
+const REDIRECT = FAKE_BUILT_IN.redirect
+// a client the stand-in does not know
+const STRANGER = { id: '999-stranger.apps.googleusercontent.com', redirect: 'com.googleusercontent.apps.999-stranger:/oauth2redirect' }
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 
 /** fetch, recording each request as sent */
@@ -46,29 +47,27 @@ async function word(call: Promise<unknown>): Promise<string> {
 const canned = (status: number, body: string, type = 'application/json', headers: Record<string, string> = {}) =>
   googleDrive(testEndpoints('http://127.0.0.1:9'), async () => new Response(body, { status, headers: { 'content-type': type, ...headers } }))
 
-/** The browser's part: open the sign-in address on the stand-in, then Allow; answers the code and state it sent back. */
+/** The browser's part: open the sign-in address on the stand-in, then Allow; answers the code and state its link carries. */
 async function allow(url: string, how: 'approve' | 'deny' = 'approve'): Promise<URLSearchParams> {
   const page = await fetch(url)
   expect(page.status, await page.text()).toBe(200)
-  const back = await fake[how](new URL(url).searchParams.get('state')!)
-  return new URL(back!).searchParams
+  const link = fake[how](new URL(url).searchParams.get('state')!)
+  expect(link!.startsWith(`${REDIRECT}?`)).toBe(true)
+  return new URLSearchParams(linkQuery(link!))
 }
 
 async function signIn(): Promise<{ access: string; refresh: string }> {
-  const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+  const start = drive.startSignIn(FAKE_BUILT_IN)
   const back = await allow(start.url)
-  const done = await drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier, redirectUri: REDIRECT })
+  const done = await drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier })
   return { access: done.accessToken, refresh: done.refreshToken }
 }
 
 beforeAll(async () => {
   fake = await startFakeGoogle()
-  catcher = await startCatcher()
-  REDIRECT = `http://127.0.0.1:${catcher.port}`
 })
 afterAll(async () => {
   await fake.close()
-  await catcher.close()
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -110,13 +109,13 @@ describe('the sign-in requests', () => {
   it('the sign-in address: Google’s endpoint and exactly its nine parameters; no request is made', () => {
     const asked: string[] = []
     const google = googleDrive(GOOGLE_ENDPOINTS, async (input) => { asked.push(String(input)); throw new Error('no request') })
-    const start = google.startSignIn(FAKE_BUILT_IN, { redirectUri: 'http://127.0.0.1:53682' })
+    const start = google.startSignIn(FAKE_BUILT_IN)
     const url = new URL(start.url)
     expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')
     expect([url.username, url.password, url.hash]).toEqual(['', '', ''])
     expect([...url.searchParams.keys()]).toEqual(['client_id', 'redirect_uri', 'response_type', 'scope', 'code_challenge', 'code_challenge_method', 'state', 'access_type', 'prompt'])
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      client_id: FAKE_BUILT_IN.id, redirect_uri: 'http://127.0.0.1:53682', response_type: 'code', scope: SCOPE,
+      client_id: FAKE_BUILT_IN.id, redirect_uri: REDIRECT, response_type: 'code', scope: SCOPE,
       code_challenge: createHash('sha256').update(start.verifier).digest('base64url'), code_challenge_method: 'S256',
       state: start.state, access_type: 'offline', prompt: 'consent',
     })
@@ -126,33 +125,36 @@ describe('the sign-in requests', () => {
     expect(start.url).not.toContain(start.verifier)
     expect(asked).toEqual([])
     // a new state and verifier each time
-    const again = google.startSignIn(FAKE_BUILT_IN, { redirectUri: 'http://127.0.0.1:53682' })
+    const again = google.startSignIn(FAKE_BUILT_IN)
     expect([again.state, again.verifier]).not.toContain(start.state)
     expect(again.verifier).not.toBe(start.verifier)
   })
 
   it('the sign-in address with the test switch is the stand-in’s, and it takes it', async () => {
     await fresh()
-    const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    const start = drive.startSignIn(FAKE_BUILT_IN)
     expect(start.url.startsWith(`${fake.url}/o/oauth2/v2/auth?`)).toBe(true)
     expect((await fetch(start.url)).status).toBe(200)
     expect(fake.state().authorizations).toEqual([Object.fromEntries(new URL(start.url).searchParams)])
     expect(sent).toEqual([])
-    // the stand-in refuses a request that is not well formed, naming the parameter
-    const bad = new URL(start.url)
-    bad.searchParams.set('redirect_uri', `${REDIRECT}/path`)
-    const refused = await fetch(bad)
-    expect([refused.status, await refused.text()]).toEqual([400, expect.stringContaining('redirect_uri')])
+    // the stand-in refuses a request that is not well formed, naming the parameter: as Google does for
+    // an iOS-type client, a loopback redirect is refused, and so is any link but the client's own
+    for (const other of ['http://127.0.0.1:53682', `${REDIRECT}/path`, STRANGER.redirect]) {
+      const bad = new URL(start.url)
+      bad.searchParams.set('redirect_uri', other)
+      const refused = await fetch(bad)
+      expect([refused.status, await refused.text()], other).toEqual([400, expect.stringContaining('redirect_uri')])
+    }
   })
 
-  it('the exchange: a form with the code, the verifier, the redirect, the client and its secret, no Bearer; the tokens come back', async () => {
+  it('the exchange: a form with the code, the verifier, the redirect link and the client ID, no secret and no Bearer; the tokens come back', async () => {
     await fresh()
-    const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    const start = drive.startSignIn(FAKE_BUILT_IN)
     const back = await allow(start.url)
     expect(back.get('state')).toBe(start.state)
-    // the stand-in played the browser: its one GET reached the listener with the code and the state
-    expect(catcher.caught.at(-1)?.toString()).toBe(back.toString())
-    const done = await drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier, redirectUri: REDIRECT })
+    // the stand-in fetched nothing: the link is handed on by the test, as macOS hands it to the app
+    expect(fake.state().log.map((entry) => entry.path)).toEqual(['/o/oauth2/v2/auth'])
+    const done = await drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier })
     expect(done).toEqual({ refreshToken: expect.stringMatching(/^refresh-/), accessToken: expect.stringMatching(/^access-/), expiresInS: 3599 })
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ method: 'POST', url: `${fake.url}/token`, redirect: 'error', signal: true })
@@ -160,40 +162,41 @@ describe('the sign-in requests', () => {
     expect(sent[0]!.headers.authorization).toBeUndefined()
     expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({
       grant_type: 'authorization_code', code: back.get('code'), code_verifier: start.verifier, redirect_uri: REDIRECT,
-      client_id: FAKE_BUILT_IN.id, client_secret: FAKE_BUILT_IN.secret,
+      client_id: FAKE_BUILT_IN.id,
     })
-    expect(fake.state().exchanges).toEqual([['client_id', 'client_secret', 'code', 'code_verifier', 'grant_type', 'redirect_uri']])
+    expect(fake.state().exchanges).toEqual([['client_id', 'code', 'code_verifier', 'grant_type', 'redirect_uri']])
+    expect(sent[0]!.body).not.toContain('secret')
   })
 
   it('the exchange: each refusal by its word', async () => {
     await fresh()
-    const exchange = async (over: { client?: { id: string; secret: string }; verifier?: string; redirectUri?: string; code?: string } = {}) => {
-      const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    const exchange = async (over: { client?: { id: string; redirect: string }; verifier?: string; code?: string } = {}) => {
+      const start = drive.startSignIn(FAKE_BUILT_IN)
       const back = await allow(start.url)
-      return { start, back, call: drive.completeSignIn(over.client ?? FAKE_BUILT_IN, { code: over.code ?? back.get('code')!, verifier: over.verifier ?? start.verifier, redirectUri: over.redirectUri ?? REDIRECT }) }
+      return { start, back, call: drive.completeSignIn(over.client ?? FAKE_BUILT_IN, { code: over.code ?? back.get('code')!, verifier: over.verifier ?? start.verifier }) }
     }
     // a code used once is spent
     const used = await exchange()
     expect(await word(used.call)).toBe('ok')
-    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: used.back.get('code')!, verifier: used.start.verifier, redirectUri: REDIRECT }))).toBe('expired')
+    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: used.back.get('code')!, verifier: used.start.verifier }))).toBe('expired')
     expect(await word((await exchange({ verifier: 'v'.repeat(43) })).call)).toBe('expired')
-    expect(await word((await exchange({ redirectUri: 'http://127.0.0.1:1' })).call)).toBe('expired')
+    expect(await word((await exchange({ client: { id: FAKE_BUILT_IN.id, redirect: `${REDIRECT}x` } })).call)).toBe('expired')
     expect(await word((await exchange({ code: 'code-unknown' })).call)).toBe('expired')
-    expect(await word((await exchange({ client: { id: FAKE_BUILT_IN.id, secret: 'wrong' } })).call)).toBe('bad_client')
-    const late = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    expect(await word((await exchange({ client: STRANGER })).call)).toBe('bad_client')
+    const late = drive.startSignIn(FAKE_BUILT_IN)
     const lateBack = await allow(late.url)
     fake.expire()
-    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: lateBack.get('code')!, verifier: late.verifier, redirectUri: REDIRECT }))).toBe('expired')
+    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: lateBack.get('code')!, verifier: late.verifier }))).toBe('expired')
     for (const [status, error, expected] of [[400, 'admin_policy_enforced', 'blocked'], [403, 'org_internal', 'blocked'], [400, 'invalid_request', 'refused'],
       [503, 'backend_error', 'busy'], [401, 'invalid_client', 'bad_client'], [403, 'access_denied', 'refused']] as const) {
       fake.fail({ route: 'token', count: 1, status, error })
-      expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: 'c', verifier: 'v', redirectUri: REDIRECT })), `${status} ${error}`).toBe(expected)
+      expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: 'c', verifier: 'v' })), `${status} ${error}`).toBe(expected)
     }
   })
 
   it('the exchange: tokens without a refresh token, or without drive.file, are no lasting sign-in', async () => {
     const tokens = (extra: Record<string, unknown>) => JSON.stringify({ access_token: 'a', expires_in: 3599, ...extra })
-    const args = { code: 'c', verifier: 'v', redirectUri: 'http://127.0.0.1:1' }
+    const args = { code: 'c', verifier: 'v' }
     expect(await word(canned(200, tokens({ scope: SCOPE })).completeSignIn(FAKE_BUILT_IN, args))).toBe('no_lasting_signin')
     expect(await word(canned(200, tokens({ refresh_token: 'r', scope: 'https://www.googleapis.com/auth/drive' })).completeSignIn(FAKE_BUILT_IN, args))).toBe('no_lasting_signin')
     expect(await word(canned(200, tokens({ refresh_token: 'r' })).completeSignIn(FAKE_BUILT_IN, args))).toBe('no_lasting_signin')
@@ -201,39 +204,39 @@ describe('the sign-in requests', () => {
     // and through the stand-in
     await fresh()
     for (const rule of [{ refresh_token: null }, { scope: 'https://www.googleapis.com/auth/drive.readonly' }] as const) {
-      const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+      const start = drive.startSignIn(FAKE_BUILT_IN)
       const back = await allow(start.url)
       fake.fail({ route: 'token', count: 1, ...rule })
-      expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier, redirectUri: REDIRECT })), JSON.stringify(rule)).toBe('no_lasting_signin')
+      expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier })), JSON.stringify(rule)).toBe('no_lasting_signin')
     }
   })
 
   // Fix round 1, item 3: a lasting token with the wrong scope is not kept, so it is not left live at Google either.
   it('the exchange: a refresh token that came with the wrong scope is revoked before no_lasting_signin', async () => {
     await fresh()
-    const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    const start = drive.startSignIn(FAKE_BUILT_IN)
     const back = await allow(start.url)
     fake.fail({ route: 'token', count: 1, scope: 'https://www.googleapis.com/auth/drive.readonly' })
-    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier, redirectUri: REDIRECT }))).toBe('no_lasting_signin')
+    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: back.get('code')!, verifier: start.verifier }))).toBe('no_lasting_signin')
     expect(fake.state().log.filter((entry) => entry.path === '/revoke')).toEqual([{ method: 'POST', path: '/revoke', bearer: false }])
     expect(fake.state().refresh_tokens).toBe(0)
     // a revoke that fails still says no_lasting_signin
-    const again = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    const again = drive.startSignIn(FAKE_BUILT_IN)
     const second = await allow(again.url)
     fake.fail({ route: 'token', count: 1, scope: 'https://www.googleapis.com/auth/drive.readonly' })
     fake.fail({ route: 'revoke', count: 1, status: 503 })
-    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: second.get('code')!, verifier: again.verifier, redirectUri: REDIRECT }))).toBe('no_lasting_signin')
+    expect(await word(drive.completeSignIn(FAKE_BUILT_IN, { code: second.get('code')!, verifier: again.verifier }))).toBe('no_lasting_signin')
   })
 
   it('the stand-in plays the browser for a refusal: error=access_denied and the state, no code', async () => {
     await fresh()
-    const start = drive.startSignIn(FAKE_BUILT_IN, { redirectUri: REDIRECT })
+    const start = drive.startSignIn(FAKE_BUILT_IN)
     const back = await allow(start.url, 'deny')
     expect(Object.fromEntries(back)).toEqual({ error: 'access_denied', state: start.state })
     expect(await fake.approve(start.state)).toBeNull()
   })
 
-  it('refresh: a new access token; a revoked one is invalid_grant; the form, no Bearer', async () => {
+  it('refresh: a new access token; a revoked one is invalid_grant; the form, no secret and no Bearer', async () => {
     await fresh()
     const { refresh } = await signIn()
     sent = []
@@ -241,8 +244,9 @@ describe('the sign-in requests', () => {
     expect(sent[0]).toMatchObject({ method: 'POST', url: `${fake.url}/token` })
     expect(sent[0]!.headers.authorization).toBeUndefined()
     expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toEqual({
-      client_id: FAKE_BUILT_IN.id, client_secret: FAKE_BUILT_IN.secret, refresh_token: refresh, grant_type: 'refresh_token',
+      client_id: FAKE_BUILT_IN.id, refresh_token: refresh, grant_type: 'refresh_token',
     })
+    expect(fake.state().refreshes).toEqual([['client_id', 'grant_type', 'refresh_token']])
     fake.revokeAll()
     expect(await word(drive.refresh(FAKE_BUILT_IN, refresh))).toBe('invalid_grant')
   })
@@ -636,12 +640,12 @@ describe('the rules for every request (§6.2)', () => {
   it('no error or message carries Google’s words, a token or a secret', async () => {
     await fresh()
     const errors: unknown[] = []
-    try { await drive.refresh({ id: FAKE_BUILT_IN.id, secret: 'wrong-secret' }, 'refresh-planted') } catch (error) { errors.push(error) }
+    try { await drive.refresh(STRANGER, 'refresh-planted') } catch (error) { errors.push(error) }
     try { await drive.whoAmI('access-planted') } catch (error) { errors.push(error) }
     expect(errors).toHaveLength(2)
     for (const error of errors) {
       const text = `${String(error)} ${JSON.stringify(error)} ${(error as Error).stack}`
-      for (const planted of ['wrong-secret', 'refresh-planted', 'access-planted', 'authError']) expect(text).not.toContain(planted)
+      for (const planted of ['refresh-planted', 'access-planted', 'authError']) expect(text).not.toContain(planted)
     }
   })
 })
@@ -702,7 +706,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
   })
 
   it('the exchange: an access token missing, or a zero or negative lifetime, is refused', async () => {
-    const args = { code: 'c', verifier: 'v', redirectUri: 'http://127.0.0.1:1' }
+    const args = { code: 'c', verifier: 'v' }
     const scope = 'https://www.googleapis.com/auth/drive.file'
     expect(await word(scripted(() => json(200, { refresh_token: 'r', expires_in: 3599, scope })).provider.completeSignIn(FAKE_BUILT_IN, args))).toBe('refused')
     for (const expires of [0, -5, '3599']) {
@@ -714,7 +718,7 @@ describe('what the first tests left loose (the checkers’ surviving mutants)', 
   it('refresh with a client Google refuses is bad_client; revoke is true on exactly 200, or a 400 invalid_token', async () => {
     await fresh()
     const { refresh } = await signIn()
-    expect(await word(drive.refresh({ id: FAKE_BUILT_IN.id, secret: 'wrong' }, refresh))).toBe('bad_client')
+    expect(await word(drive.refresh(STRANGER, refresh))).toBe('bad_client')
     expect(await scripted(() => new Response(null, { status: 204 })).provider.revoke('r')).toBe(false)
     expect(await scripted(() => json(401, { error: 'invalid_token' })).provider.revoke('r')).toBe(false)
     expect(await scripted(() => json(400, { error: 'invalid_token' })).provider.revoke('r')).toBe(true)
@@ -778,7 +782,7 @@ describe('the outcomes of §6.5, by word', () => {
     const closed = await startFakeGoogle()
     await closed.close()
     expect(await word(googleDrive(testEndpoints(closed.url)).whoAmI('a'))).toBe('offline')
-    expect(await word(googleDrive(testEndpoints(closed.url)).completeSignIn(FAKE_BUILT_IN, { code: 'c', verifier: 'v', redirectUri: 'http://127.0.0.1:1' }))).toBe('offline')
+    expect(await word(googleDrive(testEndpoints(closed.url)).completeSignIn(FAKE_BUILT_IN, { code: 'c', verifier: 'v' }))).toBe('offline')
     expect(await word(googleDrive(GOOGLE_ENDPOINTS, async () => { throw new TypeError('fetch failed') }).check('a', 'f1'))).toBe('offline')
   })
 })

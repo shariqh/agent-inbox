@@ -64,8 +64,9 @@ const { quitWhenRestartManagerAsks, setWindowsAppIdentity } = require('./windows
 const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdapterPayload } = require('./reply-watch.cjs')
 const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
-const { VAULT_KEY, createSharedHandOver, readBuiltInClient } = require('./shared-vault.cjs')
-const { createSignInListener, testOriginFor } = require('./sign-in-listener.cjs')
+const { VAULT_KEY, createSharedHandOver } = require('./shared-vault.cjs')
+const { appClient } = require('./google-client.cjs')
+const { createSignIn, startTestDoor, testOriginFor } = require('./sign-in.cjs')
 
 // Windows (#87): the per-user MSI's Start-menu shortcut carries this app's
 // AppUserModelID and toast activator CLSID; claim them before any window or
@@ -88,9 +89,6 @@ const OWNER_TOKEN = randomBytes(32).toString('hex')
 // in-process viewer with the vault; never served over HTTP, logged or written to disk
 const SHARED_GATE = randomBytes(32).toString('hex')
 const REPO_ROOT = path.resolve(__dirname, '..')
-// the app's built-in Google client: google-client.json beside setup-info.json in a released app's
-// resources, read once; a checkout or a Linux package has none. Handed to the in-process viewer only
-const BUILT_IN_CLIENT = readBuiltInClient({ file: path.join(REPO_ROOT, 'google-client.json') })
 const updateKeyRegistry = loadUpdateRegistry({
   registryPath: path.join(REPO_ROOT, 'release', 'update-keys.json'),
 })
@@ -501,32 +499,45 @@ ipcMain.handle('agent-inbox:set-theme-preference', (event, preference) => {
   return true
 })
 
-// The shared location's browser sign-in (electron/sign-in-listener.cjs): a one-shot listener on
-// 127.0.0.1 that catches Google's redirect, for the page that asked. This window's page has the gate
-// secret's guard; the other Mac's page (registerHubIpc) needs a fresh press to listen. The browser
-// opens through the app's web-link opener, so Settings → Links holds; with the test switch (an
-// unpackaged app only) the stand-in's address gets one plain GET instead.
-const signInListener = createSignInListener({
-  createServer: http.createServer,
+// The shared location's browser sign-in (electron/sign-in.cjs): the page begins a wait in the press,
+// main opens Google's sign-in address, and macOS hands back the client's redirect link (open-url, below).
+// This window's page has the gate secret's guard; the other Mac's page (registerHubIpc) needs a fresh
+// press to begin. The browser opens through the app's web-link opener, so Settings → Links holds; with
+// the test switch (an unpackaged app only) the stand-in's address gets one plain GET instead, and the
+// link comes back through the test door. The client is the one the viewer signs in with: a packaged
+// macOS app's own ID, or the test switch's made-up one (electron/google-client.cjs appClient).
+const signInTestOrigin = testOriginFor({ packaged: app.isPackaged, env: process.env })
+const signIn = createSignIn({
+  client: appClient({ packaged: app.isPackaged, platform: process.platform, env: process.env }),
   openWebLink: (url) => openWebLink(url, shell, { readRules: linkRules, ...linkOpening }),
-  testOrigin: testOriginFor({ packaged: app.isPackaged, env: process.env }),
+  testOrigin: signInTestOrigin,
   log: (line) => console.log(line),
+  focus: () => { if (linkWindow) bringWindowForward(linkWindow) },
 })
+// macOS delivers the redirect link here, also when the link launches the app; any other link with the
+// scheme changes nothing (signIn.link logs the outcome word only)
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  signIn.link(url)
+})
+// an unpackaged app in test mode only: the stand-in cannot follow the link, so the picture rig POSTs it
+// here (the port is printed in the log); a packaged app has no test origin, and no door
+startTestDoor({ testOrigin: signInTestOrigin, deliver: (link) => signIn.link(link), log: (line) => console.log(line) })
 const signInPermitted = async (event) => {
   await installBinding?.settled()
   return linkSender(event) && linkFilesPermitted(event)
 }
-ipcMain.handle('agent-inbox:shared-sign-in-listen', async (event, ...args) => {
-  if (args.length !== 0 || !(await signInPermitted(event))) return null
-  return signInListener.listen(event.sender)
+ipcMain.handle('agent-inbox:shared-sign-in-begin', async (event, ...args) => {
+  if (args.length !== 0 || !(await signInPermitted(event))) return false
+  return signIn.begin(event.sender)
 })
 ipcMain.handle('agent-inbox:shared-sign-in-open', async (event, ...args) => {
   if (args.length !== 1 || typeof args[0] !== 'string') return { problem: 'bad_url' }
-  if (!(await signInPermitted(event))) return { problem: 'no_listener' }
-  return signInListener.open(event.sender, args[0])
+  if (!(await signInPermitted(event))) return { problem: 'no_wait' }
+  return signIn.open(event.sender, args[0])
 })
 ipcMain.handle('agent-inbox:shared-sign-in-cancel', async (event, ...args) => {
-  if (args.length === 0 && (await signInPermitted(event))) signInListener.cancel(event.sender)
+  if (args.length === 0 && (await signInPermitted(event))) signIn.cancel(event.sender)
   return null
 })
 
@@ -972,7 +983,7 @@ registerHubIpc({
   deskOpen: deskOpenFor,
   hubUpdate: hubUpdateFor,
   hubFiles: hubFilesFor,
-  signIn: () => signInListener,
+  signIn: () => signIn,
 })
 
 // #617 PR 4b: the only way an Open desk command is stored. The exact command, filled for an example
@@ -1308,7 +1319,7 @@ async function startInProcess(entry) {
     process.chdir(REPO_ROOT)
     process.env.AGENT_INBOX_OWNER_TOKEN = OWNER_TOKEN
     // the shared location's sealing and gate secret, taken once by the viewer's top level (src/shared-vault.ts)
-    globalThis[vaultKey] = createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged, builtIn: BUILT_IN_CLIENT })
+    globalThis[vaultKey] = createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged })
     await import(pathToFileURL(entry).href)
     console.log(`[agent-inbox] viewer running in-process on ${URL_BASE}`)
     return true
@@ -1833,8 +1844,8 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   // #617 PR 3b: nothing more is probed or sent to a hub, and the device secret leaves memory
   remoteConnect?.stop()
-  // the shared location's sign-in listener, if one is open
-  signInListener.closeAll()
+  // the shared location's sign-in, if one waits
+  signIn.closeAll()
   const running = beginAppQuit()
   if (running) {
     event.preventDefault()

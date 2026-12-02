@@ -361,13 +361,7 @@ there (or still `0755`, as an unprivileged extraction may leave it), and nothing
 `scripts/assemble-macos-release.mjs` enforces this order:
 
 1. Copy the verified thin app, which keeps the tree its report binds, and mark the copy
-   provisional. When `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are set
-   (optional, the protected Developer ID step only), write them into the copy as
-   `Contents/Resources/app/google-client.json` (`{ "schema": 1, "client_id", "client_secret" }`,
-   mode 0644), beside `setup-info.json`; when neither is set, log "no built-in Google
-   client" and write nothing. The values are read once, removed from the environment of
-   every later tool, and never printed. The thin app, the checkout and the Linux and
-   Windows packages never hold the file, and a thin app that does is refused.
+   provisional.
 2. Sign every Mach-O in the portable runtime tree. It must hold exactly two, `bin/node`
    and `better_sqlite3.node`; any other Mach-O, such as the `test_extension.node` releases
    before #291 signed, is refused before anything is signed.
@@ -693,15 +687,6 @@ Before pushing a release tag, configure the repository's `macos-release` environ
    | `APPLE_DEVELOPER_ID_P12_PASSWORD` | P12 export password |
    | `APPLE_NOTARY_PRIVATE_KEY_BASE64` | Canonical base64 of the App Store Connect Team API `.p8` PEM |
    | `AGENT_INBOX_UPDATE_PRIVATE_KEY_BASE64` | Canonical base64 of the Ed25519 PKCS#8 PEM whose public SPKI matches the `signingKeyId` entry of `release/update-keys.json` |
-   | `GOOGLE_OAUTH_CLIENT_ID` | Optional. The client ID of the app's Google client (type "Desktop app"), as Google shows it: `<digits>-<letters and digits>.apps.googleusercontent.com` |
-   | `GOOGLE_OAUTH_CLIENT_SECRET` | Optional. That client's secret, 10 to 200 visible ASCII characters |
-
-   The two Google values are optional together: set both, or neither. With both, the
-   Developer ID step writes them into the app as its built-in Google client for the shared
-   location; with neither, the release has no built-in client, and its Shared location can't
-   connect to Google Drive.
-   Only one of them, or a value of the wrong shape, fails the build. Store them as two
-   separate secrets, never as one JSON value.
 
 4. Add these environment **variables**:
 
@@ -745,10 +730,6 @@ immediately after import; the generated keychain is deleted in an `if: always()`
 The update signer does not materialize its private key: one Node process decodes the
 environment value, derives and checks the public key, signs, and clears mutable key buffers
 on every path. No credential value is written to argv, logs, job output, or an artifact.
-The Google client is the exception by design: Google treats a desktop app's client as
-public, so its two values sit inside the signed app, and from there in the
-`developer-id-app` artifact and the published DMG. They still never reach argv, logs, job
-output, the repository, or any other job, workflow or platform.
 
 ### The backup update key
 

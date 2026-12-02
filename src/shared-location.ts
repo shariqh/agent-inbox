@@ -3,12 +3,13 @@
 // graph may reach this module (test/prstate.test.ts).
 //
 // Agent Inbox copies files with fixed program code, using the person's own Google sign-in and the
-// drive.file permission; no AI model chooses the files, the folder or the calls. The sign-in is a
-// desktop app's: Connect makes the address the sitting Mac's browser opens (with a loopback redirect
-// on a port that Mac chose), and finish takes the code it brought back. The PKCE verifier and the state
-// live only in this process's memory; the refresh token is kept only sealed (src/shared-vault.ts); the
-// access token lives only in memory. The client is always the app's built-in one. None of them, nor
-// the code, ever leaves in an answer or a log line. src/shared-uploader.ts does the copying.
+// drive.file permission; no AI model chooses the files, the folder or the calls. The sign-in is an
+// installed app's with a public client: Connect makes the address the sitting Mac's browser opens
+// (returning to the client's redirect link, which macOS hands to the app there), and finish takes the
+// code that link brought back. The PKCE verifier and the state live only in this process's memory; the
+// refresh token is kept only sealed (src/shared-vault.ts); the access token lives only in memory. The
+// client is always the app's own, and it has no secret. None of them, nor the code, ever leaves in an
+// answer or a log line. src/shared-uploader.ts does the copying.
 // Architecture notes: docs/architecture/remote-inbox.md.
 import { timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
@@ -25,7 +26,7 @@ export interface SharedStatus {
   kind: 'google-drive'
   label: 'Google Drive'
   state: SharedLocationState
-  /** this app has a built-in client: without one it can't connect */
+  /** this app can sign in: it has a client ID and receives the link (a packaged macOS app, or test mode) */
   built_in: boolean
   account: { email: string | null } | null
   folder: string | null
@@ -44,7 +45,7 @@ export interface SharedLocation {
   readonly provider: SharedProvider
   state(): SharedLocationState
   status(): SharedStatus
-  /** exactly `{ redirect_port }`: the address for the browser, with the built-in client, and when the sign-in runs out */
+  /** exactly `{}`: the address for the browser, with the app's client, and when the sign-in runs out */
   connect(body: unknown): Promise<{ ok: true; auth_url: string; expires_at: string } | Refusal>
   /** `{ state, code }` or `{ state, error }`: the status once the sign-in it belongs to has ended, else `stale` */
   finish(body: unknown): Promise<SharedStatus | Refusal>
@@ -90,12 +91,8 @@ export function hubDay(ms: number): string {
 
 const isObject = (body: unknown): body is Record<string, unknown> => body !== null && typeof body === 'object' && !Array.isArray(body)
 const keysAre = (body: Record<string, unknown>, keys: string[]): boolean => Object.keys(body).sort().join() === keys.join()
-// exactly { redirect_port }: the client is never taken from the body
-function parseConnect(body: unknown): { redirect_port: number } | null {
-  if (!isObject(body) || !keysAre(body, ['redirect_port'])) return null
-  const port = body.redirect_port
-  return typeof port === 'number' && Number.isInteger(port) && port >= 1024 && port <= 65535 ? { redirect_port: port } : null
-}
+// exactly {}: the client and its redirect link are never taken from the body
+const parseConnect = (body: unknown): boolean => isObject(body) && keysAre(body, [])
 function parseFinish(body: unknown): { state: string; code: string } | { state: string; error: string } | null {
   if (!isObject(body) || typeof body.state !== 'string' || !STATE.test(body.state)) return null
   if (keysAre(body, ['code', 'state'])) return typeof body.code === 'string' && CODE.test(body.code) ? { state: body.state, code: body.code } : null
@@ -118,7 +115,7 @@ function parseProjects(body: unknown): { all: boolean; names: string[] } | null 
 
 export function createSharedLocation(o: {
   db: Database.Database; dir: string; vault: Vault | null; provider: SharedProvider; endpoints: 'google' | 'test'
-  /** this app's built-in client (src/shared-vault.ts sharedSetup); null when it has none */
+  /** this app's client (src/shared-vault.ts sharedSetup): its public ID and redirect link; null when it can't connect */
   builtIn?: SharedClient | null
   now?: () => number; schedule?: Schedule
 }): SharedLocation {
@@ -141,7 +138,7 @@ export function createSharedLocation(o: {
   let refreshing: Promise<string> | null = null
   // the sign-in waiting for the browser: memory only. The sealed file is written once its tokens
   // arrive, not before; `finishing` is set once its code is being exchanged.
-  let pending: { state: string; verifier: string; redirectUri: string; expiresAt: number; client: SharedClient
+  let pending: { state: string; verifier: string; expiresAt: number; client: SharedClient
     before: 'unreadable' | null; timer: { cancel(): void } | null; finishing: boolean } | null = null
   let pause: { reason: string; until: number } | null = null
   // a sign-in's generation: a Disconnect or a new Connect ends the one in flight
@@ -170,7 +167,7 @@ export function createSharedLocation(o: {
           held = 'unreadable'
           saved = token = client = null
         }
-        // a sign-in a person's own client made, or one with a built-in client this build does not have:
+        // a sign-in a person's own client made, or one with the app's client in a build that can't sign in:
         // it can't refresh, so it asks to connect again; its token is kept to be revoked
         if (token !== null && client === null && dbState === 'connected') setSharedConnection(db, { state: 'needs_reconnect' })
       }
@@ -197,8 +194,7 @@ export function createSharedLocation(o: {
   }
 
   async function connect(body: unknown): Promise<{ ok: true; auth_url: string; expires_at: string } | Refusal> {
-    const asked = parseConnect(body)
-    if (asked === null) return BAD
+    if (!parseConnect(body)) return BAD
     const current = state()
     if (current === 'unavailable') return UNAVAILABLE
     if (current === 'connected') return { ok: false, reason: 'connected' }
@@ -207,7 +203,7 @@ export function createSharedLocation(o: {
       problem = reason
       return { ok: false, reason }
     }
-    // the client is the app's built-in one; a build without one can't connect
+    // the client is the app's own; a build that can't receive its link has none, and can't connect
     if (builtIn === null) return refuse('no_client')
     if (!vault!.available()) return refuse('no_keychain')
     const next = builtIn
@@ -217,10 +213,9 @@ export function createSharedLocation(o: {
     // a new Connect replaces a sign-in that is waiting, and ends one whose code is being exchanged
     endSignIn(generation, null)
     const g = ++generation
-    const redirectUri = `http://127.0.0.1:${asked.redirect_port}`
-    const started = provider.startSignIn(next, { redirectUri })
+    const started = provider.startSignIn(next)
     const expiresAt = now() + SIGN_IN_MS
-    pending = { state: started.state, verifier: started.verifier, redirectUri, expiresAt, client: next,
+    pending = { state: started.state, verifier: started.verifier, expiresAt, client: next,
       before: held === 'unreadable' ? 'unreadable' : null, timer: null, finishing: false }
     pending.timer = schedule(() => {
       if (g === generation && pending !== null && !pending.finishing) endSignIn(g, 'expired')
@@ -244,7 +239,7 @@ export function createSharedLocation(o: {
     }
     let tokens
     try {
-      tokens = await provider.completeSignIn(c.client, { code: asked.code, verifier: c.verifier, redirectUri: c.redirectUri })
+      tokens = await provider.completeSignIn(c.client, { code: asked.code, verifier: c.verifier })
     } catch (error) {
       endSignIn(g, wordOf(error))
       return status()
@@ -376,7 +371,7 @@ export function createSharedLocation(o: {
           access = { token: fresh.accessToken, until: now() + fresh.expiresInS * 1000 }
           return fresh.accessToken
         } catch (error) {
-          // a dead token, or a client deleted or with a new secret: the person must Connect again
+          // a dead token, or a client Google no longer knows: the person must Connect again
           if (error instanceof ProviderError && (error.word === 'invalid_grant' || error.word === 'bad_client')) {
             markNeedsReconnect()
             if (error.word === 'bad_client') problem = 'bad_client'

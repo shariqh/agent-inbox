@@ -19,8 +19,11 @@ export class ProviderError extends Error {
   }
 }
 
-/** The app's built-in OAuth client, of Google's "Desktop app" type: its ID (not secret) and its secret. */
-export interface SharedClient { id: string; secret: string }
+/**
+ * The app's OAuth client, of Google's "iOS" type: its public ID, and the link Google sends the browser
+ * back to, which macOS hands the app (electron/google-client.cjs). It has no secret.
+ */
+export interface SharedClient { id: string; redirect: string }
 
 /** A sign-in's address for the browser, its state, and the PKCE verifier only the hub keeps. */
 export interface SignInStart { url: string; state: string; verifier: string }
@@ -36,10 +39,10 @@ export interface SharedProvider {
   readonly kind: 'google-drive'
   readonly label: 'Google Drive'
   linkOk(url: string): boolean
-  /** makes no request: the address the browser opens, with a new state and verifier */
-  startSignIn(client: SharedClient, o: { redirectUri: string }): SignInStart
-  /** exchanges the code the browser brought back; throws `no_lasting_signin` without a refresh token or drive.file */
-  completeSignIn(client: SharedClient, o: { code: string; verifier: string; redirectUri: string }, signal?: AbortSignal): Promise<SignInTokens>
+  /** makes no request: the address the browser opens, returning to the client's redirect link, with a new state and verifier */
+  startSignIn(client: SharedClient): SignInStart
+  /** exchanges the code the link brought back; throws `no_lasting_signin` without a refresh token or drive.file */
+  completeSignIn(client: SharedClient, o: { code: string; verifier: string }, signal?: AbortSignal): Promise<SignInTokens>
   refresh(client: SharedClient, refreshToken: string, signal?: AbortSignal): Promise<{ accessToken: string; expiresInS: number }>
   /** true on a 200, or on a 400 invalid_token (the token was already dead); never throws */
   revoke(refreshToken: string, signal?: AbortSignal): Promise<boolean>

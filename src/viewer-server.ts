@@ -21,11 +21,11 @@ const db = openDb()
 const mesh = meshAgents({ dir: meshDir() })
 // read once, now: the desktop app sets it only while it imports this module in-process
 const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN
-// The shared location (src/shared-location.ts): main hands the in-process viewer a vault, the gate
-// secret and the app's built-in Google client as it hands it the owner token; a spawned or reused
-// viewer has none of them, and the feature is off there. The test switch AGENT_INBOX_SHARED_TEST points
-// it at a loopback stand-in for Google; set but invalid, it is off; in a packaged app it is ignored
-// (src/shared-vault.ts sharedSetup).
+// The shared location (src/shared-location.ts): main hands the in-process viewer a vault and the gate
+// secret as it hands it the owner token; a spawned or reused viewer has neither, and the feature is off
+// there. The app's public Google client ID is read from release/google-client.json, and only a packaged
+// macOS app signs in with it. The test switch AGENT_INBOX_SHARED_TEST points it at a loopback stand-in
+// for Google; set but invalid, it is off; in a packaged app it is ignored (src/shared-vault.ts sharedSetup).
 const sharedSet = sharedSetup(takeHandOver(), process.env)
 const shared = createSharedLocation({
   db, dir: remoteDir(), vault: sharedSet.vault, builtIn: sharedSet.builtIn,

@@ -1,5 +1,6 @@
-// Google Drive as the shared location's provider: the sign-in of a desktop app (the system browser,
-// a loopback redirect and PKCE), and the few Drive calls that make folders and copy files into them. VIEWER PROCESS ONLY: nothing in the stdio MCP server's
+// Google Drive as the shared location's provider: the sign-in of an installed app with a public,
+// iOS-type client (the system browser, the client's reversed-ID redirect link and PKCE, no client
+// secret), and the few Drive calls that make folders and copy files into them. VIEWER PROCESS ONLY: nothing in the stdio MCP server's
 // import graph may reach this module (test/prstate.test.ts).
 //
 // Fixed program code with the person's own sign-in and the drive.file permission only: no other
@@ -9,7 +10,6 @@
 // (AGENT_INBOX_SHARED_TEST) points all four endpoints at the loopback stand-in, test/fake-google.ts.
 // Architecture notes: docs/architecture/remote-inbox.md.
 import { createHash, randomBytes } from 'node:crypto'
-import { createRequire } from 'node:module'
 import { ProviderError, type ProviderWord, type SharedProvider, type SharedUpload } from './shared-provider.js'
 
 /** `auth` is where the browser signs in; `oauth` takes the code, the refresh and the revoke. */
@@ -38,11 +38,6 @@ const sendLimitMs = (size: number): number => 120_000 + Math.ceil(size / 32_768)
 const BODY_MAX = 1024 * 1024
 // a Drive id, before it goes into a path
 const DRIVE_ID = /^[A-Za-z0-9_-]{1,200}$/
-/**
- * Google's client ID form: the one rule for it, kept in electron/shared-vault.cjs so the sitting Mac's
- * sign-in listener checks the address by it too (the hand-over checks the built-in client by it).
- */
-export const GOOGLE_CLIENT_ID = (createRequire(import.meta.url)('../electron/shared-vault.cjs') as { GOOGLE_CLIENT_ID: RegExp }).GOOGLE_CLIENT_ID
 const LINK_HOSTS = new Set(['drive.google.com', 'docs.google.com'])
 const BUSY_REASONS = new Set(['userRateLimitExceeded', 'rateLimitExceeded'])
 const BUSY_STATUS = new Set([429, 500, 502, 503, 504])
@@ -226,20 +221,21 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
     label: 'Google Drive',
     linkOk,
 
-    startSignIn(client, { redirectUri }) {
+    startSignIn(client) {
       const state = random43()
       const verifier = random43()
       const query = new URLSearchParams({
-        client_id: client.id, redirect_uri: redirectUri, response_type: 'code', scope: SCOPE,
+        client_id: client.id, redirect_uri: client.redirect, response_type: 'code', scope: SCOPE,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
         state, access_type: 'offline', prompt: 'consent',
       })
       return { url: `${endpoints.auth}${AUTH_PATH}?${query}`, state, verifier }
     },
 
-    async completeSignIn(client, { code, verifier, redirectUri }, signal) {
+    // a public client: no secret is sent, here or at the refresh; the verifier proves the sign-in is ours
+    async completeSignIn(client, { code, verifier }, signal) {
       const a = await oauth('/token', {
-        grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, client_id: client.id, client_secret: client.secret,
+        grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: client.redirect, client_id: client.id,
       }, signal)
       if (a.status !== 200) throw refusal(a, EXCHANGE_WORDS)
       const accessToken = text(a.body?.access_token)
@@ -256,7 +252,7 @@ export function googleDrive(endpoints: GoogleEndpoints, fetchImpl: typeof fetch 
     },
 
     async refresh(client, refreshToken, signal) {
-      const a = await oauth('/token', { client_id: client.id, client_secret: client.secret, refresh_token: refreshToken, grant_type: 'refresh_token' }, signal)
+      const a = await oauth('/token', { client_id: client.id, refresh_token: refreshToken, grant_type: 'refresh_token' }, signal)
       if (a.status !== 200) throw refusal(a, REFRESH_WORDS)
       const accessToken = text(a.body?.access_token)
       const expiresInS = seconds(a.body?.expires_in)

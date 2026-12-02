@@ -50,9 +50,9 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
     const { exposed, required } = loadPreload('electron/remote-preload.cjs', () => null)
     expect(Object.keys(exposed)).toEqual(['agentInboxDesk'])
     // #617 PR 4b: `open` added deliberately, for Open desk; #634: `filesAvailable` and `openFile`, for a card's files;
-    // the shared location's browser sign-in: `signInListen`, `signInOpen` and `signInCancel`
+    // the shared location's browser sign-in: `signInBegin`, `signInOpen` and `signInCancel`
     expect(Object.keys(exposed.agentInboxDesk as object).sort()).toEqual([
-      'available', 'connection', 'filesAvailable', 'onConnection', 'open', 'openFile', 'retry', 'signInCancel', 'signInListen', 'signInOpen',
+      'available', 'connection', 'filesAvailable', 'onConnection', 'open', 'openFile', 'retry', 'signInBegin', 'signInCancel', 'signInOpen',
     ])
     expect(required).toEqual(['electron'])
   })
@@ -281,17 +281,17 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
   })
 
   // the shared location's browser sign-in, the same shapes as agentInboxShared's on This Mac (test/main-ipc.test.ts)
-  it('signInListen() asks with nothing and passes on only { port } of 1024 to 65535', async () => {
-    const yes = loadPreload('electron/remote-preload.cjs', () => ({ port: 51234, extra: 'x' }))
+  it('signInBegin() asks with nothing and passes on only true; anything else is false', async () => {
+    const yes = loadPreload('electron/remote-preload.cjs', () => true)
     const desk = yes.exposed.agentInboxDesk as Bridge
-    expect(await desk.signInListen!()).toEqual({ port: 51234 })
-    expect(yes.invoke.mock.calls).toEqual([['agent-inbox:desk-sign-in-listen']])
-    expect(await desk.signInListen!('more')).toBeNull()
+    expect(await desk.signInBegin!()).toBe(true)
+    expect(yes.invoke.mock.calls).toEqual([['agent-inbox:desk-sign-in-begin']])
+    expect(await desk.signInBegin!('more')).toBe(false)
     expect(yes.invoke).toHaveBeenCalledTimes(1)
-    for (const answer of [null, { port: 1023 }, { port: 65536 }, { port: '51234' }, { ok: true }]) {
-      expect(await (loadPreload('electron/remote-preload.cjs', () => answer).exposed.agentInboxDesk as Bridge).signInListen!()).toBeNull()
+    for (const answer of [null, false, 'true', 1, { ok: true }, { port: 51234 }]) {
+      expect(await (loadPreload('electron/remote-preload.cjs', () => answer).exposed.agentInboxDesk as Bridge).signInBegin!(), JSON.stringify(answer)).toBe(false)
     }
-    expect(await (loadPreload('electron/remote-preload.cjs', () => { throw new Error('gone') }).exposed.agentInboxDesk as Bridge).signInListen!()).toBeNull()
+    expect(await (loadPreload('electron/remote-preload.cjs', () => { throw new Error('gone') }).exposed.agentInboxDesk as Bridge).signInBegin!()).toBe(false)
   })
 
   it('signInOpen(url) passes on only a string of at most 2,048 characters, and only a fresh answer of the known shapes', async () => {
@@ -299,7 +299,7 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
     const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth?x=1'
     const answers: unknown[] = [
       { code: '4/0AbC', state: STATE }, { error: 'access_denied' }, { error: 'other' },
-      ...['bad_url', 'no_listener', 'browser', 'timeout', 'cancelled', 'interrupted'].map((problem) => ({ problem })),
+      ...['bad_url', 'no_wait', 'browser', 'timeout', 'cancelled'].map((problem) => ({ problem })),
     ]
     for (const answer of answers) {
       const { exposed, invoke } = loadPreload('electron/remote-preload.cjs', () => ({ ...answer as object, extra: 'x' }))
@@ -312,7 +312,7 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
       expect(await desk.signInOpen!(...args)).toEqual({ problem: 'bad_url' })
     }
     expect(invoke).not.toHaveBeenCalled()
-    for (const odd of [null, { code: 'c', state: 'short' }, { error: 'server_error' }, { problem: 'failed' }, { ok: true },
+    for (const odd of [null, { code: 'c', state: 'short' }, { error: 'server_error' }, { problem: 'failed' }, { problem: 'no_listener' }, { problem: 'interrupted' }, { ok: true },
       { code: 'a b', state: STATE }, { code: 'x'.repeat(513), state: STATE }]) {
       expect(await (loadPreload('electron/remote-preload.cjs', () => odd).exposed.agentInboxDesk as Bridge).signInOpen!(AUTH), JSON.stringify(odd).slice(0, 60)).toEqual({ problem: 'bad_url' })
     }
@@ -334,7 +334,7 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
     expect([...new Set([...source.matchAll(/'agent-inbox:[a-z-]+'/g)].map((m) => m[0]))].sort()).toEqual([
       "'agent-inbox:desk-available'", "'agent-inbox:desk-changed'", "'agent-inbox:desk-connection'", "'agent-inbox:desk-files-available'",
       "'agent-inbox:desk-open'", "'agent-inbox:desk-open-file'", "'agent-inbox:desk-retry'",
-      "'agent-inbox:desk-sign-in-cancel'", "'agent-inbox:desk-sign-in-listen'", "'agent-inbox:desk-sign-in-open'",
+      "'agent-inbox:desk-sign-in-begin'", "'agent-inbox:desk-sign-in-cancel'", "'agent-inbox:desk-sign-in-open'",
     ])
     expect(source.match(/exposeInMainWorld\(/g)).toHaveLength(1)
   })

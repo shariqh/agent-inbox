@@ -70,8 +70,8 @@ const DESK_CHANNELS = Object.freeze({
   // #634: a card's file, opened as a copy on this Mac, from the hub's own page only (electron/hub-files.cjs)
   filesAvailable: 'agent-inbox:desk-files-available',
   openFile: 'agent-inbox:desk-open-file',
-  // the shared location's browser sign-in, from the hub's own page only (electron/sign-in-listener.cjs)
-  signInListen: 'agent-inbox:desk-sign-in-listen',
+  // the shared location's browser sign-in, from the hub's own page only (electron/sign-in.cjs)
+  signInBegin: 'agent-inbox:desk-sign-in-begin',
   signInOpen: 'agent-inbox:desk-sign-in-open',
   signInCancel: 'agent-inbox:desk-sign-in-cancel',
   // main to the hub view only, with nothing in it: the preload asks `connection` again
@@ -1058,9 +1058,9 @@ function connectInput(args) {
  * (never the offline file), and pass the call to `deskOpen()` (electron/desk-open.cjs), which checks
  * the sender again; connect-desk-command proposes the Open desk command, which main stores only
  * after its native confirmation. #634: desk-files-available and desk-open-file the same way, passed to
- * `hubFiles()` (electron/hub-files.cjs). The shared location's browser sign-in: desk-sign-in-listen,
- * -open and -cancel the same way, passed to `signIn()` (electron/sign-in-listener.cjs) with the hub
- * view's webContents as the owner; listen also spends the view's fresh press (`takeGesture`).
+ * `hubFiles()` (electron/hub-files.cjs). The shared location's browser sign-in: desk-sign-in-begin,
+ * -open and -cancel the same way, passed to `signIn()` (electron/sign-in.cjs) with the hub view's
+ * webContents as the owner; begin also spends the view's fresh press (`takeGesture`).
  */
 function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubFiles = () => null, signIn = () => null }) {
   function owned(channel, read, call) {
@@ -1171,31 +1171,31 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     }
   })
 
-  // the same sender rule; listen needs the press, open and cancel the listener this page started
+  // the same sender rule; begin needs the press, open and cancel the wait this page began
   const signInFor = (event) => {
     try {
       const view = hubView()
-      const listener = signIn()
-      return view !== null && listener !== null && view.trusts(event) === 'hub' ? { view, listener } : null
+      const sign = signIn()
+      return view !== null && sign !== null && view.trusts(event) === 'hub' ? { view, sign } : null
     } catch {
       return null
     }
   }
-  ipcMain.handle(DESK_CHANNELS.signInListen, async (event, ...args) => {
+  ipcMain.handle(DESK_CHANNELS.signInBegin, (event, ...args) => {
     const found = args.length === 0 ? signInFor(event) : null
     try {
-      if (found === null || found.view.takeGesture(event) === null) return null
-      return await found.listener.listen(event.sender)
+      if (found === null || found.view.takeGesture(event) === null) return false
+      return found.sign.begin(event.sender) === true
     } catch {
-      return null
+      return false
     }
   })
   ipcMain.handle(DESK_CHANNELS.signInOpen, async (event, ...args) => {
     if (args.length !== 1 || typeof args[0] !== 'string') return { problem: 'bad_url' }
     const found = signInFor(event)
-    if (found === null) return { problem: 'no_listener' }
+    if (found === null) return { problem: 'no_wait' }
     try {
-      return await found.listener.open(event.sender, args[0])
+      return await found.sign.open(event.sender, args[0])
     } catch {
       return { problem: 'browser' }
     }
@@ -1203,9 +1203,9 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
   ipcMain.handle(DESK_CHANNELS.signInCancel, (event, ...args) => {
     const found = args.length === 0 ? signInFor(event) : null
     try {
-      found?.listener.cancel(event.sender)
+      found?.sign.cancel(event.sender)
     } catch {
-      // nothing to close
+      // nothing to end
     }
     return null
   })

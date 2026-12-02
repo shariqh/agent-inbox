@@ -43,7 +43,6 @@ describe('multi-platform release workflow', () => {
       expect(workflow).toContain('permissions:\n  contents: read')
       expect(workflow).not.toContain('contents: write')
       expect(workflow).not.toContain('secrets.')
-      expect(workflow).not.toContain('GOOGLE_OAUTH_')
       expect(workflow).not.toMatch(/gh release|release create|release upload/)
     }
   })
@@ -64,7 +63,6 @@ describe('multi-platform release workflow', () => {
     expect(workflow).toContain('false')
     expect(workflow).not.toContain('environment:')
     expect(workflow).not.toContain('secrets.')
-    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
     expect(workflow).not.toMatch(/gh release|release create|release upload/)
   })
@@ -79,7 +77,6 @@ describe('multi-platform release workflow', () => {
       expect(workflow).toContain(`uses: ./${path}`)
     }
     expect(workflow).not.toContain('secrets.')
-    expect(workflow).not.toContain('GOOGLE_OAUTH_')
     expect(workflow).not.toContain('contents: write')
   })
 

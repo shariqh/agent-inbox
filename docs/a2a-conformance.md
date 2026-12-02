@@ -26,7 +26,7 @@ This page says exactly what that means. Section numbers are the specification's 
 | Send Message | `SendMessage` | Starts one task and waits for it to end, or with `configuration.returnImmediately: true` answers as soon as the task exists (§3.2.2). |
 | Send Streaming Message | `SendStreamingMessage` | Starts one task and streams it: the Task first, then status updates, then the artifact with `TASK_STATE_COMPLETED`. Only status is streamed while the task runs; the result arrives once, at the end. |
 | Get Task | `GetTask` | Returns one of the caller's tasks. `historyLength` is taken; no history is kept, so none is returned. |
-| List Tasks | `ListTasks` | Lists the caller's own tasks only (§3.1.4), newest status timestamp first (ties by id). Filters: `contextId`, `status`, `statusTimestampAfter` (inclusive). `pageSize` 1 to 100, 50 when not given; paging uses an opaque cursor, and `nextPageToken` is always present and `""` on the last page. `totalSize` counts every match before paging. Artifacts are left out unless `includeArtifacts: true`. A cursor the agent never issued, or a parameter out of range, is `-32602`. |
+| List Tasks | `ListTasks` | Lists the caller's own tasks only (§3.1.4), newest status timestamp first (ties by id). Filters: `contextId`, `status`, `statusTimestampAfter` (inclusive). `pageSize` 1 to 100, 50 when not given; paging uses an opaque cursor, and `nextPageToken` is always present and `""` on the last page. `totalSize` counts every match before paging. Artifacts are left out unless `includeArtifacts: true`. A page token that is not in the form of this agent’s cursors, or a parameter out of range, is `-32602`. |
 | Cancel Task | `CancelTask` | Cancels a running or waiting task. A cancelled task is returned as it is (§3.3.1); any other finished task is `-32002` TaskNotCancelableError. |
 | Subscribe to Task | `SubscribeToTask` | Streams a task that is still running, in the same format as a streaming send: the Task first (§3.1.6), then its updates, ending at its terminal state. Several streams may follow one task; closing one leaves the others. A finished task is `-32004`; an unknown task, or another caller's, is `-32001`. |
 | Create Push Notification Config | `CreateTaskPushNotificationConfig` | Not supported: `-32003` PushNotificationNotSupportedError (§3.3.4). |
@@ -83,6 +83,9 @@ Every A2A error (`-32001` to `-32009`) carries a `google.rpc.ErrorInfo` entry in
   either spelling, with `-32602`, so the SDK's snake_case aliases are unreachable. This includes
   `tenant` (these agents serve one tenant) and a push config in a send's `configuration`. The
   hand-written server ignores unknown fields.
+- **A request id with a fractional part (JSON-RPC 2.0, "Numbers SHOULD NOT contain fractional parts").** The kit's front
+  door refuses such a request with `-32600`; a string, a whole number and `null` are taken. The
+  hand-written server takes any number.
 - **Rate limiting and logging failed authentication (§13.4).** Neither server limits or logs
   requests refused for their token. Each has its own load limits: unslop and unslop-code run one
   task and queue one, within a daily budget; a kit agent takes at most 16 open connections.

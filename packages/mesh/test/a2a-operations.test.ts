@@ -383,6 +383,17 @@ describe.each(PATHS)('$name', (path) => {
       expect((await res({ jsonrpc: '2.0', id: 1, method: 7, params: ask('hello') })).error.code).toBe(-32600)
     })
 
+    it('takes every id JSON-RPC 2.0 allows: a string, any number, or null (§9.1)', async () => {
+      const a = await path.start()
+      const ask = async (id: unknown): Promise<Json> => JSON.parse((await call(a.port, { body: JSON.stringify({ jsonrpc: '2.0', id, method: 'GetTask', params: { id: 'no-such-task' } }) })).body) as Json
+      for (const id of ['x', '', 0, -1, null]) {
+        const answer = await ask(id)
+        expect([id, answer.id, answer.error.code]).toEqual([id, id, -32001])
+      }
+      // a fractional id, which JSON-RPC says a client SHOULD NOT send: the hand-written server takes it, the kit's door refuses the request
+      expect((await ask(1.5)).error.code).toBe(path.contextIdAccepted ? -32001 : -32600)
+    })
+
     it('takes the version as a request parameter when no header is sent (§3.6.1, G12)', async () => {
       const a = await path.start()
       const served = await call(a.port, { path: '/?A2A-Version=1.0', headers: { 'a2a-version': undefined }, body: envelope('SendMessage', ask('hello')) })

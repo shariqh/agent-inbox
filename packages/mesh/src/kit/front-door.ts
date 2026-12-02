@@ -48,17 +48,24 @@ const int = (v: unknown, min: number, max: number): boolean => Number.isSafeInte
  */
 export type RequestSpec = { extensions: readonly string[]; metadata: Record<string, (v: unknown) => boolean> }
 
+/**
+ * An id a JSON-RPC 2.0 request may carry and this door takes: a string (capped), a whole number or
+ * null. A number with a fractional part, which JSON-RPC says a client SHOULD NOT send, is refused.
+ */
+const requestId = (id: unknown): boolean => id === null || (typeof id === 'string' && id.length <= 128) || Number.isSafeInteger(id)
+
 /** A new request holding only allowed fields, or undefined to refuse it. */
 export function rebuildRequest(body: unknown, spec: RequestSpec): Json | undefined {
   if (!only(body, ['jsonrpc', 'id', 'method', 'params']) || body.jsonrpc !== '2.0') return
   const { id, method, params } = body
-  if (!text(id, 128) && !int(id, 0, Number.MAX_SAFE_INTEGER)) return
+  // JSON-RPC 2.0: an id is a string, a number or null (A2A 1.0 §9.1); the door has already refused any other
+  if (!requestId(id)) return
   const history = (v: unknown): boolean => v === undefined || int(v, 0, Number.MAX_SAFE_INTEGER)
   // a caller's historyLength is checked, then replaced by 0: the store keeps no history, so CancelTask and SubscribeToTask (which have no such field) echo nothing
   if (method === 'GetTask') return only(params, ['id', 'historyLength']) && text(params.id, 128) && history(params.historyLength) ? { jsonrpc: '2.0', id, method, params: { id: params.id, historyLength: 0 } } : undefined
   if (method === 'CancelTask' || method === 'SubscribeToTask') return only(params, ['id']) && text(params.id, 128) ? { jsonrpc: '2.0', id, method, params: { id: params.id } } : undefined
   if (method === 'ListTasks') {
-    // A2A 1.0 §3.1.4's parameters, each checked (a cursor this door never issued included); `tenant` is not taken
+    // A2A 1.0 §3.1.4's parameters, each checked (a page token not in the form of this door's cursors included); `tenant` is not taken
     const p = params ?? {}
     if (!only(p, LIST_PARAMS) || !listQuery(p)) return
     const kept = Object.fromEntries(LIST_PARAMS.filter((k) => k !== 'historyLength' && p[k] !== undefined).map((k) => [k, p[k]]))
@@ -177,7 +184,7 @@ export async function startFrontDoor(o: FrontDoorOptions): Promise<FrontDoor> {
     }
     const id = isObj(parsed) ? parsed.id : null
     // §9.3 / JSON-RPC 2.0: a request that is not a Request object is -32600 (InvalidRequestError)
-    if (!isObj(parsed) || parsed.jsonrpc !== '2.0' || typeof parsed.method !== 'string') return rpcError(res, id, -32600, 'Request payload validation error')
+    if (!isObj(parsed) || parsed.jsonrpc !== '2.0' || typeof parsed.method !== 'string' || !requestId(id)) return rpcError(res, id, -32600, 'Request payload validation error')
     if (!VERSION_1_0.test(requestedVersion(req))) return rpcError(res, id, -32009, 'A2A-Version 1.0 is required')
     const method = parsed.method
     // §3.3.4: pushNotifications and extendedAgentCard are off on every kit card, so these "MUST return"

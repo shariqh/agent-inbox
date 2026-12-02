@@ -271,15 +271,13 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
     ['timeoutMs 1000', 'SendMessage', ext({ timeoutMs: 1000 })],
     // the envelope
     ['an extra top-level key', 'SendMessage', 'extra'],
-    ['an object id', 'SendMessage', 'id'],
   ]
 
   it.each(cases)('refuses %s with -32602 before the SDK', async (_name, method, params) => {
     const d = await door()
     const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') })
       : params === 'extra' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: ask('hello'), tenant: 'x' })
-        : params === 'id' ? JSON.stringify({ jsonrpc: '2.0', id: { a: 1 }, method, params: ask('hello') })
-          : envelope(method, params)
+        : envelope(method, params)
     const res = JSON.parse((await call(d.port, { body })).body) as Json
     expect(res.error).toEqual({ code: -32602, message: 'Invalid params' })
     expect(handle).not.toHaveBeenCalled()
@@ -292,6 +290,8 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
     ['a raw part', 'SendMessage', msg({ parts: [{ raw: 'aGk=' }] }), -32005],
     ['a text/html part', 'SendMessage', msg({ parts: [{ text: 'a', mediaType: 'text/html' }] }), -32005],
     ['jsonrpc 1.0', 'SendMessage', 'jsonrpc', -32600],
+    ['an object id', 'SendMessage', 'id', -32600],
+    ['a fractional id', 'SendMessage', 'fraction', -32600],
     ['GetExtendedAgentCard', 'GetExtendedAgentCard', {}, -32004],
     ['GetTaskPushNotificationConfig', 'GetTaskPushNotificationConfig', { taskId: 't', id: 'p' }, -32003],
     ['ListTaskPushNotificationConfigs', 'ListTaskPushNotificationConfigs', { taskId: 't' }, -32003],
@@ -299,7 +299,10 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
     ['tasks/get (A2A 0.3)', 'tasks/get', { id: 't' }, -32601],
   ] as Array<[string, string, unknown, number]>)('answers %s with the error A2A names, before the SDK', async (_name, method, params, code) => {
     const d = await door()
-    const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') }) : envelope(method, params)
+    const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') })
+      : params === 'id' ? JSON.stringify({ jsonrpc: '2.0', id: { a: 1 }, method, params: ask('hello') })
+        : params === 'fraction' ? JSON.stringify({ jsonrpc: '2.0', id: 1.5, method, params: ask('hello') })
+          : envelope(method, params)
     const res = JSON.parse((await call(d.port, { body })).body) as Json
     expect(res.error.code).toBe(code)
     expect(handle).not.toHaveBeenCalled()

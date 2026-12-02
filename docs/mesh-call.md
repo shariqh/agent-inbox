@@ -150,14 +150,17 @@ a2a --credential-helper 127.0.0.1=$HOME/bin/a2a-web-search-token send -a http://
 - `a2a` sends the token with the card request too, and it cannot tell our agent from another
   process that took the port: it has no identity proof. Use it on loopback only while you know
   the agent is running (`meshctl status`), or prefer `meshctl call`.
-- `send`, `send --stream`, `task get` and `task cancel` work. Web search's own options go in the
+- `send`, `send --stream`, `send --async`, `send --history`, `task get`, `task list`, `task subscribe`
+  and `task cancel` work (no history is ever returned). Web search's own options go in the
   message's metadata, which `--metadata` does not reach (it fills the request's): use
   `--request-payload` with a full request whose `message.metadata` holds
   `https://shariqh.github.io/agent-inbox/ext/web-search/v1` (the old
   `urn:agent-inbox:ext:web-search:v1` still works; not both).
-- Web search refuses by design, with -32602: `--async`, `--history`, `--tenant`, `--context-id`,
-  `--task-id`, `--metadata`, `task list`, `task subscribe` and push configs. `a2a` 0.4.0 prints
-  nothing and exits 0 when a `--stream` send or `task subscribe` is refused, so check the output.
+- Web search refuses by design, with -32602: `--tenant`, `--context-id` and `--metadata`. A
+  `--task-id` is -32001 for a task you do not have and -32004 for one you do (one call is one
+  task), and push configs are -32003 ([`docs/a2a-conformance.md`](a2a-conformance.md)). `a2a`
+  0.4.0 prints nothing and exits 0 when a `--stream` send or `task subscribe` is refused, so
+  check the output.
 
 **Calling an agent served by something else.** `meshctl add` and `call` work with any A2A 1.0
 agent whose card has a name, at least one skill and a JSON-RPC 1.0 interface; `a2a server --echo`

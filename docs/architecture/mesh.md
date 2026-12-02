@@ -314,19 +314,23 @@ later the wrappers, the bridge and the bench (mesh design §2.3).
     and `logs/unslop-YYYY-MM-DD.log` (0600, one JSON line per task: id, sizes, timings,
     kind, model, `rulesSha256`, check results and refusal classes; never text, a matched
     value, the token or the API key).
-  - **A2A (design §7.3, §8.3).** A hand-rolled JSON-RPC subset of A2A 1.0 on `node:http`
+  - **A2A (design §7.3, §8.3).** A hand-written implementation of A2A 1.0 over JSON-RPC 2.0 on `node:http`
     (written before the package had `@a2a-js/sdk`; the SDK's Express adapters are not
     needed, but its core `./server` entry is, as web search's W1 below shows. Moving
-    unslop onto it is web search's optional slice W8). `GET /.well-known/agent-card.json`
-    needs no token; `POST /` takes `SendMessage`, `SendStreamingMessage`, `GetTask` and
-    `CancelTask` with `A2A-Version: 1.0` and `Authorization: Bearer <token>`
+    unslop onto it is web search's optional slice W8). What it implements, operation by
+    operation, is in [`docs/a2a-conformance.md`](../a2a-conformance.md). `GET /.well-known/agent-card.json`
+    needs no token; `POST /` answers all eleven A2A operations (`SendMessage`,
+    `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask` and `SubscribeToTask` work; the
+    push-notification configs are -32003 and `GetExtendedAgentCard` -32004) with `A2A-Version: 1.0`
+    (or `?A2A-Version=1.0`) and `Authorization: Bearer <token>`
     (`timingSafeEqual` after a length check). A card request with an `A2A-Mesh-Challenge`
     nonce (43 base64url characters, else ignored) gets `A2A-Mesh-Proof` =
     HMAC-SHA256(token, `"unslop/v1\n" + nonce`) in base64url (#492): web search's exchange
     under unslop's own label, computed inline so unslop's start still loads no SDK. The card
     body stays the same with or without it. Any `Origin` header, a `Host` other than
-    `127.0.0.1:<port>`, a push-notification config, a message that continues a task, a
-    body over 64 KiB and a request not received within 10 s are refused. The message is
+    `127.0.0.1:<port>`, a push-notification config (-32003), a message that names a task
+    (-32001 when it is not the caller's, -32004 when it is), a body over 64 KiB and a request
+    not received within 10 s are refused. The message is
     one text part; `metadata["urn:agent-inbox:ext:unslop:v1"]` carries `kind` and
     `timeoutMs` (default 280000). Streaming sends status only (`waiting`, `editing`,
     `checking`, `retrying`); the text arrives once, in an artifact sent with `COMPLETED`
@@ -473,13 +477,16 @@ later the wrappers, the bridge and the bench (mesh design §2.3).
     second here rather than its default 30 s) and at most 16 open connections. It then **rebuilds** the
     JSON-RPC request from an allowlist in camelCase (`SendMessage` and
     `SendStreamingMessage`: one `ROLE_USER` text part, the extension's §4.2 fields,
-    `returnImmediately: false` and `acceptedOutputModes`; `GetTask` and `CancelTask`:
-    `id`). Any other key at any level, in either spelling (the SDK's decoders accept
-    `task_id`, `reference_task_ids`, `return_immediately`, … and `params.tenant`), and every
-    other method is refused with -32602 before the SDK. No Task response carries `history`
+    `returnImmediately`, `historyLength` and `acceptedOutputModes`; `GetTask`: `id` and
+    `historyLength`; `CancelTask` and `SubscribeToTask`: `id`; `ListTasks`: A2A 1.0 §3.1.4's
+    parameters but `tenant`). Any other key at any level, in either spelling (the SDK's decoders accept
+    `task_id`, `reference_task_ids`, `return_immediately`, … and `params.tenant`), is refused
+    with -32602 before the SDK. Since the A2A 1.0 round ([`docs/a2a-conformance.md`](../a2a-conformance.md)) every
+    other method gets the error A2A names: -32003 for the push-notification configs, -32004 for
+    `GetExtendedAgentCard`, -32601 for an unknown method. No Task response carries `history`
     (the query and every status message), since W2: the task store keeps none, and the
-    rebuilt sends and `GetTask` also ask for none with one field of the front door's own,
-    `historyLength: 0`.
+    rebuilt sends, `GetTask` and `ListTasks` also ask for none with `historyLength: 0`,
+    whatever the caller sent.
     The rebuilt object goes to the SDK's
     `JsonRpcTransportHandler` over `DefaultRequestHandler`, with a task store owned per token
     that keeps the last 64 finished tasks (the SDK's `InMemoryTaskStore` cannot evict).
@@ -554,7 +561,7 @@ later the wrappers, the bridge and the bench (mesh design §2.3).
     `request` (a `RequestSpec`: the agent's extension URIs, preferred first, and one check per
     metadata field; the default is no extension, so any metadata key is -32602), `proofLabel`
     (default `a2a-mesh/v1`, the label `meshctl call` and `check --token-file` prove) and
-    `unknownMethod` (default -32601, which `check`'s `live.unknown-method` wants). The card is
+    `bodyMax`. An unknown method is -32601, which `check`'s `live.unknown-method` wants. The card is
     built once after the port is bound and served as those exact bytes; if building it throws, the
     port closes. `rebuildRequest()` is the allowlist.
   - `kit/identity.ts`: `CARD_PATH`, `proof()` and `proofHeaders()` (a malformed nonce gets no
@@ -573,10 +580,10 @@ later the wrappers, the bridge and the bench (mesh design §2.3).
     before the port opens. The guard cannot be turned off. Web search wires the same pieces itself
     around its `mesh.json` gate and idle exit, guard included).
   - Web search keeps its own exports (`rebuild`, `startFrontDoor`, `card`, `servedCard`,
-    `createExecutor`) as thin wrappers: `REQUEST` with both extension URIs, `proofLabel:
-    'web-search/v1'` and `unknownMethod: -32602` (refusal fixture 23 records it). Its tests and
-    fixtures are unchanged; re-recording reproduces every fixture byte for byte apart from the
-    per-recording key, signature and hash.
+    `createExecutor`) as thin wrappers: `REQUEST` with both extension URIs and `proofLabel:
+    'web-search/v1'`. Since the A2A 1.0 round its unknown methods are -32601 like every kit
+    agent's (refusal fixtures 23 and 24 record it); re-recording reproduces every fixture byte for
+    byte apart from the per-recording key, signature and hash.
   - The example, `packages/mesh/src/examples/echo/agent.ts`: one skill, `echo`, egress `"none"`,
     residency `any`, id `shariqh.github.io/agent-inbox/examples/echo`, no extension;
     `node dist/examples/echo/agent.js --port <n> --token-file <path>` after `npm run build`. Its
@@ -802,8 +809,9 @@ later the wrappers, the bridge and the bench (mesh design §2.3).
   - **Request.** One `ROLE_USER` message with exactly one data part, `{ "files": [{
     "path", "text", "added" }], "suggest"? }` (the task of step 2), and
     `metadata["urn:agent-inbox:ext:unslop-code:v1"] = { "timeoutMs" }` (1000-600000,
-    default 280000). A message of another form (a text part, two parts, another role, a
-    bad `timeoutMs`) is a JSON-RPC -32602 error, as for unslop. A data part of the wrong
+    default 280000). A text part is -32005 (a media type the card does not take); a message of
+    another form (two parts, another role, a bad `timeoutMs`) is a JSON-RPC -32602 error, as
+    for unslop. A data part of the wrong
     shape (`files` not a list, a file that is not an object, `path` or `text` not a
     string, `added` not a list of safe integers, `suggest` not a boolean) is a task
     `REJECTED` with code 11, reason `malformed`, before the budget and with nothing sent

@@ -1,6 +1,6 @@
 // Web search's front door (web search design §3.2): the kit's (src/kit/front-door.ts), with web
-// search's request allowlist, its own identity label, `web-search/v1`, which its client proves, and
-// -32602 for every refusal, an unknown method's included (its refusal fixtures record that).
+// search's request allowlist and its own identity label, `web-search/v1`, which its client proves;
+// every error code is the kit's, an unknown method's -32601 included (A2A 1.0 §9.5).
 // Message metadata is read under either extension URI, the Pages one or the old URN
 // (publishable-agent design §6, C7), and handed to the SDK under the Pages one, holding §4.2's
 // fields only. It shares no code with unslop's a2a.ts.
@@ -31,5 +31,5 @@ const REQUEST: RequestSpec = {
 /** A new request holding only allowed fields, or undefined to refuse it. */
 export const rebuild = (body: unknown): Record<string, unknown> | undefined => rebuildRequest(body, REQUEST)
 
-export type FrontDoorOptions = Omit<KitOptions, 'request' | 'proofLabel' | 'unknownMethod'>
-export const startFrontDoor = (o: FrontDoorOptions): Promise<FrontDoor> => startKitFrontDoor({ ...o, request: REQUEST, proofLabel: 'web-search/v1', unknownMethod: -32602 })
+export type FrontDoorOptions = Omit<KitOptions, 'request' | 'proofLabel'>
+export const startFrontDoor = (o: FrontDoorOptions): Promise<FrontDoor> => startKitFrontDoor({ ...o, request: REQUEST, proofLabel: 'web-search/v1' })

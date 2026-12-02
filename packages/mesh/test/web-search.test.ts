@@ -186,7 +186,7 @@ describe('the front door refuses before the SDK (§3.2 item 1)', () => {
   it.each([['1'], ['1.0.x'], ['1.0, 1.1']])('refuses A2A-Version %s with -32009', async (version) => {
     const d = await door()
     const res = await rpc(d.port, 'SendMessage', ask('hello'), { 'a2a-version': version })
-    expect(res.error).toEqual({ code: -32009, message: 'A2A-Version 1.0 is required' })
+    expect(res.error).toEqual({ code: -32009, message: 'A2A-Version 1.0 is required', data: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'VERSION_NOT_SUPPORTED', domain: 'a2a-protocol.org' }] })
     expect(handle).not.toHaveBeenCalled()
   })
 
@@ -250,9 +250,8 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
   const msg = (extra: Json): Json => ask('hello', extra)
   const ext = (fields: Json): Json => msg({ metadata: { [EXTENSION]: fields } })
   const cases: Array<[string, string, unknown]> = [
-    // snake_case aliases, tenant, historyLength, continuations, push configs, blocking,
-    // returnImmediately and unknown methods: test/fixtures/a2a-web-search/refusals/, sent
-    // through this server by web-search-fixtures.test.ts
+    // snake_case aliases, tenant, continuations, push configs, blocking and unknown methods:
+    // test/fixtures/a2a-web-search/refusals/, sent through this server by web-search-fixtures.test.ts
     ['message.extensions', 'SendMessage', msg({ extensions: [EXTENSION] })],
     ['configuration: null', 'SendMessage', { ...ask('hello'), configuration: null }],
     ['params.metadata', 'SendMessage', { ...ask('hello'), metadata: {} }],
@@ -262,10 +261,6 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
     // the message itself
     ['ROLE_AGENT', 'SendMessage', msg({ role: 'ROLE_AGENT' })],
     ['two parts', 'SendMessage', msg({ parts: [{ text: 'a' }, { text: 'b' }] })],
-    ['a data part', 'SendMessage', msg({ parts: [{ data: { q: 'a' } }] })],
-    ['a url part', 'SendMessage', msg({ parts: [{ url: 'https://example.com/' }] })],
-    ['a raw part', 'SendMessage', msg({ parts: [{ raw: 'aGk=' }] })],
-    ['a text/html part', 'SendMessage', msg({ parts: [{ text: 'a', mediaType: 'text/html' }] })],
     ['a part filename', 'SendMessage', msg({ parts: [{ text: 'a', filename: 'q.txt' }] })],
     ['another metadata key', 'SendMessage', msg({ metadata: { 'urn:other': {} } })],
     ['an unknown extension field', 'SendMessage', ext({ provider: 'brave' })],
@@ -275,26 +270,41 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
     ['six sites', 'SendMessage', ext({ sites: ['a.com', 'b.com', 'c.com', 'd.com', 'e.com', 'f.com'] })],
     ['timeoutMs 1000', 'SendMessage', ext({ timeoutMs: 1000 })],
     // the envelope
-    ['jsonrpc 1.0', 'SendMessage', 'jsonrpc'],
     ['an extra top-level key', 'SendMessage', 'extra'],
-    ['an object id', 'SendMessage', 'id'],
-    // every other method
-    ['GetExtendedAgentCard', 'GetExtendedAgentCard', {}],
-    ['SubscribeToTask', 'SubscribeToTask', { id: 't' }],
-    ['GetTaskPushNotificationConfig', 'GetTaskPushNotificationConfig', { taskId: 't', id: 'p' }],
-    ['ListTaskPushNotificationConfigs', 'ListTaskPushNotificationConfigs', { taskId: 't' }],
-    ['DeleteTaskPushNotificationConfig', 'DeleteTaskPushNotificationConfig', { taskId: 't', id: 'p' }],
-    ['tasks/get (A2A 0.3)', 'tasks/get', { id: 't' }],
   ]
 
   it.each(cases)('refuses %s with -32602 before the SDK', async (_name, method, params) => {
     const d = await door()
     const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') })
       : params === 'extra' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: ask('hello'), tenant: 'x' })
-        : params === 'id' ? JSON.stringify({ jsonrpc: '2.0', id: { a: 1 }, method, params: ask('hello') })
-          : envelope(method, params)
+        : envelope(method, params)
     const res = JSON.parse((await call(d.port, { body })).body) as Json
     expect(res.error).toEqual({ code: -32602, message: 'Invalid params' })
+    expect(handle).not.toHaveBeenCalled()
+  })
+
+  // the errors A2A 1.0 names for these (§3.1.1, §3.3.4, §9.3, §9.5), still before the SDK; a2a-operations.test.ts has the rest
+  it.each([
+    ['a data part', 'SendMessage', msg({ parts: [{ data: { q: 'a' } }] }), -32005],
+    ['a url part', 'SendMessage', msg({ parts: [{ url: 'https://example.com/' }] }), -32005],
+    ['a raw part', 'SendMessage', msg({ parts: [{ raw: 'aGk=' }] }), -32005],
+    ['a text/html part', 'SendMessage', msg({ parts: [{ text: 'a', mediaType: 'text/html' }] }), -32005],
+    ['jsonrpc 1.0', 'SendMessage', 'jsonrpc', -32600],
+    ['an object id', 'SendMessage', 'id', -32600],
+    ['a fractional id', 'SendMessage', 'fraction', -32600],
+    ['GetExtendedAgentCard', 'GetExtendedAgentCard', {}, -32004],
+    ['GetTaskPushNotificationConfig', 'GetTaskPushNotificationConfig', { taskId: 't', id: 'p' }, -32003],
+    ['ListTaskPushNotificationConfigs', 'ListTaskPushNotificationConfigs', { taskId: 't' }, -32003],
+    ['DeleteTaskPushNotificationConfig', 'DeleteTaskPushNotificationConfig', { taskId: 't', id: 'p' }, -32003],
+    ['tasks/get (A2A 0.3)', 'tasks/get', { id: 't' }, -32601],
+  ] as Array<[string, string, unknown, number]>)('answers %s with the error A2A names, before the SDK', async (_name, method, params, code) => {
+    const d = await door()
+    const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') })
+      : params === 'id' ? JSON.stringify({ jsonrpc: '2.0', id: { a: 1 }, method, params: ask('hello') })
+        : params === 'fraction' ? JSON.stringify({ jsonrpc: '2.0', id: 1.5, method, params: ask('hello') })
+          : envelope(method, params)
+    const res = JSON.parse((await call(d.port, { body })).body) as Json
+    expect(res.error.code).toBe(code)
     expect(handle).not.toHaveBeenCalled()
   })
 

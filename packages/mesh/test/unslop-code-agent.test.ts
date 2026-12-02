@@ -279,8 +279,9 @@ describe('unslop-code tasks', () => {
   it('refuses each malformed message: the envelope as -32602, a wrong data shape as REJECTED 11; nothing reaches the backend', async () => {
     const { dir, port } = await codeHome()
     await agent(dir)
+    // a text part is a media type this agent does not take: A2A 1.0 §3.1.1's ContentTypeNotSupportedError
+    expect((await rpc(port, 'SendMessage', message(undefined, {}, {}, [{ text: JSON.stringify({ files: [fileA] }) }]))).body.error.code).toBe(-32005)
     const envelopes = [
-      message(undefined, {}, {}, [{ text: JSON.stringify({ files: [fileA] }) }]),
       message(undefined, {}, {}, [{ text: 'x', data: { files: [fileA] } }]),
       message(undefined, {}, {}, [{ data: { files: [fileA] } }, { data: { files: [fileB] } }]),
       message(undefined, {}, {}, []),
@@ -371,7 +372,8 @@ describe('unslop-code tasks', () => {
     expect((await rpc(port, 'CancelTask', { id })).body.result.status.state).toBe('TASK_STATE_CANCELED')
     await seen[0]!.closed
     expect((await rpc(port, 'GetTask', { id })).body.result.status.state).toBe('TASK_STATE_CANCELED')
-    expect((await rpc(port, 'CancelTask', { id })).body.error.code).toBe(-32002)
+    // A2A 1.0 §3.3.1: cancelling is idempotent, so a second cancel returns the cancelled task
+    expect((await rpc(port, 'CancelTask', { id })).body.result.status.state).toBe('TASK_STATE_CANCELED')
   })
 })
 

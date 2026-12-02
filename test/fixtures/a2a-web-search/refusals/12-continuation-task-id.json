@@ -1,5 +1,5 @@
 {
-  "name": "A continuation: message.taskId",
+  "name": "A continuation naming an unknown task: TaskNotFoundError (A2A 1.0 §3.4.2)",
   "headers": {
     "A2A-Version": "1.0"
   },
@@ -21,7 +21,14 @@
     }
   },
   "error": {
-    "code": -32602,
-    "message": "Invalid params"
+    "code": -32001,
+    "message": "Task not found",
+    "data": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "TASK_NOT_FOUND",
+        "domain": "a2a-protocol.org"
+      }
+    ]
   }
 }

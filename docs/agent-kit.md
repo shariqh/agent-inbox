@@ -40,12 +40,21 @@ All of these are refused before the SDK sees the request:
   six times that once its control characters are escaped;
 - more than 16 open connections.
 
+Then the A2A methods (all eleven; [`docs/a2a-conformance.md`](a2a-conformance.md) has the
+details). A request that is not a JSON-RPC Request object is -32600 and an unknown method -32601.
+The four push-notification config methods are refused with -32003 and `GetExtendedAgentCard` with
+-32004, the errors A2A 1.0 names when the card does not offer them.
+
 The JSON-RPC request is then rebuilt from an allowlist. `SendMessage` and `SendStreamingMessage`
-may carry one `ROLE_USER` text part, metadata under your own extension (if you declare one),
-`returnImmediately: false` and `acceptedOutputModes`. `GetTask` and `CancelTask` may carry an `id`.
-Any other field, at any level and in either spelling, is refused with -32602. Any other method is
-refused with -32601. So continuations, `tenant`, push notification configs and the SDK's snake_case
-aliases are unreachable.
+may carry one `ROLE_USER` text part (any other part, or another media type, is -32005), metadata
+under your own extension (if you declare one), `returnImmediately`, `historyLength` and
+`acceptedOutputModes`. `GetTask` may carry an `id` and `historyLength`; `CancelTask` and
+`SubscribeToTask` an `id`; `ListTasks` A2A's own parameters (`contextId`, `status`, `pageSize`,
+`pageToken`, `historyLength`, `statusTimestampAfter`, `includeArtifacts`). A message's `taskId` is
+answered by the front door: -32001 when the caller has no such task, -32004 when it has (one call
+is one task). Any other field, at any level and in either spelling, is refused with -32602. So
+`tenant`, push notification configs in a send and the SDK's snake_case aliases are unreachable.
+No response carries history: the store keeps none, and the SDK is always asked for none.
 
 ## The example agent, step by step
 

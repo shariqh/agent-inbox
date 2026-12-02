@@ -19,6 +19,13 @@
   },
   "error": {
     "code": -32009,
-    "message": "A2A-Version 1.0 is required"
+    "message": "A2A-Version 1.0 is required",
+    "data": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "VERSION_NOT_SUPPORTED",
+        "domain": "a2a-protocol.org"
+      }
+    ]
   }
 }

@@ -794,6 +794,8 @@ model server once, and each agent's profile names it: a server at an address, Cl
 The app's **Agent cards** tab shows the agents `mesh.json` turns on: the three built-in ones (unslop, unslop-code and request-post) and the ones you added. In the app it also adds model servers and turns unslop-code and request-post on and off, through the same command. In the app's own window on the Mac that runs your agents, its Marketplace offers **Add by address**: paste an agent's card address, check what the card says, and add exactly that card; an added agent's page has **Remove**.
 To write such an agent on `@a2a-js/sdk`, start from the agent kit and its example
 ([`docs/agent-kit.md`](docs/agent-kit.md), #539).
+The local agents (unslop, unslop-code, web search, and the agents made with `meshctl new` or the agent kit) implement the A2A protocol version 1.0 (specification release 1.0.1) over the JSON-RPC 2.0 binding, on this Mac's loopback address behind a bearer token; they answer all eleven A2A operations, support streaming, and do not support push notifications, the extended agent card or multi-turn tasks. What that covers, operation by operation, is in
+[`docs/a2a-conformance.md`](docs/a2a-conformance.md).
 `npm run meshctl -- status`
 says what the file holds, and `npm run meshctl -- disable --apply` removes it (keeping a
 backup).

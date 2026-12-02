@@ -1,5 +1,5 @@
 {
-  "name": "CreateTaskPushNotificationConfig: not offered",
+  "name": "CreateTaskPushNotificationConfig: PushNotificationNotSupportedError (A2A 1.0 §3.3.4)",
   "headers": {
     "A2A-Version": "1.0"
   },
@@ -13,7 +13,14 @@
     }
   },
   "error": {
-    "code": -32602,
-    "message": "Invalid params"
+    "code": -32003,
+    "message": "Push notifications are not supported",
+    "data": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "PUSH_NOTIFICATION_NOT_SUPPORTED",
+        "domain": "a2a-protocol.org"
+      }
+    ]
   }
 }

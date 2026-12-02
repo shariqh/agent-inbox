@@ -11,7 +11,7 @@ ranges and loopback only), tokens and page text are not real.
 |---|---|
 | `card.json`, `card.sha256` | The card as W1 serves it, signed as the agent signs it at start (C7), and its hash: SHA-256 of the JCS form of the card as received, with `signatures` and every `supportedInterfaces[].url` removed and no SDK normalisation (§4.1, amended by #556). The hash covers the profile's `keys`, so it changes with the key |
 | `exchanges/*.json` | One request and response (or stream of events) per §4.4 row, **recorded from W1's server**, with the exit a client gives it; GetTask; the identity challenge and proof. Exits 14 and 4 are client-side notes. `01-answer.json` is the accepted `returnImmediately: false` |
-| `refusals/*.json` | Requests the front door refuses before the SDK, with the JSON-RPC error each gets |
+| `refusals/*.json` | Requests the front door refuses before the SDK, with the JSON-RPC error each gets: -32602 for a field outside its allowlist, and the error A2A 1.0 names where it names one (-32601 for an unknown method, -32001 for a message naming an unknown task, -32003 for push configs, -32009 for a version); an A2A error carries its `google.rpc.ErrorInfo` in `data` |
 | `providers/*.json` | Neutral shapes of SearXNG's `/search?format=json` and Ollama's `web_search` and `web_fetch` answers, their 429 and 5xx, for W3 |
 | `pages/*.json` | Synthetic injected titles, snippets and passages (§8.1), each `suspect` |
 | `screen.json` | Query screen cases (§7.1): each class refused, and the near misses that must pass |
@@ -27,8 +27,8 @@ ranges and loopback only), tokens and page text are not real.
   both. `exchanges/03-no-results.json` uses the old URN.
 - **No `history`.** No Task response carries the caller's message or the status messages, for
   any method, `CancelTask` included: the agent's task store keeps no history, and the front door
-  also adds `historyLength: 0` to every send and to `GetTask`. A caller's own `historyLength` is
-  refused.
+  also hands the SDK `historyLength: 0` on every send, `GetTask` and `ListTasks`. A caller's own
+  `historyLength` is taken (A2A 1.0 §3.2.4 lets a server return fewer) and never yields history.
 - **Where the data part is.** On `COMPLETED` it is the second part of the one artifact, after a
   text part; on `REJECTED` and `FAILED` it is in the status message, after `<outcome>: <reason>`.
   Every data part carries `code`, the exit it maps to. A refusal names the class or reason, never

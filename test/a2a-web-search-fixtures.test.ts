@@ -177,12 +177,13 @@ describe('checkResult (§4.3)', () => {
 describe('web-search refusals (§3.2 item 2)', () => {
   for (const [file, r] of refusals) it(`${file} conforms`, () => expect(checkRefusal(r)).toEqual([]))
 
-  it('cover snake_case, tenant, historyLength, a continuation, every push-config spelling, blocking, returnImmediately, a method and a version', () => {
+  // historyLength, returnImmediately: true and ListTasks are A2A 1.0's own requests, so they are served, not refused
+  it('cover snake_case, tenant, a continuation, every push-config spelling, blocking, a method and a version', () => {
     const text = refusals.map(([, r]) => JSON.stringify(r)).join('\n')
-    for (const key of ['message_id', 'task_id', 'tenant', 'historyLength', 'history_length', '"taskId"', 'pushNotificationConfig', 'push_notification_config', 'taskPushNotificationConfig', 'task_push_notification_config', 'blocking', '"returnImmediately":true', 'return_immediately']) {
+    for (const key of ['message_id', 'task_id', 'tenant', 'history_length', '"taskId"', 'pushNotificationConfig', 'push_notification_config', 'taskPushNotificationConfig', 'task_push_notification_config', 'blocking', 'return_immediately']) {
       expect(text.replace(/\s/g, '')).toContain(key)
     }
-    expect(refusals.map(([, r]) => r.request.method)).toEqual(expect.arrayContaining(['Search', 'message/send', 'ListTasks']))
+    expect(refusals.map(([, r]) => r.request.method)).toEqual(expect.arrayContaining(['Search', 'message/send', 'CreateTaskPushNotificationConfig']))
     expect(refusals.filter(([, r]) => r.error.code === -32009)).toHaveLength(3)
   })
 

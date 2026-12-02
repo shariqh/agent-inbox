@@ -137,19 +137,26 @@ describe('the official a2a CLI calls web search through its front door (#532)', 
     expect(res.headers['www-authenticate']).toBe('Bearer')
   })
 
-  // by design (web search design §3.2): one call, one task, no history, no tenant, no other method
+  // by design (web search design §3.2): one call, one task, no tenant, no request metadata, no client contextId
   it.each([
-    ['--history 5', cliSend('SendMessage', { configuration: { historyLength: 5 } })],
-    ['--async', cliSend('SendMessage', { configuration: { returnImmediately: true } })],
     ['--tenant t1', cliSend('SendMessage', { tenant: 't1' })],
     ['--context-id c1', cliSend('SendMessage', {}, { contextId: 'c1' })],
     ['--metadata (on the request, not the message)', cliSend('SendMessage', { metadata: { [EXTENSION]: { mode: 'sources' } } })],
-    ['task get --history 3', { jsonrpc: '2.0', method: 'GetTask', params: { id: 't', historyLength: 3 }, id: '1' }],
-    ['task list', { jsonrpc: '2.0', method: 'ListTasks', params: {}, id: '1' }],
-    ['task subscribe', { jsonrpc: '2.0', method: 'SubscribeToTask', params: { id: 't' }, id: '1' }],
   ])('refuses `a2a %s` with -32602 before the SDK', async (_flag, body) => {
     const { port } = await frontDoor()
     expect(JSON.parse((await post(port, body)).body).error.code).toBe(-32602)
+  })
+
+  // A2A 1.0 §3.2.2, §3.2.4, §3.1.4 and §3.1.6: these are the spec's own requests, so they are served
+  it('answers `a2a --history 5`, `--async`, `task list`, and `task get --history 3` and `task subscribe` with TaskNotFoundError for an unknown task', async () => {
+    const { port } = await frontDoor()
+    expect(JSON.parse((await post(port, cliSend('SendMessage', { configuration: { historyLength: 5 } }))).body).result.task.status.state).toBe('TASK_STATE_COMPLETED')
+    const later = JSON.parse((await post(port, cliSend('SendMessage', { configuration: { returnImmediately: true } }))).body).result.task
+    expect(later.status.state).toMatch(/SUBMITTED|WORKING|COMPLETED/)
+    const listed = JSON.parse((await post(port, { jsonrpc: '2.0', method: 'ListTasks', params: {}, id: '1' })).body).result
+    expect(listed).toMatchObject({ nextPageToken: '', pageSize: 50, totalSize: 2 })
+    expect(JSON.parse((await post(port, { jsonrpc: '2.0', method: 'GetTask', params: { id: 't', historyLength: 3 }, id: '1' })).body).error.code).toBe(-32001)
+    expect(JSON.parse((await post(port, { jsonrpc: '2.0', method: 'SubscribeToTask', params: { id: 't' }, id: '1' }, true)).body).error.code).toBe(-32001)
   })
 
   it.skipIf(!CLI)('works with the CLI itself, the token from a file through a credential helper', async () => {

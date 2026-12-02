@@ -243,8 +243,13 @@ export function checkRefusal(refusal: unknown): string[] {
   const error = obj(r.error)
   const badVersion = !VERSION.test(String(obj(r.headers)['A2A-Version'] ?? ''))
   if (typeof r.name !== 'string') return ['name']
-  if (badVersion) return error.code === -32009 ? [] : ['a wrong version is -32009']
-  if (error.code !== -32602) return ['refused with -32602']
+  // A2A 1.0 §9.5: an A2A error (-32001 to -32009) carries a google.rpc.ErrorInfo in `data`
+  const info = list(error.data).map(obj).some((d) => d['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo' && d.domain === 'a2a-protocol.org')
+  const a2a = typeof error.code === 'number' && error.code <= -32001 && error.code >= -32009
+  if (badVersion) return error.code === -32009 && info ? [] : ['a wrong version is -32009 with its ErrorInfo']
+  // JSON-RPC's own refusals, or the A2A errors the front door answers itself
+  if (![-32600, -32601, -32602, -32001, -32003, -32004, -32005].includes(error.code as number)) return ['refused with a JSON-RPC or A2A error code']
+  if (a2a && !info) return ['an A2A error carries its ErrorInfo']
   return checkRequest(req).length ? [] : ['the request would be accepted']
 }
 

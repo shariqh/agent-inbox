@@ -32,21 +32,24 @@ apps like this, this feature may change.
 
 ## Setting it up
 
-Connecting needs the released Mac app, which carries Agent Inbox's own Google client. A Linux package
-or a build from source can't connect yet: there Settings says "This build can’t connect to Google
-Drive. The released Mac app can."
+Connecting needs the released Mac app, which carries Agent Inbox's own Google client and is the one
+app Google's answer can come back to. A Linux package or a build from source can't connect yet: there
+Settings says "This build can’t connect to Google Drive. The released Mac app can."
 
 Agent Inbox signs in to Google in your browser. You can do it on the Mac that holds the Inbox or on a
-paired Mac; the browser opens on the Mac you are sitting at.
+paired Mac; the browser opens on the Mac you are sitting at. There is nothing to paste or set up first.
 
 1. In Agent Inbox, open Settings → Shared location and press **Connect Google Drive**.
    Expect: your browser opens at Google's sign-in, and Settings says "Finish in your browser: choose
-   your Google account, then Allow." with the time the sign-in waits until (10 minutes).
+   your Google account, press Allow, then let the browser open Agent Inbox." with the time the
+   sign-in waits until (10 minutes).
 2. In the browser, choose the Google account whose Drive should hold the copies, for example
    `owner@example.com`, and press **Allow**.
-   Expect: the browser tab says "You can close this tab and go back to Agent Inbox.", and Settings
-   says "Connected as owner@example.com" within a few seconds.
-3. Tick the projects whose files may be copied, or **All projects**.
+   Expect: the browser asks whether to open Agent Inbox.
+3. Let the browser open Agent Inbox.
+   Expect: Agent Inbox comes to the front, and Settings says "Connected as owner@example.com" within
+   a few seconds.
+4. Tick the projects whose files may be copied, or **All projects**.
    Expect, within a minute: a folder "Agent Inbox" in your Drive with a folder for each ticked
    project, and a "shared" count in Settings.
 
@@ -76,15 +79,14 @@ Connecting again later makes a new Agent Inbox folder.
   that web links open in a browser on the Mac you are sitting at (on the Mac that holds the Inbox,
   Settings → Links chooses which browser), then press **Connect Google Drive** again.
 - "Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.": the app on this Mac could
-  not start listening for Google's answer. Press **Connect Google Drive** again; if it keeps saying
+  not get ready to take Google's answer. Press **Connect Google Drive** again; if it keeps saying
   so, quit and reopen Agent Inbox.
+- Google's page said Allow, but Agent Inbox still waits: the browser did not open Agent Inbox. Press
+  **Cancel**, then **Connect Google Drive** again, and this time let the browser open Agent Inbox.
 - "Update Agent Inbox on this Mac to connect from here.": this paired Mac's app is older than the
   browser sign-in. Update it, or connect from the Mac that holds the Inbox.
 - "The sign-in ran out before it was finished. Connect again.": the browser was not finished within
   10 minutes.
-- "The sign-in was interrupted on this Mac. Connect again.": another program on the Mac you are
-  sitting at asked for the sign-in's address too, so Agent Inbox ended the sign-in. Press **Connect
-  Google Drive** again.
 - "That sign-in was replaced by a newer one. Connect again.": Connect was pressed again, here or on
   another Mac, before this sign-in came back. Finish the newer one, or connect again.
 - "Sign-in was refused on Google’s page.": Deny was pressed on Google's page.
@@ -109,5 +111,6 @@ Connecting again later makes a new Agent Inbox folder.
   Security → Third-party access.
 
 `AGENT_INBOX_SHARED_TEST` points Agent Inbox at a stand-in for Google, for tests only; the packaged
-app ignores it. With it, no browser is opened, and `AGENT_INBOX_SHARED_TEST_BUILT_IN=1` gives a
-made-up built-in client that only the stand-in knows.
+app ignores it. With it, no browser is opened, `AGENT_INBOX_SHARED_TEST_BUILT_IN=1` gives a made-up
+client that only the stand-in knows, and the app prints the port of a test door in its log, where a
+test hands it the link the stand-in answers.

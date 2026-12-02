@@ -361,7 +361,11 @@ there (or still `0755`, as an unprivileged extraction may leave it), and nothing
 `scripts/assemble-macos-release.mjs` enforces this order:
 
 1. Copy the verified thin app, which keeps the tree its report binds, and mark the copy
-   provisional.
+   provisional. Declare in the copy's `Info.plist` the link scheme of the shared location's
+   Google sign-in: one `CFBundleURLTypes` entry, derived from the client ID in the copy's own
+   `release/google-client.json`, or none when that ID is empty (the thin app's packager step
+   writes the same entry). The client is public and has no secret, so no release secret or
+   workflow step carries it.
 2. Sign every Mach-O in the portable runtime tree. It must hold exactly two, `bin/node`
    and `better_sqlite3.node`; any other Mach-O, such as the `test_extension.node` releases
    before #291 signed, is refused before anything is signed.

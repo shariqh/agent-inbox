@@ -4,18 +4,35 @@
 // so src/shared-google.ts runs unchanged against it through AGENT_INBOX_SHARED_TEST.
 //
 // Deliberately NOT named *.test.ts: it is imported, never collected. test/fake-google-cli.ts starts
-// one by hand. Its own hooks live under /_ (state, failure rules, approving a code); the viewer never
-// calls them.
+// one by hand. Its own hooks live under /_ (state, failure rules, approving a sign-in); the viewer
+// never calls them.
+//
+// The sign-in is Google's for an iOS-type client: GET /o/oauth2/v2/auth records a well-formed request
+// (its redirect_uri exactly the client's reversed-ID link; a loopback address is refused, as Google
+// refuses it for this type) and answers a small page; /_approve and /_deny then answer the link the
+// browser would be sent to, with a code (or error=access_denied) and the state. They fetch nothing: the
+// stand-in cannot follow a link with a custom scheme, so a test hands the link to Electron main's
+// handler itself. The token endpoint's authorization_code grant checks the code (one use, 10 minutes),
+// the redirect, the client, and the verifier against the recorded challenge. No client has a secret;
+// the field names of every exchange and refresh are recorded, so a test can see none was sent.
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-export const FAKE_CLIENT = Object.freeze({ id: '123-fake.apps.googleusercontent.com', secret: 'fake-secret' })
+/** The made-up client that AGENT_INBOX_SHARED_TEST_BUILT_IN=1 gives an unpackaged app (electron/google-client.cjs): the one client the stand-in knows. */
+export const FAKE_BUILT_IN = Object.freeze({
+  id: '1234567890-agentinbox.apps.googleusercontent.com',
+  redirect: 'com.googleusercontent.apps.1234567890-agentinbox:/oauth2redirect',
+})
+// each client and its one redirect link
+const CLIENTS = new Map<string, string>([[FAKE_BUILT_IN.id, FAKE_BUILT_IN.redirect]])
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const FOLDER = 'application/vnd.google-apps.folder'
+const CODE_LIFE_MS = 10 * 60_000
+const BASE64URL_43 = /^[A-Za-z0-9_-]{43}$/
 
 /** Which request a failure rule catches. */
-export type FakeRoute = 'device' | 'token' | 'revoke' | 'about' | 'folder' | 'get' | 'start' | 'patch' | 'put'
+export type FakeRoute = 'auth' | 'token' | 'revoke' | 'about' | 'folder' | 'get' | 'start' | 'patch' | 'put'
 /** The next `count` requests to `route` answer `status` with `error` (or, without a status, are served with these fields replaced; null drops one). */
 export interface FailRule {
   route: FakeRoute
@@ -27,6 +44,9 @@ export interface FailRule {
   range?: string
   link?: string | null
   md5?: string | null
+  /** the token endpoint's code exchange: its refresh token dropped (null), or its scope replaced */
+  refresh_token?: null
+  scope?: string
 }
 
 interface FakeFile {
@@ -41,7 +61,9 @@ interface FakeFile {
   revisions: number
   bytes: Buffer | null
 }
-interface Device { code: string; userCode: string; status: 'pending' | 'approved' | 'denied' | 'expired' | 'used' }
+// a recorded sign-in request, and a code it was approved with
+interface Authorization { clientId: string; redirectUri: string; state: string; challenge: string; status: 'pending' | 'approved' | 'denied' | 'expired' }
+interface Code { auth: Authorization; at: number; status: 'issued' | 'used' | 'expired' }
 // `done` is the file a finished session made, which a status query answers with
 interface Session { fileId: string | null; name: string; parents: string[]; mime: string; length: number; done?: string }
 export interface FakeState {
@@ -50,13 +72,28 @@ export interface FakeState {
   refresh_tokens: number
   /** method and path of each request, and whether it carried an Authorization header (never its value) */
   log: Array<{ method: string; path: string; bearer: boolean }>
+  /** each sign-in request's query parameters, as received */
+  authorizations: Array<Record<string, string>>
+  /** each code exchange's form field names, as received */
+  exchanges: string[][]
+  /** each refresh's form field names, as received */
+  refreshes: string[][]
+  /** each code exchange's PKCE verifier, as received, so a test can look for it where it must not be */
+  verifiers: string[]
 }
 export interface FakeGoogle {
   url: string
   state(): FakeState
   fail(rule: FailRule): void
-  approve(userCode: string): void
-  deny(userCode: string): void
+  /**
+   * Allows a recorded sign-in (by state, else the newest pending one) with a new code, and answers the
+   * link the browser would be sent to, `<redirect_uri>?code=…&state=…`; null when no sign-in was pending.
+   * It fetches nothing.
+   */
+  approve(state?: string): string | null
+  /** as approve, with `?error=access_denied&state=…` */
+  deny(state?: string): string | null
+  /** pending sign-ins and codes not yet exchanged run out */
   expire(): void
   revokeAll(): void
   trash(id: string): void
@@ -68,8 +105,14 @@ export interface FakeGoogle {
 
 export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Promise<FakeGoogle> {
   let url = ''
-  let devices = new Map<string, Device>()
-  let refreshTokens = new Set<string>()
+  let auths: Authorization[] = []
+  let authLog: Array<Record<string, string>> = []
+  let exchanges: string[][] = []
+  let refreshes: string[][] = []
+  let verifiers: string[] = []
+  let codes = new Map<string, Code>()
+  // each refresh token, and the client it was issued to
+  let refreshTokens = new Map<string, string>()
   let accessTokens = new Map<string, string>()
   let files = new Map<string, FakeFile>()
   let sessions = new Map<string, Session>()
@@ -80,20 +123,33 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
 
   const api = {
     fail: (rule: FailRule) => { rules.push({ ...rule }) },
-    approve: (userCode: string) => setDevice(userCode, 'approved'),
-    deny: (userCode: string) => setDevice(userCode, 'denied'),
-    expire: () => { for (const d of devices.values()) if (d.status === 'pending') d.status = 'expired' },
-    revokeAll: () => { refreshTokens = new Set(); accessTokens = new Map() },
+    approve: (state?: string) => playBrowser(state, 'approved'),
+    deny: (state?: string) => playBrowser(state, 'denied'),
+    expire: () => {
+      for (const a of auths) if (a.status === 'pending') a.status = 'expired'
+      for (const c of codes.values()) if (c.status === 'issued') c.status = 'expired'
+    },
+    revokeAll: () => { refreshTokens = new Map(); accessTokens = new Map() },
     // binning a folder bins what is in it: `trashedNow` reads a file as binned when it or a folder above it is
     trash: (id: string) => { const f = files.get(id); if (f) f.trashed = true },
     account: (a: { id: string | null; email: string | null }) => { who = { ...a } },
     reset: () => {
-      devices = new Map(); refreshTokens = new Set(); accessTokens = new Map(); files = new Map(); sessions = new Map()
+      auths = []; authLog = []; exchanges = []; refreshes = []; verifiers = []; codes = new Map(); refreshTokens = new Map(); accessTokens = new Map(); files = new Map(); sessions = new Map()
       rules = []; log = []; who = { id: 'perm-owner', email: 'owner@example.com' }
     },
   }
-  function setDevice(userCode: string, status: Device['status']) {
-    for (const d of devices.values()) if (d.userCode === userCode && d.status === 'pending') d.status = status
+  function playBrowser(state: string | undefined, status: 'approved' | 'denied'): string | null {
+    const auth = state === undefined ? auths.filter((a) => a.status === 'pending').at(-1) : auths.find((a) => a.state === state && a.status === 'pending')
+    if (!auth) return null
+    auth.status = status
+    const query = new URLSearchParams()
+    if (status === 'approved') {
+      const code = token('code')
+      codes.set(code, { auth, at: Date.now(), status: 'issued' })
+      query.set('code', code)
+    } else query.set('error', 'access_denied')
+    query.set('state', auth.state)
+    return `${auth.redirectUri}?${query}`
   }
   function trashedNow(f: FakeFile, seen = new Set<string>()): boolean {
     if (f.trashed) return true
@@ -107,6 +163,10 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       files: all.filter((f) => f.mimeType !== FOLDER).map(({ bytes: _bytes, ...f }) => ({ ...f, trashed: trashedNow(files.get(f.id)!) })),
       refresh_tokens: refreshTokens.size,
       log: log.map((entry) => ({ ...entry })),
+      authorizations: authLog.map((entry) => ({ ...entry })),
+      exchanges: exchanges.map((keys) => [...keys]),
+      refreshes: refreshes.map((keys) => [...keys]),
+      verifiers: [...verifiers],
     }
   }
   /** the first rule for this route, used up by one request */
@@ -161,7 +221,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     const route = routeOf(method, path)
     if (!route) return send(res, 404, { error: 'no_route' })
     const rule = takeRule(route)
-    const oauth = route === 'device' || route === 'token' || route === 'revoke'
+    const oauth = route === 'token' || route === 'revoke'
     if (rule?.status !== undefined) {
       const headers: Record<string, string> = typeof rule.location === 'string' ? { location: rule.location } : {}
       if (rule.range !== undefined) headers.range = rule.range
@@ -169,37 +229,44 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
       return send(res, rule.status, { error: { code: rule.status, message: 'fake', errors: [{ reason: rule.error ?? 'fake' }] } }, headers)
     }
 
-    if (route === 'device') {
-      const f = form(body)
-      if (f.get('client_id') !== FAKE_CLIENT.id) return oauthError(res, 401, 'invalid_client')
-      if (f.get('scope') !== SCOPE) return oauthError(res, 400, 'invalid_scope')
-      const device: Device = { code: token('device'), userCode: randomBytes(4).toString('hex').toUpperCase(), status: 'pending' }
-      devices.set(device.code, device)
-      return send(res, 200, { device_code: device.code, user_code: device.userCode, verification_url: `${url}/device`, expires_in: 1800, interval: 5 })
+    if (route === 'auth') {
+      const query = Object.fromEntries(target.searchParams)
+      authLog.push(query)
+      const problem = authProblem(target.searchParams)
+      if (problem !== null) return page(res, 400, `Bad sign-in request: ${problem}`)
+      auths.push({ clientId: query.client_id!, redirectUri: query.redirect_uri!, state: query.state!, challenge: query.code_challenge!, status: 'pending' })
+      return page(res, 200, 'Sign in to the stand-in for Google, then Allow.')
     }
     if (route === 'token') {
       const f = form(body)
-      if (f.get('client_id') !== FAKE_CLIENT.id || f.get('client_secret') !== FAKE_CLIENT.secret) return oauthError(res, 401, 'invalid_client')
+      const clientId = f.get('client_id') ?? ''
       const grant = f.get('grant_type')
+      if (grant === 'refresh_token') refreshes.push([...f.keys()].sort())
+      if (!CLIENTS.has(clientId)) return oauthError(res, 401, 'invalid_client')
       if (grant === 'refresh_token') {
         const refresh = f.get('refresh_token') ?? ''
-        if (!refreshTokens.has(refresh)) return oauthError(res, 400, 'invalid_grant')
+        if (refreshTokens.get(refresh) !== clientId) return oauthError(res, 400, 'invalid_grant')
         const access = token('access')
         accessTokens.set(access, refresh)
         return send(res, 200, { access_token: access, expires_in: 3599, scope: SCOPE, token_type: 'Bearer' })
       }
-      if (grant !== 'urn:ietf:params:oauth:grant-type:device_code') return oauthError(res, 400, 'unsupported_grant_type')
-      const device = devices.get(f.get('device_code') ?? '')
-      if (!device || device.status === 'used') return oauthError(res, 400, 'invalid_grant')
-      if (device.status === 'pending') return oauthError(res, 428, 'authorization_pending')
-      if (device.status === 'denied') return oauthError(res, 403, 'access_denied')
-      if (device.status === 'expired') return oauthError(res, 400, 'expired_token')
-      device.status = 'used'
+      if (grant !== 'authorization_code') return oauthError(res, 400, 'unsupported_grant_type')
+      exchanges.push([...f.keys()].sort())
+      verifiers.push(f.get('code_verifier') ?? '')
+      const code = codes.get(f.get('code') ?? '')
+      if (!code || code.status !== 'issued' || Date.now() - code.at > CODE_LIFE_MS) return oauthError(res, 400, 'invalid_grant')
+      // one use, whatever the outcome
+      code.status = 'used'
+      const challenge = createHash('sha256').update(f.get('code_verifier') ?? '').digest('base64url')
+      if (code.auth.clientId !== clientId || code.auth.redirectUri !== f.get('redirect_uri') || code.auth.challenge !== challenge) return oauthError(res, 400, 'invalid_grant')
       const refresh = token('refresh')
       const access = token('access')
-      refreshTokens.add(refresh)
+      refreshTokens.set(refresh, clientId)
       accessTokens.set(access, refresh)
-      return send(res, 200, { access_token: access, expires_in: 3599, refresh_token: refresh, scope: SCOPE, token_type: 'Bearer' })
+      const answer: Record<string, unknown> = { access_token: access, expires_in: 3599, refresh_token: refresh, scope: SCOPE, token_type: 'Bearer' }
+      if (rule?.refresh_token === null) delete answer.refresh_token
+      if (rule?.scope !== undefined) answer.scope = rule.scope
+      return send(res, 200, answer)
     }
     if (route === 'revoke') {
       const refresh = form(body).get('token') ?? ''
@@ -286,7 +353,7 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
   }
 
   function routeOf(method: string, path: string): FakeRoute | null {
-    if (method === 'POST' && path === '/device/code') return 'device'
+    if (method === 'GET' && path === '/o/oauth2/v2/auth') return 'auth'
     if (method === 'POST' && path === '/token') return 'token'
     if (method === 'POST' && path === '/revoke') return 'revoke'
     if (method === 'GET' && path === '/drive/v3/about') return 'about'
@@ -298,14 +365,39 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     return null
   }
 
+  // a sign-in request's first fault, by parameter name; null when it is well formed
+  function authProblem(q: URLSearchParams): string | null {
+    const once = (name: string) => q.getAll(name).length === 1
+    const checks: Array<[string, (v: string) => boolean]> = [
+      ['client_id', (v) => CLIENTS.has(v)],
+      // exactly the client's own link: Google refuses a loopback address for this client type
+      ['redirect_uri', (v) => CLIENTS.has(q.get('client_id') ?? '') && v === CLIENTS.get(q.get('client_id')!)],
+      ['response_type', (v) => v === 'code'],
+      ['scope', (v) => v === SCOPE],
+      ['code_challenge', (v) => BASE64URL_43.test(v)],
+      ['code_challenge_method', (v) => v === 'S256'],
+      ['state', (v) => v !== ''],
+      ['access_type', (v) => v === 'offline'],
+      ['prompt', (v) => v === 'consent'],
+    ]
+    for (const [name, ok] of checks) if (!once(name) || !ok(q.get(name)!)) return name
+    return null
+  }
+  function page(res: ServerResponse, status: number, words: string) {
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' })
+    res.end(`<!doctype html><title>Stand-in for Google</title><p>${words}</p>`)
+  }
+
   function hook(method: string, path: string, body: Buffer, res: ServerResponse) {
     if (method === 'GET' && path === '/_state') return send(res, 200, state())
     if (method !== 'POST') return send(res, 404, { error: 'no_route' })
     const value = json(body) ?? {}
     const text = (key: string) => (typeof value[key] === 'string' ? (value[key] as string) : '')
     if (path === '/_fail') api.fail(value as unknown as FailRule)
-    else if (path === '/_approve') api.approve(text('user_code'))
-    else if (path === '/_deny') api.deny(text('user_code'))
+    else if (path === '/_approve' || path === '/_deny') {
+      const link = (path === '/_approve' ? api.approve : api.deny)(text('state') || undefined)
+      return send(res, 200, link === null ? { ok: false } : { ok: true, link })
+    }
     else if (path === '/_expire') api.expire()
     else if (path === '/_revoke-all') api.revokeAll()
     else if (path === '/_trash') api.trash(text('id'))
@@ -333,4 +425,25 @@ export async function startFakeGoogle({ port = 0 }: { port?: number } = {}): Pro
     bytes: (id: string) => files.get(id)?.bytes ?? null,
     close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()) }),
   }
+}
+
+/** The query of a link the stand-in answered, as the page would hand it to finish. */
+export const linkQuery = (link: string): Record<string, string> => Object.fromEntries(new URLSearchParams(link.slice(link.indexOf('?') + 1)))
+
+/**
+ * A hub test's whole sign-in, playing the page, the sitting Mac and the browser: Connect (with `body`,
+ * `{}` unless a test sends another), the browser's request to the sign-in page, the stand-in's Allow
+ * (or Deny), then finish with what the link brought back. Answers what finish answered.
+ */
+export async function signInThrough(
+  fake: FakeGoogle, shared: { connect(body: unknown): Promise<unknown>; finish(body: unknown): Promise<unknown> },
+  body: Record<string, unknown> = {}, how: 'approve' | 'deny' = 'approve',
+): Promise<unknown> {
+  const started = await shared.connect(body) as { ok: boolean; auth_url?: string; reason?: string }
+  if (!started.ok || started.auth_url === undefined) throw new Error(`Connect refused: ${started.reason}`)
+  const page = await fetch(started.auth_url)
+  await page.body?.cancel()
+  if (page.status !== 200) throw new Error(`the stand-in refused the sign-in request (${page.status})`)
+  const link = fake[how](new URL(started.auth_url).searchParams.get('state')!)
+  return shared.finish(linkQuery(link!))
 }

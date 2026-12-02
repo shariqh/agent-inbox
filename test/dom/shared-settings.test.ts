@@ -3,37 +3,73 @@
 //
 // Every status the page reads is the real route's answer: the real service (src/shared-location.ts)
 // behind the real viewer, signed in against the loopback stand-in for Google (test/fake-google.ts)
-// with the test vault, in scratch folders. The service's sign-in poll is injected, so it runs only
-// when a test fires it; the page's own 3 s poll runs on the harness's fake clock.
+// with the test vault, in scratch folders. The sitting Mac's app is a stand-in bridge (`mainSide`):
+// it begins the wait, fetches the address the page gives it from the stand-in for Google, takes the
+// redirect link the stand-in answers on Allow or Deny, and answers what main's link handler would. The
+// page's own 3 s poll runs on the harness's fake clock. Presses are real input events.
+import { writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem, recordSharedCards, setSharedConnection, setSharedFolders, takeSharedDayToken, updateSharedCopy, upsertBoard } from '../../src/store.js'
 import { createSharedLocation, hubDay, type SharedLocation } from '../../src/shared-location.js'
 import { googleDrive, testEndpoints } from '../../src/shared-google.js'
-import { testVault, type Vault } from '../../src/shared-vault.js'
-import { FAKE_CLIENT, startFakeGoogle, type FakeGoogle } from '../fake-google.js'
+import { readSealedFile, SEALED_FILE, testVault, type Vault } from '../../src/shared-vault.js'
+import { FAKE_BUILT_IN, linkQuery, startFakeGoogle, type FakeGoogle } from '../fake-google.js'
 import { scratchDir } from '../scratch.js'
-import { bootApp, buttonLabelled, click, freshDb, settle, type, useDomTest } from './harness.js'
+import { bootApp, buttonLabelled, click, freshDb, settle, useDomTest } from './harness.js'
 import { SHARED_REASONS } from '../../public/shared-settings.js'
 
 useDomTest()
 
 const realFetch = globalThis.fetch
 const GATE = 'c0ffee'.repeat(10) + 'abcd'
-const FOUR = new Set(['GET /api/shared-location', 'POST /api/shared-location/connect', 'POST /api/shared-location/disconnect', 'POST /api/shared-location/projects'])
+const FIVE = new Set(['GET /api/shared-location', 'POST /api/shared-location/connect', 'POST /api/shared-location/finish', 'POST /api/shared-location/disconnect', 'POST /api/shared-location/projects'])
+// a build with no built-in client: one sentence, and no control
+const CANT = 'This build can’t connect to Google Drive. The released Mac app can.'
+const RECONNECT = 'Google needs you to connect again. Copies wait until you do.'
+const FINISH = 'Finish in your browser: choose your Google account, press Allow, then let the browser open Agent Inbox.'
 let fake: FakeGoogle
-beforeAll(async () => { fake = await startFakeGoogle() })
-afterAll(async () => { await fake.close() })
-beforeEach(async () => { await realFetch(`${fake.url}/_reset`, { method: 'POST' }) })
+beforeAll(async () => {
+  fake = await startFakeGoogle()
+})
+afterAll(async () => {
+  await fake.close()
+})
+beforeEach(async () => {
+  await plain('POST', `${fake.url}/_reset`)
+})
+
+/**
+ * One request to the stand-in on a connection of its own, answering its status. Under the page's fake
+ * clock a pooled fetch that reuses a kept-alive socket waits for the server to drop it (5 s).
+ */
+function plain(method: 'GET' | 'POST', url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(url, { method, agent: false }, (res) => {
+      res.resume()
+      res.on('end', () => resolve(res.statusCode ?? 0))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
 
 let db: Database.Database | null = null
 // what a test makes the page read instead of the status route's own body, which it is applied to
 let rewrite: ((answer: Record<string, unknown>) => Record<string, unknown>) | null = null
+// the order of the sitting Mac's calls and the page's sign-in POSTs
+let order: string[] = []
+// the hub's answers to connect, as the page received them
+let connectAnswers: Array<Record<string, unknown>> = []
 afterEach(() => {
   db?.close()
   db = null
   rewrite = null
+  order = []
+  connectAnswers = []
   Reflect.deleteProperty(window, 'agentInboxShared')
   Reflect.deleteProperty(window, 'agentInboxDesk')
 })
@@ -48,14 +84,14 @@ async function until(read: () => unknown, label: string): Promise<void> {
   throw new Error(`timed out waiting for ${label}`)
 }
 
-interface Rig { shared: SharedLocation; dir: string; poll(): Promise<void> }
+interface Rig { shared: SharedLocation; dir: string; expire(): void }
 /** A real service; `dir` given, a second one on the same database and sealed file. */
-function rig(vault: Vault = testVault(), dir?: string): Rig {
+function rig(vault: Vault = testVault(), dir?: string, builtIn: { id: string; redirect: string } | null = FAKE_BUILT_IN): Rig {
   if (dir === undefined) db = freshDb()
   const timers: Array<{ fn: () => void; live: boolean }> = []
-  const at = dir ?? scratchDir('shared-ui-dom-')
+  const at = dir ?? scratchDir('bsi-page-')
   const shared = createSharedLocation({
-    db: db!, dir: at, vault, provider: googleDrive(testEndpoints(fake.url), realFetch), endpoints: 'test',
+    db: db!, dir: at, vault, provider: googleDrive(testEndpoints(fake.url), realFetch), endpoints: 'test', builtIn,
     schedule: (fn) => {
       const timer = { fn, live: true }
       timers.push(timer)
@@ -65,38 +101,112 @@ function rig(vault: Vault = testVault(), dir?: string): Rig {
   return {
     shared,
     dir: at,
-    async poll() {
-      const timer = timers.find((t) => t.live)!
-      timer.live = false
-      const was = shared.state()
-      timer.fn()
-      await until(() => shared.state() !== was || shared.status().problem !== null || timers.some((t) => t.live), 'the sign-in poll')
+    // the hub's 10 minutes for a sign-in run out
+    expire() {
+      for (const timer of timers.filter((t) => t.live)) {
+        timer.live = false
+        timer.fn()
+      }
     },
   }
 }
+const builtInRig = () => rig()
+/** A build with no built-in client; `dir` given, on the same database and sealed file. */
+const noClientRig = (dir?: string) => rig(testVault(), dir, null)
 
+/** Waits for work that runs on real I/O, turning the fake clock meanwhile (the service's fetch needs it). */
+async function driven<T>(work: Promise<T>): Promise<T> {
+  let done = false
+  const settled = work.finally(() => { done = true })
+  await until(() => done, 'the service')
+  return settled
+}
+
+/** A whole sign-in on the service alone, playing the browser, with the built-in client. */
 async function connected(r: Rig): Promise<void> {
-  await r.shared.connect({ client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret })
-  fake.approve(r.shared.status().code!.user_code)
-  await r.poll()
+  const started = await r.shared.connect({}) as { auth_url: string }
+  await plain('GET', started.auth_url)
+  const back = fake.approve(new URL(started.auth_url).searchParams.get('state')!)
+  await driven(r.shared.finish(linkQuery(back!)))
   expect(r.shared.state()).toBe('connected')
 }
 
+type Answer = Record<string, unknown> | null
+/**
+ * The sitting Mac's app, as its bridge answers: `begin` says true; `open` fetches the address from the
+ * stand-in for Google, has it Allow or Deny (`approve`, `deny`) and answers what the redirect link it
+ * hands back carries, answers a fixed value, or holds until the test calls `release` or the page calls
+ * `signInCancel`.
+ */
+function mainSide(opts: { begin?: () => unknown; open?: 'approve' | 'deny' | 'hold' | Answer } = {}) {
+  const how = opts.open === undefined ? 'approve' : opts.open
+  const opened: string[] = []
+  let waiting: ((answer: Answer) => void) | null = null
+  let address: string | null = null
+  const play = async (url: string, as: 'approve' | 'deny'): Promise<Answer> => {
+    if (await plain('GET', url) !== 200) return { problem: 'bad_url' }
+    const link = fake[as](new URL(url).searchParams.get('state')!)
+    if (!link?.startsWith(`${FAKE_BUILT_IN.redirect}?`)) return { problem: 'bad_url' }
+    const query = new URLSearchParams(linkQuery(link))
+    return query.has('code') ? { code: query.get('code'), state: query.get('state') } : { error: query.get('error') === 'access_denied' ? 'access_denied' : 'other' }
+  }
+  return {
+    opened,
+    signInBegin: vi.fn(async (...args: unknown[]) => {
+      order.push('begin')
+      if (args.length > 0) return false
+      return opts.begin ? opts.begin() : true
+    }),
+    signInOpen: vi.fn((url: string) => {
+      order.push('open')
+      opened.push(url)
+      address = url
+      return new Promise<Answer>((resolve) => {
+        waiting = resolve
+        if (how === 'approve' || how === 'deny') void play(url, how).then(resolve)
+        else if (how !== 'hold') resolve(how)
+      })
+    }),
+    signInCancel: vi.fn(async () => {
+      order.push('cancel')
+      waiting?.({ problem: 'cancelled' })
+      waiting = null
+      return null
+    }),
+    /** the held sign-in: the browser comes back (approve or deny), or `open` answers this */
+    async release(as: 'approve' | 'deny' | Answer) {
+      const resolve = waiting!
+      waiting = null
+      resolve(as === 'approve' || as === 'deny' ? await play(address!, as) : as)
+    },
+  }
+}
+type Main = ReturnType<typeof mainSide>
+
 interface Seen { method: string; path: string; gate: string | null; body: string | null }
-async function boot(r: Rig, { gate = true, paired = false }: { gate?: boolean; paired?: boolean } = {}) {
+async function boot(r: Rig, { gate = true, paired = false, main = mainSide() }: { gate?: boolean; paired?: boolean; main?: Main | null } = {}) {
   const seen: Seen[] = []
-  if (gate) Object.defineProperty(window, 'agentInboxShared', { configurable: true, value: { gate: vi.fn(async () => GATE) } })
+  const signIn = main === null ? {} : { signInBegin: main.signInBegin, signInOpen: main.signInOpen, signInCancel: main.signInCancel }
+  if (gate) Object.defineProperty(window, 'agentInboxShared', { configurable: true, value: { gate: vi.fn(async () => GATE), ...(paired ? {} : signIn) } })
   if (paired) {
     Object.defineProperty(window, 'agentInboxDesk', {
-      configurable: true, value: { connection: async () => ({ mode: 'hub', label: 'MBP', state: 'online', version: null }), onConnection: () => () => {} },
+      configurable: true,
+      value: { connection: async () => ({ mode: 'hub', label: 'MBP', state: 'online', version: null }), onConnection: () => () => {}, ...signIn },
     })
   }
   await bootApp(db!, {
     viewer: paired ? { shared: r.shared, sharedPaired: true } : { shared: r.shared, sharedGate: GATE },
     interceptFetch: async (input, init, next) => {
       const url = new URL(String(input), 'http://127.0.0.1')
-      seen.push({ method: init?.method ?? 'GET', path: url.pathname, gate: new Headers(init?.headers).get('x-agent-inbox-shared'), body: typeof init?.body === 'string' ? init.body : null })
-      if (rewrite === null || (init?.method ?? 'GET') !== 'GET' || url.pathname !== '/api/shared-location') return next()
+      const method = init?.method ?? 'GET'
+      seen.push({ method, path: url.pathname, gate: new Headers(init?.headers).get('x-agent-inbox-shared'), body: typeof init?.body === 'string' ? init.body : null })
+      if (method === 'POST' && (url.pathname.endsWith('/connect') || url.pathname.endsWith('/finish'))) order.push(url.pathname.split('/').pop()!)
+      if (method === 'POST' && url.pathname === '/api/shared-location/connect') {
+        const answered = await next()
+        connectAnswers.push(await answered.clone().json() as Record<string, unknown>)
+        return answered
+      }
+      if (rewrite === null || method !== 'GET' || url.pathname !== '/api/shared-location') return next()
       const answered = await next()
       return new Response(JSON.stringify(rewrite(await answered.json() as Record<string, unknown>)), { status: answered.status, headers: { 'content-type': 'application/json' } })
     },
@@ -109,9 +219,29 @@ async function boot(r: Rig, { gate = true, paired = false }: { gate?: boolean; p
 
 const section = () => document.getElementById('shared-settings')
 const body = () => section()!.querySelector('.shared-body')!
-const lines = () => [...body().querySelectorAll('p')].map((p) => p.textContent)
+// the lines a person sees: none inside a closed disclosure
+const lines = () => [...body().querySelectorAll('p')].filter((p) => !p.closest('details:not([open])')).map((p) => p.textContent)
+const buttons = () => [...body().querySelectorAll('button')].map((b) => b.textContent)
+/** Nothing left of a client a person could type: no field, no disclosure in the body, no word of it. */
+function noClientControls(): void {
+  expect(section()!.querySelectorAll('input:not([type="checkbox"]), textarea, .shared-body details')).toHaveLength(0)
+  expect(section()!.textContent).not.toMatch(/own Google client|Client ID|Client secret|Replace the client|Desktop app/)
+}
+/** A person's press: pointer and mouse down and up, then the click, on a control they can reach. */
+function tap(el: Element | null | undefined): void {
+  if (!el || !document.contains(el)) throw new Error('tap(): no control, or a stale one')
+  const closed = el.parentElement?.closest('details:not([open])')
+  if (closed && el.closest('summary')?.parentElement !== closed) throw new Error('tap(): the control is inside a closed disclosure')
+  if ((el as HTMLButtonElement).disabled) throw new Error('tap(): the control is disabled')
+  const at = { bubbles: true, cancelable: true, composed: true, button: 0, detail: 1 }
+  el.dispatchEvent(new window.PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true }))
+  el.dispatchEvent(new window.MouseEvent('mousedown', at))
+  el.dispatchEvent(new window.PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
+  el.dispatchEvent(new window.MouseEvent('mouseup', at))
+  el.dispatchEvent(new window.MouseEvent('click', at))
+}
 const press = async (label: string) => {
-  click(buttonLabelled(label, section()!))
+  tap(buttonLabelled(label, section()!))
   await until(() => !section()!.querySelector('button:disabled'), `the answer to ${label}`)
   await settle()
 }
@@ -162,8 +292,8 @@ describe('Settings → Shared location', () => {
   })
 
   it('the heading, one line, and a closed What is copied whose opening moves nothing above it', async () => {
-    const r = rig()
-    await boot(r)
+    const r = builtInRig()
+    await boot(r, { main: mainSide({ open: { problem: 'browser' } }) })
     const s = section()!
     const above = [...s.children].slice(0, 2)
     expect(above.map((el) => el.textContent)).toEqual(['Shared location', 'Copies the documents and pictures your cards name to your own Google Drive, so they open on any device.'])
@@ -173,7 +303,7 @@ describe('Settings → Shared location', () => {
     expect(what.querySelector('summary')!.textContent).toBe('What is copied')
     expect(what.querySelector('p')!.textContent).toBe('Only files that an open card of a ticked project names, in that project’s folder, in Downloads, Desktop or Documents, or in a temp folder. Documents and pictures up to 25 MB. They go to a folder named Agent Inbox in your Drive, one folder per project. Agent Inbox can only see the folders and files it makes.')
     expect(s.textContent).not.toContain('Kind: Google Drive')
-    click(what.querySelector('summary'))
+    tap(what.querySelector('summary'))
     what.open = true
     await press('Connect Google Drive')
     expect([...s.children].slice(0, 3)).toEqual([...above, what])
@@ -181,26 +311,22 @@ describe('Settings → Shared location', () => {
     expect(what.open).toBe(true)
   })
 
-  it('sends the gate secret on the four routes only, and never puts it in the page, storage or a log', async () => {
+  it('sends the gate secret on the five routes only, and never puts it in the page, storage or a log', async () => {
     const logs = ['log', 'info', 'warn', 'debug'].map((name) => vi.spyOn(console, name as 'log'))
     const r = rig()
     insertItem(db!, { project: 'alpha', agent: 'claude', stream: 'main', kind: 'question', title: 'Ship it?' })
     const seen = await boot(r)
-    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
     await press('Connect Google Drive')
-    fake.approve(r.shared.status().code!.user_code)
-    await r.poll()
-    await vi.advanceTimersByTimeAsync(3000)
     await until(() => lines().includes('Connected as owner@example.com'), 'connected')
-    click(document.getElementById('shared-all'))
+    await settle()
+    tap(document.getElementById('shared-all'))
     await until(() => posts(seen, 'projects').length === 1, 'the projects POST')
     await settle()
     await press('Disconnect')
     await press('Disconnect')
     const routes = seen.map((s) => `${s.method} ${s.path}`)
-    expect(new Set(routes.filter((route) => FOUR.has(route))).size).toBe(4)
-    for (const s of seen) expect(s.gate, `${s.method} ${s.path}`).toBe(FOUR.has(`${s.method} ${s.path}`) ? GATE : null)
+    expect(new Set(routes.filter((route) => FIVE.has(route))).size).toBe(5)
+    for (const s of seen) expect(s.gate, `${s.method} ${s.path}`).toBe(FIVE.has(`${s.method} ${s.path}`) ? GATE : null)
     // the copies' links are read by the poll, with no secret
     expect(seen.some((s) => s.path === '/api/shared-location/files')).toBe(true)
     const everywhere = [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href,
@@ -208,50 +334,118 @@ describe('Settings → Shared location', () => {
     expect(everywhere).not.toContain(GATE)
   })
 
-  it('no client: the two fields and the help; Connect sends them once, the secret field never fills again; then the code, until approved', async () => {
-    const r = rig()
-    const seen = await boot(r)
-    expect(lines()).toEqual(['Make a Google client of the type “TVs and Limited Input devices” and paste its two values here. The steps are in Agent Inbox’s guide, “Shared location”.'])
-    expect([...body().querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Client ID', 'Client secret'])
-    expect((document.getElementById('shared-client-id') as HTMLInputElement).type).toBe('text')
-    expect((document.getElementById('shared-client-secret') as HTMLInputElement).type).toBe('password')
-    type(document.getElementById('shared-client-id') as HTMLInputElement, 'not a client')
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
+  it('with the app’s client: Connect Google Drive and nothing else; Connect makes the four calls in order, sends an empty body, and connects', async () => {
+    const r = builtInRig()
+    const main = mainSide()
+    const seen = await boot(r, { main })
+    expect(lines()).toEqual([])
+    expect(buttons()).toEqual(['Connect Google Drive'])
+    expect(body().children).toHaveLength(1)
+    noClientControls()
     await press('Connect Google Drive')
-    expect(lines()[0]).toBe('That client ID doesn’t look right: it ends in .apps.googleusercontent.com.')
-    expect((document.getElementById('shared-client-id') as HTMLInputElement).value).toBe('not a client')
-    expect((document.getElementById('shared-client-secret') as HTMLInputElement).value).toBe('')
-    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
-    await press('Connect Google Drive')
-    expect(posts(seen, 'connect')).toEqual([{ client_id: 'not a client', client_secret: FAKE_CLIENT.secret }, { client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret }])
-    const code = r.shared.status().code!
-    expect(lines()).toEqual(['On any device, open this address and enter the code:', code.address, code.user_code, `The code works until ${clock(code.expires_at)}.`])
-    const open = [...section()!.querySelectorAll('a')]
-    expect(open.map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel, a.dataset.linkKind])).toEqual([['Open the address', code.address, '_blank', 'noopener noreferrer', 'web']])
-    expect(buttonLabelled('Cancel', section()!)).not.toBeNull()
-    expect(section()!.querySelector('input')).toBeNull()
-
-    // the status every 3 s while a code waits and Settings is open, and not while it is closed
-    const reads = () => seen.filter((s) => s.method === 'GET' && s.path === '/api/shared-location').length
-    let before = reads()
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(reads()).toBe(before + 1)
-    click(document.getElementById('gear'))
-    await settle()
-    before = reads()
-    await vi.advanceTimersByTimeAsync(9000)
-    expect(reads()).toBe(before)
-    fake.approve(code.user_code)
-    await r.poll()
-    click(document.getElementById('gear'))
     await until(() => lines().includes('Connected as owner@example.com'), 'connected')
-    before = reads()
-    await vi.advanceTimersByTimeAsync(9000)
-    expect(reads()).toBe(before)
+    expect(order).toEqual(['begin', 'connect', 'open', 'finish'])
+    expect(main.signInBegin.mock.calls).toEqual([[]])
+    expect(posts(seen, 'connect')).toEqual([{}])
+    expect(main.opened).toHaveLength(1)
+    // the hub's address, handed to signInOpen exactly as it came
+    expect(connectAnswers).toHaveLength(1)
+    expect(main.signInOpen.mock.calls).toEqual([[connectAnswers[0]!.auth_url]])
+    expect(new URL(main.opened[0]!).searchParams.get('client_id')).toBe(FAKE_BUILT_IN.id)
+    const [finished] = posts(seen, 'finish')
+    expect(Object.keys(finished).sort()).toEqual(['code', 'state'])
+    expect(finished.state).toBe(new URL(main.opened[0]!).searchParams.get('state'))
+    expect(main.signInCancel).not.toHaveBeenCalled()
   })
 
-  it('connected: the projects post at once, All disables the others; Disconnect asks in place, then keeps the client', async () => {
+  it.each([false, true])('a build with no built-in client (paired: %s): the intro, What is copied, then one sentence and no control', async (paired) => {
+    const r = noClientRig()
+    // a Connect the hub refused, from an older page: the sentence is said once
+    expect(await r.shared.connect({})).toEqual({ ok: false, reason: 'no_client' })
+    await boot(r, { paired })
+    expect(r.shared.status()).toMatchObject({ state: 'disconnected', built_in: false, problem: 'no_client' })
+    expect(section()!.querySelector('details.shared-what > summary')!.textContent).toBe('What is copied')
+    expect(lines()).toEqual([CANT])
+    expect(buttons()).toEqual([])
+    expect(body().children).toHaveLength(1)
+    noClientControls()
+  })
+
+  it.each([false, true])('a sign-in to renew in a build with no built-in client (paired: %s): the sentence in place of Connect again, and Disconnect', async (paired) => {
+    const first = builtInRig()
+    await connected(first)
+    setSharedConnection(db!, { state: 'needs_reconnect' })
+    // the same database and sealed file, read by a build with no built-in client
+    const r = noClientRig(first.dir)
+    expect(r.shared.status()).toMatchObject({ state: 'needs_reconnect', built_in: false })
+    const seen = await boot(r, { paired })
+    expect(lines()[0]).toBe(CANT)
+    expect(lines()).not.toContain(RECONNECT)
+    expect(buttons()[0]).toBe('Disconnect')
+    expect(buttons()).not.toContain('Connect again')
+    expect(section()!.querySelector('#shared-all')).not.toBeNull()
+    noClientControls()
+    await press('Disconnect')
+    await press('Disconnect')
+    expect(lines()).toEqual([CANT])
+    expect(r.shared.state()).toBe('disconnected')
+    expect(posts(seen, 'connect')).toEqual([])
+  })
+
+  it.each([
+    ['3.2.0’s schema 1 file', (f: Record<string, unknown>) => ({ schema: 1, vault: f.vault, endpoints: f.endpoints, client_id: '123-made-up.apps.googleusercontent.com', client_secret: 'test:c2VjcmV0', refresh_token: f.refresh_token, saved_at: f.saved_at })],
+    ['a schema 2 file of kind own', (f: Record<string, unknown>) => ({ ...f, client: { kind: 'own', id: '123-made-up.apps.googleusercontent.com', secret: 'test:c2VjcmV0' } })],
+  ])('a sign-in a person’s own client made (%s): Google needs you to connect again; Connect again signs in with the built-in client', async (_name, make) => {
+    const first = builtInRig()
+    await connected(first)
+    const f = readSealedFile(join(first.dir, SEALED_FILE))
+    if (!f.ok) throw new Error('no sealed file')
+    writeFileSync(join(first.dir, SEALED_FILE), JSON.stringify(make(f.value as unknown as Record<string, unknown>)), { mode: 0o600 })
+    const r = rig(testVault(), first.dir)
+    const main = mainSide()
+    const seen = await boot(r, { main })
+    expect(lines()[0]).toBe(RECONNECT)
+    expect(buttons().slice(0, 2)).toEqual(['Connect again', 'Disconnect'])
+    noClientControls()
+    await press('Connect again')
+    await until(() => lines().includes('Connected as owner@example.com'), 'connected')
+    expect(posts(seen, 'connect')).toEqual([{}])
+    expect(new URL(main.opened[0]!).searchParams.get('client_id')).toBe(FAKE_BUILT_IN.id)
+    expect(readSealedFile(join(first.dir, SEALED_FILE))).toMatchObject({ ok: true, value: { schema: 2, client: { kind: 'built_in' } } })
+  })
+
+  it('signing in: its two lines and Cancel while the browser is open, and the status every 3 s only while Settings is open, until it comes back', async () => {
+    const r = builtInRig()
+    const main = mainSide({ open: 'hold' })
+    const seen = await boot(r, { main })
+    await press('Connect Google Drive')
+    expect(posts(seen, 'connect')).toEqual([{}])
+    const signIn = r.shared.status().sign_in!
+    expect(lines()).toEqual([FINISH, `Waiting until ${clock(signIn.expires_at)}.`])
+    expect(buttons()).toEqual(['Cancel'])
+    expect(section()!.querySelector('input')).toBeNull()
+    expect(section()!.querySelectorAll('a')).toHaveLength(0)
+
+    // the status every 3 s while a sign-in waits and Settings is open, and not while it is closed
+    let before = statusReads(seen)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(statusReads(seen)).toBe(before + 1)
+    click(document.getElementById('gear'))
+    await settle()
+    before = statusReads(seen)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(statusReads(seen)).toBe(before)
+    await main.release('approve')
+    await until(() => r.shared.state() === 'connected', 'the finish')
+    click(document.getElementById('gear'))
+    await until(() => lines().includes('Connected as owner@example.com'), 'connected')
+    before = statusReads(seen)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(statusReads(seen)).toBe(before)
+    expect(order).toEqual(['begin', 'connect', 'open', 'finish'])
+  })
+
+  it('connected: the projects post at once, All disables the others; Disconnect asks in place, then the not-connected screen', async () => {
     const r = rig()
     await connected(r)
     insertItem(db!, { project: 'beta', agent: 'claude', stream: 'main', kind: 'question', title: 'Ship it?' })
@@ -263,10 +457,10 @@ describe('Settings → Shared location', () => {
     expect([...section()!.querySelectorAll('.shared-check label')].map((l) => l.textContent)).toEqual(['All projects', 'alpha', 'beta'])
     expect(lines()).toContain('No projects yet: nothing is copied.')
     expect(lines()).toContain('0 shared · 0 waiting · 0 not copied')
-    click(section()!.querySelector('#shared-project-1'))
+    tap(section()!.querySelector('#shared-project-1'))
     await until(() => posts(seen, 'projects').length === 1, 'the first projects POST')
     await settle()
-    click(document.getElementById('shared-all'))
+    tap(document.getElementById('shared-all'))
     await until(() => posts(seen, 'projects').length === 2, 'the second projects POST')
     await settle()
     expect(posts(seen, 'projects')).toEqual([{ all: false, names: ['beta'] }, { all: true, names: ['beta'] }])
@@ -280,51 +474,53 @@ describe('Settings → Shared location', () => {
     await press('Disconnect')
     await press('Disconnect')
     expect(posts(seen, 'disconnect')).toEqual([{}])
-    expect(lines()).toEqual(['Not connected.', `Client ID: ${FAKE_CLIENT.id}`])
-    await press('Replace the client')
-    expect(lines()[0]).toBe('Not connected.')
-    expect([...body().querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Client ID', 'Client secret'])
-    expect((document.getElementById('shared-client-secret') as HTMLInputElement).value).toBe('')
-    // a refused replacement keeps its fields, the ID as typed and the secret empty
-    type(document.getElementById('shared-client-id') as HTMLInputElement, 'not a client')
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
-    await press('Connect Google Drive')
-    expect(lines().slice(0, 2)).toEqual(['That client ID doesn’t look right: it ends in .apps.googleusercontent.com.', 'Not connected.'])
-    expect([(document.getElementById('shared-client-id') as HTMLInputElement).value, (document.getElementById('shared-client-secret') as HTMLInputElement).value]).toEqual(['not a client', ''])
+    expect(lines()).toEqual([])
+    expect(buttons()).toEqual(['Connect Google Drive'])
+    noClientControls()
   })
 
-  it('needs_reconnect, unreadable, a refused sign-in and a failed revoke, in their own words', async () => {
+  it('needs_reconnect: a refused sign-in and a failed revoke, in their own words', async () => {
     const r = rig()
     await connected(r)
     setSharedConnection(db!, { state: 'needs_reconnect' })
-    const seen = await boot(r)
-    expect(lines()[0]).toBe('Google needs you to connect again. Copies wait until you do. If this happens every week, your Google setup is still in Testing: see the guide.')
+    const seen = await boot(r, { main: mainSide({ open: 'deny' }) })
+    expect(lines()[0]).toBe(RECONNECT)
     expect(section()!.querySelector('#shared-all')).not.toBeNull()
     await press('Connect again')
-    expect(posts(seen, 'connect')).toEqual([{}])
-    fake.deny(r.shared.status().code!.user_code)
-    await r.poll()
-    await vi.advanceTimersByTimeAsync(3000)
     await until(() => lines()[0] === 'Sign-in was refused on Google’s page.', 'the refusal')
+    expect(posts(seen, 'connect')).toEqual([{}])
+    expect(Object.keys(posts(seen, 'finish')[0]).sort()).toEqual(['error', 'state'])
+    expect(posts(seen, 'finish')[0].error).toBe('access_denied')
     fake.fail({ route: 'revoke', count: 1, status: 503 })
     await press('Disconnect')
     await press('Disconnect')
     expect(lines()[0]).toBe('Disconnected here, but Google couldn’t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.')
   })
 
-  it('unreadable: its sentence, the two fields and Connect', async () => {
+  it('needs_reconnect: one sentence, Connect again and Disconnect; Connect again sends an empty body', async () => {
+    const r = builtInRig()
+    await connected(r)
+    setSharedConnection(db!, { state: 'needs_reconnect' })
+    const seen = await boot(r)
+    expect(lines()[0]).toBe(RECONNECT)
+    expect(buttons().slice(0, 2)).toEqual(['Connect again', 'Disconnect'])
+    noClientControls()
+    await press('Connect again')
+    await until(() => lines().includes('Connected as owner@example.com'), 'connected')
+    expect(posts(seen, 'connect')).toEqual([{}])
+  })
+
+  it.each([true, false])('unreadable: its sentence, then the not-connected screen this build has (built-in client: %s)', async (builtIn) => {
     const first = rig()
     await connected(first)
     // the same sealed file, read where the Keychain can't open it
-    const r = rig({ ...testVault(), open: () => { throw new Error('locked') } }, first.dir)
+    const r = rig({ ...testVault(), open: () => { throw new Error('locked') } }, first.dir, builtIn ? FAKE_BUILT_IN : null)
     expect(r.shared.state()).toBe('unreadable')
     await boot(r)
-    expect(lines()).toEqual([
-      'Agent Inbox can’t read its saved Google sign-in. Connect again to replace it.',
-      'Make a Google client of the type “TVs and Limited Input devices” and paste its two values here. The steps are in Agent Inbox’s guide, “Shared location”.',
-    ])
-    expect([...body().querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Client ID', 'Client secret'])
-    expect(buttonLabelled('Connect Google Drive', section()!)).not.toBeNull()
+    const unreadable = 'Agent Inbox can’t read its saved Google sign-in. Connect again to replace it.'
+    expect(lines()).toEqual(builtIn ? [unreadable] : [unreadable, CANT])
+    expect(buttons()).toEqual(builtIn ? ['Connect Google Drive'] : [])
+    noClientControls()
   })
 
   it('the counts, each failure in its words, a pause, and a day used up', async () => {
@@ -367,41 +563,146 @@ describe('Settings → Shared location', () => {
     })
   })
 
-  it('on a paired Mac: its heading and second line, no gate asked or sent, and the setup runs through the pairing', async () => {
-    const r = rig()
-    const seen = await boot(r, { paired: true })
+  it('on a paired Mac: its heading and second line, no gate asked or sent, and the sign-in runs through the desk bridge and the pairing', async () => {
+    const r = builtInRig()
+    const main = mainSide()
+    const seen = await boot(r, { paired: true, main })
     expect([...section()!.children].slice(0, 3).map((el) => el.textContent)).toEqual([
       'Shared location for MBP',
       'Copies the documents and pictures your cards name to your own Google Drive, so they open on any device.',
       'Set up once for this Inbox. It works from every Mac that opens it.',
     ])
-    expect((window as unknown as { agentInboxShared: { gate: ReturnType<typeof vi.fn> } }).agentInboxShared.gate).not.toHaveBeenCalled()
-    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
+    const shared = (window as unknown as { agentInboxShared: Record<string, unknown> }).agentInboxShared
+    expect(shared.gate).not.toHaveBeenCalled()
+    expect(shared.signInBegin).toBeUndefined()
+    // signInBegin is called inside the press's own dispatch, where the paired view's gesture still holds
+    const during: number[] = []
+    const watch = () => { during.push(main.signInBegin.mock.calls.length) }
+    window.addEventListener('click', watch)
     await press('Connect Google Drive')
-    expect(lines()[0]).toBe('On any device, open this address and enter the code:')
+    window.removeEventListener('click', watch)
+    expect(during).toEqual([1])
+    await until(() => lines().includes('Connected as owner@example.com'), 'connected')
+    expect(order).toEqual(['begin', 'connect', 'open', 'finish'])
+    expect(main.signInBegin).toHaveBeenCalledTimes(1)
     expect(seen.filter((s) => s.gate !== null)).toEqual([])
     expect(document.getElementById('hub-settings-note')!.textContent).toBe('Other settings for this Inbox are changed on MBP itself.')
+  })
+
+  it('a second Mac sees a sign-in another started, and its Cancel ends it', async () => {
+    const r = builtInRig()
+    const started = await r.shared.connect({}) as { expires_at: string }
+    const main = mainSide()
+    const seen = await boot(r, { paired: true, main })
+    expect(lines()).toEqual([FINISH, `Waiting until ${clock(started.expires_at)}.`])
+    expect(buttons()).toEqual(['Cancel'])
+    await press('Cancel')
+    expect(posts(seen, 'disconnect')).toEqual([{}])
+    expect(r.shared.state()).toBe('disconnected')
+    expect(buttons()).toEqual(['Connect Google Drive'])
+    expect(main.signInBegin).not.toHaveBeenCalled()
   })
 })
 
 describe('Settings → Shared location: what each control and word says', () => {
   const MINUTES = (n: number) => Date.now() + n * 60_000
 
-  it('Cancel on the waiting screen stops the sign-in: it posts disconnect, sends no second connect, and shows the two fields again', async () => {
-    const r = rig()
-    const seen = await boot(r)
-    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
+  it('Cancel on the signing-in screen stops the sign-in: it posts disconnect, ends the wait on this Mac, sends no second connect, and shows no sentence', async () => {
+    const r = builtInRig()
+    const main = mainSide({ open: 'hold' })
+    const seen = await boot(r, { main })
     await press('Connect Google Drive')
-    expect(lines()[0]).toBe('On any device, open this address and enter the code:')
+    expect(lines()[0]).toBe(FINISH)
     expect(r.shared.state()).toBe('waiting')
     await press('Cancel')
+    await until(() => order.includes('cancel'), 'the wait ended')
+    await settle()
     expect(posts(seen, 'disconnect')).toEqual([{}])
     expect(posts(seen, 'connect')).toHaveLength(1)
+    expect(posts(seen, 'finish')).toEqual([])
     expect(r.shared.state()).toBe('disconnected')
-    expect(lines()).toEqual(['Make a Google client of the type “TVs and Limited Input devices” and paste its two values here. The steps are in Agent Inbox’s guide, “Shared location”.'])
-    expect([...body().querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Client ID', 'Client secret'])
+    expect(lines()).toEqual([])
+    expect(buttons()).toEqual(['Connect Google Drive'])
+    expect(body().querySelector('.shared-problem')).toBeNull()
+  })
+
+  const FAILS: Array<[string, Parameters<typeof mainSide>[0], string]> = [
+    ['begin', { begin: () => false }, 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.'],
+    ['a begin answer that is not true', { begin: () => 'yes' }, 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.'],
+    ['browser', { open: { problem: 'browser' } }, 'The browser couldn’t be opened for the sign-in. Try again.'],
+    ['bad_url', { open: { problem: 'bad_url' } }, 'The browser couldn’t be opened for the sign-in. Try again.'],
+    ['no_wait', { open: { problem: 'no_wait' } }, 'Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.'],
+    ['an answer main never gives', { open: { what: 'else' } }, 'The browser couldn’t be opened for the sign-in. Try again.'],
+    ['timeout', { open: { problem: 'timeout' } }, 'The sign-in ran out before it was finished. Connect again.'],
+    ['stale', { open: { code: 'c-1', state: 'A'.repeat(43) } }, 'That sign-in was replaced by a newer one. Connect again.'],
+    ['denied', { open: 'deny' }, 'Sign-in was refused on Google’s page.'],
+    ['another error from Google', { open: { error: 'other' } }, 'Google refused the sign-in. Try again.'],
+  ]
+  it.each(FAILS)('a Connect that fails (%s) ends the attempt, ends the wait on this Mac, cancels the hub’s sign-in of this attempt, and says one sentence', async (name, opts, sentence) => {
+    const r = builtInRig()
+    const main = mainSide(opts)
+    const seen = await boot(r, { main })
+    await press('Connect Google Drive')
+    await until(() => body().querySelector('.shared-problem'), `the sentence for ${name}`)
+    await settle()
+    expect([...body().querySelectorAll('.shared-problem')].map((p) => [p.textContent, p.getAttribute('role')])).toEqual([[sentence, 'status']])
+    expect(r.shared.state()).toBe('disconnected')
+    expect(r.shared.status().sign_in).toBeNull()
+    expect(main.signInCancel).toHaveBeenCalled()
+    expect(buttons()).toEqual(['Connect Google Drive'])
+    const unready = name === 'begin' || name === 'a begin answer that is not true'
+    expect(posts(seen, 'connect').length).toBe(unready ? 0 : 1)
+    expect(posts(seen, 'finish').length).toBe(unready || !['stale', 'denied', 'another error from Google'].includes(name) ? 0 : 1)
+    // a sign-in the hub still held for this attempt is cancelled there; one the hub ended is not asked about
+    const held = ['browser', 'bad_url', 'no_wait', 'an answer main never gives', 'timeout', 'stale'].includes(name)
+    expect(posts(seen, 'disconnect')).toEqual(held ? [{}] : [])
+  })
+
+  it('leaves a newer sign-in another Mac started alone when this one fails', async () => {
+    const r = builtInRig()
+    const main = mainSide({ open: 'hold' })
+    const seen = await boot(r, { main })
+    await press('Connect Google Drive')
+    // another Mac's Connect, a second later, replaces this sign-in at the hub
+    await vi.advanceTimersByTimeAsync(1000)
+    const newer = await r.shared.connect({}) as { auth_url: string; expires_at: string }
+    await main.release({ problem: 'browser' })
+    await until(() => body().querySelector('.shared-problem'), 'the sentence')
+    await settle()
+    // this attempt's sentence, over the sign-in the other Mac waits on, which this Mac can still Cancel
+    expect(lines()).toEqual(['The browser couldn’t be opened for the sign-in. Try again.', FINISH, `Waiting until ${clock(newer.expires_at)}.`])
+    expect(posts(seen, 'disconnect')).toEqual([])
+    expect(r.shared.status().sign_in).toEqual({ expires_at: newer.expires_at })
+  })
+
+  it.each([false, true])('a page with no sign-in on its bridge (an older app on this Mac; paired: %s) says so and asks the hub nothing', async (paired) => {
+    const r = builtInRig()
+    const seen = await boot(r, { paired, main: null })
+    await press('Connect Google Drive')
+    expect(lines()[0]).toBe('Update Agent Inbox on this Mac to connect from here.')
+    expect(posts(seen, 'connect')).toEqual([])
+  })
+
+  it('the hub’s 10 minutes running out: the sentence about the sign-in running out', async () => {
+    const r = builtInRig()
+    const main = mainSide({ open: 'hold' })
+    const seen = await boot(r, { main })
+    await press('Connect Google Drive')
+    r.expire()
+    await main.release({ problem: 'timeout' })
+    await until(() => body().querySelector('.shared-problem'), 'the sentence')
+    await settle()
+    expect(lines()[0]).toBe('The sign-in ran out before it was finished. Connect again.')
+    expect(posts(seen, 'disconnect')).toEqual([])
+  })
+
+  it('Google refusing the client: its sentence says to update the app', async () => {
+    const r = builtInRig()
+    fake.fail({ route: 'token', count: 1, status: 401, error: 'invalid_client' })
+    await boot(r)
+    await press('Connect Google Drive')
+    await until(() => body().querySelector('.shared-problem'), 'the sentence')
+    expect(lines()[0]).toBe('Google didn’t accept Agent Inbox’s sign-in. Update the app, then try again.')
   })
 
   it('each reason a copy pauses has its words, and the day is used up within 25 MB of the byte limit', async () => {
@@ -438,21 +739,23 @@ describe('Settings → Shared location: what each control and word says', () => 
     const r = rig()
     const seen = await boot(r)
     const problems: Array<[string, string]> = [
-      ['bad_client', 'Google didn’t accept the client. Check that its type is “TVs and Limited Input devices” and that the ID and secret are copied whole.'],
+      ['bad_client', 'Google didn’t accept Agent Inbox’s sign-in. Update the app, then try again.'],
       ['denied', 'Sign-in was refused on Google’s page.'],
-      ['expired', 'The code ran out before it was used. Connect again for a new one.'],
+      ['expired', 'The sign-in ran out before it was finished. Connect again.'],
       ['blocked', 'Your Google account’s admin doesn’t allow this sign-in.'],
       ['no_lasting_signin', 'Google didn’t give a lasting sign-in. Try again.'],
       ['offline', 'Google couldn’t be reached. Check the internet connection, then try again.'],
       ['busy', 'Google asked to wait a little. Try again in a minute.'],
-      ['no_client', 'Paste the client ID and secret first.'],
-      ['bad_client_id', 'That client ID doesn’t look right: it ends in .apps.googleusercontent.com.'],
-      ['bad_client_secret', 'That client secret doesn’t look right. Copy it again from Google Cloud.'],
+      ['no_client', CANT],
+      // the words of a client a person typed are gone: an older hub's word reads as a refusal
+      ['bad_client_id', 'Google refused the sign-in. Try again.'],
+      ['bad_client_secret', 'Google refused the sign-in. Try again.'],
       ['no_keychain', 'Agent Inbox can’t use this Mac’s Keychain to keep the sign-in safe. Unlock this Mac, choose Allow if macOS asks, then try again.'],
       ['newer_file', 'A newer Agent Inbox saved this sign-in. Update this app to use it.'],
       ['other_account', 'That’s a different Google account. Disconnect first, then connect the new one.'],
       ['revoke_failed', 'Disconnected here, but Google couldn’t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.'],
       ['refused', 'Google refused the sign-in. Try again.'],
+      ['stale', 'That sign-in was replaced by a newer one. Connect again.'],
     ]
     for (const [word, sentence] of problems) {
       rewrite = (answer) => ({ ...answer, problem: word })
@@ -494,93 +797,7 @@ describe('Settings → Shared location: what each control and word says', () => 
     expect([...section()!.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel])).toEqual([['Open the folder', 'https://drive.google.com/drive/folders/root-1', '_blank', 'noopener noreferrer']])
   })
 
-  it('empties the client secret field as Connect is pressed, before the answer, and never fills it again, in the page, storage or a log', async () => {
-    const logs = ['log', 'info', 'warn', 'debug'].map((name) => vi.spyOn(console, name as 'log'))
-    const r = rig()
-    await boot(r)
-    const secretField = () => document.getElementById('shared-client-secret') as HTMLInputElement
-    const everywhere = () => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }),
-      JSON.stringify(logs.flatMap((spy) => spy.mock.calls)), JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)].join('\n')
-    const allValues = () => [...section()!.querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
-    // a refusal: the fields come back, the secret empty
-    const first = secretField()
-    type(document.getElementById('shared-client-id') as HTMLInputElement, 'not a client')
-    type(first, FAKE_CLIENT.secret)
-    expect(first.value).toBe(FAKE_CLIENT.secret)
-    click(buttonLabelled('Connect Google Drive', section()!))
-    expect(first.value).toBe('')
-    await until(() => !section()!.querySelector('button:disabled'), 'the refusal')
-    await settle()
-    expect(lines()[0]).toBe('That client ID doesn’t look right: it ends in .apps.googleusercontent.com.')
-    expect(secretField().value).toBe('')
-    expect(allValues()).not.toContain(FAKE_CLIENT.secret)
-    expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
-    // the sign-in starts: the old field was emptied before the answer, and no field holds it after
-    const second = secretField()
-    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
-    type(second, FAKE_CLIENT.secret)
-    click(buttonLabelled('Connect Google Drive', section()!))
-    expect(second.value).toBe('')
-    await until(() => !section()!.querySelector('button:disabled'), 'the code')
-    await settle()
-    expect(lines()[0]).toBe('On any device, open this address and enter the code:')
-    expect(second.value).toBe('')
-    expect(allValues()).toEqual([])
-    expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
-    await vi.advanceTimersByTimeAsync(3000)
-    expect(everywhere()).not.toContain(FAKE_CLIENT.secret)
-  })
-
-  it('takes a sentence about what was typed away when either field is edited, with focus, fields and values untouched; other sentences stay', async () => {
-    const r = rig()
-    const seen = await boot(r)
-    const idField = () => document.getElementById('shared-client-id') as HTMLInputElement
-    const secretField = () => document.getElementById('shared-client-secret') as HTMLInputElement
-    const refused = 'That client ID doesn’t look right: it ends in .apps.googleusercontent.com.'
-    type(idField(), 'not a client')
-    type(secretField(), FAKE_CLIENT.secret)
-    await press('Connect Google Drive')
-    expect(lines()[0]).toBe(refused)
-    // one more character in the Client ID: the sentence goes, the same field keeps focus and its value
-    const id = idField()
-    const secret = secretField()
-    id.focus()
-    type(id, 'not a client!')
-    expect(body().querySelector('.shared-problem')).toBeNull()
-    expect(lines().some((line) => line === refused)).toBe(false)
-    expect([idField() === id, secretField() === secret, document.activeElement === id, id.value]).toEqual([true, true, true, 'not a client!'])
-    // a read that comes later does not bring it back
-    await reread(seen)
-    expect(body().querySelector('.shared-problem')).toBeNull()
-    // pressing Connect again with another refusal says it again; the secret field's edit takes it away
-    type(secretField(), FAKE_CLIENT.secret)
-    await press('Connect Google Drive')
-    expect(lines()[0]).toBe(refused)
-    const again = secretField()
-    again.focus()
-    type(again, 'x')
-    expect(body().querySelector('.shared-problem')).toBeNull()
-    expect([secretField() === again, document.activeElement === again, again.value]).toEqual([true, true, 'x'])
-    // a sentence about Google stays while the fields are edited
-    rewrite = (answer) => ({ ...answer, problem: 'busy' })
-    await reread(seen)
-    expect(lines()[0]).toBe('Google asked to wait a little. Try again in a minute.')
-    type(idField(), 'not a client?')
-    expect(lines()[0]).toBe('Google asked to wait a little. Try again in a minute.')
-  })
-
-  it('shows a code with markup as text', async () => {
-    rewrite = (answer) => (answer.code === null ? answer : { ...answer, code: { ...(answer.code as object), user_code: '<b>ABCD</b>' } })
-    const r = rig()
-    await boot(r)
-    type(document.getElementById('shared-client-id') as HTMLInputElement, FAKE_CLIENT.id)
-    type(document.getElementById('shared-client-secret') as HTMLInputElement, FAKE_CLIENT.secret)
-    await press('Connect Google Drive')
-    expect(section()!.querySelector('.shared-code')!.textContent).toBe('<b>ABCD</b>')
-    expect(section()!.querySelectorAll('b')).toHaveLength(0)
-  })
-
-  // the status route gives neither of the next two answers; the page must not look broken if one ever came
+  // the status route gives neither of the next answers; the page must not look broken if one ever came
   it('does not draw "Trying again at" for a pause whose time cannot be read', async () => {
     const r = rig()
     await connected(r)
@@ -614,11 +831,13 @@ describe('Settings → Shared location: what each control and word says', () => 
     if (Intl.DateTimeFormat().resolvedOptions().locale.startsWith('en')) expect(weekday).toBe('Wednesday')
   })
 
-  it('draws a waiting status with no code as not connected', async () => {
+  it('draws a waiting status with no sign-in, or one whose time cannot be read, as not connected', async () => {
     const r = rig()
     await connected(r)
-    const waiting = await drawn(() => ({ ...r.shared.status(), state: 'waiting', code: null }))
-    expect(waiting.text()).toEqual(['Not connected.'])
+    for (const sign_in of [null, { expires_at: 'not a time' }, 'soon']) {
+      const waiting = await drawn(() => ({ ...r.shared.status(), state: 'waiting', sign_in }))
+      expect(waiting.text(), JSON.stringify(sign_in)).toEqual(['Not connected.'])
+    }
   })
 
   it('never sends the gate secret from a paired Mac’s page, even after this page held it', async () => {

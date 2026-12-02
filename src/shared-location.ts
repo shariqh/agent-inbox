@@ -1,11 +1,15 @@
-// The shared location's service: the sign-in, its sealed file, the access token, and the four routes
+// The shared location's service: the sign-in, its sealed file, the access token, and the five routes
 // the hub's own page uses to set it up. VIEWER PROCESS ONLY: nothing in the stdio MCP server's import
 // graph may reach this module (test/prstate.test.ts).
 //
 // Agent Inbox copies files with fixed program code, using the person's own Google sign-in and the
-// drive.file permission; no AI model chooses the files, the folder or the calls. The client secret
-// and the refresh token are kept only sealed (src/shared-vault.ts); the access token and the device
-// code live only in memory and never leave in an answer. src/shared-uploader.ts does the copying.
+// drive.file permission; no AI model chooses the files, the folder or the calls. The sign-in is an
+// installed app's with a public client: Connect makes the address the sitting Mac's browser opens
+// (returning to the client's redirect link, which macOS hands to the app there), and finish takes the
+// code that link brought back. The PKCE verifier and the state live only in this process's memory; the
+// refresh token is kept only sealed (src/shared-vault.ts); the access token lives only in memory. The
+// client is always the app's own, and it has no secret. None of them, nor the code, ever leaves in an
+// answer or a log line. src/shared-uploader.ts does the copying.
 // Architecture notes: docs/architecture/remote-inbox.md.
 import { timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
@@ -22,10 +26,12 @@ export interface SharedStatus {
   kind: 'google-drive'
   label: 'Google Drive'
   state: SharedLocationState
-  client: { id: string } | null
+  /** this app can sign in: it has a client ID and receives the link (a packaged macOS app, or test mode) */
+  built_in: boolean
   account: { email: string | null } | null
   folder: string | null
-  code: { user_code: string; address: string; expires_at: string } | null
+  /** a sign-in waiting for the browser, until when */
+  sign_in: { expires_at: string } | null
   problem: string | null
   projects: { all: boolean; names: string[] }
   counts: { shared: number; waiting: number; failed: number }
@@ -39,7 +45,10 @@ export interface SharedLocation {
   readonly provider: SharedProvider
   state(): SharedLocationState
   status(): SharedStatus
-  connect(body: unknown): Promise<{ ok: true; state: 'waiting' } | Refusal>
+  /** exactly `{}`: the address for the browser, with the app's client, and when the sign-in runs out */
+  connect(body: unknown): Promise<{ ok: true; auth_url: string; expires_at: string } | Refusal>
+  /** `{ state, code }` or `{ state, error }`: the status once the sign-in it belongs to has ended, else `stale` */
+  finish(body: unknown): Promise<SharedStatus | Refusal>
   /** `problem: 'revoke_failed'` when a token was held that Google was not told about */
   disconnect(): Promise<{ ok: true; told_google: boolean; problem?: 'revoke_failed' } | Refusal>
   chooseProjects(body: unknown): { ok: true } | Refusal
@@ -54,8 +63,11 @@ export interface SharedLocation {
 }
 export type Schedule = (fn: () => void, ms: number) => { cancel(): void }
 
-const POLL_MAX_MS = 60_000
-const SECRET = /^[\x21-\x7e]{1,200}$/
+// how long a sign-in waits for the browser
+const SIGN_IN_MS = 10 * 60_000
+const STATE = /^[A-Za-z0-9_-]{1,128}$/
+const CODE = /^[\x21-\x7e]{1,512}$/
+const ERROR = /^[\x21-\x7e]{1,200}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 // the words a sign-in that ended keeps as its problem; any other is `refused`
 const SIGN_IN_WORDS = new Set(['denied', 'expired', 'bad_client', 'blocked', 'no_lasting_signin', 'offline', 'busy'])
@@ -79,13 +91,21 @@ export function hubDay(ms: number): string {
 
 const isObject = (body: unknown): body is Record<string, unknown> => body !== null && typeof body === 'object' && !Array.isArray(body)
 const keysAre = (body: Record<string, unknown>, keys: string[]): boolean => Object.keys(body).sort().join() === keys.join()
-const shortText = (value: unknown): value is string => typeof value === 'string' && value.length <= 2000
-function parseConnect(body: unknown): { client_id: string; client_secret: string } | Record<string, never> | null {
-  if (!isObject(body)) return null
-  if (keysAre(body, [])) return {}
-  return keysAre(body, ['client_id', 'client_secret']) && shortText(body.client_id) && shortText(body.client_secret)
-    ? { client_id: body.client_id, client_secret: body.client_secret } : null
+// exactly {}: the client and its redirect link are never taken from the body
+const parseConnect = (body: unknown): boolean => isObject(body) && keysAre(body, [])
+function parseFinish(body: unknown): { state: string; code: string } | { state: string; error: string } | null {
+  if (!isObject(body) || typeof body.state !== 'string' || !STATE.test(body.state)) return null
+  if (keysAre(body, ['code', 'state'])) return typeof body.code === 'string' && CODE.test(body.code) ? { state: body.state, code: body.code } : null
+  if (keysAre(body, ['error', 'state'])) return typeof body.error === 'string' && ERROR.test(body.error) ? { state: body.state, error: body.error } : null
+  return null
 }
+// two states compared without the time telling how much of them matched
+const sameState = (a: string, b: string): boolean => {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+const iso = (ms: number): string => new Date(ms).toISOString()
 function parseProjects(body: unknown): { all: boolean; names: string[] } | null {
   if (!isObject(body) || !keysAre(body, ['all', 'names']) || typeof body.all !== 'boolean' || !Array.isArray(body.names) || body.names.length > 200) return null
   const names = body.names as unknown[]
@@ -95,9 +115,12 @@ function parseProjects(body: unknown): { all: boolean; names: string[] } | null 
 
 export function createSharedLocation(o: {
   db: Database.Database; dir: string; vault: Vault | null; provider: SharedProvider; endpoints: 'google' | 'test'
+  /** this app's client (src/shared-vault.ts sharedSetup): its public ID and redirect link; null when it can't connect */
+  builtIn?: SharedClient | null
   now?: () => number; schedule?: Schedule
 }): SharedLocation {
   const { db, vault, provider } = o
+  const builtIn = o.builtIn ?? null
   const now = o.now ?? Date.now
   const schedule = o.schedule ?? unref
   const file = join(o.dir, SEALED_FILE)
@@ -106,29 +129,30 @@ export function createSharedLocation(o: {
   // a state the database does not hold: no vault here, or a sealed file or Keychain that can't be used
   let held: 'unavailable' | 'unreadable' | null = vault === null ? 'unavailable' : null
   let problem: string | null = null
-  let saved: { id: string; sealedSecret: string } | null = null
+  // the kind of client the sealed file names: `own` for a file a person's own client wrote, which is
+  // only renewed or removed
+  let saved: 'built_in' | 'own' | null = null
   let client: SharedClient | null = null
   let token: string | null = null
   let access: { token: string; until: number } | null = null
   let refreshing: Promise<string> | null = null
-  // `saved` is the client the sealed file gets once the sign-in's tokens arrive, not before
-  let code: { deviceCode: string; userCode: string; address: string; expiresAt: number; intervalMs: number; client: SharedClient
-    saved: { id: string; sealedSecret: string }; before: 'unreadable' | null; timer: { cancel(): void } | null } | null = null
-  let starting = false
+  // the sign-in waiting for the browser: memory only. The sealed file is written once its tokens
+  // arrive, not before; `finishing` is set once its code is being exchanged.
+  let pending: { state: string; verifier: string; expiresAt: number; client: SharedClient
+    before: 'unreadable' | null; timer: { cancel(): void } | null; finishing: boolean } | null = null
   let pause: { reason: string; until: number } | null = null
   // a sign-in's generation: a Disconnect or a new Connect ends the one in flight
   let generation = 0
 
   const save = (refreshToken: string | null) => writeSealedFile(file, {
-    schema: 1, vault: vaultKind(vault!), endpoints: o.endpoints, client_id: saved!.id, client_secret: saved!.sealedSecret,
-    refresh_token: refreshToken, saved_at: new Date(now()).toISOString(),
+    schema: 2, vault: vaultKind(vault!), endpoints: o.endpoints, client: { kind: 'built_in' }, refresh_token: refreshToken, saved_at: iso(now()),
   })
 
   if (vault !== null) {
     const read = readSealedFile(file)
     const dbState = getSharedLocation(db).state
     if (read.ok && read.value.vault === vaultKind(vault) && read.value.endpoints === o.endpoints) {
-      saved = { id: read.value.client_id, sealedSecret: read.value.client_secret }
+      saved = read.value.client.kind
       if (read.value.refresh_token === null) {
         if (dbState !== 'disconnected') clearSharedAccount(db)
       } else if (dbState === 'disconnected') {
@@ -138,149 +162,135 @@ export function createSharedLocation(o: {
         try {
           if (!vault.available()) throw new Error('no keychain')
           token = vault.open(read.value.refresh_token)
-          client = { id: saved.id, secret: vault.open(saved.sealedSecret) }
+          client = saved === 'built_in' ? builtIn : null
         } catch {
           held = 'unreadable'
           saved = token = client = null
         }
+        // a sign-in a person's own client made, or one with the app's client in a build that can't sign in:
+        // it can't refresh, so it asks to connect again; its token is kept to be revoked
+        if (token !== null && client === null && dbState === 'connected') setSharedConnection(db, { state: 'needs_reconnect' })
       }
     } else if (!read.ok && read.reason === 'missing') {
       if (dbState !== 'disconnected') clearSharedAccount(db)
     } else held = 'unreadable'
   }
 
-  const state = (): SharedLocationState => (code !== null ? 'waiting' : held ?? getSharedLocation(db).state)
-
   function endSignIn(g: number, word: string | null, received: string | null = null): void {
     if (received !== null) void provider.revoke(received)
-    if (g !== generation || code === null) return
-    code.timer?.cancel()
-    held = code.before
-    code = null
+    if (g !== generation || pending === null) return
+    pending.timer?.cancel()
+    held = pending.before
+    pending = null
     problem = word
   }
-
-  async function pollOnce(g: number): Promise<void> {
-    const c = code
-    if (c === null || g !== generation) return
-    if (now() >= c.expiresAt) return endSignIn(g, 'expired')
-    let answer
-    try {
-      answer = await provider.pollSignIn(c.client, c.deviceCode)
-    } catch (error) {
-      // a network error or a busy answer (5xx, 429): the sign-in keeps waiting; the code's own expiry ends it
-      if (error instanceof ProviderError && (error.word === 'offline' || error.word === 'busy')) {
-        c.intervalMs = Math.min(c.intervalMs * 2, POLL_MAX_MS)
-        return nextPoll(g)
-      }
-      return endSignIn(g, wordOf(error))
-    }
-    if (!answer.done) {
-      if (answer.slowDown) c.intervalMs += 5_000
-      return nextPoll(g)
-    }
-    const received = answer.refreshToken
-    if (g !== generation) return endSignIn(g, null, received)
-    let who
-    try {
-      who = await provider.whoAmI(answer.accessToken)
-    } catch (error) {
-      return endSignIn(g, wordOf(error), received)
-    }
-    const stored = getSharedLocation(db).account_id
-    if (stored !== null && stored !== who.id) return endSignIn(g, 'other_account', received)
-    // the sign-in's client goes into the sealed file only now, with its tokens
-    const before = saved
-    saved = c.saved
-    try {
-      await save(vault!.seal(received))
-    } catch (error) {
-      saved = before
-      return endSignIn(g, (error as Error).message === 'newer_file' ? 'newer_file' : 'no_keychain', received)
-    }
-    if (g !== generation) {
-      await save(null).catch(() => {})
-      return endSignIn(g, null, received)
-    }
-    setSharedConnection(db, { state: 'connected', account_id: who.id, account_email: who.email })
-    token = received
-    client = c.client
-    access = { token: answer.accessToken, until: now() + answer.expiresInS * 1000 }
-    code = null
-    held = null
-    problem = null
-    changed()
+  // a sign-in past its 10 minutes ends as expired, unless its code is already being exchanged
+  const expireIfDue = () => {
+    if (pending !== null && !pending.finishing && now() >= pending.expiresAt) endSignIn(generation, 'expired')
   }
-  const nextPoll = (g: number) => {
-    if (code !== null && g === generation) code.timer = schedule(() => void pollOnce(g), Math.min(code.intervalMs, POLL_MAX_MS))
+  const state = (): SharedLocationState => {
+    expireIfDue()
+    return pending !== null ? 'waiting' : held ?? getSharedLocation(db).state
   }
 
-  async function connect(body: unknown): Promise<{ ok: true; state: 'waiting' } | Refusal> {
-    const asked = parseConnect(body)
-    if (asked === null) return BAD
+  async function connect(body: unknown): Promise<{ ok: true; auth_url: string; expires_at: string } | Refusal> {
+    if (!parseConnect(body)) return BAD
     const current = state()
     if (current === 'unavailable') return UNAVAILABLE
-    if (current === 'waiting') return { ok: true, state: 'waiting' }
     if (current === 'connected') return { ok: false, reason: 'connected' }
-    if (starting) return { ok: false, reason: 'busy' }
-    starting = true
     problem = null
     const refuse = (reason: string): Refusal => {
       problem = reason
       return { ok: false, reason }
     }
-    try {
-      let next: SharedClient
-      let nextSaved: { id: string; sealedSecret: string }
-      if ('client_id' in asked) {
-        if (!provider.clientIdOk(asked.client_id)) return refuse('bad_client_id')
-        if (!SECRET.test(asked.client_secret)) return refuse('bad_client_secret')
-        let sealedSecret: string
-        try {
-          if (!vault!.available()) return refuse('no_keychain')
-          sealedSecret = vault!.seal(asked.client_secret)
-        } catch {
-          return refuse('no_keychain')
-        }
-        // a newer file is never written over: refused now, though the new client is written only once its tokens arrive
-        const current = readSealedFile(file)
-        if (!current.ok && current.reason === 'newer') return refuse('newer_file')
-        nextSaved = { id: asked.client_id, sealedSecret }
-        next = { id: asked.client_id, secret: asked.client_secret }
-      } else {
-        if (saved === null) return refuse('no_client')
-        try {
-          if (!vault!.available()) return refuse('no_keychain')
-          next = { id: saved.id, secret: vault!.open(saved.sealedSecret) }
-        } catch {
-          return refuse('no_keychain')
-        }
-        nextSaved = saved
-      }
-      // a Cancel (Disconnect) while the first request is in flight ends this sign-in when it returns
-      const g = ++generation
-      let started
-      try {
-        started = await provider.startSignIn(next)
-      } catch (error) {
-        if (g !== generation) return { ok: false, reason: 'cancelled' }
-        const word = error instanceof ProviderError ? error.word : 'refused'
-        return refuse(word === 'bad_client' || word === 'busy' || word === 'offline' || word === 'blocked' ? word : 'refused')
-      }
-      if (g !== generation) return { ok: false, reason: 'cancelled' }
-      code = { deviceCode: started.deviceCode, userCode: started.userCode, address: started.address, client: next, saved: nextSaved,
-        expiresAt: now() + started.expiresInS * 1000, intervalMs: started.intervalS * 1000, before: held === 'unreadable' ? 'unreadable' : null, timer: null }
-      nextPoll(g)
-      return { ok: true, state: 'waiting' }
-    } finally {
-      starting = false
+    // the client is the app's own; a build that can't receive its link has none, and can't connect
+    if (builtIn === null) return refuse('no_client')
+    if (!vault!.available()) return refuse('no_keychain')
+    const next = builtIn
+    // a newer file is never written over: refused now, though the client is written only once its tokens arrive
+    const onDisk = readSealedFile(file)
+    if (!onDisk.ok && onDisk.reason === 'newer') return refuse('newer_file')
+    // a new Connect replaces a sign-in that is waiting, and ends one whose code is being exchanged
+    endSignIn(generation, null)
+    const g = ++generation
+    const started = provider.startSignIn(next)
+    const expiresAt = now() + SIGN_IN_MS
+    pending = { state: started.state, verifier: started.verifier, expiresAt, client: next,
+      before: held === 'unreadable' ? 'unreadable' : null, timer: null, finishing: false }
+    pending.timer = schedule(() => {
+      if (g === generation && pending !== null && !pending.finishing) endSignIn(g, 'expired')
+    }, SIGN_IN_MS)
+    return { ok: true, auth_url: started.url, expires_at: iso(expiresAt) }
+  }
+
+  async function finish(body: unknown): Promise<SharedStatus | Refusal> {
+    const asked = parseFinish(body)
+    if (asked === null) return BAD
+    if (state() === 'unavailable') return UNAVAILABLE
+    const c = pending
+    // not the sign-in waiting now (replaced, ended, run out, or already brought back): nothing changes
+    if (c === null || c.finishing || !sameState(c.state, asked.state)) return { ok: false, reason: 'stale' }
+    const g = generation
+    c.finishing = true
+    c.timer?.cancel()
+    if ('error' in asked) {
+      endSignIn(g, asked.error === 'access_denied' ? 'denied' : 'refused')
+      return status()
     }
+    let tokens
+    try {
+      tokens = await provider.completeSignIn(c.client, { code: asked.code, verifier: c.verifier })
+    } catch (error) {
+      endSignIn(g, wordOf(error))
+      return status()
+    }
+    const received = tokens.refreshToken
+    if (g !== generation) {
+      endSignIn(g, null, received)
+      return status()
+    }
+    let who
+    try {
+      who = await provider.whoAmI(tokens.accessToken)
+    } catch (error) {
+      endSignIn(g, wordOf(error), received)
+      return status()
+    }
+    const stored = getSharedLocation(db).account_id
+    if (stored !== null && stored !== who.id) {
+      endSignIn(g, 'other_account', received)
+      return status()
+    }
+    // the sealed file is written only now, with the sign-in's tokens: it replaces an own client's
+    const before = saved
+    saved = 'built_in'
+    try {
+      await save(vault!.seal(received))
+    } catch (error) {
+      saved = before
+      endSignIn(g, (error as Error).message === 'newer_file' ? 'newer_file' : 'no_keychain', received)
+      return status()
+    }
+    if (g !== generation) {
+      await save(null).catch(() => {})
+      endSignIn(g, null, received)
+      return status()
+    }
+    setSharedConnection(db, { state: 'connected', account_id: who.id, account_email: who.email })
+    token = received
+    client = c.client
+    access = { token: tokens.accessToken, until: now() + tokens.expiresInS * 1000 }
+    pending = null
+    held = null
+    problem = null
+    changed()
+    return status()
   }
 
   async function disconnect(): Promise<{ ok: true; told_google: boolean; problem?: 'revoke_failed' } | Refusal> {
     if (state() === 'unavailable') return UNAVAILABLE
-    if (code !== null || starting) {
-      // the Cancel of a sign-in that is waiting for its code, or for its first answer
+    if (pending !== null) {
+      // the Cancel of a sign-in that is waiting for the browser, or for its code's exchange
       endSignIn(generation, null)
       generation++
       return { ok: true, told_google: false }
@@ -295,8 +305,9 @@ export function createSharedLocation(o: {
     clearSharedAccount(db)
     changed()
     const told = had !== null && (await provider.revoke(had))
-    if (unreadable) {
-      // a token that can't be read can't be revoked: nothing of it stays on disk (a newer file is left alone)
+    if (unreadable || saved === 'own') {
+      // a token that can't be read can't be revoked, and an own client's file can't be used again:
+      // nothing of it stays on disk (a newer file is left alone)
       if (await removeSealedFile(file).catch(() => false)) {
         held = null
         saved = client = null
@@ -313,10 +324,32 @@ export function createSharedLocation(o: {
     changed()
   }
 
+  function status(): SharedStatus {
+    const s = getSharedLocation(db)
+    const current = state()
+    const counts = sharedCounts(db)
+    // what the stored day has used, while it is the day the counts are taken against
+    const left = sharedDayLeft(db, hubDay(now()))
+    return {
+      available: current !== 'unavailable', kind: provider.kind, label: provider.label, state: current, built_in: builtIn !== null,
+      account: s.account_id !== null ? { email: s.account_email } : null,
+      folder: s.root_link,
+      sign_in: pending !== null ? { expires_at: iso(pending.expiresAt) } : null,
+      problem,
+      projects: { all: s.projects_all, names: s.projects },
+      counts: { shared: counts.shared, waiting: counts.waiting, failed: counts.failed },
+      failures: counts.failures,
+      today: { files: SHARED_DAY_FILES - left.files, bytes: SHARED_DAY_BYTES - left.bytes, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
+      paused: pause !== null && pause.until > now() ? { reason: pause.reason, until: iso(pause.until) } : null,
+    }
+  }
+
   return {
     provider,
     state,
+    status,
     connect,
+    finish,
     disconnect,
     markNeedsReconnect,
     chooseProjects(body) {
@@ -338,7 +371,7 @@ export function createSharedLocation(o: {
           access = { token: fresh.accessToken, until: now() + fresh.expiresInS * 1000 }
           return fresh.accessToken
         } catch (error) {
-          // a dead token, or a client deleted or with a new secret: the person must Connect again
+          // a dead token, or a client Google no longer knows: the person must Connect again
           if (error instanceof ProviderError && (error.word === 'invalid_grant' || error.word === 'bad_client')) {
             markNeedsReconnect()
             if (error.word === 'bad_client') problem = 'bad_client'
@@ -359,33 +392,13 @@ export function createSharedLocation(o: {
     setPause(p) {
       pause = p
     },
-    status() {
-      const s = getSharedLocation(db)
-      const current = state()
-      const counts = sharedCounts(db)
-      // what the stored day has used, while it is the day the counts are taken against
-      const left = sharedDayLeft(db, hubDay(now()))
-      return {
-        available: current !== 'unavailable', kind: provider.kind, label: provider.label, state: current,
-        client: saved !== null && current !== 'unreadable' ? { id: saved.id } : null,
-        account: s.account_id !== null ? { email: s.account_email } : null,
-        folder: s.root_link,
-        code: code !== null ? { user_code: code.userCode, address: code.address, expires_at: new Date(code.expiresAt).toISOString() } : null,
-        problem,
-        projects: { all: s.projects_all, names: s.projects },
-        counts: { shared: counts.shared, waiting: counts.waiting, failed: counts.failed },
-        failures: counts.failures,
-        today: { files: SHARED_DAY_FILES - left.files, bytes: SHARED_DAY_BYTES - left.bytes, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
-        paused: pause !== null && pause.until > now() ? { reason: pause.reason, until: new Date(pause.until).toISOString() } : null,
-      }
-    },
   }
 }
 
 /** What the status route answers on a viewer built with no shared location. */
 const UNAVAILABLE_STATUS: SharedStatus = Object.freeze({
-  available: false, kind: 'google-drive', label: 'Google Drive', state: 'unavailable', client: null, account: null, folder: null,
-  code: null, problem: null, projects: { all: false, names: [] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
+  available: false, kind: 'google-drive', label: 'Google Drive', state: 'unavailable', built_in: false, account: null, folder: null,
+  sign_in: null, problem: null, projects: { all: false, names: [] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
   today: { files: 0, bytes: 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES }, paused: null,
 }) as SharedStatus
 
@@ -393,7 +406,7 @@ const UNAVAILABLE_STATUS: SharedStatus = Object.freeze({
 const GATE_HEADER = 'x-agent-inbox-shared'
 
 /**
- * The status and its three POSTs. On the loopback app each first requires the gate secret main handed
+ * The status and its four POSTs (connect, finish, disconnect, projects). On the loopback app each first requires the gate secret main handed
  * the viewer, in the X-Agent-Inbox-Shared header, so a local program that can forge Host and Origin
  * still cannot drive the sign-in: absent or wrong, 403 `forbidden` and nothing else; a viewer with no
  * gate secret answers 403 always. On the remote entry's app (`'paired'`) a request arrives only past
@@ -416,15 +429,16 @@ export function sharedLocationRoutes(app: Hono, shared: SharedLocation | undefin
     if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
     return c.json(shared?.status() ?? UNAVAILABLE_STATUS)
   })
-  const post = (path: string, act: (body: unknown) => Promise<{ ok: boolean; reason?: string }> | { ok: boolean; reason?: string }) =>
+  const post = (path: string, act: (body: unknown) => Promise<object> | object) =>
     app.post(path, async (c) => {
       if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
       const json = /^application\/json\s*(;|$)/i.test(c.req.header('content-type') ?? '')
       const body: unknown = json ? await c.req.json().catch(() => undefined) : undefined
       const answer = await act(body)
-      return c.json(answer, answer.reason === 'bad_request' ? 400 : 200)
+      return c.json(answer, (answer as { reason?: unknown }).reason === 'bad_request' ? 400 : 200)
     })
   post('/api/shared-location/connect', (body) => (shared ? shared.connect(body) : parseConnect(body) ? UNAVAILABLE : BAD))
+  post('/api/shared-location/finish', (body) => (shared ? shared.finish(body) : parseFinish(body) ? UNAVAILABLE : BAD))
   post('/api/shared-location/disconnect', (body) => {
     if (!isObject(body) || !keysAre(body, [])) return BAD
     return shared ? shared.disconnect() : UNAVAILABLE

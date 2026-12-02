@@ -47,11 +47,41 @@ contextBridge.exposeInMainWorld('agentInboxTheme', {
 })
 
 // The shared location's gate secret (public/shared-settings.js): main answers it only to this window's
-// main frame on the owned viewer's origin; anything but 64 lowercase hex characters is null.
+// main frame on the owned viewer's origin; anything but 64 lowercase hex characters is null. The sign-in
+// methods have the same guard in main.
 const SHARED_GATE = /^[0-9a-f]{64}$/
+// The shared location's browser sign-in (electron/sign-in.cjs): the page passes on only a
+// string of at most 2,048 characters, and gets back only a fresh object of the known shapes; anything
+// else is false from begin and { problem: 'bad_url' } from open.
+const SIGN_IN_URL_MAX = 2048
+const SIGN_IN_STATE = /^[A-Za-z0-9_-]{43,128}$/
+const SIGN_IN_CODE = /^[\x21-\x7e]{1,512}$/
+const SIGN_IN_PROBLEMS = new Set(['bad_url', 'no_wait', 'browser', 'timeout', 'cancelled'])
+const SIGN_IN_BAD_URL = Object.freeze({ problem: 'bad_url' })
+function signInAnswer(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { ...SIGN_IN_BAD_URL }
+  if (typeof value.code === 'string' && typeof value.state === 'string' && SIGN_IN_CODE.test(value.code) && SIGN_IN_STATE.test(value.state)) {
+    return { code: value.code, state: value.state }
+  }
+  if (value.error === 'access_denied' || value.error === 'other') return { error: value.error }
+  if (SIGN_IN_PROBLEMS.has(value.problem)) return { problem: value.problem }
+  return { ...SIGN_IN_BAD_URL }
+}
 contextBridge.exposeInMainWorld('agentInboxShared', {
   gate() {
     return ipcRenderer.invoke('agent-inbox:shared-gate').then((value) => (typeof value === 'string' && SHARED_GATE.test(value) ? value : null), () => null)
+  },
+  signInBegin(...args) {
+    if (args.length !== 0) return Promise.resolve(false)
+    return ipcRenderer.invoke('agent-inbox:shared-sign-in-begin').then((value) => value === true, () => false)
+  },
+  signInOpen(...args) {
+    if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length > SIGN_IN_URL_MAX) return Promise.resolve({ ...SIGN_IN_BAD_URL })
+    return ipcRenderer.invoke('agent-inbox:shared-sign-in-open', args[0]).then(signInAnswer, () => ({ ...SIGN_IN_BAD_URL }))
+  },
+  signInCancel(...args) {
+    if (args.length !== 0) return Promise.resolve(null)
+    return ipcRenderer.invoke('agent-inbox:shared-sign-in-cancel').then(() => null, () => null)
   },
 })
 

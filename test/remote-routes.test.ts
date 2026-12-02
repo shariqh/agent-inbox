@@ -6,8 +6,8 @@
 // when it acts on the hub's processes or files, hands out a credential, or belongs to setup or
 // launching, which only make sense at the hub. GET /api/chats, GET /api/mesh/agents and
 // GET /api/mesh/agents/runs carry the owner's own hub-side details (a folder path, command hints) to
-// the owner's paired device, by decision. GET /api/shared-location and its three POSTs (a sign-in code,
-// Connect, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
+// the owner's paired device, by decision. GET /api/shared-location and its four POSTs (Connect, finish with
+// the code the browser brought back, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
 // his other Mac (2026-11-30); the remote app serves them with the pairing as the key, never a gate secret.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -83,7 +83,7 @@ describe('REMOTE_ROUTES', () => {
       ...rows,
       'POST /api/projects/close', 'POST /api/projects/reopen',
       'POST /api/sessions/:session/messages', 'POST /api/messages/:id/withdraw', 'POST /api/mesh/agents/refresh',
-      ...['connect', 'disconnect', 'projects'].map((a) => `POST /api/shared-location/${a}`),
+      ...['connect', 'finish', 'disconnect', 'projects'].map((a) => `POST /api/shared-location/${a}`),
     ].sort())
   })
 
@@ -296,8 +296,9 @@ describe('the remote app', () => {
     })
 
     // the owner's decision (2026-11-30): a paired Mac sees the shared location's status and runs its setup, with no gate header
-    it.each(['connect', 'disconnect', 'projects'])('serves POST /api/shared-location/%s to a paired device with no gate header, and refuses it without one', async (action) => {
-      const body = action === 'projects' ? JSON.stringify({ all: false, names: [] }) : '{}'
+    it.each(['connect', 'finish', 'disconnect', 'projects'])('serves POST /api/shared-location/%s to a paired device with no gate header, and refuses it without one', async (action) => {
+      const bodies: Record<string, unknown> = { connect: {}, finish: { state: 's', code: 'c' }, disconnect: {}, projects: { all: false, names: [] } }
+      const body = JSON.stringify(bodies[action])
       const paired = await rawRequest(port, { method: 'POST', target: `/api/shared-location/${action}`, headers: deviceHeaders(secret, [['Origin', ORIGIN]]), body })
       // this remote app has no shared location: the route itself answers, past the pairing
       expect([paired.status, JSON.parse(paired.body)]).toEqual([200, { ok: false, reason: 'unavailable' }])

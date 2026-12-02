@@ -13,7 +13,7 @@ import { createSharedLocation, hubDay, type SharedLocation } from '../src/shared
 import { startSharedUploader } from '../src/shared-uploader.js'
 import { googleDrive, testEndpoints } from '../src/shared-google.js'
 import { testVault } from '../src/shared-vault.js'
-import { FAKE_CLIENT, startFakeGoogle, type FakeGoogle } from './fake-google.js'
+import { FAKE_BUILT_IN, signInThrough, startFakeGoogle, type FakeGoogle } from './fake-google.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -104,7 +104,7 @@ async function rig(over: { fetchImpl?: typeof fetch; connect?: boolean; projects
   const clock = { t: Date.UTC(2026, 10, 30, 12) }
   const timers: Array<() => void> = []
   const shared = createSharedLocation({
-    db, dir, vault: testVault(), provider: googleDrive(testEndpoints(fake.url), over.fetchImpl), endpoints: 'test', now: () => clock.t,
+    db, dir, vault: testVault(), provider: googleDrive(testEndpoints(fake.url), over.fetchImpl), endpoints: 'test', now: () => clock.t, builtIn: FAKE_BUILT_IN,
     schedule: (fn) => { timers.push(fn); return { cancel: () => {} } },
   })
   const jobs: Rig['jobs'] = []
@@ -126,11 +126,8 @@ async function rig(over: { fetchImpl?: typeof fetch; connect?: boolean; projects
   }
   rigs.push(r)
   if (over.connect !== false) {
-    await shared.connect({ client_id: FAKE_CLIENT.id, client_secret: FAKE_CLIENT.secret })
-    fake.approve(shared.status().code!.user_code)
-    clock.t += 5_000
-    timers.shift()!()
-    await waitUntil(() => shared.state() === 'connected', 'connected')
+    await signInThrough(fake, shared)
+    expect(shared.state()).toBe('connected')
     chooseSharedProjects(db, { all: false, names: over.projects ?? ['app'] })
   }
   return r

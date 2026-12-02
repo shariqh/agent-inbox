@@ -712,8 +712,11 @@ Links itself, work only in the viewer the app started itself.
 **Settings → Shared location** connects your own Google Drive: Agent Inbox then copies the
 documents and pictures that open cards of the projects you tick name, so they open on your other
 devices and your phone, and a file chip gains **Open the shared copy**. Set it up once for the
-Inbox, from the Mac that holds it or from a paired Mac. The steps, from making the Google client to
-what Disconnect does, are in [`docs/shared-location.md`](docs/shared-location.md).
+Inbox, from the Mac that holds it or from a paired Mac: **Connect Google Drive** opens Google's
+sign-in in your browser, and after Allow the browser opens Agent Inbox again with Google's answer.
+There is nothing to paste. Connecting needs the released Mac app; a Linux package or a build from
+source can't connect yet. The steps and what Disconnect does are in
+[`docs/shared-location.md`](docs/shared-location.md).
 
 ## Using this Inbox from your other Macs (macOS, preview)
 

@@ -22,6 +22,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { sign } from '@electron/osx-sign'
+import { markGoogleUrlType } from './google-url-type.mjs'
 import { createReleaseDmg } from './macos-dmg.mjs'
 import { assertEnglishOnlyElectronLocales } from './prune-electron-locales.mjs'
 import {
@@ -491,6 +492,8 @@ export async function assembleMacRelease({
     const appResources = join(app, 'Contents', 'Resources', 'app')
     const entitlementsRoot = join(repoRoot, 'release', 'entitlements')
     markBuildProperties(app, mode, inputs.minimumMacosVersion)
+    // the Google sign-in's link scheme, from the copy's own client ID; the outer signature below seals it
+    markGoogleUrlType(join(app, 'Contents', 'Info.plist'), join(appResources, 'release', 'google-client.json'))
 
     const manifests = {}
     const signedRuntimeMachOs = {}

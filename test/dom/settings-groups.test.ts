@@ -91,8 +91,11 @@ describe('the list of groups', () => {
     tab('General').focus()
     expect(keydown(tab('General'), 'ArrowDown').defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(tab('Inbox'))
-    // moving is not choosing
-    expect(shownLabel()).toBe('General')
+    // a group shows at once, so moving chooses it (tabs with automatic activation)
+    expect(shownLabel()).toBe('Inbox')
+    keydown(document.activeElement!, 'ArrowDown')
+    expect(shownLabel()).toBe('Google Drive')
+    keydown(document.activeElement!, 'ArrowUp')
     keydown(document.activeElement!, 'ArrowUp')
     keydown(document.activeElement!, 'ArrowUp')
     expect(document.activeElement).toBe(tab('Updates'))
@@ -182,6 +185,18 @@ describe('the layout rules', () => {
     for (const [, selector, body] of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
       if (/\.settings-|#setup|-settings\b/.test(selector!)) expect(body, selector).not.toMatch(/(?:^|[;\s])order\s*:/)
     }
+  })
+
+  it('draws a hidden group as nothing, since .settings-group sets its own display', () => {
+    expect(css).toMatch(/\.settings-group\[hidden\]\s*\{\s*display:\s*none;?\s*\}/)
+  })
+
+  it('sizes a block heading inside a group as a title, not as a page heading', () => {
+    expect(css).toMatch(/\.settings-group h3\s*\{[^}]*font-size:\s*var\(--fs-title\)/)
+  })
+
+  it('leaves room between the paired Macs and Connect to another Mac', () => {
+    expect(css).toMatch(/#remote-settings \+ #connect-settings\s*\{[^}]*margin-top:\s*var\(--sp-4\)/)
   })
 
   it('has one width rule, last in the sheet, and lays the list out as a row of buttons there', () => {

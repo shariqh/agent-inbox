@@ -1614,8 +1614,9 @@ a.link-file-action { text-decoration: none; }
 .settings-side .hub-settings-note { margin: 0; }
 .settings-panes { min-width: 0; }
 .settings-group { display: grid; align-content: start; min-width: 0; }
+.settings-group[hidden] { display: none; }
 .settings-group > p.setup-hint { margin: var(--sp-3) 0 0; }
-.settings-group h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-lane); }
+.settings-group h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-title); }
 .settings-group h4 { margin: 0; font-size: var(--fs-body); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 48px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--app-border); }
 .settings-row-text { display: grid; gap: 2px; min-width: 0; }
@@ -3288,6 +3289,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .connect-desk-example code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #connect-desk-command { width: 320px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .connect-settings [hidden] { display: none; }
+#remote-settings + #connect-settings { margin-top: var(--sp-4); }
 .connect-field { display: grid; gap: var(--sp-1); }
 .connect-field label { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .connect-field input {

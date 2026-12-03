@@ -372,7 +372,10 @@ export function renderSharedSettings(host, {
       boxes.push({ ...box, name })
       list.append(box.row)
     })
-    wrap.append(make('h4', '', WORDS.projects), make('p', 'setup-hint', WORDS.projectsHint), list)
+    wrap.append(make('h4', '', WORDS.projects))
+    // only while it is true: with a project on, the counts below say what is copied
+    if (s.projects.all !== true && chosen.size === 0) wrap.append(make('p', 'setup-hint', WORDS.projectsHint))
+    wrap.append(list)
     return wrap
   }
 

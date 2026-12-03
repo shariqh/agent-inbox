@@ -1,7 +1,7 @@
 // Settings in groups: a list of the groups on the left of Settings and the chosen group's rows on
 // the right, one group at a time. The list is one tablist of real buttons: the arrow keys, Home and
-// End move between them, and Enter, Space or a click chooses one, which carries aria-selected as
-// the page's own tabs do. The choice is kept in this page's own storage, and Settings opens on it.
+// End move to a group and show it (a group draws at once), and Enter, Space or a click chooses one,
+// which carries aria-selected as the page's own tabs do. The choice is kept in this page's own storage, and Settings opens on it.
 // The caller fills each group's pane; `side` is the place under the list for a closing line.
 const KEY = 'agent-inbox-settings-group'
 
@@ -91,8 +91,7 @@ export function renderSettingsGroups(host, {
     if (!next) return
     event.preventDefault()
     event.stopPropagation()
-    for (const other of order) other.tabIndex = other === next ? 0 : -1
-    next.focus({ preventScroll: true })
+    select(next.dataset.group, { focus: true })
   })
 
   let saved = null

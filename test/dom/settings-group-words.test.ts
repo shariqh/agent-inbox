@@ -157,10 +157,15 @@ describe('Google Drive', () => {
 
   it('connected: the account, Open the folder and Disconnect, one switch per project, one status line', async () => {
     const host = await draw(STATUS)
-    expect(visibleText(host)).toBe('Connected as owner@example.com Open the folder Disconnect Projects Nothing is copied until one is on. All garden kitchen 12 copied · 1 waiting')
+    expect(visibleText(host)).toBe('Connected as owner@example.com Open the folder Disconnect Projects All garden kitchen 12 copied · 1 waiting')
     expect(expectSwitch('garden', host).checked).toBe(true)
     expect(expectSwitch('All', host).checked).toBe(false)
     expect(expectSwitch('kitchen', host).checked).toBe(false)
+  })
+
+  it('connected with nothing chosen: says nothing is copied until a project is on', async () => {
+    const host = await draw({ ...STATUS, projects: { all: false, names: [] } })
+    expect(visibleText(host)).toContain('Projects Nothing is copied until one is on. All garden kitchen')
   })
 
   it('not connected: one line, Connect Google Drive, and What is copied', async () => {

@@ -4,8 +4,8 @@
 // `openFile`, for a card's file opened as a copy on this Mac. The shared location's browser sign-in:
 // `signInBegin`, `signInOpen` and `signInCancel`, so the browser opens on this Mac. Settings slice 2:
 // `openSettings`, for This Mac's Settings, and `preferences` / `onPreferences`, this Mac's six view
-// preferences, read only; they are also seeded into the page's storage before its scripts run. It runs sandboxed and requires
-// nothing but `electron`. Every answer is rebuilt field by field from what main sends, so an
+// preferences, read only; they are also seeded into the page's storage before its scripts run. It
+// runs sandboxed and requires nothing but `electron`. Every answer is rebuilt field by field from what main sends, so an
 // unexpected field never crosses. Main answers only this view's top frame on the hub's origin (or
 // the offline file), checked on every call (electron/hub-view.cjs, registerHubIpc).
 const { contextBridge, ipcRenderer } = require('electron')

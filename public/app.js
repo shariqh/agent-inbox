@@ -61,6 +61,9 @@ import { installSharedFiles } from '/shared-files.js'
 import { installHubMode } from '/hub-mode.js'
 import { refreshConnectSettings, renderConnectSettings } from '/connect-settings.js'
 import { installHubStrip } from '/hub-strip.js'
+// Settings slice 2: one Settings and one set of view preferences on a Mac that shows another Mac's Inbox
+import { createThisMacSettings } from '/this-mac-settings.js'
+import { installViewPreferences } from '/view-preferences.js'
 import {
   boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planForm, planSections,
 } from '/boards.js'
@@ -7404,8 +7407,11 @@ function paintPageHeading(id) {
   setText(document.getElementById('pageTitle'), named ?? page.title)
 }
 
-// which content panel is visible; the tab strip drives this in Task 8
-function showPanel(id) {
+// which content panel is visible; the tab strip drives this in Task 8. Settings slice 2: on the page another
+// Mac shows, opening Settings asks This Mac for its own (public/this-mac-settings.js); `here` is the fallback
+// when This Mac says no, and opens this page's own
+function showPanel(id, { here = false } = {}) {
+  if (id === 'setup' && !here && document.getElementById('setup').hidden && thisMacSettings.take(() => showPanel('setup', { here: true }))) return
   if (id !== 'setup') {
     settingsFromHub = false
     settingsFocusWhenUncovered = null
@@ -13685,7 +13691,9 @@ function renderThemeSettings(host) {
         syncThemeChoices(themeController.preference)
         console.error('Theme preference could not be saved', err)
         document.getElementById('status').textContent = 'theme preference not saved'
+        return
       }
+      viewPreferences?.report()
     },
   })
   row.classList.add('theme-picker')
@@ -13707,17 +13715,16 @@ function renderSortSettings(host) {
   select.value = savedAskSort()
   select.addEventListener('change', () => {
     try {
-      localStorage.setItem(DEFAULT_SORT_KEY, select.value)
+      chooseDefaultSort(select.value)
     } catch (err) {
       select.value = savedAskSort()
       console.error('Default sort order could not be saved', err)
       document.getElementById('status').textContent = 'default sort order not saved'
       return
     }
-    askSort = select.value
-    pinnedIds = []
     // The human's own choice: renderIfIdle() would hold it behind any open draft.
     forceRender()
+    viewPreferences?.report()
   })
   row.append(label, select)
   host.appendChild(row)
@@ -13740,6 +13747,7 @@ function renderMotionSettings(host) {
       }
       // The human's own choice: renderIfIdle() would hold it behind any open draft.
       forceRender()
+      viewPreferences?.report()
     },
   })
   row.classList.add('motion-settings')
@@ -13754,16 +13762,16 @@ function renderLaterSettings(host) {
   input.checked = laterSection
   input.addEventListener('change', () => {
     try {
-      localStorage.setItem(LATER_SECTION_KEY, String(input.checked))
+      chooseLaterSection(input.checked)
     } catch (err) {
       input.checked = laterSection
       console.error('Later section setting could not be saved', err)
       document.getElementById('status').textContent = 'later section setting not saved'
       return
     }
-    laterSection = input.checked
     // The human's own choice: renderIfIdle() would hold it behind any open draft.
     forceRender()
+    viewPreferences?.report()
   })
   const hint = document.createElement('p')
   hint.className = 'setup-hint later-section-hint'
@@ -13796,16 +13804,16 @@ function renderPlanSettings(host) {
   input.checked = savedGroupPlans()
   input.addEventListener('change', () => {
     try {
-      localStorage.setItem(GROUP_PLANS_KEY, String(input.checked))
+      chooseGroupPlans(input.checked)
     } catch (err) {
       input.checked = savedGroupPlans()
       console.error('Plan grouping could not be saved', err)
       document.getElementById('status').textContent = 'plan grouping not saved'
       return
     }
-    groupByParent = input.checked
     // The human's own choice: renderIfIdle() would hold it behind any open draft.
     forceRender()
+    viewPreferences?.report()
   })
   host.appendChild(row)
 }
@@ -13824,8 +13832,70 @@ function renderCopySettings(host) {
   const row = switchRow(document, { label: 'Copy text when I select it', input })
   row.classList.add('copy-settings')
   input.checked = copyOnSelect.enabled
-  input.addEventListener('change', () => copyOnSelect.setEnabled(input.checked))
+  input.addEventListener('change', () => {
+    copyOnSelect.setEnabled(input.checked)
+    viewPreferences?.report()
+  })
   host.appendChild(row)
+}
+
+// What the Order, Later section and plan grouping settings do once chosen: saved, and this page follows. The
+// handlers above and applyViewPreferences below both use them; a storage that refuses throws before anything changes.
+function chooseDefaultSort(value) {
+  localStorage.setItem(DEFAULT_SORT_KEY, value)
+  askSort = value
+  pinnedIds = []
+}
+function chooseLaterSection(on) {
+  localStorage.setItem(LATER_SECTION_KEY, String(on))
+  laterSection = on
+}
+function chooseGroupPlans(on) {
+  localStorage.setItem(GROUP_PLANS_KEY, String(on))
+  groupByParent = on
+}
+
+// Settings slice 2, decision 3: This Mac's six view preferences (public/view-preferences.js). This Mac's page
+// reports them at start and after each change above; the page another Mac shows follows them, through what those
+// handlers do. Each is compared with what this page has saved, so a notice that changes one value leaves the
+// others, and this page's current Sort and Plans view choices, alone.
+let viewPreferences = null
+
+function applyViewPreferences(values) {
+  let render = false
+  if (values.theme !== themeController.preference) themeController.setPreference(values.theme)
+  if (values.motion !== motion.level) {
+    motion.setLevel(values.motion)
+    render = true
+  }
+  if (values.sort !== savedAskSort()) {
+    chooseDefaultSort(values.sort)
+    render = true
+  }
+  if (values.later !== savedLaterSection()) {
+    chooseLaterSection(values.later)
+    render = true
+  }
+  if (values.groupPlans !== savedGroupPlans()) {
+    chooseGroupPlans(values.groupPlans)
+    render = true
+  }
+  if (copyOnSelect && values.copy !== copyOnSelect.enabled) copyOnSelect.setEnabled(values.copy)
+  if (render) forceRender()
+}
+
+function initViewPreferences() {
+  viewPreferences = installViewPreferences({
+    read: () => ({
+      theme: themeController.preference,
+      motion: motion.level,
+      sort: savedAskSort(),
+      later: savedLaterSection(),
+      groupPlans: savedGroupPlans(),
+      copy: copyOnSelect?.enabled === true,
+    }),
+    apply: applyViewPreferences,
+  })
 }
 
 let updateSettings = null
@@ -14179,6 +14249,8 @@ async function renderSetup() {
 // The page the hub serves runs in the connecting Mac's hub view too; there it is in hub mode
 // (public/hub-mode.js) and calls no route the hub's remote entry refuses. Made before renderSetup.
 const hubMode = installHubMode()
+// Settings slice 2: on the page another Mac shows, Settings are This Mac's (showPanel)
+const thisMacSettings = createThisMacSettings({ local: () => hubMode.local() })
 // This Mac's own page draws whose Inbox is on screen while another Mac's is shown over it.
 installHubStrip({
   onShowing: (id) => {
@@ -14201,7 +14273,7 @@ installHubStrip({
 //   initResponsive → initSidebarCollapse → initPaneResizers → initProjectDisclosure →
 //   initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
-//   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initGear → initSessionsIndicator →
+//   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initViewPreferences → initGear → initSessionsIndicator →
 //   initLaunches (#412 step 3) → renderSetup → load →
 //   setInterval(load, 3000)
 initTabs()
@@ -14226,6 +14298,7 @@ initAgentSelect()
 initStructuredTextCopy()
 initLinkOpening({ hubFiles })
 initCopyOnSelect()
+initViewPreferences()
 initGear()
 initSessionsIndicator()
 initLaunches()

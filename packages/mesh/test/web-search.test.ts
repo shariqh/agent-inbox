@@ -269,18 +269,21 @@ describe('the request is rebuilt from the allowlist (§3.2 item 2)', () => {
     ['maxSources 11', 'SendMessage', ext({ maxSources: 11 })],
     ['six sites', 'SendMessage', ext({ sites: ['a.com', 'b.com', 'c.com', 'd.com', 'e.com', 'f.com'] })],
     ['timeoutMs 1000', 'SendMessage', ext({ timeoutMs: 1000 })],
-    // the envelope
-    ['an extra top-level key', 'SendMessage', 'extra'],
   ]
 
   it.each(cases)('refuses %s with -32602 before the SDK', async (_name, method, params) => {
     const d = await door()
-    const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') })
-      : params === 'extra' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: ask('hello'), tenant: 'x' })
-        : envelope(method, params)
+    const body = params === 'jsonrpc' ? JSON.stringify({ jsonrpc: '1.0', id: 1, method, params: ask('hello') }) : envelope(method, params)
     const res = JSON.parse((await call(d.port, { body })).body) as Json
     expect(res.error).toEqual({ code: -32602, message: 'Invalid params' })
     expect(handle).not.toHaveBeenCalled()
+  })
+
+  it('drops a key A2A does not define, here an extra top-level key, and hands the SDK the request without it (§5.7)', async () => {
+    const d = await door()
+    const res = JSON.parse((await call(d.port, { body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: ask('hello'), tenant: 'x' }) })).body) as Json
+    expect(res.result.task.status.state).toBe('TASK_STATE_COMPLETED')
+    expect(Object.keys(handle.mock.calls[0]![0] as Json)).toEqual(['jsonrpc', 'id', 'method', 'params'])
   })
 
   // the errors A2A 1.0 names for these (§3.1.1, §3.3.4, §9.3, §9.5), still before the SDK; a2a-operations.test.ts has the rest

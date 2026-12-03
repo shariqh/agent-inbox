@@ -52,8 +52,10 @@ under your own extension (if you declare one), `returnImmediately`, `historyLeng
 `SubscribeToTask` an `id`; `ListTasks` A2A's own parameters (`contextId`, `status`, `pageSize`,
 `pageToken`, `historyLength`, `statusTimestampAfter`, `includeArtifacts`). A message's `taskId` is
 answered by the front door: -32001 when the caller has no such task, -32004 when it has (one call
-is one task). Any other field, at any level and in either spelling, is refused with -32602. So
-`tenant`, push notification configs in a send and the SDK's snake_case aliases are unreachable.
+is one task). A key A2A does not define is dropped (A2A §5.7: "Implementations SHOULD ignore
+unrecognized fields"); a field A2A does define that is not on the list, in either spelling, is
+refused with -32602. So `tenant`, push notification configs in a send and the SDK's snake_case
+aliases are unreachable.
 No response carries history: the store keeps none, and the SDK is always asked for none.
 
 ## The example agent, step by step

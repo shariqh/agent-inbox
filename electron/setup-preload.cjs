@@ -731,6 +731,29 @@ function hubUpdateView(value) {
 }
 const hubIdArgument = (args) => args.length === 1 && hubIdOf(args[0]) !== null
 
+// Settings slice 2: the six view preferences, each with the only values the page has for it; main checks them again
+const VIEW_PREFERENCES = Object.freeze({
+  theme: Object.freeze(['light', 'dark', 'system']),
+  motion: Object.freeze(['full', 'calm']),
+  sort: Object.freeze(['priority', 'newest', 'oldest']),
+  later: Object.freeze([true, false]),
+  groupPlans: Object.freeze([true, false]),
+  copy: Object.freeze([true, false]),
+})
+/** A fresh copy of exactly the six, from exactly one plain object with exactly those keys, each on its list; else null. */
+function viewPreferencesOf(args) {
+  if (args.length !== 1 || !isPlainObject(args[0])) return null
+  const given = args[0]
+  const keys = Object.keys(given)
+  if (keys.length !== Object.keys(VIEW_PREFERENCES).length || !keys.every((key) => Object.hasOwn(VIEW_PREFERENCES, key))) return null
+  const out = {}
+  for (const [key, allowed] of Object.entries(VIEW_PREFERENCES)) {
+    if (!allowed.includes(given[key])) return null
+    out[key] = given[key]
+  }
+  return out
+}
+
 contextBridge.exposeInMainWorld('agentInboxConnect', {
   view(...args) {
     if (args.length !== 0) return Promise.resolve(connectOff())
@@ -771,6 +794,12 @@ contextBridge.exposeInMainWorld('agentInboxConnect', {
   updateHub(...args) {
     if (!hubIdArgument(args)) return Promise.resolve(connectOff())
     return connectCall(connectResult, 'agent-inbox:connect-hub-update-start', args[0])
+  },
+  // Settings slice 2: this Mac's six view preferences, told to main so the hub's page can follow them
+  setViewPreferences(...args) {
+    const values = viewPreferencesOf(args)
+    if (values === null) return Promise.resolve(connectOff())
+    return connectCall(connectResult, 'agent-inbox:connect-view-preferences', values)
   },
   // the change message carries nothing: the page asks view() again
   onChange(callback) {

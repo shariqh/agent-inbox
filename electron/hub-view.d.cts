@@ -27,7 +27,11 @@ export const DESK_CHANNELS: Readonly<{
   filesAvailable: 'agent-inbox:desk-files-available'; openFile: 'agent-inbox:desk-open-file'
   /** the shared location's browser sign-in */
   signInBegin: 'agent-inbox:desk-sign-in-begin'; signInOpen: 'agent-inbox:desk-sign-in-open'; signInCancel: 'agent-inbox:desk-sign-in-cancel'
+  /** Settings slice 2: This Mac's Settings, and this Mac's view preferences (read, seeded synchronously, change notice) */
+  openSettings: 'agent-inbox:desk-open-settings'
+  preferences: 'agent-inbox:desk-preferences'; preferencesSeed: 'agent-inbox:desk-preferences-seed'
   changed: 'agent-inbox:desk-changed'
+  preferencesChanged: 'agent-inbox:desk-preferences-changed'
 }>
 export const CONNECT_CHANNELS: Readonly<{
   view: 'agent-inbox:connect-view'; connect: 'agent-inbox:connect-connect'; forget: 'agent-inbox:connect-forget'; show: 'agent-inbox:connect-show'
@@ -35,6 +39,8 @@ export const CONNECT_CHANNELS: Readonly<{
   deskCommand: 'agent-inbox:connect-desk-command'
   /** #637 */
   hubUpdate: 'agent-inbox:connect-hub-update'; hubUpdateStart: 'agent-inbox:connect-hub-update-start'
+  /** Settings slice 2: the owned local page's six view preferences */
+  viewPreferences: 'agent-inbox:connect-view-preferences'
   changed: 'agent-inbox:connect-changed'
 }>
 
@@ -126,6 +132,8 @@ export interface HubView {
   takeGesture(event: unknown): string | null
   /** #617 PR 4b: sends the hub's page the empty change message, so it asks again (after the Open desk command changed). */
   pageChanged(): void
+  /** Settings slice 2: sends the hub's page the empty preferences notice, so it asks for this Mac's view preferences again. */
+  preferencesChanged(): void
 }
 
 export interface HubViewOptions {
@@ -157,7 +165,11 @@ export interface HubViewOptions {
 export function createHubView(options: HubViewOptions): HubView
 
 export interface HubIpcOptions {
-  ipcMain: { handle(channel: string, listener: (event: never, ...args: never[]) => unknown): void }
+  ipcMain: {
+    handle(channel: string, listener: (event: never, ...args: never[]) => unknown): void
+    /** Settings slice 2: the one synchronous channel, the view preferences the hub view's preload seeds */
+    on(channel: string, listener: (event: never, ...args: never[]) => void): void
+  }
   settled: () => Promise<unknown>
   isOwned: (event: never) => boolean
   connect: () => RemoteConnect | null
@@ -170,5 +182,7 @@ export interface HubIpcOptions {
   hubFiles?: () => HubFiles | null
   /** The shared location's browser sign-in (electron/sign-in.cjs), or null; null when left out. */
   signIn?: () => SignIn | null
+  /** Settings slice 2: Settings… on This Mac's page; false when there is no window to bring forward. Unavailable when left out. */
+  openSettings?: (() => boolean) | null
 }
 export function registerHubIpc(options: HubIpcOptions): void

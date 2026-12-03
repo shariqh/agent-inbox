@@ -13,28 +13,32 @@ const read = (rel: string) => readFileSync(join(import.meta.dirname, '..', rel),
 type Listener = (...args: unknown[]) => void
 type Bridge = Record<string, (...args: unknown[]) => unknown>
 
-function loadPreload(file: string, answer: (channel: string, ...args: unknown[]) => unknown) {
+// `window`: what the preload sees as its window (a sandboxed preload's global), for the view preferences it
+// seeds into the page's storage before the page's own scripts run; none by default
+function loadPreload(file: string, answer: (channel: string, ...args: unknown[]) => unknown, options: { window?: unknown } = {}) {
   const exposed: Record<string, unknown> = {}
   const listeners = new Map<string, Set<Listener>>()
   const invoke = vi.fn(async (channel: string, ...args: unknown[]) => answer(channel, ...args))
+  const sendSync = vi.fn((channel: string, ...args: unknown[]) => answer(channel, ...args))
   const electron = {
     contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { exposed[name] = api } },
     ipcRenderer: {
       invoke,
+      sendSync,
       on: (channel: string, fn: Listener) => { if (!listeners.has(channel)) listeners.set(channel, new Set()); listeners.get(channel)!.add(fn) },
       removeListener: (channel: string, fn: Listener) => { listeners.get(channel)?.delete(fn) },
     },
   }
   const required: string[] = []
-  const factory = vm.runInThisContext(`(function (require, process) {\n${read(file)}\n})`, { filename: file }) as
-    (require: (id: string) => unknown, process: { argv: string[] }) => void
+  const factory = vm.runInThisContext(`(function (require, process, window) {\n${read(file)}\n})`, { filename: file }) as
+    (require: (id: string) => unknown, process: { argv: string[] }, window: unknown) => void
   factory((id) => {
     required.push(id)
     if (id !== 'electron') throw new Error(`unexpected require ${id}`)
     return electron
-  }, { argv: [] })
+  }, { argv: [] }, options.window)
   const emit = (channel: string, ...args: unknown[]) => { for (const fn of listeners.get(channel) ?? []) fn({ sender: 'main' }, ...args) }
-  return { exposed, invoke, emit, listeners, required }
+  return { exposed, invoke, sendSync, emit, listeners, required }
 }
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)) }
@@ -46,13 +50,15 @@ const HOSTILE = {
 }
 
 describe('remote-preload.cjs: the hub view’s only bridge', () => {
-  it('exposes exactly agentInboxDesk, with exactly its ten members, and requires only electron', () => {
+  it('exposes exactly agentInboxDesk, with exactly its thirteen members, and requires only electron', () => {
     const { exposed, required } = loadPreload('electron/remote-preload.cjs', () => null)
     expect(Object.keys(exposed)).toEqual(['agentInboxDesk'])
     // #617 PR 4b: `open` added deliberately, for Open desk; #634: `filesAvailable` and `openFile`, for a card's files;
-    // the shared location's browser sign-in: `signInBegin`, `signInOpen` and `signInCancel`
+    // the shared location's browser sign-in: `signInBegin`, `signInOpen` and `signInCancel`; Settings slice 2:
+    // `openSettings` (This Mac's Settings), `preferences` and `onPreferences` (this Mac's view preferences, read only)
     expect(Object.keys(exposed.agentInboxDesk as object).sort()).toEqual([
-      'available', 'connection', 'filesAvailable', 'onConnection', 'open', 'openFile', 'retry', 'signInBegin', 'signInCancel', 'signInOpen',
+      'available', 'connection', 'filesAvailable', 'onConnection', 'onPreferences', 'open', 'openFile', 'openSettings', 'preferences', 'retry',
+      'signInBegin', 'signInCancel', 'signInOpen',
     ])
     expect(required).toEqual(['electron'])
   })
@@ -329,11 +335,118 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
     expect(invoke.mock.calls).toEqual([['agent-inbox:desk-sign-in-cancel']])
   })
 
-  it('names no channel but its own nine and the change message', () => {
+  // Settings slice 2, decision 1: the hub page's Settings button asks for This Mac's Settings
+  it('openSettings() asks main with nothing, and passes on only ok or a fixed refusal word', async () => {
+    const yes = loadPreload('electron/remote-preload.cjs', () => ({ ok: true, window: 7 }))
+    const desk = yes.exposed.agentInboxDesk as Bridge
+    expect(await desk.openSettings!()).toEqual({ ok: true })
+    expect(yes.invoke.mock.calls).toEqual([['agent-inbox:desk-open-settings']])
+    for (const args of [['now'], [{}], [null], [undefined]]) expect(await desk.openSettings!(...args)).toEqual({ ok: false, reason: 'bad_request' })
+    expect(yes.invoke).toHaveBeenCalledTimes(1)
+    for (const reason of ['unavailable', 'bad_request', 'no_gesture', 'failed']) {
+      expect(await (loadPreload('electron/remote-preload.cjs', () => ({ ok: false, reason, detail: 'x' })).exposed.agentInboxDesk as Bridge).openSettings!()).toEqual({ ok: false, reason })
+    }
+    for (const odd of [{ ok: false, reason: 'busy' }, { ok: false, reason: 'Nope <b>' }, { ok: 'yes' }, null, [true], 'ok']) {
+      expect(await (loadPreload('electron/remote-preload.cjs', () => odd).exposed.agentInboxDesk as Bridge).openSettings!(), JSON.stringify(odd)).toEqual({ ok: false, reason: 'failed' })
+    }
+    expect(await (loadPreload('electron/remote-preload.cjs', () => { throw new Error('gone') }).exposed.agentInboxDesk as Bridge).openSettings!()).toEqual({ ok: false, reason: 'failed' })
+  })
+
+  // Settings slice 2, decision 3: this Mac's view preferences, read only
+  const PREFS = { theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }
+  const answerPrefs = (value: unknown) => (channel: string) => (channel === 'agent-inbox:desk-preferences' || channel === 'agent-inbox:desk-preferences-seed' ? value : null)
+
+  it('preferences() asks main with nothing, and rebuilds exactly the six values, each from its own list', async () => {
+    const { exposed, invoke } = loadPreload('electron/remote-preload.cjs', answerPrefs({ ...PREFS, secret: 'x', hues: { a: 1 } }))
+    const desk = exposed.agentInboxDesk as Bridge
+    expect(await desk.preferences!()).toEqual(PREFS)
+    expect(invoke.mock.calls).toEqual([['agent-inbox:desk-preferences']])
+    expect(await desk.preferences!('more')).toBeNull()
+    expect(invoke).toHaveBeenCalledTimes(1)
+    for (const [key, odd] of [['theme', 'sepia'], ['motion', 'none'], ['sort', 'alpha'], ['later', 'false'], ['groupPlans', 1], ['copy', null], ['theme', undefined]] as const) {
+      const got = await (loadPreload('electron/remote-preload.cjs', answerPrefs({ ...PREFS, [key]: odd })).exposed.agentInboxDesk as Bridge).preferences!()
+      expect(got, `${key}: ${String(odd)}`).toBeNull()
+    }
+    for (const odd of [null, [PREFS], 'light', { available: false }]) {
+      expect(await (loadPreload('electron/remote-preload.cjs', answerPrefs(odd)).exposed.agentInboxDesk as Bridge).preferences!()).toBeNull()
+    }
+    expect(await (loadPreload('electron/remote-preload.cjs', () => { throw new Error('gone') }).exposed.agentInboxDesk as Bridge).preferences!()).toBeNull()
+  })
+
+  it('onPreferences(callback) asks main again on each change, ignores what the message carries, skips a refusal, and unsubscribes', async () => {
+    let answer: unknown = PREFS
+    const { exposed, emit, listeners, invoke } = loadPreload('electron/remote-preload.cjs', (channel) => (channel === 'agent-inbox:desk-preferences' ? answer : null))
+    const desk = exposed.agentInboxDesk as Bridge
+    const seen: unknown[] = []
+    const unsubscribe = desk.onPreferences!((value: unknown) => seen.push(value)) as () => void
+    desk.onPreferences!(() => { throw new Error('page bug') })
+    emit('agent-inbox:desk-preferences-changed', { ...PREFS, theme: 'dark' })
+    await settle()
+    answer = null
+    emit('agent-inbox:desk-preferences-changed')
+    await settle()
+    answer = { ...PREFS, theme: 'system' }
+    emit('agent-inbox:desk-preferences-changed')
+    await settle()
+    expect(seen).toEqual([PREFS, { ...PREFS, theme: 'system' }])
+    expect(invoke.mock.calls.every(([channel]) => channel === 'agent-inbox:desk-preferences')).toBe(true)
+    unsubscribe()
+    expect(listeners.get('agent-inbox:desk-preferences-changed')!.size).toBe(1)
+    expect(typeof desk.onPreferences!('not a function')).toBe('function')
+    expect(listeners.get('agent-inbox:desk-preferences-changed')!.size).toBe(1)
+  })
+
+  it('seeds the six values into the page’s storage once, synchronously, as it loads, in the page’s own formats', () => {
+    const stored = new Map<string, string>()
+    const storage = { setItem: (key: string, value: string) => { stored.set(key, value) } }
+    const { sendSync, invoke } = loadPreload('electron/remote-preload.cjs', answerPrefs({ ...PREFS, extra: 'x' }), { window: { localStorage: storage } })
+    expect(sendSync.mock.calls).toEqual([['agent-inbox:desk-preferences-seed']])
+    expect(invoke).not.toHaveBeenCalled()
+    expect(Object.fromEntries(stored)).toEqual({
+      'agent-inbox-theme': 'light', 'agent-inbox-motion': 'calm', 'agent-inbox-default-sort': 'newest',
+      'agent-inbox-later-section': 'false', 'agent-inbox-group-plans': 'true', 'agent-inbox-copy-on-select': 'true',
+    })
+  })
+
+  it('seeds nothing when main has nothing, answers a wrong shape, or throws, and a storage that throws stops nothing', () => {
+    for (const odd of [null, { ...PREFS, theme: 'sepia' }, { ...PREFS, copy: 'yes' }, 'light', [PREFS]]) {
+      const stored = new Map<string, string>()
+      const preload = loadPreload('electron/remote-preload.cjs', answerPrefs(odd), { window: { localStorage: { setItem: (k: string, v: string) => stored.set(k, v) } } })
+      expect(stored.size, JSON.stringify(odd)).toBe(0)
+      expect(Object.keys(preload.exposed)).toEqual(['agentInboxDesk'])
+    }
+    const throwing = loadPreload('electron/remote-preload.cjs', () => { throw new Error('gone') }, { window: { localStorage: { setItem: () => {} } } })
+    expect(Object.keys(throwing.exposed)).toEqual(['agentInboxDesk'])
+    const full = loadPreload('electron/remote-preload.cjs', answerPrefs(PREFS), { window: { localStorage: { setItem: () => { throw new Error('quota') } } } })
+    expect(Object.keys(full.exposed)).toEqual(['agentInboxDesk'])
+    // no window (or none with storage): nothing to write to
+    expect(Object.keys(loadPreload('electron/remote-preload.cjs', answerPrefs(PREFS), { window: {} }).exposed)).toEqual(['agentInboxDesk'])
+  })
+
+  it('writes the keys the page reads, and the three lists agree with the page’s own', async () => {
     const source = read('electron/remote-preload.cjs')
+    const { THEME_STORAGE_KEY, THEME_PREFERENCES } = await import('../public/theme.js')
+    const { ASK_SORT_OPTIONS } = await import('../public/rowview.js')
+    const app = read('public/app.js')
+    for (const key of [THEME_STORAGE_KEY, 'agent-inbox-motion', 'agent-inbox-default-sort', 'agent-inbox-later-section', 'agent-inbox-group-plans', 'agent-inbox-copy-on-select']) {
+      expect(source, key).toContain(`'${key}'`)
+    }
+    expect(read('public/motion.js')).toContain("const MOTION_STORAGE_KEY = 'agent-inbox-motion'")
+    expect(read('public/motion.js')).toContain("const MOTION_LEVELS = Object.freeze(['full', 'calm'])")
+    expect(read('public/copy-on-select.js')).toContain("const PREFERENCE_KEY = 'agent-inbox-copy-on-select'")
+    for (const line of ["const DEFAULT_SORT_KEY = 'agent-inbox-default-sort'", "const LATER_SECTION_KEY = 'agent-inbox-later-section'", "const GROUP_PLANS_KEY = 'agent-inbox-group-plans'"]) expect(app).toContain(line)
+    expect(source).toContain(`theme: Object.freeze(${JSON.stringify(THEME_PREFERENCES).replaceAll('"', "'").replaceAll(',', ', ')})`)
+    expect(source).toContain(`sort: Object.freeze(${JSON.stringify(ASK_SORT_OPTIONS.map((o) => o.value)).replaceAll('"', "'").replaceAll(',', ', ')})`)
+    expect(source).toContain("motion: Object.freeze(['full', 'calm'])")
+  })
+
+  it('names no channel but its own twelve and the two change messages', () => {
+    const source = read('electron/remote-preload.cjs')
+    // Settings slice 2: desk-open-settings, desk-preferences, desk-preferences-seed and desk-preferences-changed added deliberately
     expect([...new Set([...source.matchAll(/'agent-inbox:[a-z-]+'/g)].map((m) => m[0]))].sort()).toEqual([
       "'agent-inbox:desk-available'", "'agent-inbox:desk-changed'", "'agent-inbox:desk-connection'", "'agent-inbox:desk-files-available'",
-      "'agent-inbox:desk-open'", "'agent-inbox:desk-open-file'", "'agent-inbox:desk-retry'",
+      "'agent-inbox:desk-open'", "'agent-inbox:desk-open-file'", "'agent-inbox:desk-open-settings'",
+      "'agent-inbox:desk-preferences'", "'agent-inbox:desk-preferences-changed'", "'agent-inbox:desk-preferences-seed'", "'agent-inbox:desk-retry'",
       "'agent-inbox:desk-sign-in-begin'", "'agent-inbox:desk-sign-in-cancel'", "'agent-inbox:desk-sign-in-open'",
     ])
     expect(source.match(/exposeInMainWorld\(/g)).toHaveLength(1)
@@ -366,9 +479,37 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     return { ...loaded, connect: loaded.exposed.agentInboxConnect as Bridge }
   }
 
-  it('has exactly its eight members', () => {
-    // #617 PR 4b: setDeskCommand added deliberately; #637: hubUpdate and updateHub
-    expect(Object.keys(load(() => null).connect).sort()).toEqual(['connect', 'forget', 'hubUpdate', 'onChange', 'setDeskCommand', 'show', 'updateHub', 'view'])
+  it('has exactly its nine members', () => {
+    // #617 PR 4b: setDeskCommand added deliberately; #637: hubUpdate and updateHub; Settings slice 2: setViewPreferences
+    expect(Object.keys(load(() => null).connect).sort()).toEqual(['connect', 'forget', 'hubUpdate', 'onChange', 'setDeskCommand', 'setViewPreferences', 'show', 'updateHub', 'view'])
+  })
+
+  // Settings slice 2, decision 3: the local page tells main its six view preferences; nothing comes back but ok
+  const PREFS = { theme: 'system', motion: 'full', sort: 'oldest', later: true, groupPlans: false, copy: false }
+  it('setViewPreferences() sends a fresh copy of exactly the six values, and rebuilds the answer', async () => {
+    const { connect, invoke } = load(() => ({ ok: true, preferences: PREFS }))
+    expect(await connect.setViewPreferences!(PREFS)).toEqual({ ok: true })
+    expect(invoke.mock.calls).toEqual([['agent-inbox:connect-view-preferences', PREFS]])
+    expect(invoke.mock.calls[0]![1]).not.toBe(PREFS)
+    expect(await load(() => ({ available: false })).connect.setViewPreferences!(PREFS)).toEqual({ available: false })
+    expect(await load(() => { throw new Error('gone') }).connect.setViewPreferences!(PREFS)).toEqual({ ok: false, reason: 'failed' })
+  })
+
+  it.each([
+    ['nothing', []],
+    ['two arguments', [PREFS, 'extra']],
+    ['a seventh key', [{ ...PREFS, hues: '{}' }]],
+    ['a missing key', [{ theme: 'dark', motion: 'full', sort: 'priority', later: true, groupPlans: false }]],
+    ['a theme off the list', [{ ...PREFS, theme: 'sepia' }]],
+    ['a motion off the list', [{ ...PREFS, motion: 'off' }]],
+    ['a sort off the list', [{ ...PREFS, sort: 'alpha' }]],
+    ['a switch as text', [{ ...PREFS, later: 'true' }]],
+    ['a list', [[PREFS]]],
+    ['null', [null]],
+  ])('setViewPreferences() refuses %s without asking main', async (_label, args) => {
+    const { connect, invoke } = load(() => ({ ok: true }))
+    expect(await connect.setViewPreferences!(...args)).toEqual({ available: false })
+    expect(invoke).not.toHaveBeenCalled()
   })
 
   // #637

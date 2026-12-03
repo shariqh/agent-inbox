@@ -974,6 +974,8 @@ const hubFilesFor = () => {
     log: (line) => console.log(`[agent-inbox] ${line}`),
   }))
 }
+// Settings slice 2: the window the hub view is in (startRemoteConnect), so the hub's page can ask for Settings…
+let remoteWindow = null
 registerHubIpc({
   ipcMain,
   settled: () => installBinding?.settled() ?? Promise.resolve(),
@@ -984,6 +986,12 @@ registerHubIpc({
   hubUpdate: hubUpdateFor,
   hubFiles: hubFilesFor,
   signIn: () => signIn,
+  openSettings: () => {
+    const win = remoteWindow
+    if (win === null || win.isDestroyed()) return false
+    showSettings(win)
+    return true
+  },
 })
 
 // #617 PR 4b: the only way an Open desk command is stored. The exact command, filled for an example
@@ -1011,6 +1019,7 @@ function hubChanged(win) {
 // After the window exists: the controller, the view, and what wakes the controller early.
 function startRemoteConnect(win) {
   if (process.platform !== 'darwin') return
+  remoteWindow = win
   remoteConnect = createRemoteConnect({ app, safeStorage, onReload: () => hubView?.reload(), confirmDeskCommand: (command, label) => confirmDeskCommand(win, command, label) })
   hubView = createHubView({
     window: win,

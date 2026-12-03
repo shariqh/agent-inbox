@@ -957,6 +957,22 @@ describe('createHubView: what the view shows', () => {
     expect(w.contents().sent.length).toBe(before + 1)
   })
 
+  // Settings slice 2, decision 3
+  it('preferencesChanged() tells the page with its own empty message, and does nothing with no view', async () => {
+    const empty = world()
+    expect(() => empty.hub.preferencesChanged()).not.toThrow()
+    const w = world()
+    w.connect.set(hubState('online'))
+    await settle()
+    const before = w.contents().sent.length
+    w.hub.preferencesChanged()
+    expect(w.contents().sent.slice(before)).toEqual([[DESK_CHANNELS.preferencesChanged]])
+    expect(DESK_CHANNELS.preferencesChanged).toBe('agent-inbox:desk-preferences-changed')
+    w.hub.destroy()
+    w.hub.preferencesChanged()
+    expect(w.contents().sent.length).toBe(before + 1)
+  })
+
   it('tells the page on every change, with nothing in the message', async () => {
     const w = world()
     w.connect.set(hubState('online'))
@@ -1938,8 +1954,10 @@ function realConnect(confirmDeskCommand?: (command: string) => boolean) {
   })
 }
 
-function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubFiles?: unknown; signIn?: unknown } = {}) {
+function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown } = {}) {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+  // Settings slice 2: the one synchronous channel (ipcMain.on), the view preferences the hub view's preload seeds
+  const syncHandlers = new Map<string, (event: { returnValue?: unknown }, ...args: unknown[]) => void>()
   const owner = { id: 7 }
   const hubContents = { id: 8, isDestroyed: () => false }
   const settled = vi.fn(async () => {})
@@ -1961,7 +1979,10 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     : options.hubView
   const connect = options.connect === undefined ? realConnect() : options.connect
   registerHubIpc({
-    ipcMain: { handle: (channel: string, fn: never) => { if (handlers.has(channel)) throw new Error(`twice: ${channel}`); handlers.set(channel, fn) } },
+    ipcMain: {
+      handle: (channel: string, fn: never) => { if (handlers.has(channel)) throw new Error(`twice: ${channel}`); handlers.set(channel, fn) },
+      on: (channel: string, fn: never) => { if (syncHandlers.has(channel)) throw new Error(`twice: ${channel}`); syncHandlers.set(channel, fn) },
+    },
     settled,
     isOwned: isOwned as never,
     connect: () => connect,
@@ -1970,12 +1991,19 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     ...(options.hubUpdate === undefined ? {} : { hubUpdate: () => options.hubUpdate as never }),
     ...(options.hubFiles === undefined ? {} : { hubFiles: () => options.hubFiles as never }),
     ...(options.signIn === undefined ? {} : { signIn: () => options.signIn as never }),
+    ...(options.openSettings === undefined ? {} : { openSettings: options.openSettings as never }),
   })
   const local = { sender: owner, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
   const hubEvent = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
   const offlineEvent = { sender: hubContents, senderFrame: { url: OFFLINE_URL, parent: null } }
   const call = (channel: string, event: unknown, ...args: unknown[]) => handlers.get(channel)!(event, ...args)
-  return { handlers, call, local, hubEvent, offlineEvent, owner, hubContents, settled, isOwned, shows, chosenArgs, retries, connect, pageChanges }
+  /** A synchronous message as ipcRenderer.sendSync sends it: what the handler left in returnValue, or 'unset'. */
+  const callSync = (channel: string, event: object, ...args: unknown[]) => {
+    const sent: { returnValue?: unknown } = { ...event }
+    syncHandlers.get(channel)!(sent, ...args)
+    return 'returnValue' in sent ? sent.returnValue : 'unset'
+  }
+  return { handlers, syncHandlers, call, callSync, local, hubEvent, offlineEvent, owner, hubContents, settled, isOwned, shows, chosenArgs, retries, connect, pageChanges }
 }
 
 const UNAVAILABLE = { available: false }
@@ -1990,7 +2018,13 @@ describe('registerHubIpc', () => {
       DESK_CHANNELS.connection, DESK_CHANNELS.retry, DESK_CHANNELS.available, DESK_CHANNELS.open,
       DESK_CHANNELS.filesAvailable, DESK_CHANNELS.openFile,
       DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel,
+      DESK_CHANNELS.openSettings, DESK_CHANNELS.preferences, CONNECT_CHANNELS.viewPreferences,
     ].sort())
+    // Settings slice 2: This Mac's Settings from the hub's page, and this Mac's view preferences: added deliberately
+    expect([DESK_CHANNELS.openSettings, DESK_CHANNELS.preferences, DESK_CHANNELS.preferencesSeed, CONNECT_CHANNELS.viewPreferences])
+      .toEqual(['agent-inbox:desk-open-settings', 'agent-inbox:desk-preferences', 'agent-inbox:desk-preferences-seed', 'agent-inbox:connect-view-preferences'])
+    // the one synchronous channel: the seed, read by the hub view's preload as the page loads
+    expect([...w.syncHandlers.keys()]).toEqual([DESK_CHANNELS.preferencesSeed])
     // the shared location's browser sign-in: added deliberately
     expect([DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel])
       .toEqual(['agent-inbox:desk-sign-in-begin', 'agent-inbox:desk-sign-in-open', 'agent-inbox:desk-sign-in-cancel'])
@@ -2134,6 +2168,193 @@ describe('registerHubIpc', () => {
       expect(await throwing.call(DESK_CHANNELS.signInBegin, hubEvent)).toBe(false)
       expect(await throwing.call(DESK_CHANNELS.signInOpen, hubEvent, AUTH)).toEqual({ problem: 'browser' })
       expect(await throwing.call(DESK_CHANNELS.signInCancel, hubEvent)).toBeNull()
+    })
+  })
+
+  // Settings slice 2, decision 1: the hub page's Settings button brings This Mac's Settings forward
+  describe('This Mac’s Settings, asked for from the hub’s page', () => {
+    function settingsWorld(presses: Array<string | null>, onTop: string | null = ID) {
+      const hubContents = { id: 8, isDestroyed: () => false }
+      const taken: unknown[] = []
+      const opened: number[] = []
+      const hubView = {
+        trusts: (event: unknown) => trustedDeskSender(event, { webContents: hubContents }, ORIGIN, OFFLINE_URL),
+        show: () => ({ ok: true }), current: () => onTop, retry: async () => ({ ok: true }), cleared: async () => {},
+        takeGesture: (event: unknown) => { taken.push(event); return presses.shift() ?? null },
+      }
+      // main's opener answers whether it had a window to bring forward
+      const w = ipcWorld({ hubView, openSettings: () => { opened.push(1); return true } })
+      const hubEvent = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
+      const subFrame = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: {} } }
+      const offline = { sender: hubContents, senderFrame: { url: OFFLINE_URL, parent: null } }
+      const stranger = { sender: { id: 99 }, senderFrame: { url: `${ORIGIN}/`, parent: null } }
+      return { w, hubEvent, subFrame, offline, stranger, taken, opened }
+    }
+
+    it('opens them for the hub’s own page with the hub on top and a fresh press, which it spends', async () => {
+      const t = settingsWorld([ID, null])
+      expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent)).toEqual({ ok: true })
+      expect(t.opened).toEqual([1])
+      // the press is spent: the next call without a new one opens nothing
+      expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent)).toEqual({ ok: false, reason: 'no_gesture' })
+      expect(t.opened).toEqual([1])
+      expect(t.taken).toHaveLength(2)
+    })
+
+    it('refuses arguments before anything else, and every sender but the hub’s own page without spending a press', async () => {
+      const t = settingsWorld([ID, ID, ID, ID, ID])
+      for (const args of [['now'], [{}], [null], [ID, 'more']]) {
+        expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent, ...args), JSON.stringify(args)).toEqual({ ok: false, reason: 'bad_request' })
+      }
+      for (const event of [t.offline, t.w.local, t.subFrame, t.stranger, null]) {
+        expect(await t.w.call(DESK_CHANNELS.openSettings, event)).toEqual({ ok: false, reason: 'unavailable' })
+      }
+      expect(t.taken).toEqual([])
+      expect(t.opened).toEqual([])
+    })
+
+    it('refuses while This Mac is on top (the hub page is hidden), without spending a press', async () => {
+      const t = settingsWorld([ID], null)
+      expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent)).toEqual({ ok: false, reason: 'unavailable' })
+      expect(t.taken).toEqual([])
+      expect(t.opened).toEqual([])
+    })
+
+    it('a page that calls it in a loop opens nothing without presses, and one Settings per press', async () => {
+      const t = settingsWorld([...Array(50).fill(null), ID])
+      for (let i = 0; i < 50; i += 1) expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent)).toEqual({ ok: false, reason: 'no_gesture' })
+      expect(t.opened).toEqual([])
+      expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent)).toEqual({ ok: true })
+      expect(await t.w.call(DESK_CHANNELS.openSettings, t.hubEvent)).toEqual({ ok: false, reason: 'no_gesture' })
+      expect(t.opened).toEqual([1])
+    })
+
+    it('without the opener, or with no window to bring forward, it is unavailable, and an opener that throws is failed', async () => {
+      const bare = ipcWorld({ hubView: { trusts: () => 'hub', current: () => ID, takeGesture: () => ID } })
+      expect(await bare.call(DESK_CHANNELS.openSettings, bare.hubEvent)).toEqual({ ok: false, reason: 'unavailable' })
+      const throwing = ipcWorld({
+        hubView: { trusts: () => 'hub', current: () => ID, takeGesture: () => ID },
+        openSettings: () => { throw new Error('window gone') },
+      })
+      expect(await throwing.call(DESK_CHANNELS.openSettings, throwing.hubEvent)).toEqual({ ok: false, reason: 'failed' })
+      const noWindow = ipcWorld({ hubView: { trusts: () => 'hub', current: () => ID, takeGesture: () => ID }, openSettings: () => false })
+      expect(await noWindow.call(DESK_CHANNELS.openSettings, noWindow.hubEvent)).toEqual({ ok: false, reason: 'unavailable' })
+      const noView = ipcWorld({ hubView: null, openSettings: () => { throw new Error('never') } })
+      expect(await noView.call(DESK_CHANNELS.openSettings, noView.hubEvent)).toEqual({ ok: false, reason: 'unavailable' })
+    })
+  })
+
+  // Settings slice 2, decision 3: this Mac's six view preferences, from the local page to the hub's, one way
+  describe('this Mac’s view preferences', () => {
+    const PREFS = { theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }
+    function prefsWorld(extra: { connect?: null } = {}) {
+      const hubContents = { id: 8, isDestroyed: () => false }
+      const notices: number[] = []
+      const hubView = {
+        trusts: (event: unknown) => trustedDeskSender(event, { webContents: hubContents }, ORIGIN, OFFLINE_URL),
+        show: () => ({ ok: true }), current: () => ID, retry: async () => ({ ok: true }), cleared: async () => {}, takeGesture: () => ID,
+        preferencesChanged: () => { notices.push(1) },
+      }
+      const w = ipcWorld({ hubView, ...extra })
+      const hubEvent = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
+      const others = {
+        offline: { sender: hubContents, senderFrame: { url: OFFLINE_URL, parent: null } },
+        subFrame: { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: {} } },
+        local: w.local,
+        stranger: { sender: { id: 99 }, senderFrame: { url: `${ORIGIN}/`, parent: null } },
+      }
+      return { w, hubEvent, others, notices }
+    }
+
+    it('the owned local page sets them; the hub’s own page reads them; nothing before the first set', async () => {
+      const t = prefsWorld()
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent)).toBeNull()
+      expect(t.w.callSync(DESK_CHANNELS.preferencesSeed, t.hubEvent)).toBeNull()
+      expect(await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS)).toEqual({ ok: true })
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent)).toEqual(PREFS)
+      expect(t.w.callSync(DESK_CHANNELS.preferencesSeed, t.hubEvent)).toEqual(PREFS)
+      // a fresh copy each time: a page cannot change main's by changing what it got
+      const got = await t.w.call(DESK_CHANNELS.preferences, t.hubEvent) as Record<string, unknown>
+      got.theme = 'dark'
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent)).toEqual(PREFS)
+    })
+
+    it('tells the hub’s page only when a value changed, with nothing in the notice', async () => {
+      const t = prefsWorld()
+      await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS)
+      await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, { ...PREFS })
+      expect(t.notices).toEqual([1])
+      await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, { ...PREFS, theme: 'dark' })
+      expect(t.notices).toEqual([1, 1])
+      // a view that throws on the notice changes nothing about the answer
+      const throwing = ipcWorld({ hubView: { trusts: () => 'hub', preferencesChanged: () => { throw new Error('gone') } } })
+      expect(await throwing.call(CONNECT_CHANNELS.viewPreferences, throwing.local, PREFS)).toEqual({ ok: true })
+    })
+
+    it.each([
+      ['a theme off the list', { ...PREFS, theme: 'sepia' }],
+      ['a motion off the list', { ...PREFS, motion: 'off' }],
+      ['a sort off the list', { ...PREFS, sort: 'alpha' }],
+      ['the Later switch as text', { ...PREFS, later: 'false' }],
+      ['the plans switch as a number', { ...PREFS, groupPlans: 1 }],
+      ['the copy switch missing', { theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true }],
+      ['a seventh key', { ...PREFS, hues: '{}' }],
+      ['a list', [PREFS]],
+      ['null', null],
+      ['an object with a prototype', Object.assign(Object.create({ theme: 'light' }), PREFS)],
+    ])('main refuses %s from the owned local page, and keeps what it had', async (_label, value) => {
+      const t = prefsWorld()
+      await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS)
+      expect(await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, value)).toEqual(UNAVAILABLE)
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent)).toEqual(PREFS)
+      expect(t.notices).toEqual([1])
+    })
+
+    it('refuses two arguments or none', async () => {
+      const t = prefsWorld()
+      expect(await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local)).toEqual(UNAVAILABLE)
+      expect(await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS, 'more')).toEqual(UNAVAILABLE)
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent)).toBeNull()
+    })
+
+    it('one way: the hub’s page has no path that writes them, and the setting channel refuses every sender but the owned local page', async () => {
+      const t = prefsWorld()
+      await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS)
+      const hostile = { ...PREFS, theme: 'dark', copy: false }
+      for (const event of [t.hubEvent, ...Object.values(t.others).filter((e) => e !== t.w.local)]) {
+        expect(await t.w.call(CONNECT_CHANNELS.viewPreferences, event, hostile)).toEqual(UNAVAILABLE)
+      }
+      // every channel the hub's page can reach, sent the hostile values: none of them stores them
+      for (const channel of Object.values(DESK_CHANNELS)) {
+        if (t.w.handlers.has(channel)) await t.w.call(channel, t.hubEvent, hostile)
+        if (t.w.syncHandlers.has(channel)) t.w.callSync(channel, t.hubEvent, hostile)
+      }
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent)).toEqual(PREFS)
+      expect(t.notices).toEqual([1])
+    })
+
+    it('reads them to the hub’s own page only: not the offline file, a sub-frame, the local page or a stranger; and nothing with arguments', async () => {
+      const t = prefsWorld()
+      await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS)
+      for (const [name, event] of Object.entries(t.others)) {
+        expect(await t.w.call(DESK_CHANNELS.preferences, event), name).toBeNull()
+        expect(t.w.callSync(DESK_CHANNELS.preferencesSeed, event), name).toBeNull()
+      }
+      expect(await t.w.call(DESK_CHANNELS.preferences, t.hubEvent, 'more')).toBeNull()
+      expect(t.w.callSync(DESK_CHANNELS.preferencesSeed, t.hubEvent, 'more')).toBeNull()
+    })
+
+    it('the seed always answers, so the preload never waits: null with no view, a view that throws, or no controller', async () => {
+      const noView = ipcWorld({ hubView: null })
+      expect(noView.callSync(DESK_CHANNELS.preferencesSeed, noView.hubEvent)).toBeNull()
+      const throwing = ipcWorld({ hubView: { trusts: () => { throw new Error('gone') } } })
+      await throwing.call(CONNECT_CHANNELS.viewPreferences, throwing.local, PREFS)
+      expect(throwing.callSync(DESK_CHANNELS.preferencesSeed, throwing.hubEvent)).toBeNull()
+      expect(await throwing.call(DESK_CHANNELS.preferences, throwing.hubEvent)).toBeNull()
+      // off macOS (no controller) the local page's report is refused like every connect channel
+      const t = prefsWorld({ connect: null })
+      expect(await t.w.call(CONNECT_CHANNELS.viewPreferences, t.w.local, PREFS)).toEqual(UNAVAILABLE)
+      expect(t.w.callSync(DESK_CHANNELS.preferencesSeed, t.hubEvent)).toBeNull()
     })
   })
 

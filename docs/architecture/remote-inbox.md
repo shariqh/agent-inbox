@@ -1197,6 +1197,25 @@ never crosses:
   preload asks `connection()` again and calls back with that.
 - `retry()` → a promise of `{ ok }`. Main takes it only from the offline file: it kicks the
   controller (the node check and a probe at once) and loads the hub page if the hub is online.
+- `openSettings()` (Settings slice 2) → a promise of `{ ok: true }` or `{ ok: false, reason }`,
+  `reason` one of `unavailable`, `bad_request`, `no_gesture` or `failed`. Main's
+  `agent-inbox:desk-open-settings` takes it only from the top frame on the hub's own page, while the
+  hub is on top, with no argument, and spends the view's fresh press (`takeGesture`); then it does
+  what Settings… does (`showSettings`): This Mac's page comes forward with Settings open, and closing
+  them shows the hub again. The page asks from `showPanel('setup')`, so the gear and G S both take it
+  (`public/this-mac-settings.js`), and opens its own Settings on any refusal or when the member is
+  missing (an older app).
+- `preferences()` and `onPreferences(callback)` (Settings slice 2) → this Mac's six view
+  preferences (`theme`, `motion`, `sort`, `later`, `groupPlans`, `copy`), each rebuilt from its own
+  list, or null. Read only: the local page reports them through `agentInboxConnect.setViewPreferences`,
+  main checks each value against its list and keeps the last good set in memory, and
+  `agent-inbox:desk-preferences` answers the top frame on the hub's own page only. The change message
+  (`agent-inbox:desk-preferences-changed`) carries nothing; the preload asks again. As it loads, the
+  preload also asks `agent-inbox:desk-preferences-seed` synchronously (the one `ipcMain.on` channel,
+  same rule) and writes the six into the page's `localStorage` in the page's own formats, so the
+  page's first paint already has this Mac's appearance. The page applies them as the Settings
+  handlers do (`public/view-preferences.js`, `applyViewPreferences` in `app.js`) and has no way to
+  write them back.
 
 Main answers `agent-inbox:desk-connection` and `agent-inbox:desk-retry` only
 when `trustedDeskSender` holds, checked on every call from `event.sender` and `event.senderFrame`:
@@ -1229,6 +1248,9 @@ Open desk is offered only in the hub's page. It also gains
   `view()` again.
 - `setDeskCommand({ id, command })` (PR 4b) → `{ ok: true }` or `{ ok: false, reason }`; exactly
   those two keys, both text. Main shows the command in a native dialog before it stores it.
+- `setViewPreferences({ theme, motion, sort, later, groupPlans, copy })` (Settings slice 2) →
+  `{ ok: true }`; exactly those six keys, each on its list. The page calls it at start and after each
+  of the six Settings changes; main tells the hub's page when a value changed.
 
 The preload checks each argument and rebuilds each answer field by field. Main
 (`registerHubIpc`) answers these four channels only for the viewer this app started and owns

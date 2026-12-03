@@ -127,7 +127,14 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   'agent-inbox:desk-sign-in-begin': { allows: 'hub view', args: [] },
   'agent-inbox:desk-sign-in-open': { allows: 'hub view', args: [`${AUTH}?state=x`] },
   'agent-inbox:desk-sign-in-cancel': { allows: 'hub view', args: [] },
+  // Settings slice 2: This Mac's Settings, asked for from the hub's own page with a press
+  'agent-inbox:desk-open-settings': { allows: 'hub view', args: [] },
+  // Settings slice 2: this Mac's six view preferences, set by the owned local page and read by the hub's own page
+  'agent-inbox:connect-view-preferences': { allows: 'local page only', args: [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }] },
+  'agent-inbox:desk-preferences': { allows: 'hub view', args: [] },
 }
+// the one channel registered with ipcMain.on: the hub view's preload asks it synchronously as the hub's page loads
+const SYNC_CHANNELS = ['agent-inbox:desk-preferences-seed']
 
 /** An object that records every method called on it and answers each with `answer`. */
 function recorder(label: string, calls: string[], answer: unknown = { recorded: true }) {
@@ -143,6 +150,7 @@ const windowFor: { value: unknown } = { value: null }
 // is routed to it, so startInProcess can be driven with a scratch entry
 function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<string, unknown> = {}, over: { packaged?: boolean; env?: Record<string, string> } = {}) {
   const handlers = new Map<string, Handler>()
+  const syncHandlers = new Map<string, (event: { returnValue?: unknown }, ...args: unknown[]) => void>()
   // what main registers with app.on, by event name
   const appEvents = new Map<string, Array<(...args: unknown[]) => unknown>>()
   const other: string[] = []
@@ -164,7 +172,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
       handlers.set(channel, fn)
     },
     handleOnce: (channel: string) => other.push(`handleOnce ${channel}`),
-    on: (channel: string) => other.push(`on ${channel}`),
+    on: (channel: string, fn: (event: { returnValue?: unknown }, ...args: unknown[]) => void) => { other.push(`on ${channel}`); syncHandlers.set(channel, fn) },
     once: (channel: string) => other.push(`once ${channel}`),
     addListener: (channel: string) => other.push(`addListener ${channel}`),
     prependListener: (channel: string) => other.push(`prependListener ${channel}`),
@@ -193,7 +201,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
   const run = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', '__importViewer', `${source}\n;return (code) => eval(code)`) as
     (...args: unknown[]) => (code: string) => unknown
   const evaluate = run((id: string) => (id === 'electron' ? electron : Object.hasOwn(modules, id) ? modules[id] : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {}, importer)
-  return { handlers, other, calls, evaluate, nativeTheme, appEvents }
+  return { handlers, syncHandlers, other, calls, evaluate, nativeTheme, appEvents }
 }
 
 describe('electron/main.cjs: every IPC channel, and the hub view', () => {
@@ -270,8 +278,9 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     localSubFrame: { sender: local, senderFrame: frame(`${HUB_ORIGIN}/`, frame(urlBase)) },
   })
 
-  it('registers only ipcMain.handle channels, and every one of them is classified here', () => {
-    expect(main.other).toEqual([])
+  it('registers only ipcMain.handle channels, but the one synchronous seed, and every one of them is classified here', () => {
+    // Settings slice 2: the hub view's preload seeds this Mac's view preferences before the hub's page runs (added deliberately)
+    expect(main.other).toEqual(SYNC_CHANNELS.map((channel) => `on ${channel}`))
     const registered = [...main.handlers.keys()].sort()
     const unclassified = registered.filter((channel) => !(channel in CHANNELS))
     expect(unclassified, 'classify each new channel in CHANNELS: local page only, or hub view').toEqual([])
@@ -327,6 +336,7 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     ['agent-inbox:connect-hub-update', [ID]],
     ['agent-inbox:remote-entry', []],
     ['agent-inbox:shared-gate', []],
+    ['agent-inbox:connect-view-preferences', [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }]],
   ])('%s does answer the owned local page, so the comparison above is meaningful', async (channel, args) => {
     const handler = main.handlers.get(channel)!
     const e = events()
@@ -560,6 +570,63 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(retried).toEqual([])
     expect(await retry(e.hubOffline)).toEqual({ ok: true })
     expect(retried).toEqual([1])
+  })
+
+  // Settings slice 2, decision 1
+  it('This Mac’s Settings from the hub’s page: its top frame only, with the hub on top and a press, then exactly what Settings… does', async () => {
+    const e = events()
+    const open = main.handlers.get('agent-inbox:desk-open-settings')!
+    const hub = ((globalThis as Record<string, unknown>).__mainIpcHarness as { hub: { takeGesture: () => unknown } }).hub
+    const sent: unknown[][] = []
+    const shownBefore = shown.length
+    ;(globalThis as Record<string, unknown>).__settingsTarget = { isDestroyed: () => false, webContents: { send: (...args: unknown[]) => { sent.push(args) } } }
+    main.calls.length = 0
+    try {
+      // the harness has no press
+      onTop.value = ID
+      expect(await open(e.hub)).toEqual({ ok: false, reason: 'no_gesture' })
+      hub.takeGesture = () => ID
+      // before startRemoteConnect has a window there is nothing to bring forward
+      expect(await open(e.hub)).toEqual({ ok: false, reason: 'unavailable' })
+      main.evaluate('remoteWindow = globalThis.__settingsTarget')
+      for (const refused of [e.local, e.stranger, e.hubAsLocal, e.hubOffline, e.hubSubFrame, e.localSubFrame]) {
+        expect(await open(refused)).toEqual({ ok: false, reason: 'unavailable' })
+      }
+      expect(await open(e.hub, 'extra')).toEqual({ ok: false, reason: 'bad_request' })
+      expect(sent).toEqual([])
+      expect(await open(e.hub)).toEqual({ ok: true })
+    } finally {
+      hub.takeGesture = () => null
+      onTop.value = null
+      main.evaluate('remoteWindow = null')
+      delete (globalThis as Record<string, unknown>).__settingsTarget
+    }
+    // showSettings: This Mac's page comes forward, and hears that the hub was on top
+    expect(shown.slice(shownBefore)).toEqual([null])
+    expect(sent).toEqual([['agent-inbox:toggle-settings', true]])
+    expect(main.calls).toEqual([])
+    shown.length = shownBefore
+  })
+
+  // Settings slice 2, decision 3
+  it('this Mac’s view preferences: set by the owned local page, read by the hub’s own page, seeded synchronously, one way', async () => {
+    const e = events()
+    const set = main.handlers.get('agent-inbox:connect-view-preferences')!
+    const read = main.handlers.get('agent-inbox:desk-preferences')!
+    const seed = main.syncHandlers.get('agent-inbox:desk-preferences-seed')!
+    const sync = (event: object, ...args: unknown[]) => { const sent: { returnValue?: unknown } = { ...event }; seed(sent, ...args); return sent.returnValue }
+    const prefs = { theme: 'system', motion: 'full', sort: 'priority', later: true, groupPlans: false, copy: true }
+    expect(await set(e.local, prefs)).toEqual({ ok: true })
+    expect(await read(e.hub)).toEqual(prefs)
+    expect(sync(e.hub)).toEqual(prefs)
+    for (const refused of [e.local, e.stranger, e.hubAsLocal, e.hubOffline, e.hubSubFrame, e.localSubFrame]) {
+      expect(await read(refused)).toBeNull()
+      expect(sync(refused)).toBeNull()
+    }
+    // the hub view cannot set them
+    expect(await set(e.hub, { ...prefs, theme: 'dark' })).toEqual({ available: false })
+    expect(await set(e.local, { ...prefs, theme: 'sepia' })).toEqual({ available: false })
+    expect(await read(e.hub)).toEqual(prefs)
   })
 
   // #617 PR 4b

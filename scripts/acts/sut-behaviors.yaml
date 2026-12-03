@@ -1,0 +1,61 @@
+# ACTS behaviour contract (ACTS §11) for the test agent in scripts/acts/test-agent.mjs, on both of
+# agent-inbox's A2A server paths. Each prefix below is implemented there, and nothing else is: any
+# other tck- name fails the task. Capabilities are declared on each agent card, not here: streaming
+# true, pushNotifications false, no extendedAgentCard.
+#
+# Left out on purpose, so the tests that need them fail as "does not declare". A2A 1.0.1
+# (docs/specification.md and specification/a2a.proto at tag v1.0.1) leaves each to the agent:
+#   tck-message-response   §3.1.1: "The agent MAY create a new `Task` ... or MAY return a direct
+#                          `Message` response for simple interactions." These agents always answer
+#                          with a Task.
+#   tck-multi-turn,        §3.3.3: "Agents MAY accept additional messages for tasks in non-terminal
+#   tck-input-required     states to enable multi-turn interactions." One call is one task here.
+#   tck-auth-required      §7.6: "A2A provides the capability for agents to delegate the fulfillment
+#                          of this authorization to the client via the TASK_STATE_AUTH_REQUIRED Task
+#                          state." These agents never need a credential mid-task.
+#   tck-artifact-file,     a2a.proto AgentCard.default_output_modes: "The media types supported as
+#   tck-artifact-file-url  outputs from this agent." These agents list text and JSON, never a file.
+#   tck-stream-chunked     §3.1.2: "Subsequent events following a `Task` MAY include stream of
+#                          TaskStatusUpdateEvent and TaskArtifactUpdateEvent objects"; a2a.proto's
+#                          `append` is for an artifact sent in pieces. These agents send each
+#                          artifact once, whole.
+#   tck-reject-task        No test in the kit's corpus uses it.
+acts_version: "1.0"
+
+behaviors:
+  - prefix: "tck-complete-task"
+    description: "Completes with the text upper-cased as a text artifact"
+    response_type: task
+    terminal_state: TASK_STATE_COMPLETED
+
+  - prefix: "tck-artifact-text"
+    description: "Completes with one artifact whose first part is text"
+    response_type: task
+    terminal_state: TASK_STATE_COMPLETED
+
+  - prefix: "tck-stream-basic"
+    description: "On SendStreamingMessage: the Task, a WORKING status update, one artifact, then COMPLETED (final)"
+    response_type: task
+    terminal_state: TASK_STATE_COMPLETED
+    streaming: true
+
+  - prefix: "tck-long-running"
+    description: "Reports WORKING, waits about 2 s, then completes"
+    response_type: task
+    terminal_state: TASK_STATE_COMPLETED
+    delay_ms: 2000
+
+  - prefix: "tck-cancel"
+    description: "Reports WORKING and stays there until CancelTask (a 30 s safety timeout ends it FAILED)"
+    response_type: task
+    terminal_state: TASK_STATE_CANCELED
+
+  - prefix: "tck-task-failure"
+    description: "Ends FAILED with a status message, by each path's own failure route"
+    response_type: task
+    terminal_state: TASK_STATE_FAILED
+
+  - prefix: "tck-artifact-data"
+    description: "Completes with an artifact holding a data part (a JSON object)"
+    response_type: task
+    terminal_state: TASK_STATE_COMPLETED

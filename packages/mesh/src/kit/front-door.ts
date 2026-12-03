@@ -8,9 +8,10 @@
 // Any Origin, a Host other than 127.0.0.1:<port>, a missing or wrong
 // bearer token, an A2A-Version other than 1.0 or 1.0.<n>, a body over 16 KiB (or the agent's own `bodyMax`) or one not received
 // within 10 s (checked every second), never reach the SDK, and at most 16 connections are open at
-// once. The JSON-RPC request is rebuilt from an allowlist in camelCase: any other key, at any
-// level and in either spelling, is refused with -32602 (a known deviation from §5.7's SHOULD), so
-// the SDK's snake_case aliases, `tenant` and push configs are unreachable. No Task response
+// once. The JSON-RPC request is rebuilt from an allowlist in camelCase, so the SDK only ever sees
+// those fields: a key A2A does not define is dropped (§5.7), and a field A2A defines that the door
+// does not take is refused with -32602, in either spelling, so the SDK's snake_case aliases,
+// `tenant` and push configs are unreachable. No Task response
 // carries `history`: the task store keeps none, and every call that takes `historyLength` hands the
 // SDK 0, whatever the caller asked (§3.2.4 lets a server return fewer). Message metadata is accepted only under the
 // agent's own extension URIs (at most one key), checked field by field against its schema, and
@@ -43,6 +44,30 @@ const texts = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.
 const int = (v: unknown, min: number, max: number): boolean => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max
 
 /**
+ * The fields A2A 1.0.1 defines on each request object (specification/a2a.proto), and A2A 0.3's names
+ * for blocking and push configs. §5.7: "Implementations SHOULD ignore unrecognized fields", so any
+ * other key is dropped; one of these the door does not take, in camelCase or the proto's snake_case,
+ * is refused, because ignoring it would change what the caller asked for.
+ */
+const DEFINED = {
+  envelope: ['jsonrpc', 'id', 'method', 'params'],
+  send: ['tenant', 'message', 'configuration', 'metadata'],
+  configuration: ['acceptedOutputModes', 'taskPushNotificationConfig', 'historyLength', 'returnImmediately', 'blocking', 'pushNotificationConfig'],
+  message: ['messageId', 'contextId', 'taskId', 'role', 'parts', 'metadata', 'extensions', 'referenceTaskIds'],
+  part: ['text', 'raw', 'url', 'data', 'metadata', 'filename', 'mediaType'],
+  get: ['tenant', 'id', 'historyLength'],
+  cancel: ['tenant', 'id', 'metadata'],
+  subscribe: ['tenant', 'id'],
+  list: ['tenant', ...LIST_PARAMS],
+} as const
+const snake = (k: string): string => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+/** An object carrying no field of `defined` but those in `taken`; the caller copies `taken` alone. */
+const fields = (v: unknown, defined: readonly string[], taken: readonly string[]): v is Json => {
+  const refused = new Set(defined.flatMap((k) => [k, snake(k)]).filter((k) => !taken.includes(k)))
+  return isObj(v) && Object.keys(v).every((k) => !refused.has(k))
+}
+
+/**
  * What a request may carry beyond one text part: the agent's extension URIs, preferred first
  * (none: no metadata at all), and one check per metadata field. A field without a check is refused.
  */
@@ -56,27 +81,27 @@ const requestId = (id: unknown): boolean => id === null || (typeof id === 'strin
 
 /** A new request holding only allowed fields, or undefined to refuse it. */
 export function rebuildRequest(body: unknown, spec: RequestSpec): Json | undefined {
-  if (!only(body, ['jsonrpc', 'id', 'method', 'params']) || body.jsonrpc !== '2.0') return
+  if (!fields(body, DEFINED.envelope, DEFINED.envelope) || body.jsonrpc !== '2.0') return
   const { id, method, params } = body
   // JSON-RPC 2.0: an id is a string, a number or null (A2A 1.0 §9.1); the door has already refused any other
   if (!requestId(id)) return
   const history = (v: unknown): boolean => v === undefined || int(v, 0, Number.MAX_SAFE_INTEGER)
   // a caller's historyLength is checked, then replaced by 0: the store keeps no history, so CancelTask and SubscribeToTask (which have no such field) echo nothing
-  if (method === 'GetTask') return only(params, ['id', 'historyLength']) && text(params.id, 128) && history(params.historyLength) ? { jsonrpc: '2.0', id, method, params: { id: params.id, historyLength: 0 } } : undefined
-  if (method === 'CancelTask' || method === 'SubscribeToTask') return only(params, ['id']) && text(params.id, 128) ? { jsonrpc: '2.0', id, method, params: { id: params.id } } : undefined
+  if (method === 'GetTask') return fields(params, DEFINED.get, ['id', 'historyLength']) && text(params.id, 128) && history(params.historyLength) ? { jsonrpc: '2.0', id, method, params: { id: params.id, historyLength: 0 } } : undefined
+  if (method === 'CancelTask' || method === 'SubscribeToTask') return fields(params, method === 'CancelTask' ? DEFINED.cancel : DEFINED.subscribe, ['id']) && text(params.id, 128) ? { jsonrpc: '2.0', id, method, params: { id: params.id } } : undefined
   if (method === 'ListTasks') {
     // A2A 1.0 §3.1.4's parameters, each checked (a page token not in the form of this door's cursors included); `tenant` is not taken
     const p = params ?? {}
-    if (!only(p, LIST_PARAMS) || !listQuery(p)) return
+    if (!fields(p, DEFINED.list, LIST_PARAMS) || !listQuery(p)) return
     const kept = Object.fromEntries(LIST_PARAMS.filter((k) => k !== 'historyLength' && p[k] !== undefined).map((k) => [k, p[k]]))
     return { jsonrpc: '2.0', id, method, params: { ...kept, historyLength: 0 } }
   }
-  if ((method !== 'SendMessage' && method !== 'SendStreamingMessage') || !only(params, ['message', 'configuration'])) return
+  if ((method !== 'SendMessage' && method !== 'SendStreamingMessage') || !fields(params, DEFINED.send, ['message', 'configuration'])) return
   const { message: m, configuration: c = {} } = params
   // a taskId is kept only for the door to answer it (-32001 or -32004); it never reaches the SDK
-  if (!only(m, ['messageId', 'role', 'parts', 'metadata', 'taskId']) || !text(m.messageId, 128) || m.role !== 'ROLE_USER' || (m.taskId !== undefined && !text(m.taskId, 128))) return
+  if (!fields(m, DEFINED.message, ['messageId', 'role', 'parts', 'metadata', 'taskId']) || !text(m.messageId, 128) || m.role !== 'ROLE_USER' || (m.taskId !== undefined && !text(m.taskId, 128))) return
   const part: unknown = Array.isArray(m.parts) && m.parts.length === 1 ? m.parts[0] : undefined
-  if (!only(part, ['text', 'mediaType']) || typeof part.text !== 'string' || (part.mediaType !== undefined && part.mediaType !== 'text/plain')) return
+  if (!fields(part, DEFINED.part, ['text', 'mediaType']) || typeof part.text !== 'string' || (part.mediaType !== undefined && part.mediaType !== 'text/plain')) return
   const preferred = spec.extensions[0]
   const meta = m.metadata ?? {}
   // at most one key, under any of the agent's URIs; two at once is ambiguous and refused
@@ -84,7 +109,7 @@ export function rebuildRequest(body: unknown, spec: RequestSpec): Json | undefin
   const ext = isObj(meta) && keys.length <= 1 ? (meta[keys[0] ?? preferred ?? ''] ?? {}) : undefined
   if (!only(meta, spec.extensions) || !only(ext, Object.keys(spec.metadata)) || !Object.entries(ext).every(([k, v]) => spec.metadata[k]!(v))) return
   // §3.2.2: returnImmediately true "returns immediately after creating the task, even if processing is still in progress"
-  if (!only(c, ['returnImmediately', 'acceptedOutputModes', 'historyLength']) || (c.returnImmediately !== undefined && typeof c.returnImmediately !== 'boolean') || !history(c.historyLength)) return
+  if (!fields(c, DEFINED.configuration, ['returnImmediately', 'acceptedOutputModes', 'historyLength']) || (c.returnImmediately !== undefined && typeof c.returnImmediately !== 'boolean') || !history(c.historyLength)) return
   if (c.acceptedOutputModes !== undefined && !texts(c.acceptedOutputModes, 8)) return
   const metadata = m.metadata === undefined || preferred === undefined ? {} : { metadata: { [preferred]: structuredClone(ext) } }
   const configuration = {

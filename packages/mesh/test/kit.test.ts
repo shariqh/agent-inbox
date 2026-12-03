@@ -162,6 +162,60 @@ describe('the example agent (#539)', () => {
     expect(rebuildRequest(send('hi', { metadata: { '': {} } }), spec)).toBeUndefined()
   })
 
+  describe('§5.7 "Implementations SHOULD ignore unrecognized fields"', () => {
+    const spec = { extensions: [], metadata: {} }
+    const op = (method: string, params: Json): Json => ({ jsonrpc: '2.0', id: 1, method, params })
+    const msg = (extra: Json = {}, part: Json = {}): Json => ({ messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'hi', ...part }], ...extra })
+
+    it.each<[string, Json, Json]>([
+      ['the envelope', { ...op('SendMessage', { message: msg() }), x_trace: 'a' }, op('SendMessage', { message: msg() })],
+      ['SendMessage params (ACTS DM-EXTRA-001)', op('SendMessage', { message: msg(), x_custom_field: 'test' }), op('SendMessage', { message: msg() })],
+      ['the message', op('SendMessage', { message: msg({ x_note: 1 }) }), op('SendMessage', { message: msg() })],
+      ['a part', op('SendStreamingMessage', { message: msg({}, { x_hint: true }) }), op('SendStreamingMessage', { message: msg() })],
+      ['the configuration', op('SendMessage', { message: msg(), configuration: { returnImmediately: true, x_mode: 'fast' } }), op('SendMessage', { message: msg(), configuration: { returnImmediately: true } })],
+      ['GetTask', op('GetTask', { id: 't', x: 1 }), op('GetTask', { id: 't' })],
+      ['CancelTask', op('CancelTask', { id: 't', x: 1 }), op('CancelTask', { id: 't' })],
+      ['SubscribeToTask', op('SubscribeToTask', { id: 't', x: 1 }), op('SubscribeToTask', { id: 't' })],
+      ['ListTasks', op('ListTasks', { pageSize: 5, x: 1 }), op('ListTasks', { pageSize: 5 })],
+    ])('drops a key A2A does not define on %s, so the SDK gets the same request as without it', (_name, extra, plain) => {
+      const rebuilt = rebuildRequest(extra, spec)
+      expect(rebuilt).toBeDefined()
+      expect(rebuilt).toEqual(rebuildRequest(plain, spec))
+    })
+
+    it.each<[string, Json]>([
+      ['params.tenant', op('SendMessage', { message: msg(), tenant: 'other' })],
+      ['params.metadata', op('SendMessage', { message: msg(), metadata: {} })],
+      ['message.contextId (§3.4.1: refused, never replaced)', op('SendMessage', { message: msg({ contextId: 'c1' }) })],
+      ['message.context_id', op('SendMessage', { message: msg({ context_id: 'c1' }) })],
+      ['message.extensions', op('SendMessage', { message: msg({ extensions: ['urn:x'] }) })],
+      ['message.referenceTaskIds', op('SendMessage', { message: msg({ referenceTaskIds: ['t'] }) })],
+      ['message.message_id beside messageId', op('SendMessage', { message: msg({ message_id: 'm2' }) })],
+      ['a part filename', op('SendMessage', { message: msg({}, { filename: 'q.txt' }) })],
+      ['a part media_type', op('SendMessage', { message: msg({}, { media_type: 'image/png' }) })],
+      ['configuration.taskPushNotificationConfig', op('SendMessage', { message: msg(), configuration: { taskPushNotificationConfig: { url: 'http://127.0.0.1:9/' } } })],
+      ['configuration.return_immediately', op('SendMessage', { message: msg(), configuration: { return_immediately: true } })],
+      ['A2A 0.3 configuration.blocking', op('SendMessage', { message: msg(), configuration: { blocking: false } })],
+      ['A2A 0.3 configuration.pushNotificationConfig', op('SendMessage', { message: msg(), configuration: { pushNotificationConfig: { url: 'http://127.0.0.1:9/' } } })],
+      ['GetTask tenant', op('GetTask', { id: 't', tenant: 'other' })],
+      ['GetTask history_length', op('GetTask', { id: 't', history_length: 1 })],
+      ['CancelTask metadata', op('CancelTask', { id: 't', metadata: {} })],
+      ['SubscribeToTask tenant', op('SubscribeToTask', { id: 't', tenant: 'other' })],
+      ['ListTasks tenant', op('ListTasks', { tenant: 'other' })],
+      ['ListTasks page_size', op('ListTasks', { page_size: 5 })],
+    ])('still refuses %s: a field A2A defines that this door does not take', (_name, body) => {
+      expect(rebuildRequest(body, spec)).toBeUndefined()
+    })
+
+    it('the front door completes the ACTS DM-EXTRA-001 request', async () => {
+      const executor = createExecutor(echo, () => {}, { artifact: 'echo' })
+      const door = await startFrontDoor({ port: 0, tokens: [TOKEN], card: (url) => echoCard(url, []), executor, busy: () => executor.open() > 0 })
+      cleanups.push(() => door.close())
+      const res = await post(door.url, { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: 'dm-extra-001-msg', role: 'ROLE_USER', parts: [{ text: 'tck-complete-task extra field' }] }, x_custom_field: 'test' } })
+      expect(res.json.result.task.status.state).toBe('TASK_STATE_COMPLETED')
+    })
+  })
+
   it('the front door refuses a body over 16 KiB by default; bodyMax lets 64 KiB of text through, escapes included (made agents D2)', async () => {
     const run: Run = async (input) => ({ state: 'completed', text: String(input.length) })
     const text = '\u0001\n'.repeat(32 * 1024)

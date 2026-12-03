@@ -479,9 +479,10 @@ later the wrappers, the bridge and the bench (mesh design §2.3).
     `SendStreamingMessage`: one `ROLE_USER` text part, the extension's §4.2 fields,
     `returnImmediately`, `historyLength` and `acceptedOutputModes`; `GetTask`: `id` and
     `historyLength`; `CancelTask` and `SubscribeToTask`: `id`; `ListTasks`: A2A 1.0 §3.1.4's
-    parameters but `tenant`). Any other key at any level, in either spelling (the SDK's decoders accept
+    parameters but `tenant`). Any other field A2A defines, in either spelling (the SDK's decoders accept
     `task_id`, `reference_task_ids`, `return_immediately`, … and `params.tenant`), is refused
-    with -32602 before the SDK. Since the A2A 1.0 round ([`docs/a2a-conformance.md`](../a2a-conformance.md)) every
+    with -32602 before the SDK; a key A2A does not define is dropped (§5.7), so the SDK never
+    sees it either. Since the A2A 1.0 round ([`docs/a2a-conformance.md`](../a2a-conformance.md)) every
     other method gets the error A2A names: -32003 for the push-notification configs, -32004 for
     `GetExtendedAgentCard`, -32601 for an unknown method. No Task response carries `history`
     (the query and every status message), since W2: the task store keeps none, and the

@@ -32,7 +32,7 @@ breakpoint, clamped to the work area of the display the pointer is on (`defaultW
 `electron/window-size.cjs`, fed by `screen.getDisplayNearestPoint(screen.getCursorScreenPoint())`),
 so it is never larger than that display. The size is not remembered and there is no minimum.
 
-**Terminal of choice (#586).** Settings → Terminal (macOS, the owned viewer only; a browser draws
+**Terminal of choice (#586).** Settings → Opening files (macOS, the owned viewer only; a browser draws
 nothing) picks the terminal that Open in Terminal and Take over / Resume in Terminal open:
 Terminal (the default) or iTerm2.
 
@@ -270,5 +270,5 @@ These landed after v1 and still hold invariants; the release history itself is i
 **Sharing with your other Macs (#617 PR 2d).** One self-contained block in `main.cjs` makes the hub's
 remote-entry controller, on macOS and only for the viewer this app started and owns, starts it after
 the window loads, and stops it on `before-quit` (waiting at most 5 seconds for its state store). Its
-ten channels use the same gate as Settings → Links, and Open Agent Inbox at login is never touched by
+ten channels use the same gate as Settings → Opening files, and Open Agent Inbox at login is never touched by
 a checkout build. Details: `remote-inbox.md`, "The hub's Settings panel".

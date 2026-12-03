@@ -13,7 +13,7 @@ applyTo: "public/links.js,public/source.js,public/link-open.js,public/link-strip
 
 # Links in agent text
 
-Link detection, rendering and opening (#300), Settings → Links (#300 part 2), repo-relative paths (#324) and file links that always show something in Finder.
+Link detection, rendering and opening (#300), Settings → Opening files (#300 part 2), repo-relative paths (#324) and file links that always show something in Finder.
 
 Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly verbatim. Claude Code and Copilot CLI load this file automatically when they read or edit a file matching the `paths`/`applyTo` globs above (through the symlinks in `.claude/rules/` and `.github/instructions/`); anyone else should read it before changing those files.
 
@@ -48,7 +48,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `will-navigate` cancels gives the page back the grants its start revoked. A
   browser or a reused viewer copies a file's path instead, saying "Files open
   only in Agent Inbox’s own window".
-- Settings → Links (#300 part 2, macOS only) lives in main:
+- Settings → Opening files (#300 part 2, macOS only) lives in main:
   `electron/link-preferences.cjs` keeps per-type rules in userData
   `link-preferences.json` (schema 1, `createLockedFile`, tolerant reader that
   never overwrites a newer schema). The renderer names a rule and a handler,
@@ -64,7 +64,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   shell, stdio ignored. On the window's own open path, a chosen browser that
   fails falls back to the default one. Rules, Quick Look and Reveal are file
   requests, so they share the owned-viewer `files` grant, and so do the
-  Settings → Links channels (a reused viewer gets `error: 'unowned'`).
+  Settings → Opening files channels (a reused viewer gets `error: 'unowned'`).
 - The repository a card's bare `#N` is read against (#588) is decided in one
   place, `textRepo(entity, identity)` in `public/source.js`, which `app.js`'s
   `textContext` and `link-strip.js`'s `cardLinks` both call so the inline links
@@ -218,12 +218,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   copied.
   `setWindowOpenHandler` and `will-navigate` share `openWebLink`, so no path in main hands a
   non-http(s) URL to the OS.
-- **Settings → Links (#300 part 2) is macOS-only, main-owned, and never outranks the safety
+- **Settings → Opening files (#300 part 2) is macOS-only, main-owned, and never outranks the safety
   policy.** `electron/link-preferences.cjs` keeps the rules in userData `link-preferences.json`:
   schema 1, written by `createLockedFile` (exported from `update-preferences.cjs`: temp file and
   rename under the same cross-process lock), read tolerantly (corrupt → defaults, a bad rule
   dropped, a newer schema read as defaults and never overwritten, unknown top-level fields kept).
-  The same file holds one non-rule field, `terminal` (#586, Settings → Terminal: which terminal
+  The same file holds one non-rule field, `terminal` (#586, Settings → Opening files: which terminal
   the session launchers open; see `electron-app.md`), which a rule write keeps.
   Rules: Web links (Default browser or an app), Markdown (`.md`, `.markdown`) and up to 20 added
   types (Quick Look, Reveal, or an app, plus System default only for a type on the allow-list:

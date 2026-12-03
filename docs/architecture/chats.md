@@ -155,7 +155,7 @@ The chats were a tab of their own (PR 2) until UX pass slice 4, step B folded th
 
 ## Resume in Terminal (PR 3)
 
-In the desktop app's own viewer window on macOS, each row gets **Resume** before Copy resume. It opens the terminal chosen in Settings → Terminal in the chat's folder and runs the tool's own resume command there. The browser viewer, a reused or failed-over viewer and other platforms keep only Copy resume. `electron/chat-resume.cjs` is main's side; who may call it and what it can make happen is in `electron-app.md` ("Resume a chat in Terminal").
+In the desktop app's own viewer window on macOS, each row gets **Resume** before Copy resume. It opens the terminal chosen in Settings → Opening files in the chat's folder and runs the tool's own resume command there. The browser viewer, a reused or failed-over viewer and other platforms keep only Copy resume. `electron/chat-resume.cjs` is main's side; who may call it and what it can make happen is in `electron-app.md` ("Resume a chat in Terminal").
 
 **The request.** The page sends main `{ tool, id }` through `window.agentInboxChats.resume` and nothing else. The preload rebuilds that object from the two keys, and main reads only those two keys of a plain object. `tool` must be `claude` or `copilot` and `id` a lowercase UUID. Main finds the chat by both in `GET /api/chats`, the page's default list, and only when it is not there in `GET /api/chats?all=1`. It reads both through the viewer as the launchers reach the hub (`launchViewer`), so there is no second parser. Each list is cut at the 2,000-chat response cap after its own hidden filter, so many newer hidden chats can push a chat the default list shows out of `?all=1`; reading the default list first means a chat either view shows is found. The folder is always the index's `cwd`. A chat past the cap in both lists is not found, so it is refused as no longer listed.
 
@@ -196,7 +196,7 @@ Copilot's line is `exec copilot --resume=<id>`. The folder is single-quoted with
 
 **The page.** `resumeTerminalControl` and `resumeOutcome` (`public/chats.js`) are the model; `chats-view.js` draws it.
 
-- **Availability.** It is asked of the bridge on every entry into the tab (`resumeAvailable()`), so a reload's re-proof and a Settings → Terminal change both show. With no bridge, or `available: false`, no Resume and no note are drawn.
+- **Availability.** It is asked of the bridge on every entry into the tab (`resumeAvailable()`), so a reload's re-proof and a Settings → Opening files change both show. With no bridge, or `available: false`, no Resume and no note are drawn.
 - **Label and name.** The label is "Resume" and the `title` is "Resume in Terminal" or "Resume in iTerm2". For iTerm2 the `aria-label` names it too, the terminal setting's rule for the other Terminal buttons.
 - **Off states.** The control is `aria-disabled` with the reason in its `title` for a live chat ("This chat is live in another process, so it is not resumed a second time."), and wherever Copy resume is off (no folder, folder gone, an id or folder that cannot be quoted). Main's refusal is the second line of defence, not the first.
 - **While main works.** The label is "Opening…" and the control is `aria-disabled`. A press, a repaint or a poll does not start a second resume.

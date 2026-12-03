@@ -349,7 +349,7 @@ folder and last activity, and for Copy resume, Jump to session and Continue here
 line under the chips holds the Claude Code / Copilot toggle, Show all and Refresh. With
 a query, All lists matching chats too.
 
-**Settings → Motion** chooses Full or Calm. Calm turns off looping animation and the
+**Settings → General → Motion** chooses Full or Calm. Calm turns off looping animation and the
 brief pulse a card gives when its session makes a call. Your system's Reduce motion
 setting turns motion off whichever you choose.
 
@@ -417,7 +417,7 @@ It is off until you turn it on, and it works only in the macOS app, not in a bro
 
 **Try it:**
 
-1. Open **Settings → Agent sessions** and turn on **Start sessions from Agent Inbox**.
+1. Open **Settings → Agents** and turn on **Start sessions from Agent Inbox**.
    The key that signs your approvals is protected by the macOS Keychain, so macOS
    may ask once to allow Agent Inbox to use it.
 2. On Home, choose **New session…** at the right end of the Working lane's heading. Pick a project Agent Inbox has seen (or **Choose folder…**), a
@@ -696,9 +696,9 @@ there. Copying a path is the chip's own **Copy path** button, never a click. Fil
 viewer the app started itself: if it is showing a viewer it found already running,
 and in a browser tab, clicking a file link copies its path instead and says why.
 
-On macOS, **Settings → Links** chooses how links open from the Inbox instead of the
+On macOS, **Settings → Opening files** chooses how links open from the Inbox instead of the
 Mac's defaults: web links in a browser you pick, and Markdown (`.md`, `.markdown`) or
-any file type you add with Quick Look, Reveal in Finder or an app you choose (and the
+any file type you add with Quick Look, Show in Finder or an app you choose (and the
 system default, for the common documents above). That is also how to open other
 types, such as code in your editor: add `.py` and choose Sublime Text. Folders, apps,
 installers, aliases, files set to open with a particular app and anything with an
@@ -709,7 +709,7 @@ Links itself, work only in the viewer the app started itself.
 
 ## A shared location for a card's files
 
-**Settings → Shared location** connects your own Google Drive: Agent Inbox then copies the
+**Settings → Google Drive** connects your own Google Drive: Agent Inbox then copies the
 documents and pictures that open cards of the projects you tick name, so they open on your other
 devices and your phone, and a file chip gains **Open the shared copy**. Set it up once for the
 Inbox, from the Mac that holds it or from a paired Mac: **Connect Google Drive** opens Google's
@@ -720,7 +720,7 @@ source can't connect yet. The steps and what Disconnect does are in
 
 ## Using this Inbox from your other Macs (macOS, preview)
 
-On the Mac that runs your sessions, **Settings → Other devices** lets your other Macs use this
+On the Mac that runs your sessions, **Settings → Macs** lets your other Macs use this
 Inbox through [Tailscale](https://tailscale.com). A paired Mac can read everything in this Inbox
 and send messages to your sessions, which may act without asking, so only pair Macs you own.
 
@@ -731,7 +731,7 @@ and send messages to your sessions, which may act without asking, so only pair M
    moment after switching on the status says "On, starting…", and Test waits until it says On.
 3. Switch on **Open Agent Inbox at login**, so sharing comes back after this Mac restarts.
 4. Press **Add a Mac**. It shows a code that works once, for 10 minutes, and this Mac's address.
-   On the other Mac, enter them in Settings → Use another Mac's Inbox (next section).
+   On the other Mac, enter them in Settings → Macs (next section).
 
 The status line beside the switch says Off, On, Paused (sharing comes back by itself once the cause
 is fixed, for example once Tailscale is running again) or Needs you, with one thing to do. If this
@@ -751,9 +751,9 @@ On macOS, the desktop app can show the Inbox of another Mac of yours, for exampl
 agents run on, while you sit at a laptop. Both Macs need Tailscale, signed in to your own account,
 and the other Mac must share its Inbox (previous section).
 
-1. On the other Mac: **Settings → Other devices → Add a Mac**. It shows a code and its address
+1. On the other Mac: **Settings → Macs → Add a Mac**. It shows a code and its address
    (like `mac-name.tail1234.ts.net`).
-2. On this Mac: **Settings → Use another Mac's Inbox**. Type the address and the code, then press
+2. On this Mac: **Settings → Macs**. Type the address and the code, then press
    **Connect**. Connecting can take 10 seconds or more.
 3. Press **Show its Inbox**. A strip at the top of the window names the Mac whose Inbox is on
    screen and says Online, Connecting…, Reconnecting… or Not connected. Press **This Mac** in the

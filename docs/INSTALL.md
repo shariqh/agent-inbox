@@ -677,6 +677,22 @@ claude mcp add --scope user agent-inbox -- node /ABSOLUTE/PATH/TO/agent-inbox/di
 copilot mcp add agent-inbox -- /ABSOLUTE/PATH/TO/NODE24 /ABSOLUTE/PATH/TO/agent-inbox/dist/mcp-server.js
 ```
 
+Or write the same entry into `~/.copilot/mcp-config.json` yourself:
+```json
+{ "mcpServers": { "agent-inbox": { "command": "/ABSOLUTE/PATH/TO/NODE24", "args": ["/ABSOLUTE/PATH/TO/agent-inbox/dist/mcp-server.js"] } } }
+```
+
+The app's **Settings → Agents → Set up by hand** opens this section. Use the installer
+(`npm run install:agents`, or **Set up agents** in the app) unless you manage the configuration
+by hand on purpose. The agent instructions are in [section 4](#4-add-instructions-manually-only-if-you-skipped-the-installer)
+and the optional wake hooks in [section 5](#5-optional-the-backstop-hooks-issues-10--21).
+
+**The meshctl command.** Setup writes `~/.agent-inbox/bin/meshctl`. To run it from a terminal,
+add this line to your shell profile (`~/.zprofile` for zsh), then open a new terminal:
+```sh
+export PATH="$HOME/.agent-inbox/bin:$PATH"
+```
+
 Verify: in a repo, run the agent and call the `whoami` tool — it should report that repo's project and branch.
 
 ## 3. Run the viewer
@@ -696,6 +712,12 @@ running on port 4319 after an upgrade, stop and restart it before opening the El
 Paste `docs/reporting-snippet.md` plus the matching file under `docs/instructions/` into
 the host's global instructions. The installer is preferred because it can update its
 marked block idempotently without duplicating or overwriting personal instructions.
+
+The snippet is what makes the reports useful: it tells agents when to raise questions and
+notes, attach options, poll for your replies and keep boards. Claude Code can instead import
+`docs/reporting-snippet.md` with an `@path` line, which stays current by itself (the installer
+sees the import and skips its own copy; see [Host-specific behavior](#host-specific-behavior)).
+Copilot CLI cannot import, so it always gets the text.
 
 ## 5. Optional: the backstop hooks (issues #10 / #21)
 

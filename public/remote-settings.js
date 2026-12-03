@@ -18,7 +18,7 @@
 import { codeWords, familyWords, reasonFamily, testWords } from '/remote-words.js'
 import { switchRow } from '/settings-rows.js'
 
-const RISK = 'A paired Mac can read everything here and send messages to your sessions.'
+const RISK = 'A paired Mac can read everything here and send messages to your sessions, which may act without asking.'
 const UNAVAILABLE = {
   unowned: 'Another Agent Inbox viewer is running on this Mac, so this window can’t change sharing. Quit it, then reopen Agent Inbox.',
   unsupported: 'Sharing this Inbox with your other Macs works on macOS.',

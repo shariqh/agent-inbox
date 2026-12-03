@@ -253,7 +253,7 @@ describe('Macs', () => {
     remote({ ...ON, devices: [{ id: 'a'.repeat(16), label: 'laptop', pairedAt: '2026-07-19T09:00:00.000Z' }] })
     connect(null)
     const host = await draw()
-    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions. Paired Macs Add a Mac Test laptop paired Jul 19 Remove Connect to another Mac')
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. Paired Macs Add a Mac Test laptop paired Jul 19 Remove Connect to another Mac')
     expect(expectSwitch('Let my other Macs use this Inbox', host).checked).toBe(true)
   })
 
@@ -265,7 +265,7 @@ describe('Macs', () => {
       { ok: true, phase: 'idle', status: 'idle', version: '3.3.0', newer: '3.3.1', canStart: true },
     )
     const host = await draw()
-    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions. studio Online Show its Inbox Disconnect studio runs 3.3.0 · Update Open desk command')
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio runs 3.3.0 · Update Open desk command')
   })
 
   it('with none connected, Connect to another Mac shows the address and the code when pressed', async () => {

@@ -122,7 +122,7 @@ describe('Settings → Macs, sharing this Inbox: what it shows', () => {
     // plain off says nothing the switch does not
     expect(status()).toBe('Off')
     expect($<HTMLElement>('#remote-status')?.hidden).toBe(true)
-    expect(text('.remote-risk')).toBe('A paired Mac can read everything here and send messages to your sessions.')
+    expect(text('.remote-risk')).toBe('A paired Mac can read everything here and send messages to your sessions, which may act without asking.')
     expect(sw()?.getAttribute('aria-describedby')).toBe($('.remote-risk')?.id)
     expect(button('Add a Mac')).toBeNull()
     expect($('.remote-instruction')).toBeNull()

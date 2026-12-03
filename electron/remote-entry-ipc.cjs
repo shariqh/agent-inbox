@@ -252,7 +252,7 @@ const TITLES = Object.freeze({
   paired: 'A Mac was paired',
   outside: 'Agent Inbox’s sharing settings were changed outside the app',
 })
-const SEE = 'Open Settings → Other devices to see what to do.'
+const SEE = 'Open Settings → Macs to see what to do.'
 
 /**
  * The controller's four callbacks as notifications (review round 1, items 1, 2 and 13). `show({
@@ -346,7 +346,7 @@ function createRemoteNotifier({
     },
     onOutsideChange() {
       ping()
-      put(() => ({ title: TITLES.outside, body: 'Open Settings → Other devices to review.' }))
+      put(() => ({ title: TITLES.outside, body: 'Open Settings → Macs to review.' }))
     },
   })
 }

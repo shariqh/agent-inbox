@@ -40,11 +40,11 @@ const SERVER_KINDS = [[CLAUDE, 'Claude Code on this Mac'], [COPILOT, 'Copilot on
 const LOCAL_HINTS = { [CLAUDE]: CLAUDE_HINT, [COPILOT]: COPILOT_HINT }
 // D6: the bridge's failure words; a cancel says nothing, every other reason names itself
 const REASONS = {
-  'not-installed': 'The mesh command is not installed on this Mac. Run Setup first.',
-  outdated: 'The installed mesh command is older than this app. Run Setup again.',
-  stale: 'The installed mesh command points at files that are gone. Run Setup again.',
-  unsafe: 'The installed mesh command is not as Setup wrote it. Run Setup again.',
-  unrecognized: 'The installed mesh command is not as Setup wrote it. Run Setup again.',
+  'not-installed': 'The mesh command is not installed on this Mac. Set up agents in Settings → Agents first.',
+  outdated: 'The installed mesh command is older than this app. Press Set up again in Settings → Agents.',
+  stale: 'The installed mesh command points at files that are gone. Press Set up again in Settings → Agents.',
+  unsafe: 'The installed mesh command is not as Setup wrote it. Press Set up again in Settings → Agents.',
+  unrecognized: 'The installed mesh command is not as Setup wrote it. Press Set up again in Settings → Agents.',
   handle: 'The chosen file is no longer held. Choose it again.',
   busy: 'Another setup step is still running.',
   setup: 'Setup is running. Try again when it is done.',

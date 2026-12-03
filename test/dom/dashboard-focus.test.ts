@@ -953,7 +953,7 @@ describe('Open desk in the session panel (#617 PR 4b)', () => {
     click(place().querySelector('.dash-focus-place-desk'))
     await settle()
     const note = place().querySelector<HTMLElement>('.dash-focus-place-desk-note')!
-    expect([note.hidden, note.textContent]).toEqual([false, 'Set the Open desk command in Settings on this Mac first.'])
+    expect([note.hidden, note.textContent]).toEqual([false, 'Set the Open desk command in Settings → Macs on this Mac first.'])
     await vi.advanceTimersByTimeAsync(6_000)
     expect([note.hidden, note.textContent]).toEqual([true, ''])
   })

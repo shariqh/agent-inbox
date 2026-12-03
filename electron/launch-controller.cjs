@@ -558,7 +558,7 @@ function createLaunchController(deps) {
   function blocked() {
     if (quitting) return refused('Agent Inbox is quitting, so nothing was started.')
     if (platform !== 'darwin') return refused('Starting sessions from Agent Inbox is available on macOS only.')
-    if (isEnabled() !== true) return refused('Starting sessions from Agent Inbox is off. Turn it on in Settings → Agent sessions.')
+    if (isEnabled() !== true) return refused('Starting sessions from Agent Inbox is off. Turn it on in Settings → Agents.')
     if (!keys.available()) return refused('This Mac cannot encrypt the key that signs approvals, so Agent Inbox does not start sessions.')
     return null
   }

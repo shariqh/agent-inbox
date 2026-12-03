@@ -565,7 +565,7 @@ describe('the launch controller', () => {
   it('verifies the runtime again immediately before the spawn, and spawns what that check found (#435)', async () => {
     const answers: Array<Json> = [
       { node: '/rt/bin/node', entry: '/rt/dist/driver-cli.js' },
-      { error: 'The installed v2.3.0 runtime failed integrity verification: reinstall it from Settings → Setup.' },
+      { error: 'The installed v2.3.0 runtime failed integrity verification: reinstall it from Settings → Agents.' },
     ]
     const changed = rig({ driverRuntime: () => answers.shift() })
     expect(await changed.controller.start(REQUEST)).toEqual({ ok: false, error: expect.stringMatching(/failed integrity verification/) })
@@ -1707,7 +1707,7 @@ describe('Continue a chat (#586 phase 2)', () => {
       ['sessions', () => { r.chat.launches = [{ id: ID, status: 'ended', worktree_path: '/Users/tester/dev', worktree_removed_at: null }] }],
       ['worktree', () => {
         r.chat.launches = [{ id: ID, status: 'ended', worktree_path: '/Users/tester/dev', worktree_removed_at: '2026-11-14T12:00:00.000Z' }]
-        runtimes.push({ error: 'The installed runtime failed integrity verification: reinstall it from Settings → Setup.' })
+        runtimes.push({ error: 'The installed runtime failed integrity verification: reinstall it from Settings → Agents.' })
       }],
       ['runtime', () => {}],
       ['index', () => { r.chat.list = { chats: [] } }],
@@ -2136,7 +2136,7 @@ describe('Continue a chat (#586 phase 2)', () => {
   it('off means off: no read, no dialog, no shell and no spawn, everywhere but macOS and without safeStorage too', async () => {
     const off = chatRig()
     off.state.enabled = false
-    expect(await off.controller.continueChat(CONTINUE)).toEqual({ ok: false, error: 'Starting sessions from Agent Inbox is off. Turn it on in Settings → Agent sessions.' })
+    expect(await off.controller.continueChat(CONTINUE)).toEqual({ ok: false, error: 'Starting sessions from Agent Inbox is off. Turn it on in Settings → Agents.' })
     // even a request that is not valid is refused by the gate first, and reads nothing
     expect(await off.controller.continueChat({ ...CONTINUE, cwd: '/etc' })).toMatchObject({ ok: false, error: expect.stringMatching(/is off/) })
     expect(off.calls).toEqual([])
@@ -2308,7 +2308,7 @@ describe('the launch IPC and its grants (§8)', () => {
   it('continues a chat only for the granted window, with exactly one request, and reads nothing with the switch off (#586 phase 2)', async () => {
     const request = { tool: 'copilot', id: ID, mode: 'ask', prompt: 'Go on.' }
     for (const w of [world({ owned: false, granted: false }), world({ owned: true, granted: false })]) {
-      expect(await w.call('launch-continue-chat', request)).toEqual({ ok: false, error: 'Agent sessions work only in Agent Inbox’s own window, with Settings → Agent sessions on.' })
+      expect(await w.call('launch-continue-chat', request)).toEqual({ ok: false, error: 'Agent sessions work only in Agent Inbox’s own window, with Settings → Agents → Start sessions from Agent Inbox on.' })
       expect(w.r.calls).toEqual([])
       expect(w.made()).toBe(0)
     }
@@ -2457,7 +2457,7 @@ describe('the driver runtime (§8, #206)', () => {
       const w = world()
       const verify = verifyBy({ [w.installed]: 'changed', [w.bundle]: 'ok' })
       expect(setupRunner.driverRuntime({ runtimeRoot: w.root, selection: w.selection, platform: 'darwin', arch: 'arm64', verify }).error)
-        .toBe('The installed v2.3.0 runtime failed integrity verification: reinstall it from Settings → Setup.')
+        .toBe('The installed v2.3.0 runtime failed integrity verification: reinstall it from Settings → Agents.')
       expect(roots(verify)).toEqual([w.installed])
     })
 
@@ -2527,7 +2527,7 @@ describe('the driver runtime (§8, #206)', () => {
         // a symlink loop above the runtime folder: ELOOP
         ['a symlink loop', (w) => { symlinkSync(`${w.root}-b`, w.root); symlinkSync(w.root, `${w.root}-b`); return w.root }, 'unreadable', NOT_INSTALLED],
         // a file in place of the runtime folder
-        ['a file for the runtime', (w) => { mkdirSync(w.root); writeFileSync(w.installed, ''); return w.root }, 'not-a-directory', /failed integrity verification: reinstall it from Settings → Setup\.$/],
+        ['a file for the runtime', (w) => { mkdirSync(w.root); writeFileSync(w.installed, ''); return w.root }, 'not-a-directory', /failed integrity verification: reinstall it from Settings → Agents.$/],
       ]
       if (process.getuid?.() !== 0) {
         refusals.push(['an unreadable root (EACCES)', (w) => { mkdirSync(w.root, { mode: 0o000 }); return w.root }, 'unreadable', NOT_INSTALLED])

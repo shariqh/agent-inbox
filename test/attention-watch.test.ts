@@ -743,7 +743,7 @@ describe('createLostHubNotice', () => {
     t.elapse()
     expect(t.made[0]!.options).toEqual({
       title: "Agent Inbox — can't reach studio",
-      body: "studio no longer accepts this Mac. Pair it again in Settings → Use another Mac's Inbox.",
+      body: "studio no longer accepts this Mac. Pair it again in Settings → Macs.",
     })
     // only the reason `refused` says so; any other refusal gets the keeps-trying wording
     expect(lostHubText(hub('refused', 'node_changed')).body).toBe('New asks from studio will not show on this Mac until it is back. Agent Inbox keeps trying.')

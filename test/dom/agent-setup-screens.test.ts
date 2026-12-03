@@ -2559,15 +2559,15 @@ describe('an added agent’s page: Remove (add step 2, D5)', () => {
 
 describe('the bridge’s failures in words (D6)', () => {
   const WORDS: Record<string, string> = {
-    'not-installed': 'The mesh command is not installed on this Mac. Run Setup first.',
-    outdated: 'The installed mesh command is older than this app. Run Setup again.',
+    'not-installed': 'The mesh command is not installed on this Mac. Set up agents in Settings → Agents first.',
+    outdated: 'The installed mesh command is older than this app. Press Set up again in Settings → Agents.',
     busy: 'Another setup step is still running.',
     setup: 'Setup is running. Try again when it is done.',
     updating: 'An update is installing.',
     timeout: 'The command did not answer in time.',
-    stale: 'The installed mesh command points at files that are gone. Run Setup again.',
-    unsafe: 'The installed mesh command is not as Setup wrote it. Run Setup again.',
-    unrecognized: 'The installed mesh command is not as Setup wrote it. Run Setup again.',
+    stale: 'The installed mesh command points at files that are gone. Press Set up again in Settings → Agents.',
+    unsafe: 'The installed mesh command is not as Setup wrote it. Press Set up again in Settings → Agents.',
+    unrecognized: 'The installed mesh command is not as Setup wrote it. Press Set up again in Settings → Agents.',
     handle: 'The chosen file is no longer held. Choose it again.',
   }
   const REASONS = ['unavailable', 'invalid', 'handle', 'busy', 'setup', 'updating', 'quitting', 'unsupported', 'environment', 'not-installed', 'unsafe', 'unrecognized', 'stale', 'outdated', 'output', 'timeout', 'failed']

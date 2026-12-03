@@ -45,7 +45,7 @@ export const HUB_FILE_REFUSALS = Object.freeze({
   busy: 'One moment: a file was just opened.',
   unreachable: 'The other Mac’s Inbox could not be reached. Try again.',
   old_hub: 'The other Mac runs an older Agent Inbox that can’t send files. Update it once on that Mac: Agent Inbox → Check for Updates…',
-  refused: 'The other Mac didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Other devices there.',
+  refused: 'The other Mac didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Macs there.',
   not_linked: 'This card no longer links that file.',
   not_a_document: 'Only documents and images open from the other Mac.',
   too_large: 'The file is larger than 25 MB.',

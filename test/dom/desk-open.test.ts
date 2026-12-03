@@ -39,12 +39,12 @@ describe('the words', () => {
     expect(DESK_REFUSALS).toEqual({
       no_gesture: 'Press Open desk again.',
       busy: 'One moment: a desk was just opened.',
-      no_command: 'Set the Open desk command in Settings on this Mac first.',
+      no_command: 'Set the Open desk command in Settings → Macs on this Mac first.',
       unreachable: 'That Mac’s Inbox could not be reached. Try again.',
       not_found: 'That session is no longer listed.',
       no_desk: 'That session is no longer in a tmux desk.',
       not_on_hub: 'That session runs on a different machine.',
-      terminal_failed: 'The terminal did not open. Check Settings → Terminal on this Mac.',
+      terminal_failed: 'The terminal did not open. Check Settings → Opening files on this Mac.',
     })
     expect(DESK_FALLBACK).toBe('The desk could not be opened.')
     for (const reason of ['failed', 'unavailable', 'bad_request', 'toString', '__proto__', undefined, 7]) expect(deskRefusal(reason)).toBe(DESK_FALLBACK)

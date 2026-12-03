@@ -1,4 +1,4 @@
-// Settings → Use another Mac's Inbox (#617 PR 3c; design
+// Settings → Macs, its second half: using another Mac's Inbox (#617 PR 3c; design
 // docs/superpowers/specs/2026-11-17-remote-inbox-design.md §3.3, architecture notes in
 // docs/architecture/remote-inbox.md, "The connecting Mac's screens").
 //
@@ -8,14 +8,14 @@
 // section asks it, through `view()` and its `onChange`, and shows one state at a time:
 //
 // - not available: one sentence (not macOS, a viewer the app does not own, no Keychain);
-// - no Mac connected: Address, Code and Connect, with one line of help;
+// - no Mac connected: Connect to another Mac, which shows Address, Code and Connect with one line of help;
 // - connecting or disconnecting: every control disabled, and a line saying so;
 // - a refusal: one sentence per reason, saying what to do next, with Replace it where that helps;
-// - connected: "<label>'s Inbox", its address, its status, Show its Inbox and Disconnect, then
-//   (#637) the other Mac's version, one line about its update and, when its own update controller has
-//   verified a newer release, "Update <label>"; then (#617 PR 4b) the Open desk command: one text
-//   field, Save and Remove. Save only proposes it: main shows the command in a native dialog and
-//   stores it only when the owner presses Save there.
+// - connected: "<label>", its status, Show its Inbox and Disconnect, then (#637) one line about its
+//   update ("<label> runs 3.3.0 · Update" when its own update controller has verified a newer
+//   release); then (#617 PR 4b), behind "Open desk command", the command: one text field, Save and
+//   Remove. Save only proposes it: main shows the command in a native dialog and stores it only when
+//   the owner presses Save there.
 //
 // The label comes from the other Mac: text it chose, set with textContent, never proof of
 // anything. Every string reaches the DOM as textContent.
@@ -32,16 +32,16 @@ export function normaliseCode(text) {
   return CODE_PATTERN.test(plain) ? plain : null
 }
 
-const HELP = 'On the other Mac: Settings → Other devices → Add a Mac shows the address and a code.'
+const HELP = 'On the other Mac, Settings → Macs → Add a Mac shows both.'
 // the hub panel's sentence for the same situation (public/remote-settings.js) is the model
 const UNOWNED = 'Another Agent Inbox viewer is running on this Mac, so this window can’t use another Mac’s Inbox. Quit it, then reopen Agent Inbox.'
 const NOT_MAC = 'Using another Mac’s Inbox works only on macOS.'
 const NO_KEYCHAIN = 'Agent Inbox can’t use this Mac’s Keychain, so it can’t keep the other Mac’s key safe. Unlock this Mac, choose Allow if macOS asks, then open Settings again.'
 const BAD_CODE = 'The code is 10 letters and digits. Check it on the other Mac and try again.'
 const FALLBACK = 'Agent Inbox couldn’t connect. Try again.'
-const PAIRED_ON_HUB = 'The other Mac now lists this Mac, but this Mac couldn’t save the connection. On the other Mac, remove this Mac under Settings → Other devices, then try again with a new code.'
+const PAIRED_ON_HUB = 'The other Mac now lists this Mac, but this Mac couldn’t save the connection. On the other Mac, remove this Mac under Settings → Macs, then try again with a new code.'
 const OWN_ACCOUNT = 'Use a Mac signed in to Tailscale with your own account.'
-const SHARING_SWITCH = 'Settings → Other devices → Let my other Macs use this Inbox'
+const SHARING_SWITCH = 'Settings → Macs → Let my other Macs use this Inbox'
 // forget() could not write the file: main answers no hub and the problem `forget_not_saved`
 const UNSAVED = 'This Mac has stopped using the other Mac’s Inbox, but couldn’t save that. Connecting a Mac will try again.'
 const STILL_UNSAVED = 'This Mac still couldn’t save that it stopped using the other Mac’s Inbox. Try again in a moment.'
@@ -70,7 +70,7 @@ const REFUSALS = {
   not_your_device: 'That Mac isn’t signed in to Tailscale with your account. Use a Mac signed in with your own account.',
   tagged_device: `In Tailscale, that Mac belongs to a tag, not to your account. ${OWN_ACCOUNT}`,
   unreachable: 'Couldn’t reach that Mac. Is it awake, with Agent Inbox open?',
-  bad_certificate: 'That Mac’s HTTPS certificate isn’t valid, so nothing was sent. Check this Mac’s date and time, and press Test on the other Mac (Settings → Other devices), then try again.',
+  bad_certificate: 'That Mac’s HTTPS certificate isn’t valid, so nothing was sent. Check this Mac’s date and time, and press Test on the other Mac (Settings → Macs), then try again.',
   not_agent_inbox: `That address doesn’t answer as an Agent Inbox. On the other Mac, check ${SHARING_SWITCH}.`,
   refused: 'The other Mac said no. The code may be wrong or used up, or its sharing may not allow your Tailscale account. Make a new code there and try again.',
   write_failed: 'This Mac couldn’t save the connection. Try again.',
@@ -161,7 +161,7 @@ const UPDATE_REFUSALS = {
   not_ready: (name) => `${name} isn’t ready yet. Try again in a moment.`,
 }
 // the other Mac has the update routes and still answered 403 (this Mac was removed from its list, or its login or host changed)
-const NOT_ACCEPTED = (name) => `${name} didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Other devices on ${name}.`
+const NOT_ACCEPTED = (name) => `${name} didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Macs on ${name}.`
 // what a start can answer besides those words
 const START_REFUSALS = {
   ...UPDATE_REFUSALS,
@@ -181,8 +181,9 @@ function updateSentence(update, name) {
       if (update.status === 'checking') return `${name} is checking for updates…`
       if (update.status === 'downloading') return `${name} is downloading an update.`
       if (update.canStart && update.status === 'failed') return `The last try to install version ${update.newer} on ${name} didn’t finish. You can try again.`
-      if (update.canStart) return `Version ${update.newer} is ready to install on ${name}. Its Agent Inbox restarts when it is done.`
-      return refusal
+      if (update.canStart) return `${name} can update to ${update.newer}. Its Agent Inbox restarts when done.`
+      // with nothing newer there, the update line says nothing at all
+      return typeof update.newer === 'string' ? refusal : ''
     case 'updating':
       if (update.status === 'downloading') return `${name} is downloading the update…`
       return `${name} is installing the update. Its Agent Inbox restarts when it is done…`
@@ -243,7 +244,7 @@ export function renderConnectSettings(host, {
   }
 
   // drawn hidden until the desk says this is this Mac's own page
-  const section = make('section', 'setup-block connect-settings')
+  const section = make('section', 'connect-settings')
   section.id = 'connect-settings'
   section.hidden = true
   const hint = make('p', 'setup-hint')
@@ -263,20 +264,26 @@ export function renderConnectSettings(host, {
   form.noValidate = true
   form.append(field('connect-address', 'Address', address), field('connect-code', 'Code', code), submit)
 
+  // with none connected: the one button that shows the address and code fields
+  const open = button('connect-open', 'Connect to another Mac')
+  let formOpen = false
+
   const hubBlock = make('div', 'connect-hub')
   hubBlock.id = 'connect-hub'
-  const hubName = make('p', 'connect-hub-name')
+  const hubRow = make('div', 'settings-row connect-hub-row')
+  const hubWho = make('p', 'settings-row-label connect-hub-who')
+  const hubName = make('span', 'connect-hub-name')
   hubName.id = 'connect-hub-name'
-  const hubAddress = make('p', 'connect-hub-address')
-  hubAddress.id = 'connect-hub-address'
-  const hubStatusLine = make('p', 'connect-hub-status')
+  const hubStatusLine = make('span', 'connect-hub-status')
   hubStatusLine.id = 'connect-hub-status'
+  hubWho.append(hubName, ' ', hubStatusLine)
   const pairAgain = make('p', 'setup-hint')
   pairAgain.id = 'connect-pair-again'
   const show = button('connect-show', 'Show its Inbox', 'connect-primary')
   const disconnect = button('connect-disconnect', 'Disconnect')
   const hubActions = make('div', 'connect-actions')
   hubActions.append(show, disconnect)
+  hubRow.append(hubWho, hubActions)
 
   // #617 PR 4b: Open desk's command, under the connected Mac's controls
   const deskBlock = make('div', 'connect-desk')
@@ -303,22 +310,25 @@ export function renderConnectSettings(host, {
   deskMessage.id = 'connect-desk-message'
   deskMessage.setAttribute('role', 'status')
   deskMessage.setAttribute('aria-live', 'polite')
-  deskBlock.append(make('h4', '', 'Open desk'), deskHelp, deskExample, deskForm, deskSaved, deskMessage)
+  const deskOpen = make('details', 'connect-desk-open')
+  deskOpen.append(make('summary', '', 'Open desk command'), deskHelp, deskExample, deskForm, deskSaved, deskMessage)
+  deskBlock.append(deskOpen)
 
-  // #637: the other Mac's version, one line about its update, and Update <label> when it may start
+  // #637: one line about the other Mac's update: "<label> runs 3.3.0 · Update" when it may start
   const updateBlock = make('div', 'connect-update')
   updateBlock.id = 'connect-update'
-  const updateVersion = make('p', 'setup-hint')
-  updateVersion.id = 'connect-update-version'
-  const updateLine = make('p', 'connect-update-status')
-  updateLine.id = 'connect-update-status'
+  const updateLine = make('p', 'setup-hint connect-update-line')
+  updateLine.id = 'connect-update-line'
   updateLine.setAttribute('role', 'status')
   updateLine.setAttribute('aria-live', 'polite')
-  const updateStart = button('connect-update-start', 'Update', 'connect-primary')
-  const updateActions = make('div', 'connect-actions')
-  updateActions.append(updateStart)
-  updateBlock.append(updateVersion, updateLine, updateActions)
-  hubBlock.append(hubName, hubAddress, hubStatusLine, pairAgain, hubActions, updateBlock, deskBlock)
+  const updateVersion = make('span', 'connect-update-version')
+  updateVersion.id = 'connect-update-version'
+  const updateSaidLine = make('span', 'connect-update-status')
+  updateSaidLine.id = 'connect-update-status'
+  const updateStart = button('connect-update-start', 'Update', 'connect-link')
+  updateLine.append(updateVersion, updateSaidLine, updateStart)
+  updateBlock.append(updateLine)
+  hubBlock.append(hubRow, pairAgain, updateBlock, deskBlock)
 
   const busyLine = make('p', 'connect-busy')
   busyLine.id = 'connect-busy'
@@ -342,7 +352,7 @@ export function renderConnectSettings(host, {
   confirmActions.append(confirmYes, confirmNo)
   confirmBox.append(confirmText, confirmActions)
 
-  section.append(make('h3', '', 'Use another Mac’s Inbox'), hint, hubBlock, form, busyLine, message, offer, confirmBox)
+  section.append(hubBlock, open, hint, form, busyLine, message, offer, confirmBox)
   host.appendChild(section)
 
   // what is on screen beyond view(): one of these at a time
@@ -376,7 +386,9 @@ export function renderConnectSettings(host, {
     const problem = available && typeof view.problem === 'string' ? view.problem : null
     // a refusal Replace can get past keeps the form, whatever main stores meanwhile
     const showHub = hub !== null && busy !== 'connect' && offered === null
-    const showForm = available && !showHub && (keychain || busy === 'connect') && problem !== 'newer_schema'
+    const formAllowed = available && !showHub && (keychain || busy === 'connect') && problem !== 'newer_schema'
+    // the fields show once Connect to another Mac is pressed, and stay while an answer is about them
+    const showForm = formAllowed && (formOpen || busy === 'connect' || offered !== null)
     // a question about something no longer on screen is no longer asked
     if ((confirming === 'disconnect' && !showHub) || (confirming === 'replace' && offered === null)) confirming = null
 
@@ -384,17 +396,18 @@ export function renderConnectSettings(host, {
     else if (!showHub && !keychain && busy !== 'connect') hint.textContent = NO_KEYCHAIN
     else hint.textContent = showForm ? HELP : ''
     hint.hidden = hint.textContent === ''
+    open.hidden = !formAllowed || showForm
 
     hubBlock.hidden = !showHub
     if (showHub) {
-      hubName.textContent = `${hub.label}’s Inbox`
-      hubAddress.textContent = hostOf(hub.origin)
+      hubName.textContent = hub.label
       hubStatusLine.textContent = hubStatus(hub)
+      hubWho.title = hostOf(hub.origin)
       const refused = hub.state === 'refused'
       pairAgain.textContent = refused ? `To pair again: press Disconnect, then connect with a new code from ${hub.label}.` : ''
       pairAgain.hidden = !refused
       const saved = typeof hub.deskCommand === 'string' && hub.deskCommand !== '' ? hub.deskCommand : null
-      deskHelp.textContent = `The command this Mac runs in your terminal to open a session’s desk on ${hub.label}. Write {desk} where the desk’s name goes, or {attach} for the whole tmux attach command.`
+      deskHelp.textContent = `What this Mac runs in your terminal to open a session’s desk on ${hub.label}: {desk} stands for the desk’s name, {attach} for the whole tmux attach command.`
       if (saved !== deskShown) {
         deskInput.value = saved ?? ''
         deskShown = saved
@@ -410,13 +423,18 @@ export function renderConnectSettings(host, {
     updateBlock.hidden = !updatable
     if (updatable) {
       const known = update !== null && update.id === hub.id ? update.answer : null
-      updateVersion.textContent = known?.version ? `${hub.label} runs Agent Inbox ${known.version}.` : ''
+      const startable = known?.canStart === true && typeof known.newer === 'string' && (known.phase === 'idle' || known.phase === 'failed')
+      const said = updateBusy ? `Asking ${hub.label} to update…` : updateSaid !== '' ? updateSaid : updateSentence(known, hub.label)
+      // behind and nothing else to say: "<label> runs 3.3.0 · Update"
+      const plain = startable && !updateBusy && updateSaid === '' && known.phase === 'idle' && known.status !== 'failed'
+      updateVersion.textContent = plain && known?.version ? `${hub.label} runs ${known.version} · ` : ''
       updateVersion.hidden = updateVersion.textContent === ''
-      updateLine.textContent = updateBusy ? `Asking ${hub.label} to update…` : updateSaid !== '' ? updateSaid : updateSentence(known, hub.label)
-      updateLine.hidden = updateLine.textContent === ''
-      updateStart.textContent = `Update ${hub.label}`
-      updateStart.hidden = !(known?.canStart === true && typeof known.newer === 'string' && (known.phase === 'idle' || known.phase === 'failed'))
-      updateActions.hidden = updateStart.hidden
+      updateSaidLine.textContent = plain ? '' : said
+      updateSaidLine.hidden = updateSaidLine.textContent === ''
+      updateStart.textContent = 'Update'
+      updateStart.setAttribute('aria-label', `Update ${hub.label}`)
+      updateStart.hidden = !startable
+      updateLine.hidden = updateVersion.hidden && updateSaidLine.hidden && updateStart.hidden
     }
     deskMessage.textContent = deskSaid
     deskMessage.hidden = deskSaid === ''
@@ -474,6 +492,8 @@ export function renderConnectSettings(host, {
 
   // A focused control that the paint hid or disabled (focus may then fall to the body) leaves focus on
   // `fallback`; focus somewhere else on the page is left alone.
+  // with no Mac connected, where the keyboard goes: the address field while it shows, else the button that shows it
+  const entry = () => (form.hidden ? open : address)
   function keepFocus(fallback) {
     const active = documentRef.activeElement
     if (active && active !== documentRef.body && !section.contains(active)) return
@@ -534,6 +554,7 @@ export function renderConnectSettings(host, {
       note = said !== ''
       address.value = ''
       code.value = ''
+      formOpen = false
     } else {
       const reason = answer !== null && typeof answer === 'object' && typeof answer.reason === 'string' ? answer.reason : 'failed'
       if (answer?.pairedOnHub === true) said = PAIRED_ON_HUB
@@ -547,8 +568,14 @@ export function renderConnectSettings(host, {
       }
     }
     paint()
-    keepFocus(offered ? replace : connected() ? show : address)
+    keepFocus(offered ? replace : connected() ? show : entry())
   }
+
+  open.addEventListener('click', () => {
+    formOpen = true
+    paint()
+    address.focus({ preventScroll: true })
+  })
 
   form.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -597,10 +624,10 @@ export function renderConnectSettings(host, {
       offered = null
       said = ''
       // what is connected now, read again
-      void refresh().then(() => keepFocus(connected() ? show : address))
+      void refresh().then(() => keepFocus(connected() ? show : entry()))
     }
     paint()
-    keepFocus(connected() ? (was === 'disconnect' ? disconnect : show) : address)
+    keepFocus(connected() ? (was === 'disconnect' ? disconnect : show) : entry())
   })
   confirmYes.addEventListener('click', () => {
     if (confirming === 'replace' && offered) {
@@ -613,7 +640,7 @@ export function renderConnectSettings(host, {
         const unsaved = !connected() && view?.problem === 'forget_not_saved'
         said = done || unsaved ? '' : 'Agent Inbox couldn’t disconnect. Try again.'
         paint()
-        keepFocus(connected() ? disconnect : address)
+        keepFocus(connected() ? disconnect : entry())
       })
     }
   })

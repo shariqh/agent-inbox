@@ -122,19 +122,24 @@ describe('desktop update settings', () => {
     expect(document.getElementById('updates-settings')).toBeNull()
   })
 
-  it('appears immediately after Appearance in Electron', async () => {
-    await boot()
-    const headings = [...document.querySelectorAll('#setup .setup-block h3')].map((node) => node.textContent)
-    expect(headings.slice(0, 2)).toEqual(['Appearance', 'Updates'])
+  it('is the Updates group in Electron: the version line with Check now, then the automatic check', async () => {
+    await boot(state('current', { automaticChecks: true }))
+    const group = document.getElementById('settings-group-updates')!
+    expect(group.firstElementChild).toBe(document.getElementById('updates-settings'))
+    expect(document.querySelector('.updates-row .updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · Up to date')
+    expect(document.querySelector('.updates-row .updates-check')?.textContent).toBe('Check now')
+    const automatic = document.querySelector<HTMLInputElement>('.updates-automatic')!
+    expect(automatic.closest('label')?.textContent).toBe('Check for updates automatically')
+    expect(automatic.checked).toBe(true)
   })
 
   it.each([
-    ['idle', 'Ready to check', false, false],
-    ['checking', 'Checking GitHub', true, false],
-    ['current', 'up to date', false, false],
+    ['idle', 'Not checked yet', false, false],
+    ['checking', 'Checking…', true, false],
+    ['current', 'Up to date', false, false],
     ['available', '1.2.0 is available', false, true],
-    ['unverified', 'Couldn’t check right now', false, false],
-    ['unsupported', 'not available for this app build', false, false],
+    ['unverified', 'Couldn’t check now', false, false],
+    ['unsupported', 'No updates for this build', false, false],
   ] as const)('renders the %s state without replacing focused controls', async (status, copy, disabled, review) => {
     const bridge = await boot()
     const check = document.querySelector('.updates-check') as HTMLButtonElement
@@ -161,7 +166,7 @@ describe('desktop update settings', () => {
     const status = () => document.querySelector('.updates-state')
     bridge.emit(state('stale', { automaticChecks: true, checkedAt: '2026-02-01T00:00:00.000Z' }))
 
-    expect(status()?.textContent).toBe('Release information was out of date. Agent Inbox will check again automatically.')
+    expect(status()?.textContent).toBe('Agent Inbox 1.1.1 · Release information was out of date; it checks again by itself')
     expect(status()?.getAttribute('data-state')).toBe('stale')
     expect(document.querySelector('.updates-review')?.hasAttribute('hidden')).toBe(true)
     expect(document.querySelector('.updates-releases')?.hasAttribute('hidden')).toBe(false)
@@ -169,7 +174,7 @@ describe('desktop update settings', () => {
     expect((document.querySelector('.updates-progress') as HTMLProgressElement).hidden).toBe(true)
 
     bridge.emit(state('stale', { automaticChecks: false, checkedAt: '2026-02-01T00:00:00.000Z' }))
-    expect(status()?.textContent).toBe('Release information was out of date. Check again later.')
+    expect(status()?.textContent).toBe('Agent Inbox 1.1.1 · Release information was out of date; check again later')
   })
 
   it('checks manually, saves automatic checks, and opens only main-owned release actions', async () => {
@@ -290,7 +295,7 @@ describe('verified update downloads', () => {
     expect(progress.hidden).toBe(false)
     expect(progress.max).toBe(338 * MB)
     expect(progress.value).toBe(45 * MB)
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Downloading Agent Inbox 1.3.0…')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · Downloading 1.3.0…')
     expect(document.querySelector('.updates-detail')?.textContent).toBe('45.0 MB of 338 MB')
     expect(document.querySelector('.updates-detail')?.closest('[aria-live]')).toBeNull()
     expect(visibleActions()).toEqual(['Check now', 'Cancel download', 'Review release'])
@@ -304,7 +309,7 @@ describe('verified update downloads', () => {
     const bridge = await boot()
     bridge.emit(offered('verified', true, { receivedBytes: 338 * MB, totalBytes: 338 * MB }))
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 is downloaded and verified.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 is downloaded and verified')
     expect(document.querySelector('.updates-detail')?.textContent).toBe(
       'Its size and SHA-256 match the signed release. Agent Inbox can’t install it from the app here, so use Review release to install it yourself.',
     )
@@ -336,7 +341,7 @@ describe('verified update downloads', () => {
   it('keeps a .deb offer notify-only, with Review release and no install copy', async () => {
     const bridge = await boot()
     bridge.emit(offered('available', false))
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 is available.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 is available')
     expect((document.querySelector('.updates-detail') as HTMLElement).hidden).toBe(true)
     expect(visibleActions()).toEqual(['Check now', 'Review release'])
   })
@@ -345,7 +350,7 @@ describe('verified update downloads', () => {
     const bridge = await boot()
     bridge.emit(offered('download-failed', true, { receivedBytes: 10 * MB, totalBytes: 338 * MB }))
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 couldn’t be downloaded and verified.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 couldn’t be downloaded and verified')
     expect(visibleActions()).toEqual(['Check now', 'Try again', 'Review release'])
     click(document.querySelector('.updates-download'))
     expect(bridge.download).toHaveBeenCalledOnce()
@@ -417,7 +422,7 @@ describe('installing a verified update', () => {
     const bridge = await boot()
     bridge.emit(verified())
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 is downloaded and verified.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 is downloaded and verified')
     expect(document.querySelector('.updates-detail')?.textContent).toBe(
       'Its size and SHA-256 match the signed release. Agent Inbox will install it and restart.',
     )
@@ -435,7 +440,7 @@ describe('installing a verified update', () => {
     bridge.emit(offered('installing', true, undefined, { installable: true }))
 
     expect(document.querySelector('.updates-state')?.textContent).toBe(
-      'Installing version 1.3.0. Agent Inbox will restart when it’s ready.',
+      'Agent Inbox 1.1.1 · Installing 1.3.0; Agent Inbox restarts when it’s ready',
     )
     expect(visibleActions()).toEqual(['Check now'])
     expect((document.querySelector('.updates-check') as HTMLButtonElement).disabled).toBe(true)
@@ -447,7 +452,7 @@ describe('installing a verified update', () => {
     const bridge = await boot()
     bridge.emit(offered('install-failed', true, undefined, { installable: true, message: FAILED }))
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 couldn’t be installed.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 couldn’t be installed')
     expect(document.querySelector('.updates-detail')?.textContent).toBe(FAILED)
     expect(visibleActions()).toEqual(['Check now', 'Try again', 'Review release'])
     click(document.querySelector('.updates-install'))
@@ -461,7 +466,7 @@ describe('installing a verified update', () => {
     const bridge = await boot()
     bridge.emit(offered('available', false, undefined, { reason: NOT_HERE }))
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 is available.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 is available')
     expect(document.querySelector('.updates-detail')?.textContent).toBe(NOT_HERE)
     expect(visibleActions()).toEqual(['Check now', 'Review release'])
   })
@@ -534,7 +539,7 @@ describe('when this window may not install', () => {
     const bridge = await boot()
     bridge.emit(offered('verified', true, bytes, { installable: true, installPermitted: false }))
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 is downloaded and verified.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 is downloaded and verified')
     expect(detail().hidden).toBe(false)
     expect(detail().textContent).toBe(RESTART)
     expect(visibleActions()).toEqual(['Check now', 'Restart Agent Inbox', 'Review release'])
@@ -581,7 +586,7 @@ describe('when this window may not install', () => {
       ...(strategy ? { strategy } : {}),
     }))
 
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 couldn’t be installed.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 couldn’t be installed')
     expect(detail().textContent).toBe(copy)
     expect(visibleActions()).toEqual([...actions])
   })
@@ -711,14 +716,14 @@ describe('a window main binds again after refusing its install', () => {
     controller.refreshInstallPermission()
     controller.refuseInstall(RESTART)
     await settle()
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 couldn’t be installed.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 couldn’t be installed')
     expect(detail()).toBe(RESTART)
     expect(visibleActions()).toEqual(['Check now', 'Restart Agent Inbox', 'Review release'])
 
     permit(true)
     controller.refreshInstallPermission()
     await settle()
-    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.3.0 is downloaded and verified.')
+    expect(document.querySelector('.updates-state')?.textContent).toBe('Agent Inbox 1.1.1 · 1.3.0 is downloaded and verified')
     expect(detail()).toBe('Its size and SHA-256 match the signed release. Agent Inbox will install it and restart.')
     expect(visibleActions()).toEqual(['Check now', 'Install and restart', 'Review release'])
     expect(document.querySelector('.updates-restart')?.hasAttribute('hidden')).toBe(true)
@@ -756,7 +761,7 @@ describe('a release this Mac cannot run', () => {
   it('tells an Intel Mac it stays on its version, with only Check now', async () => {
     const bridge = await boot()
     bridge.emit(await blockedState('apple-silicon'))
-    expect(text('.updates-state')).toBe('Agent Inbox 2.0.0 is available.')
+    expect(text('.updates-state')).toBe('Agent Inbox 1.9.0 · 2.0.0 is available')
     expect(text('.updates-detail')).toBe('It needs a Mac with Apple silicon. This Mac has an Intel processor, so Agent Inbox stays on 1.9.0, which keeps working.')
     expect(visibleActions()).toEqual(['Check now'])
     expect(bridge.openRelease).not.toHaveBeenCalled()

@@ -56,7 +56,8 @@ function checkoutIn(release: ReleaseRuntime, name = 'agent-inbox'): string {
   return root
 }
 
-const lines = (): string[] => [...document.querySelectorAll('.agents-hosts li')].map((li) => li.textContent ?? '')
+// the agents' lines, a name and its mark; the command-line shim's own line is tested apart
+const lines = (): string[] => [...document.querySelectorAll('.agents-hosts li:not([data-host="cli"])')].map((li) => li.textContent ?? '')
 const updateButton = (): HTMLButtonElement | null => document.querySelector('.agents-update-btn')
 const agentsText = (): string => document.querySelector('.agents-status')?.textContent ?? ''
 const ok = (target: string, output = `${target}: registered agent-inbox MCP`): InstallResult =>
@@ -73,13 +74,13 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await boot(release)
 
     expect(lines()).toEqual([
-      'Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0',
-      `Copilot CLI: source checkout at ${realpathSync(root)} (not managed by Setup)`,
-      'Claude hooks: not installed',
+      'Claude Code v1.2.8, older than this app',
+      'Copilot source checkout',
+      'Wake hooks not set up',
     ])
     expect(document.querySelector('.agents-hosts li[data-host="claude"]')?.classList.contains('outdated')).toBe(true)
     expect(document.querySelector('#setup img')).toBeNull()
-    expect(agentsText()).toContain('Setup does not update a source checkout: run git pull and npm run build in it, then restart its sessions.')
+    expect(agentsText()).toContain('Setup leaves a source checkout alone: run git pull and npm run build in it, then restart its sessions.')
   })
 
   it('says a host is not registered, and a current one plainly', async () => {
@@ -89,9 +90,9 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await boot(release)
 
     expect(lines()).toEqual([
-      'Claude Code: not registered',
-      'Copilot CLI: v2.0.0 runtime (Setup)',
-      'Claude hooks: not installed',
+      'Claude Code not set up',
+      'Copilot ✓',
+      'Wake hooks not set up',
     ])
     expect(updateButton()).toBeNull()
   })
@@ -107,7 +108,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
       r.register('claude', r.installVersion('1.2.8'))
       r.register('copilot', r.install())
     }],
-    ['Copilot CLI behind, Claude Code on a checkout it must not switch', [['copilot']], 'Update agents', (r: ReleaseRuntime) => {
+    ['Copilot behind, Claude Code on a checkout it must not switch', [['copilot']], 'Update agents', (r: ReleaseRuntime) => {
       registerHost(r.home, 'claude', process.execPath, join(checkoutIn(r), 'dist', 'mcp-server.js'))
       r.register('copilot', r.installVersion('1.1.0'))
     }],
@@ -115,7 +116,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
       r.register('claude', r.installVersion('2.1.0'))
       r.register('copilot', r.install())
     }],
-    ['Claude Code behind and Copilot CLI ahead', BOTH, 'Match agents to v2.0.0', (r: ReleaseRuntime) => {
+    ['Claude Code behind and Copilot ahead', BOTH, 'Match agents to v2.0.0', (r: ReleaseRuntime) => {
       r.register('claude', r.installVersion('1.2.8'))
       r.register('copilot', r.installVersion('2.1.0'))
     }],
@@ -161,12 +162,12 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     expect(install.mock.calls).toEqual([['claude'], ['copilot']])
     const result = document.querySelector('.agents-result')
     // each host's own outcome, and the whole marked as not done
-    expect(result?.textContent).toBe(`Claude Code: ${missing}\n\nCopilot CLI: copilot: registered agent-inbox MCP`)
+    expect(result?.textContent).toBe(`Claude Code: ${missing}\n\nCopilot: copilot: registered agent-inbox MCP`)
     expect(result?.classList.contains('failure')).toBe(true)
-    // Copilot CLI moved; Claude Code did not, and is still offered
+    // Copilot moved; Claude Code did not, and is still offered
     expect(lines().slice(0, 2)).toEqual([
-      'Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0',
-      'Copilot CLI: v2.0.0 runtime (Setup)',
+      'Claude Code v1.2.8, older than this app',
+      'Copilot ✓',
     ])
     expect(updateButton()?.textContent).toBe('Update agents')
     // restart advice only for the host that moved
@@ -174,7 +175,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     expect(restart.hidden).toBe(false)
     expect(restart.textContent).toBe(
       'Running sessions keep the build they started with until you restart them.'
-      + 'Copilot CLI: 1 running session still runs an older build. Restart it to load v2.0.0: exit it, then run copilot --resume to pick the conversation back up.',
+      + 'Copilot: 1 running session still runs an older build. Restart it to load v2.0.0: exit it, then run copilot --resume to pick the conversation back up.',
     )
   })
 
@@ -215,13 +216,13 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     expect(install.mock.calls).toEqual([['claude']])
     const result = document.querySelector('.agents-result')
     expect(result?.textContent).toBe(
-      `Claude Code: ${claudeReport}\n\nCopilot CLI: not started, because Setup stopped after Claude Code ${stopped}.`,
+      `Claude Code: ${claudeReport}\n\nCopilot: not started, because Setup stopped after Claude Code ${stopped}.`,
     )
     expect(result?.classList.contains('failure')).toBe(true)
     // nothing moved: both still offered, no restart advice
     expect(lines().slice(0, 2)).toEqual([
-      'Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0',
-      'Copilot CLI: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0',
+      'Claude Code v1.2.8, older than this app',
+      'Copilot v1.2.8, older than this app',
     ])
     expect((document.querySelector('.agents-restart') as HTMLElement).hidden).toBe(true)
   })
@@ -244,8 +245,8 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     expect(install.mock.calls).toEqual([['claude'], ['copilot']])
     expect(document.querySelector('.agents-result')?.textContent)
-      .toBe('Claude Code: claude: registered agent-inbox MCP\n\nCopilot CLI: Installer cancelled because Agent Inbox is closing.')
-    expect(lines()[0]).toBe('Claude Code: v2.0.0 runtime (Setup)')
+      .toBe('Claude Code: claude: registered agent-inbox MCP\n\nCopilot: Installer cancelled because Agent Inbox is closing.')
+    expect(lines()[0]).toBe('Claude Code ✓')
     expect((document.querySelector('.agents-restart') as HTMLElement).textContent).toContain('Claude Code: no running sessions.')
   })
 
@@ -258,11 +259,11 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await boot(release)
 
     expect(lines().slice(0, 2)).toEqual([
-      'Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0',
-      'Copilot CLI: v2.1.0 runtime (Setup) — newer than this app\'s v2.0.0',
+      'Claude Code v1.2.8, older than this app',
+      'Copilot v2.1.0, newer than this app',
     ])
     expect(document.querySelector('.agents-hosts li[data-host="copilot"]')?.classList.contains('newer')).toBe(true)
-    expect(agentsText()).toContain('Match agents to v2.0.0 updates Claude Code and moves Copilot CLI back to this app\'s runtime. Running sessions keep their build until you restart them.')
+    expect(agentsText()).toContain('Match agents to v2.0.0 updates Claude Code and moves Copilot back to this app\'s runtime. Running sessions keep their build until you restart them.')
     expect(agentsText()).not.toContain('Update agents')
   })
 
@@ -276,7 +277,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     await boot(release)
 
-    expect(lines().slice(0, 2)).toEqual(['Claude Code: v2.0.0 runtime (Setup)', 'Copilot CLI: v2.0.0 runtime (Setup)'])
+    expect(lines().slice(0, 2)).toEqual(['Claude Code ✓', 'Copilot ✓'])
     expect(updateButton()).toBeNull()
     expect(agentsText()).not.toMatch(/Update agents|Match agents/)
     expect(install).not.toHaveBeenCalled()
@@ -291,7 +292,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await boot(release)
 
     expect(updateButton()).toBeNull()
-    expect(agentsText()).toContain('Open Settings in the Agent Inbox app to update Claude Code to the v2.0.0 runtime.')
+    expect(agentsText()).toContain('Update Claude Code to v2.0.0 in the Agent Inbox app.')
     expect(install).not.toHaveBeenCalled()
   })
 
@@ -326,7 +327,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await boot(release)
 
     expect(updateButton()).toBeNull()
-    expect(agentsText()).toContain('Open Settings in the Agent Inbox app to match Claude Code to the v2.0.0 runtime.')
+    expect(agentsText()).toContain('Match Claude Code to v2.0.0 in the Agent Inbox app.')
   })
 
   it('offers no Update agents where this release cannot install its own runtime', async () => {
@@ -336,7 +337,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     await boot(release)
 
-    expect(lines()[0]).toBe('Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[0]).toBe('Claude Code v1.2.8, older than this app')
     expect(updateButton()).toBeNull()
   })
 
@@ -377,8 +378,8 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     expect(result?.textContent).toBe('claude: registered agent-inbox MCP')
     expect(result?.classList.contains('success')).toBe(true)
     // re-read: Claude Code now runs the new runtime; the checkout is untouched
-    expect(lines()[0]).toBe('Claude Code: v2.0.0 runtime (Setup)')
-    expect(lines()[1]).toContain('Copilot CLI: source checkout at')
+    expect(lines()[0]).toBe('Claude Code ✓')
+    expect(lines()[1]).toBe('Copilot source checkout')
     expect(updateButton()).toBeNull()
     // the sessions already running still run v1.2.8 until restarted, and it says so
     const restart = document.querySelector('.agents-restart') as HTMLElement
@@ -399,7 +400,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     release.register('claude', release.installVersion('1.2.8'))
 
     await boot(release)
-    expect(lines()[0]).toBe('Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[0]).toBe('Claude Code v1.2.8, older than this app')
 
     // `install-agents.sh --apply --target claude` run from a terminal meanwhile
     release.register('claude', release.install())
@@ -407,7 +408,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await settle()
 
     expect(document.getElementById('setup')?.hidden).toBe(false)
-    expect(lines()[0]).toBe('Claude Code: v2.0.0 runtime (Setup)')
+    expect(lines()[0]).toBe('Claude Code ✓')
   })
 
   it('after matching a newer runtime back to this app\'s, re-reads the host and says which sessions still run the newer build', async () => {
@@ -424,13 +425,13 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await bootApp(db, { viewer: { ...release.viewer, stamp: async () => null as never } })
     await settle()
 
-    expect(lines()[0]).toBe('Claude Code: v2.1.0 runtime (Setup) — newer than this app\'s v2.0.0')
+    expect(lines()[0]).toBe('Claude Code v2.1.0, newer than this app')
     expect(agentsText()).toContain('Claude Code runs a newer runtime than this app. Match agents to v2.0.0 moves it to this app\'s runtime. Running sessions keep their build until you restart them.')
     click(updateButton())
     await settle()
 
     expect(install.mock.calls).toEqual([['claude']])
-    expect(lines()[0]).toBe('Claude Code: v2.0.0 runtime (Setup)')
+    expect(lines()[0]).toBe('Claude Code ✓')
     expect(updateButton()).toBeNull()
     const restart = document.querySelector('.agents-restart') as HTMLElement
     expect(restart.hidden).toBe(false)
@@ -460,7 +461,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     const result = document.querySelector('.agents-result')
     expect(result?.textContent).toBe(output)
     expect(result?.classList.contains('failure')).toBe(true)
-    expect(lines()[0]).toBe('Claude Code: v1.2.8 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[0]).toBe('Claude Code v1.2.8, older than this app')
     expect((document.querySelector('.agents-restart') as HTMLElement).hidden).toBe(true)
     expect(updateButton()?.disabled).toBe(false)
   })
@@ -473,7 +474,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     const restart = document.querySelector('.agents-restart') as HTMLElement
     return restart.hidden ? '' : restart.textContent ?? ''
   }
-  const HOOKS_MOVED = 'Claude hooks: new Claude Code sessions run the v2.0.0 hooks. Claude Code normally applies changed hooks to running sessions too; to be sure one does, restart it: exit it, then run claude --resume.'
+  const HOOKS_MOVED = 'Wake hooks: new Claude Code sessions run the v2.0.0 hooks. Claude Code normally applies changed hooks to running sessions too; to be sure one does, restart it: exit it, then run claude --resume.'
 
   it('moves Claude\'s Setup-runtime hooks with the agents as a step of their own, after Claude Code, and says what moved', async () => {
     const release = releaseRuntime('2.0.0')
@@ -490,23 +491,23 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     bridge(install)
 
     await boot(release)
-    expect(lines()[2]).toBe('Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v2.0.0')
-    expect(agentsText()).toContain('Update agents moves Claude Code and Claude hooks to the v2.0.0 runtime. Running sessions keep their build until you restart them.')
+    expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
+    expect(agentsText()).toContain('Update agents moves Claude Code and Wake hooks to the v2.0.0 runtime. Running sessions keep their build until you restart them.')
     // the button moves them: no terminal command to copy, no "Setup does not move"
     expect(hooksCommand()).toBeNull()
-    expect(agentsText()).not.toContain('Setup does not move Claude hooks')
+    expect(agentsText()).not.toContain('Setup does not move Wake hooks')
     click(updateButton())
     await settle()
 
     expect(install.mock.calls).toEqual([['claude'], ['hooks']])
     const result = document.querySelector('.agents-result')
-    expect(result?.textContent).toBe('Claude Code: claude: registered agent-inbox MCP\n\nClaude hooks: agent-inbox hooks installed in ~/.claude/settings.json')
+    expect(result?.textContent).toBe('Claude Code: claude: registered agent-inbox MCP\n\nWake hooks: agent-inbox hooks installed in ~/.claude/settings.json')
     expect(result?.classList.contains('success')).toBe(true)
     // re-read: both moved, nothing left to offer
     expect(lines()).toEqual([
-      'Claude Code: v2.0.0 runtime (Setup)',
-      'Copilot CLI: not registered',
-      'Claude hooks: v2.0.0 runtime (Setup)',
+      'Claude Code ✓',
+      'Copilot not set up',
+      'Wake hooks ✓',
     ])
     expect(updateButton()).toBeNull()
     expect(restartText()).toBe(
@@ -529,9 +530,9 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     bridge(install)
 
     await boot(release)
-    expect(lines()[2]).toBe('Claude hooks: v2.1.0 runtime (Setup) — newer than this app\'s v2.0.0')
+    expect(lines()[2]).toBe('Wake hooks v2.1.0, newer than this app')
     expect(updateButton()?.textContent).toBe('Match agents to v2.0.0')
-    expect(agentsText()).toContain('Claude hooks run a newer runtime than this app. Match agents to v2.0.0 moves them to this app\'s runtime.')
+    expect(agentsText()).toContain('Wake hooks run a newer runtime than this app. Match agents to v2.0.0 moves them to this app\'s runtime.')
     expect(agentsText()).not.toContain('Running sessions keep their build')
     expect(hooksCommand()).toBeNull()
     click(updateButton())
@@ -539,7 +540,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     expect(install.mock.calls).toEqual([['hooks']])
     expect(document.querySelector('.agents-result')?.textContent).toBe('agent-inbox hooks installed in ~/.claude/settings.json')
-    expect(lines()[2]).toBe('Claude hooks: v2.0.0 runtime (Setup)')
+    expect(lines()[2]).toBe('Wake hooks ✓')
     expect(restartText()).toBe(HOOKS_MOVED)
   })
 
@@ -555,9 +556,9 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     click(updateButton())
     await settle()
 
-    expect(lines()[2]).toBe('Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
     expect(document.querySelector('.agents-result')?.classList.contains('failure')).toBe(true)
-    expect(restartText()).toBe('Claude hooks: the installer finished, but Setup does not see them on v2.0.0; the list above shows what it reads.')
+    expect(restartText()).toBe('Wake hooks: the installer finished, but Setup does not see them on v2.0.0; the list above shows what it reads.')
     expect(updateButton()?.textContent).toBe('Update agents')
   })
 
@@ -575,7 +576,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     const result = document.querySelector('.agents-result')
     expect(result?.textContent).toBe(output)
     expect(result?.classList.contains('failure')).toBe(true)
-    expect(lines()[2]).toBe('Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
     expect(restartText()).toBe('')
     expect(updateButton()?.disabled).toBe(false)
   })
@@ -594,9 +595,9 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     expect(install.mock.calls).toEqual([['claude']])
     expect(document.querySelector('.agents-result')?.textContent).toBe(
-      'Claude Code: Agent Inbox is quitting, so setup did not start.\n\nClaude hooks: not started, because Setup stopped after Claude Code was cancelled.',
+      'Claude Code: Agent Inbox is quitting, so setup did not start.\n\nWake hooks: not started, because Setup stopped after Claude Code was cancelled.',
     )
-    expect(lines()[2]).toBe('Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
   })
 
   // The panel was drawn before the click, and the agent steps run first: the
@@ -621,10 +622,10 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     expect(install.mock.calls).toEqual([['claude']])
     expect(document.querySelector('.agents-result')?.textContent).toBe(
-      'Claude Code: claude: registered agent-inbox MCP\n\nClaude hooks: not started, because they changed since Setup read them; the list above shows them now.',
+      'Claude Code: claude: registered agent-inbox MCP\n\nWake hooks: not started, because they changed since Setup read them; the list above shows them now.',
     )
-    expect(lines()[2]).toBe('Claude hooks: not installed')
-    expect(restartText()).not.toContain('Claude hooks')
+    expect(lines()[2]).toBe('Wake hooks not set up')
+    expect(restartText()).not.toContain('Wake hooks')
   })
 
   // Review of #236: moved meanwhile (from a terminal, say), the end state is
@@ -650,11 +651,11 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     expect(install.mock.calls).toEqual([['claude']])
     const result = document.querySelector('.agents-result')
     expect(result?.textContent).toBe(
-      'Claude Code: claude: registered agent-inbox MCP\n\nClaude hooks: already run v2.0.0, so there was nothing to move.',
+      'Claude Code: claude: registered agent-inbox MCP\n\nWake hooks: already run v2.0.0, so there was nothing to move.',
     )
     expect(result?.classList.contains('success')).toBe(true)
     expect(result?.classList.contains('failure')).toBe(false)
-    expect(lines()[2]).toBe('Claude hooks: v2.0.0 runtime (Setup)')
+    expect(lines()[2]).toBe('Wake hooks ✓')
     expect(restartText()).toBe(
       'Running sessions keep the build they started with until you restart them.'
       + 'Claude Code: no running sessions.'
@@ -687,7 +688,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     expect(install.mock.calls).toEqual([['claude']])
     expect(document.querySelector('.agents-result')?.textContent).toBe(
-      'Claude Code: claude: registered agent-inbox MCP\n\nClaude hooks: not started, because Setup could not re-read Claude\'s settings.',
+      'Claude Code: claude: registered agent-inbox MCP\n\nWake hooks: not started, because Setup could not re-read Claude\'s settings.',
     )
   })
 
@@ -700,12 +701,12 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
       writeFileSync(join(r.home, '.claude', 'settings.json'), JSON.stringify({
         hooks: { Stop: [{ hooks: [{ type: 'command', command: process.execPath, args: [entry, 'stop'] }] }] },
       }))
-    }, /^Claude hooks: source checkout at .* \(not managed by Setup\)$/],
+    }, /^Wake hooks source checkout$/],
     ['a runtime that no longer verifies', (r: ReleaseRuntime) => {
       const dir = r.installVersion('1.2.4')
       writeFileSync(join(dir, 'dist', 'hook-cli.js'), '// edited\n')
       r.registerHooks(dir)
-    }, /^Claude hooks: could not be verified, so Setup leaves it unchanged$/],
+    }, /^Wake hooks can’t be checked$/],
   ] as const)('never moves hooks of %s: Update agents moves only Claude Code', async (_label, arrange, line) => {
     const release = releaseRuntime('2.0.0')
     release.register('claude', release.installVersion('1.2.8'))
@@ -730,8 +731,8 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     await boot(release)
 
-    expect(lines()[2]).toBe('Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v2.0.0')
-    expect(agentsText()).toContain('Open Settings in the Agent Inbox app to update Claude Code and Claude hooks to the v2.0.0 runtime.')
+    expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
+    expect(agentsText()).toContain('Update Claude Code and Wake hooks to v2.0.0 in the Agent Inbox app.')
     expect(hooksCommand()).toBeNull()
     expect(updateButton()).toBeNull()
   })
@@ -744,7 +745,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     await boot(release)
 
-    expect(agentsText()).toContain('Open Settings in the Agent Inbox app to update Claude hooks to the v2.0.0 runtime.')
+    expect(agentsText()).toContain('Update Wake hooks to v2.0.0 in the Agent Inbox app.')
     expect(agentsText()).toContain('Or move them from a terminal:')
     expect(hooksCommand()).toBe(`bash '${join(installed, 'scripts', 'install-hooks.sh')}' --apply`)
     expect(updateButton()).toBeNull()
@@ -757,10 +758,10 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 
     await boot(release)
 
-    expect(lines()[2]).toBe('Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v2.0.0')
+    expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
     expect(agentsText()).not.toMatch(/runtime is installed|move them|Open Settings/)
     // #278: never an older line without a next step
-    expect(agentsText()).toContain('Setup cannot move these hooks. To change them, run Agent Inbox\'s hook installer in a terminal, as docs/hooks.md describes.')
+    expect(agentsText()).toContain('Setup can\'t move these hooks. Run Agent Inbox\'s hook installer in a terminal, as docs/hooks.md describes.')
     expect(hooksCommand()).toBeNull()
     expect(updateButton()).toBeNull()
   })
@@ -773,7 +774,7 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     await boot(release)
 
     expect(updateButton()).toBeNull()
-    expect(agentsText()).toContain('Once this app\'s v2.0.0 runtime is installed, Setup can move Claude hooks to it.')
+    expect(agentsText()).toContain('Once this app\'s v2.0.0 runtime is installed, Setup can move Wake hooks to it.')
     expect(hooksCommand()).toBeNull()
   })
 
@@ -800,13 +801,13 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
       await boot(release)
 
       expect(lines()).toEqual([
-        `Claude Code: source checkout at ${root} (not managed by Setup)`,
-        `Copilot CLI: source checkout at ${root} (not managed by Setup)`,
-        'Claude hooks: v1.2.4 runtime (Setup) — older than this app\'s v1.5.0',
+        'Claude Code source checkout',
+        'Copilot source checkout',
+        'Wake hooks v1.2.4, older than this app',
       ])
       expect(updateButton()).toBeNull()
-      expect(agentsText()).toContain('Setup does not update a source checkout: run git pull and npm run build in it, then restart its sessions.')
-      expect(agentsText()).toContain('Claude Code runs from your source checkout. To point Claude hooks at it too, run this in a terminal with Node 24:')
+      expect(agentsText()).toContain('Setup leaves a source checkout alone: run git pull and npm run build in it, then restart its sessions.')
+      expect(agentsText()).toContain('Claude Code runs from your source checkout. To point Wake hooks at it too, run this in a terminal with Node 24:')
       const command = `cd '${root.replaceAll("'", "'\\''")}' && npm run install:hooks -- --apply --replace-existing`
       expect(hooksCommand()).toBe(command)
       expect(document.querySelectorAll('.agents-hooks-command')).toHaveLength(1)
@@ -827,11 +828,10 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
   })
 })
 
-describe('Setup says what meshctl runs and hands over the PATH line (#540)', () => {
-  const meshctlText = (): string => document.querySelector('.agents-cli')?.textContent ?? ''
-  const pathCommand = (): string | null => document.querySelector('.agents-cli-command')?.textContent ?? null
+describe('Settings → Agents marks the command-line shim Setup writes (#540)', () => {
+  const cliLine = (): string => document.querySelector('.agents-hosts li[data-host="cli"]')?.textContent ?? ''
 
-  it('shows the shim Setup wrote, with the line to add to a profile, apart from the host list', async () => {
+  it('marks the shim Setup wrote as set up, after the agents, and hands over no PATH line (the guide has it)', async () => {
     const release = releaseRuntime('2.0.0')
     const script = join(release.home, 'meshctl.js')
     writeFileSync(script, '')
@@ -846,14 +846,14 @@ describe('Setup says what meshctl runs and hands over the PATH line (#540)', () 
 
     await boot(release)
 
-    expect(meshctlText()).toContain('meshctl: ~/.agent-inbox/bin/meshctl runs a Setup runtime')
-    expect(pathCommand()).toBe('export PATH="$HOME/.agent-inbox/bin:$PATH"')
+    expect(cliLine()).toBe('meshctl ✓')
+    expect(document.querySelector('.agents-hosts li:last-child')?.getAttribute('data-host')).toBe('cli')
+    expect(document.querySelector('#setup pre:not([hidden])')).toBeNull()
     expect(lines()).toHaveLength(3)
   })
 
-  it('says Setup writes it with the agents when there is none, and offers no PATH line', async () => {
+  it('says it is not set up when there is none', async () => {
     await boot(releaseRuntime('2.0.0'))
-    expect(meshctlText()).toBe('meshctl: not installed; Setup writes ~/.agent-inbox/bin/meshctl when it installs or updates the agents')
-    expect(pathCommand()).toBeNull()
+    expect(cliLine()).toBe('meshctl not set up')
   })
 })

@@ -27,18 +27,19 @@ function open(): Database.Database {
   return db
 }
 
-function motionSelect(): HTMLSelectElement {
-  const select = document.querySelector<HTMLSelectElement>('#setup select[aria-label="Motion"]')
-  if (!select) throw new Error('motion setting not rendered')
-  return select
+// Settings → General → Motion: Full | Calm, one radio group
+function motionRadios(): HTMLInputElement[] {
+  const group = document.querySelector('#setup [role="radiogroup"][aria-label="Motion"]')
+  if (!group) throw new Error('motion setting not rendered')
+  return [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
 }
+const motionChoice = () => motionRadios().find((radio) => radio.checked)?.value ?? ''
 
 async function chooseMotion(value: string): Promise<void> {
   if (document.getElementById('setup')?.hidden) click(document.getElementById('gear'))
-  const select = motionSelect()
-  select.focus()
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
+  const radio = motionRadios().find((r) => r.value === value)!
+  radio.focus()
+  click(radio)
   await settle()
 }
 
@@ -53,8 +54,8 @@ describe('Motion setting (#302)', () => {
     click(document.getElementById('gear'))
 
     expect(document.documentElement.dataset.motion).toBe('full')
-    expect(motionSelect().value).toBe('full')
-    expect([...motionSelect().options].map((option) => [option.value, option.textContent]))
+    expect(motionChoice()).toBe('full')
+    expect(motionRadios().map((radio) => [radio.value, radio.nextElementSibling?.textContent]))
       .toEqual([['full', 'Full'], ['calm', 'Calm']])
   })
 
@@ -89,7 +90,7 @@ describe('Motion setting (#302)', () => {
     expect(document.documentElement.dataset.motion).toBe('calm')
     expect(rowTitles()).toContain('draft-gated arrival')
     expect(answerInput(id)?.value).toBe('half-written answer')
-    expect(document.activeElement).toBe(motionSelect())
+    expect(document.activeElement).toBe(motionRadios().find((radio) => radio.value === 'calm'))
     expect(badgeCount()).toBe(badge)
     expect(tabCount('dashboard')).toBe(needsYou)
 
@@ -108,7 +109,7 @@ describe('Motion setting (#302)', () => {
 
     await chooseMotion('calm')
 
-    expect(motionSelect().value).toBe('full')
+    expect(motionChoice()).toBe('full')
     expect(document.documentElement.dataset.motion).toBe('full')
     expect(localStorage.getItem(MOTION_KEY)).toBeNull()
     expect(document.getElementById('status')?.textContent).toBe('motion setting not saved')

@@ -371,30 +371,20 @@ header { flex-wrap: wrap; }
 .setup-hint { font-size: 12.5px; opacity: .6; margin: 2px 0 6px; }
 .setup-body pre { font-size: 12px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--app-text) 6%, transparent); overflow-x: auto; white-space: pre-wrap; word-break: break-all; max-height: 300px; overflow-y: auto; }
 .copy-btn { font-size: 12px; padding: 3px 12px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--app-text) 25%, transparent); background: transparent; cursor: pointer; }
-.setup-menu { margin: 12px 0 22px; padding: 14px; border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: 10px; }
-.setup-menu h3 { margin: 0 0 4px; font-size: 15px; }
-.setup-target { min-width: 280px; max-width: 100%; padding: 6px 8px; border-radius: 7px; }
-.setup-menu-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.setup-menu-actions button { padding: 6px 11px; border: 1px solid color-mix(in srgb, var(--app-text) 25%, transparent); border-radius: 7px; background: transparent; cursor: pointer; }
-.setup-menu-actions .setup-run-btn { color: var(--app-on-accent); background: var(--app-success); border-color: var(--app-success); }
-.setup-menu-actions button:disabled { cursor: wait; opacity: .55; }
-.setup-result { margin: 10px 0 0; }
-.setup-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-success) 7%, transparent); }
-.setup-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
-/* #197 part 2: which build each host's agents run, and the one Update/Match agents action */
+/* #197 part 2: which build each host's agents run, and the one Set up / Update / Match agents button */
 .agents-hosts { list-style: none; margin: 0 0 8px; padding: 0; }
-.agents-hosts li { font-size: 13px; margin: 3px 0; overflow-wrap: anywhere; }
+.agents-hosts li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 40px; border-bottom: 1px solid var(--app-border); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.agents-mark { color: var(--app-text-soft); text-align: right; }
+.agents-mark[role='img'] { color: var(--app-success); font-weight: 700; }
 .agents-hosts li.outdated, .agents-hosts li.newer { color: color-mix(in srgb, var(--app-warning) 80%, var(--app-text)); }
 .agents-actions .agents-update-btn { padding: 6px 11px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-accent); cursor: pointer; }
-.agents-actions .agents-update-btn:disabled { cursor: wait; opacity: .55; }
+.agents-actions .agents-setup-btn { margin: var(--sp-2) 0; padding: 6px 14px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.agents-actions .agents-update-btn:disabled, .agents-actions .agents-setup-btn:disabled { cursor: wait; opacity: .55; }
 .agents-result { margin: 10px 0 0; }
 .agents-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-success) 7%, transparent); }
 .agents-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 /* #294: Setup's Runtimes block, styled as the Agents block above it */
-.runtimes-list { list-style: none; margin: 0 0 8px; padding: 0; }
-.runtimes-list li { font-size: 13px; margin: 3px 0; overflow-wrap: anywhere; }
-.runtimes-list li[data-status='unused'] { font-weight: 600; }
-.runtimes-actions .runtimes-remove-btn { padding: 6px 11px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-accent); cursor: pointer; }
+.runtimes-actions .runtimes-remove-btn { padding: 0; border: 0; background: none; color: var(--app-accent); font: inherit; font-size: var(--fs-body); font-weight: 650; cursor: pointer; }
 .runtimes-actions .runtimes-remove-btn:disabled { cursor: wait; opacity: .55; }
 .runtimes-result { margin: 10px 0 0; }
 .runtimes-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-success) 7%, transparent); }
@@ -1557,16 +1547,11 @@ a.link-file-action { text-decoration: none; }
 .archived-fold > summary { color: var(--app-text-soft); opacity: 1; }
 .show-more { border-color: var(--app-border); border-radius: 8px; color: var(--app-muted); opacity: 1; }
 #setup { padding: 22px; }
-.setup-menu { border-color: var(--app-border); border-radius: 12px; background: var(--app-elevated); }
 .setup-body pre { background: var(--app-soft); }
-.setup-menu-actions .setup-run-btn { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
-.theme-picker { padding-bottom: 18px; border-bottom: 1px solid var(--app-border); }
-.copy-settings { padding-bottom: 18px; border-bottom: 1px solid var(--app-border); }
-.link-settings { padding-bottom: 18px; border-bottom: 1px solid var(--app-border); }
-.link-rules { display: grid; gap: 8px; margin: 8px 0 12px; }
-/* A fixed third column, so a row without Remove keeps its select in line. */
-.link-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 220px) 76px; align-items: center; gap: 10px; }
-.link-rule-label { font-size: 12.5px; overflow-wrap: anywhere; }
+.link-rules { display: grid; }
+/* an added type sits under Other file types, a step in */
+.link-rule-added { margin-left: var(--sp-4); }
+.link-rule-added .settings-row-label { font-weight: 500; }
 .link-rule select, .link-add-type input {
   min-width: 0;
   padding: 6px 9px;
@@ -1578,14 +1563,13 @@ a.link-file-action { text-decoration: none; }
   font-size: 12.5px;
 }
 .link-rule select:focus, .link-add-type input:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 24%, transparent); outline-offset: 1px; border-color: var(--app-focus); }
-.link-rule-remove, .link-add-type button { padding: 5px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; font-size: 12px; cursor: pointer; }
-.link-add-type { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.link-add-type label { font-size: 12.5px; }
+.link-add-open, .link-add-type button { padding: 5px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; font-size: 12px; cursor: pointer; }
+.link-add-type { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: var(--sp-2) 0 var(--sp-2) var(--sp-4); }
+.link-add-type[hidden] { display: none; }
 .link-add-type input { width: 110px; }
 .link-settings-message { margin: 8px 0 0; font-size: 12px; color: var(--app-danger); }
 .link-settings-message:empty { display: none; }
 /* #617 PR 2d: Settings → Other devices (public/remote-settings.js), in the tokens and the Links section's colours */
-.remote-settings { padding-bottom: var(--sp-4); border-bottom: 1px solid var(--app-border); }
 .remote-settings h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); }
 .remote-settings p:not(.setup-hint) { margin: var(--sp-1) 0; font-size: var(--fs-body); }
 .remote-settings pre { margin: var(--sp-1) 0; }
@@ -1613,101 +1597,71 @@ a.link-file-action { text-decoration: none; }
 .shared-settings p:not(.setup-hint) { margin: var(--sp-1) 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
 .shared-settings button, .shared-settings .shared-link { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-border); border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); text-decoration: none; cursor: pointer; }
 .shared-settings button:disabled { opacity: .5; cursor: default; }
-.shared-what > summary { width: fit-content; font-size: var(--fs-meta); color: var(--app-text-soft); cursor: pointer; }
 .shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
-.shared-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .shared-check input { accent-color: var(--app-accent); }
 .shared-settings .shared-problem { color: var(--app-danger); }
-.theme-picker fieldset {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 12px 0 0;
-  padding: 0;
-  border: 0;
-}
-.theme-choice {
-  position: relative;
-  display: block;
-  min-width: 0;
-  cursor: pointer;
-}
-.theme-choice input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-.theme-choice-copy {
-  display: grid;
-  min-height: 82px;
-  align-content: start;
-  gap: 4px;
-  padding: 12px;
-  border: 1px solid var(--app-border);
-  border-radius: 10px;
-  background: var(--app-surface);
-  color: var(--app-text);
-}
-.theme-choice-copy strong { font-size: 13px; }
-.theme-choice-copy small { color: var(--app-text-soft); font-size: 11.5px; line-height: 1.4; }
-.theme-choice:hover .theme-choice-copy { border-color: var(--app-border-strong); }
-.theme-choice input:checked + .theme-choice-copy {
-  border-color: var(--app-accent);
-  background: var(--app-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--app-accent);
-}
-.theme-choice input:checked + .theme-choice-copy strong { color: var(--app-accent); }
-.theme-choice input:focus-visible + .theme-choice-copy {
-  outline: 2px solid var(--app-focus);
-  outline-offset: 2px;
-}
-.sort-settings, .motion-settings { padding-bottom: 18px; border-bottom: 1px solid var(--app-border); }
-.sort-settings select, .motion-settings select {
-  min-width: 200px;
-  max-width: 100%;
-  margin-top: 6px;
-  padding: 7px 30px 7px 9px;
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: var(--app-surface);
-  color: var(--app-text);
-  font: inherit;
-  font-size: 13px;
-}
-.sort-settings select:focus, .motion-settings select:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 24%, transparent); outline-offset: 1px; border-color: var(--app-focus); }
-.updates-settings {
-  display: grid;
-  gap: 10px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--app-border);
-}
+/* Settings in groups (public/settings-groups.js, public/settings-rows.js): the list of groups on the
+   left, one group's rows on the right. A row is a label and a control; a switch is the app's
+   checkbox on the right; a choice of a few is a segmented radio group in the app's selected look.
+   Hover and focus change colours and outlines only, never a size or a place. */
+.settings-layout { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: var(--sp-6); align-items: stretch; min-height: 440px; }
+.settings-side { display: flex; flex-direction: column; gap: var(--sp-4); padding-right: var(--sp-4); border-right: 1px solid var(--app-border); }
+.settings-nav { display: grid; align-content: start; gap: 2px; }
+.settings-tab { display: block; width: 100%; padding: 10px 14px; border: 0; border-radius: 8px; background: transparent; color: var(--app-text-soft); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.settings-tab:hover { background: var(--app-soft); color: var(--app-text); }
+.settings-tab[aria-selected="true"] { background: var(--app-accent-soft); color: var(--app-accent); font-weight: 650; }
+.settings-tab:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+.settings-side .hub-settings-note { margin: 0; }
+.settings-panes { min-width: 0; }
+.settings-group { display: grid; align-content: start; min-width: 0; }
+.settings-group > p.setup-hint { margin: var(--sp-3) 0 0; }
+.settings-group h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-lane); }
+.settings-group h4 { margin: 0; font-size: var(--fs-body); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 48px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--app-border); }
+.settings-row-text { display: grid; gap: 2px; min-width: 0; }
+.settings-row-label { margin: 0; color: var(--app-text); font-size: var(--fs-body); font-weight: 650; overflow-wrap: anywhere; }
+.settings-row-hint { color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; line-height: 1.4; }
+.settings-switch-row { cursor: pointer; }
+.settings-switch-row > input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--app-accent); }
+.settings-row select { flex: none; min-width: 180px; max-width: 100%; padding: 7px 30px 7px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
+.settings-row select:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+.settings-segmented { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); overflow: hidden; }
+.settings-segment { position: relative; display: block; cursor: pointer; }
+.settings-segment + .settings-segment { border-left: 1px solid var(--app-border); }
+.settings-segment input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.settings-segment span { display: block; padding: 7px 16px; color: var(--app-text); font-size: var(--fs-body); }
+.settings-segment:hover span { background: var(--app-soft); }
+.settings-segment input:checked + span { background: var(--app-accent-soft); color: var(--app-accent); box-shadow: inset 0 0 0 1px var(--app-accent); }
+.settings-segment input:focus-visible + span { outline: 2px solid var(--app-focus); outline-offset: -3px; }
+.settings-segment input:disabled + span { opacity: .55; cursor: default; }
+.settings-link-line { margin: var(--sp-3) 0 0; }
+.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn { color: var(--app-accent); font-weight: 650; text-decoration: none; }
+.settings-link:hover, .connect-settings button.connect-link:hover { text-decoration: underline; }
+.settings-link:focus-visible, .connect-settings button.connect-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.connect-settings button.connect-link { padding: 0; border: 0; background: none; font-size: inherit; }
+.connect-hub-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
+.connect-hub-who .connect-hub-status { color: var(--app-text-soft); font-weight: 400; }
+.connect-desk-open > summary, .shared-what > summary { width: fit-content; color: var(--app-accent); font-size: var(--fs-meta); font-weight: 650; cursor: pointer; }
+.remote-devices-head .remote-tools { display: flex; gap: var(--sp-2); }
+.remote-device { justify-content: flex-start; }
+.remote-device .remote-device-label { font-weight: 650; }
+.remote-device button { margin-left: auto; }
+.remote-settings .remote-device button:not(.copy-btn) { padding: 0; border: 0; background: none; color: var(--app-accent); font-weight: 650; }
+.shared-account-row .shared-actions { margin: 0; }
+.shared-project-list .settings-row { margin-left: var(--sp-4); }
+.shared-project-list .settings-row-label { font-weight: 500; }
+.shared-settings .shared-link { border: 0; color: var(--app-accent); font-weight: 650; }
+.shared-count { color: var(--app-text-soft); }
+.updates-settings { display: grid; }
 .updates-settings:focus-visible {
   outline: 2px solid var(--app-focus);
   outline-offset: 4px;
 }
-.updates-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 18px;
-}
-.updates-heading h3 { margin: 0; }
-.updates-version, .updates-checked {
-  color: var(--app-text-soft);
-  font-size: 11.5px;
-}
-.updates-state {
-  margin: 0;
-  color: var(--app-text);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.updates-checked { margin: -4px 0 0; }
+.updates-state { color: var(--app-text); line-height: 1.45; }
 .updates-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 .updates-actions button {
@@ -1752,7 +1706,7 @@ a.link-file-action { text-decoration: none; }
   accent-color: var(--app-accent);
 }
 .updates-detail {
-  margin: -4px 0 0;
+  margin: var(--sp-1) 0 0;
   color: var(--app-text-soft);
   font-size: 11.5px;
   line-height: 1.4;
@@ -1764,26 +1718,6 @@ a.link-file-action { text-decoration: none; }
   color: var(--app-text);
   font-size: 12px;
   line-height: 1.45;
-}
-.updates-preference, .settings-toggle {
-  display: grid;
-  min-height: 44px;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-.updates-preference input, .settings-toggle input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--app-accent);
-}
-.updates-preference span, .settings-toggle span { display: grid; gap: 2px; }
-.updates-preference strong, .settings-toggle strong { font-size: 12.5px; }
-.updates-preference small, .settings-toggle small {
-  color: var(--app-text-soft);
-  font-size: 11.5px;
-  line-height: 1.4;
 }
 button:disabled { cursor: not-allowed; opacity: .5; }
 .lb-backdrop, .relay-backdrop, .mission-backdrop { background: color-mix(in srgb, var(--app-text) 18%, transparent); }
@@ -2789,6 +2723,12 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
    .rail-filter stays inside the menu whenever >12 projects means it is
    rendered (RAIL_FILTER_THRESHOLD, rail.js). */
 @media (max-width: 1279px) {
+  /* Settings: the list of groups becomes a row of buttons above the group */
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-height: 0; }
+  .settings-side { padding-right: 0; border-right: 0; }
+  .settings-nav { display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
+  .settings-tab { flex: 0 0 auto; width: auto; padding: 8px 12px; }
+  .settings-row { flex-wrap: wrap; }
   /* #307, #454: the session panel joins the flow after the list, never sticky
      over the masthead's selectors, tabs or project menu. */
   .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }
@@ -3208,7 +3148,6 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
     }
     #tabs .tab { min-width: max-content; flex: 0 0 auto; justify-content: center; padding-inline: 10px; scroll-snap-align: start; }
     #tabs .tab-count { display: inline-block; }
-    .theme-picker fieldset { grid-template-columns: minmax(0, 1fr); }
     .sidebar-shell .sidebar-section-label { display: none; }
     .sidebar-shell .project-disclosure {
       grid-column: 1;
@@ -3342,12 +3281,10 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
    the strip this Mac's page draws above the hub's view (public/hub-strip.js, which sets its height
    from HUB_STRIP_HEIGHT), and the line the page shows from another Mac while it reconnects
    (public/hub-mode.js). */
-.connect-settings { padding-bottom: var(--sp-4); border-bottom: 1px solid var(--app-border); }
 .connect-form, .connect-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
 .connect-form { margin: var(--sp-2) 0; }
 .connect-actions { margin-top: var(--sp-2); }
 .connect-desk, .connect-update { margin-top: var(--sp-4); }
-.connect-desk h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
 .connect-desk-example code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #connect-desk-command { width: 320px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .connect-settings [hidden] { display: none; }
@@ -3382,7 +3319,6 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .connect-settings button:disabled, .connect-settings input:disabled { opacity: .55; cursor: default; }
 .connect-hub p, .connect-confirm p { margin: 0 0 var(--sp-1); }
 .connect-hub-name { font-weight: 650; }
-.connect-hub-address { color: var(--app-muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .connect-hub-status, .connect-busy { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .connect-message { margin: var(--sp-2) 0 0; color: var(--app-danger); font-size: var(--fs-meta); }
 /* a note (the replaced Mac still lists this one), not an error */

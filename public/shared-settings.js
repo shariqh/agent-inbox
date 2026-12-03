@@ -1,4 +1,4 @@
-// Settings → Shared location: the person connects their own Google Drive, and the hub copies the
+// Settings → Google Drive (the shared location): the person connects their own Google Drive, and the hub copies the
 // documents and pictures that ticked projects' open cards name to it (src/shared-location.ts).
 //
 // It calls only the status route and its four POSTs. On this Mac's own page each carries the gate
@@ -17,6 +17,7 @@
 // (the released Mac app) can connect; any other build says so.
 import { isReservedProject } from '/reserved-projects.js'
 import { safeHttpUrl } from '/source.js'
+import { switchRow } from '/settings-rows.js'
 
 const ROUTE = '/api/shared-location'
 const GATE_HEADER = 'X-Agent-Inbox-Shared'
@@ -27,19 +28,19 @@ const OPEN_PROBLEMS = { browser: 'browser', bad_url: 'browser', no_wait: 'no_wai
 const STATES = new Set(['unavailable', 'unreadable', 'disconnected', 'waiting', 'connected', 'needs_reconnect'])
 
 const WORDS = {
-  intro: 'Copies the documents and pictures your cards name to your own Google Drive, so they open on any device.',
-  paired: 'Set up once for this Inbox. It works from every Mac that opens it.',
+  intro: 'Copies the documents and pictures your cards name into a folder in your Google Drive.',
+  paired: 'It works from every Mac that opens this Inbox.',
   what: 'What is copied',
   whatText: 'Only files that an open card of a ticked project names, in that project’s folder, in Downloads, Desktop or Documents, or in a temp folder. Documents and pictures up to 25 MB. They go to a folder named Agent Inbox in your Drive, one folder per project. Agent Inbox can only see the folders and files it makes.',
-  unavailable: 'The shared location is set up in the Agent Inbox app, on the Mac that holds this Inbox.',
+  unavailable: 'Set this up in the Agent Inbox app on the Mac that holds this Inbox.',
   unreadable: 'Agent Inbox can’t read its saved Google sign-in. Connect again to replace it.',
   cant: 'This build can’t connect to Google Drive. The released Mac app can.',
   notConnected: 'Not connected.',
   finish: 'Finish in your browser: choose your Google account, press Allow, then let the browser open Agent Inbox.',
   confirm: 'Disconnect stops new copies and removes their links from cards. Copies already in your Drive stay.',
   reconnect: 'Google needs you to connect again. Copies wait until you do.',
-  copyFrom: 'Copy files from:',
-  noProjects: 'No projects yet: nothing is copied.',
+  projects: 'Projects',
+  projectsHint: 'Nothing is copied until one is on.',
   usedUp: 'Today’s copies are used up (300 files or 500 MB); the rest wait for tomorrow.',
 }
 const PROBLEMS = {
@@ -123,14 +124,16 @@ export function renderSharedSettings(host, {
     if (text !== undefined) el.textContent = text
     return el
   }
-  const section = make('section', 'setup-block shared-settings')
+  const section = make('section', 'shared-settings')
   section.id = 'shared-settings'
-  section.append(make('h3', '', hubName === null ? 'Shared location' : `Shared location for ${hubName}`), make('p', 'setup-hint', WORDS.intro))
-  if (hubName !== null) section.append(make('p', 'setup-hint', WORDS.paired))
+  // on the other Mac's page the group is that Mac's Inbox's, and says so
+  if (hubName !== null) section.append(make('h3', '', `${hubName}’s Inbox`), make('p', 'setup-hint', WORDS.paired))
+  // shown while nothing is connected: what Connect does above the body, and What is copied under it
+  const intro = make('p', 'shared-intro', WORDS.intro)
   const what = make('details', 'shared-what')
   what.append(make('summary', '', WORDS.what), make('p', 'setup-hint', WORDS.whatText))
   const body = make('div', 'shared-body')
-  section.append(what, body)
+  section.append(intro, body, what)
   host.appendChild(section)
 
   let status = null
@@ -327,17 +330,14 @@ export function renderSharedSettings(host, {
     return row
   }
   const checkbox = (id, label, checked, disabled, onChange) => {
-    const row = make('div', 'shared-check')
     const input = make('input')
-    input.type = 'checkbox'
     input.id = id
+    const row = switchRow(documentRef, { label, input })
+    row.classList.add('shared-check')
     input.checked = checked
     input.disabled = disabled || busy
     input.dataset.sharedFocus = id
     input.addEventListener('change', onChange)
-    const text = make('label', '', label)
-    text.htmlFor = id
-    row.append(input, text)
     return { row, input }
   }
 
@@ -364,14 +364,15 @@ export function renderSharedSettings(host, {
       .sort((a, b) => a.localeCompare(b))
     const boxes = []
     const change = () => void post('projects', { all: all.input.checked, names: boxes.filter((b) => b.input.checked).map((b) => b.name) })
-    const all = checkbox('shared-all', 'All projects', s.projects.all === true, false, change)
-    wrap.append(make('p', '', WORDS.copyFrom), all.row)
+    const all = checkbox('shared-all', 'All', s.projects.all === true, false, change)
+    const list = make('div', 'shared-project-list')
+    list.append(all.row)
     names.forEach((name, i) => {
       const box = checkbox(`shared-project-${i}`, name, chosen.has(name), s.projects.all === true, change)
       boxes.push({ ...box, name })
-      wrap.append(box.row)
+      list.append(box.row)
     })
-    if (s.projects.all !== true && chosen.size === 0) wrap.append(make('p', 'setup-hint', WORDS.noProjects))
+    wrap.append(make('h4', '', WORDS.projects), make('p', 'setup-hint', WORDS.projectsHint), list)
     return wrap
   }
 
@@ -381,7 +382,8 @@ export function renderSharedSettings(host, {
       const retry = Number.isNaN(Date.parse(s.paused.until)) ? '' : ` Trying again ${when(s.paused.until)}.`
       wrap.append(make('p', '', `Copies are paused: ${PAUSES[s.paused.reason]}.${retry}`))
     }
-    wrap.append(make('p', '', `${count(s.counts.shared)} shared · ${count(s.counts.waiting)} waiting · ${count(s.counts.failed)} not copied`))
+    const failed = count(s.counts.failed)
+    wrap.append(make('p', 'shared-count', `${count(s.counts.shared)} copied · ${count(s.counts.waiting)} waiting${failed ? ` · ${failed} not copied` : ''}`))
     for (const failure of s.failures) {
       if (!isRecord(failure)) continue
       const why = Object.hasOwn(SHARED_REASONS, failure.reason) ? SHARED_REASONS[failure.reason] : SHARED_REASONS.refused
@@ -397,6 +399,8 @@ export function renderSharedSettings(host, {
     body.replaceChildren()
     const s = status
     const state = s === null ? 'unavailable' : s.state
+    intro.hidden = state !== 'disconnected' && state !== 'unreadable'
+    what.hidden = intro.hidden
     if (state === 'unavailable') {
       body.append(make('p', '', WORDS.unavailable))
       return
@@ -420,9 +424,11 @@ export function renderSharedSettings(host, {
     } else if (state === 'connected' || state === 'needs_reconnect') {
       if (state === 'connected') {
         const email = isRecord(s.account) && typeof s.account.email === 'string' && s.account.email !== '' ? s.account.email : null
-        body.append(make('p', 'shared-account', email === null ? 'Connected' : `Connected as ${email}`))
+        const account = make('div', 'settings-row shared-account-row')
+        account.append(make('p', 'settings-row-label shared-account', email === null ? 'Connected' : `Connected as ${email}`))
+        if (!confirming) account.append(actions(link('Open the folder', s.folder), ...disconnectButtons()))
+        body.append(account)
         if (confirming) body.append(...disconnectButtons())
-        else body.append(actions(link('Open the folder', s.folder), ...disconnectButtons()))
       } else {
         // a build that can't sign in says so in place of Connect again, and keeps Disconnect
         const canConnect = s.built_in === true

@@ -1,4 +1,4 @@
-// Settings → Links (issue #300 part 2): which app opens web links and each
+// Settings → Opening files (issue #300 part 2): which app opens web links and each
 // type of file when they are opened from the Inbox, instead of the Mac's own
 // defaults.
 //
@@ -12,12 +12,14 @@
 // are macOS-only; elsewhere, and in a browser, the section says so. Every
 // string reaches the DOM as textContent.
 //
-// #586: Settings → Terminal, drawn by renderTerminalSettings through the same
-// bridge: which terminal Open in Terminal and Take over / Resume in Terminal
-// open. Desktop only; a browser draws nothing, as it cannot open a terminal.
+// #586: Settings → Opening files → Terminal for sessions, drawn by
+// renderTerminalSettings through the same bridge: which terminal Open in Terminal
+// and Take over / Resume in Terminal open. Desktop only; a browser draws
+// nothing, as it cannot open a terminal.
 import { TERMINAL_CHOICES } from '/launches.js'
+import { segmentedRow } from '/settings-rows.js'
 
-const FILE_HANDLERS = [['default', 'System default'], ['quicklook', 'Quick Look'], ['reveal', 'Reveal in Finder']]
+const FILE_HANDLERS = [['default', 'System default'], ['quicklook', 'Quick Look'], ['reveal', 'Show in Finder']]
 const WEB_HANDLERS = [['default', 'Default browser']]
 const ERRORS = {
   invalid: 'That setting couldn’t be changed.',
@@ -40,11 +42,14 @@ function option(documentRef, value, text) {
 
 // Main answers a page that is not the viewer this app started and owns with
 // an empty view saying so ('unowned'), as it refuses that page's file links.
+// With rules to show, the group says nothing more than its rows and its last line.
 const HINTS = {
-  rules: 'Links you open from the Inbox use these instead of your Mac’s defaults. A file type with no app or rule here, and anything Agent Inbox doesn’t open by default, such as .py, is shown in Finder; a missing file shows its nearest folder. To open such a type, add it and choose an app. Apps, installers, aliases and anything executable are never opened.',
-  unowned: 'Choosing how links open works only in Agent Inbox’s own viewer, not in one it found already running.',
-  elsewhere: 'Links open with your system’s default apps. Choosing an app for each type of file is available on macOS.',
+  browser: 'Choose the apps that open links in the Agent Inbox app on macOS.',
+  unowned: 'Only Agent Inbox’s own window can change these, not a viewer it found already running.',
+  elsewhere: 'Links open with your system’s apps. Choosing an app per file type needs macOS.',
 }
+// What a rule is called on its row: main's label, the Markdown rule by its name, an added type by its extension.
+const ruleName = (rule) => (rule.id === 'markdown' ? 'Markdown' : typeof rule.id === 'string' && rule.id.startsWith('ext:') ? rule.id.slice(4) : rule.label)
 
 // Asks main for the section again, as Settings does each time it opens: a
 // reload's re-proof may have finished since the section was drawn.
@@ -65,28 +70,35 @@ export function renderLinkSettings(host, {
     if (text !== undefined) el.textContent = text
     return el
   }
-  const section = make('section', 'setup-block link-settings')
+  const section = make('section', 'link-settings')
   section.id = 'link-settings'
   const hint = make('p', 'setup-hint')
   hint.id = 'link-settings-hint'
+  hint.hidden = true
   const rules = make('div', 'link-rules')
   const message = make('p', 'link-settings-message')
   message.setAttribute('role', 'status')
   message.setAttribute('aria-live', 'polite')
-  section.append(make('h3', '', 'Links'), hint, rules, message)
+  section.append(hint, rules, message)
   host.appendChild(section)
 
   const api = bridge()
   if (!api || typeof api.get !== 'function') {
     refreshShown = null
-    hint.textContent = 'In the Agent Inbox app on macOS, you can choose which app opens web links and each type of file.'
+    hint.textContent = HINTS.browser
+    hint.hidden = false
     return section
   }
-  hint.textContent = HINTS.rules
 
+  // Other file types: a heading row with Add a type, which shows the field to name one
+  const typesHead = make('div', 'settings-row link-types-head')
+  const openAdd = make('button', 'link-add-open', 'Add a type')
+  openAdd.type = 'button'
+  openAdd.id = 'link-add-open'
+  typesHead.append(make('span', 'settings-row-label', 'Other file types'), openAdd)
+  const added = make('div', 'link-added')
   const form = make('form', 'link-add-type')
-  const addLabel = make('label', '', 'Add a file type')
-  addLabel.htmlFor = 'link-add-type-input'
+  form.hidden = true
   const input = make('input')
   input.id = 'link-add-type-input'
   input.type = 'text'
@@ -94,9 +106,14 @@ export function renderLinkSettings(host, {
   input.maxLength = 17
   input.autocomplete = 'off'
   input.spellcheck = false
+  input.setAttribute('aria-label', 'File type')
   const add = make('button', '', 'Add')
   add.type = 'submit'
-  form.append(addLabel, input, add)
+  form.append(input, add)
+  openAdd.addEventListener('click', () => {
+    form.hidden = false
+    input.focus({ preventScroll: true })
+  })
 
   let busy = false
   const paint = (view, focusRule) => {
@@ -105,16 +122,17 @@ export function renderLinkSettings(host, {
     message.textContent = view && view.error && !unowned ? ERRORS[view.error] ?? ERRORS.failed : ''
     if (!available) {
       hint.textContent = unowned ? HINTS.unowned : HINTS.elsewhere
+      hint.hidden = false
       rules.replaceChildren()
-      form.remove()
       return
     }
-    hint.textContent = HINTS.rules
-    rules.replaceChildren(...view.rules.map((rule, index) => ruleRow(rule, index)))
-    section.appendChild(form)
-    section.appendChild(message)
+    hint.hidden = true
+    const rows = view.rules.map((rule, index) => ruleRow(rule, index))
+    const own = rows.filter((_, index) => !view.rules[index].removable)
+    added.replaceChildren(...rows.filter((_, index) => view.rules[index].removable))
+    rules.replaceChildren(...own, typesHead, form, added)
     if (focusRule) {
-      const target = focusRule === 'add' ? input : rules.querySelector(`select[data-rule="${CSS.escape(focusRule)}"]`)
+      const target = focusRule === 'add' ? (form.hidden ? openAdd : input) : rules.querySelector(`select[data-rule="${CSS.escape(focusRule)}"]`)
       target?.focus({ preventScroll: true })
     }
   }
@@ -134,8 +152,8 @@ export function renderLinkSettings(host, {
     return view
   }
   const ruleRow = (rule, index) => {
-    const row = make('div', 'link-rule')
-    const label = make('label', 'link-rule-label', rule.label)
+    const row = make('div', `settings-row link-rule${rule.removable ? ' link-rule-added' : ''}`)
+    const label = make('label', 'settings-row-label link-rule-label', ruleName(rule))
     const select = make('select')
     select.id = `link-rule-${index}`
     select.dataset.rule = rule.id
@@ -146,26 +164,26 @@ export function renderLinkSettings(host, {
     }
     if (rule.appName) select.appendChild(option(documentRef, 'app', rule.appName))
     select.appendChild(option(documentRef, 'choose', rule.appName ? 'Choose another app…' : 'Choose app…'))
+    // an added type is removed from its own menu, so its row stays a label and one control
+    if (rule.removable) select.appendChild(option(documentRef, 'remove', 'Remove this type'))
     select.value = rule.handler === 'app' && !rule.appName ? 'default' : rule.handler
     select.addEventListener('change', () => {
       const value = select.value
       if (value === 'choose') void run(() => api.chooseApp(rule.id), rule.id)
+      else if (value === 'remove') void run(() => api.removeType(rule.id), 'add')
       else if (value !== 'app') void run(() => api.setHandler(rule.id, value), rule.id)
     })
     row.append(label, select)
-    if (rule.removable) {
-      const remove = make('button', 'link-rule-remove', 'Remove')
-      remove.type = 'button'
-      remove.setAttribute('aria-label', `Remove ${rule.label}`)
-      remove.addEventListener('click', () => { void run(() => api.removeType(rule.id), 'add') })
-      row.appendChild(remove)
-    }
     return row
   }
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
     const view = await run(() => api.addType(input.value), 'add')
-    if (view && !view.error) input.value = ''
+    if (view && !view.error) {
+      input.value = ''
+      form.hidden = true
+      openAdd.focus({ preventScroll: true })
+    }
   })
 
   refreshShown = () => (section.isConnected ? run(() => api.get()) : Promise.resolve(null))
@@ -173,11 +191,11 @@ export function renderLinkSettings(host, {
   return section
 }
 
-// Settings → Terminal (#586). Null, and nothing drawn, without the desktop
-// bridge; hidden until main says the choice is available (macOS, in the viewer
-// the app owns). The id sent is one of TERMINAL_CHOICES, and main checks it
-// again on every launch. `onChange` runs after a saved choice, so the Terminal
-// buttons' titles name the new app at once.
+// Settings → Opening files → Terminal for sessions (#586): Terminal or iTerm2, as two choices.
+// Null, and nothing drawn, without the desktop bridge; hidden until main says the choice is
+// available (macOS, in the viewer the app owns). The id sent is one of TERMINAL_CHOICES, and main
+// checks it again on every launch. `onChange` runs after a saved choice, so the Terminal buttons'
+// titles name the new app at once.
 export function renderTerminalSettings(host, {
   bridge = () => globalThis.agentInboxLinkSettings,
   documentRef = globalThis.document,
@@ -192,51 +210,53 @@ export function renderTerminalSettings(host, {
     if (text !== undefined) el.textContent = text
     return el
   }
-  const section = make('section', 'setup-block')
+  const section = make('section', 'terminal-settings')
   section.id = 'terminal-settings'
   section.hidden = true
-  const hint = make('p', 'setup-hint', 'Open in Terminal, Take over in Terminal and Resume in Terminal open this app on your Mac.')
-  const row = make('div', 'link-rule')
-  const label = make('label', 'link-rule-label', 'Open sessions in')
-  const select = make('select')
-  select.id = 'terminal-setting-select'
-  label.htmlFor = select.id
-  for (const [value, text] of TERMINAL_CHOICES) select.appendChild(option(documentRef, value, text))
-  row.append(label, select)
+  let busy = false
+  const choice = segmentedRow(documentRef, {
+    label: 'Terminal for sessions',
+    name: 'terminal-preference',
+    choices: TERMINAL_CHOICES.map(([value, text]) => [value, text]),
+    value: TERMINAL_CHOICES[0][0],
+    onChoose: async (value) => {
+      const view = await run(() => api.setTerminal(value))
+      if (view && view.available && !view.error) onChange()
+    },
+  })
   const message = make('p', 'link-settings-message')
   message.setAttribute('role', 'status')
   message.setAttribute('aria-live', 'polite')
-  section.append(make('h3', '', 'Terminal'), hint, row, message)
+  section.append(choice.row, message)
   host.appendChild(section)
 
-  let busy = false
+  let shown = TERMINAL_CHOICES[0][0]
   const paint = (view) => {
     const available = Boolean(view && view.available)
     section.hidden = !available
     if (!available) return
     // main's word for what is stored; a refusal shows that value again, never the one that was refused
-    select.value = TERMINAL_CHOICES.some(([value]) => value === view.terminal) ? view.terminal : TERMINAL_CHOICES[0][0]
+    shown = TERMINAL_CHOICES.some(([value]) => value === view.terminal) ? view.terminal : TERMINAL_CHOICES[0][0]
+    choice.set(shown)
     message.textContent = view.error ? ERRORS[view.error] ?? ERRORS.failed : ''
   }
   const run = async (call) => {
     if (busy) return null
     busy = true
     section.setAttribute('aria-busy', 'true')
+    for (const radio of choice.radios) radio.disabled = true
     let view
     try {
       view = await call()
     } catch {
-      view = { available: true, terminal: select.value, error: 'failed' }
+      view = { available: true, terminal: shown, error: 'failed' }
     }
     busy = false
     section.removeAttribute('aria-busy')
+    for (const radio of choice.radios) radio.disabled = false
     paint(view)
     return view
   }
-  select.addEventListener('change', async () => {
-    const view = await run(() => api.setTerminal(select.value))
-    if (view && view.available && !view.error) onChange()
-  })
   refreshTerminalShown = () => (section.isConnected ? run(() => api.getTerminal()) : Promise.resolve(null))
   void run(() => api.getTerminal())
   return section

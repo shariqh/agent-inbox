@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// test/dom/shared-settings.test.ts — Settings → Shared location (public/shared-settings.js).
+// test/dom/shared-settings.test.ts — Settings → Google Drive, the shared location (public/shared-settings.js).
 //
 // Every status the page reads is the real route's answer: the real service (src/shared-location.ts)
 // behind the real viewer, signed in against the loopback stand-in for Google (test/fake-google.ts)
@@ -286,17 +286,20 @@ describe('Settings → Shared location', () => {
     const r = rig()
     const seen = await boot(r, { gate: false })
     expect(new Set(seen.filter((s) => s.path === '/api/shared-location').map((s) => s.gate))).toEqual(new Set([null]))
-    expect(section()!.querySelector('h3')!.textContent).toBe('Shared location')
-    expect(lines()).toEqual(['The shared location is set up in the Agent Inbox app, on the Mac that holds this Inbox.'])
+    // the group's own name is the heading on this Mac's page
+    expect(section()!.querySelector('h3')).toBeNull()
+    expect(lines()).toEqual(['Set this up in the Agent Inbox app on the Mac that holds this Inbox.'])
     expect(section()!.querySelectorAll('button, input, a')).toHaveLength(0)
   })
 
-  it('the heading, one line, and a closed What is copied whose opening moves nothing above it', async () => {
+  it('one line, Connect, and a closed What is copied under them whose opening moves nothing above it', async () => {
     const r = builtInRig()
     await boot(r, { main: mainSide({ open: { problem: 'browser' } }) })
     const s = section()!
     const above = [...s.children].slice(0, 2)
-    expect(above.map((el) => el.textContent)).toEqual(['Shared location', 'Copies the documents and pictures your cards name to your own Google Drive, so they open on any device.'])
+    expect(above[0]!.textContent).toBe('Copies the documents and pictures your cards name into a folder in your Google Drive.')
+    expect(above[1]).toBe(body())
+    expect(buttons()).toEqual(['Connect Google Drive'])
     const what = s.querySelector('details')!
     expect(s.children[2]).toBe(what)
     expect(what.open).toBe(false)
@@ -307,6 +310,7 @@ describe('Settings → Shared location', () => {
     what.open = true
     await press('Connect Google Drive')
     expect([...s.children].slice(0, 3)).toEqual([...above, what])
+    expect(above.map((el) => (el as HTMLElement).hidden)).toEqual([false, false])
     expect(above.map((el) => el.isConnected)).toEqual([true, true])
     expect(what.open).toBe(true)
   })
@@ -453,10 +457,10 @@ describe('Settings → Shared location', () => {
     upsertBoard(db!, { project: 'alpha', stream: 'main', agent: 'copilot', title: 'release', rows: [{ label: 'ship', status: 'tracked' }] })
     const seen = await boot(r)
     await until(() => section()!.querySelectorAll('.shared-check').length === 3, 'the projects')
-    expect(lines().slice(0, 2)).toEqual(['Connected as owner@example.com', 'Copy files from:'])
-    expect([...section()!.querySelectorAll('.shared-check label')].map((l) => l.textContent)).toEqual(['All projects', 'alpha', 'beta'])
-    expect(lines()).toContain('No projects yet: nothing is copied.')
-    expect(lines()).toContain('0 shared · 0 waiting · 0 not copied')
+    expect(lines().slice(0, 2)).toEqual(['Connected as owner@example.com', 'Nothing is copied until one is on.'])
+    expect(section()!.querySelector('.shared-projects h4')?.textContent).toBe('Projects')
+    expect([...section()!.querySelectorAll('.shared-check .settings-row-label')].map((l) => l.textContent)).toEqual(['All', 'alpha', 'beta'])
+    expect(lines()).toContain('0 copied · 0 waiting')
     tap(section()!.querySelector('#shared-project-1'))
     await until(() => posts(seen, 'projects').length === 1, 'the first projects POST')
     await settle()
@@ -465,7 +469,6 @@ describe('Settings → Shared location', () => {
     await settle()
     expect(posts(seen, 'projects')).toEqual([{ all: false, names: ['beta'] }, { all: true, names: ['beta'] }])
     expect([...section()!.querySelectorAll<HTMLInputElement>('.shared-check input')].map((i) => [i.checked, i.disabled])).toEqual([[true, false], [false, true], [true, true]])
-    expect(lines()).not.toContain('No projects yet: nothing is copied.')
 
     await press('Disconnect')
     expect(lines()).toContain('Disconnect stops new copies and removes their links from cards. Copies already in your Drive stay.')
@@ -536,13 +539,13 @@ describe('Settings → Shared location', () => {
     await boot(r)
     expect(lines()).toEqual(expect.arrayContaining([
       `Copies are paused: your Google Drive is full. Trying again at ${clock(new Date(until10).toISOString())}.`,
-      '1 shared · 1 waiting · 2 not copied',
+      '1 copied · 1 waiting · 2 not copied',
       '1 not copied: it could not be copied after 8 tries; Agent Inbox tries again once a day.',
       '1 not copied: the copy is in your Drive, but Google gave no link for it; trying again in 6 hours.',
       'Today’s copies are used up (300 files or 500 MB); the rest wait for tomorrow.',
     ]))
     const paused = lines().findIndex((line) => line?.startsWith('Copies are paused'))
-    expect(paused).toBeLessThan(lines().indexOf('1 shared · 1 waiting · 2 not copied'))
+    expect(paused).toBeLessThan(lines().indexOf('1 copied · 1 waiting · 2 not copied'))
   })
 
   it('every failure word has its sentence', () => {
@@ -568,9 +571,9 @@ describe('Settings → Shared location', () => {
     const main = mainSide()
     const seen = await boot(r, { paired: true, main })
     expect([...section()!.children].slice(0, 3).map((el) => el.textContent)).toEqual([
-      'Shared location for MBP',
-      'Copies the documents and pictures your cards name to your own Google Drive, so they open on any device.',
-      'Set up once for this Inbox. It works from every Mac that opens it.',
+      'MBP’s Inbox',
+      'It works from every Mac that opens this Inbox.',
+      'Copies the documents and pictures your cards name into a folder in your Google Drive.',
     ])
     const shared = (window as unknown as { agentInboxShared: Record<string, unknown> }).agentInboxShared
     expect(shared.gate).not.toHaveBeenCalled()
@@ -785,7 +788,7 @@ describe('Settings → Shared location: what each control and word says', () => 
     expect(section()!.querySelector('.shared-account')!.textContent).toBe(`Connected as ${hostile}`)
     expect(section()!.querySelectorAll('a')).toHaveLength(0)
     expect(lines().filter((line) => line?.includes('not copied'))).toEqual([
-      '0 shared · 0 waiting · 2 not copied',
+      '0 copied · 0 waiting · 2 not copied',
       '1 not copied: Google Drive refused the file; trying again in 6 hours.',
       '1 not copied: Google Drive refused the file; trying again in 6 hours.',
     ])
@@ -847,7 +850,7 @@ describe('Settings → Shared location: what each control and word says', () => 
     expect(page.reqs).toEqual([{ method: 'GET', gate: GATE }])
     page.reqs.length = 0
     await page.render({ hubName: 'MBP' })
-    expect(page.host.querySelector('h3')!.textContent).toBe('Shared location for MBP')
+    expect(page.host.querySelector('h3')!.textContent).toBe('MBP’s Inbox')
     expect(page.reqs).toEqual([{ method: 'GET', gate: null }])
   })
 

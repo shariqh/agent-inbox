@@ -1,5 +1,5 @@
-// Settings → Agent sessions (issue #412 step 3, design §9): "Start sessions
-// from Agent Inbox", off by default. Main owns the switch; this section only
+// Settings → Agents → Start sessions from Agent Inbox (issue #412 step 3, design §9),
+// off by default. Main owns the switch; this section only
 // asks it through window.agentInboxLaunch, and only the viewer the Agent Inbox
 // app started and owns gets an answer. Anywhere else (a browser, a viewer the
 // app found already running, another platform) nothing is drawn: off means the
@@ -8,6 +8,8 @@
 // #432: with the switch on, it also shows where session worktrees go, with
 // Choose… (main's own folder dialog) and Use default; the page names no folder.
 // And "At most N sessions at once" (1–8), the cap main sends each driver.
+import { switchRow } from '/settings-rows.js'
+
 let refreshShown = null
 
 /** Asks main again, as Settings does each time it opens. */
@@ -29,21 +31,18 @@ export function renderLaunchSettings(host, {
     if (text !== undefined) el.textContent = text
     return el
   }
-  const section = make('section', 'setup-block launch-settings')
+  const section = make('section', 'launch-settings')
   section.id = 'launch-settings'
   section.hidden = true
-  const label = make('label', 'launch-switch')
   const input = make('input')
-  input.type = 'checkbox'
-  input.setAttribute('role', 'switch')
   input.id = 'launch-switch'
-  label.append(input, make('span', '', 'Start sessions from Agent Inbox'))
-  const hint = make('p', 'setup-hint', 'Start a Copilot session in one of your projects from Live sessions → New session…, and send it messages as new turns. Its approvals arrive in the inbox under @sessions, and only this app can answer them. Park now keeps a session to resume later; Stop ends it. Once any shell command is allowed, a session can run anything.')
-  const keychain = make('p', 'setup-hint', 'The key that signs your approvals is protected by the macOS Keychain, so macOS may ask once to allow it.')
+  const label = switchRow(documentRef, { label: 'Start sessions from Agent Inbox', hint: 'A session can run any command once one is allowed.', input })
+  label.classList.add('launch-switch')
+  input.setAttribute('role', 'switch')
   const message = make('p', 'launch-settings-message')
   message.setAttribute('role', 'status')
   message.setAttribute('aria-live', 'polite')
-  section.append(make('h3', '', 'Agent sessions'), label, hint, keychain, message)
+  section.append(label, message)
   host.appendChild(section)
   // made the first time main reports a cap: with the switch off, nothing is drawn
   let cap = null
@@ -96,7 +95,7 @@ export function renderLaunchSettings(host, {
     section.hidden = !state?.owned
     input.checked = state?.enabled === true
     input.disabled = !state?.owned || (!state.enabled && !state.canEnable)
-    message.textContent = state?.owned && !state.enabled && !state.canEnable ? 'Starting sessions from Agent Inbox is available on macOS.' : ''
+    message.textContent = state?.owned && !state.enabled && !state.canEnable ? 'Starting sessions needs macOS.' : ''
     const most = state?.owned && state.enabled && Number.isSafeInteger(state.maxSessions) ? state.maxSessions : null
     if (most || cap) {
       const c = capRow()

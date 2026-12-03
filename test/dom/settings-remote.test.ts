@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// test/dom/settings-remote.test.ts — #617 PR 2d: Settings → Other devices, the hub's sharing panel
+// test/dom/settings-remote.test.ts — #617 PR 2d: Settings → Macs, the hub's sharing half
 // (public/remote-settings.js), drawn from a stubbed agentInboxRemoteEntry bridge. Most tests draw
 // the section into a bare host; the last ones boot the real app to check where it sits.
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -106,39 +106,44 @@ function refuse(api: ReturnType<typeof bridge>, reason: string, step: string, de
   })
 }
 
-describe('Settings → Other devices: what it shows', () => {
-  it('off: the switch, the status, the risk sentence, Add a Mac disabled, open at login; nothing else', async () => {
+describe('Settings → Macs, sharing this Inbox: what it shows', () => {
+  it('off: the switch with the risk under its label, open at login; no status line, no Paired Macs, nothing else', async () => {
     bridge(OFF)
     const section = await draw()
     expect(section?.id).toBe('remote-settings')
-    expect(text('h3')).toBe('Other devices')
+    // the Macs group's own name is the heading
+    expect($('h3')).toBeNull()
     expect(sw()?.type).toBe('checkbox')
     expect(sw()?.getAttribute('role')).toBe('switch')
     expect(sw()?.checked).toBe(false)
-    expect(document.querySelector(`label[for="remote-switch"]`)?.textContent).toBe('Let my other Macs use this Inbox')
+    const row = sw()!.closest('label')!
+    expect(row.querySelector('.settings-row-label')?.textContent).toBe('Let my other Macs use this Inbox')
+    expect(row.lastElementChild).toBe(sw())
+    // plain off says nothing the switch does not
     expect(status()).toBe('Off')
-    expect(text('.remote-risk')).toBe('A paired Mac can read everything in this Inbox and send messages to your sessions, which may act without asking.')
-    expect(button('Add a Mac')?.disabled).toBe(true)
+    expect($<HTMLElement>('#remote-status')?.hidden).toBe(true)
+    expect(text('.remote-risk')).toBe('A paired Mac can read everything here and send messages to your sessions.')
+    expect(sw()?.getAttribute('aria-describedby')).toBe($('.remote-risk')?.id)
+    expect(button('Add a Mac')).toBeNull()
     expect($('.remote-instruction')).toBeNull()
     expect($('.remote-flag')).toBeNull()
     expect($('.remote-devices')).toBeNull()
     expect($('#remote-test')).toBeNull()
     expect($('.remote-removal')).toBeNull()
     expect($('.remote-not-saved')).toBeNull()
-    expect(document.querySelector('label[for="remote-login"]')?.textContent).toBe('Open Agent Inbox at login')
-    expect(text('.remote-login-hint')).toBe('Needed for sharing to come back after this Mac restarts.')
+    const login = document.getElementById('remote-login')!.closest('label')!
+    expect(login.querySelector('.settings-row-label')?.textContent).toBe('Open at login')
+    expect(login.querySelector('.settings-row-hint')?.textContent).toBe('So sharing comes back after this Mac restarts.')
   })
 
-  it('on: the address with Copy address, Add a Mac and Test', async () => {
+  it('on: Paired Macs with Add a Mac and Test; the address is in the status line, out of sight', async () => {
     bridge({ ...ON, devices: [LAPTOP] })
-    const writeText = vi.fn(async () => {})
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     await draw()
     expect(sw()?.checked).toBe(true)
     expect(status()).toBe(`On, at https://${HOST}`)
-    click(button('Copy address'))
-    await settle()
-    expect(writeText).toHaveBeenCalledWith(`https://${HOST}`)
+    expect($<HTMLElement>('#remote-status')?.hidden).toBe(true)
+    expect(button('Copy address')).toBeNull()
+    expect(text('.remote-devices-head h4')).toBe('Paired Macs')
     expect(button('Add a Mac')?.disabled).toBe(false)
     expect(button('Test')).not.toBeNull()
   })
@@ -487,8 +492,8 @@ describe('paired Macs', () => {
     expect(text('.remote-devices h4')).toBe('Paired Macs')
     const items = [...document.querySelectorAll('#remote-settings .remote-device')]
     expect(items.map((li) => li.querySelector('.remote-device-label')?.textContent)).toEqual(['laptop', 'desk'])
-    const day = new Date(LAPTOP.pairedAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })
-    expect(items[0]?.querySelector('.remote-device-when')?.textContent).toBe(`Paired ${day}`)
+    const day = new Date(LAPTOP.pairedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })
+    expect(items[0]?.querySelector('.remote-device-when')?.textContent).toBe(`paired ${day}`)
     expect(items[1]?.querySelector('.remote-device-when')).toBeNull()
 
     click($('button[aria-label="Remove laptop"]'))
@@ -533,7 +538,7 @@ describe('Add a Mac', () => {
     click(button('Add a Mac'))
     await settle()
     expect(codeShown()).toBe(CODE)
-    expect(text('.remote-code-help')).toBe('On the other Mac: Settings → Use another Mac’s Inbox, then enter this Mac’s address and this code. It works once, for 10 minutes.')
+    expect(text('.remote-code-help')).toBe('On the other Mac: Settings → Macs → Connect to another Mac, then enter this address and code. It works once, for 10 minutes.')
     expect(text('.remote-code-address')).toBe(`Address: https://${HOST}`)
     expect(text('.remote-code-time')).toBe('Time left: 10:00')
     await vi.advanceTimersByTimeAsync(61_000)
@@ -614,7 +619,7 @@ describe('changed outside Agent Inbox', () => {
     const api = bridge(FLAGGED)
     await draw()
     const section = document.getElementById('remote-settings')!
-    expect(section.children[1]?.classList.contains('remote-flag')).toBe(true)
+    expect(section.children[0]?.classList.contains('remote-flag')).toBe(true)
     expect($('.remote-flag')?.getAttribute('role')).toBe('alert')
     expect(lines()).toEqual([
       'The sharing settings were changed outside Agent Inbox.',
@@ -746,7 +751,8 @@ describe('while an operation runs', () => {
     await settle()
     expect(status()).toBe(words)
     expect(sw()?.checked).toBe(start.enabled)
-    expect(controls().length).toBeGreaterThan(2)
+    // off has the switch and open at login; on adds Add a Mac and Test
+    expect(controls().length).toBeGreaterThanOrEqual(2)
     for (const el of controls()) expect(el.disabled, el.textContent || el.id).toBe(true)
     // a click on the switch now changes nothing
     toggle(sw())
@@ -889,7 +895,7 @@ describe('Test, the removal command, open at login and the saved record', () => 
     bridge({ ...OFF, loginItem: { available: false, openAtLogin: false, needsApproval: false } })
     await draw()
     expect($('#remote-login')).toBeNull()
-    expect($('.remote-login-hint')).toBeNull()
+    expect($('.remote-login')).toBeNull()
   })
 
   it('says when its record of these settings could not be saved', async () => {
@@ -953,16 +959,16 @@ describe('safety and keyboard', () => {
     bridge({ ...ON, flag: true, devices: [LAPTOP], unreadableDevices: 1, removalHint: null, problem: null, changes: { ...NONE_CHANGES, unknown: true } })
     await draw()
     const controls = [...document.querySelectorAll<HTMLElement>('#remote-settings button, #remote-settings input, #remote-settings [tabindex]')]
-    const name = (el: HTMLElement) => el.getAttribute('aria-label') ?? (el instanceof HTMLInputElement ? document.querySelector(`label[for="${el.id}"]`)?.textContent : el.textContent)
+    // a switch is named by the row that holds it
+    const name = (el: HTMLElement) => el.getAttribute('aria-label') ?? (el instanceof HTMLInputElement ? el.closest('label')?.querySelector('.settings-row-label')?.textContent : el.textContent)
     expect(controls.map((el) => [el.tagName, (el as HTMLInputElement).type, name(el)])).toEqual([
       ['BUTTON', 'button', 'Looks right'],
       ['INPUT', 'checkbox', 'Let my other Macs use this Inbox'],
-      ['BUTTON', 'button', 'Copy address'],
-      ['BUTTON', 'button', 'Remove laptop'],
-      ['BUTTON', 'button', 'Clear'],
       ['BUTTON', 'button', 'Add a Mac'],
       ['BUTTON', 'button', 'Test'],
-      ['INPUT', 'checkbox', 'Open Agent Inbox at login'],
+      ['BUTTON', 'button', 'Remove laptop'],
+      ['BUTTON', 'button', 'Clear'],
+      ['INPUT', 'checkbox', 'Open at login'],
     ])
     for (const el of controls) expect(el.tabIndex, name(el) ?? '').toBe(0)
   })

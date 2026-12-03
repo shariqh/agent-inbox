@@ -110,8 +110,8 @@ describe('the page with no agentInboxDesk (a browser, an older app)', () => {
     click(document.getElementById('gear'))
     await settle()
     for (const id of ['connect-settings', 'remote-settings', 'hub-settings-note']) expect(document.getElementById(id), id).toBeNull()
-    // Setup is drawn, from the route hub mode never asks for
-    expect(settingsBody()!.textContent).toMatch(/Everything lands in|Advanced ·/)
+    // Settings → Agents is drawn, from the route hub mode never asks for
+    expect(document.querySelectorAll('#settings-group-agents .agents-hosts li').length).toBeGreaterThan(0)
     expect([...new Set(requests)].sort()).toMatchSnapshot('requests')
   })
 })
@@ -144,14 +144,15 @@ describe('the page shown from another Mac (hub mode)', () => {
     for (const id of ['link-settings', 'terminal-settings', 'launch-settings', 'updates-settings', 'connect-settings']) {
       expect(document.getElementById(id), id).toBeNull()
     }
-    // Setup: the build line, the agents and runtimes blocks, the setup menu, the manual commands, the database path
-    expect(body.querySelector('pre, .setup-menu, .copy-btn')).toBeNull()
-    expect(body.textContent).not.toMatch(/Everything lands in|Advanced ·/)
+    // no Agents group: no build line, agents or runtimes, nothing to copy
+    expect(body.querySelector('pre, .agents-status, .copy-btn')).toBeNull()
+    expect(document.getElementById('settings-group-agents')).toBeNull()
     const note = document.getElementById('hub-settings-note')
     expect(note?.textContent).toBe('Other settings for this Inbox are changed on MBP itself.')
-    expect(body.lastElementChild).toBe(note)
+    // the closing line under the list of groups
+    expect(body.querySelector('.settings-side')?.lastElementChild).toBe(note)
     // the page's own preferences (theme, sort, motion and the rest) stay
-    expect(body.querySelectorAll('.setup-block').length).toBeGreaterThan(0)
+    expect([...body.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['General', 'Inbox', 'Google Drive'])
   })
 
   it('calls no route the remote entry refuses, through a full page start', async () => {

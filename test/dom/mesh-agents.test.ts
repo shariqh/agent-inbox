@@ -377,9 +377,10 @@ describe('the Agent cards tab: Yours (Agent cards step 1)', () => {
       click(document.querySelector('[data-session-card="session:k2"] .sc-doing'))
       await settle()
       expect(document.querySelector<HTMLElement>('#dashboard .dash-focus')?.hidden).toBe(false)
-      click(document.querySelector('.setup-run-btn'))
+      // Settings → Agents → Set up agents: Claude Code's fixed target, then Copilot's
+      click(document.querySelector('.agents-setup-btn'))
       await settle()
-      expect(install).toHaveBeenCalledTimes(1)
+      expect(install.mock.calls).toEqual([['claude'], ['copilot']])
       expect(versions()).toBe(before + 2)
       expect(triggers(bridge)).toEqual([])
       // nor does a session panel opened from another tab (the Inbox's Show on Agents ›)

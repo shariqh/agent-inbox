@@ -854,9 +854,11 @@ describe('Electron updater integration', () => {
     const css = read('public/style.css')
     const renderSetup = app.slice(app.indexOf('async function renderSetup()'), app.indexOf('// ── init'))
 
-    expect(renderSetup.indexOf('renderUpdateSettings(host)')).toBeLessThan(renderSetup.indexOf('try {'))
+    expect(renderSetup.indexOf("renderUpdateSettings(pane('updates'))")).toBeLessThan(renderSetup.indexOf('try {'))
     expect(app).toContain('window.agentInboxUpdates?.onOpenUpdates?.(openUpdates)')
     expect(app).toContain("if (!settingsOpen()) showPanel('setup')")
+    // Check for Updates… opens the Updates group (Settings in groups)
+    expect(app).toContain("openSettingsGroup('updates')")
     expect(app).toContain("section.scrollIntoView({ block: 'center' })")
     expect(app).not.toContain("section.scrollIntoView({ block: 'start' })")
     expect(css).toContain('.updates-actions button {\n  min-height: 44px;')

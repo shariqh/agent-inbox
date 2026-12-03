@@ -62,18 +62,21 @@ const choose = (el: HTMLSelectElement | null, value: string) => {
 }
 const options = (el: HTMLSelectElement | null) => [...(el?.options ?? [])].map((o) => [o.value, o.textContent])
 
-describe('Settings → Links (issue #300 part 2)', () => {
+describe('Settings → Opening files (issue #300 part 2)', () => {
   it('lists web links and Markdown with their choices, and saves a choice through main', async () => {
     const api = settingsBridge()
     db = freshDb()
     await bootApp(db)
 
-    expect(section()?.querySelector('h3')?.textContent).toBe('Links')
+    // the group's name is the heading; the rules need no line of explanation
+    expect(section()?.querySelector('h3')).toBeNull()
+    expect(section()?.querySelector<HTMLElement>('.setup-hint')?.hidden).toBe(true)
     expect(options(select('web'))).toEqual([['default', 'Default browser'], ['choose', 'Choose app…']])
     expect(options(select('markdown'))).toEqual([
-      ['default', 'System default'], ['quicklook', 'Quick Look'], ['reveal', 'Reveal in Finder'], ['choose', 'Choose app…'],
+      ['default', 'System default'], ['quicklook', 'Quick Look'], ['reveal', 'Show in Finder'], ['choose', 'Choose app…'],
     ])
-    expect(section()?.querySelector(`label[for="${select('markdown')?.id}"]`)?.textContent).toBe('Markdown (.md, .markdown)')
+    expect(section()?.querySelector(`label[for="${select('web')?.id}"]`)?.textContent).toBe('Web links')
+    expect(section()?.querySelector(`label[for="${select('markdown')?.id}"]`)?.textContent).toBe('Markdown')
 
     choose(select('markdown'), 'quicklook')
     await settle()
@@ -102,29 +105,45 @@ describe('Settings → Links (issue #300 part 2)', () => {
     db = freshDb()
     await bootApp(db)
     const input = () => document.getElementById('link-add-type-input') as HTMLInputElement
-    const submit = () => section()?.querySelector('form.link-add-type')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    const form = () => section()?.querySelector<HTMLFormElement>('form.link-add-type')
+    const submit = () => form()?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    const openAdd = () => {
+      click(document.getElementById('link-add-open'))
+      expect(form()?.hidden).toBe(false)
+      expect(document.activeElement).toBe(input())
+    }
 
+    // the field shows only once Add a type is pressed
+    expect(form()?.hidden).toBe(true)
+    expect(document.getElementById('link-add-open')?.textContent).toBe('Add a type')
+    openAdd()
     input().value = '.LOG'
     submit()
     await settle()
     expect(api.addType).toHaveBeenCalledWith('.LOG')
     expect(select('ext:log')).not.toBeNull()
-    expect(options(select('ext:log')).map(([value]) => value)).toEqual(['default', 'quicklook', 'reveal', 'choose'])
+    expect(section()?.querySelector(`label[for="${select('ext:log')?.id}"]`)?.textContent).toBe('log')
+    expect(options(select('ext:log')).map(([value]) => value)).toEqual(['default', 'quicklook', 'reveal', 'choose', 'remove'])
     expect(input().value).toBe('')
+    expect(form()?.hidden).toBe(true)
+    expect(document.activeElement).toBe(document.getElementById('link-add-open'))
 
+    openAdd()
     input().value = '.py'
     submit()
     await settle()
-    expect(options(select('ext:py'))).toEqual([['quicklook', 'Quick Look'], ['reveal', 'Reveal in Finder'], ['choose', 'Choose app…']])
+    expect(options(select('ext:py'))).toEqual([['quicklook', 'Quick Look'], ['reveal', 'Show in Finder'], ['choose', 'Choose app…'], ['remove', 'Remove this type']])
     expect(select('ext:py')?.value).toBe('reveal')
 
+    openAdd()
     input().value = '.command'
     submit()
     await settle()
     expect(section()?.querySelector('.link-settings-message')?.textContent).toBe('Agent Inbox never opens that type of file, so it can’t have a rule.')
     expect(input().value).toBe('.command')
+    expect(form()?.hidden).toBe(false)
 
-    click(section()?.querySelector('button[aria-label="Remove .log"]'))
+    choose(select('ext:log'), 'remove')
     await settle()
     expect(api.removeType).toHaveBeenCalledWith('ext:log')
     expect(select('ext:log')).toBeNull()
@@ -134,7 +153,7 @@ describe('Settings → Links (issue #300 part 2)', () => {
     settingsBridge({ available: false, rules: [] })
     db = freshDb()
     await bootApp(db)
-    expect(section()?.querySelector('.setup-hint')?.textContent).toBe('Links open with your system’s default apps. Choosing an app for each type of file is available on macOS.')
+    expect(section()?.querySelector('.setup-hint')?.textContent).toBe('Links open with your system’s apps. Choosing an app per file type needs macOS.')
     expect(section()?.querySelector('select, form')).toBeNull()
   })
 
@@ -144,7 +163,7 @@ describe('Settings → Links (issue #300 part 2)', () => {
     await bootApp(db)
     expect(api.get).toHaveBeenCalledOnce()
     expect(section()?.querySelector('.setup-hint')?.textContent)
-      .toBe('Choosing how links open works only in Agent Inbox’s own viewer, not in one it found already running.')
+      .toBe('Only Agent Inbox’s own window can change these, not a viewer it found already running.')
     expect(section()?.querySelector('.link-settings-message')?.textContent).toBe('')
     expect(section()?.querySelector('select, form')).toBeNull()
 
@@ -153,7 +172,7 @@ describe('Settings → Links (issue #300 part 2)', () => {
     click(document.getElementById('gear'))
     await settle()
     expect(api.get).toHaveBeenCalledTimes(2)
-    expect(section()?.querySelector('.setup-hint')?.textContent).toMatch(/^Links you open from the Inbox use these/)
+    expect(section()?.querySelector<HTMLElement>('.setup-hint')?.hidden).toBe(true)
     expect(select('markdown')).not.toBeNull()
     expect(section()?.querySelector('form.link-add-type')).not.toBeNull()
   })
@@ -161,7 +180,7 @@ describe('Settings → Links (issue #300 part 2)', () => {
   it('in a browser, only says where the setting lives', async () => {
     db = freshDb()
     await bootApp(db)
-    expect(section()?.querySelector('.setup-hint')?.textContent).toBe('In the Agent Inbox app on macOS, you can choose which app opens web links and each type of file.')
+    expect(section()?.querySelector('.setup-hint')?.textContent).toBe('Choose the apps that open links in the Agent Inbox app on macOS.')
     expect(section()?.querySelector('select, form')).toBeNull()
   })
 })
@@ -178,23 +197,26 @@ function terminalBridge(start: { available: boolean; terminal?: string; error?: 
   return Object.assign(api, { set: (next: typeof view) => { view = next } })
 }
 const terminalSection = () => document.getElementById('terminal-settings')
-const terminalSelect = () => terminalSection()?.querySelector<HTMLSelectElement>('select') ?? null
+// Terminal for sessions: Terminal | iTerm2, one radio group
+const terminalRadios = () => [...(terminalSection()?.querySelectorAll<HTMLInputElement>('[role="radiogroup"] input[type="radio"]') ?? [])]
+const terminalValue = () => terminalRadios().find((radio) => radio.checked)?.value
+const chooseTerminal = (value: string) => click(terminalRadios().find((radio) => radio.value === value))
 
-describe('Settings → Terminal (#586)', () => {
+describe('Settings → Opening files → Terminal for sessions (#586)', () => {
   it('shows the terminal choice in the desktop app and saves it through main', async () => {
     const api = terminalBridge()
     db = freshDb()
     await bootApp(db)
     expect(terminalSection()?.hidden).toBe(false)
-    expect(terminalSection()?.querySelector('h3')?.textContent).toBe('Terminal')
-    expect(options(terminalSelect())).toEqual([['terminal', 'Terminal'], ['iterm2', 'iTerm2']])
-    expect(terminalSection()?.querySelector(`label[for="${terminalSelect()?.id}"]`)?.textContent).toBe('Open sessions in')
-    expect(terminalSelect()?.value).toBe('terminal')
-    choose(terminalSelect(), 'iterm2')
+    expect(terminalSection()?.querySelector('h3')).toBeNull()
+    expect(terminalSection()?.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('Terminal for sessions')
+    expect(terminalRadios().map((radio) => [radio.value, radio.nextElementSibling?.textContent])).toEqual([['terminal', 'Terminal'], ['iterm2', 'iTerm2']])
+    expect(terminalValue()).toBe('terminal')
+    chooseTerminal('iterm2')
     await settle()
     expect(api.setTerminal).toHaveBeenCalledOnce()
     expect(api.setTerminal).toHaveBeenCalledWith('iterm2')
-    expect(terminalSelect()?.value).toBe('iterm2')
+    expect(terminalValue()).toBe('iterm2')
     expect(terminalSection()?.querySelector('.link-settings-message')?.textContent).toBe('')
   })
 
@@ -202,20 +224,20 @@ describe('Settings → Terminal (#586)', () => {
     const api = terminalBridge({ available: true, terminal: 'iterm2' })
     db = freshDb()
     await bootApp(db)
-    expect(terminalSelect()?.value).toBe('iterm2')
+    expect(terminalValue()).toBe('iterm2')
     expect(api.getTerminal).toHaveBeenCalledOnce()
     api.set({ available: true, terminal: 'terminal' })
     click(document.getElementById('gear'))
     await settle()
     expect(api.getTerminal).toHaveBeenCalledTimes(2)
-    expect(terminalSelect()?.value).toBe('terminal')
+    expect(terminalValue()).toBe('terminal')
   })
 
   it('shows no terminal choice in the browser, where the Links hint still shows', async () => {
     db = freshDb()
     await bootApp(db)
     expect(terminalSection()).toBeNull()
-    expect(section()?.querySelector('.setup-hint')?.textContent).toMatch(/^In the Agent Inbox app on macOS/)
+    expect(section()?.querySelector('.setup-hint')?.textContent).toMatch(/^Choose the apps that open links/)
   })
 
   it.each([
@@ -234,12 +256,12 @@ describe('Settings → Terminal (#586)', () => {
     db = freshDb()
     await bootApp(db)
     api.setTerminal.mockResolvedValueOnce({ available: true, terminal: 'iterm2', error: 'invalid' })
-    choose(terminalSelect(), 'terminal')
+    chooseTerminal('terminal')
     await settle()
     expect(terminalSection()?.querySelector('.link-settings-message')?.textContent).toBe('That setting couldn’t be changed.')
-    expect(terminalSelect()?.value).toBe('iterm2')
+    expect(terminalValue()).toBe('iterm2')
     api.setTerminal.mockRejectedValueOnce(new Error('gone'))
-    choose(terminalSelect(), 'terminal')
+    chooseTerminal('terminal')
     await settle()
     expect(terminalSection()?.querySelector('.link-settings-message')?.textContent).toBe('Agent Inbox couldn’t save that. Try again.')
   })
@@ -252,11 +274,11 @@ describe('Settings → Terminal (#586)', () => {
     try {
       await bootApp(db)
       const before = launch.mock.calls.length
-      choose(terminalSelect(), 'iterm2')
+      chooseTerminal('iterm2')
       await settle()
       expect(launch.mock.calls.length).toBe(before + 1)
       api.setTerminal.mockResolvedValueOnce({ available: true, terminal: 'iterm2', error: 'invalid' })
-      choose(terminalSelect(), 'terminal')
+      chooseTerminal('terminal')
       await settle()
       expect(launch.mock.calls.length).toBe(before + 1)
     } finally {
@@ -310,11 +332,11 @@ describe('file chip actions (issue #300 part 2)', () => {
     const strip = await card()
     click(strip.querySelector('button[data-link-kind="file"]'))
     await settle()
-    expect(document.getElementById('linkOpenStatus')?.textContent).toBe('The app chosen in Settings → Links is gone. Choose another there.')
+    expect(document.getElementById('linkOpenStatus')?.textContent).toBe('The app chosen in Settings → Opening files is gone. Choose another there.')
     open.mockResolvedValueOnce({ ok: false, reason: 'app-refused' })
     click(strip.querySelector('button[data-link-kind="file"]'))
     await settle()
-    expect(document.getElementById('linkOpenStatus')?.textContent).toBe('Agent Inbox won’t open links with the app chosen in Settings → Links. Choose another there.')
+    expect(document.getElementById('linkOpenStatus')?.textContent).toBe('Agent Inbox won’t open links with the app chosen in Settings → Opening files. Choose another there.')
   })
 
   it('in a viewer the app does not own, a file chip has neither action, and copies its path', async () => {

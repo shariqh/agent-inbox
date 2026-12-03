@@ -101,7 +101,7 @@ describe('#222 · Copy text when selected', () => {
     click(document.getElementById('gear'))
 
     expect(toggle(), 'no Copy text when selected toggle in Settings').not.toBeNull()
-    expect(toggle()!.closest('label')?.textContent).toContain('Copy text when selected')
+    expect(toggle()!.closest('label')?.textContent).toContain('Copy text when I select it')
     expect(toggle()!.checked).toBe(false)
     expect(localStorage.getItem(PREFERENCE)).toBeNull()
 

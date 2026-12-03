@@ -665,9 +665,9 @@ describe('the Later section setting (#247)', () => {
     await showInbox()
     expect(laterSection()).not.toBeNull()
     expect(laterToggle().checked).toBe(true)
-    expect(laterToggle().closest('.setup-block')?.querySelector('h3')?.textContent).toBe('Inbox')
-    expect(laterToggle().closest('label')?.textContent)
-      .toContain('Move pinned and snoozed asks to a Later section at the foot of the inbox')
+    // Settings → Inbox, one switch row
+    expect(laterToggle().closest('#settings-group-inbox')).not.toBeNull()
+    expect(laterToggle().closest('label')?.textContent).toBe('Later section for pinned and snoozed asks')
     expect(laterHint()?.hidden).toBe(true)
   })
 

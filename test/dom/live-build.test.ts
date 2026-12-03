@@ -173,7 +173,8 @@ describe('the Agents home shows the build each session runs (#197, #454)', () =>
     await pollTick()
     expect(hint('beta')).toBe(UPDATE)
 
-    click(document.querySelector('.setup-run-btn'))
+    // Claude Code runs an older runtime: Settings → Agents offers Update agents
+    click(document.querySelector('.agents-update-btn'))
     await settle()
     await pollTick()
     expect(hint('beta')).toBe(RESTART)

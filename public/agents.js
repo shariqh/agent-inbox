@@ -12,7 +12,7 @@
 // says one reloaded.
 import { compareVersions, hostOfAgent } from './livebar.js'
 
-const LABELS = { claude: 'Claude Code', copilot: 'Copilot CLI', hooks: 'Claude hooks' }
+const LABELS = { claude: 'Claude Code', copilot: 'Copilot', hooks: 'Wake hooks' }
 const RESUME = { claude: 'claude --resume', copilot: 'copilot --resume' }
 const KINDS = new Set(['none', 'runtime', 'checkout', 'other', 'unknown'])
 
@@ -58,6 +58,45 @@ export function hostLine(host, reg, current) {
     default:
       return line('could not be verified, so Setup leaves it unchanged')
   }
+}
+
+/**
+ * One agent's mark on Settings' Agents list: `{ set: true }` (drawn ✓) when Setup's runtime of this
+ * app's version (or one it cannot compare) is registered, otherwise the few words for what stands in
+ * the way.
+ * @returns {{set: true} | {set: false, text: string}}
+ */
+export function hostMark(host, reg, current) {
+  const r = registration(reg)
+  const words = (text) => ({ set: false, text })
+  switch (r.kind) {
+    case 'none':
+      return words('not set up')
+    case 'runtime': {
+      const order = compareVersions(r.version, current)
+      if (order === null || order === 0) return { set: true }
+      return words(`v${r.version}, ${order < 0 ? 'older' : 'newer'} than this app`)
+    }
+    case 'checkout':
+      return words('source checkout')
+    case 'other':
+      return words(host === 'hooks' ? 'custom hooks' : 'custom command')
+    default:
+      return words('can’t be checked')
+  }
+}
+
+/**
+ * The command-line shim's mark (#540), from the viewer's report (src/agent-hosts.ts readCliShim):
+ * set when Setup's shim runs a runtime or a checkout that is still there.
+ * @returns {{set: true} | {set: false, text: string}}
+ */
+export function cliMark(shim) {
+  const kind = shim && typeof shim === 'object' ? shim.kind : null
+  if ((kind === 'runtime' || kind === 'checkout') && shim.stale !== true) return { set: true }
+  if (kind === 'runtime' || kind === 'checkout') return { set: false, text: 'its files are gone; set up again' }
+  if (kind === 'foreign') return { set: false, text: 'not written by Setup' }
+  return { set: false, text: 'not set up' }
 }
 
 const names = (hosts) => {
@@ -109,7 +148,7 @@ export function agentsAction(agents) {
       steps,
       label: 'Update agents',
       hint: `Update agents moves ${names(older)} to the v${current} runtime.${keep}`,
-      elsewhere: `Open Settings in the Agent Inbox app to update ${names(older)} to the v${current} runtime.`,
+      elsewhere: `Update ${names(older)} to v${current} in the Agent Inbox app.`,
     }
   }
   const label = `Match agents to v${current}`
@@ -119,7 +158,7 @@ export function agentsAction(agents) {
     hint: older.length
       ? `${label} updates ${names(older)} and moves ${names(newer)} back to this app's runtime.${keep}`
       : `${names(newer)} ${several(newer) ? 'run' : 'runs'} a newer runtime than this app. ${label} moves ${several(newer) ? 'them' : 'it'} to this app's runtime.${keep}`,
-    elsewhere: `Open Settings in the Agent Inbox app to match ${names(hosts)} to the v${current} runtime.`,
+    elsewhere: `Match ${names(hosts)} to v${current} in the Agent Inbox app.`,
   }
 }
 
@@ -127,8 +166,8 @@ export function agentsAction(agents) {
 // the installer replaces only a registration it owns, never a checkout's or a
 // custom one, and a failed install removes a runtime it had just published.
 const SETUP_REGISTERS = new Set(['none', 'runtime'])
-const CHECKOUT_HOOKS = 'Claude Code runs from your source checkout. To point Claude hooks at it too, run this in a terminal with Node 24:'
-const MANUAL_HOOKS = "Setup cannot move these hooks. To change them, run Agent Inbox's hook installer in a terminal, as docs/hooks.md describes."
+const CHECKOUT_HOOKS = 'Claude Code runs from your source checkout. To point Wake hooks at it too, run this in a terminal with Node 24:'
+const MANUAL_HOOKS = "Setup can't move these hooks. Run Agent Inbox's hook installer in a terminal, as docs/hooks.md describes."
 const commandText = (value) => (typeof value === 'string' && value !== '' ? value : null)
 
 /**
@@ -156,7 +195,7 @@ export function hooksNextStep(agents, canRun) {
   if (hooksStep && canRun) return null
   const runtime = commandText(agents.hooksCommand)
   if (runtime) {
-    return { text: hooksStep ? 'Or move them from a terminal:' : `To move Claude hooks to v${current}, run this in a terminal:`, command: runtime }
+    return { text: hooksStep ? 'Or move them from a terminal:' : `To move Wake hooks to v${current}, run this in a terminal:`, command: runtime }
   }
   if (hooksStep) return null
   const checkout = commandText(agents.checkoutHooksCommand)
@@ -164,7 +203,7 @@ export function hooksNextStep(agents, canRun) {
   const installs = agents.updatable === true
     && ['claude', 'copilot'].some((host) => SETUP_REGISTERS.has(registration(agents[host]).kind))
   return installs
-    ? { text: `Once this app's v${current} runtime is installed, Setup can move Claude hooks to it.`, command: null }
+    ? { text: `Once this app's v${current} runtime is installed, Setup can move Wake hooks to it.`, command: null }
     : { text: MANUAL_HOOKS, command: null }
 }
 
@@ -216,13 +255,13 @@ export function hooksGuidance(agents, version) {
   if (reg.kind === 'runtime' && compareVersions(reg.version, version) === 0) {
     return {
       moved: true,
-      text: `Claude hooks: new Claude Code sessions run the v${version} hooks. Claude Code normally applies changed hooks to running sessions too; to be sure one does, restart it: exit it, then run ${RESUME.claude}.`,
+      text: `${LABELS.hooks}: new Claude Code sessions run the v${version} hooks. Claude Code normally applies changed hooks to running sessions too; to be sure one does, restart it: exit it, then run ${RESUME.claude}.`,
     }
   }
   return {
     moved: false,
     text: agents && typeof agents === 'object'
-      ? `Claude hooks: the installer finished, but Setup does not see them on v${version}; the list above shows what it reads.`
-      : "Claude hooks: the installer finished, but Setup could not re-read Claude's settings to confirm the move.",
+      ? `${LABELS.hooks}: the installer finished, but Setup does not see them on v${version}; the list above shows what it reads.`
+      : `${LABELS.hooks}: the installer finished, but Setup could not re-read Claude's settings to confirm the move.`,
   }
 }

@@ -1600,6 +1600,8 @@ a.link-file-action { text-decoration: none; }
 .shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .shared-check input { accent-color: var(--app-accent); }
 .shared-settings .shared-problem { color: var(--app-danger); }
+/* Settings slice 2: a Mac that shows another Mac's Inbox draws two blocks, the hub's and its own, one under the other */
+.shared-settings + .shared-settings { margin-top: var(--sp-6); }
 /* Settings in groups (public/settings-groups.js, public/settings-rows.js): the list of groups on the
    left, one group's rows on the right. A row is a label and a control; a switch is the app's
    checkbox on the right; a choice of a few is a segmented radio group in the app's selected look.

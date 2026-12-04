@@ -11,6 +11,8 @@ export interface ConnectBridge {
   hubUpdate?(id: string): Promise<unknown>
   /** #637: asks the connected Mac to install the release its own update controller verified */
   updateHub?(id: string): Promise<unknown>
+  /** Settings slice 2: the hub's Google Drive, by the hub's id and one of five action words (electron/hub-shared.cjs); see public/hub-shared-fetch.js */
+  hubShared?(id: string, action: 'status' | 'connect' | 'finish' | 'disconnect' | 'projects', body?: unknown): Promise<unknown>
 }
 export interface DeskBridge {
   connection(): Promise<unknown>

@@ -56,6 +56,7 @@ import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js
 // #617 PR 2d: Settings → Other devices, sharing this Inbox with the owner's other Macs
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
 import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
+import { hubSharedFetch } from '/hub-shared-fetch.js'
 import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
 import { installHubMode } from '/hub-mode.js'
@@ -14194,6 +14195,53 @@ function openSettingsGroup(id) {
   return settingsGroups?.select(id) ?? false
 }
 
+// Settings slice 2 (decisions 6 and 7): This Mac's Google Drive group. With another Mac's Inbox in use it is two blocks: that
+// Mac's (asked of This Mac's main, which talks to the hub; the sign-in is this Mac's own browser's) and This Mac's own, which is
+// drawn in full only while it is in use (decision 6) and as one line otherwise. With none in use it is the one block it always was.
+// It is drawn again when the connection changes to another hub or none; a change that leaves the same hub reads both again.
+let driveHub = undefined
+let driveDraws = 0
+const ownPageEmpty = () => lastData !== null && allItems(lastData.g).length === 0 && lastData.boards.length === 0
+
+async function activeHub() {
+  const api = globalThis.agentInboxConnect
+  if (typeof api?.view !== 'function') return null
+  try {
+    const answer = await api.view()
+    const hub = answer?.available === true ? answer.hub : null
+    return typeof hub?.id === 'string' && typeof hub.label === 'string' ? { id: hub.id, label: hub.label } : null
+  } catch {
+    return null
+  }
+}
+
+async function drawDriveGroup(host) {
+  const draw = ++driveDraws
+  const hub = await activeHub()
+  // a newer draw, begun while this one waited, is the one that counts
+  if (draw !== driveDraws) return
+  driveHub = hub === null ? null : `${hub.id}|${hub.label}`
+  host.replaceChildren()
+  if (hub === null) {
+    renderSharedSettings(host, { projects: pageProjects, open: settingsOpen })
+    return
+  }
+  renderSharedSettings(host, { hubName: hub.label, fetchRef: hubSharedFetch(hub.id), bridge: () => globalThis.agentInboxShared, projects: () => [], open: settingsOpen })
+  renderSharedSettings(host, { id: 'shared-settings-mine', heading: 'This Mac’s Inbox', compact: { empty: ownPageEmpty }, projects: pageProjects, open: settingsOpen })
+}
+
+function followDriveGroup(host) {
+  const api = globalThis.agentInboxConnect
+  if (typeof api?.onChange !== 'function') return
+  api.onChange(() => {
+    void activeHub().then((hub) => {
+      const key = hub === null ? null : `${hub.id}|${hub.label}`
+      if (key !== driveHub) void drawDriveGroup(host)
+      else void refreshSharedSettings()
+    })
+  })
+}
+
 async function renderSetup() {
   const host = document.querySelector('#setup .setup-body')
   host.replaceChildren()
@@ -14208,7 +14256,11 @@ async function renderSetup() {
   renderLaterSettings(pane('inbox'))
   renderPlanSettings(pane('inbox'))
   // the shared location belongs to the Inbox: set up here, or from a paired Mac through the hub's remote entry
-  renderSharedSettings(pane('drive'), { hubName: local ? null : hubMode.name(), projects: pageProjects, open: settingsOpen })
+  if (local) {
+    void drawDriveGroup(pane('drive'))
+    followDriveGroup(pane('drive'))
+  }
+  else renderSharedSettings(pane('drive'), { hubName: hubMode.name(), projects: pageProjects, open: settingsOpen })
   // #617 PR 3c: shown from another Mac, Settings ends here, with one line under the list
   if (!local) {
     hubMode.renderSettingsNote(settingsGroups.side)

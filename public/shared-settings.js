@@ -3,11 +3,16 @@
 //
 // It calls only the status route and its four POSTs. On this Mac's own page each carries the gate
 // secret that main hands this window's main frame alone (electron/setup-preload.cjs,
-// agentInboxShared.gate()); it lives in this module's memory and is sent on those five routes and
+// agentInboxShared.gate()); it lives in this instance's memory and is sent on those five routes and
 // nowhere else, never put in the DOM, storage, a URL or a log. A browser has no bridge, so the status
 // route answers 403 and the section says where the setup is. On a paired Mac (`hubName`) the page
 // asks no secret: the hub's remote entry takes the pairing as the key. Text from the hub, Google or a
 // card is set with textContent; a link only through safeHttpUrl.
+//
+// Settings slice 2: a Mac that shows another Mac's Inbox draws two instances in its one Google Drive group, each with
+// its own id, state and reads: the hub's (`hubName`, whose `fetchRef` is public/hub-shared-fetch.js, which asks This
+// Mac's main for it) and This Mac's own (`heading`, and `compact` while the hub is the one in use). The sign-in wait
+// is this window's one, so the instances share who holds it.
 //
 // Connect signs in through the browser on the Mac the person sits at. Its app's bridge
 // (agentInboxShared here, agentInboxDesk on a paired Mac) begins a wait and opens Google's sign-in
@@ -42,6 +47,9 @@ const WORDS = {
   projects: 'Projects',
   projectsHint: 'Nothing is copied until one is on.',
   usedUp: 'Today’s copies are used up (300 files or 500 MB); the rest wait for tomorrow.',
+  // This Mac's own Drive while another Mac's Inbox is the one in use, when it is not in use itself
+  ownEmpty: 'This Mac’s own Inbox is empty. Connect it only if you use it.',
+  ownNot: 'This Mac’s own Inbox isn’t connected.',
 }
 const PROBLEMS = {
   bad_client: 'Google didn’t accept Agent Inbox’s sign-in. Update the app, then try again.',
@@ -61,6 +69,22 @@ const PROBLEMS = {
   other_account: 'That’s a different Google account. Disconnect first, then connect the new one.',
   revoke_failed: 'Disconnected here, but Google couldn’t be told. Remove Agent Inbox at myaccount.google.com → Security → Third-party access.',
   refused: 'Google refused the sign-in. Try again.',
+  // a paired Mac's main speaking about the hub (electron/hub-shared.cjs)
+  old_hub: 'That Mac needs a newer Agent Inbox before Google Drive can be set up from here.',
+  not_paired: 'That Mac doesn’t accept this one now. Check Settings → Macs.',
+  unreachable: 'That Mac can’t be reached right now. Try again.',
+  too_many: 'Too many requests in a row. Try again in a moment.',
+  not_found: 'Agent Inbox lost the connection to that Mac. Try again.',
+  failed: 'That didn’t work. Try again.',
+}
+/** What a status that main could not read says, by main's word and the hub's name. */
+const UNREADABLE = {
+  old_hub: (hub) => `${hub} needs a newer Agent Inbox before Google Drive can be set up from here.`,
+  not_paired: (hub) => `${hub} doesn’t accept this Mac now. Check Settings → Macs.`,
+  unreachable: (hub) => `${hub} can’t be reached right now.`,
+  too_many: () => PROBLEMS.too_many,
+  not_found: (hub) => `Agent Inbox lost the connection to ${hub}. Try again.`,
+  failed: (hub) => `Google Drive on ${hub} can’t be read right now.`,
 }
 const PAUSES = {
   offline: 'Google Drive couldn’t be reached',
@@ -100,12 +124,14 @@ const count = (value) => (Number.isInteger(value) && value >= 0 ? value : 0)
 const validStatus = (body) => isRecord(body) && STATES.has(body.state) && isRecord(body.projects) && Array.isArray(body.projects.names)
   && isRecord(body.counts) && Array.isArray(body.failures) && isRecord(body.today)
 
-// The gate secret, in memory only, for this page's life
-let gateSecret = null
-let refreshShown = null
-/** Reads the status again, as Settings does each time it opens. */
+// the blocks on the page, to read again when Settings opens; and who holds the sign-in wait, which this window has one of
+const blocks = new Set()
+let signing = null
+const forget = () => { for (const block of blocks) if (!block.section.isConnected) blocks.delete(block) }
+/** Reads the status of every block still on the page again, as Settings does each time it opens. */
 export function refreshSharedSettings() {
-  return refreshShown ? refreshShown() : Promise.resolve(null)
+  forget()
+  return blocks.size === 0 ? Promise.resolve(null) : Promise.all([...blocks].map((block) => block.read()))
 }
 
 export function renderSharedSettings(host, {
@@ -117,6 +143,11 @@ export function renderSharedSettings(host, {
   bridge = () => (hubName === null ? globalThis.agentInboxShared : globalThis.agentInboxDesk),
   projects = () => [],
   open = () => true,
+  // Settings slice 2: the section's id (one per instance), its heading, and the one-line form for This Mac's own Drive
+  // while a hub is the Inbox in use: `empty()` says whether this Mac's own page holds no cards and no plans
+  id = 'shared-settings',
+  heading = hubName === null ? null : `${hubName}’s Inbox`,
+  compact = null,
 } = {}) {
   const make = (tag, className, text) => {
     const el = documentRef.createElement(tag)
@@ -125,9 +156,13 @@ export function renderSharedSettings(host, {
     return el
   }
   const section = make('section', 'shared-settings')
-  section.id = 'shared-settings'
+  section.id = id
+  // this instance, as the page's other instances see it (who holds the sign-in, what to read and draw again)
+  const me = { section, read: null, paint: null }
+  const ids = id === 'shared-settings' ? 'shared' : id
   // on the other Mac's page the group is that Mac's Inbox's, and says so
-  if (hubName !== null) section.append(make('h3', '', `${hubName}’s Inbox`), make('p', 'setup-hint', WORDS.paired))
+  if (heading !== null) section.append(make('h3', '', heading))
+  if (hubName !== null) section.append(make('p', 'setup-hint', WORDS.paired))
   // shown while nothing is connected: what Connect does above the body, and What is copied under it
   const intro = make('p', 'shared-intro', WORDS.intro)
   const what = make('details', 'shared-what')
@@ -136,7 +171,11 @@ export function renderSharedSettings(host, {
   section.append(intro, body, what)
   host.appendChild(section)
 
+  // The gate secret, in memory only, for this instance
+  let gateSecret = null
   let status = null
+  // the word a refused status read came back with (a paired Mac's main answers one when it cannot reach the hub)
+  let refusal = null
   let note = null
   let busy = false
   let confirming = false
@@ -166,16 +205,24 @@ export function renderSharedSettings(host, {
   async function read() {
     const mine = ++reads
     let next = null
+    let refused = null
     try {
       if (hubName === null && gateSecret === null) await askGate()
       const res = await call('GET', ROUTE)
-      const answer = res.ok ? await res.json() : null
-      next = validStatus(answer) ? answer : null
+      let answer = null
+      try {
+        answer = res.ok || hubName !== null ? await res.json() : null
+      } catch {
+        answer = null
+      }
+      next = res.ok && validStatus(answer) ? answer : null
+      refused = next === null && !res.ok && isRecord(answer) && answer.ok === false && typeof answer.reason === 'string' ? answer.reason : null
     } catch {
       next = null
     }
     if (mine !== reads) return
     status = next
+    refusal = refused
     // a sign-in that is done replaces the sentence of an attempt that failed before it
     if (status?.state === 'connected') note = null
     paint()
@@ -214,7 +261,7 @@ export function renderSharedSettings(host, {
   // browser, and hand the hub what the link brought back. signInBegin is called first, in the press
   // itself, before any network call: on a paired Mac it spends that press. Each failure ends the wait,
   // cancels the hub's sign-in of this attempt if it still holds it, and leaves one problem word.
-  async function signIn() {
+  async function signInRun() {
     held = section.contains(documentRef.activeElement) ? documentRef.activeElement.dataset?.sharedFocus ?? null : null
     const mine = ++attempts
     const api = bridge()
@@ -297,11 +344,27 @@ export function renderSharedSettings(host, {
     return end(isRecord(done) && Object.hasOwn(PROBLEMS, done.reason) ? done.reason : 'refused')
   }
 
+  // This window has one sign-in wait: while another block holds it this one cannot start one, and what this one cancels is the hub's
+  async function signIn() {
+    if (signing !== null && signing !== me) return
+    signing = me
+    forget()
+    for (const block of blocks) block.paint()
+    try {
+      await signInRun()
+    } finally {
+      if (signing === me) signing = null
+      forget()
+      for (const block of blocks) block.paint()
+    }
+  }
+
   function cancel() {
     attempts++
     const api = bridge()
+    const mayEnd = signing === null || signing === me
     void post('disconnect', {}).then(() => {
-      if (api && typeof api.signInCancel === 'function') return Promise.resolve().then(() => api.signInCancel()).catch(() => null)
+      if (mayEnd && api && typeof api.signInCancel === 'function') return Promise.resolve().then(() => api.signInCancel()).catch(() => null)
       return null
     })
   }
@@ -310,7 +373,7 @@ export function renderSharedSettings(host, {
     const el = make('button', '', label)
     el.type = 'button'
     el.dataset.sharedFocus = key
-    el.disabled = busy
+    el.disabled = busy || (key === 'connect' && signing !== null && signing !== me)
     el.addEventListener('click', onPress)
     return el
   }
@@ -359,16 +422,18 @@ export function renderSharedSettings(host, {
   function projectsBlock(s) {
     const wrap = make('div', 'shared-projects')
     const chosen = new Set(s.projects.names)
-    const names = [...new Set([...projects(), ...s.projects.names])]
+    // the projects this page holds, the ones chosen, and the ones the hub says are open (its status has them from 3.4; this page's own Mac's too)
+    const offered = Array.isArray(s.projects.open) ? s.projects.open : []
+    const names = [...new Set([...projects(), ...s.projects.names, ...offered])]
       .filter((name) => typeof name === 'string' && name !== '' && !isReservedProject(name))
       .sort((a, b) => a.localeCompare(b))
     const boxes = []
     const change = () => void post('projects', { all: all.input.checked, names: boxes.filter((b) => b.input.checked).map((b) => b.name) })
-    const all = checkbox('shared-all', 'All', s.projects.all === true, false, change)
+    const all = checkbox(`${ids}-all`, 'All', s.projects.all === true, false, change)
     const list = make('div', 'shared-project-list')
     list.append(all.row)
     names.forEach((name, i) => {
-      const box = checkbox(`shared-project-${i}`, name, chosen.has(name), s.projects.all === true, change)
+      const box = checkbox(`${ids}-project-${i}`, name, chosen.has(name), s.projects.all === true, change)
       boxes.push({ ...box, name })
       list.append(box.row)
     })
@@ -402,20 +467,26 @@ export function renderSharedSettings(host, {
     body.replaceChildren()
     const s = status
     const state = s === null ? 'unavailable' : s.state
+    // This Mac's own Drive beside the hub's: in use (connected, to connect again, or signing in) it is drawn in full, else one line
+    if (compact !== null && !(state === 'connected' || state === 'needs_reconnect' || (state === 'waiting' && signingIn(s)))) {
+      intro.hidden = true
+      what.hidden = true
+      const text = [note, s?.problem].find((w) => typeof w === 'string' && !(w === 'no_client' && s?.built_in !== true))
+      if (text !== undefined) body.append(problemLine(text))
+      body.append(make('p', '', compact.empty() ? WORDS.ownEmpty : WORDS.ownNot))
+      if (s !== null && s.built_in === true && state !== 'unavailable') body.append(actions(button('Connect', 'connect', () => void signIn())))
+      return restoreFocus(focused)
+    }
     intro.hidden = state !== 'disconnected' && state !== 'unreadable'
     what.hidden = intro.hidden
     if (state === 'unavailable') {
-      body.append(make('p', '', WORDS.unavailable))
+      body.append(make('p', '', hubName !== null && refusal === 'no_bridge' ? PROBLEMS.no_bridge : hubName !== null && Object.hasOwn(UNREADABLE, refusal ?? '') ? UNREADABLE[refusal](hubName) : WORDS.unavailable))
       return
     }
     // this page's own attempt says why it ended first; the hub's word after it
     // a build that can't sign in says so once, under the section's lines, whatever was refused
     const word = [note, s.problem].find((w) => typeof w === 'string' && !(w === 'no_client' && s.built_in !== true))
-    if (word !== undefined) {
-      const problem = make('p', 'shared-problem', Object.hasOwn(PROBLEMS, word) ? PROBLEMS[word] : PROBLEMS.refused)
-      problem.setAttribute('role', 'status')
-      body.append(problem)
-    }
+    if (word !== undefined) body.append(problemLine(word))
     if (state === 'unreadable') {
       body.append(make('p', '', WORDS.unreadable), ...notConnected(s))
     } else if (state === 'disconnected') {
@@ -441,11 +512,22 @@ export function renderSharedSettings(host, {
       }
       body.append(projectsBlock(s), countsBlock(s))
     }
+    restoreFocus(focused)
+  }
+
+  function restoreFocus(focused) {
     const again = focused === undefined ? null : body.querySelector(`[data-shared-focus="${focused}"]`)
     if (again && !again.disabled) again.focus()
   }
 
-  refreshShown = read
+  function problemLine(word) {
+    const problem = make('p', 'shared-problem', Object.hasOwn(PROBLEMS, word) ? PROBLEMS[word] : PROBLEMS.refused)
+    problem.setAttribute('role', 'status')
+    return problem
+  }
+
+  Object.assign(me, { read, paint })
+  blocks.add(me)
   paint()
   void read()
   return section

@@ -45,7 +45,8 @@ const withBuild = (build: BuildStamp | null, throws = false) => ({
 })
 
 const setupText = (): string => document.querySelector('#setup .setup-body')?.textContent ?? ''
-const setupBlocks = (): number => document.querySelectorAll('#setup .setup-block').length
+// the Agents group's own lines, one per agent, drawn from the same /api/setup read
+const setupBlocks = (): number => document.querySelectorAll('#setup .agents-hosts li').length
 
 describe('the Setup panel answers "which build is this"', () => {
   it('a stale packaged bundle names both commits and the command that fixes it', async () => {
@@ -88,8 +89,8 @@ describe('the Setup panel answers "which build is this"', () => {
     await bootApp(d, withBuild(null))
     await settle()
 
-    expect(setupBlocks(), 'the registration blocks must still be there').toBeGreaterThanOrEqual(3)
-    expect(setupText()).toContain('install:agents')
+    expect(setupBlocks(), 'the agents\' lines must still be there').toBeGreaterThanOrEqual(3)
+    expect(setupText()).toContain('Set up by hand')
     expect(setupText()).not.toContain('package:app')
     expect(setupText()).not.toContain('⚠ This app')
   })
@@ -99,8 +100,8 @@ describe('the Setup panel answers "which build is this"', () => {
     await bootApp(d, withBuild(null, true))
     await settle()
 
-    expect(setupBlocks(), 'a broken build probe emptied the whole Setup panel').toBeGreaterThanOrEqual(3)
-    expect(setupText()).toContain('claude mcp add')
+    expect(setupBlocks(), 'a broken build probe emptied the whole Agents group').toBeGreaterThanOrEqual(3)
+    expect(setupText()).toContain('Claude Code')
   })
 
   // issue #74 — a signed release build never claims current/stale/behind/

@@ -28,7 +28,7 @@ describe('hostLine', () => {
 
   it('reports a checkout honestly, and anything Setup does not manage as such', () => {
     expect(hostLine('copilot', { kind: 'checkout', path: '/Users/me/src/agent-inbox' }, '1.3.0')).toEqual({
-      host: 'copilot', label: 'Copilot CLI', kind: 'checkout', outdated: false, drift: null,
+      host: 'copilot', label: 'Copilot', kind: 'checkout', outdated: false, drift: null,
       text: 'source checkout at /Users/me/src/agent-inbox (not managed by Setup)',
     })
     expect(hostLine('copilot', { kind: 'checkout' }, '1.3.0').text).toBe('source checkout (not managed by Setup)')
@@ -41,7 +41,7 @@ describe('hostLine', () => {
   })
 
   it('words Claude\'s hooks as hooks', () => {
-    expect(hostLine('hooks', { kind: 'none' }, '1.3.0')).toMatchObject({ label: 'Claude hooks', text: 'not installed' })
+    expect(hostLine('hooks', { kind: 'none' }, '1.3.0')).toMatchObject({ label: 'Wake hooks', text: 'not installed' })
     expect(hostLine('hooks', { kind: 'other' }, '1.3.0').text).toBe('custom hooks (not managed by Setup)')
     expect(hostLine('hooks', runtime('1.2.4'), '1.3.0')).toMatchObject({ drift: 'older', text: 'v1.2.4 runtime (Setup) — older than this app\'s v1.3.0' })
     expect(hostLine('hooks', runtime('1.4.0'), '1.3.0')).toMatchObject({ drift: 'newer', text: 'v1.4.0 runtime (Setup) — newer than this app\'s v1.3.0' })
@@ -63,33 +63,33 @@ describe('agentsAction', () => {
       steps: [update('claude', 'Claude Code')],
       label: 'Update agents',
       hint: 'Update agents moves Claude Code to the v1.3.0 runtime. Running sessions keep their build until you restart them.',
-      elsewhere: 'Open Settings in the Agent Inbox app to update Claude Code to the v1.3.0 runtime.',
+      elsewhere: 'Update Claude Code to v1.3.0 in the Agent Inbox app.',
     })
     expect(agentsAction(agents(runtime('1.2.8'), runtime('1.1.0')))).toMatchObject({
-      steps: [update('claude', 'Claude Code'), update('copilot', 'Copilot CLI')],
+      steps: [update('claude', 'Claude Code'), update('copilot', 'Copilot')],
       label: 'Update agents',
     })
   })
 
   it('matches a host on a NEWER runtime back to this app\'s, and says so', () => {
     expect(agentsAction(agents(runtime('1.3.0'), runtime('1.3.1')))).toEqual({
-      steps: [match('copilot', 'Copilot CLI')],
+      steps: [match('copilot', 'Copilot')],
       label: 'Match agents to v1.3.0',
-      hint: 'Copilot CLI runs a newer runtime than this app. Match agents to v1.3.0 moves it to this app\'s runtime. Running sessions keep their build until you restart them.',
-      elsewhere: 'Open Settings in the Agent Inbox app to match Copilot CLI to the v1.3.0 runtime.',
+      hint: 'Copilot runs a newer runtime than this app. Match agents to v1.3.0 moves it to this app\'s runtime. Running sessions keep their build until you restart them.',
+      elsewhere: 'Match Copilot to v1.3.0 in the Agent Inbox app.',
     })
     expect(agentsAction(agents(runtime('1.4.0'), runtime('2.0.0')))).toMatchObject({
-      steps: [match('claude', 'Claude Code'), match('copilot', 'Copilot CLI')],
+      steps: [match('claude', 'Claude Code'), match('copilot', 'Copilot')],
       label: 'Match agents to v1.3.0',
     })
   })
 
   it('takes ONE action, named for what it does, when one host is behind and another ahead', () => {
     expect(agentsAction(agents(runtime('1.2.8'), runtime('1.4.0')))).toEqual({
-      steps: [update('claude', 'Claude Code'), match('copilot', 'Copilot CLI')],
+      steps: [update('claude', 'Claude Code'), match('copilot', 'Copilot')],
       label: 'Match agents to v1.3.0',
-      hint: 'Match agents to v1.3.0 updates Claude Code and moves Copilot CLI back to this app\'s runtime. Running sessions keep their build until you restart them.',
-      elsewhere: 'Open Settings in the Agent Inbox app to match Claude Code and Copilot CLI to the v1.3.0 runtime.',
+      hint: 'Match agents to v1.3.0 updates Claude Code and moves Copilot back to this app\'s runtime. Running sessions keep their build until you restart them.',
+      elsewhere: 'Match Claude Code and Copilot to v1.3.0 in the Agent Inbox app.',
     })
   })
 
@@ -122,24 +122,24 @@ describe('agentsAction', () => {
 
   it('moves Setup-runtime hooks on another version as their own last step, after the agents', () => {
     expect(agentsAction(agents(runtime('1.2.8'), runtime('1.3.0'), { hooks: runtime('1.2.4') }))).toEqual({
-      steps: [update('claude', 'Claude Code'), update('hooks', 'Claude hooks')],
+      steps: [update('claude', 'Claude Code'), update('hooks', 'Wake hooks')],
       label: 'Update agents',
-      hint: 'Update agents moves Claude Code and Claude hooks to the v1.3.0 runtime. Running sessions keep their build until you restart them.',
-      elsewhere: 'Open Settings in the Agent Inbox app to update Claude Code and Claude hooks to the v1.3.0 runtime.',
+      hint: 'Update agents moves Claude Code and Wake hooks to the v1.3.0 runtime. Running sessions keep their build until you restart them.',
+      elsewhere: 'Update Claude Code and Wake hooks to v1.3.0 in the Agent Inbox app.',
     })
     expect(agentsAction(agents(runtime('1.2.8'), runtime('1.1.0'), { hooks: runtime('1.2.4') }))).toMatchObject({
-      steps: [update('claude', 'Claude Code'), update('copilot', 'Copilot CLI'), update('hooks', 'Claude hooks')],
-      hint: 'Update agents moves Claude Code, Copilot CLI and Claude hooks to the v1.3.0 runtime. Running sessions keep their build until you restart them.',
+      steps: [update('claude', 'Claude Code'), update('copilot', 'Copilot'), update('hooks', 'Wake hooks')],
+      hint: 'Update agents moves Claude Code, Copilot and Wake hooks to the v1.3.0 runtime. Running sessions keep their build until you restart them.',
     })
   })
 
   it('moves hooks alone only once this app\'s runtime is installed', () => {
     expect(agentsAction(agents(runtime('1.3.0'), { kind: 'none' }, { hooks: runtime('1.2.4'), hooksCommand: COMMAND }))).toEqual({
-      steps: [update('hooks', 'Claude hooks')],
+      steps: [update('hooks', 'Wake hooks')],
       label: 'Update agents',
       // no agent moves, so nothing about sessions keeping their build
-      hint: 'Update agents moves Claude hooks to the v1.3.0 runtime.',
-      elsewhere: 'Open Settings in the Agent Inbox app to update Claude hooks to the v1.3.0 runtime.',
+      hint: 'Update agents moves Wake hooks to the v1.3.0 runtime.',
+      elsewhere: 'Update Wake hooks to v1.3.0 in the Agent Inbox app.',
     })
     // no agent step would install it first: nothing that cannot succeed
     expect(agentsAction(agents(runtime('1.3.0'), { kind: 'none' }, { hooks: runtime('1.2.4') }))).toBeNull()
@@ -148,15 +148,15 @@ describe('agentsAction', () => {
 
   it('matches hooks on a NEWER runtime back to this app\'s, and says so', () => {
     expect(agentsAction(agents(runtime('1.3.0'), runtime('1.3.0'), { hooks: runtime('1.4.0'), hooksCommand: COMMAND }))).toEqual({
-      steps: [{ host: 'hooks', progress: 'Matching Claude hooks to v1.3.0…', done: 'Claude hooks now match v1.3.0.' }],
+      steps: [{ host: 'hooks', progress: 'Matching Wake hooks to v1.3.0…', done: 'Wake hooks now match v1.3.0.' }],
       label: 'Match agents to v1.3.0',
-      hint: 'Claude hooks run a newer runtime than this app. Match agents to v1.3.0 moves them to this app\'s runtime.',
-      elsewhere: 'Open Settings in the Agent Inbox app to match Claude hooks to the v1.3.0 runtime.',
+      hint: 'Wake hooks run a newer runtime than this app. Match agents to v1.3.0 moves them to this app\'s runtime.',
+      elsewhere: 'Match Wake hooks to v1.3.0 in the Agent Inbox app.',
     })
     expect(agentsAction(agents(runtime('1.2.8'), runtime('1.3.0'), { hooks: runtime('1.4.0') }))).toMatchObject({
-      steps: [update('claude', 'Claude Code'), { host: 'hooks', progress: 'Matching Claude hooks to v1.3.0…', done: 'Claude hooks now match v1.3.0.' }],
+      steps: [update('claude', 'Claude Code'), { host: 'hooks', progress: 'Matching Wake hooks to v1.3.0…', done: 'Wake hooks now match v1.3.0.' }],
       label: 'Match agents to v1.3.0',
-      hint: 'Match agents to v1.3.0 updates Claude Code and moves Claude hooks back to this app\'s runtime. Running sessions keep their build until you restart them.',
+      hint: 'Match agents to v1.3.0 updates Claude Code and moves Wake hooks back to this app\'s runtime. Running sessions keep their build until you restart them.',
     })
   })
 
@@ -183,12 +183,12 @@ describe('hooksNextStep (#278)', () => {
   const state = (claude: unknown, copilot: unknown, extra: Record<string, unknown> = {}) =>
     ({ current: '1.5.0', updatable: true, claude, copilot, hooks: runtime('1.2.4'), hooksCommand: '', ...extra })
   const FROM_CHECKOUT = {
-    text: 'Claude Code runs from your source checkout. To point Claude hooks at it too, run this in a terminal with Node 24:',
+    text: 'Claude Code runs from your source checkout. To point Wake hooks at it too, run this in a terminal with Node 24:',
     command: CHECKOUT_COMMAND,
   }
-  const PROMISE = { text: 'Once this app\'s v1.5.0 runtime is installed, Setup can move Claude hooks to it.', command: null }
+  const PROMISE = { text: 'Once this app\'s v1.5.0 runtime is installed, Setup can move Wake hooks to it.', command: null }
   const MANUAL = {
-    text: 'Setup cannot move these hooks. To change them, run Agent Inbox\'s hook installer in a terminal, as docs/hooks.md describes.',
+    text: 'Setup can\'t move these hooks. Run Agent Inbox\'s hook installer in a terminal, as docs/hooks.md describes.',
     command: null,
   }
 
@@ -198,7 +198,7 @@ describe('hooksNextStep (#278)', () => {
     expect(hooksNextStep(reported, true)).toEqual(FROM_CHECKOUT)
     expect(hooksNextStep(reported, false)).toEqual(FROM_CHECKOUT)
     // the checkout's own installer even where a Setup install could put this
-    // app's runtime in place for Copilot CLI: Claude Code would not run it
+    // app's runtime in place for Copilot: Claude Code would not run it
     expect(hooksNextStep(state(checkout, { kind: 'none' }, { checkoutHooksCommand: CHECKOUT_COMMAND }), true)).toEqual(FROM_CHECKOUT)
     // hooks on a newer runtime, after an app downgrade
     expect(hooksNextStep(state(checkout, checkout, { hooks: runtime('1.6.0'), checkoutHooksCommand: CHECKOUT_COMMAND }), true)).toEqual(FROM_CHECKOUT)
@@ -243,7 +243,7 @@ describe('hooksNextStep (#278)', () => {
     }
     // installed but no action to run it: the command alone
     expect(hooksNextStep(state({ kind: 'none' }, { kind: 'none' }, { hooksCommand: RUNTIME_COMMAND, updatable: false }), true))
-      .toEqual({ text: 'To move Claude hooks to v1.5.0, run this in a terminal:', command: RUNTIME_COMMAND })
+      .toEqual({ text: 'To move Wake hooks to v1.5.0, run this in a terminal:', command: RUNTIME_COMMAND })
     // an agent step installs the runtime first: the button, or the action's
     // "Open Settings in the Agent Inbox app" line, is the step
     for (const claude of [runtime('1.2.8'), checkout]) {
@@ -290,7 +290,7 @@ describe('hooksGuidance', () => {
   it('says hooks moved only when the re-read shows them on exactly this version, and how running sessions pick them up', () => {
     expect(hooksGuidance(after(runtime('1.3.0')), '1.3.0')).toEqual({
       moved: true,
-      text: 'Claude hooks: new Claude Code sessions run the v1.3.0 hooks. Claude Code normally applies changed hooks to running sessions too; to be sure one does, restart it: exit it, then run claude --resume.',
+      text: 'Wake hooks: new Claude Code sessions run the v1.3.0 hooks. Claude Code normally applies changed hooks to running sessions too; to be sure one does, restart it: exit it, then run claude --resume.',
     })
     expect(hooksGuidance(after(runtime('1.3.0')), '1.3.0').text).not.toMatch(/reloaded|reconnected/i)
   })
@@ -299,12 +299,12 @@ describe('hooksGuidance', () => {
     for (const hooks of [runtime('1.2.4'), runtime('1.4.0'), { kind: 'unknown' }, { kind: 'none' }, { kind: 'checkout', path: '/src' }]) {
       expect(hooksGuidance(after(hooks), '1.3.0'), JSON.stringify(hooks)).toEqual({
         moved: false,
-        text: 'Claude hooks: the installer finished, but Setup does not see them on v1.3.0; the list above shows what it reads.',
+        text: 'Wake hooks: the installer finished, but Setup does not see them on v1.3.0; the list above shows what it reads.',
       })
     }
     expect(hooksGuidance(null, '1.3.0')).toEqual({
       moved: false,
-      text: 'Claude hooks: the installer finished, but Setup could not re-read Claude\'s settings to confirm the move.',
+      text: 'Wake hooks: the installer finished, but Setup could not re-read Claude\'s settings to confirm the move.',
     })
   })
 })
@@ -321,7 +321,7 @@ describe('restartGuidance', () => {
     ]
     expect(restartGuidance(activity, moved('1.3.0', 'claude', 'copilot'))).toEqual([
       'Claude Code: 2 running sessions still run an older build. Restart each one to load v1.3.0: exit it, then run claude --resume to pick the conversation back up.',
-      'Copilot CLI: 1 running session still runs an older build. Restart it to load v1.3.0: exit it, then run copilot --resume to pick the conversation back up.',
+      'Copilot: 1 running session still runs an older build. Restart it to load v1.3.0: exit it, then run copilot --resume to pick the conversation back up.',
     ])
   })
 
@@ -330,7 +330,7 @@ describe('restartGuidance', () => {
       'Claude Code: 1 running session still runs a newer build. Restart it to load v2.0.0: exit it, then run claude --resume to pick the conversation back up.',
     ])
     expect(restartGuidance([row('copilot', '1.3.1'), row('copilot', '1.3.0')], moved('1.3.0', 'copilot'))).toEqual([
-      'Copilot CLI: 1 running session still runs a newer build. Restart it to load v1.3.0: exit it, then run copilot --resume to pick the conversation back up.',
+      'Copilot: 1 running session still runs a newer build. Restart it to load v1.3.0: exit it, then run copilot --resume to pick the conversation back up.',
     ])
     expect(restartGuidance([row('claude-code', '1.2.8'), row('claude-code', '1.4.0')], moved('1.3.0', 'claude'))).toEqual([
       'Claude Code: 2 running sessions still run a different build. Restart each one to load v1.3.0: exit it, then run claude --resume to pick the conversation back up.',
@@ -341,7 +341,7 @@ describe('restartGuidance', () => {
     const activity = [row('claude-code', '1.3.0'), row('copilot', '1.3.0')]
     expect(restartGuidance(activity, [{ host: 'claude', version: '1.3.0' }, { host: 'copilot', version: '1.2.9' }])).toEqual([
       'Claude Code: every running session that reports its build already runs v1.3.0.',
-      'Copilot CLI: 1 running session still runs a newer build. Restart it to load v1.2.9: exit it, then run copilot --resume to pick the conversation back up.',
+      'Copilot: 1 running session still runs a newer build. Restart it to load v1.2.9: exit it, then run copilot --resume to pick the conversation back up.',
     ])
   })
 
@@ -350,7 +350,7 @@ describe('restartGuidance', () => {
     expect(restartGuidance(activity, moved('1.3.0', 'claude'))).toEqual([
       'Claude Code: every running session that reports its build already runs v1.3.0. 1 session does not report its build; restart it to be sure.',
     ])
-    expect(restartGuidance([], moved('1.3.0', 'copilot'))).toEqual(['Copilot CLI: no running sessions.'])
+    expect(restartGuidance([], moved('1.3.0', 'copilot'))).toEqual(['Copilot: no running sessions.'])
     for (const line of restartGuidance(activity, moved('1.3.0', 'claude', 'copilot'))) {
       expect(line).not.toMatch(/reloaded|reconnected|now running/i)
     }

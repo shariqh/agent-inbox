@@ -24,12 +24,12 @@ const SAID_MS = 6000
 export const DESK_REFUSALS = Object.freeze({
   no_gesture: 'Press Open desk again.',
   busy: 'One moment: a desk was just opened.',
-  no_command: 'Set the Open desk command in Settings on this Mac first.',
+  no_command: 'Set the Open desk command in Settings → Macs on this Mac first.',
   unreachable: 'That Mac’s Inbox could not be reached. Try again.',
   not_found: 'That session is no longer listed.',
   no_desk: 'That session is no longer in a tmux desk.',
   not_on_hub: 'That session runs on a different machine.',
-  terminal_failed: 'The terminal did not open. Check Settings → Terminal on this Mac.',
+  terminal_failed: 'The terminal did not open. Check Settings → Opening files on this Mac.',
 })
 export const DESK_FALLBACK = 'The desk could not be opened.'
 

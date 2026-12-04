@@ -278,7 +278,7 @@ Claude Code and Copilot CLI load this file automatically when they read or edit 
 Everything main does for a driven session is injected and tested without Electron
 (`test/launch-electron.test.ts`); `main.cjs` only wires it.
 
-- **The switch** (`session-launch.cjs`, §9): Settings → Agent sessions → "Start sessions from Agent
+- **The switch** (`session-launch.cjs`, §9): Settings → Agents → "Start sessions from Agent
   Inbox", main-owned in userData `session-launch.json` (schema 1, `createLockedFile`, tolerant: a missing
   or corrupt file is off, a newer schema is off and never overwritten, unknown fields survive). Only the
   owned viewer (the `files` grant's window) may read or change it; main refuses to turn it off while any
@@ -367,7 +367,7 @@ Everything main does for a driven session is injected and tested without Electro
 ## Step 3, part 3: the page
 
 Everything on the page lives in `public/launch-ui.js` (the session panel's launch parts, the dialogs and
-Approve), `public/agents-home.js` and `public/sessions.js` (the launch cards, #454), `public/launches.js` (pure rules) and `public/launch-settings.js` (Settings → Agent sessions);
+Approve), `public/agents-home.js` and `public/sessions.js` (the launch cards, #454), `public/launches.js` (pure rules) and `public/launch-settings.js` (Settings → Agents);
 `app.js` only wires them. DOM coverage is `test/dom/driven-sessions.test.ts`.
 
 - **Off is off (§9 b).** The page asks main once per load (`agentInboxLaunch.available()`) and again when
@@ -563,7 +563,7 @@ Main does not send the field yet (part 2), so nothing changes for anyone today.
   dialog first, and waits for a second Start when the answer unticked the box. Main still refuses
   `worktree: true` for a folder that is not a repository's top ("Untick New worktree to start in
   it"), as defence in depth. Unticked, the request is exactly what it was before. A launch's session panel shows its worktree
-  (branch, folder, changes), or that it was removed and its branch kept; its card adds "· worktree". Settings → Agent sessions shows **Worktree folder**
+  (branch, folder, changes), or that it was removed and its branch kept; its card adds "· worktree". Settings → Agents shows **Worktree folder**
   with Choose… and Use default only with the switch on; off, nothing is drawn and nothing read. The
   Edits mode copy now reads "the session’s folder (its worktree, when it has one)", in both copies a
   test holds equal.
@@ -604,7 +604,7 @@ Main does not send the field yet (part 2), so nothing changes for anyone today.
   they are only there), that ignored files such as node_modules are deleted, and, with changes, up to 5 of
   them (each through `displayLine`) and how many more, and a separate **Discard N changes and remove**
   button bound to the inspected fingerprint, or, when the driver refused Discard, its reason instead. Cancel is the
-  default. Open in Terminal opens the chosen terminal (#586, Settings → Terminal: Terminal or iTerm2)
+  default. Open in Terminal opens the chosen terminal (#586, Settings → Opening files: Terminal or iTerm2)
   through `openInTerminal` (`electron/terminal-launch.cjs`, `/usr/bin/open -b <bundle id> -- <path>`,
   argv only), on the path a fresh row read names, only while it is its own real folder and not
   removed. If the chosen app is not installed it opens Terminal once and the launch carries a
@@ -641,7 +641,7 @@ Main does not send the field yet (part 2), so nothing changes for anyone today.
   (and only while the worktree is kept), so `/api/launches` is rebuilt only then; `launchView` serves
   it parsed (an unreadable one as null). The panel's worktree box says "N commits ahead, M behind,
   K files changed, J uncommitted" (the card the short form), and the branch the agent is on now when it switched.
-- **The cap** (§5): Settings → Agent sessions → **At most N sessions at once**, 1 to 8, default 4,
+- **The cap** (§5): Settings → Agents → **At most N sessions at once**, 1 to 8, default 4,
   stored as `maxDrivers` in `session-launch.json`, read only with the switch on (`launch-available`
   reports `maxSessions` to the granted window; `launch-set-max-sessions` takes exactly 1–8 with the
   `launch` grant). Main reads it for each start and resume and sends it as the spec's optional

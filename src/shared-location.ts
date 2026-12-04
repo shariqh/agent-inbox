@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
 import { isReservedProject } from '../public/reserved-projects.js'
-import { chooseSharedProjects, clearSharedAccount, getSharedLocation, setSharedConnection, sharedCounts, sharedDayLeft, SHARED_DAY_BYTES, SHARED_DAY_FILES } from './store.js'
+import { chooseSharedProjects, clearSharedAccount, getSharedLocation, openProjects, setSharedConnection, sharedCounts, sharedDayLeft, SHARED_DAY_BYTES, SHARED_DAY_FILES } from './store.js'
 import { ProviderError, type SharedClient, type SharedProvider } from './shared-provider.js'
 import { readSealedFile, removeSealedFile, SEALED_FILE, vaultKind, writeSealedFile, type Vault } from './shared-vault.js'
 
@@ -33,7 +33,8 @@ export interface SharedStatus {
   /** a sign-in waiting for the browser, until when */
   sign_in: { expires_at: string } | null
   problem: string | null
-  projects: { all: boolean; names: string[] }
+  /** `open`: the hub's open projects, for a paired Mac's Settings to offer (absent from a hub older than 3.4) */
+  projects: { all: boolean; names: string[]; open: string[] }
   counts: { shared: number; waiting: number; failed: number }
   failures: Array<{ reason: string; count: number }>
   today: { files: number; bytes: number; files_limit: number; bytes_limit: number }
@@ -336,7 +337,7 @@ export function createSharedLocation(o: {
       folder: s.root_link,
       sign_in: pending !== null ? { expires_at: iso(pending.expiresAt) } : null,
       problem,
-      projects: { all: s.projects_all, names: s.projects },
+      projects: { all: s.projects_all, names: s.projects, open: openProjects(db) },
       counts: { shared: counts.shared, waiting: counts.waiting, failed: counts.failed },
       failures: counts.failures,
       today: { files: SHARED_DAY_FILES - left.files, bytes: SHARED_DAY_BYTES - left.bytes, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES },
@@ -398,7 +399,7 @@ export function createSharedLocation(o: {
 /** What the status route answers on a viewer built with no shared location. */
 const UNAVAILABLE_STATUS: SharedStatus = Object.freeze({
   available: false, kind: 'google-drive', label: 'Google Drive', state: 'unavailable', built_in: false, account: null, folder: null,
-  sign_in: null, problem: null, projects: { all: false, names: [] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
+  sign_in: null, problem: null, projects: { all: false, names: [], open: [] }, counts: { shared: 0, waiting: 0, failed: 0 }, failures: [],
   today: { files: 0, bytes: 0, files_limit: SHARED_DAY_FILES, bytes_limit: SHARED_DAY_BYTES }, paused: null,
 }) as SharedStatus
 

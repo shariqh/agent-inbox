@@ -86,8 +86,9 @@ describe('Settings → Shared location, as drawn', () => {
     for (const box of boxes) expect(declared(box), box.id).toContain('accent-color: var(--app-accent)')
     // the app's own switch and toggle say it the same way
     const toggle = document.createElement('input')
+    toggle.type = 'checkbox'
     const inToggle = document.createElement('label')
-    inToggle.className = 'settings-toggle'
+    inToggle.className = 'settings-row settings-switch-row'
     inToggle.append(toggle)
     document.body.append(inToggle)
     expect(declared(toggle)).toContain('accent-color: var(--app-accent)')

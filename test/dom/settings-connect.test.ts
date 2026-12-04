@@ -87,6 +87,8 @@ const shown = (id: string) => {
 }
 const text = (id: string) => (shown(id) ? $(id)?.textContent ?? '' : '')
 const type = (id: string, value: string) => {
+  // the address and code fields show once Connect to another Mac is pressed, as a person would
+  if ((id === 'connect-address' || id === 'connect-code') && !shown('connect-form') && shown('connect-open')) $('connect-open')!.click()
   const el = $<HTMLInputElement>(id)!
   el.value = value
   el.dispatchEvent(new Event('input', { bubbles: true }))
@@ -163,11 +165,11 @@ describe('where the section is drawn', () => {
     expect(api.view).not.toHaveBeenCalled()
   })
 
-  it('on this Mac’s own page, under its heading', async () => {
+  it('on this Mac’s own page, under the Macs group’s own name (no heading of its own)', async () => {
     draw(connectBridge())
     await flush()
     expect(shown('connect-settings')).toBe(true)
-    expect($('connect-settings')?.querySelector('h3')?.textContent).toBe('Use another Mac’s Inbox')
+    expect($('connect-settings')?.querySelector('h3')).toBeNull()
   })
 })
 
@@ -183,6 +185,7 @@ describe('when it is not available', () => {
     await flush()
     expect(text('connect-hint')).toBe(sentence)
     expect(shown('connect-form')).toBe(false)
+    expect(shown('connect-open')).toBe(false)
     expect(shown('connect-hub')).toBe(false)
   })
 })
@@ -190,10 +193,16 @@ describe('when it is not available', () => {
 // ── no Mac connected ────────────────────────────────────────────────────────
 
 describe('with no Mac connected', () => {
-  it('asks for the address and the code, with one line of help', async () => {
+  it('offers Connect to another Mac, which asks for the address and the code, with one line of help', async () => {
     draw(connectBridge())
     await flush()
+    expect(shown('connect-form')).toBe(false)
+    expect(text('connect-hint')).toBe('')
+    expect(text('connect-open')).toBe('Connect to another Mac')
+    press('connect-open')
+    expect(shown('connect-open')).toBe(false)
     expect(shown('connect-form')).toBe(true)
+    expect(document.activeElement).toBe($('connect-address'))
     expect(shown('connect-hub')).toBe(false)
     const address = $<HTMLInputElement>('connect-address')!
     const code = $<HTMLInputElement>('connect-code')!
@@ -203,7 +212,7 @@ describe('with no Mac connected', () => {
     expect(code.placeholder).toBe('10 letters and digits')
     expect($('connect-submit')?.textContent).toBe('Connect')
     expect(($('connect-submit') as HTMLButtonElement).type).toBe('submit')
-    expect(text('connect-hint')).toBe('On the other Mac: Settings → Other devices → Add a Mac shows the address and a code.')
+    expect(text('connect-hint')).toBe('On the other Mac, Settings → Macs → Add a Mac shows both.')
     expect(text('connect-message')).toBe('')
   })
 
@@ -288,7 +297,7 @@ describe('with no Mac connected', () => {
     expect(api.connect).toHaveBeenCalledTimes(1)
     expect(text('connect-busy')).toBe('')
     expect(shown('connect-form')).toBe(false)
-    expect(text('connect-hub-name')).toBe('MBP’s Inbox')
+    expect(text('connect-hub-name')).toBe('MBP')
     // the pressed Connect has gone: focus goes to the next thing to do, not to the page's body
     expect(document.activeElement).toBe($('connect-show'))
     for (const control of [...$('connect-settings')!.querySelectorAll<HTMLButtonElement>('button')].filter((b) => shown(b.id))) {
@@ -317,8 +326,8 @@ const SENTENCES: Record<string, string> = {
   not_your_device: 'That Mac isn’t signed in to Tailscale with your account. Use a Mac signed in with your own account.',
   tagged_device: 'In Tailscale, that Mac belongs to a tag, not to your account. Use a Mac signed in to Tailscale with your own account.',
   unreachable: 'Couldn’t reach that Mac. Is it awake, with Agent Inbox open?',
-  bad_certificate: 'That Mac’s HTTPS certificate isn’t valid, so nothing was sent. Check this Mac’s date and time, and press Test on the other Mac (Settings → Other devices), then try again.',
-  not_agent_inbox: 'That address doesn’t answer as an Agent Inbox. On the other Mac, check Settings → Other devices → Let my other Macs use this Inbox.',
+  bad_certificate: 'That Mac’s HTTPS certificate isn’t valid, so nothing was sent. Check this Mac’s date and time, and press Test on the other Mac (Settings → Macs), then try again.',
+  not_agent_inbox: 'That address doesn’t answer as an Agent Inbox. On the other Mac, check Settings → Macs → Let my other Macs use this Inbox.',
   refused: 'The other Mac said no. The code may be wrong or used up, or its sharing may not allow your Tailscale account. Make a new code there and try again.',
   write_failed: 'This Mac couldn’t save the connection. Try again.',
   too_large: 'This Mac couldn’t save the connection: its saved file is too large.',
@@ -359,7 +368,7 @@ describe('a refusal', () => {
 
   it.each(['write_failed', 'no_keychain', 'too_large', 'hub_exists'])('after pairing on the other Mac (%s), says to remove this Mac there', async (reason) => {
     await refusedWith({ ok: false, reason, pairedOnHub: true })
-    expect(text('connect-message')).toBe('The other Mac now lists this Mac, but this Mac couldn’t save the connection. On the other Mac, remove this Mac under Settings → Other devices, then try again with a new code.')
+    expect(text('connect-message')).toBe('The other Mac now lists this Mac, but this Mac couldn’t save the connection. On the other Mac, remove this Mac under Settings → Macs, then try again with a new code.')
     expect(shown('connect-replace')).toBe(false)
   })
 
@@ -416,7 +425,7 @@ describe('Replace it', () => {
     await flush()
     expect(api.connect).toHaveBeenCalledTimes(2)
     expect(api.connect).toHaveBeenLastCalledWith({ address: 'mbp.example.ts.net', code: 'ABCDEFGHJK', replace: true })
-    expect(text('connect-hub-name')).toBe('MBP’s Inbox')
+    expect(text('connect-hub-name')).toBe('MBP')
     expect(text('connect-message')).toBe('Studio still lists this Mac until you remove it there.')
     // a note, not an error: not in the danger colour
     expect($('connect-message')?.classList.contains('connect-note')).toBe(true)
@@ -454,7 +463,7 @@ describe('Replace it', () => {
     await flush()
     expect(api.connect).toHaveBeenCalledTimes(1)
     expect(shown('connect-confirm')).toBe(false)
-    expect(text('connect-hub-name')).toBe('MBP’s Inbox')
+    expect(text('connect-hub-name')).toBe('MBP')
   })
 
   it('a saved connection that can’t be used is replaced the same way', async () => {
@@ -482,7 +491,7 @@ const STATUS: Array<[State, string | null, string]> = [
   ['retrying', 'stopped', 'Reconnecting…'],
   ['retrying', 'unreachable', 'Reconnecting… Can’t reach MBP.'],
   ['retrying', 'bad_certificate', 'Reconnecting… MBP’s HTTPS certificate isn’t valid.'],
-  ['retrying', 'not_agent_inbox', 'Reconnecting… MBP isn’t sharing its Inbox. On MBP, check Settings → Other devices → Let my other Macs use this Inbox.'],
+  ['retrying', 'not_agent_inbox', 'Reconnecting… MBP isn’t sharing its Inbox. On MBP, check Settings → Macs → Let my other Macs use this Inbox.'],
   ['retrying', 'no_cli', 'Reconnecting… Tailscale isn’t installed on this Mac.'],
   ['retrying', 'failed', 'Reconnecting… Tailscale on this Mac can’t be read.'],
   ['retrying', 'not_running', 'Reconnecting… Tailscale isn’t running on this Mac, or it’s signed out.'],
@@ -501,12 +510,13 @@ const STATUS: Array<[State, string | null, string]> = [
 ]
 
 describe('with a Mac connected', () => {
-  it('names its Inbox, its address and its status, with Show its Inbox and Disconnect', async () => {
+  it('names the Mac and its status, with Show its Inbox and Disconnect, its address only in the title', async () => {
     draw(connectBridge({ ...NONE, hub: hub('online') }))
     await flush()
     expect(shown('connect-form')).toBe(false)
-    expect(text('connect-hub-name')).toBe('MBP’s Inbox')
-    expect(text('connect-hub-address')).toBe('mbp.example.ts.net')
+    expect(shown('connect-open')).toBe(false)
+    expect(text('connect-hub-name')).toBe('MBP')
+    expect($('connect-hub-name')!.parentElement!.title).toBe('mbp.example.ts.net')
     expect(text('connect-hub-status')).toBe('Online')
     expect($('connect-show')?.textContent).toBe('Show its Inbox')
     expect($('connect-disconnect')?.textContent).toBe('Disconnect')
@@ -615,7 +625,7 @@ describe('with a Mac connected', () => {
     await flush()
     expect(api.forget).not.toHaveBeenCalled()
     expect(shown('connect-confirm')).toBe(false)
-    expect(text('connect-hub-name')).toBe('MBP’s Inbox')
+    expect(text('connect-hub-name')).toBe('MBP')
   })
 
   it('Disconnect, confirmed, forgets the Mac and shows the form again', async () => {
@@ -636,7 +646,9 @@ describe('with a Mac connected', () => {
     api.quietly(NONE)
     answer({ ok: true })
     await flush()
-    expect(shown('connect-form')).toBe(true)
+    // with no Mac connected again, Connect to another Mac is back, the fields behind it
+    expect(shown('connect-open')).toBe(true)
+    expect(shown('connect-form')).toBe(false)
     expect(shown('connect-hub')).toBe(false)
     expect(text('connect-busy')).toBe('')
   })
@@ -649,7 +661,9 @@ describe('with a Mac connected', () => {
     draw(connectBridge(UNSAVED))
     await flush()
     expect(text('connect-message')).toBe(UNSAVED_TEXT)
-    expect(shown('connect-form')).toBe(true)
+    // with no Mac connected again, Connect to another Mac is back, the fields behind it
+    expect(shown('connect-open')).toBe(true)
+    expect(shown('connect-form')).toBe(false)
     expect(shown('connect-hub')).toBe(false)
   })
 
@@ -666,7 +680,9 @@ describe('with a Mac connected', () => {
     press('connect-confirm-yes')
     await flush()
     expect(text('connect-message')).toBe(UNSAVED_TEXT)
-    expect(shown('connect-form')).toBe(true)
+    // with no Mac connected again, Connect to another Mac is back, the fields behind it
+    expect(shown('connect-open')).toBe(true)
+    expect(shown('connect-form')).toBe(false)
   })
 
   it('“a Mac is already connected” with no Mac stored is that same unsaved disconnect, with no Replace', async () => {
@@ -714,7 +730,7 @@ describe('what it draws', () => {
     const label = '<img src=x onerror="globalThis.pwned=1">'
     draw(connectBridge({ ...NONE, hub: hub('refused', 'refused', { label }) }))
     await flush()
-    expect(text('connect-hub-name')).toBe(`${label}’s Inbox`)
+    expect(text('connect-hub-name')).toBe(label)
     expect(text('connect-hub-status')).toBe(`Not connected. ${label} no longer accepts this Mac.`)
     expect($('connect-settings')?.querySelector('img')).toBeNull()
     expect((globalThis as Record<string, unknown>).pwned).toBeUndefined()
@@ -751,7 +767,8 @@ describe('what it draws', () => {
     await flush()
     expect(document.querySelectorAll('#connect-settings').length).toBe(1)
     const section = $('connect-settings')!
-    expect(section.querySelectorAll('h3').length).toBe(1)
+    expect(section.querySelectorAll('h3').length).toBe(0)
+    expect(section.querySelectorAll('#connect-open').length).toBe(1)
     // the connect form, and (#617 PR 4b) the Open desk command's
     expect(section.querySelectorAll('form').length).toBe(2)
     expect(section.querySelectorAll('#connect-form, #connect-desk-form').length).toBe(2)
@@ -787,7 +804,7 @@ describe('what it draws', () => {
     await flush()
     answers[0]!(NONE)
     await flush()
-    expect(text('connect-hub-name')).toBe('MBP’s Inbox')
+    expect(text('connect-hub-name')).toBe('MBP')
   })
 })
 
@@ -812,12 +829,16 @@ describe('the Open desk command', () => {
     expect(shown('connect-desk')).toBe(true)
   })
 
-  it('with none saved: the heading, the sentence with the label, the example, an empty field, Save and no Remove', async () => {
+  it('with none saved: behind Open desk command, the sentence with the label, the example, an empty field, Save and no Remove', async () => {
     draw(connectBridge({ ...NONE, hub: hub('online') }))
     await flush()
     const block = $('connect-desk')!
-    expect(block.querySelector('h4')?.textContent).toBe('Open desk')
-    expect(text('connect-desk-help')).toBe('The command this Mac runs in your terminal to open a session’s desk on MBP. Write {desk} where the desk’s name goes, or {attach} for the whole tmux attach command.')
+    const open = block.querySelector('details')!
+    expect(open.open).toBe(false)
+    expect(open.querySelector('summary')?.textContent).toBe('Open desk command')
+    expect(block.querySelector('h4')).toBeNull()
+    open.open = true
+    expect(text('connect-desk-help')).toBe('What this Mac runs in your terminal to open a session’s desk on MBP: {desk} stands for the desk’s name, {attach} for the whole tmux attach command.')
     expect(text('connect-desk-example')).toBe('For example: ssh -t my-mac {attach}')
     expect(deskValue()).toBe('')
     expect(shown('connect-desk-save')).toBe(true)
@@ -953,16 +974,17 @@ describe('the other Mac’s update', () => {
     api.hubUpdate.mockResolvedValue(READY)
     draw(api)
     await flush()
-    expect(text('connect-update-version')).toBe('MBP runs Agent Inbox 2.14.1.')
-    expect(text('connect-update-status')).toBe('Version 2.15.0 is ready to install on MBP. Its Agent Inbox restarts when it is done.')
-    expect(text('connect-update-start')).toBe('Update MBP')
+    // the drawn line: "MBP runs 2.14.1 · Update"
+    expect(text('connect-update-line')).toBe('MBP runs 2.14.1 · Update')
+    expect(text('connect-update-status')).toBe('')
+    expect(text('connect-update-start')).toBe('Update')
+    expect($('connect-update-start')?.getAttribute('aria-label')).toBe('Update MBP')
   })
 
-  it('offers nothing while nothing newer is verified there, and says so', async () => {
+  it('says nothing while nothing newer is verified there', async () => {
     draw(connectBridge({ ...NONE, hub: hub('online') }))
     await flush()
-    expect(text('connect-update-version')).toBe('MBP runs Agent Inbox 2.14.1.')
-    expect(text('connect-update-status')).toBe('MBP has no newer version to install.')
+    expect(text('connect-update-line')).toBe('')
     expect(shown('connect-update-start')).toBe(false)
   })
 
@@ -1005,7 +1027,7 @@ describe('the other Mac’s update', () => {
     ['failed', answer({ phase: 'failed', status: 'failed', newer: '2.15.0', canStart: true, reason: null }), 'The update didn’t finish: MBP still runs 2.14.1. Open Settings → Updates on MBP to see why.', true],
     ['not_back', answer({ phase: 'not_back', status: null, reason: null }), 'MBP hasn’t come back since the update started. Check that Mac: Agent Inbox may need to be opened there.', false],
     ['old_hub', answer({ phase: 'old_hub', status: null, reason: null }), 'MBP runs an older Agent Inbox that can’t be updated from here. Update it once on MBP itself, with Check for Updates… in its Agent Inbox menu.', false],
-    ['refused', answer({ phase: 'refused', status: null, reason: null }), 'MBP didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Other devices on MBP.', false],
+    ['refused', answer({ phase: 'refused', status: null, reason: null }), 'MBP didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Macs on MBP.', false],
     ['unreadable', answer({ phase: 'unreadable', status: null, reason: null }), 'Agent Inbox couldn’t read MBP’s updates.', false],
     ['offline', answer({ phase: 'offline', status: null, reason: null }), '', false],
     ['updating, downloading', answer({ phase: 'updating', status: 'downloading', newer: '2.15.0', reason: 'installing' }), 'MBP is downloading the update…', false],
@@ -1051,14 +1073,14 @@ describe('the other Mac’s update', () => {
     scheduled.shift()!.fn()
     await flush()
     expect(text('connect-update-status')).toBe('MBP now runs Agent Inbox 2.15.0.')
-    expect(text('connect-update-version')).toBe('MBP runs Agent Inbox 2.15.0.')
+    expect(text('connect-update-version')).toBe('')
     expect(scheduled).toEqual([])
   })
 
   it.each([
     ['setup_running', 'MBP is setting up agents. Try again when that is done.'],
     ['offline', 'MBP isn’t online.'],
-    ['refused', 'MBP didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Other devices on MBP.'],
+    ['refused', 'MBP didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Macs on MBP.'],
     ['failed', 'Agent Inbox couldn’t ask MBP to update. Try again.'],
   ])('a refused start says why: %s', async (reason, sentence) => {
     const api = connectBridge({ ...NONE, hub: hub('online') })
@@ -1072,7 +1094,7 @@ describe('the other Mac’s update', () => {
     // gone when Settings opens again
     await refreshConnectSettings()
     await flush()
-    expect(text('connect-update-status')).toBe('Version 2.15.0 is ready to install on MBP. Its Agent Inbox restarts when it is done.')
+    expect(text('connect-update-line')).toBe('MBP runs 2.14.1 · Update')
   })
 
   it('draws nothing of it with a bridge that has no hubUpdate', async () => {
@@ -1090,7 +1112,8 @@ describe('the other Mac’s update', () => {
     draw(api)
     await flush()
     expect($('connect-update')!.querySelector('img')).toBeNull()
-    expect(text('connect-update-start')).toBe(`Update ${hostile}`)
+    expect($('connect-update-start')?.getAttribute('aria-label')).toBe(`Update ${hostile}`)
+    expect(text('connect-update-line')).toBe(`${hostile} runs 2.14.1 · Update`)
   })
 })
 

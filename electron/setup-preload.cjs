@@ -731,6 +731,120 @@ function hubUpdateView(value) {
 }
 const hubIdArgument = (args) => args.length === 1 && hubIdOf(args[0]) !== null
 
+// Settings slice 2, decision 4: the hub's Google Drive in This Mac's Settings (electron/hub-shared.cjs). The page names a hub id,
+// one of five action words and the hub's own body for it; this sends a fresh copy of exactly that, and main checks it all again.
+// Each answer is rebuilt here: a status field by field, the sign-in address as https only, a refusal as a word the page has a
+// sentence for. No path, header or address is ever taken from the page, and no secret is ever in an answer.
+const SHARED_STATE_ID = /^[A-Za-z0-9_-]{1,128}$/
+const SHARED_CODE = /^[\x21-\x7e]{1,512}$/
+const SHARED_ERROR = /^[\x21-\x7e]{1,200}$/
+const SHARED_CONTROL = /[\u0000-\u001f\u007f]/
+const SHARED_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/
+const SHARED_STATES = new Set(['unavailable', 'unreadable', 'disconnected', 'waiting', 'connected', 'needs_reconnect'])
+const SHARED_REASONS = new Set([
+  'bad_client', 'blocked', 'browser', 'busy', 'denied', 'expired', 'newer_file', 'no_bridge', 'no_client', 'no_keychain', 'no_lasting_signin',
+  'no_wait', 'offline', 'other_account', 'refused', 'revoke_failed', 'stale', 'bad_request', 'connected', 'unavailable',
+  'failed', 'not_found', 'not_paired', 'old_hub', 'too_many', 'unreachable',
+])
+const SHARED_FAILURES = new Set(['offline', 'drive_busy', 'storage_full', 'refused', 'upload_host', 'changed', 'mismatch', 'not_found', 'too_large', 'unreadable', 'not_a_document', 'gave_up', 'link'])
+const SHARED_PAUSES = new Set(['offline', 'busy', 'storage_full', 'upload_host'])
+const SHARED_PROJECTS_MAX = 200
+const SHARED_ACTIONS = new Set(['status', 'connect', 'finish', 'disconnect', 'projects'])
+const sharedName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 200 && !SHARED_CONTROL.test(value) && value !== '@sessions' && value !== '@mesh'
+const sharedCount = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0)
+const sharedTime = (value) => typeof value === 'string' && SHARED_TIME.test(value)
+const sharedLink = (value) => typeof value === 'string' && value.length <= 2048 && value.startsWith('https://') && !/[\u0000-\u0020\u007f]/.test(value)
+const sharedFail = () => ({ ok: false, reason: 'failed' })
+
+/** `[body]` (or `[]` for status) as the hub's own shape for `action`, copied; null for anything else. */
+function sharedBody(action, rest) {
+  if (action === 'status') return rest.length === 0 ? [] : null
+  if (rest.length !== 1 || !isPlainObject(rest[0])) return null
+  const given = rest[0]
+  const keys = Object.keys(given).sort().join(',')
+  if (action === 'connect' || action === 'disconnect') return keys === '' ? [{}] : null
+  if (action === 'finish') {
+    if (typeof given.state !== 'string' || !SHARED_STATE_ID.test(given.state)) return null
+    if (keys === 'code,state') return typeof given.code === 'string' && SHARED_CODE.test(given.code) ? [{ state: given.state, code: given.code }] : null
+    if (keys === 'error,state') return typeof given.error === 'string' && SHARED_ERROR.test(given.error) ? [{ state: given.state, error: given.error }] : null
+    return null
+  }
+  if (action !== 'projects' || keys !== 'all,names' || typeof given.all !== 'boolean' || !Array.isArray(given.names) || given.names.length > SHARED_PROJECTS_MAX) return null
+  const names = Array.from(given.names)
+  return names.every(sharedName) ? [{ all: given.all, names }] : null
+}
+
+function sharedNames(value) {
+  return Array.isArray(value) ? value.filter(sharedName).slice(0, SHARED_PROJECTS_MAX) : []
+}
+
+function sharedStatus(value) {
+  const projects = isPlainObject(value.projects) ? value.projects : {}
+  const counts = isPlainObject(value.counts) ? value.counts : {}
+  const today = isPlainObject(value.today) ? value.today : {}
+  const email = isPlainObject(value.account) && typeof value.account.email === 'string' && value.account.email.length >= 1 && value.account.email.length <= 320 && !SHARED_CONTROL.test(value.account.email) ? value.account.email : null
+  const shown = { all: projects.all === true, names: sharedNames(projects.names) }
+  if (Array.isArray(projects.open)) shown.open = sharedNames(projects.open)
+  return {
+    available: value.available === true,
+    kind: 'google-drive',
+    label: 'Google Drive',
+    state: value.state,
+    built_in: value.built_in === true,
+    account: isPlainObject(value.account) ? { email } : null,
+    folder: sharedLink(value.folder) ? value.folder : null,
+    sign_in: isPlainObject(value.sign_in) && sharedTime(value.sign_in.expires_at) ? { expires_at: value.sign_in.expires_at } : null,
+    problem: typeof value.problem === 'string' && SHARED_REASONS.has(value.problem) ? value.problem : (value.problem === null ? null : 'refused'),
+    projects: shown,
+    counts: { shared: sharedCount(counts.shared), waiting: sharedCount(counts.waiting), failed: sharedCount(counts.failed) },
+    failures: Array.isArray(value.failures)
+      ? value.failures.filter(isPlainObject).slice(0, 32).map((f) => ({ reason: SHARED_FAILURES.has(f.reason) ? f.reason : 'refused', count: sharedCount(f.count) }))
+      : [],
+    today: { files: sharedCount(today.files), bytes: sharedCount(today.bytes), files_limit: sharedCount(today.files_limit), bytes_limit: sharedCount(today.bytes_limit) },
+    paused: isPlainObject(value.paused) && SHARED_PAUSES.has(value.paused.reason) && sharedTime(value.paused.until) ? { reason: value.paused.reason, until: value.paused.until } : null,
+  }
+}
+
+function hubSharedAnswer(value) {
+  if (!isPlainObject(value)) return sharedFail()
+  // main saying it is not there carries no state; a hub's status that says its Drive is unavailable does
+  if (value.available === false && typeof value.state !== 'string') return connectOff()
+  if (value.ok === false) return { ok: false, reason: typeof value.reason === 'string' && SHARED_REASONS.has(value.reason) ? value.reason : 'failed' }
+  if (value.ok === undefined) return typeof value.state === 'string' && SHARED_STATES.has(value.state) ? sharedStatus(value) : sharedFail()
+  if (value.ok !== true) return sharedFail()
+  if ('auth_url' in value || 'expires_at' in value) {
+    return sharedLink(value.auth_url) && sharedTime(value.expires_at) ? { ok: true, auth_url: value.auth_url, expires_at: value.expires_at } : sharedFail()
+  }
+  if ('told_google' in value) {
+    const told = { ok: true, told_google: value.told_google === true }
+    return value.problem === 'revoke_failed' ? { ...told, problem: 'revoke_failed' } : told
+  }
+  return { ok: true }
+}
+
+// Settings slice 2: the six view preferences, each with the only values the page has for it; main checks them again
+const VIEW_PREFERENCES = Object.freeze({
+  theme: Object.freeze(['light', 'dark', 'system']),
+  motion: Object.freeze(['full', 'calm']),
+  sort: Object.freeze(['priority', 'newest', 'oldest']),
+  later: Object.freeze([true, false]),
+  groupPlans: Object.freeze([true, false]),
+  copy: Object.freeze([true, false]),
+})
+/** A fresh copy of exactly the six, from exactly one plain object with exactly those keys, each on its list; else null. */
+function viewPreferencesOf(args) {
+  if (args.length !== 1 || !isPlainObject(args[0])) return null
+  const given = args[0]
+  const keys = Object.keys(given)
+  if (keys.length !== Object.keys(VIEW_PREFERENCES).length || !keys.every((key) => Object.hasOwn(VIEW_PREFERENCES, key))) return null
+  const out = {}
+  for (const [key, allowed] of Object.entries(VIEW_PREFERENCES)) {
+    if (!allowed.includes(given[key])) return null
+    out[key] = given[key]
+  }
+  return out
+}
+
 contextBridge.exposeInMainWorld('agentInboxConnect', {
   view(...args) {
     if (args.length !== 0) return Promise.resolve(connectOff())
@@ -771,6 +885,19 @@ contextBridge.exposeInMainWorld('agentInboxConnect', {
   updateHub(...args) {
     if (!hubIdArgument(args)) return Promise.resolve(connectOff())
     return connectCall(connectResult, 'agent-inbox:connect-hub-update-start', args[0])
+  },
+  // Settings slice 2: the hub's Google Drive, by the hub's id: `(id, 'status')`, or `(id, action, body)` for the four POSTs
+  hubShared(...args) {
+    if (args.length < 2 || args.length > 3 || hubIdOf(args[0]) === null || typeof args[1] !== 'string' || !SHARED_ACTIONS.has(args[1])) return Promise.resolve(connectOff())
+    const body = sharedBody(args[1], args.slice(2))
+    if (body === null) return Promise.resolve(connectOff())
+    return connectCall(hubSharedAnswer, 'agent-inbox:connect-hub-shared', args[0], args[1], ...body)
+  },
+  // Settings slice 2: this Mac's six view preferences, told to main so the hub's page can follow them
+  setViewPreferences(...args) {
+    const values = viewPreferencesOf(args)
+    if (values === null) return Promise.resolve(connectOff())
+    return connectCall(connectResult, 'agent-inbox:connect-view-preferences', values)
   },
   // the change message carries nothing: the page asks view() again
   onChange(callback) {

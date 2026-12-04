@@ -1,4 +1,4 @@
-// Settings → Other devices (#617, PR 2d): whether the owner's other Macs may use this Mac's Inbox
+// Settings → Macs, its first half (#617, PR 2d): whether the owner's other Macs may use this Mac's Inbox
 // through Tailscale, the Macs paired with it, and a code to pair another.
 //
 // Electron main owns the hub's controller. This section only asks it, through the
@@ -16,8 +16,9 @@
 // the status line says what is happening; the switch shows what the file says, never what was
 // clicked (item 5). A message lasts until what it speaks of changes, and 2 minutes at most (item 10).
 import { codeWords, familyWords, reasonFamily, testWords } from '/remote-words.js'
+import { switchRow } from '/settings-rows.js'
 
-const RISK = 'A paired Mac can read everything in this Inbox and send messages to your sessions, which may act without asking.'
+const RISK = 'A paired Mac can read everything here and send messages to your sessions, which may act without asking.'
 const UNAVAILABLE = {
   unowned: 'Another Agent Inbox viewer is running on this Mac, so this window can’t change sharing. Quit it, then reopen Agent Inbox.',
   unsupported: 'Sharing this Inbox with your other Macs works on macOS.',
@@ -36,7 +37,7 @@ const MESSAGE_MS = 2 * 60_000
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const unreadable = (n) => `${plural(n, 'paired Mac', 'paired Macs')} that can’t be read (${n === 1 ? 'it' : 'they'} can no longer connect)`
 const clockTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-const pairedDay = (iso) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })
+const pairedDay = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
 const timeLeft = (ms) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
   return `Time left: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -65,10 +66,8 @@ export function renderRemoteSettings(host, {
     if (text !== undefined) el.textContent = text
     return el
   }
-  const section = make('section', 'setup-block remote-settings')
+  const section = make('section', 'remote-settings')
   section.id = 'remote-settings'
-  const heading = make('h3', '', 'Other devices')
-  section.append(heading)
   host.appendChild(section)
 
   let view = null
@@ -113,17 +112,14 @@ export function renderRemoteSettings(host, {
     el.classList.add('copy-btn')
     return el
   }
-  const checkbox = (id, label, checked, onChange) => {
-    const row = make('div', 'remote-check')
+  const checkbox = (id, label, checked, onChange, hint = '') => {
     const input = make('input')
-    input.type = 'checkbox'
     input.id = id
+    const row = switchRow(documentRef, { label, hint, input })
+    row.classList.add('remote-check')
     input.checked = checked
     input.dataset.remoteFocus = id
     input.addEventListener('change', () => onChange(input.checked))
-    const text = make('label', '', label)
-    text.htmlFor = id
-    row.append(input, text)
     return { row, input }
   }
   const words = (family, v, count = 0, label = null) => familyWords(family, { port: v.port, count, label })
@@ -347,18 +343,26 @@ export function renderRemoteSettings(host, {
   }
 
   function switchPart(v, status) {
-    // what the file says, never what was clicked
+    // what the file says, never what was clicked; the risk is said beside it, on or off
     const { row, input } = checkbox('remote-switch', 'Let my other Macs use this Inbox', v.enabled || status.kind === 'paused', (on) => {
       void (on ? turnOn() : turnOff())
-    })
+    }, RISK)
     row.classList.add('remote-switch-row')
+    row.querySelector('.settings-row-hint')?.classList.add('remote-risk')
     input.setAttribute('role', 'switch')
-    const line = make('span', 'remote-status', busy ? BUSY[busy] : status.text)
+    return row
+  }
+
+  /**
+   * The status line, shown only while it says more than the switch does: an operation running,
+   * starting, paused or needing you. Plain on and off stay in it, out of sight.
+   */
+  function statusPart(status) {
+    const line = make('p', 'remote-status', busy ? BUSY[busy] : status.text)
     line.id = 'remote-status'
     line.setAttribute('role', 'status')
-    row.append(line)
-    if (status.kind === 'on' && !status.starting) row.append(copyButton('Copy address', `https://${v.host}`, 'copy-address'))
-    return row
+    line.hidden = !busy && status.kind !== 'needs' && status.kind !== 'paused' && !status.starting
+    return line
   }
 
   function instructionPart(v, status) {
@@ -420,16 +424,37 @@ export function renderRemoteSettings(host, {
     return box
   }
 
+  /** Paired Macs, with Add a Mac and Test beside the heading while sharing is on, the list, and a code being shown. */
   function devicesPart(v) {
-    if (v.devices.length === 0 && v.unreadableDevices === 0) return null
+    if (!v.enabled && v.devices.length === 0 && v.unreadableDevices === 0) return null
     const box = make('div', 'remote-devices')
-    box.append(make('h4', '', 'Paired Macs'))
+    const head = make('div', 'settings-row remote-devices-head')
+    const tools = make('div', 'remote-tools')
+    head.append(make('h4', 'settings-row-label', 'Paired Macs'), tools)
+    box.append(head)
+    if (v.enabled) {
+      const add = button('Add a Mac', 'add', () => { void addDevice() })
+      add.id = 'remote-add'
+      // a code needs a listener: the viewer refuses one until it listens
+      add.disabled = !v.listening
+      const run = button('Test', 'test', () => {
+        // a new test: the last result is gone while it runs
+        testResult = null
+        void act('test', () => api.test(), (r) => {
+          testResult = { text: testWords(r, v.host, v.port), key: stateKey(view) }
+        })
+      })
+      run.id = 'remote-test'
+      // a port another program holds: Test says so
+      run.disabled = !v.listening && !v.listenError
+      tools.append(add, run)
+    }
     const list = make('ul', 'remote-device-list')
     for (const device of v.devices) {
       const item = make('li', 'remote-device')
       item.dataset.device = device.id
       item.append(make('span', 'remote-device-label', device.label))
-      if (device.pairedAt) item.append(make('span', 'remote-device-when', `Paired ${pairedDay(device.pairedAt)}`))
+      if (device.pairedAt) item.append(make('span', 'remote-device-when', `paired ${pairedDay(device.pairedAt)}`))
       if (confirmId === device.id) {
         const confirm = make('div', 'remote-confirm')
         confirm.append(
@@ -458,6 +483,15 @@ export function renderRemoteSettings(host, {
       list.append(item)
     }
     if (v.devices.length > 0) box.append(list)
+    if (code && v.enabled) {
+      box.append(
+        make('p', 'remote-code', code.code),
+        make('p', 'setup-hint remote-code-help', 'On the other Mac: Settings → Macs → Connect to another Mac, then enter this address and code. It works once, for 10 minutes.'),
+        make('p', 'remote-code-address', `Address: https://${v.host}`),
+        make('p', 'remote-code-time', timeLeft(code.expiresAt - Date.now())),
+      )
+    }
+    if (testResult && v.enabled) box.append(make('p', 'remote-test-result', testResult.text))
     if (v.unreadableDevices > 0) {
       const line = make('p', 'remote-unreadable')
       line.append(make('span', '', unreadable(v.unreadableDevices)), button('Clear', 'clear', () => act('other', () => api.clearUnreadable(), (r) => {
@@ -468,41 +502,8 @@ export function renderRemoteSettings(host, {
     return box
   }
 
-  function addPart(v) {
-    const box = make('div', 'remote-add')
-    const add = button('Add a Mac', 'add', () => { void addDevice() })
-    add.id = 'remote-add'
-    // a code needs a listener: the viewer refuses one until it listens
-    add.disabled = !v.enabled || !v.listening
-    box.append(add)
-    if (code && v.enabled) {
-      box.append(
-        make('p', 'remote-code', code.code),
-        make('p', 'setup-hint remote-code-help', 'On the other Mac: Settings → Use another Mac’s Inbox, then enter this Mac’s address and this code. It works once, for 10 minutes.'),
-        make('p', 'remote-code-address', `Address: https://${v.host}`),
-        make('p', 'remote-code-time', timeLeft(code.expiresAt - Date.now())),
-      )
-    }
-    if (noteText('add')) box.append(make('p', 'remote-add-message', noteText('add')))
-    return box
-  }
-
-  function testPart(v) {
-    if (!v.enabled) return null
-    const box = make('div', 'remote-test')
-    const run = button('Test', 'test', () => {
-      // a new test: the last result is gone while it runs
-      testResult = null
-      void act('test', () => api.test(), (r) => {
-        testResult = { text: testWords(r, v.host, v.port), key: stateKey(view) }
-      })
-    })
-    run.id = 'remote-test'
-    // a port another program holds: Test says so
-    run.disabled = !v.listening && !v.listenError
-    box.append(run)
-    if (testResult) box.append(make('p', 'remote-test-result', testResult.text))
-    return box
+  function addMessagePart() {
+    return noteText('add') ? make('p', 'remote-add-message', noteText('add')) : null
   }
 
   function removalPart(v) {
@@ -514,11 +515,11 @@ export function renderRemoteSettings(host, {
 
   function loginPart(v) {
     if (!v.loginItem.available) return null
-    const { row } = checkbox('remote-login', 'Open Agent Inbox at login', v.loginItem.openAtLogin, (on) => {
+    const { row } = checkbox('remote-login', 'Open at login', v.loginItem.openAtLogin, (on) => {
       void act('other', () => api.setOpenAtLogin(on), (r) => { if (r.ok === false) note('general', familyWords('failed').refused) })
-    })
+    }, 'So sharing comes back after this Mac restarts.')
     const box = make('div', 'remote-login')
-    box.append(row, make('p', 'setup-hint remote-login-hint', 'Needed for sharing to come back after this Mac restarts.'))
+    box.append(row)
     if (v.loginItem.needsApproval) box.append(make('p', 'remote-login-approval', 'Allow Agent Inbox in System Settings → General → Login Items.'))
     return box
   }
@@ -530,12 +531,11 @@ export function renderRemoteSettings(host, {
     return [
       v.flag ? flagPart(v) : null,
       switchPart(v, status),
-      make('p', 'setup-hint remote-risk', RISK),
+      statusPart(status),
       instructionPart(v, status),
       refusalPart(v, status),
       devicesPart(v),
-      addPart(v),
-      testPart(v),
+      addMessagePart(),
       removalPart(v),
       loginPart(v),
       v.stateSaved === false ? make('p', 'setup-hint remote-not-saved', NOT_SAVED) : null,
@@ -547,7 +547,7 @@ export function renderRemoteSettings(host, {
     if (!view) return
     const active = documentRef.activeElement
     const kept = active && section.contains(active) ? active.dataset?.remoteFocus : undefined
-    section.replaceChildren(heading, ...parts(view))
+    section.replaceChildren(...parts(view))
     section.querySelector('.remote-message')?.setAttribute('role', 'status')
     // while an operation runs, nothing can be pressed
     if (busy !== null) for (const control of section.querySelectorAll('button, input')) control.disabled = true

@@ -154,7 +154,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `animation: none !important` in the `@media (prefers-reduced-motion: reduce)`
   block (which also makes one-shots instant) and under
   `:root[data-motion="calm"]`; `test/motion-css.test.ts` checks both lists.
-  `public/motion.js` sets `data-motion` (Settings → Motion: Full or Calm) and
+  `public/motion.js` sets `data-motion` (Settings → General → Motion: Full or Calm) and
   `data-page-hidden` (CSS pauses animations), and gives `scrollIntoView` its
   behaviour. The setting is layout only and never reaches attention.
 - The session panel's Asking you section (#454 A.2) is the Dashboard's one answer surface;
@@ -469,6 +469,21 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   name or hint only suggests the command and never
   outranks the top Open-item match. Answer opens the ask in front on Home (`openAskInInbox`).
 
+- **Settings in groups** (Settings redesign, slice 1). `renderSetup()` draws a list of seven
+  groups, General · Inbox · Google Drive · Opening files · Macs · Agents · Updates
+  (`public/settings-groups.js`: one `role="tablist"` of real buttons, arrow keys, Home and End
+  move, Enter, Space or a click chooses, `aria-selected` on the chosen one), and one group's pane
+  at a time. The choice is kept in `agent-inbox-settings-group` and Settings opens on it; a group
+  this page lacks opens General. A row is a label and a control (`public/settings-rows.js`): a
+  switch is the app's checkbox on the right, Appearance, Motion and Terminal for sessions are
+  segmented radio groups. Hover and focus change colours and outlines only. Deep links select a
+  group (`openSettingsGroup`; Check for Updates… opens Updates), and words that name a place in
+  Settings use the group names. The other Mac's page (`hubMode.local()` false) has only General,
+  Inbox and Google Drive, with the closing line under the list, until slice 2. Setting agents up
+  by hand is in `docs/INSTALL.md` (Set up by hand), not on the page. The width rule turns the
+  list into a row of buttons above the group. Pinned in `test/dom/settings-groups.test.ts` and
+  `test/dom/settings-group-words.test.ts`.
+
 ## Invariants in detail
 
 - **Dashboard focus must not freeze monitoring detail, or the list of asks.** Mount the
@@ -704,7 +719,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   never moves focus, scrolls or reorders under the pointer, and updates are keyed rather than
   rebuilt, so the held-pointer guard keeps working and there is no third render entry.
   `public/motion.js` (`createMotionController`, created at app.js top level before the first
-  render) publishes `data-motion="full|calm"` (Settings → Motion, `agent-inbox-motion` in
+  render) publishes `data-motion="full|calm"` (Settings → General → Motion, `agent-inbox-motion` in
   localStorage, Full by default, unknown values read as Full) and `data-page-hidden` while
   `document.hidden`, under which CSS pauses every animation; a visible but unfocused window
   keeps its motion. Calm turns infinite animations off and keeps one-shots; the OS setting
@@ -796,5 +811,5 @@ These landed after v1 and still hold invariants; the release history itself is i
   The Later section *(#247)* is the other one, for the same reason: Settings → Inbox → Later
   section (`agent-inbox-later-section`, on unless it reads `'false'`) only chooses where
   pinned and snoozed asks are drawn, and repaints at once through `forceRender()`.
-  Settings → Motion *(#302)* (`agent-inbox-motion`, Full unless it reads `'calm'`) is saved
+  Settings → General → Motion *(#302)* (`agent-inbox-motion`, Full unless it reads `'calm'`) is saved
   and repainted the same way, and is equally layout only.

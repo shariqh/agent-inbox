@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
@@ -25,10 +25,6 @@ function open(): Database.Database {
   return db
 }
 
-function targetSelect(): HTMLSelectElement {
-  return document.querySelector('.setup-target') as HTMLSelectElement
-}
-
 async function bootSetup(): Promise<void> {
   await bootApp(open(), {
     viewer: {
@@ -39,105 +35,90 @@ async function bootSetup(): Promise<void> {
   await settle()
 }
 
-describe('one-click agent setup menu', () => {
-  it('offers both hosts, Claude only, and Copilot only while retaining handoff choices', async () => {
+const setUpButton = (): HTMLButtonElement | null => document.querySelector('.agents-setup-btn')
+const agentsText = (): string => document.querySelector('#settings-group-agents')?.textContent ?? ''
+type InstallResult = { ok: boolean; exitCode: number | null; target: string; timedOut: boolean; cancelled?: boolean; output: string }
+const installed = (target: string): InstallResult => ({ ok: true, exitCode: 0, target, timedOut: false, output: `${target} installed` })
+
+// Settings → Agents: one button, Set up agents, which runs the installer for each agent in turn.
+// Setting up by hand (the commands, the instructions, the hooks) is in the guide, not on the page.
+describe('Set up agents (Settings → Agents)', () => {
+  it('in a browser: no button and no command, one line saying where it is done', async () => {
     await bootSetup()
 
-    expect([...targetSelect().options].map((o) => [o.value, o.textContent])).toEqual([
-      ['all', 'Claude Code + Copilot CLI (recommended)'],
-      ['claude', 'Claude Code only'],
-      ['copilot', 'Copilot CLI only'],
-    ])
-    expect(document.querySelector('.setup-run-btn')).toBeNull()
-    expect(document.querySelector('.setup-agent-btn')?.textContent).toBe('Copy prompt for agent')
-    expect(document.querySelector('.setup-command-btn')?.textContent).toBe('Copy terminal command')
-    expect(document.querySelector('.setup-app-note')?.textContent).toMatch(/Electron app/i)
+    expect(setUpButton()).toBeNull()
+    expect(agentsText()).toContain('Set up agents in the Agent Inbox app.')
+    expect(document.querySelector('#setup select.setup-target, #setup .setup-agent-btn, #setup .setup-command-btn')).toBeNull()
+    expect(document.querySelector('#setup pre:not([hidden])')).toBeNull()
   })
 
-  it('runs the selected fixed target through the Electron bridge and paints its result', async () => {
-    const install = vi.fn(async (target: string) => ({
-      ok: true,
-      exitCode: 0,
-      target,
-      timedOut: false,
-      output: `${target} installed`,
-    }))
+  it('runs Claude Code’s fixed target, then Copilot’s, through the Electron bridge and paints what each said', async () => {
+    const install = vi.fn(async (target: string) => installed(target))
     Object.defineProperty(window, 'agentInboxSetup', {
       configurable: true,
       value: { available: async () => true, install },
     })
     await bootSetup()
 
-    const select = targetSelect()
-    select.value = 'copilot'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-    const run = document.querySelector('.setup-run-btn') as HTMLButtonElement
-    expect(run.textContent).toBe('Install Copilot CLI now')
+    const run = setUpButton()!
+    expect(run.textContent).toBe('Set up agents')
     run.click()
     await settle()
 
-    expect(install).toHaveBeenCalledTimes(1)
-    expect(install).toHaveBeenCalledWith('copilot')
-    expect(document.querySelector('.setup-result')?.textContent).toContain('copilot installed')
-    expect(document.querySelector('.setup-result')?.classList.contains('success')).toBe(true)
+    expect(install.mock.calls).toEqual([['claude'], ['copilot']])
+    expect(document.querySelector('.agents-result')?.textContent).toBe('Claude Code: claude installed\n\nCopilot: copilot installed')
+    expect(document.querySelector('.agents-result')?.classList.contains('success')).toBe(true)
+    expect(document.querySelector('.agents-restart')?.textContent).toBe('New sessions load it; running ones keep their build until you restart them.')
   })
 
-  // #216: main proves a reloaded window again, which can finish after this panel was built.
-  it('offers one-click setup the next time Settings opens once main allows this window', async () => {
+  it('a host whose step fails is reported as it is; one that could not run stops the next', async () => {
+    const install = vi.fn(async (target: string): Promise<InstallResult> => (target === 'claude'
+      ? { ok: false, exitCode: 1, target, timedOut: false, output: "install-agents: 'claude' CLI is not installed" }
+      : installed(target)))
+    Object.defineProperty(window, 'agentInboxSetup', { configurable: true, value: { available: async () => true, install } })
+    await bootSetup()
+    setUpButton()!.click()
+    await settle()
+    expect(install.mock.calls).toEqual([['claude'], ['copilot']])
+    expect(document.querySelector('.agents-result')?.textContent).toBe("Claude Code: install-agents: 'claude' CLI is not installed\n\nCopilot: copilot installed")
+    expect(document.querySelector('.agents-result')?.classList.contains('failure')).toBe(true)
+
+    install.mockClear()
+    install.mockImplementationOnce(async (target: string) => ({ ok: false, exitCode: null, target, timedOut: false, cancelled: true, output: 'Agent Inbox is quitting, so setup did not start.' }))
+    setUpButton()!.click()
+    await settle()
+    expect(install.mock.calls).toEqual([['claude']])
+    expect(document.querySelector('.agents-result')?.textContent)
+      .toBe('Claude Code: Agent Inbox is quitting, so setup did not start.\n\nCopilot: not started, because Setup stopped after Claude Code was cancelled.')
+  })
+
+  // #216: main proves a reloaded window again, which can finish after this group was built.
+  it('offers Set up agents the next time Settings opens once main allows this window', async () => {
     let allowed = false
-    const install = vi.fn(async (target: string) => ({
-      ok: true,
-      exitCode: 0,
-      target,
-      timedOut: false,
-      output: `${target} installed`,
-    }))
+    const install = vi.fn(async (target: string) => installed(target))
     Object.defineProperty(window, 'agentInboxSetup', {
       configurable: true,
       value: { available: async () => allowed, install },
     })
     await bootSetup()
-    expect(document.querySelector('.setup-run-btn')).toBeNull()
-    expect(document.querySelector('.setup-app-note')).not.toBeNull()
+    expect(setUpButton()).toBeNull()
+    expect(agentsText()).toContain('Set up agents in the Agent Inbox app.')
 
     allowed = true
     const gear = document.getElementById('gear') as HTMLButtonElement
     gear.click()
     await settle()
-    expect(document.querySelectorAll('.setup-menu')).toHaveLength(1)
-    expect(document.querySelector('.setup-app-note')).toBeNull()
-    const run = document.querySelector('.setup-run-btn') as HTMLButtonElement
-    expect(run.textContent).toBe('Install Claude Code + Copilot CLI now')
-    run.click()
+    expect(agentsText()).not.toContain('Set up agents in the Agent Inbox app.')
+    setUpButton()!.click()
     await settle()
-    expect(install).toHaveBeenCalledWith('all')
+    expect(install.mock.calls).toEqual([['claude'], ['copilot']])
 
-    // Reopening keeps that menu and what it reported.
+    // Reopening keeps one group and what it reported.
     gear.click()
     gear.click()
     await settle()
-    expect(document.querySelectorAll('.setup-menu')).toHaveLength(1)
-    expect(document.querySelector('.setup-result')?.textContent).toContain('all installed')
-  })
-
-  it('copies an agent-ready prompt for the selected target', async () => {
-    const copied: string[] = []
-    const writeText = vi.fn(async (text: string) => { copied.push(text) })
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText },
-    })
-    await bootSetup()
-
-    const select = targetSelect()
-    select.value = 'claude'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-    ;(document.querySelector('.setup-agent-btn') as HTMLButtonElement).click()
-    await settle()
-
-    expect(writeText).toHaveBeenCalledTimes(1)
-    expect(copied[0]).toContain('--target claude')
-    expect(copied[0]).toMatch(/run this setup/i)
+    expect(document.querySelectorAll('#settings-group-agents .agents-status')).toHaveLength(1)
+    expect(document.querySelector('.agents-result')?.textContent).toContain('claude installed')
   })
 })
 
@@ -231,174 +212,58 @@ describe('release mode (issue #74) — truthful Setup API + conditional renderin
     commit: null, builtAt: '2026-07-25T12:00:00.000Z', head: null, repoRoot: null, drift: 'release', version: '1.2.3',
   })
 
-  const advancedHeaders = (): string[] =>
-    [...document.querySelectorAll('#setup .setup-block h3')].map((h) => h.textContent ?? '')
+  /** Settings → Agents in a release build: no command, no path from the bundle, nothing to copy. */
+  const noCommands = (...paths: string[]): void => {
+    expect(document.querySelector('#setup pre:not([hidden]), #setup .copy-btn, #setup .setup-command-preview')).toBeNull()
+    for (const path of paths) expect(document.body.textContent).not.toContain(path)
+    expect(document.querySelector('#setup')!.textContent).not.toMatch(/Advanced ·|claude mcp add|mcpServers/)
+  }
 
-  it('enables one-click install commands once the source payload verifies, but withholds manual MCP/hook commands until a runtime is installed', async () => {
-    const { setupInfoPath, runtimeRoot, payloadDir, digest } = releaseBundle()
+  it('says the runtime is not installed yet, and shows no command for it', async () => {
+    const { setupInfoPath, runtimeRoot, payloadDir } = releaseBundle()
     await bootApp(open(), {
       viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
     })
     await settle()
-
-    const headers = advancedHeaders()
-    expect(headers.some((h) => h.includes('Claude Code'))).toBe(false)
-    expect(headers.some((h) => h.includes('Copilot MCP config'))).toBe(false)
-    expect(headers.some((h) => h.includes('backstop hooks'))).toBe(false)
-    // The shared-instructions snippet is not runtime-gated — it still renders.
-    expect(headers.some((h) => h.includes('Manual shared instructions'))).toBe(true)
-
     expect(document.body.textContent).toContain('Run setup below to install')
-
-    // The embedded-installer one-click commands ARE truthful and populated —
-    // running them is what installs the runtime, so they don't wait for it.
-    const agent = document.querySelector('.setup-agent-btn') as HTMLButtonElement
-    const terminal = document.querySelector('.setup-command-btn') as HTMLButtonElement
-    expect(agent.disabled).toBe(false)
-    expect(terminal.disabled).toBe(false)
-    const preview = document.querySelector('.setup-command-preview')?.textContent ?? ''
-    expect(preview).toContain(payloadDir)
-    expect(preview).toContain('--runtime-source')
-    expect(preview).toContain(`sha256:${digest}`)
-    expect(preview).toContain(join(payloadDir, 'scripts', 'install-agents.sh'))
+    noCommands(payloadDir)
   })
 
   it.each([
     ['wrong product', { product: 'other-runtime' }],
     ['package version mismatch', { packageVersion: '9.9.9' }],
     ['Node 23', { nodeVersion: 'v23.11.0' }],
-    ['Node 25', { nodeVersion: 'v25.0.0' }],
-    ['malformed ABI', { nodeModulesAbi: 'invalid' }],
-    ['wrong ABI', { nodeModulesAbi: '999' }],
     ['missing MCP entrypoint', { omitEntrypoint: 'dist/mcp-server.js' }],
-    ['missing hook entrypoint', { omitEntrypoint: 'dist/hook-cli.js' }],
-    ['missing watch entrypoint', { omitEntrypoint: 'dist/watch-cli.js' }],
     ['missing installer', { omitFile: 'scripts/install-agents.sh' }],
-    ['missing runtime verifier', { omitFile: 'scripts/runtime-payload.mjs' }],
-    ['missing config helper', { omitFile: 'scripts/runtime-config.mjs' }],
-    ['missing filesystem adapter', { omitFile: 'scripts/setup-filesystem.cjs' }],
-    ['missing setup lock helper', { omitFile: 'scripts/setup-lock.sh' }],
-    ['missing rollback step helper', { omitFile: 'scripts/run-isolated.mjs' }],
-  ])('withholds source and manual commands for %s', async (_label, override) => {
+  ])('shows no path from a source payload that does not verify: %s', async (_label, override) => {
     const { setupInfoPath, runtimeRoot, payloadDir } = releaseBundle(override)
     await bootApp(open(), {
       viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
     })
     await settle()
-
-    expect((document.querySelector('.setup-agent-btn') as HTMLButtonElement).disabled).toBe(true)
-    expect((document.querySelector('.setup-command-btn') as HTMLButtonElement).disabled).toBe(true)
-    expect(document.body.textContent).not.toContain(payloadDir)
-    const headers = advancedHeaders()
-    expect(headers.some((h) => h.includes('Claude Code'))).toBe(false)
-    expect(headers.some((h) => h.includes('Copilot MCP config'))).toBe(false)
+    noCommands(payloadDir)
   })
 
-  it.each([
-    ['installer bytes', (payloadDir: string) => writeFileSync(join(payloadDir, 'scripts', 'install-agents.sh'), '#!/bin/bash\necho tampered\n')],
-    ['verifier helper bytes', (payloadDir: string) => writeFileSync(join(payloadDir, 'scripts', 'runtime-payload.mjs'), '// tampered\n')],
-    ['native addon bytes', (payloadDir: string) => writeFileSync(join(payloadDir, 'node_modules', 'better-sqlite3', 'build', 'Release', 'better_sqlite3.node'), 'tampered\n')],
-    ['an extra file', (payloadDir: string) => writeFileSync(join(payloadDir, 'extra.js'), 'extra\n')],
-    ['a mode change', (payloadDir: string) => chmodSync(join(payloadDir, 'scripts', 'install-agents.sh'), 0o755)],
-    ['a manifest symlink', (payloadDir: string) => {
-      const manifest = join(payloadDir, 'runtime-manifest.json')
-      const outsideDir = scratchDir('release-manifest-outside-')
-      dirs.push(outsideDir)
-      const outside = join(outsideDir, 'runtime-manifest.json')
-      writeFileSync(outside, readFileSync(manifest))
-      rmSync(manifest)
-      symlinkSync(outside, manifest)
-    }],
-  ])('withholds one-click commands when the source has %s', async (_label, tamper) => {
-    const { setupInfoPath, runtimeRoot, payloadDir } = releaseBundle()
-    tamper(payloadDir)
-    await bootApp(open(), {
-      viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
-    })
-    await settle()
-
-    expect((document.querySelector('.setup-agent-btn') as HTMLButtonElement).disabled).toBe(true)
-    expect((document.querySelector('.setup-command-btn') as HTMLButtonElement).disabled).toBe(true)
-    expect(document.querySelector('.setup-command-preview')?.textContent).toMatch(/not available yet/)
-    expect(document.body.textContent).not.toContain(payloadDir)
-  })
-
-  it('exposes valid direct commands and enables copy actions once the exact installed runtime validates', async () => {
+  it('shows no command once the exact installed runtime validates: the guide has them', async () => {
     const { setupInfoPath, runtimeRoot, payloadDir, runtimeId } = releaseBundle()
-    // Install: copy the whole verified payload tree into runtimeRoot/<runtimeId>,
-    // exactly as scripts/runtime-payload.mjs's installRuntime() does — the
-    // installed manifest is therefore byte-identical to the source manifest.
     const dir = join(runtimeRoot, runtimeId)
     cpSync(payloadDir, dir, { recursive: true })
-
     await bootApp(open(), {
       viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
     })
     await settle()
-
-    const headers = advancedHeaders()
-    expect(headers.some((h) => h.includes('Claude Code'))).toBe(true)
-    expect(headers.some((h) => h.includes('Copilot MCP config'))).toBe(true)
-    expect(headers.some((h) => h.includes('backstop hooks'))).toBe(true)
     expect(document.body.textContent).not.toContain('has not been installed yet')
-
-    const claudeBlockText = [...document.querySelectorAll('#setup .setup-block')]
-      .find((b) => b.querySelector('h3')?.textContent?.includes('Claude Code'))?.textContent ?? ''
-    expect(claudeBlockText).toContain('claude mcp add')
-    expect(claudeBlockText).toContain(join(dir, 'bin', 'node'))
-    expect(claudeBlockText).toContain(join(dir, 'dist', 'mcp-server.js'))
+    noCommands(dir, payloadDir)
+    expect([...document.querySelectorAll<HTMLAnchorElement>('#settings-group-agents a')].map((a) => a.textContent)).toEqual(['Set up by hand'])
   })
 
-  it('withholds manual commands when an installed manifested file is tampered', async () => {
-    const { setupInfoPath, runtimeRoot, payloadDir, runtimeId } = releaseBundle()
-    const dir = join(runtimeRoot, runtimeId)
-    cpSync(payloadDir, dir, { recursive: true })
-    writeFileSync(join(dir, 'dist', 'mcp-server.js'), '// tampered installed mcp\n')
-
-    await bootApp(open(), {
-      viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
-    })
-    await settle()
-
-    const headers = advancedHeaders()
-    expect(headers.some((h) => h.includes('Claude Code'))).toBe(false)
-    expect(headers.some((h) => h.includes('Copilot MCP config'))).toBe(false)
-    expect(headers.some((h) => h.includes('backstop hooks'))).toBe(false)
-  })
-
-  it('rejects a supplied but empty sha256 digest instead of treating it as unbound', async () => {
-    const { setupInfoPath, runtimeRoot, payloadDir, runtimeId } = releaseBundle()
-    cpSync(payloadDir, join(runtimeRoot, runtimeId), { recursive: true })
-    const info = JSON.parse(readFileSync(setupInfoPath, 'utf8')) as {
-      runtimePayloads: Record<string, { path: string; digest: string }>
-    }
-    info.runtimePayloads['darwin-arm64']!.digest = 'sha256:'
-    writeFileSync(setupInfoPath, JSON.stringify(info))
-
-    await bootApp(open(), {
-      viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
-    })
-    await settle()
-
-    const headers = advancedHeaders()
-    expect(headers.some((h) => h.includes('Claude Code'))).toBe(false)
-    expect(headers.some((h) => h.includes('Copilot MCP config'))).toBe(false)
-    expect((document.querySelector('.setup-command-btn') as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it('never trusts or renders an unverifiable runtime-source path — missing manifest, corrupt payload, or no runtime installed', async () => {
-    // A bundle whose darwin-arm64 payload directory exists but has no
-    // runtime-manifest.json at all — a corrupt/incomplete download, not a
-    // dev/legacy bundle. The source must not verify, and nothing about that
-    // directory may leak into a "success-shaped" command.
+  it('never renders an unverifiable runtime-source path — a payload with no manifest', async () => {
     const bundleDir = scratchDir('release-bundle-broken-')
     const runtimeRoot = scratchDir('release-runtime-root-broken-')
     dirs.push(bundleDir, runtimeRoot)
     const payloadDir = join(bundleDir, 'runtime', 'darwin-arm64')
     mkdirSync(join(payloadDir, 'scripts'), { recursive: true })
     writeFileSync(join(payloadDir, 'scripts', 'install-agents.sh'), '#!/bin/bash\necho noop\n')
-    // No runtime-manifest.json staged — the digest below is fabricated and
-    // can never be verified against real bytes.
     const setupInfoPath = join(bundleDir, 'setup-info.json')
     writeFileSync(setupInfoPath, JSON.stringify({
       schema: 2,
@@ -406,26 +271,12 @@ describe('release mode (issue #74) — truthful Setup API + conditional renderin
       builtAt: '2026-07-25T12:00:00.000Z',
       runtimePayloads: {
         'darwin-arm64': { path: 'runtime/darwin-arm64', digest: `sha256:${'0'.repeat(64)}` },
-        'darwin-x64': { path: 'runtime/darwin-arm64', digest: `sha256:${'d'.repeat(64)}` },
       },
     }))
-
     await bootApp(open(), {
       viewer: { setupInfoPath, stamp: releaseStamp, runtimeHostKey: 'darwin-arm64', runtimeRoot },
     })
     await settle()
-
-    const agent = document.querySelector('.setup-agent-btn') as HTMLButtonElement
-    const terminal = document.querySelector('.setup-command-btn') as HTMLButtonElement
-    expect(agent.disabled).toBe(true)
-    expect(terminal.disabled).toBe(true)
-    expect(document.querySelector('.setup-command-preview')?.textContent).toMatch(/not available yet/)
-    expect(document.body.textContent).not.toContain(payloadDir)
-    expect(document.body.textContent).not.toContain(runtimeRoot)
-
-    const headers = advancedHeaders()
-    expect(headers.some((h) => h.includes('Claude Code'))).toBe(false)
-    expect(headers.some((h) => h.includes('Copilot MCP config'))).toBe(false)
-    expect(headers.some((h) => h.includes('backstop hooks'))).toBe(false)
+    noCommands(payloadDir, runtimeRoot)
   })
 })

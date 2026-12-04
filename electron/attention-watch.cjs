@@ -317,7 +317,7 @@ function lostHubText(connection) {
   return {
     title: `Agent Inbox — can't reach ${label}`,
     body: connection?.state === 'refused' && connection?.reason === 'refused'
-      ? `${label} no longer accepts this Mac. Pair it again in Settings → Use another Mac's Inbox.`
+      ? `${label} no longer accepts this Mac. Pair it again in Settings → Macs.`
       : `New asks from ${label} will not show on this Mac until it is back. Agent Inbox keeps trying.`,
   }
 }

@@ -81,7 +81,7 @@ Later PRs add their files to the globs.
   `remote-entry-state.json`. Only `remote-entry.cjs` requires it.
 - `electron/remote-entry-ipc.cjs` (PR 2d): the hub controller's channels, what the panel draws,
   the notifications, Open at login and the quit; `electron/main.cjs` makes one controller per run;
-  `agentInboxRemoteEntry` in `electron/setup-preload.cjs`; Settings → Other devices in
+  `agentInboxRemoteEntry` in `electron/setup-preload.cjs`; Settings → Macs in
   `public/remote-settings.js`, with its words in `public/remote-words.js` ("The hub's Settings
   panel", below).
 - `electron/remote-connect.cjs` (PR 3a): the other side, for main on the connecting Mac: the
@@ -92,7 +92,7 @@ Later PRs add their files to the globs.
   preload `electron/remote-preload.cjs`, the offline page `electron/remote-offline.html` (with its
   `.js` and `.css`), the `agentInboxDesk` and `agentInboxConnect` bridges, the View menu items and
   the wiring in `electron/main.cjs` ("The hub view", below).
-- PR 3c: the connecting Mac's screens under `public/`: Settings → Use another Mac's Inbox
+- PR 3c: the connecting Mac's screens under `public/`: Settings → Macs
   (`public/connect-settings.js`), the strip that says whose Inbox is on screen
   (`public/hub-strip.js`) and the page's hub mode (`public/hub-mode.js`) ("The connecting Mac's
   screens", below).
@@ -101,7 +101,7 @@ Later PRs add their files to the globs.
   from the hub", below).
 - `electron/desk-open.cjs` (PR 4b): Open desk, a session's tmux desk on the hub opened in the
   connecting Mac's terminal, with its page part in `public/desk-open.js` and its command in
-  Settings → Use another Mac's Inbox ("Open desk", below).
+  Settings → Macs ("Open desk", below).
 - #637: updating the hub from the connecting Mac. On the hub, the viewer's relay
   `src/remote-update.ts` and main's `electron/remote-update.cjs`; on the connecting Mac,
   `electron/hub-update.cjs` and a block in `public/connect-settings.js` ("Updating the hub from
@@ -118,7 +118,7 @@ Later PRs add their files to the globs.
 - The design's `{host}` and `{target}` placeholders and a stored SSH host: the owner types the host
   into the command.
 
-So the entry is off until the owner switches it on in Settings → Other devices on the hub. With no
+So the entry is off until the owner switches it on in Settings → Macs on the hub. With no
 device in it, every request but pairing is refused. Any local process on the hub can still make a
 pairing code: the owner token is not a secret from local processes (below).
 
@@ -723,7 +723,7 @@ and calls it with nothing.
 
 **Notifications.** Native notifications, as plain text, about "your other Macs". Each is worded from
 the same family as the panel's status line: a pause says "Paused: <why>. Open Settings → Other
-devices to see what to do."; a stop says "<Why>. Open Settings → Other devices to see what to
+devices to see what to do."; a stop says "<Why>. Open Settings → Macs to see what to
 do."; a resume, a pairing ("<label> can now use this Inbox.") and a change outside the app have
 their own words. A pause, a stop or a resume is quieted only when it is the same kind and reason as
 the last one shown, less than 10 minutes ago; a resume between two pauses lets the second through,
@@ -1197,6 +1197,25 @@ never crosses:
   preload asks `connection()` again and calls back with that.
 - `retry()` → a promise of `{ ok }`. Main takes it only from the offline file: it kicks the
   controller (the node check and a probe at once) and loads the hub page if the hub is online.
+- `openSettings()` (Settings slice 2) → a promise of `{ ok: true }` or `{ ok: false, reason }`,
+  `reason` one of `unavailable`, `bad_request`, `no_gesture` or `failed`. Main's
+  `agent-inbox:desk-open-settings` takes it only from the top frame on the hub's own page, while the
+  hub is on top, with no argument, and spends the view's fresh press (`takeGesture`); then it does
+  what Settings… does (`showSettings`): This Mac's page comes forward with Settings open, and closing
+  them shows the hub again. The page asks from `showPanel('setup')`, so the gear and G S both take it
+  (`public/this-mac-settings.js`), and opens its own Settings on any refusal or when the member is
+  missing (an older app).
+- `preferences()` and `onPreferences(callback)` (Settings slice 2) → this Mac's six view
+  preferences (`theme`, `motion`, `sort`, `later`, `groupPlans`, `copy`), each rebuilt from its own
+  list, or null. Read only: the local page reports them through `agentInboxConnect.setViewPreferences`,
+  main checks each value against its list and keeps the last good set in memory, and
+  `agent-inbox:desk-preferences` answers the top frame on the hub's own page only. The change message
+  (`agent-inbox:desk-preferences-changed`) carries nothing; the preload asks again. As it loads, the
+  preload also asks `agent-inbox:desk-preferences-seed` synchronously (the one `ipcMain.on` channel,
+  same rule) and writes the six into the page's `localStorage` in the page's own formats, so the
+  page's first paint already has this Mac's appearance. The page applies them as the Settings
+  handlers do (`public/view-preferences.js`, `applyViewPreferences` in `app.js`) and has no way to
+  write them back.
 
 Main answers `agent-inbox:desk-connection` and `agent-inbox:desk-retry` only
 when `trustedDeskSender` holds, checked on every call from `event.sender` and `event.senderFrame`:
@@ -1229,6 +1248,9 @@ Open desk is offered only in the hub's page. It also gains
   `view()` again.
 - `setDeskCommand({ id, command })` (PR 4b) → `{ ok: true }` or `{ ok: false, reason }`; exactly
   those two keys, both text. Main shows the command in a native dialog before it stores it.
+- `setViewPreferences({ theme, motion, sort, later, groupPlans, copy })` (Settings slice 2) →
+  `{ ok: true }`; exactly those six keys, each on its list. The page calls it at start and after each
+  of the six Settings changes; main tells the hub's page when a value changed.
 
 The preload checks each argument and rebuilds each answer field by field. Main
 (`registerHubIpc`) answers these four channels only for the viewer this app started and owns
@@ -1278,7 +1300,7 @@ and by the other Mac's page for `retrying`:
 | `refused` | Not connected (every refused reason: the other Mac may still list this one) |
 | not known | Checking… |
 
-**Settings → Use another Mac's Inbox** (`public/connect-settings.js`, `renderConnectSettings`,
+**Settings → Macs** (`public/connect-settings.js`, `renderConnectSettings`,
 called from `renderSetup` after Other devices). Drawn only where `window.agentInboxConnect` exists
 and `agentInboxDesk.connection()` answers `{ mode: 'local' }`: a missing desk, one that answers null
 or throws, and the hub's page draw nothing and ask main nothing. One state at a time, from
@@ -1289,7 +1311,7 @@ lands after a newer one is dropped.
 |---|---|
 | `available: false` | one sentence: macOS only (when `navigator.platform` is not a Mac), else that another Agent Inbox viewer is running, so this window can't use another Mac's Inbox: quit it, then reopen Agent Inbox (the hub panel's sentence for the same case is the model; main answers both the same way) |
 | no hub, `keychain: false` (only after a connect found the Keychain unusable) | one sentence about the Keychain (unlock, choose Allow if macOS asks); no form |
-| no hub | **Address** (placeholder `mac-name.tail1234.ts.net`), **Code** and **Connect**, and one line of help naming Settings → Other devices → Add a Mac on the other Mac; a saved file's `problem` is said above it, and `newer_schema` hides the form, since that file is never written |
+| no hub | **Address** (placeholder `mac-name.tail1234.ts.net`), **Code** and **Connect**, and one line of help naming Settings → Macs → Add a Mac on the other Mac; a saved file's `problem` is said above it, and `newer_schema` hides the form, since that file is never written |
 | no hub, `problem: 'forget_not_saved'` (main's answer after a disconnect whose write failed) | "This Mac has stopped using the other Mac's Inbox, but couldn't save that. Connecting a Mac will try again.", with the form |
 | connecting or disconnecting | every input and button disabled, and "Connecting…" or "Disconnecting…"; main may store the hub before `connect()` answers, but the form stays until it does |
 | a refusal | one sentence per reason, with what to do next; the fields keep what was typed |
@@ -1544,7 +1566,7 @@ controller's active hub). `open({ session })` runs these checks in order, each w
    through chat resume's `writePrivateScript` with its own name pattern (`O_EXCL | O_NOFOLLOW`, a
    real directory this user owns, day-old scripts of that pattern swept). A write failure is
    `failed`.
-8. `openInTerminal` opens it in Settings → Terminal's app, as chat resume does: not opened is
+8. `openInTerminal` opens it in Settings → Opening files's app, as chat resume does: not opened is
    `terminal_failed`; opened after falling back to Terminal is `{ ok: true, notice }`.
 
 Nothing from the hub but the pattern-checked desk reaches the command, and the script holds only the
@@ -1558,7 +1580,7 @@ pattern-checked desk and a session id: beside the place on a card and on a Quiet
 never reaches the card), and in the session panel before Copy attach command. While an open runs the
 button is disabled; then it says "Opened" for 1.5 seconds (with the fallback notice when there is
 one), or a refusal's one sentence sits beside it for 6 seconds, as text. On This Mac's page and in
-a browser, nothing changes. Settings → Use another Mac's Inbox gains, while a Mac is connected, an
+a browser, nothing changes. Settings → Macs gains, while a Mac is connected, an
 "Open desk" block: a sentence naming the label, an example (`ssh -t my-mac {attach}`), the field,
 Save, Remove when one is saved, and a line saying Open desk appears on each session in that Mac's
 Inbox.
@@ -1572,7 +1594,7 @@ DOM tests in `test/dom/desk-open.test.ts`, `agents-home.test.ts`, `dashboard-foc
 
 ## Updating the hub from another Mac (#637)
 
-The hub is often a Mac nobody sits at. From the connecting Mac, Settings → Use another Mac's Inbox
+The hub is often a Mac nobody sits at. From the connecting Mac, Settings → Macs
 shows the hub's version and, when the hub's own update controller has verified a newer release, one
 button, **Update <label>**. The hub does the whole update itself, through the update controller it
 already has (`updates.md`): download, verify, install, restart. No schedule and no automatic install.
@@ -1700,7 +1722,7 @@ change and when Settings opens. The label is the other Mac's text, set as text o
 connecting Mac offers nothing and says "<label> runs an older Agent Inbox that can't be updated from
 here. Update it once on <label>: Agent Inbox → Check for Updates…". A 403 from a hub that is not
 older says "<label> didn't accept this Mac's request. Check that this Mac is still listed under
-Settings → Other devices on <label>." (also when a start answers `refused`). A connecting Mac older
+Settings → Macs on <label>." (also when a start answers `refused`). A connecting Mac older
 than the hub never asks.
 
 Tests: `test/remote-update.test.ts` (the relay, main's report route, and both routes through the
@@ -1714,6 +1736,52 @@ the notification), `test/hub-update.test.ts`, `test/hub-view.test.ts` and `test/
 Not checked without the real app: an update started from the connecting Mac end to end, the native
 notification, macOS's behaviour while the bundle is replaced with nobody at the hub, and how long
 the connecting Mac takes to see the hub again.
+
+## The hub's Google Drive in This Mac's own Settings (Settings slice 2)
+
+A Mac that shows another Mac's Inbox (the hub) has one Settings, its own, and its Google Drive group has two blocks:
+**<hub>'s Inbox** and **This Mac's Inbox**. This Mac's page runs on `127.0.0.1`, another origin from the hub with no device
+header, so it cannot call the hub's `/api/shared-location` routes the way the hub's own page does. It asks this Mac's main.
+
+**The channel.** `agent-inbox:connect-hub-shared`, on `agentInboxConnect` (`hubShared(id, action, body?)`), is answered
+only for the owned local page (`owned()`: after `settled()`, a controller, `isOwned`); the hub view has no such member and its
+sender is refused. The page names a hub id, one of five action words (`status`, `connect`, `finish`, `disconnect`,
+`projects`) and at most one body. The preload sends a fresh copy of exactly the hub's body shape for that word and rebuilds
+the answer field by field; main (`electron/hub-shared.cjs`) checks all of it again.
+
+**What main does** (`createHubShared`, on the pattern of `hub-update.cjs` and `hub-files.cjs`), in this order, each with its own
+reason word: the request is one of the five with exactly the hub's body (`bad_request`, nothing sent; the body is rebuilt with the
+rules of `src/shared-location.ts`: `{}`, `{ state, code }` or `{ state, error }` by the hub's expressions, `{ all, names }` of up to 200
+names without a reserved one); the id is the hub the connection has now (`not_found`, checked again after any wait, since the hub can be
+replaced meanwhile); the connection sees it online (`unreachable`) and on 3.3.0 or newer (`old_hub`: the browser sign-in with the app's
+own client arrived in 3.3.0, the routes alone in 3.2.0); no other call in flight and fewer than 60 in the last minute (`too_many`);
+then at least 500 ms since the last, which it waits out. The request goes through the connection's `hubFetch` only: the hub's origin,
+the device header added there, `redirect: 'error'`, a 20 second timeout; a POST carries `Origin` of exactly the hub's origin and
+`Content-Type`, nothing else; the route is read from a fixed table by the word, never from the page. A 403 is `old_hub` when the
+connection probed the hub older than 3.3.0, else `not_paired`. Only an answer with the hub's marker is read (`unreachable` otherwise),
+at most 256 KB, rebuilt field by field: a state the page knows, counts as non-negative safe integers, an email up to 320 characters, a
+folder only `https`, failure, pause and problem words from the page's own lists (`refused` for any other), at most 200 names. A refusal
+word the hub sends is kept only when the page has a sentence for it. A refusal logs `hub-shared: <word>` and nothing else.
+
+**What never crosses.** The device secret stays inside `hubFetch`. The gate secret of this Mac's own listener is not reachable from the
+module and is never sent to the hub (the hub's remote entry takes the pairing as the key). The hub's tokens and the PKCE verifier stay
+on the hub; the authorization code goes only as the body of `finish`, from the page that received it from this Mac's own browser
+sign-in (`agentInboxShared` begin, open and cancel, unchanged: it accepts only Google's address for this Mac's own client).
+
+**The page** (`public/shared-settings.js`, `public/hub-shared-fetch.js`). `renderSharedSettings` keeps no module state: each block has
+its own id, its checkbox ids, its gate secret and its reads, and the blocks share who holds the sign-in wait (the other block's Connect
+is off meanwhile, and Cancel on a sign-in another Mac started does not end this Mac's wait). The hub's block is given
+`hubSharedFetch(hubId)`, which maps the five routes to the five words, one call at a time. This Mac's own block is the full block while
+its own Drive is connected, needs to connect again or is signing in, and otherwise one line, "This Mac's own Inbox is empty. Connect it
+only if you use it." (no cards and no plans on this Mac's page) or "This Mac's own Inbox isn't connected.", with a small Connect. The
+group is drawn again when the connection changes to another hub or none (`agentInboxConnect.onChange`); a change that leaves the same hub
+reads both blocks again. With no hub in use it is the single block of slice 1.
+
+**The hub's project names.** The hub's status gains `projects.open`: the sorted names of the projects of its open questions, notes and
+hand-offs and its active plans, without closed or reserved ones, at most 200, each a name the projects route takes. The paired Mac's
+Settings offers them to tick beside the chosen ones. A 3.3 hub lacks the field and the block offers only its chosen names.
+
+The hub's own page keeps its Settings as slice 1 left them, for a paired app older than this change.
 
 ## Opening a card's files from another Mac (#634)
 
@@ -2133,7 +2201,7 @@ fragment, whose `client_id` is exactly this app's and `redirect_uri` exactly thi
 43 to 128 base64url characters, `access_type=offline` and `prompt=consent`: exactly these nine
 parameters, each once, and no other (an extra `prompt=none` or `response_mode` could change what
 Google does); else `bad_url`, the wait ends and nothing opens. It opens the address itself, through
-the app's web-link opener, so Settings → Links holds, never in an embedded window. A Links rule that
+the app's web-link opener, so Settings → Opening files holds, never in an embedded window. A Links rule that
 names a browser app puts the address on a command line (`/usr/bin/open -a <app> -- <address>`), and
 that gains another program nothing: the answer comes back only through a link opened in this
 person's own login session, and a code is useless without the verifier. **The link**: macOS delivers
@@ -2250,7 +2318,7 @@ owner's decision of 2026-11-30 the five are on `REMOTE_ROUTES`, and the remote a
 is asked; the remote app never holds the gate secret, and an unpaired request is refused at the
 gate. The page there asks for no secret. The files route is on `REMOTE_ROUTES` too.
 
-**The screens.** Settings → Shared location (`public/shared-settings.js`) is drawn on this Mac's page
+**The screens.** Settings → Google Drive (`public/shared-settings.js`) is drawn on this Mac's page
 and, headed "Shared location for <name>", on a paired Mac before its "Other settings" note: Connect
 Google Drive (in a build that can't sign in, only "This build can’t connect to Google Drive.
 The released Mac app can." and no control; a sign-in to renew shows "Google needs you to connect

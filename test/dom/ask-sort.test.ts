@@ -416,7 +416,7 @@ const NEWEST_ORDER = ['new question', 'middle approval', 'old question']
 const OLDEST_ORDER = ['old question', 'middle approval', 'new question']
 
 function defaultSortSelect(): HTMLSelectElement {
-  const select = document.querySelector<HTMLSelectElement>('#setup select[aria-label="Default sort order"]')
+  const select = document.querySelector<HTMLSelectElement>('#setup select[aria-label="Order"]')
   if (!select) throw new Error('default sort setting not rendered')
   return select
 }

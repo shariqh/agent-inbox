@@ -6964,6 +6964,27 @@ export function sharedDayLeft(db: Database.Database, day: string): { files: numb
   return { files: SHARED_DAY_FILES - (fresh ? 0 : s.day_count), bytes: SHARED_DAY_BYTES - (fresh ? 0 : s.day_bytes) }
 }
 
+/** The most open projects the status lists, and the longest name: the projects route's own limits. */
+const OPEN_PROJECTS_MAX = 200
+const PROJECT_NAME_MAX = 200
+
+/**
+ * The projects of the open cards the page shows (open questions, notes and hand-offs) and of the active plans, sorted, without a
+ * closed or reserved project, for the status route: the paired Mac's Settings offers them to tick, since the hub has no route that
+ * lists them. A name the projects route would refuse (empty, over 200 characters, a control character) is left out; the list stops at 200.
+ */
+export function openProjects(db: Database.Database): string[] {
+  const rows = db.prepare(
+    `SELECT project FROM items WHERE status = 'open' AND (kind IN ('question', 'note') OR (kind = 'done' AND handoff = 1))
+     UNION SELECT project FROM boards WHERE status = 'active' ORDER BY project`,
+  ).all() as Array<{ project: string }>
+  const closed = new Set(closedProjects(db))
+  return rows.map((r) => r.project)
+    .filter((name) => name.length >= 1 && name.length <= PROJECT_NAME_MAX && !/[\u0000-\u001f\u007f]/.test(name) && !isReservedProject(name) && !closed.has(name))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, OPEN_PROJECTS_MAX)
+}
+
 /** The cards whose files may be copied: open items not written by a hook, and rows of active plans, of projects turned on and not reserved. */
 export function listSharedCandidates(db: Database.Database): { items: Item[]; rows: Array<{ row: BoardRow; board: Board }> } {
   return db.transaction(() => {

@@ -341,11 +341,11 @@ function installedDriverRuntime({ runtimeRoot, selection, platform = process.pla
       ? {
           ...(err.code === 'not-found' ? { notInstalled: true } : {}),
           error: `This app's v${selection.packageVersion} runtime is not installed yet. Setup installs it only while it `
-            + 'registers Claude Code or Copilot CLI to this app (Settings → Setup), never over a source checkout or a '
+            + 'registers Claude Code or Copilot CLI to this app (Settings → Agents), never over a source checkout or a '
             + "custom registration. If your agents run from a checkout, start sessions from that checkout's own build: "
             + 'npm run build, then npm run electron.',
         }
-      : { error: `The installed v${selection.packageVersion} runtime failed integrity verification: reinstall it from Settings → Setup.` }
+      : { error: `The installed v${selection.packageVersion} runtime failed integrity verification: reinstall it from Settings → Agents.` }
   }
 }
 

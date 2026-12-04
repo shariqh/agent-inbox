@@ -1,4 +1,4 @@
-// Settings → Other devices, main's half (#617, PR 2d): electron/remote-entry-ipc.cjs gates the
+// Settings → Macs (sharing this Inbox), main's half (#617, PR 2d): electron/remote-entry-ipc.cjs gates the
 // channels like Settings → Links, builds what the panel draws from the hub controller, shows the
 // notifications, guards the login item and stops the controller on quit; electron/main.cjs wires
 // it, and electron/setup-preload.cjs's agentInboxRemoteEntry rebuilds every answer. No Electron
@@ -479,11 +479,11 @@ describe('notifications', () => {
     n.onOutsideChange()
     await flush()
     expect(shown).toEqual([
-      { title: 'Agent Inbox paused sharing with your other Macs', body: 'Paused: Tailscale Funnel is on for this Mac. Open Settings → Other devices to see what to do.' },
-      { title: 'Agent Inbox stopped sharing with your other Macs', body: 'This Mac’s Tailscale name or account changed. Open Settings → Other devices to see what to do.' },
+      { title: 'Agent Inbox paused sharing with your other Macs', body: 'Paused: Tailscale Funnel is on for this Mac. Open Settings → Macs to see what to do.' },
+      { title: 'Agent Inbox stopped sharing with your other Macs', body: 'This Mac’s Tailscale name or account changed. Open Settings → Macs to see what to do.' },
       { title: 'Agent Inbox is sharing with your other Macs again', body: '' },
       { title: 'A Mac was paired', body: '<b>laptop</b> can now use this Inbox.' },
-      { title: 'Agent Inbox’s sharing settings were changed outside the app', body: 'Open Settings → Other devices to review.' },
+      { title: 'Agent Inbox’s sharing settings were changed outside the app', body: 'Open Settings → Macs to review.' },
     ])
     expect(changed).toHaveBeenCalledTimes(5)
   })
@@ -505,8 +505,8 @@ describe('notifications', () => {
         const why = words.familyWords(words.reasonFamily('stop', reason), { port: 4320 }).why
         expect(shown, reason).toHaveLength(1)
         expect(shown[0]!.body, reason).toBe(willResume
-          ? `Paused: ${why}. Open Settings → Other devices to see what to do.`
-          : `${why[0]!.toUpperCase()}${why.slice(1)}. Open Settings → Other devices to see what to do.`)
+          ? `Paused: ${why}. Open Settings → Macs to see what to do.`
+          : `${why[0]!.toUpperCase()}${why.slice(1)}. Open Settings → Macs to see what to do.`)
         expect(shown[0]!.body).not.toMatch(/when Tailscale is ready|your other devices/)
       }
     }
@@ -541,7 +541,7 @@ describe('notifications', () => {
     n.onOutsideChange()
     n.onOutsideChange()
     await flush()
-    expect(shown.map((note) => note.body)).toEqual(['laptop can now use this Inbox.', 'desk can now use this Inbox.', 'Open Settings → Other devices to review.', 'Open Settings → Other devices to review.'])
+    expect(shown.map((note) => note.body)).toEqual(['laptop can now use this Inbox.', 'desk can now use this Inbox.', 'Open Settings → Macs to review.', 'Open Settings → Macs to review.'])
     expect(changed).toHaveBeenCalledTimes(4)
   })
 
@@ -560,7 +560,7 @@ describe('notifications', () => {
     await advance(119_000)
     expect(shown).toEqual([])
     await advance(1_000)
-    expect(shown.map((note) => note.body)).toEqual(['Paused: Tailscale is not running. Open Settings → Other devices to see what to do.'])
+    expect(shown.map((note) => note.body)).toEqual(['Paused: Tailscale is not running. Open Settings → Macs to see what to do.'])
     const later = notifier({ started: true })
     later.n.onStopped('identity_changed', { off: true, willResume: false })
     await flush()

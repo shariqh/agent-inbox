@@ -74,8 +74,16 @@ const DESK_CHANNELS = Object.freeze({
   signInBegin: 'agent-inbox:desk-sign-in-begin',
   signInOpen: 'agent-inbox:desk-sign-in-open',
   signInCancel: 'agent-inbox:desk-sign-in-cancel',
+  // Settings slice 2: This Mac's Settings, asked for by the hub's own page with a fresh press
+  openSettings: 'agent-inbox:desk-open-settings',
+  // Settings slice 2: this Mac's view preferences, read by the hub's own page: asked, or seeded (synchronously,
+  // ipcMain.on) by the preload before the page's scripts run
+  preferences: 'agent-inbox:desk-preferences',
+  preferencesSeed: 'agent-inbox:desk-preferences-seed',
   // main to the hub view only, with nothing in it: the preload asks `connection` again
   changed: 'agent-inbox:desk-changed',
+  // main to the hub view only, with nothing in it: the preload asks `preferences` again
+  preferencesChanged: 'agent-inbox:desk-preferences-changed',
 })
 const CONNECT_CHANNELS = Object.freeze({
   view: 'agent-inbox:connect-view',
@@ -87,11 +95,17 @@ const CONNECT_CHANNELS = Object.freeze({
   // #637: the hub's update as the owned local page shows it, and the request to start it (electron/hub-update.cjs)
   hubUpdate: 'agent-inbox:connect-hub-update',
   hubUpdateStart: 'agent-inbox:connect-hub-update-start',
+  // Settings slice 2: the hub's Google Drive in This Mac's Settings, asked for by the owned local page only (electron/hub-shared.cjs)
+  hubShared: 'agent-inbox:connect-hub-shared',
+  // Settings slice 2: the owned local page's six view preferences, kept by main in memory for the hub's page
+  viewPreferences: 'agent-inbox:connect-view-preferences',
   // main to the owned local page only, with nothing in it
   changed: 'agent-inbox:connect-changed',
 })
 
 const UNAVAILABLE = Object.freeze({ available: false })
+// the longest action word the page may name (electron/hub-shared.cjs has five, the longest of ten characters)
+const SHARED_ACTION_MAX = 32
 
 // ── the rules ──────────────────────────────────────────────────────────────
 
@@ -647,10 +661,10 @@ function createHubView(options) {
     }
   }
 
-  function tellPage(entry) {
+  function tellPage(entry, channel = DESK_CHANNELS.changed) {
     try {
       if (entry.contents.isDestroyed() || !allowNavigation(entry.contents.getURL(), entry.origin, offlineUrl)) return
-      entry.contents.send(DESK_CHANNELS.changed)
+      entry.contents.send(channel)
     } catch {
       // the page is going away
     }
@@ -1016,6 +1030,10 @@ function createHubView(options) {
     pageChanged() {
       if (!destroyed && active !== null) tellPage(active)
     },
+    /** Settings slice 2: this Mac's view preferences changed; the message carries nothing, the preload asks again. */
+    preferencesChanged() {
+      if (!destroyed && active !== null) tellPage(active, DESK_CHANNELS.preferencesChanged)
+    },
     /** Resolves when the partitions being cleared are cleared, or after 5 seconds. */
     cleared: () => Promise.all([...clears]).then(() => undefined),
     trusts: (event) => (active === null ? null : trustedDeskSender(event, active.view, active.origin, offlineUrl)),
@@ -1036,6 +1054,33 @@ function deskCommandInput(args) {
   if (keys.length !== 2 || !keys.includes('id') || !keys.includes('command')) return null
   if (!shortText(given.id, 64) || !shortText(given.command, 4096)) return null
   return { id: given.id, command: given.command }
+}
+
+/**
+ * Settings slice 2: the six view preferences, each with the only values the page has for it (public/theme.js,
+ * public/motion.js, public/rowview.js ASK_SORT_OPTIONS, and three switches).
+ */
+const VIEW_PREFERENCES = Object.freeze({
+  theme: Object.freeze(['light', 'dark', 'system']),
+  motion: Object.freeze(['full', 'calm']),
+  sort: Object.freeze(['priority', 'newest', 'oldest']),
+  later: Object.freeze([true, false]),
+  groupPlans: Object.freeze([true, false]),
+  copy: Object.freeze([true, false]),
+})
+
+/** The six rebuilt, frozen, from exactly one plain object with exactly those keys, each on its list; else null. */
+function viewPreferencesInput(args) {
+  if (args.length !== 1 || !isPlainObject(args[0])) return null
+  const given = args[0]
+  const keys = Object.keys(given)
+  if (keys.length !== Object.keys(VIEW_PREFERENCES).length || !keys.every((key) => Object.hasOwn(VIEW_PREFERENCES, key))) return null
+  const out = {}
+  for (const [key, allowed] of Object.entries(VIEW_PREFERENCES)) {
+    if (!allowed.includes(given[key])) return null
+    out[key] = given[key]
+  }
+  return Object.freeze(out)
 }
 
 /** `{ address, code, replace }` rebuilt from exactly one plain object with those keys and types, else null. */
@@ -1060,9 +1105,12 @@ function connectInput(args) {
  * after its native confirmation. #634: desk-files-available and desk-open-file the same way, passed to
  * `hubFiles()` (electron/hub-files.cjs). The shared location's browser sign-in: desk-sign-in-begin,
  * -open and -cancel the same way, passed to `signIn()` (electron/sign-in.cjs) with the hub view's
- * webContents as the owner; begin also spends the view's fresh press (`takeGesture`).
+ * webContents as the owner; begin also spends the view's fresh press (`takeGesture`). Settings slice 2:
+ * desk-open-settings the same way, with the hub on top and a press, runs `openSettings()` (main's Settings…);
+ * connect-view-preferences takes the owned local page's six view preferences, which desk-preferences and the
+ * synchronous desk-preferences-seed hand to the hub's own page only.
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubFiles = () => null, signIn = () => null }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1110,6 +1158,22 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       return update === null ? { ...UNAVAILABLE } : update[call](id)
     })
   }
+
+  // Settings slice 2: the hub's Google Drive, for the owned local page only. The page names a hub id, one action word and at
+  // most one body; electron/hub-shared.cjs rebuilds the body by the hub's own rules and checks the id against the connection.
+  // A bridge that is not main's own, or a page the app does not own, gets nothing.
+  owned(CONNECT_CHANNELS.hubShared, (args) => {
+    if (args.length < 2 || args.length > 3 || typeof args[0] !== 'string' || !HUB_ID.test(args[0]) || !shortText(args[1], SHARED_ACTION_MAX)) return null
+    return { id: args[0], action: args[1], rest: args.slice(2) }
+  }, async (_controller, { id, action, rest }) => {
+    const shared = hubShared()
+    if (shared === null) return { ...UNAVAILABLE }
+    try {
+      return await shared.call(id, action, rest)
+    } catch {
+      return { ok: false, reason: 'failed' }
+    }
+  })
 
   // the hub's own page only: the offline file, the local page and a sub-frame get nothing
   const deskFor = (event) => {
@@ -1208,6 +1272,51 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       // nothing to end
     }
     return null
+  })
+
+  // Settings slice 2: Settings live on This Mac's page. The hub's own page, while it is on top, may ask for them
+  // once per fresh press (so a page cannot keep the person on Settings); main then does what Settings… does.
+  // `openSettings()` answers false when there is no window to bring forward.
+  ipcMain.handle(DESK_CHANNELS.openSettings, (event, ...args) => {
+    if (args.length !== 0) return { ok: false, reason: 'bad_request' }
+    try {
+      const view = hubView()
+      if (view === null || typeof openSettings !== 'function' || view.trusts(event) !== 'hub' || view.current() === null) return { ok: false, reason: 'unavailable' }
+      if (view.takeGesture(event) === null) return { ok: false, reason: 'no_gesture' }
+      return openSettings() === true ? { ok: true } : { ok: false, reason: 'unavailable' }
+    } catch {
+      return { ok: false, reason: 'failed' }
+    }
+  })
+
+  // Settings slice 2: this Mac's six view preferences, one way. The owned local page reports them (each value
+  // checked against its list here); main keeps the last good set in memory only; the hub's own page reads a fresh
+  // copy and hears, with nothing in the message, when one changed. No channel lets the hub's page write them.
+  let preferences = null
+  owned(CONNECT_CHANNELS.viewPreferences, viewPreferencesInput, (_controller, input) => {
+    const changed = preferences === null || Object.keys(input).some((key) => preferences[key] !== input[key])
+    preferences = input
+    if (changed) {
+      try {
+        hubView()?.preferencesChanged?.()
+      } catch {
+        // a page that is going away reads them when it loads
+      }
+    }
+    return { ok: true }
+  })
+  const preferencesFor = (event, args) => {
+    try {
+      const view = hubView()
+      return args.length === 0 && preferences !== null && view !== null && view.trusts(event) === 'hub' ? { ...preferences } : null
+    } catch {
+      return null
+    }
+  }
+  ipcMain.handle(DESK_CHANNELS.preferences, (event, ...args) => preferencesFor(event, args))
+  // synchronous, for the preload to seed the page's storage before the page's scripts read it: always answered
+  ipcMain.on(DESK_CHANNELS.preferencesSeed, (event, ...args) => {
+    event.returnValue = preferencesFor(event, args)
   })
 
   ipcMain.handle(DESK_CHANNELS.connection, (event, ...args) => {

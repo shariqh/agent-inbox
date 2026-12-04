@@ -398,9 +398,7 @@ describe('a launch’s card and session panel (§3.6, §7, #454)', () => {
 
     // main says Terminal (a saved choice, then a refresh): the titles follow, with no accessible name of their own
     api.available.mockResolvedValue({ owned: true, enabled: true, available: true, canEnable: true, terminal: 'terminal' })
-    const picker = document.querySelector<HTMLSelectElement>('#terminal-setting-select')!
-    picker.value = 'terminal'
-    picker.dispatchEvent(new Event('change', { bubbles: true }))
+    click(document.querySelector('#terminal-settings input[type="radio"][value="terminal"]'))
     await settle()
     // the panel repaints at once; the cards, with the next frame, which a changed launch state forces
     expect(action(LAUNCH, 'take-over')?.title).toBe('Open Terminal on this session again')

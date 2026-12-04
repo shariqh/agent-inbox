@@ -142,14 +142,14 @@ function worktreeProblem({ folder, root, defaultRoot, plan, fsImpl = fs }) {
     return `${folder} is not the top folder of a git repository. Untick New worktree to start in it.`
   }
   if (PATTERN_UNSAFE.test(plan.path)) {
-    return `The worktree folder ${root} has one of ( ) * ? [ ] { } , or \\ in its path. Choose another in Settings → Agent sessions.`
+    return `The worktree folder ${root} has one of ( ) * ? [ ] { } , or \\ in its path. Choose another in Settings → Agents.`
   }
   // a root that holds the folder is fine, unless <root>/<repo> is the folder itself
   if ([root, plan.path].some((dir) => dir === folder || dir.startsWith(`${folder}/`))) {
-    return `The worktree folder ${root} would put the worktree inside this repository. Choose another in Settings → Agent sessions.`
+    return `The worktree folder ${root} would put the worktree inside this repository. Choose another in Settings → Agents.`
   }
   if (!exists(root, fsImpl)) {
-    if (root !== defaultRoot) return `The worktree folder ${root} does not exist. Choose another in Settings → Agent sessions.`
+    if (root !== defaultRoot) return `The worktree folder ${root} does not exist. Choose another in Settings → Agents.`
     // the driver creates the default root, 0700, under the hub's own folder
     const parent = path.dirname(root)
     const why = exists(parent, fsImpl) ? folderProblem(parent, 'The folder', fsImpl) : `${parent} does not exist.`

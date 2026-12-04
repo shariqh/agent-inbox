@@ -2,8 +2,10 @@
 // The ONLY preload of the hub view (#617, PR 3b): the page there comes from another Mac, so it
 // gets one object, `agentInboxDesk`, and nothing else of this app. #634: `filesAvailable` and
 // `openFile`, for a card's file opened as a copy on this Mac. The shared location's browser sign-in:
-// `signInBegin`, `signInOpen` and `signInCancel`, so the browser opens on this Mac. It runs sandboxed and requires
-// nothing but `electron`. Every answer is rebuilt field by field from what main sends, so an
+// `signInBegin`, `signInOpen` and `signInCancel`, so the browser opens on this Mac. Settings slice 2:
+// `openSettings`, for This Mac's Settings, and `preferences` / `onPreferences`, this Mac's six view
+// preferences, read only; they are also seeded into the page's storage before its scripts run. It
+// runs sandboxed and requires nothing but `electron`. Every answer is rebuilt field by field from what main sends, so an
 // unexpected field never crosses. Main answers only this view's top frame on the hub's origin (or
 // the offline file), checked on every call (electron/hub-view.cjs, registerHubIpc).
 const { contextBridge, ipcRenderer } = require('electron')
@@ -44,6 +46,58 @@ function signInAnswer(value) {
 }
 
 const text = (value, max) => typeof value === 'string' && value.length >= 1 && Array.from(value).length <= max && !CONTROL.test(value)
+
+// Settings slice 2: This Mac's Settings, asked for from the hub's page. The fixed words main may answer.
+const SETTINGS_REASONS = new Set(['unavailable', 'bad_request', 'no_gesture', 'failed'])
+function settingsOf(value) {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    if (value.ok === true) return { ok: true }
+    if (value.ok === false && SETTINGS_REASONS.has(value.reason)) return { ok: false, reason: value.reason }
+  }
+  return { ok: false, reason: 'failed' }
+}
+
+// Settings slice 2: this Mac's six view preferences, each with the only values the page has for it, and the key
+// the page keeps each under (public/theme.js, public/motion.js, public/app.js, public/copy-on-select.js)
+const VIEW_PREFERENCES = Object.freeze({
+  theme: Object.freeze(['light', 'dark', 'system']),
+  motion: Object.freeze(['full', 'calm']),
+  sort: Object.freeze(['priority', 'newest', 'oldest']),
+  later: Object.freeze([true, false]),
+  groupPlans: Object.freeze([true, false]),
+  copy: Object.freeze([true, false]),
+})
+const PREFERENCE_KEYS = Object.freeze({
+  theme: 'agent-inbox-theme',
+  motion: 'agent-inbox-motion',
+  sort: 'agent-inbox-default-sort',
+  later: 'agent-inbox-later-section',
+  groupPlans: 'agent-inbox-group-plans',
+  copy: 'agent-inbox-copy-on-select',
+})
+/** The six rebuilt from main's answer, each on its list; null if any is not. */
+function preferencesOf(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const out = {}
+  for (const [key, allowed] of Object.entries(VIEW_PREFERENCES)) {
+    if (!allowed.includes(value[key])) return null
+    out[key] = value[key]
+  }
+  return out
+}
+const askPreferences = () => ipcRenderer.invoke('agent-inbox:desk-preferences').then(preferencesOf, () => null)
+
+// Before the page's own scripts run, so its first paint already has this Mac's appearance: main answers only the
+// hub's own page, and only once the local page has reported. The values are written in the page's own formats.
+try {
+  const seed = preferencesOf(ipcRenderer.sendSync('agent-inbox:desk-preferences-seed'))
+  const storage = seed !== null && typeof window === 'object' && window !== null ? window.localStorage : null
+  if (storage) {
+    for (const [key, name] of Object.entries(PREFERENCE_KEYS)) storage.setItem(name, String(seed[key]))
+  }
+} catch {
+  // the page reads its own storage, and asks again through `preferences`
+}
 
 /** `{ mode: 'hub', label, state, version }` from main's answer, or null. */
 function connectionOf(value) {
@@ -156,6 +210,32 @@ contextBridge.exposeInMainWorld('agentInboxDesk', {
     }
     ipcRenderer.on('agent-inbox:desk-changed', listener)
     return () => ipcRenderer.removeListener('agent-inbox:desk-changed', listener)
+  },
+  // Settings slice 2: This Mac's Settings come forward; main takes it only from the hub's own page, on top, after a press
+  openSettings(...args) {
+    if (args.length !== 0) return Promise.resolve({ ...BAD_REQUEST })
+    return ipcRenderer.invoke('agent-inbox:desk-open-settings').then(settingsOf, () => ({ ok: false, reason: 'failed' }))
+  },
+  // Settings slice 2: this Mac's six view preferences, or null; read only, there is no way to set them from here
+  preferences(...args) {
+    if (args.length !== 0) return Promise.resolve(null)
+    return askPreferences()
+  },
+  // the change message carries nothing: each change asks main again
+  onPreferences(callback) {
+    if (typeof callback !== 'function') return () => {}
+    const listener = () => {
+      askPreferences().then((value) => {
+        if (value === null) return
+        try {
+          callback(value)
+        } catch {
+          // the page's own error
+        }
+      })
+    }
+    ipcRenderer.on('agent-inbox:desk-preferences-changed', listener)
+    return () => ipcRenderer.removeListener('agent-inbox:desk-preferences-changed', listener)
   },
   // main takes it only from the offline file
   retry(...args) {

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { chooseSharedProjects, getSharedLocation, openDb, recordSharedCards, setSharedConnection, setSharedFolders, takeSharedDayToken } from '../src/store.js'
+import { chooseSharedProjects, closeProject, getSharedLocation, insertItem, openDb, recordSharedCards, resolveItem, setSharedConnection, setSharedFolders, takeSharedDayToken, upsertBoard } from '../src/store.js'
 import { createSharedLocation, hubDay, type Schedule, type SharedLocation, type SharedStatus } from '../src/shared-location.js'
 import { googleDrive, testEndpoints } from '../src/shared-google.js'
 import type { SharedClient } from '../src/shared-provider.js'
@@ -104,6 +104,39 @@ describe('the sign-in at start (§5.1)', () => {
     expect(await r.shared.disconnect()).toEqual({ ok: false, reason: 'unavailable' })
     expect(r.shared.chooseProjects({ all: true, names: [] })).toEqual({ ok: false, reason: 'unavailable' })
     expect(readSealedFile(fileOf(r))).toEqual({ ok: false, reason: 'missing' })
+  })
+
+  // Settings slice 2, decision 5: the projects This Mac's Settings offers for a hub, which has no route that lists them
+  it('lists the hub’s open projects in the status, beside the chosen ones: open cards and active plans, sorted, none reserved, none closed', () => {
+    const r = rig()
+    const ask = (project: string, kind: 'question' | 'note' | 'done', extra: { next_step?: string } = {}) =>
+      insertItem(r.db, { project, stream: '', agent: 'claude-code', kind, title: `${kind} in ${project}`, ...extra })
+    ask('zeta', 'question')
+    ask('alpha', 'note')
+    // a hand-off is an ask; an announcement is not on the page's Needs you or Notes
+    ask('handoff', 'done', { next_step: 'Review this' })
+    ask('milestone', 'done', { next_step: 'No action' })
+    const finished = ask('finished', 'question')
+    resolveItem(r.db, finished, 'done')
+    ask('@sessions', 'question')
+    ask('gone', 'question')
+    closeProject(r.db, 'gone')
+    upsertBoard(r.db, { project: 'plans-only', stream: '', agent: 'claude-code', title: 'A plan', rows: [{ label: 'one', status: 'tracked' }] })
+    chooseSharedProjects(r.db, { all: false, names: ['chosen-but-quiet'] })
+    const projects = r.shared.status().projects
+    expect(projects.open).toEqual(['alpha', 'handoff', 'plans-only', 'zeta'])
+    expect(projects).toMatchObject({ all: false, names: ['chosen-but-quiet'] })
+  })
+
+  it('lists at most 200 open projects, each a name the projects route would take', () => {
+    const r = rig()
+    for (let i = 0; i < 205; i += 1) insertItem(r.db, { project: `p${String(i).padStart(3, '0')}`, stream: '', agent: 'claude-code', kind: 'question', title: 'q' })
+    insertItem(r.db, { project: 'x'.repeat(201), stream: '', agent: 'claude-code', kind: 'question', title: 'q' })
+    insertItem(r.db, { project: 'new\nline', stream: '', agent: 'claude-code', kind: 'question', title: 'q' })
+    const open = r.shared.status().projects.open
+    expect(open).toHaveLength(200)
+    expect(open[0]).toBe('p000')
+    expect(open.every((name) => name.length >= 1 && name.length <= 200 && !/[\u0000-\u001f\u007f]/.test(name))).toBe(true)
   })
 
   it('is disconnected with no file, and forgets an account the database still holds', () => {
@@ -633,7 +666,7 @@ describe('the routes (§9)', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(await keep(res)).toEqual({
       available: true, kind: 'google-drive', label: 'Google Drive', state: 'connected', built_in: true,
-      account: { email: 'owner@example.com' }, folder: null, sign_in: null, problem: null, projects: { all: false, names: [] },
+      account: { email: 'owner@example.com' }, folder: null, sign_in: null, problem: null, projects: { all: false, names: [], open: [] },
       counts: { shared: 0, waiting: 0, failed: 0 }, failures: [], today: { files: 1, bytes: 1234, files_limit: 300, bytes_limit: 524288000 }, paused: null,
     })
     // a sign-in in flight shows its end, never its verifier; a refused finish says only its word

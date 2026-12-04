@@ -351,12 +351,13 @@ transport command and arguments, while global prompts belong to each host. The i
 is the explicit, auditable one-command equivalent—it performs both operations without
 changing anything during package install, build, or Electron launch.
 
-The Electron app exposes the same choices in **Setup**. Select both hosts,
-Claude only, or Copilot only, then choose **Install now**, **Copy prompt for
-agent**, or **Copy terminal command**. The direct button calls the same audited
-installer and is available only in an Electron window backed by the viewer
-process that app started; browser tabs and reused third-party localhost pages
-never receive command-execution access.
+The Electron app runs it from **Settings → Agents**: **Set up agents** (or **Set up
+again**, once both are set up) runs the installer for Claude Code, then for Copilot, one
+fixed target each, so a host whose command-line tool is missing fails on its own. The
+button calls the same audited installer and is available only in an Electron window backed
+by the viewer process that app started; browser tabs and reused third-party localhost pages
+never receive command-execution access. To run it yourself, use the commands above or
+[Manual MCP registration](#manual-mcp-registration).
 
 In a portable package, Setup verifies the exact architecture payload embedded in the
 app, atomically installs it under
@@ -426,21 +427,15 @@ Nothing runs when the app starts; updating agents is always your explicit choice
 Each runtime Setup installs under `~/.agent-inbox/runtime/<runtime-id>/` (or under
 `AGENT_INBOX_RUNTIME_ROOT`, when the app's environment sets it to an absolute folder) takes
 about 170 MB. The installer removes old ones only during an install, and even then keeps the
-newest previous one. Setup's **Runtimes** section lists every runtime there, its size and
-what uses it:
+newest previous one. While there are runtimes nothing uses, **Settings → Agents** shows them in
+one row with their size, `2 old runtimes, 310 MB`, beside **Remove**.
 
-```text
-v1.2.2: not used · 171 MB
-v1.2.4: used by Claude Code settings · 171 MB
-v1.7.0: this app's runtime · 171 MB
-```
-
-In the Agent Inbox app's own window, **Remove the v1.2.2 runtime** (or **Remove 2 unused
-runtimes**) removes exactly the runtimes the list shows as not used. Setup reads the list
-again just before it starts, and does nothing if it changed; the removal itself checks again,
-under the setup lock, and keeps anything that has started being used. A line can also say
-`1 running session reports v1.2.2`: an agent session still running the MCP server it
-started with, which keeps that runtime until you exit it. A runtime that no longer matches
+In the Agent Inbox app's own window, **Remove** removes exactly the runtimes that row counts.
+Setup reads the list again just before it starts, and does nothing if it changed; the removal
+itself checks again, under the setup lock, and keeps anything that has started being used,
+such as a runtime an agent session still runs the MCP server it started with from, until you
+exit it. Setup does not read a project's own settings (`.mcp.json` or
+`.claude/settings.json`); a session started from one keeps its runtime while it runs. A runtime that no longer matches
 what was installed (a file added, removed or changed) is left alone, and so is any folder
 that is not a runtime. If a host config exists but proves nothing (it is not valid JSON, for
 example), the section names it and says why, and offers to remove nothing. Nothing is removed
@@ -677,6 +672,22 @@ claude mcp add --scope user agent-inbox -- node /ABSOLUTE/PATH/TO/agent-inbox/di
 copilot mcp add agent-inbox -- /ABSOLUTE/PATH/TO/NODE24 /ABSOLUTE/PATH/TO/agent-inbox/dist/mcp-server.js
 ```
 
+Or write the same entry into `~/.copilot/mcp-config.json` yourself:
+```json
+{ "mcpServers": { "agent-inbox": { "command": "/ABSOLUTE/PATH/TO/NODE24", "args": ["/ABSOLUTE/PATH/TO/agent-inbox/dist/mcp-server.js"] } } }
+```
+
+The app's **Settings → Agents → Set up by hand** opens this section. Use the installer
+(`npm run install:agents`, or **Set up agents** in the app) unless you manage the configuration
+by hand on purpose. The agent instructions are in [section 4](#4-add-instructions-manually-only-if-you-skipped-the-installer)
+and the optional wake hooks in [section 5](#5-optional-the-backstop-hooks-issues-10--21).
+
+**The meshctl command.** Setup writes `~/.agent-inbox/bin/meshctl`. To run it from a terminal,
+add this line to your shell profile (`~/.zprofile` for zsh), then open a new terminal:
+```sh
+export PATH="$HOME/.agent-inbox/bin:$PATH"
+```
+
 Verify: in a repo, run the agent and call the `whoami` tool — it should report that repo's project and branch.
 
 ## 3. Run the viewer
@@ -696,6 +707,12 @@ running on port 4319 after an upgrade, stop and restart it before opening the El
 Paste `docs/reporting-snippet.md` plus the matching file under `docs/instructions/` into
 the host's global instructions. The installer is preferred because it can update its
 marked block idempotently without duplicating or overwriting personal instructions.
+
+The snippet is what makes the reports useful: it tells agents when to raise questions and
+notes, attach options, poll for your replies and keep boards. Claude Code can instead import
+`docs/reporting-snippet.md` with an `@path` line, which stays current by itself (the installer
+sees the import and skips its own copy; see [Host-specific behavior](#host-specific-behavior)).
+Copilot CLI cannot import, so it always gets the text.
 
 ## 5. Optional: the backstop hooks (issues #10 / #21)
 

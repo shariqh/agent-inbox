@@ -722,7 +722,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `test/dom/text-selection.test.ts` pins survival, both drops, ambient refresh, the
   no-freeze run, focus/scroll neutrality and the focused reply box.
 - **Copy text when selected is opt-in and owns no event (#222).** Off by default
-  (`agent-inbox-copy-on-select` in localStorage; Settings → Copying).
+  (`agent-inbox-copy-on-select` in localStorage; Settings → General).
   `public/copy-on-select.js` copies when a primary-button gesture ends (judged one
   task after mouseup) or a keyboard burst settles (400 ms after the last keyup), and
   only if the selection changed during it: `sameSelection()` compares bookmarks, not

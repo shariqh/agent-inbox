@@ -11,7 +11,7 @@
 //     folder… (#432), which main reads only with the switch on.
 // What the renderer sends is checked again by the controller; it can never
 // send a path, an executable, argv or an env.
-const NOT_HERE = 'Agent sessions work only in Agent Inbox’s own window, with Settings → Agent sessions on.'
+const NOT_HERE = 'Agent sessions work only in Agent Inbox’s own window, with Settings → Agents → Start sessions from Agent Inbox on.'
 
 // `controller` is a function, so the controller is made on first use, never at startup.
 function registerLaunchIpc({ ipcMain, controller, settings, settled, isOwned, isGranted, onEnabled }) {

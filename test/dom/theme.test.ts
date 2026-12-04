@@ -28,7 +28,7 @@ describe('viewer theme controls', () => {
 
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(document.documentElement.dataset.themePreference).toBe('dark')
-    expect(document.querySelector('.theme-picker fieldset')?.getAttribute('aria-label')).toBe('Appearance')
+    expect(document.querySelector('.theme-picker [role="radiogroup"]')?.getAttribute('aria-label')).toBe('Appearance')
     expect([...document.querySelectorAll<HTMLInputElement>('input[name="theme-preference"]')].map((input) => input.value))
       .toEqual(['light', 'dark', 'system'])
     expect(themeChoice('dark')?.checked).toBe(true)

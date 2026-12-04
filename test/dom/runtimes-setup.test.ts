@@ -12,13 +12,12 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
-import { upsertActivity } from '../../src/store.js'
 import { hooksHome, stageRuntime } from '../hooks-runtime.js'
 import { registerHost, releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import type { ReleaseRuntime } from '../release-runtime.js'
 import { runtimesAction } from '../../public/runtimes.js'
-import { bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -46,7 +45,11 @@ async function boot(release: ReleaseRuntime): Promise<Database.Database> {
   return db
 }
 
-const lines = (): string[] => [...document.querySelectorAll('.runtimes-list li')].map((li) => li.textContent ?? '')
+// Settings → Agents shows one row for the old runtimes, "N old runtimes, SIZE", only while there are any
+const row = (): string => {
+  const el = document.querySelector<HTMLElement>('.runtimes-row')
+  return el && !el.hidden && !el.closest<HTMLElement>('.runtimes-status')!.hidden ? el.querySelector('.settings-row-label')?.textContent ?? '' : ''
+}
 const removeButton = (): HTMLButtonElement | null => document.querySelector('.runtimes-remove-btn')
 const blockText = (): string => document.querySelector('.runtimes-status')?.textContent ?? ''
 const result = (): string => document.querySelector('.runtimes-result')?.textContent ?? ''
@@ -64,20 +67,16 @@ function ownersMac(): { release: ReleaseRuntime; old: string; hooks: string; cur
 }
 
 describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
-  it('names each runtime, what uses it and its size, and what Remove removes', async () => {
+  it('counts the unused ones and their size in one row, beside Remove; one in use by hooks or this app is not counted', async () => {
     const { release } = ownersMac()
     bridge(vi.fn<Install>())
 
     await boot(release)
 
-    expect(lines()).toEqual([
-      expect.stringMatching(/^v1\.2\.2: not used · \d+ KB$/),
-      expect.stringMatching(/^v1\.2\.4: used by Claude Code settings · \d+ KB$/),
-      expect.stringMatching(/^v2\.0\.0: this app's runtime · \d+ KB$/),
-    ])
-    expect(removeButton()?.textContent).toMatch(/^Remove the v1\.2\.2 runtime \(\d+ KB\)$/)
-    expect(blockText()).toContain('Removes the v1.2.2 runtime. Setup checks again first and keeps any runtime that an agent, a hook or a running session still uses.')
-    expect(blockText()).toContain("Setup does not read a project's own settings (.mcp.json or .claude/settings.json). A session started from one keeps its runtime while it runs.")
+    expect(row()).toMatch(/^1 old runtime, \d+ KB$/)
+    expect(removeButton()?.textContent).toBe('Remove')
+    expect(removeButton()?.getAttribute('aria-label')).toMatch(/^Remove 1 old runtime, \d+ KB$/)
+    expect(blockText()).not.toMatch(/Removes the|project's own settings/)
   })
 
   it('removes them through the fixed prune-runtimes target and nothing else, then shows what is left', async () => {
@@ -96,8 +95,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     expect(install.mock.calls).toEqual([['prune-runtimes']])
     expect(result()).toBe(`Removed v1.2.2 (${idOf(old)}).\nRemoved 1 runtime.`)
     expect(document.querySelector('.runtimes-result')?.classList.contains('success')).toBe(true)
-    expect(lines()).toHaveLength(2)
-    expect(lines().some((line) => line.startsWith('v1.2.2'))).toBe(false)
+    expect(row()).toBe('')
     expect(removeButton()).toBeNull()
   })
 
@@ -109,8 +107,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
 
     await boot(release)
 
-    expect(lines()[1]).toMatch(/^v1\.2\.3: changed since Setup installed it, so Setup leaves it · \d+ KB$/)
-    expect(removeButton()?.textContent).toMatch(/^Remove the v1\.2\.2 runtime \(\d+ KB\)$/)
+    expect(row()).toMatch(/^1 old runtime, \d+ KB$/)
   })
 
   // Finder writes a .DS_Store into a folder it opens. The real prune, run as
@@ -132,7 +129,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     })
     bridge(install)
     await boot(release)
-    expect(removeButton()?.textContent).toMatch(/^Remove the v1\.2\.2-d294 runtime \(\d+ KB\)$/)
+    expect(row()).toMatch(/^1 old runtime, \d+ KB$/)
 
     removeButton()!.click()
     await settle()
@@ -141,11 +138,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     expect(result()).toContain(`Removed v1.2.2-d294 (${idOf(old)}).`)
     expect(result()).toContain(`Kept v1.2.3-d294 (${idOf(finder)}): changed since Setup installed it (unmanifested file present in payload: .DS_Store).`)
     expect(document.querySelector('.runtimes-result')?.classList.contains('success')).toBe(true)
-    expect(lines()).toEqual([
-      expect.stringMatching(/^v1\.2\.3-d294: changed since Setup installed it, so Setup leaves it · \d+ KB$/),
-      expect.stringMatching(/^v1\.2\.4-d294: used by Claude Code settings · \d+ KB$/),
-      expect.stringMatching(/^v2\.0\.0: this app's runtime · \d+ KB$/),
-    ])
+    expect(row()).toBe('')
     expect(removeButton()).toBeNull()
   })
 
@@ -157,8 +150,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
 
     await boot(release)
 
-    expect(removeButton()?.textContent).toMatch(/^Remove 2 unused runtimes \(\d+ KB\)$/)
-    expect(blockText()).toContain('Removes the v1.2.2 and v1.2.4 runtimes.')
+    expect(row()).toMatch(/^2 old runtimes, \d+ KB$/)
   })
 
   it('runs nothing when the list changed since it was drawn, and shows the new one', async () => {
@@ -173,8 +165,8 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     await settle()
 
     expect(install).not.toHaveBeenCalled()
-    expect(result()).toBe('The runtimes changed since Setup listed them, so it removed nothing. Check the list and try again.')
-    expect(lines()[0]).toMatch(/^v1\.2\.2: used by Claude Code · \d+ KB$/)
+    expect(result()).toBe('The runtimes changed, so nothing was removed. Check the list and try again.')
+    expect(row()).toBe('')
     expect(removeButton()).toBeNull()
   })
 
@@ -204,7 +196,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     await settle()
 
     expect(install).not.toHaveBeenCalled()
-    expect(result()).toBe('The runtimes changed since Setup listed them, so it removed nothing. Check the list and try again.')
+    expect(result()).toBe('The runtimes changed, so nothing was removed. Check the list and try again.')
   })
 
   it('reports a prune that failed as it is, and keeps offering it', async () => {
@@ -230,7 +222,8 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     await boot(release)
 
     expect(removeButton()).toBeNull()
-    expect(blockText()).toContain('Open Settings in the Agent Inbox app to remove them.')
+    expect(row()).toMatch(/^1 old runtime, \d+ KB$/)
+    expect(blockText()).toContain('Remove them in the Agent Inbox app.')
   })
 
   it('offers nothing when a host config cannot be read, and names it', async () => {
@@ -241,8 +234,8 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     await boot(release)
 
     expect(removeButton()).toBeNull()
-    expect(blockText()).toContain("Setup can't tell which runtimes are in use, so it offers to remove none. ~/.claude.json is not valid JSON.")
-    expect(lines()[0]).toMatch(/^v1\.2\.2 · \d+ KB$/)
+    expect(blockText()).toContain("Setup can't tell which runtimes are in use, so it removes none. ~/.claude.json is not valid JSON.")
+    expect(row()).toBe('')
   })
 
   it('offers no Remove where this release cannot run the prune, and points at the terminal', async () => {
@@ -253,20 +246,7 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     await boot(release)
 
     expect(removeButton()).toBeNull()
-    expect(blockText()).toContain("From a terminal, a runtime's own scripts/prune-runtimes.sh --apply does the same")
-  })
-
-  it('says when running sessions report the version of a runtime nothing else uses', async () => {
-    const { release } = ownersMac()
-    bridge(vi.fn<Install>())
-    const database = await boot(release)
-    upsertActivity(database, { session: 's1', project: 'alpha', stream: 'main', agent: 'copilot', doing: 'open', idle: true, claim: false, server_version: '1.2.2', server_source: 'runtime' })
-    await pollTick()
-    // opening Settings reads the list again, with Live's sessions in hand
-    click(document.getElementById('gear'))
-    await settle()
-
-    expect(lines()[0]).toMatch(/^v1\.2\.2: not used · \d+ KB · 1 running session reports v1\.2\.2, which keeps it while it runs$/)
+    expect(blockText()).toContain('Only the released app removes old runtimes; docs/INSTALL.md says how to from a terminal.')
   })
 
   // #216: main proves a reloaded window again, which can finish after Setup was built.
@@ -291,13 +271,13 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     const { release, old } = ownersMac()
     bridge(vi.fn<Install>())
     await boot(release)
-    expect(lines()).toHaveLength(3)
+    expect(row()).toMatch(/^1 old runtime, \d+ KB$/)
 
     rmSync(old, { recursive: true })
     click(document.getElementById('gear'))
     await settle()
 
-    expect(lines()).toHaveLength(2)
+    expect(row()).toBe('')
     expect(removeButton()).toBeNull()
   })
 

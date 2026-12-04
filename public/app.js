@@ -27,8 +27,10 @@ import { createKeyboardUI, revealControl } from '/keyboard-ui.js'
 import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenIds } from '/notes.js'
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
-import { agentsAction, hooksGuidance, hooksNextStep, hostLabel, hostLine, restartGuidance } from '/agents.js'
-import { PROJECT_SCOPE_NOTE, RUNTIMES_LEAD, runtimeLines, runtimesAction, runtimesNote } from '/runtimes.js'
+import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, restartGuidance } from '/agents.js'
+import { runtimesAction, runtimesNote } from '/runtimes.js'
+import { renderSettingsGroups } from '/settings-groups.js'
+import { segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
 import {
@@ -54,11 +56,15 @@ import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js
 // #617 PR 2d: Settings → Other devices, sharing this Inbox with the owner's other Macs
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
 import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
+import { hubSharedFetch } from '/hub-shared-fetch.js'
 import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
 import { installHubMode } from '/hub-mode.js'
 import { refreshConnectSettings, renderConnectSettings } from '/connect-settings.js'
 import { installHubStrip } from '/hub-strip.js'
+// Settings slice 2: one Settings and one set of view preferences on a Mac that shows another Mac's Inbox
+import { createThisMacSettings } from '/this-mac-settings.js'
+import { installViewPreferences } from '/view-preferences.js'
 import {
   boardRowsView, boardRowLine, progressLabel, hiddenDoneCount, lingeringBoards, omittedOutcomes, planForm, planSections,
 } from '/boards.js'
@@ -7402,8 +7408,11 @@ function paintPageHeading(id) {
   setText(document.getElementById('pageTitle'), named ?? page.title)
 }
 
-// which content panel is visible; the tab strip drives this in Task 8
-function showPanel(id) {
+// which content panel is visible; the tab strip drives this in Task 8. Settings slice 2: on the page another
+// Mac shows, opening Settings asks This Mac for its own (public/this-mac-settings.js); `here` is the fallback
+// when This Mac says no, and opens this page's own
+function showPanel(id, { here = false } = {}) {
+  if (id === 'setup' && !here && document.getElementById('setup').hidden && thisMacSettings.take(() => showPanel('setup', { here: true }))) return
   if (id !== 'setup') {
     settingsFromHub = false
     settingsFocusWhenUncovered = null
@@ -7503,7 +7512,7 @@ function toggleSettings(fromHub) {
 
 // `fromHub` as for toggleSettings: Check for Updates… chosen while another Mac's Inbox was on top
 function openUpdates(fromHub) {
-  if (!settingsOpen()) showPanel('setup')
+  openSettingsGroup('updates')
   if (fromHub === true) settingsFromHub = true
   const section = document.getElementById('updates-settings')
   if (!section) {
@@ -13237,32 +13246,35 @@ function initSearch() {
   }, true)
 }
 
-// ── Agents (#197 part 2) ────────────────────────────────────────────────────
-// Which build each host's agents are registered to run, and ONE explicit
-// action for the Setup-managed hosts whose runtime differs from this app's:
-// "Update agents" when they are behind, "Match agents to vX" when one is ahead
-// after an app downgrade (public/agents.js agentsAction). It runs the existing
-// fixed-target install (claude, copilot or all, through the same Electron
-// bridge as the menu below) for exactly those hosts, and since #206 the fixed
-// `hooks` target for Claude's Setup-managed hooks: no new command, nothing at
-// startup, and a checkout or custom registration is reported, never switched.
-// The installers refuse to replace a registration they do not own, and this
-// never asks them to force one. Paths come from host config files, so every
-// string here is textContent.
+// ── Agents (#197 part 2; Settings in groups) ─────────────────────────────────
+// One line per agent with a mark (✓, or what stands in its way), and ONE button: "Update agents"
+// or "Match agents to vX" when a Setup-managed host's runtime differs from this app's
+// (public/agents.js agentsAction), otherwise "Set up agents", which reads "Set up again" once both
+// agents are set up. Each runs the existing fixed install targets through the Electron bridge, one
+// host after another, so one host's missing CLI never holds the other back; since #206 the fixed
+// `hooks` target moves Claude's Setup-managed hooks. Nothing runs at startup, and a checkout or
+// custom registration is reported, never switched: the installers refuse to replace a
+// registration they do not own, and this never asks them to force one. Setting up by hand is in the
+// guide (Set up by hand). Paths and names come from host config files, so every string here is
+// textContent.
 let agentsBlock = null
+// whether this window may run one-click Setup, as main last said (#216)
+let setupCanInstall = false
 
 function renderAgents(host, s, canInstall) {
   agentsBlock = null
   if (!s?.agents || typeof s.agents !== 'object') return
   const section = document.createElement('section')
-  section.className = 'setup-block agents-status'
-  const title = document.createElement('h3')
-  title.textContent = 'Agents'
+  section.className = 'agents-status'
   const list = document.createElement('ul')
   list.className = 'agents-hosts'
-  // #540: the command-line shim the agent installer writes, apart from the host list
-  const cli = document.createElement('div')
-  cli.className = 'agents-cli'
+  section.append(list)
+  if (typeof s.note === 'string' && s.note !== '') {
+    const note = document.createElement('p')
+    note.className = 'setup-hint'
+    note.textContent = s.note
+    section.append(note)
+  }
   const actions = document.createElement('div')
   actions.className = 'agents-actions'
   const result = document.createElement('pre')
@@ -13272,9 +13284,9 @@ function renderAgents(host, s, canInstall) {
   restart.className = 'agents-restart'
   restart.setAttribute('role', 'status')
   restart.hidden = true
-  section.append(title, list, cli, actions, result, restart)
+  section.append(actions, result, restart)
   host.appendChild(section)
-  agentsBlock = { list, cli, actions, result, restart, canInstall, running: false }
+  agentsBlock = { list, actions, result, restart, canInstall, running: false }
   paintAgents(s.agents)
 }
 
@@ -13285,23 +13297,44 @@ function agentsHint(text) {
   agentsBlock.actions.appendChild(p)
 }
 
+// One agent's line: its name, then ✓ or the words for what stands in its way.
+function agentLine(host, label, mark) {
+  const item = document.createElement('li')
+  item.dataset.host = host
+  const name = document.createElement('span')
+  name.className = 'settings-row-label'
+  name.textContent = label
+  const state = document.createElement('span')
+  state.className = 'agents-mark'
+  if (mark.set) {
+    state.textContent = '✓'
+    state.setAttribute('role', 'img')
+    state.setAttribute('aria-label', 'set up')
+  } else {
+    state.textContent = mark.text
+  }
+  item.append(name, ' ', state)
+  return item
+}
+
 function paintAgents(agents) {
   const block = agentsBlock
   if (!block) return
-  block.list.replaceChildren()
   block.actions.replaceChildren()
   const current = typeof agents.current === 'string' ? agents.current : null
-  const lines = ['claude', 'copilot', 'hooks'].map((h) => hostLine(h, agents[h], current))
-  for (const line of lines) {
-    const item = document.createElement('li')
-    item.dataset.host = line.host
+  const hosts = ['claude', 'copilot', 'hooks']
+  const items = hosts.map((h) => {
+    const line = hostLine(h, agents[h], current)
+    const item = agentLine(h, line.label, hostMark(h, agents[h], current))
     item.classList.toggle('outdated', line.drift === 'older')
     item.classList.toggle('newer', line.drift === 'newer')
-    const name = document.createElement('strong')
-    name.textContent = `${line.label}:`
-    item.append(name, ` ${line.text}`)
-    block.list.appendChild(item)
-  }
+    return item
+  })
+  // #540: the command-line shim the agent installer writes, named by the viewer
+  const cli = agents.cli
+  if (cli && typeof cli === 'object' && typeof cli.name === 'string' && cli.name !== '') items.push(agentLine('cli', cli.name, cliMark(cli)))
+  block.list.replaceChildren(...items)
+
   const action = agentsAction(agents)
   const canRun = block.canInstall && Boolean(window.agentInboxSetup?.install)
   if (action) {
@@ -13314,9 +13347,17 @@ function paintAgents(agents) {
     } else {
       agentsHint(action.elsewhere)
     }
+  } else if (canRun) {
+    const both = ['claude', 'copilot'].every((h) => hostLine(h, agents[h], current).kind !== 'none')
+    const run = btn(both ? 'Set up again' : 'Set up agents', () => setUpAgents(run))
+    run.className = 'agents-setup-btn'
+    run.disabled = block.running
+    block.actions.appendChild(run)
+  } else {
+    agentsHint('Set up agents in the Agent Inbox app.')
   }
-  if (lines.some((line) => line.kind === 'checkout')) {
-    agentsHint('Setup does not update a source checkout: run git pull and npm run build in it, then restart its sessions.')
+  if (hosts.some((h) => hostLine(h, agents[h], current).kind === 'checkout')) {
+    agentsHint('Setup leaves a source checkout alone: run git pull and npm run build in it, then restart its sessions.')
   }
   // Claude's hooks on another Setup runtime (#206): the action moves them when
   // it can; otherwise say how, promising only what Setup can do here, and never
@@ -13326,29 +13367,6 @@ function paintAgents(agents) {
     agentsHint(hooks.text)
     if (hooks.command) agentsCommand(hooks.command)
   }
-  paintCli(agents.cli)
-}
-
-// The shim's line and, while it works, the PATH line to copy: words the viewer
-// built (src/agent-hosts.ts), shown as text.
-function paintCli(shim) {
-  const box = agentsBlock.cli
-  box.replaceChildren()
-  const text = (value) => (typeof value === 'string' && value !== '' ? value : null)
-  if (!shim || typeof shim !== 'object' || !text(shim.name) || !text(shim.text)) return
-  const line = document.createElement('p')
-  line.className = 'setup-hint'
-  const name = document.createElement('strong')
-  name.textContent = `${shim.name}:`
-  line.append(name, ` ${shim.text}`)
-  box.appendChild(line)
-  if (text(shim.hint)) {
-    const p = document.createElement('p')
-    p.className = 'setup-hint'
-    p.textContent = shim.hint
-    box.appendChild(p)
-  }
-  if (text(shim.command)) agentsCommand(shim.command, box, 'agents-cli-command')
 }
 
 // A command the viewer built and quoted, shown as text with a Copy button.
@@ -13389,6 +13407,63 @@ function refreshAgents() {
   })
 }
 
+function showAgentsResult(block, text, state) {
+  block.result.textContent = text
+  block.result.hidden = false
+  block.result.classList.toggle('success', state === 'ok')
+  block.result.classList.toggle('failure', state === 'failed')
+}
+
+// Set up agents: Claude Code's fixed target, then Copilot's, one after another. A host whose CLI is
+// gone fails on its own; a step that was cancelled, timed out or could not run ends the run, as in
+// updateAgents below. Each host's outcome is reported as it is.
+async function setUpAgents(button) {
+  const block = agentsBlock
+  if (!block || block.running) return
+  block.running = true
+  button.disabled = true
+  block.restart.hidden = true
+  block.restart.replaceChildren()
+  const steps = ['claude', 'copilot']
+  const reports = []
+  let done = 0
+  try {
+    for (const [index, host] of steps.entries()) {
+      showAgentsResult(block, [...reports, `Setting up ${hostLabel(host)}…`].join('\n\n'), 'running')
+      let text
+      let stopped = null
+      try {
+        const outcome = await window.agentInboxSetup.install(host)
+        const ok = outcome?.ok === true
+        if (ok) done++
+        else if (outcome?.cancelled === true) stopped = 'was cancelled'
+        else if (outcome?.timedOut === true) stopped = 'timed out'
+        text = outcome?.output || (ok ? 'Set up.' : 'Setup failed without output.')
+      } catch (err) {
+        stopped = 'could not run'
+        text = `Setup failed: ${err instanceof Error ? err.message : String(err)}`
+      }
+      reports.push(`${hostLabel(host)}: ${text}`)
+      if (stopped) {
+        for (const skipped of steps.slice(index + 1)) {
+          reports.push(`${hostLabel(skipped)}: not started, because Setup stopped after ${hostLabel(host)} ${stopped}.`)
+        }
+        break
+      }
+    }
+  } finally {
+    block.running = false
+  }
+  await Promise.all([refreshAgents(), refreshLiveVersion()])
+  showAgentsResult(agentsBlock ?? block, reports.join('\n\n'), done === steps.length ? 'ok' : 'failed')
+  if (!done) return
+  const lead = document.createElement('p')
+  lead.className = 'setup-hint'
+  lead.textContent = 'New sessions load it; running ones keep their build until you restart them.'
+  ;(agentsBlock ?? block).restart.replaceChildren(lead)
+  ;(agentsBlock ?? block).restart.hidden = false
+}
+
 // One fixed install target per host, one after another: a host whose CLI is
 // gone fails on its own and never holds the other back, which `--target all`
 // would (the installer stops before changing anything). But a step that was
@@ -13403,12 +13478,7 @@ async function updateAgents(action, current, button) {
   button.disabled = true
   block.restart.hidden = true
   block.restart.replaceChildren()
-  const show = (text, state) => {
-    block.result.textContent = text
-    block.result.hidden = false
-    block.result.classList.toggle('success', state === 'ok')
-    block.result.classList.toggle('failure', state === 'failed')
-  }
+  const show = (text, state) => showAgentsResult(block, text, state)
   const several = action.steps.length > 1
   const reports = []
   const moved = []
@@ -13489,69 +13559,56 @@ async function updateAgents(action, current, button) {
   block.restart.hidden = false
 }
 
-// ── Runtimes (#294) ─────────────────────────────────────────────────────────
-// Each runtime folder Setup installed, its size and what uses it, and ONE
-// explicit action that removes the unused ones through the existing bridge's
-// fixed `prune-runtimes` target. The renderer names the target and nothing
-// else: the script checks again under the setup lock, and keeps anything still
-// in use. Just before it runs, the panel re-reads the list and runs only if
-// the button still names what it would remove. Nothing runs at startup. Folder
-// names come from disk, so every string here is textContent.
+// ── Old runtimes (#294; Settings in groups) ──────────────────────────────────
+// Shown only when there are any: "N old runtimes, SIZE" and Remove, which runs the existing
+// bridge's fixed `prune-runtimes` target. The renderer names the target and nothing else: the
+// script checks again under the setup lock, and keeps anything still in use. Just before it runs,
+// the row re-reads the list and runs only if it still names what it would remove. Nothing runs at
+// startup.
 let runtimesBlock = null
 
 function renderRuntimes(host, s, canInstall) {
   runtimesBlock = null
   if (!s?.runtimes || typeof s.runtimes !== 'object') return
   const section = document.createElement('section')
-  section.className = 'setup-block runtimes-status'
-  const title = document.createElement('h3')
-  title.textContent = 'Runtimes'
-  const lead = document.createElement('p')
-  lead.className = 'setup-hint'
-  lead.textContent = RUNTIMES_LEAD
-  const list = document.createElement('ul')
-  list.className = 'runtimes-list'
+  section.className = 'runtimes-status'
+  const row = document.createElement('div')
+  row.className = 'settings-row runtimes-row'
+  const label = document.createElement('span')
+  label.className = 'settings-row-label'
   const actions = document.createElement('div')
   actions.className = 'runtimes-actions'
+  row.append(label, actions)
+  const note = document.createElement('p')
+  note.className = 'setup-hint runtimes-note'
   const result = document.createElement('pre')
   result.className = 'runtimes-result'
   result.hidden = true
-  section.append(title, lead, list, actions, result)
+  section.append(row, note, result)
   host.appendChild(section)
-  runtimesBlock = { section, list, actions, result, canInstall, running: false }
+  runtimesBlock = { section, row, label, note, actions, result, canInstall, running: false }
   paintRuntimes(s.runtimes)
 }
 
 function paintRuntimes(runtimes) {
   const block = runtimesBlock
   if (!block) return
-  const lines = runtimeLines(runtimes, lastData?.activity ?? [])
-  block.section.hidden = lines.length === 0
-  block.list.replaceChildren(...lines.map((line) => {
-    const item = document.createElement('li')
-    item.dataset.status = line.status
-    item.textContent = line.text
-    return item
-  }))
-  block.actions.replaceChildren()
-  const hint = (text) => {
-    const p = document.createElement('p')
-    p.className = 'setup-hint'
-    p.textContent = text
-    block.actions.appendChild(p)
-  }
   const action = runtimesAction(runtimes)
   const canRun = block.canInstall && Boolean(window.agentInboxSetup?.install)
+  const note = runtimesNote(runtimes, canRun)
+  block.section.hidden = !action && !note && block.result.hidden
+  block.row.hidden = !action
+  block.label.textContent = action ? action.label : ''
+  block.actions.replaceChildren()
   if (action && canRun) {
-    hint(action.hint)
-    const run = btn(action.label, () => removeRuntimes(action, run))
+    const run = btn('Remove', () => removeRuntimes(action, run))
     run.className = 'runtimes-remove-btn'
+    run.setAttribute('aria-label', `Remove ${action.label}`)
     run.disabled = block.running
     block.actions.appendChild(run)
   }
-  const note = runtimesNote(runtimes, canRun)
-  if (note) hint(note)
-  if (action) hint(PROJECT_SCOPE_NOTE)
+  block.note.textContent = note ?? ''
+  block.note.hidden = !note
 }
 
 async function removeRuntimes(action, button) {
@@ -13566,17 +13623,17 @@ async function removeRuntimes(action, button) {
     block.result.classList.toggle('failure', state === 'failed')
   }
   try {
-    // the button names what it removes: run only if that is still the list
+    // the row names what it removes: run only if that is still the list
     const fresh = await readSetup()
     const now = runtimesAction(fresh?.runtimes)
     const same = now !== null && now.ids.length === action.ids.length && now.ids.every((id) => action.ids.includes(id))
     if (!same) {
       show(fresh
-        ? 'The runtimes changed since Setup listed them, so it removed nothing. Check the list and try again.'
-        : 'Setup could not read the runtimes again, so it removed nothing.', 'failed')
+        ? 'The runtimes changed, so nothing was removed. Check the list and try again.'
+        : 'Setup couldn’t read the runtimes again, so nothing was removed.', 'failed')
       return
     }
-    show(`${action.label.replace(/^Remove/, 'Removing').replace(/ \([^)]*\)$/, '')}…`, 'running')
+    show('Removing old runtimes…', 'running')
     try {
       const outcome = await window.agentInboxSetup.install('prune-runtimes')
       show(outcome?.output || (outcome?.ok ? 'Done.' : 'Setup failed without output.'), outcome?.ok === true ? 'ok' : 'failed')
@@ -13589,306 +13646,140 @@ async function removeRuntimes(action, button) {
   }
 }
 
-function setupTargetLabel(target) {
-  return {
-    all: 'Claude Code + Copilot CLI',
-    claude: 'Claude Code',
-    copilot: 'Copilot CLI',
-  }[target]
-}
-
-function setupMenu(s, canInstall) {
-  const wrap = document.createElement('div')
-  wrap.className = 'setup-menu'
-  const title = document.createElement('h3')
-  title.textContent = 'Set up MCP + agent instructions'
-  const hint = document.createElement('p')
-  hint.className = 'setup-hint'
-  hint.textContent = 'Choose the hosts once, then install here or hand the exact command to an agent or terminal. Optional Claude wake hooks stay under Advanced setup.'
-
-  const select = document.createElement('select')
-  select.className = 'setup-target'
-  select.setAttribute('aria-label', 'Agents to configure')
-  for (const [value, label] of [
-    ['all', 'Claude Code + Copilot CLI (recommended)'],
-    ['claude', 'Claude Code only'],
-    ['copilot', 'Copilot CLI only'],
-  ]) {
-    const option = document.createElement('option')
-    option.value = value
-    option.textContent = label
-    select.appendChild(option)
-  }
-
-  const commands = {
-    all: s.agentInstallCommand,
-    claude: s.claudeInstallCommand,
-    copilot: s.copilotInstallCommand,
-  }
-  const actions = document.createElement('div')
-  actions.className = 'setup-menu-actions'
-  const commandPreview = document.createElement('pre')
-  commandPreview.className = 'setup-command-preview'
-  const result = document.createElement('pre')
-  result.className = 'setup-result'
-  result.hidden = true
-
-  const showResult = (text, success = false) => {
-    result.textContent = text
-    result.hidden = false
-    result.classList.toggle('success', success)
-    result.classList.toggle('failure', !success)
-  }
-  const copy = async (button, text) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      button.textContent = 'Copied ✓'
-      setTimeout(() => updateLabels(), 1500)
-    } catch {
-      showResult('Clipboard access failed. Copy the command from Advanced setup below.')
-    }
-  }
-
-  let run = null
-  if (canInstall && window.agentInboxSetup?.install) {
-    run = btn('', async () => {
-      const target = select.value
-      run.disabled = true
-      select.disabled = true
-      showResult(`Installing ${setupTargetLabel(target)}…`)
-      try {
-        const outcome = await window.agentInboxSetup.install(target)
-        showResult(
-          outcome.output || (outcome.ok ? 'Setup complete. Start fresh agent sessions to load it.' : 'Setup failed without output.'),
-          outcome.ok,
-        )
-      } catch (err) {
-        showResult(`Setup failed: ${err instanceof Error ? err.message : String(err)}`)
-      } finally {
-        run.disabled = false
-        select.disabled = false
-        updateLabels()
-        // #197: an install changes what Live's older-build hints may advise,
-        // and what each host is registered to run
-        refreshLiveVersion()
-        refreshAgents()
-      }
-    })
-    run.className = 'setup-run-btn'
-    actions.appendChild(run)
-  } else {
-    const note = document.createElement('p')
-    note.className = 'setup-hint setup-app-note'
-    note.textContent = 'Open this panel in the Electron app for one-click installation.'
-    wrap.appendChild(note)
-  }
-
-  const agent = btn('Copy prompt for agent', () => {
-    const command = commands[select.value]
-    const prompt = `Run this setup command for me, verify it succeeds, and report any action I need to take:\n\n${command}`
-    copy(agent, prompt)
-  })
-  agent.className = 'setup-agent-btn'
-  actions.appendChild(agent)
-  const terminal = btn('Copy terminal command', () => copy(terminal, commands[select.value]))
-  terminal.className = 'setup-command-btn'
-  actions.appendChild(terminal)
-
-  const updateLabels = () => {
-    if (run) run.textContent = `Install ${setupTargetLabel(select.value)} now`
-    const command = commands[select.value]
-    // A release build with no runtime installed yet has nothing real to copy
-    // (issue #74) — say so plainly instead of handing over an empty command
-    // that LOOKS like it worked.
-    commandPreview.textContent = command || '(not available yet — no command to copy)'
-    agent.disabled = !command
-    terminal.disabled = !command
-    if (agent.textContent.startsWith('Copied')) agent.textContent = 'Copy prompt for agent'
-    if (terminal.textContent.startsWith('Copied')) terminal.textContent = 'Copy terminal command'
-  }
-  select.addEventListener('change', updateLabels)
-  updateLabels()
-  wrap.prepend(title, hint, select)
-  wrap.append(commandPreview, actions, result)
-  return wrap
-}
-
-// What the Setup panel was built with: the setup info, whether this window
-// could run one-click Setup then, and its menu.
-let setupShown = null
-
 // A reloaded window gets one-click Setup back only once main has proven it again
-// (#216), which can finish after this panel was built, so Settings asks again
+// (#216), which can finish after this group was built, so Settings asks again
 // when it opens. A window loses Setup only to a new page or a quit, so this only
-// ever adds the one-click install, never takes away a menu that may be running.
+// ever adds the one-click install, never takes away a run that may be going.
 async function refreshSetupAvailability() {
-  const shown = setupShown
-  if (!shown || shown.canInstall || !window.agentInboxSetup?.available) return
+  if (setupCanInstall || !agentsBlock || !window.agentInboxSetup?.available) return
   const canInstall = await window.agentInboxSetup.available().catch(() => false)
-  if (canInstall !== true || shown !== setupShown || shown.canInstall) return
-  shown.canInstall = true
-  const menu = setupMenu(shown.info, true)
-  shown.menu.replaceWith(menu)
-  shown.menu = menu
+  if (canInstall !== true || setupCanInstall) return
+  setupCanInstall = true
   if (agentsBlock) agentsBlock.canInstall = true
   if (runtimesBlock) runtimesBlock.canInstall = true
   await refreshAgents()
 }
 
-function renderThemeSettings(host) {
-  const section = document.createElement('section')
-  section.className = 'setup-block theme-picker'
-  const title = document.createElement('h3')
-  title.textContent = 'Appearance'
-  const hint = document.createElement('p')
-  hint.className = 'setup-hint'
-  hint.textContent = 'Choose a theme for this browser or app profile.'
-  const choices = document.createElement('fieldset')
-  choices.setAttribute('aria-label', 'Appearance')
+// The guide's section on setting up by hand, opened through the app's own web-link opener
+// (public/link-open.js), so the person's Settings → Opening files choice holds.
+const SET_UP_BY_HAND = 'https://github.com/shariqh/agent-inbox/blob/main/docs/INSTALL.md#manual-mcp-registration'
 
-  for (const option of [
-    { value: 'light', label: 'Light', detail: 'Always use the light editorial palette.' },
-    { value: 'dark', label: 'Dark', detail: 'Always use the low-light editorial palette.' },
-    { value: 'system', label: 'System', detail: 'Follow this device and update automatically.' },
-  ]) {
-    const choice = document.createElement('label')
-    choice.className = 'theme-choice'
-    const input = document.createElement('input')
-    input.type = 'radio'
-    input.name = 'theme-preference'
-    input.value = option.value
-    input.checked = themeController.preference === option.value
-    input.addEventListener('change', () => {
-      if (!input.checked) return
+function renderSetUpByHand(host) {
+  const line = document.createElement('p')
+  line.className = 'settings-link-line'
+  const link = document.createElement('a')
+  link.className = 'settings-link'
+  link.href = SET_UP_BY_HAND
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.dataset.linkKind = 'web'
+  link.textContent = 'Set up by hand'
+  line.append(link)
+  host.appendChild(line)
+}
+
+// General and Inbox (Settings in groups): a row is a label and a control, as the drawings show.
+function renderThemeSettings(host) {
+  const { row } = segmentedRow(document, {
+    label: 'Appearance',
+    name: 'theme-preference',
+    choices: [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']],
+    value: themeController.preference,
+    onChoose(value) {
       try {
-        themeController.setPreference(option.value)
+        themeController.setPreference(value)
       } catch (err) {
         syncThemeChoices(themeController.preference)
         console.error('Theme preference could not be saved', err)
         document.getElementById('status').textContent = 'theme preference not saved'
+        return
       }
-    })
-    const copy = document.createElement('span')
-    copy.className = 'theme-choice-copy'
-    const label = document.createElement('strong')
-    label.textContent = option.label
-    const detail = document.createElement('small')
-    detail.textContent = option.detail
-    copy.append(label, detail)
-    choice.append(input, copy)
-    choices.appendChild(choice)
-  }
-
-  section.append(title, hint, choices)
-  host.appendChild(section)
+      viewPreferences?.report()
+    },
+  })
+  row.classList.add('theme-picker')
+  host.appendChild(row)
 }
 
 function renderSortSettings(host) {
-  const section = document.createElement('section')
-  section.className = 'setup-block sort-settings'
-  const title = document.createElement('h3')
-  title.textContent = 'Default sort order'
-  const hint = document.createElement('p')
-  hint.className = 'setup-hint'
-  hint.id = 'default-sort-hint'
-  hint.textContent = 'Used each time Agent Inbox opens in this browser or app profile. The Sort menu above the queue changes only the current view.'
+  const row = document.createElement('div')
+  row.className = 'settings-row sort-settings'
+  const label = document.createElement('span')
+  label.className = 'settings-row-text'
+  const name = document.createElement('span')
+  name.className = 'settings-row-label'
+  name.textContent = 'Order'
+  label.append(name)
   const select = document.createElement('select')
-  select.setAttribute('aria-label', 'Default sort order')
-  select.setAttribute('aria-describedby', hint.id)
+  select.setAttribute('aria-label', 'Order')
   appendSortOptions(select)
   select.value = savedAskSort()
   select.addEventListener('change', () => {
     try {
-      localStorage.setItem(DEFAULT_SORT_KEY, select.value)
+      chooseDefaultSort(select.value)
     } catch (err) {
       select.value = savedAskSort()
       console.error('Default sort order could not be saved', err)
       document.getElementById('status').textContent = 'default sort order not saved'
       return
     }
-    askSort = select.value
-    pinnedIds = []
     // The human's own choice: renderIfIdle() would hold it behind any open draft.
     forceRender()
+    viewPreferences?.report()
   })
-  section.append(title, hint, select)
-  host.appendChild(section)
+  row.append(label, select)
+  host.appendChild(row)
 }
 
 function renderMotionSettings(host) {
-  const section = document.createElement('section')
-  section.className = 'setup-block motion-settings'
-  const title = document.createElement('h3')
-  title.textContent = 'Motion'
-  const hint = document.createElement('p')
-  hint.className = 'setup-hint'
-  hint.id = 'motion-hint'
-  hint.textContent = 'Full shows live activity with gentle movement. Calm keeps everything still and only fades things in. Reduce motion in your system settings turns movement off either way.'
-  const select = document.createElement('select')
-  select.setAttribute('aria-label', 'Motion')
-  select.setAttribute('aria-describedby', hint.id)
-  for (const [value, label] of [['full', 'Full'], ['calm', 'Calm']]) {
-    const option = document.createElement('option')
-    option.value = value
-    option.textContent = label
-    select.appendChild(option)
-  }
-  select.value = motion.level
-  select.addEventListener('change', () => {
-    try {
-      motion.setLevel(select.value)
-    } catch (err) {
-      select.value = motion.level
-      console.error('Motion setting could not be saved', err)
-      document.getElementById('status').textContent = 'motion setting not saved'
-      return
-    }
-    // The human's own choice: renderIfIdle() would hold it behind any open draft.
-    forceRender()
+  const { row, set } = segmentedRow(document, {
+    label: 'Motion',
+    name: 'motion-preference',
+    choices: [['full', 'Full'], ['calm', 'Calm']],
+    value: motion.level,
+    onChoose(value) {
+      try {
+        motion.setLevel(value)
+      } catch (err) {
+        set(motion.level)
+        console.error('Motion setting could not be saved', err)
+        document.getElementById('status').textContent = 'motion setting not saved'
+        return
+      }
+      // The human's own choice: renderIfIdle() would hold it behind any open draft.
+      forceRender()
+      viewPreferences?.report()
+    },
   })
-  section.append(title, hint, select)
-  host.appendChild(section)
+  row.classList.add('motion-settings')
+  host.appendChild(row)
 }
 
 function renderLaterSettings(host) {
-  const section = document.createElement('section')
-  section.className = 'setup-block later-settings'
-  const title = document.createElement('h3')
-  title.textContent = 'Inbox'
-  const preference = document.createElement('label')
-  preference.className = 'settings-toggle'
   const input = document.createElement('input')
-  input.type = 'checkbox'
   input.className = 'later-section-toggle'
+  const row = switchRow(document, { label: 'Later section for pinned and snoozed asks', input })
+  row.classList.add('later-settings')
   input.checked = laterSection
-  input.setAttribute('aria-describedby', 'later-section-detail later-section-hint')
   input.addEventListener('change', () => {
     try {
-      localStorage.setItem(LATER_SECTION_KEY, String(input.checked))
+      chooseLaterSection(input.checked)
     } catch (err) {
       input.checked = laterSection
       console.error('Later section setting could not be saved', err)
       document.getElementById('status').textContent = 'later section setting not saved'
       return
     }
-    laterSection = input.checked
     // The human's own choice: renderIfIdle() would hold it behind any open draft.
     forceRender()
+    viewPreferences?.report()
   })
-  const preferenceCopy = document.createElement('span')
-  const label = document.createElement('strong')
-  label.textContent = 'Later section'
-  const detail = document.createElement('small')
-  detail.id = 'later-section-detail'
-  detail.textContent = 'Move pinned and snoozed asks to a Later section at the foot of the inbox. Used each time Agent Inbox opens in this browser or app profile.'
-  preferenceCopy.append(label, detail)
-  preference.append(input, preferenceCopy)
   const hint = document.createElement('p')
   hint.className = 'setup-hint later-section-hint'
   hint.id = 'later-section-hint'
   hint.hidden = true
-  section.append(title, preference, hint)
-  host.appendChild(section)
+  input.setAttribute('aria-describedby', hint.id)
+  host.append(row, hint)
   paintLaterSectionHint()
 }
 
@@ -13908,39 +13799,24 @@ function paintLaterSectionHint() {
 }
 
 function renderPlanSettings(host) {
-  const section = document.createElement('section')
-  section.className = 'setup-block plan-settings'
-  const title = document.createElement('h3')
-  title.textContent = 'Plans'
-  const preference = document.createElement('label')
-  preference.className = 'settings-toggle'
   const input = document.createElement('input')
-  input.type = 'checkbox'
+  const row = switchRow(document, { label: 'Group plans by their GitHub parent issue', input })
+  row.classList.add('plan-settings')
   input.checked = savedGroupPlans()
-  input.setAttribute('aria-describedby', 'group-plans-detail')
   input.addEventListener('change', () => {
     try {
-      localStorage.setItem(GROUP_PLANS_KEY, String(input.checked))
+      chooseGroupPlans(input.checked)
     } catch (err) {
       input.checked = savedGroupPlans()
       console.error('Plan grouping could not be saved', err)
       document.getElementById('status').textContent = 'plan grouping not saved'
       return
     }
-    groupByParent = input.checked
     // The human's own choice: renderIfIdle() would hold it behind any open draft.
     forceRender()
+    viewPreferences?.report()
   })
-  const preferenceCopy = document.createElement('span')
-  const label = document.createElement('strong')
-  label.textContent = 'Group plans by parent issue'
-  const detail = document.createElement('small')
-  detail.id = 'group-plans-detail'
-  detail.textContent = 'Gathers the active plans of one project that share a GitHub parent issue under a heading for it. No plan is hidden. Used each time Agent Inbox opens; the switch under View on the Plans page changes only the current view.'
-  preferenceCopy.append(label, detail)
-  preference.append(input, preferenceCopy)
-  section.append(title, preference)
-  host.appendChild(section)
+  host.appendChild(row)
 }
 
 // Issue #222: off by default; the controller owns the stored preference.
@@ -13952,50 +13828,98 @@ function initCopyOnSelect() {
 
 function renderCopySettings(host) {
   if (!copyOnSelect) return
-  const section = document.createElement('section')
-  section.className = 'setup-block copy-settings'
-  const title = document.createElement('h3')
-  title.textContent = 'Copying'
-  const preference = document.createElement('label')
-  preference.className = 'settings-toggle'
   const input = document.createElement('input')
-  input.type = 'checkbox'
   input.className = 'copy-on-select-toggle'
+  const row = switchRow(document, { label: 'Copy text when I select it', input })
+  row.classList.add('copy-settings')
   input.checked = copyOnSelect.enabled
-  input.setAttribute('aria-describedby', 'copy-on-select-detail')
-  input.addEventListener('change', () => copyOnSelect.setEnabled(input.checked))
-  const preferenceCopy = document.createElement('span')
-  const label = document.createElement('strong')
-  label.textContent = 'Copy text when selected'
-  const detail = document.createElement('small')
-  detail.id = 'copy-on-select-detail'
-  detail.textContent = 'Copies text to the clipboard as soon as you finish selecting it. Text you select in a reply box or other field is never copied this way.'
-  preferenceCopy.append(label, detail)
-  preference.append(input, preferenceCopy)
-  section.append(title, preference)
-  host.appendChild(section)
+  input.addEventListener('change', () => {
+    copyOnSelect.setEnabled(input.checked)
+    viewPreferences?.report()
+  })
+  host.appendChild(row)
+}
+
+// What the Order, Later section and plan grouping settings do once chosen: saved, and this page follows. The
+// handlers above and applyViewPreferences below both use them; a storage that refuses throws before anything changes.
+function chooseDefaultSort(value) {
+  localStorage.setItem(DEFAULT_SORT_KEY, value)
+  askSort = value
+  pinnedIds = []
+}
+function chooseLaterSection(on) {
+  localStorage.setItem(LATER_SECTION_KEY, String(on))
+  laterSection = on
+}
+function chooseGroupPlans(on) {
+  localStorage.setItem(GROUP_PLANS_KEY, String(on))
+  groupByParent = on
+}
+
+// Settings slice 2, decision 3: This Mac's six view preferences (public/view-preferences.js). This Mac's page
+// reports them at start and after each change above; the page another Mac shows follows them, through what those
+// handlers do. Each is compared with what this page has saved, so a notice that changes one value leaves the
+// others, and this page's current Sort and Plans view choices, alone.
+let viewPreferences = null
+
+function applyViewPreferences(values) {
+  let render = false
+  if (values.theme !== themeController.preference) themeController.setPreference(values.theme)
+  if (values.motion !== motion.level) {
+    motion.setLevel(values.motion)
+    render = true
+  }
+  if (values.sort !== savedAskSort()) {
+    chooseDefaultSort(values.sort)
+    render = true
+  }
+  if (values.later !== savedLaterSection()) {
+    chooseLaterSection(values.later)
+    render = true
+  }
+  if (values.groupPlans !== savedGroupPlans()) {
+    chooseGroupPlans(values.groupPlans)
+    render = true
+  }
+  if (copyOnSelect && values.copy !== copyOnSelect.enabled) copyOnSelect.setEnabled(values.copy)
+  if (render) forceRender()
+}
+
+function initViewPreferences() {
+  viewPreferences = installViewPreferences({
+    read: () => ({
+      theme: themeController.preference,
+      motion: motion.level,
+      sort: savedAskSort(),
+      later: savedLaterSection(),
+      groupPlans: savedGroupPlans(),
+      copy: copyOnSelect?.enabled === true,
+    }),
+    apply: applyViewPreferences,
+  })
 }
 
 let updateSettings = null
 let updateSubscriptionStarted = false
 
+// Where an update stands, after "Agent Inbox <version> · " on the Updates row.
 function updateStateCopy(state) {
   const version = state.available?.version ?? ''
   switch (state.status) {
-    case 'checking': return 'Checking GitHub for a signed release…'
-    case 'current': return 'Agent Inbox is up to date.'
-    case 'available': return `Agent Inbox ${version} is available.`
+    case 'checking': return 'Checking…'
+    case 'current': return 'Up to date'
+    case 'available': return `${version} is available`
     case 'stale': return state.automaticChecks
-      ? 'Release information was out of date. Agent Inbox will check again automatically.'
-      : 'Release information was out of date. Check again later.'
-    case 'downloading': return `Downloading Agent Inbox ${version}…`
-    case 'verified': return `Agent Inbox ${version} is downloaded and verified.`
-    case 'download-failed': return `Agent Inbox ${version} couldn’t be downloaded and verified.`
-    case 'installing': return `Installing version ${version}. Agent Inbox will restart when it’s ready.`
-    case 'install-failed': return `Agent Inbox ${version} couldn’t be installed.`
-    case 'unverified': return 'Couldn’t check right now. You can review Releases manually.'
-    case 'unsupported': return 'Updates are not available for this app build.'
-    default: return 'Ready to check GitHub for a signed release.'
+      ? 'Release information was out of date; it checks again by itself'
+      : 'Release information was out of date; check again later'
+    case 'downloading': return `Downloading ${version}…`
+    case 'verified': return `${version} is downloaded and verified`
+    case 'download-failed': return `${version} couldn’t be downloaded and verified`
+    case 'installing': return `Installing ${version}; Agent Inbox restarts when it’s ready`
+    case 'install-failed': return `${version} couldn’t be installed`
+    case 'unverified': return 'Couldn’t check now; Releases has every version'
+    case 'unsupported': return 'No updates for this build'
+    default: return 'Not checked yet'
   }
 }
 
@@ -14063,11 +13987,9 @@ function updateDetailCopy(state) {
 function paintUpdateSettings(state) {
   if (!updateSettings) return
   const {
-    appVersion,
     automatic,
     cancel,
     check,
-    checked,
     detail,
     download,
     install,
@@ -14085,8 +14007,7 @@ function paintUpdateSettings(state) {
   const downloading = state.status === 'downloading'
   const installing = state.status === 'installing'
   const installOffered = installable && (state.status === 'verified' || state.status === 'install-failed')
-  appVersion.textContent = `Agent Inbox app ${state.currentVersion || 'version unavailable'}`
-  status.textContent = updateStateCopy(state)
+  status.textContent = `Agent Inbox ${state.currentVersion || '(version unknown)'} · ${updateStateCopy(state)}`
   status.dataset.state = state.status
   check.disabled = state.status === 'checking' || downloading || installing
   check.textContent = state.status === 'checking' ? 'Checking…' : 'Check now'
@@ -14107,9 +14028,6 @@ function paintUpdateSettings(state) {
   notice.textContent = typeof state.installNotice === 'string' ? state.installNotice : ''
   notice.hidden = notice.textContent === ''
   automatic.checked = Boolean(state.automaticChecks)
-  checked.textContent = state.checkedAt
-    ? `Last checked ${new Date(state.checkedAt).toLocaleString()}`
-    : 'Not checked yet'
   // Nothing competes with an install that is already under way, and an Intel Mac is never
   // pointed at a release it can't run (#343); under Rosetta the release still helps.
   review.hidden = !state.available || installing || state.available.blocked === 'apple-silicon'
@@ -14125,46 +14043,27 @@ function paintUpdateSettings(state) {
   }
 }
 
-function renderUpdateSettings(host) {
+// Updates: "Agent Inbox <version> · <where it stands>" with Check now, then the automatic check.
+// Without the desktop bridge (a build that has no updates) the group says the build in one line.
+function renderUpdateSettings(host, s = null) {
   const bridge = window.agentInboxUpdates
-  if (!bridge || bridge.available !== true) return
+  if (!bridge || bridge.available !== true) {
+    renderBuildLine(host, s)
+    return
+  }
 
   const section = document.createElement('section')
   section.id = 'updates-settings'
-  section.className = 'setup-block updates-settings'
+  section.className = 'updates-settings'
   section.tabIndex = -1
 
-  const heading = document.createElement('div')
-  heading.className = 'updates-heading'
-  const title = document.createElement('h3')
-  title.textContent = 'Updates'
-  const appVersion = document.createElement('span')
-  appVersion.className = 'updates-version'
-  appVersion.textContent = 'Agent Inbox app'
-  heading.append(title, appVersion)
-
-  const status = document.createElement('p')
-  status.className = 'updates-state'
+  const row = document.createElement('div')
+  row.className = 'settings-row updates-row'
+  const status = document.createElement('span')
+  status.className = 'settings-row-label updates-state'
   status.setAttribute('role', 'status')
   status.setAttribute('aria-live', 'polite')
-  status.textContent = 'Ready to check GitHub for a signed release.'
-
-  const notice = document.createElement('p')
-  notice.className = 'updates-notice'
-  notice.hidden = true
-
-  const checked = document.createElement('p')
-  checked.className = 'updates-checked'
-  checked.textContent = 'Not checked yet'
-
-  const progress = document.createElement('progress')
-  progress.className = 'updates-progress'
-  progress.setAttribute('aria-label', 'Update download progress')
-  progress.hidden = true
-
-  const detail = document.createElement('p')
-  detail.className = 'updates-detail'
-  detail.hidden = true
+  status.textContent = 'Agent Inbox'
 
   const actions = document.createElement('div')
   actions.className = 'updates-actions'
@@ -14198,38 +14097,39 @@ function renderUpdateSettings(host) {
   releases.className = 'updates-releases'
   releases.hidden = true
   actions.append(check, download, install, restart, cancel, review, releases)
+  row.append(status, actions)
 
-  const preference = document.createElement('label')
-  preference.className = 'updates-preference'
+  const notice = document.createElement('p')
+  notice.className = 'updates-notice'
+  notice.hidden = true
+
+  const progress = document.createElement('progress')
+  progress.className = 'updates-progress'
+  progress.setAttribute('aria-label', 'Update download progress')
+  progress.hidden = true
+
+  const detail = document.createElement('p')
+  detail.className = 'setup-hint updates-detail'
+  detail.hidden = true
+
   const automatic = document.createElement('input')
-  automatic.type = 'checkbox'
   automatic.className = 'updates-automatic'
-  automatic.setAttribute('aria-describedby', 'updates-automatic-detail')
-  const preferenceCopy = document.createElement('span')
-  const preferenceLabel = document.createElement('strong')
-  preferenceLabel.textContent = 'Check automatically'
-  const preferenceDetail = document.createElement('small')
-  preferenceDetail.id = 'updates-automatic-detail'
-  preferenceDetail.textContent = 'Makes one plain GitHub request on schedule. No telemetry is sent.'
-  preferenceCopy.append(preferenceLabel, preferenceDetail)
-  preference.append(automatic, preferenceCopy)
+  const preference = switchRow(document, { label: 'Check for updates automatically', input: automatic })
   automatic.addEventListener('change', () => {
     const enabled = automatic.checked
     bridge.setAutomatic(enabled).catch(() => {
       automatic.checked = !enabled
-      status.textContent = 'Automatic check preference could not be saved.'
+      status.textContent = 'The automatic check setting couldn’t be saved.'
       status.dataset.state = 'unverified'
     })
   })
 
-  section.append(heading, status, notice, progress, detail, checked, actions, preference)
+  section.append(row, notice, progress, detail, preference)
   host.appendChild(section)
   updateSettings = {
-    appVersion,
     automatic,
     cancel,
     check,
-    checked,
     detail,
     download,
     install,
@@ -14254,109 +14154,155 @@ function renderUpdateSettings(host) {
   }))
 }
 
-// Setup section: configure new agents or copy the exact setup command. Fetched
-// once, not on the poll.
+// Which build is this (issue #40), in a build with no updates: one line, and the rebuild command
+// when the packaged app is behind its checkout. Read from /api/setup, so it waits for that read.
+// `textContent` throughout: a commit and a path read off disk are still text reaching the DOM.
+let buildLineHost = null
+function renderBuildLine(host, s) {
+  if (host) buildLineHost = host
+  if (!buildLineHost || !s) return
+  const build = buildSummary(s.build)
+  if (!build) return
+  const line = document.createElement('p')
+  line.className = 'setup-hint build-line'
+  line.textContent = build.text
+  buildLineHost.appendChild(line)
+  if (build.command) {
+    const cmd = document.createElement('pre')
+    cmd.textContent = build.command
+    buildLineHost.appendChild(cmd)
+  }
+}
+
+// Settings in groups: the list on the left and one group's rows on the right
+// (public/settings-groups.js). /api/setup is fetched once, not on the poll.
+const SETTINGS_GROUPS = [
+  { id: 'general', label: 'General' },
+  { id: 'inbox', label: 'Inbox' },
+  { id: 'drive', label: 'Google Drive' },
+  { id: 'files', label: 'Opening files' },
+  { id: 'macs', label: 'Macs' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'updates', label: 'Updates' },
+]
+// What the other Mac's page sets, until slice 2: its look and its Google Drive
+const HUB_SETTINGS_GROUPS = new Set(['general', 'inbox', 'drive'])
+let settingsGroups = null
+
+/** Shows a group of Settings, opening Settings first; false for a group this page does not have. */
+function openSettingsGroup(id) {
+  if (!settingsOpen()) showPanel('setup')
+  return settingsGroups?.select(id) ?? false
+}
+
+// Settings slice 2 (decisions 6 and 7): This Mac's Google Drive group. With another Mac's Inbox in use it is two blocks: that
+// Mac's (asked of This Mac's main, which talks to the hub; the sign-in is this Mac's own browser's) and This Mac's own, which is
+// drawn in full only while it is in use (decision 6) and as one line otherwise. With none in use it is the one block it always was.
+// It is drawn again when the connection changes to another hub or none; a change that leaves the same hub reads both again.
+let driveHub = undefined
+let driveDraws = 0
+const ownPageEmpty = () => lastData !== null && allItems(lastData.g).length === 0 && lastData.boards.length === 0
+
+async function activeHub() {
+  const api = globalThis.agentInboxConnect
+  if (typeof api?.view !== 'function') return null
+  try {
+    const answer = await api.view()
+    const hub = answer?.available === true ? answer.hub : null
+    return typeof hub?.id === 'string' && typeof hub.label === 'string' ? { id: hub.id, label: hub.label } : null
+  } catch {
+    return null
+  }
+}
+
+async function drawDriveGroup(host) {
+  const draw = ++driveDraws
+  const hub = await activeHub()
+  // a newer draw, begun while this one waited, is the one that counts
+  if (draw !== driveDraws) return
+  driveHub = hub === null ? null : `${hub.id}|${hub.label}`
+  host.replaceChildren()
+  if (hub === null) {
+    renderSharedSettings(host, { projects: pageProjects, open: settingsOpen })
+    return
+  }
+  renderSharedSettings(host, { hubName: hub.label, fetchRef: hubSharedFetch(hub.id), bridge: () => globalThis.agentInboxShared, projects: () => [], open: settingsOpen })
+  renderSharedSettings(host, { id: 'shared-settings-mine', heading: 'This Mac’s Inbox', compact: { empty: ownPageEmpty }, projects: pageProjects, open: settingsOpen })
+}
+
+function followDriveGroup(host) {
+  const api = globalThis.agentInboxConnect
+  if (typeof api?.onChange !== 'function') return
+  api.onChange(() => {
+    void activeHub().then((hub) => {
+      const key = hub === null ? null : `${hub.id}|${hub.label}`
+      if (key !== driveHub) void drawDriveGroup(host)
+      else void refreshSharedSettings()
+    })
+  })
+}
+
 async function renderSetup() {
   const host = document.querySelector('#setup .setup-body')
   host.replaceChildren()
-  renderThemeSettings(host)
-  renderUpdateSettings(host)
-  renderSortSettings(host)
-  renderMotionSettings(host)
-  renderLaterSettings(host)
-  renderPlanSettings(host)
-  renderCopySettings(host)
   if (!hubMode.local()) await hubMode.ready()
+  const local = hubMode.local()
+  settingsGroups = renderSettingsGroups(host, { groups: local ? SETTINGS_GROUPS : SETTINGS_GROUPS.filter((g) => HUB_SETTINGS_GROUPS.has(g.id)) })
+  const pane = (id) => settingsGroups.pane(id)
+  renderThemeSettings(pane('general'))
+  renderMotionSettings(pane('general'))
+  renderCopySettings(pane('general'))
+  renderSortSettings(pane('inbox'))
+  renderLaterSettings(pane('inbox'))
+  renderPlanSettings(pane('inbox'))
   // the shared location belongs to the Inbox: set up here, or from a paired Mac through the hub's remote entry
-  renderSharedSettings(host, { hubName: hubMode.local() ? null : hubMode.name(), projects: pageProjects, open: settingsOpen })
-  // #617 PR 3c: shown from another Mac, Settings ends here, with one line in place of the rest
-  if (!hubMode.local()) {
-    hubMode.renderSettingsNote(host)
+  if (local) {
+    void drawDriveGroup(pane('drive'))
+    followDriveGroup(pane('drive'))
+  }
+  else renderSharedSettings(pane('drive'), { hubName: hubMode.name(), projects: pageProjects, open: settingsOpen })
+  // #617 PR 3c: shown from another Mac, Settings ends here, with one line under the list
+  if (!local) {
+    hubMode.renderSettingsNote(settingsGroups.side)
     return
   }
-  renderLinkSettings(host)
+  renderLinkSettings(pane('files'))
   // #586: which terminal Open in Terminal and Take over use; the buttons' titles follow at once
-  renderTerminalSettings(host, { onChange: () => launchUi?.refresh() })
-  renderLaunchSettings(host, { onChange: (state) => launchUi?.setState(state) })
-  // #617 PR 2d: drawn only in the desktop app, after the sections above
-  renderRemoteSettings(host)
-  // #617 PR 3c: Settings → Use another Mac's Inbox, on this Mac's own page only
-  renderConnectSettings(host)
+  renderTerminalSettings(pane('files'), { onChange: () => launchUi?.refresh() })
+  const never = document.createElement('p')
+  never.className = 'setup-hint'
+  never.textContent = 'Apps and installers are never opened.'
+  pane('files').appendChild(never)
+  // #617 PR 2d and 3c: sharing this Inbox, then using another Mac's; drawn only in the desktop app
+  renderRemoteSettings(pane('macs'))
+  renderConnectSettings(pane('macs'))
+  // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
+  const agentsHost = document.createElement('div')
+  const runtimesHost = document.createElement('div')
+  pane('agents').append(agentsHost)
+  renderLaunchSettings(pane('agents'), { onChange: (state) => launchUi?.setState(state) })
+  pane('agents').append(runtimesHost)
+  renderSetUpByHand(pane('agents'))
+  renderUpdateSettings(pane('updates'))
   try {
     const s = await (await fetch('/api/setup')).json()
-    const block = (title, text, hint) => {
-      const wrap = document.createElement('div')
-      wrap.className = 'setup-block'
-      wrap.innerHTML = `<h3>${esc(title)}</h3>${hint ? `<p class="setup-hint">${esc(hint)}</p>` : ''}`
-      const pre = document.createElement('pre')
-      pre.textContent = text
-      const copy = btn('Copy', async () => {
-        await navigator.clipboard.writeText(text)
-        copy.textContent = 'Copied ✓'
-        setTimeout(() => { copy.textContent = 'Copy' }, 1500)
-      })
-      copy.className = 'copy-btn'
-      wrap.appendChild(pre)
-      wrap.appendChild(copy)
-      host.appendChild(wrap)
-    }
-    // Which build is this (issue #40) — FIRST, because it is the question a
-    // human opening this panel most often has, and before #40 it had no answer
-    // anywhere in the product. `textContent` throughout: a commit and a path
-    // read off disk are still text reaching the DOM, and never being innerHTML
-    // is a stronger guarantee than remembering to esc() them.
-    const build = buildSummary(s.build)
-    if (build) {
-      const line = document.createElement('p')
-      line.className = 'setup-hint'
-      line.textContent = build.text
-      host.appendChild(line)
-      if (build.command) {
-        const cmd = document.createElement('pre')
-        cmd.textContent = build.command
-        host.appendChild(cmd)
-      }
-    }
-    if (s.note) {
-      const note = document.createElement('p')
-      note.className = 'setup-hint'
-      note.textContent = `⚠ ${s.note}`
-      host.appendChild(note)
-    }
+    // Which build is this (issue #40): the Updates group's one line where this build has no
+    // updates, and wherever the packaged app is behind its checkout
+    if (buildLineHost) renderBuildLine(null, s)
+    else if (buildSummary(s.build)?.command) renderBuildLine(pane('updates'), s)
     const canInstall = await window.agentInboxSetup?.available?.().catch(() => false) ?? false
-    renderAgents(host, s, canInstall)
-    renderRuntimes(host, s, canInstall)
-    const menu = setupMenu(s, canInstall)
-    host.appendChild(menu)
-    setupShown = { info: s, canInstall, menu }
-    // issue #74: a release build withholds these manual/direct commands
-    // entirely (empty string) until a runtime matching this exact host's
-    // verified payload is installed — render nothing rather than an empty
-    // "fake" block with a header and no content.
-    if (s.claudeCommand) {
-      block('Advanced · Manual MCP registration — Claude Code', s.claudeCommand,
-        'Use the installer above unless you intentionally manage configuration by hand.')
-    }
-    if (s.copilotConfig) {
-      block('Advanced · Manual Copilot MCP config', s.copilotConfig)
-    }
-    block('Advanced · Manual shared instructions', s.snippet,
-      'This snippet is the signal-quality lever: it tells agents when to raise questions/notes, attach options, poll for your replies, and keep boards. '
-      + 'Claude Code can instead import docs/reporting-snippet.md with an @path line, which stays current by itself — the installer detects that and skips its inlined copy. Copilot CLI cannot import, so it always gets the text.')
-    if (s.hooksSettings) {
-      block('Advanced · Optional Claude backstop hooks', s.hooksSettings, s.hooksNote)
-    }
-    const db = document.createElement('p')
-    db.className = 'setup-hint'
-    db.textContent = `Everything lands in ${s.dbPath} — any viewer (browser tab, app) reads the same file.`
-    host.appendChild(db)
-  } catch { /* setup info unavailable — leave the section empty */ }
+    setupCanInstall = canInstall === true
+    renderAgents(agentsHost, s, setupCanInstall)
+    renderRuntimes(runtimesHost, s, setupCanInstall)
+  } catch { /* setup info unavailable — leave the Agents status empty */ }
 }
 
 // ── #617 PR 3c: another Mac's Inbox ────────────────────────────────────────
 // The page the hub serves runs in the connecting Mac's hub view too; there it is in hub mode
 // (public/hub-mode.js) and calls no route the hub's remote entry refuses. Made before renderSetup.
 const hubMode = installHubMode()
+// Settings slice 2: on the page another Mac shows, Settings are This Mac's (showPanel)
+const thisMacSettings = createThisMacSettings({ local: () => hubMode.local() })
 // This Mac's own page draws whose Inbox is on screen while another Mac's is shown over it.
 installHubStrip({
   onShowing: (id) => {
@@ -14379,7 +14325,7 @@ installHubStrip({
 //   initResponsive → initSidebarCollapse → initPaneResizers → initProjectDisclosure →
 //   initKeys (Task 17) → initFocusHash (Task 17) → initStagedFlush →
 //   initDraftPersistence (#279) → initPressGuard (#38) → initScrollGuard → initIdleFrame (#298) → initAgentSelect →
-//   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initGear → initSessionsIndicator →
+//   initStructuredTextCopy → initLinkOpening → initCopyOnSelect → initViewPreferences → initGear → initSessionsIndicator →
 //   initLaunches (#412 step 3) → renderSetup → load →
 //   setInterval(load, 3000)
 initTabs()
@@ -14404,6 +14350,7 @@ initAgentSelect()
 initStructuredTextCopy()
 initLinkOpening({ hubFiles })
 initCopyOnSelect()
+initViewPreferences()
 initGear()
 initSessionsIndicator()
 initLaunches()

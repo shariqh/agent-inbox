@@ -128,7 +128,15 @@ const validStatus = (body) => isRecord(body) && STATES.has(body.state) && isReco
 // the blocks on the page, to read again when Settings opens; and who holds the sign-in wait, which this window has one of
 const blocks = new Set()
 let signing = null
-const forget = () => { for (const block of blocks) if (!block.section.isConnected) blocks.delete(block) }
+// a block that leaves the page while it holds the sign-in lets go of it and cancels its attempt: it can never finish, and nothing else could Connect
+const forget = () => {
+  for (const block of blocks) if (!block.section.isConnected) blocks.delete(block)
+  if (signing !== null && !signing.section.isConnected) {
+    const gone = signing
+    signing = null
+    gone.abandon?.()
+  }
+}
 /** Reads the status of every block still on the page again, as Settings does each time it opens. */
 export function refreshSharedSettings() {
   forget()
@@ -159,7 +167,7 @@ export function renderSharedSettings(host, {
   const section = make('section', 'shared-settings')
   section.id = id
   // this instance, as the page's other instances see it (who holds the sign-in, what to read and draw again)
-  const me = { section, read: null, paint: null }
+  const me = { section, read: null, paint: null, abandon: null }
   const ids = id === 'shared-settings' ? 'shared' : id
   // on the other Mac's page the group is that Mac's Inbox's, and says so
   if (heading !== null) section.append(make('h3', '', heading))
@@ -360,6 +368,13 @@ export function renderSharedSettings(host, {
     }
   }
 
+  // this block left the page during its sign-in: what its attempt would still do is ignored, and the wait on this Mac ends
+  function abandon() {
+    attempts++
+    const api = bridge()
+    if (api && typeof api.signInCancel === 'function') void Promise.resolve().then(() => api.signInCancel()).catch(() => null)
+  }
+
   function cancel() {
     attempts++
     const api = bridge()
@@ -532,7 +547,9 @@ export function renderSharedSettings(host, {
     return problem
   }
 
-  Object.assign(me, { read, paint })
+  Object.assign(me, { read, paint, abandon })
+  // a block of an earlier drawing that is gone no longer holds the sign-in this one would wait for
+  forget()
   blocks.add(me)
   paint()
   void read()

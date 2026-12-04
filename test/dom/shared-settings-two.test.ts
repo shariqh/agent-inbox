@@ -284,6 +284,47 @@ describe('This Mac’s own Drive beside a hub (decision 6)', () => {
   })
 })
 
+describe('the group drawn again while a sign-in waits (the hub changed or was forgotten)', () => {
+  /** The hub's block signing in, its browser wait open; then the group is drawn again, as app.js does when the hub changes. */
+  async function redrawnDuringSignIn(held: { cancelEndsWait: boolean }) {
+    const hub = route(STATUS())
+    const main = app()
+    if (!held.cancelEndsWait) main.api.signInCancel.mockImplementation(async () => { main.calls.push('cancel'); return null })
+    hub.state.post.connect = { ok: true, auth_url: AUTH, expires_at: EXPIRES }
+    const old = await draw({ fetchRef: hub.fetchRef, hubName: 'studio', bridge: () => shared() })
+    tap(labelled(old, 'Connect Google Drive'))
+    await settle()
+    await vi.waitFor(() => expect(main.api.signInOpen).toHaveBeenCalledTimes(1))
+    host.replaceChildren()
+    const mine = route(STATUS())
+    const fresh = await draw({ fetchRef: mine.fetchRef, ...MINE })
+    return { hub, mine, main, old, fresh }
+  }
+
+  it('the new block can Connect at once, and the old attempt is cancelled', async () => {
+    const { main, fresh } = await redrawnDuringSignIn({ cancelEndsWait: true })
+    expect(labelled(fresh, 'Connect Google Drive')!.disabled).toBe(false)
+    expect(main.api.signInCancel).toHaveBeenCalledTimes(1)
+    // and it really can: a second sign-in starts
+    tap(labelled(fresh, 'Connect Google Drive'))
+    await settle()
+    await vi.waitFor(() => expect(main.api.signInBegin).toHaveBeenCalledTimes(2))
+  })
+
+  it('a late answer of the old attempt (a code from the browser) is not sent on and changes nothing on the page', async () => {
+    const { hub, mine, main, fresh } = await redrawnDuringSignIn({ cancelEndsWait: false })
+    expect(labelled(fresh, 'Connect Google Drive')!.disabled).toBe(false)
+    const before = fresh.innerHTML
+    const asked = [hub.state.asked.length, mine.state.asked.length]
+    main.back({ code: 'late-code', state: 'abc' })
+    await settle()
+    expect([hub.state.asked.length, mine.state.asked.length]).toEqual(asked)
+    expect(posted(hub).map((q) => q.path.split('/').pop())).toEqual(['connect'])
+    expect(fresh.innerHTML).toBe(before)
+    expect(labelled(fresh, 'Connect Google Drive')!.disabled).toBe(false)
+  })
+})
+
 describe('the one sign-in wait, shared by both blocks', () => {
   it('while one block signs in the other cannot start one, and it can again after; Cancel in the other leaves the wait alone', async () => {
     const hub = route(STATUS())

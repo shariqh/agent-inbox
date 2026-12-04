@@ -108,6 +108,8 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // #637: the hub's update, read and started by the owned local page only
   'agent-inbox:connect-hub-update': { allows: 'local page only', args: [ID] },
   'agent-inbox:connect-hub-update-start': { allows: 'local page only', args: [ID] },
+  // Settings slice 2: the hub's Google Drive in This Mac's Settings, asked for by the owned local page only
+  'agent-inbox:connect-hub-shared': { allows: 'local page only', args: [ID, 'status'] },
   // the shared location's gate secret: the owned local page's main frame only
   'agent-inbox:shared-gate': { allows: 'local page only', args: [] },
   // the shared location's browser sign-in (electron/sign-in.cjs), from the owned local page's main frame
@@ -334,6 +336,8 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     ['agent-inbox:connect-show', [null]],
     // #637: the harness's hub is online and its fetch answers an empty list, which reads as unreadable
     ['agent-inbox:connect-hub-update', [ID]],
+    // the harness's hub is online but older than 3.3.0 or silent: any answer but a stranger's
+    ['agent-inbox:connect-hub-shared', [ID, 'status']],
     ['agent-inbox:remote-entry', []],
     ['agent-inbox:shared-gate', []],
     ['agent-inbox:connect-view-preferences', [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }]],
@@ -753,6 +757,10 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     expect(register).toContain('hubUpdate: hubUpdateFor,')
     expect(main).toContain('const hubUpdateFor = () => (remoteConnect === null ? null : (hubUpdate ??= createHubUpdate({ connect: () => remoteConnect })))')
     expect(read('electron/hub-update.cjs')).not.toMatch(/\bfetch\(|globalThis\.fetch|safeStorage|deviceHeaderFor/)
+    // Settings slice 2: the hub's Google Drive goes through the same hub fetch, and the module never sees the gate secret or the device secret
+    expect(register).toContain('hubShared: hubSharedFor,')
+    expect(main).toContain('const hubSharedFor = () => (remoteConnect === null ? null : (hubShared ??= createHubShared({ connect: () => remoteConnect, log: (line) => console.log(`[agent-inbox] ${line}`) })))')
+    expect(read('electron/hub-shared.cjs')).not.toMatch(/\bfetch\(|globalThis\.fetch|safeStorage|deviceHeaderFor|SHARED_GATE|x-agent-inbox-shared/i)
     const confirm = main.slice(main.indexOf('async function confirmDeskCommand(win, command, label) {'), main.indexOf('\n}\n', main.indexOf('async function confirmDeskCommand(win, command, label) {')))
     expect(confirm).toContain('const text = deskConfirmation(command, label)')
     expect(confirm).toContain('if (text === null) return false')

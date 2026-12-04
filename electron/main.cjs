@@ -48,6 +48,7 @@ const { createRemoteConnect } = require('./remote-connect.cjs')
 const { CONNECT_CHANNELS, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')
 const { createDeskOpen, deskConfirmation } = require('./desk-open.cjs')
 const { createHubUpdate } = require('./hub-update.cjs')
+const { createHubShared } = require('./hub-shared.cjs')
 const { createHubFiles, scheduleCopySweep } = require('./hub-files.cjs')
 const { MANUAL_RELEASES_URL, createUpdateController, reviewReleaseOffered } = require('./update-controller.cjs')
 const { createUpdateDownloader } = require('./update-download.cjs')
@@ -958,6 +959,9 @@ const deskOpenFor = () => (remoteConnect === null || hubView === null ? null : (
 // the controller exists)
 let hubUpdate = null
 const hubUpdateFor = () => (remoteConnect === null ? null : (hubUpdate ??= createHubUpdate({ connect: () => remoteConnect })))
+// Settings slice 2: the hub's Google Drive for This Mac's own Settings, through the same hub fetch only; it never sees the gate secret
+let hubShared = null
+const hubSharedFor = () => (remoteConnect === null ? null : (hubShared ??= createHubShared({ connect: () => remoteConnect, log: (line) => console.log(`[agent-inbox] ${line}`) })))
 // #634: a card's file on the hub, made on first use once the controller and the view exist (macOS
 // only). It fetches through the connection's hub fetch only, writes private copies to hub-files/ beside
 // the local database, and opens a copy with its default app through link-open.cjs's openHubCopy only.
@@ -984,6 +988,7 @@ registerHubIpc({
   hubView: () => hubView,
   deskOpen: deskOpenFor,
   hubUpdate: hubUpdateFor,
+  hubShared: hubSharedFor,
   hubFiles: hubFilesFor,
   signIn: () => signIn,
   openSettings: () => {

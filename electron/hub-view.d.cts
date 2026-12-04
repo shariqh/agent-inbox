@@ -6,6 +6,7 @@ import type { Connection, RemoteConnect } from './remote-connect.cjs'
 import type { DeskOpen } from './desk-open.cjs'
 import type { HubFiles } from './hub-files.cjs'
 import type { HubUpdate } from './hub-update.cjs'
+import type { HubShared } from './hub-shared.cjs'
 
 export const INPUT_WINDOW_MS: 5000
 /** How long after `restore(id)` the hub may still be put on top by itself (#635). */
@@ -39,6 +40,8 @@ export const CONNECT_CHANNELS: Readonly<{
   deskCommand: 'agent-inbox:connect-desk-command'
   /** #637 */
   hubUpdate: 'agent-inbox:connect-hub-update'; hubUpdateStart: 'agent-inbox:connect-hub-update-start'
+  /** Settings slice 2: the hub's Google Drive in This Mac's Settings */
+  hubShared: 'agent-inbox:connect-hub-shared'
   /** Settings slice 2: the owned local page's six view preferences */
   viewPreferences: 'agent-inbox:connect-view-preferences'
   changed: 'agent-inbox:connect-changed'
@@ -178,6 +181,8 @@ export interface HubIpcOptions {
   deskOpen?: () => DeskOpen | null
   /** #637: the hub's update (electron/hub-update.cjs), or null; null when left out. */
   hubUpdate?: () => HubUpdate | null
+  /** Settings slice 2: the hub's Google Drive (electron/hub-shared.cjs), or null; null when left out. */
+  hubShared?: () => HubShared | null
   /** #634: a card's files, opened as copies here (electron/hub-files.cjs), or null; null when left out. */
   hubFiles?: () => HubFiles | null
   /** The shared location's browser sign-in (electron/sign-in.cjs), or null; null when left out. */

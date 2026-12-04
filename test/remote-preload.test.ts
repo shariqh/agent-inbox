@@ -479,9 +479,83 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     return { ...loaded, connect: loaded.exposed.agentInboxConnect as Bridge }
   }
 
-  it('has exactly its nine members', () => {
-    // #617 PR 4b: setDeskCommand added deliberately; #637: hubUpdate and updateHub; Settings slice 2: setViewPreferences
-    expect(Object.keys(load(() => null).connect).sort()).toEqual(['connect', 'forget', 'hubUpdate', 'onChange', 'setDeskCommand', 'setViewPreferences', 'show', 'updateHub', 'view'])
+  it('has exactly its ten members', () => {
+    // #617 PR 4b: setDeskCommand added deliberately; #637: hubUpdate and updateHub; Settings slice 2: setViewPreferences and hubShared
+    expect(Object.keys(load(() => null).connect).sort()).toEqual(['connect', 'forget', 'hubShared', 'hubUpdate', 'onChange', 'setDeskCommand', 'setViewPreferences', 'show', 'updateHub', 'view'])
+  })
+
+  // Settings slice 2, decision 4: the hub's Google Drive, asked through main (electron/hub-shared.cjs)
+  describe('hubShared()', () => {
+    const ID = '0123abcd'
+    const STATE = 's'.repeat(43)
+    const STATUS = {
+      available: true, kind: 'google-drive', label: 'Google Drive', state: 'connected', built_in: true, account: { email: 'owner@example.com' },
+      folder: 'https://drive.google.com/drive/folders/abc', sign_in: null, problem: null, projects: { all: false, names: ['alpha'], open: ['alpha', 'beta'] },
+      counts: { shared: 3, waiting: 1, failed: 2 }, failures: [{ reason: 'too_large', count: 2 }],
+      today: { files: 4, bytes: 1234, files_limit: 300, bytes_limit: 524288000 }, paused: null,
+    }
+
+    it.each([
+      ['status', [], []],
+      ['connect', [{}], [{}]],
+      ['finish', [{ state: STATE, code: '4/0Abc' }], [{ state: STATE, code: '4/0Abc' }]],
+      ['finish', [{ state: STATE, error: 'access_denied' }], [{ state: STATE, error: 'access_denied' }]],
+      ['disconnect', [{}], [{}]],
+      ['projects', [{ all: false, names: ['alpha'] }], [{ all: false, names: ['alpha'] }]],
+    ])('%s sends the id, the word and a fresh copy of exactly the hub\u2019s body', async (action, args, sent) => {
+      const { connect, invoke } = load(() => ({ ok: true }))
+      await connect.hubShared!(ID, action, ...args)
+      expect(invoke.mock.calls).toEqual([['agent-inbox:connect-hub-shared', ID, action, ...sent]])
+      if (args.length > 0) expect(invoke.mock.calls[0]![3]).not.toBe(args[0])
+    })
+
+    it.each([
+      ['no arguments', []],
+      ['an id in capitals', ['0123ABCD', 'status']],
+      ['an id that is not text', [7, 'status']],
+      ['an unknown action', [ID, 'delete']],
+      ['a path as the action', [ID, '/api/shared-location']],
+      ['a body for status', [ID, 'status', {}]],
+      ['connect with no body', [ID, 'connect']],
+      ['connect with a key', [ID, 'connect', { client_id: 'x' }]],
+      ['two bodies', [ID, 'connect', {}, {}]],
+      ['finish with a code and an error', [ID, 'finish', { state: STATE, code: 'c', error: 'e' }]],
+      ['finish with a code holding a space', [ID, 'finish', { state: STATE, code: 'a b' }]],
+      ['finish with a long state', [ID, 'finish', { state: 's'.repeat(129), code: 'c' }]],
+      ['projects with a text switch', [ID, 'projects', { all: 'false', names: [] }]],
+      ['projects with 201 names', [ID, 'projects', { all: false, names: Array.from({ length: 201 }, (_, i) => `p${i}`) }]],
+      ['projects with a reserved name', [ID, 'projects', { all: false, names: ['@mesh'] }]],
+      ['a body that is a list', [ID, 'disconnect', []]],
+    ])('refuses %s without asking main', async (_label, args) => {
+      const { connect, invoke } = load(() => ({ ok: true }))
+      expect(await connect.hubShared!(...args)).toEqual({ available: false })
+      expect(invoke).not.toHaveBeenCalled()
+    })
+
+    it('rebuilds the status field by field: nothing main did not mean to say gets through', async () => {
+      const hostile = { ...STATUS, secret: 'q7Rk2mVx9LpZt4WcYb8NsDf3HjGu6EaQo1XiKvTn0yM', refresh_token: 'rt', account: { email: 'owner@example.com', token: 'x' }, projects: { ...STATUS.projects, extra: 1 } }
+      expect(await load(() => hostile).connect.hubShared!(ID, 'status')).toEqual(STATUS)
+      expect(await load(() => ({ ...STATUS, projects: { all: true, names: [] } })).connect.hubShared!(ID, 'status')).toMatchObject({ projects: { all: true, names: [] } })
+      expect(await load(() => ({ ...STATUS, state: 'exploded' })).connect.hubShared!(ID, 'status')).toEqual({ ok: false, reason: 'failed' })
+    })
+
+    it('rebuilds the other answers, and any refusal word it does not know is failed', async () => {
+      const url = 'https://accounts.google.com/o/oauth2/v2/auth?state=abc'
+      expect(await load(() => ({ ok: true, auth_url: url, expires_at: '2026-12-03T12:10:00.000Z', verifier: 'v' })).connect.hubShared!(ID, 'connect', {}))
+        .toEqual({ ok: true, auth_url: url, expires_at: '2026-12-03T12:10:00.000Z' })
+      expect(await load(() => ({ ok: true, auth_url: 'http://x/', expires_at: '2026-12-03T12:10:00.000Z' })).connect.hubShared!(ID, 'connect', {})).toEqual({ ok: false, reason: 'failed' })
+      expect(await load(() => ({ ok: true, told_google: true, token: 'x' })).connect.hubShared!(ID, 'disconnect', {})).toEqual({ ok: true, told_google: true })
+      expect(await load(() => ({ ok: true, told_google: false, problem: 'revoke_failed' })).connect.hubShared!(ID, 'disconnect', {})).toEqual({ ok: true, told_google: false, problem: 'revoke_failed' })
+      expect(await load(() => ({ ok: true, names: ['x'] })).connect.hubShared!(ID, 'projects', { all: true, names: [] })).toEqual({ ok: true })
+      for (const reason of ['old_hub', 'not_paired', 'unreachable', 'too_many', 'stale', 'no_keychain']) {
+        expect(await load(() => ({ ok: false, reason, more: 1 })).connect.hubShared!(ID, 'connect', {})).toEqual({ ok: false, reason })
+      }
+      for (const odd of [{ ok: false, reason: 'forbidden' }, { ok: false, reason: 7 }, { ok: false }, 'text', null, []]) {
+        expect(await load(() => odd).connect.hubShared!(ID, 'connect', {}), JSON.stringify(odd)).toEqual({ ok: false, reason: 'failed' })
+      }
+      expect(await load(() => ({ available: false })).connect.hubShared!(ID, 'status')).toEqual({ available: false })
+      expect(await load(() => { throw new Error('gone') }).connect.hubShared!(ID, 'status')).toEqual({ ok: false, reason: 'failed' })
+    })
   })
 
   // Settings slice 2, decision 3: the local page tells main its six view preferences; nothing comes back but ok

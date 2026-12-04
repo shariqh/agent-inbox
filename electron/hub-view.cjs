@@ -95,6 +95,8 @@ const CONNECT_CHANNELS = Object.freeze({
   // #637: the hub's update as the owned local page shows it, and the request to start it (electron/hub-update.cjs)
   hubUpdate: 'agent-inbox:connect-hub-update',
   hubUpdateStart: 'agent-inbox:connect-hub-update-start',
+  // Settings slice 2: the hub's Google Drive in This Mac's Settings, asked for by the owned local page only (electron/hub-shared.cjs)
+  hubShared: 'agent-inbox:connect-hub-shared',
   // Settings slice 2: the owned local page's six view preferences, kept by main in memory for the hub's page
   viewPreferences: 'agent-inbox:connect-view-preferences',
   // main to the owned local page only, with nothing in it
@@ -102,6 +104,8 @@ const CONNECT_CHANNELS = Object.freeze({
 })
 
 const UNAVAILABLE = Object.freeze({ available: false })
+// the longest action word the page may name (electron/hub-shared.cjs has five, the longest of ten characters)
+const SHARED_ACTION_MAX = 32
 
 // ── the rules ──────────────────────────────────────────────────────────────
 
@@ -1106,7 +1110,7 @@ function connectInput(args) {
  * connect-view-preferences takes the owned local page's six view preferences, which desk-preferences and the
  * synchronous desk-preferences-seed hand to the hub's own page only.
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubFiles = () => null, signIn = () => null, openSettings = null }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1154,6 +1158,22 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       return update === null ? { ...UNAVAILABLE } : update[call](id)
     })
   }
+
+  // Settings slice 2: the hub's Google Drive, for the owned local page only. The page names a hub id, one action word and at
+  // most one body; electron/hub-shared.cjs rebuilds the body by the hub's own rules and checks the id against the connection.
+  // A bridge that is not main's own, or a page the app does not own, gets nothing.
+  owned(CONNECT_CHANNELS.hubShared, (args) => {
+    if (args.length < 2 || args.length > 3 || typeof args[0] !== 'string' || !HUB_ID.test(args[0]) || !shortText(args[1], SHARED_ACTION_MAX)) return null
+    return { id: args[0], action: args[1], rest: args.slice(2) }
+  }, async (_controller, { id, action, rest }) => {
+    const shared = hubShared()
+    if (shared === null) return { ...UNAVAILABLE }
+    try {
+      return await shared.call(id, action, rest)
+    } catch {
+      return { ok: false, reason: 'failed' }
+    }
+  })
 
   // the hub's own page only: the offline file, the local page and a sub-frame get nothing
   const deskFor = (event) => {

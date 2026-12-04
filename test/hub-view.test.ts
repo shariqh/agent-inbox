@@ -1954,7 +1954,7 @@ function realConnect(confirmDeskCommand?: (command: string) => boolean) {
   })
 }
 
-function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown } = {}) {
+function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown } = {}) {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
   // Settings slice 2: the one synchronous channel (ipcMain.on), the view preferences the hub view's preload seeds
   const syncHandlers = new Map<string, (event: { returnValue?: unknown }, ...args: unknown[]) => void>()
@@ -1989,6 +1989,7 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     hubView: () => hubView as never,
     ...(options.deskOpen === undefined ? {} : { deskOpen: () => options.deskOpen as never }),
     ...(options.hubUpdate === undefined ? {} : { hubUpdate: () => options.hubUpdate as never }),
+    ...(options.hubShared === undefined ? {} : { hubShared: () => options.hubShared as never }),
     ...(options.hubFiles === undefined ? {} : { hubFiles: () => options.hubFiles as never }),
     ...(options.signIn === undefined ? {} : { signIn: () => options.signIn as never }),
     ...(options.openSettings === undefined ? {} : { openSettings: options.openSettings as never }),
@@ -2014,7 +2015,7 @@ describe('registerHubIpc', () => {
     // #617 PR 4b: desk-available, desk-open and connect-desk-command added deliberately
     expect([...w.handlers.keys()].sort()).toEqual([
       CONNECT_CHANNELS.connect, CONNECT_CHANNELS.forget, CONNECT_CHANNELS.show, CONNECT_CHANNELS.view, CONNECT_CHANNELS.deskCommand,
-      CONNECT_CHANNELS.hubUpdate, CONNECT_CHANNELS.hubUpdateStart,
+      CONNECT_CHANNELS.hubUpdate, CONNECT_CHANNELS.hubUpdateStart, CONNECT_CHANNELS.hubShared,
       DESK_CHANNELS.connection, DESK_CHANNELS.retry, DESK_CHANNELS.available, DESK_CHANNELS.open,
       DESK_CHANNELS.filesAvailable, DESK_CHANNELS.openFile,
       DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel,
@@ -2032,6 +2033,8 @@ describe('registerHubIpc', () => {
     expect([DESK_CHANNELS.filesAvailable, DESK_CHANNELS.openFile]).toEqual(['agent-inbox:desk-files-available', 'agent-inbox:desk-open-file'])
     expect([DESK_CHANNELS.available, DESK_CHANNELS.open, CONNECT_CHANNELS.deskCommand])
       .toEqual(['agent-inbox:desk-available', 'agent-inbox:desk-open', 'agent-inbox:connect-desk-command'])
+    // Settings slice 2: the hub's Google Drive in This Mac's Settings, added deliberately
+    expect(CONNECT_CHANNELS.hubShared).toBe('agent-inbox:connect-hub-shared')
     // #637: added deliberately
     expect([CONNECT_CHANNELS.hubUpdate, CONNECT_CHANNELS.hubUpdateStart]).toEqual(['agent-inbox:connect-hub-update', 'agent-inbox:connect-hub-update-start'])
   })
@@ -2058,6 +2061,44 @@ describe('registerHubIpc', () => {
     const bare = ipcWorld()
     expect(await bare.call(CONNECT_CHANNELS.hubUpdate, bare.local, '0123abcd')).toEqual(UNAVAILABLE)
     expect(await bare.call(CONNECT_CHANNELS.hubUpdateStart, bare.local, '0123abcd')).toEqual(UNAVAILABLE)
+  })
+
+  // Settings slice 2, decision 4
+  describe('the hub\u2019s Google Drive in This Mac\u2019s Settings', () => {
+    function recordingShared(answer: unknown = { state: 'connected' }) {
+      const seen: unknown[][] = []
+      return { seen, call: async (...args: unknown[]) => { seen.push(args); return answer } }
+    }
+    const stranger = { sender: { id: 99 }, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
+
+    it('connect-hub-shared answers the owned local page only, and passes on the id, the action word and the page\u2019s body for main to rebuild', async () => {
+      const shared = recordingShared()
+      const w = ipcWorld({ hubShared: shared })
+      expect(await w.call(CONNECT_CHANNELS.hubShared, w.local, '0123abcd', 'status')).toEqual({ state: 'connected' })
+      expect(await w.call(CONNECT_CHANNELS.hubShared, w.local, '0123abcd', 'finish', { state: 's', code: 'c' })).toEqual({ state: 'connected' })
+      expect(shared.seen).toEqual([['0123abcd', 'status', []], ['0123abcd', 'finish', [{ state: 's', code: 'c' }]]])
+      // never the hub view (its page is hostile), the offline file or a stranger (test/main-ipc.test.ts covers a sub-frame)
+      for (const event of [w.hubEvent, w.offlineEvent, stranger]) {
+        expect(await w.call(CONNECT_CHANNELS.hubShared, event, '0123abcd', 'status')).toEqual(UNAVAILABLE)
+      }
+      expect(shared.seen).toHaveLength(2)
+    })
+
+    it('takes a well-formed hub id, a short action word and at most one body, and nothing more', async () => {
+      const shared = recordingShared()
+      const w = ipcWorld({ hubShared: shared })
+      for (const args of [[], ['0123abcd'], ['0123ABCD', 'status'], ['0123abcd', 7], ['0123abcd', 'x'.repeat(33)], ['0123abcd', 'status', {}, {}], [{ id: '0123abcd' }, 'status'], [null, 'status']]) {
+        expect(await w.call(CONNECT_CHANNELS.hubShared, w.local, ...args), JSON.stringify(args)).toEqual(UNAVAILABLE)
+      }
+      expect(shared.seen).toEqual([])
+    })
+
+    it('answers unavailable with no module (off macOS, or before the controller exists), and failed when it throws', async () => {
+      const bare = ipcWorld()
+      expect(await bare.call(CONNECT_CHANNELS.hubShared, bare.local, '0123abcd', 'status')).toEqual(UNAVAILABLE)
+      const throwing = ipcWorld({ hubShared: { call: async () => { throw new Error('boom') } } })
+      expect(await throwing.call(CONNECT_CHANNELS.hubShared, throwing.local, '0123abcd', 'status')).toEqual({ ok: false, reason: 'failed' })
+    })
   })
 
   // #634

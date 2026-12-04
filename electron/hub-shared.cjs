@@ -91,6 +91,7 @@ const time = (value) => typeof value === 'string' && TIME.test(value) && !Number
 const httpsLink = (value) => typeof value === 'string' && value.length <= LINK_MAX && value.startsWith('https://') && !CONTROL_OR_SPACE.test(value)
 const projectName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= NAME_MAX && !CONTROL.test(value) && !RESERVED_PROJECTS.includes(value)
 
+/** Whether `version` is plain x.y.z and older than `than`; false for any other string (a 403 from such a hub is not_paired). */
 function isOlder(version, than) {
   if (typeof version !== 'string' || !VERSION.test(version)) return false
   const left = VERSION.exec(version).slice(1).map(BigInt)
@@ -218,7 +219,8 @@ function createHubShared(options) {
       const base = connect.hubBase(id)
       if (typeof base !== 'string') return { word: 'not_found' }
       if (current.state !== 'online') return { word: 'unreachable' }
-      if (isOlder(current.version, SHARED_FROM)) return { word: 'old_hub' }
+      // as electron/hub-update.cjs reads it: a version that is not plain x.y.z is not one the routes can be trusted on
+      if (typeof current.version !== 'string' || !VERSION.test(current.version) || isOlder(current.version, SHARED_FROM)) return { word: 'old_hub' }
       return { connect, base }
     } catch {
       return { word: 'not_found' }
@@ -237,6 +239,8 @@ function createHubShared(options) {
 
   function mayStart(t) {
     if (!Number.isFinite(t)) return false
+    // a clock set back leaves stamps from the future, which would hold every call until it caught up
+    while (stamps.length > 0 && stamps[stamps.length - 1] > t) stamps.pop()
     while (stamps.length > 0 && !(t - stamps[0] < MINUTE_MS)) stamps.shift()
     return stamps.length < PER_MINUTE
   }
@@ -265,7 +269,7 @@ function createHubShared(options) {
     if (first.word !== undefined) return refused(first.word)
     const t = clock()
     if (!mayStart(t)) return refused('too_many')
-    const wait = stamps.length === 0 ? 0 : GAP_MS - (t - stamps[stamps.length - 1])
+    const wait = stamps.length === 0 ? 0 : Math.min(GAP_MS, Math.max(0, GAP_MS - (t - stamps[stamps.length - 1])))
     if (wait > 0) await delay(wait)
     // the hub may have been replaced while this waited
     const now = resolve(id)

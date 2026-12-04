@@ -206,6 +206,13 @@ describe('hub-shared: which hub', () => {
     expect(h.sent).toEqual([])
   })
 
+  it.each([['3.2.1-beta'], ['3.4.0-rc.1'], ['3.3'], ['v3.4.0'], ['garbage'], [''], [null], [340], ['03.4.0']])('a hub whose version reads %j is not plain x.y.z: old_hub, and nothing is asked', async (version) => {
+    const h = harness({ version })
+    expect(await h.shared.call(HUB, 'status', [])).toEqual({ ok: false, reason: 'old_hub' })
+    expect(await h.shared.call(HUB, 'connect', [{}])).toEqual({ ok: false, reason: 'old_hub' })
+    expect(h.sent).toEqual([])
+  })
+
   it.each([['3.3.0'], ['3.3.2'], ['3.10.0'], ['4.0.0']])('a hub on %s is asked', async (version) => {
     const h = harness({ version })
     expect(await h.shared.call(HUB, 'status', [])).toMatchObject({ state: 'connected' })
@@ -384,6 +391,26 @@ describe('hub-shared: one at a time, and not too often', () => {
     await h.shared.call(HUB, 'status', [])
     expect(h.waits).toEqual([GAP_MS - 100])
     expect(h.sent).toHaveLength(2)
+  })
+
+  it('a clock that steps back an hour does not make the next call wait as long, and does not refuse the one after', async () => {
+    const h = harness()
+    await h.shared.call(HUB, 'status', [])
+    h.clock.now -= 3_600_000
+    expect(await h.shared.call(HUB, 'status', [])).toMatchObject({ state: 'connected' })
+    expect(Math.max(0, ...h.waits)).toBeLessThanOrEqual(GAP_MS)
+    expect(await h.shared.call(HUB, 'status', [])).toMatchObject({ state: 'connected' })
+    expect(Math.max(0, ...h.waits)).toBeLessThanOrEqual(GAP_MS)
+    expect(h.sent).toHaveLength(3)
+  })
+
+  it('a full minute of calls followed by a clock set back an hour is not held until the clock catches up', async () => {
+    const h = harness()
+    for (let i = 0; i < PER_MINUTE; i += 1) await h.shared.call(HUB, 'status', [])
+    h.clock.now -= 3_600_000
+    expect(await h.shared.call(HUB, 'status', [])).toMatchObject({ state: 'connected' })
+    expect(h.sent).toHaveLength(PER_MINUTE + 1)
+    expect(Math.max(0, ...h.waits)).toBeLessThanOrEqual(GAP_MS)
   })
 
   it(`answers at most ${60} calls a minute; the next is too_many and is not sent`, async () => {

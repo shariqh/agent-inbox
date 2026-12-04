@@ -1737,6 +1737,52 @@ Not checked without the real app: an update started from the connecting Mac end 
 notification, macOS's behaviour while the bundle is replaced with nobody at the hub, and how long
 the connecting Mac takes to see the hub again.
 
+## The hub's Google Drive in This Mac's own Settings (Settings slice 2)
+
+A Mac that shows another Mac's Inbox (the hub) has one Settings, its own, and its Google Drive group has two blocks:
+**<hub>'s Inbox** and **This Mac's Inbox**. This Mac's page runs on `127.0.0.1`, another origin from the hub with no device
+header, so it cannot call the hub's `/api/shared-location` routes the way the hub's own page does. It asks this Mac's main.
+
+**The channel.** `agent-inbox:connect-hub-shared`, on `agentInboxConnect` (`hubShared(id, action, body?)`), is answered
+only for the owned local page (`owned()`: after `settled()`, a controller, `isOwned`); the hub view has no such member and its
+sender is refused. The page names a hub id, one of five action words (`status`, `connect`, `finish`, `disconnect`,
+`projects`) and at most one body. The preload sends a fresh copy of exactly the hub's body shape for that word and rebuilds
+the answer field by field; main (`electron/hub-shared.cjs`) checks all of it again.
+
+**What main does** (`createHubShared`, on the pattern of `hub-update.cjs` and `hub-files.cjs`), in this order, each with its own
+reason word: the request is one of the five with exactly the hub's body (`bad_request`, nothing sent; the body is rebuilt with the
+rules of `src/shared-location.ts`: `{}`, `{ state, code }` or `{ state, error }` by the hub's expressions, `{ all, names }` of up to 200
+names without a reserved one); the id is the hub the connection has now (`not_found`, checked again after any wait, since the hub can be
+replaced meanwhile); the connection sees it online (`unreachable`) and on 3.3.0 or newer (`old_hub`: the browser sign-in with the app's
+own client arrived in 3.3.0, the routes alone in 3.2.0); no other call in flight and fewer than 60 in the last minute (`too_many`);
+then at least 500 ms since the last, which it waits out. The request goes through the connection's `hubFetch` only: the hub's origin,
+the device header added there, `redirect: 'error'`, a 20 second timeout; a POST carries `Origin` of exactly the hub's origin and
+`Content-Type`, nothing else; the route is read from a fixed table by the word, never from the page. A 403 is `old_hub` when the
+connection probed the hub older than 3.3.0, else `not_paired`. Only an answer with the hub's marker is read (`unreachable` otherwise),
+at most 256 KB, rebuilt field by field: a state the page knows, counts as non-negative safe integers, an email up to 320 characters, a
+folder only `https`, failure, pause and problem words from the page's own lists (`refused` for any other), at most 200 names. A refusal
+word the hub sends is kept only when the page has a sentence for it. A refusal logs `hub-shared: <word>` and nothing else.
+
+**What never crosses.** The device secret stays inside `hubFetch`. The gate secret of this Mac's own listener is not reachable from the
+module and is never sent to the hub (the hub's remote entry takes the pairing as the key). The hub's tokens and the PKCE verifier stay
+on the hub; the authorization code goes only as the body of `finish`, from the page that received it from this Mac's own browser
+sign-in (`agentInboxShared` begin, open and cancel, unchanged: it accepts only Google's address for this Mac's own client).
+
+**The page** (`public/shared-settings.js`, `public/hub-shared-fetch.js`). `renderSharedSettings` keeps no module state: each block has
+its own id, its checkbox ids, its gate secret and its reads, and the blocks share who holds the sign-in wait (the other block's Connect
+is off meanwhile, and Cancel on a sign-in another Mac started does not end this Mac's wait). The hub's block is given
+`hubSharedFetch(hubId)`, which maps the five routes to the five words, one call at a time. This Mac's own block is the full block while
+its own Drive is connected, needs to connect again or is signing in, and otherwise one line, "This Mac's own Inbox is empty. Connect it
+only if you use it." (no cards and no plans on this Mac's page) or "This Mac's own Inbox isn't connected.", with a small Connect. The
+group is drawn again when the connection changes to another hub or none (`agentInboxConnect.onChange`); a change that leaves the same hub
+reads both blocks again. With no hub in use it is the single block of slice 1.
+
+**The hub's project names.** The hub's status gains `projects.open`: the sorted names of the projects of its open questions, notes and
+hand-offs and its active plans, without closed or reserved ones, at most 200, each a name the projects route takes. The paired Mac's
+Settings offers them to tick beside the chosen ones. A 3.3 hub lacks the field and the block offers only its chosen names.
+
+The hub's own page keeps its Settings as slice 1 left them, for a paired app older than this change.
+
 ## Opening a card's files from another Mac (#634)
 
 A card's file links name paths on the hub, which do not exist on the connecting Mac. There, a

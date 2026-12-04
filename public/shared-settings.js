@@ -38,6 +38,7 @@ const WORDS = {
   what: 'What is copied',
   whatText: 'Only files that an open card of a ticked project names, in that project’s folder, in Downloads, Desktop or Documents, or in a temp folder. Documents and pictures up to 25 MB. They go to a folder named Agent Inbox in your Drive, one folder per project. Agent Inbox can only see the folders and files it makes.',
   unavailable: 'Set this up in the Agent Inbox app on the Mac that holds this Inbox.',
+  hubUnavailable: (hub) => `Google Drive isn’t available on ${hub} right now.`,
   unreadable: 'Agent Inbox can’t read its saved Google sign-in. Connect again to replace it.',
   cant: 'This build can’t connect to Google Drive. The released Mac app can.',
   notConnected: 'Not connected.',
@@ -480,6 +481,11 @@ export function renderSharedSettings(host, {
     intro.hidden = state !== 'disconnected' && state !== 'unreadable'
     what.hidden = intro.hidden
     if (state === 'unavailable') {
+      // the hub itself answered that its Drive is not available (a status, not a refusal of main's)
+      if (hubName !== null && s !== null) {
+        body.append(make('p', '', WORDS.hubUnavailable(hubName)))
+        return
+      }
       body.append(make('p', '', hubName !== null && refusal === 'no_bridge' ? PROBLEMS.no_bridge : hubName !== null && Object.hasOwn(UNREADABLE, refusal ?? '') ? UNREADABLE[refusal](hubName) : WORDS.unavailable))
       return
     }

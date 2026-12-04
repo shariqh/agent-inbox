@@ -75,6 +75,14 @@ describe('hubSharedFetch', () => {
     expect(await (await broken('/api/shared-location', { method: 'GET' })).json()).toEqual({ ok: false, reason: 'failed' })
   })
 
+  it('a status that says its Drive is unavailable is an answer to read, not main saying it is not there', async () => {
+    const status = { available: false, state: 'unavailable' }
+    const fetchRef = hubSharedFetch(ID, { connect: bridge(status).connect })
+    const res = await fetchRef('/api/shared-location', { method: 'GET' })
+    expect(res.ok).toBe(true)
+    expect(await res.json()).toEqual(status)
+  })
+
   it('asks one at a time, in order: a second call waits for the first, so main never answers too_many for the page’s own overlap', async () => {
     const order: string[] = []
     let release: (() => void) | null = null

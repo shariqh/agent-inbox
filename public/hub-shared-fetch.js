@@ -51,8 +51,9 @@ export function hubSharedFetch(id, { connect = () => globalThis.agentInboxConnec
         return response(refusal('failed'))
       }
       if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return response(refusal('failed'))
-      // main says only that it is not there: the page has no sentence for that, but one for a lost connection
-      if (answer.available === false) return response(refusal('not_found'))
+      // main says only that it is not there: the page has no sentence for that, but one for a lost connection.
+      // A hub's status that carries a state (its Drive is unavailable) is an answer to read, not that
+      if (answer.available === false && typeof answer.state !== 'string') return response(refusal('not_found'))
       return response(answer)
     }
     const next = tail.then(ask, ask)

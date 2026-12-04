@@ -807,7 +807,8 @@ function sharedStatus(value) {
 
 function hubSharedAnswer(value) {
   if (!isPlainObject(value)) return sharedFail()
-  if (value.available === false) return connectOff()
+  // main saying it is not there carries no state; a hub's status that says its Drive is unavailable does
+  if (value.available === false && typeof value.state !== 'string') return connectOff()
   if (value.ok === false) return { ok: false, reason: typeof value.reason === 'string' && SHARED_REASONS.has(value.reason) ? value.reason : 'failed' }
   if (value.ok === undefined) return typeof value.state === 'string' && SHARED_STATES.has(value.state) ? sharedStatus(value) : sharedFail()
   if (value.ok !== true) return sharedFail()

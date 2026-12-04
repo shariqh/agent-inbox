@@ -4,7 +4,13 @@
 // public/hub-shared-fetch.js and This Mac's main; and This Mac's own), which share the one sign-in wait. The status each
 // block reads is a stand-in that answers as the hub's route does (the real route is pinned in test/shared-location.test.ts
 // and test/hub-shared.test.ts); presses are real input events.
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import hubSharedModule from '../../electron/hub-shared.cjs'
+import { hubSharedFetch } from '../../public/hub-shared-fetch.js'
 import { settle, useDomTest } from './harness.js'
 
 useDomTest()
@@ -152,6 +158,56 @@ describe('what the hub’s block says when main cannot reach the hub', () => {
     await vi.waitFor(() => expect(section.querySelector('.shared-problem')?.textContent).toBe('That Mac needs a newer Agent Inbox before Google Drive can be set up from here.'))
     expect(labelled(section, 'Connect Google Drive')!.disabled).toBe(false)
     expect(main.calls).toEqual(['begin', 'cancel'])
+  })
+})
+
+// The whole way a hub whose Drive is unavailable travels: its real status answer, through this Mac's real main module
+// (electron/hub-shared.cjs), the real preload's rebuild (electron/setup-preload.cjs) and the page's real fetch stand-in
+// (public/hub-shared-fetch.js), into the block that is drawn. Only the hub's HTTP and the IPC hop are stand-ins.
+describe('a hub whose Google Drive is unavailable', () => {
+  const HUB_ID = '0a1b2c3d'
+  const MARK = { 'x-agent-inbox-remote-boundary': 'tailnet-v1', 'content-type': 'application/json' }
+  const preloadSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'electron', 'setup-preload.cjs'), 'utf8')
+
+  async function wire(hubAnswer: unknown) {
+    const connect = {
+      connection: () => ({ mode: 'hub', id: HUB_ID, label: 'studio', state: 'online', reason: null, version: '3.4.0' }),
+      hubBase: (id: string) => (id === HUB_ID ? 'https://hub.example.ts.net/' : null),
+      hubFetch: () => async () => new Response(JSON.stringify(hubAnswer), { status: 200, headers: MARK }),
+    }
+    const main = hubSharedModule.createHubShared({ connect: () => connect, now: () => 1_000_000, delay: async () => {}, log: () => {} })
+    const exposed: Record<string, unknown> = {}
+    const electron = {
+      contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { exposed[name] = api } },
+      ipcRenderer: {
+        invoke: async (channel: string, id: string, action: string, ...args: unknown[]) => (channel === 'agent-inbox:connect-hub-shared' ? main.call(id, action, args) : null),
+        on: () => {}, removeListener: () => {},
+      },
+    }
+    const factory = vm.runInThisContext(`(function (require, process) {\n${preloadSource}\n})`, { filename: 'setup-preload.cjs' }) as (require: (id: string) => unknown, process: { argv: string[] }) => void
+    factory((id) => { if (id !== 'electron') throw new Error(`unexpected require ${id}`); return electron }, { argv: [] })
+    return hubSharedFetch(HUB_ID, { connect: () => exposed.agentInboxConnect as never })
+  }
+
+  it('says so in a sentence of its own, not that the connection was lost', async () => {
+    app()
+    const fetchRef = await wire(STATUS({ available: false, state: 'unavailable', built_in: false }))
+    const section = await draw({ fetchRef: (path, init) => fetchRef(path, init as never) as never, hubName: 'studio', bridge: () => shared() })
+    expect(lines(section)).toEqual(['Google Drive isn’t available on studio right now.'])
+    expect(section.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('a status with available false and no state is still main saying it is not there', async () => {
+    app()
+    const fetchRef = await wire({ available: false })
+    const section = await draw({ fetchRef: (path, init) => fetchRef(path, init as never) as never, hubName: 'studio', bridge: () => shared() })
+    expect(lines(section)).toEqual(['Google Drive on studio can’t be read right now.'])
+  })
+
+  it('This Mac’s own block keeps its sentence', async () => {
+    app()
+    const section = await draw({ fetchRef: route(STATUS({ available: false, state: 'unavailable' })).fetchRef, ...MINE })
+    expect(lines(section)).toEqual(['Set this up in the Agent Inbox app on the Mac that holds this Inbox.'])
   })
 })
 

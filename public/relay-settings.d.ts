@@ -20,5 +20,7 @@ export function renderRelaySettings(
     desk?: () => { connection(): Promise<unknown> } | null | undefined
     documentRef?: Document
     copy?: (text: string) => Promise<void> | void
+    /** Runs `fn` after `ms`: the removed note goes by itself. */
+    schedule?: (fn: () => void, ms: number) => unknown
   },
 ): HTMLElement | null

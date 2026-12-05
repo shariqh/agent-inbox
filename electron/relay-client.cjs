@@ -293,6 +293,8 @@ function createRelayClient(options) {
   let state = 'off'
   let status = ''
   let connections = []
+  // the relay has added this Inbox, in this run: Settings stops offering the key to give its owner
+  let added = false
   let socket = null
   let retry = null
   let attempt = 0
@@ -490,12 +492,14 @@ function createRelayClient(options) {
       entry.retryAfter = Math.min(after, RETRY_AFTER_MAX_S)
       if (inbox === null || !message.entitled) {
         entry.phase = 'refused'
+        if (inbox !== null) added = true
         connections = list
         log(inbox === null ? 'not added' : 'not active')
         setState(inbox === null ? 'not_added' : 'not_active')
         return
       }
       entry.phase = 'online'
+      added = true
       if (entry.handshake !== null) cancel(entry.handshake)
       entry.handshake = null
       connections = list
@@ -523,7 +527,9 @@ function createRelayClient(options) {
       if (store === null) return reply({ ok: false, error: 'unavailable' })
       let result
       try {
-        result = store.call(message.conn, message.tool, message.args)
+        // the connection's label, which the store files as the ask's stream
+        const label = connections.find((c) => c.id === message.conn)?.label
+        result = store.call(message.conn, message.tool, message.args, { label })
       } catch {
         result = null
       }
@@ -582,6 +588,14 @@ function createRelayClient(options) {
       if (stopped || entry.phase === 'replaced' || !current.enabled) return
       const code = event?.code
       if (code === 4000) return onReplaced()
+      // a relay that names no Inbox in either refusal says which it was by the close: 4002 knows this
+      // Inbox but does not serve it, 4003 does not know it
+      if (entry.phase === 'refused' && code === 4002) {
+        added = true
+        setState('not_active')
+      } else if (entry.phase === 'refused' && code === 4003) {
+        setState('not_added')
+      }
       if (entry.phase === 'refused' && entry.retryAfter > 0) {
         schedule(entry.retryAfter * 1000)
         return
@@ -615,6 +629,7 @@ function createRelayClient(options) {
       enabled: current.enabled,
       state,
       status,
+      added,
       connections: connections.map((c) => ({ ...c })),
     }
   }

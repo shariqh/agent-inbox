@@ -34,7 +34,7 @@ function loadPreload(answer: (channel: string, ...args: unknown[]) => unknown) {
 }
 
 const VIEW = {
-  available: true, address: 'https://relay.example.com', enabled: true, state: 'online', status: 'Connected.', key: KEY,
+  available: true, address: 'https://relay.example.com', enabled: true, state: 'online', status: 'Connected.', key: KEY, added: true,
   connections: [{ id: CONN, label: 'Claude', keys: 1 }],
 }
 
@@ -94,6 +94,11 @@ describe('the agentInboxRelay bridge', () => {
   it('takes a status of 200 UTF-16 units, emoji included', async () => {
     const status = '\u{1F600}'.repeat(100)
     expect(await loadPreload(() => ({ ...VIEW, status })).bridge.view!()).toEqual({ ...VIEW, status })
+  })
+
+  it('added is true only when main says exactly true', async () => {
+    expect(await loadPreload(() => ({ ...VIEW, added: 'yes' })).bridge.view!()).toMatchObject({ added: false })
+    expect(await loadPreload(() => ({ ...VIEW, added: undefined })).bridge.view!()).toMatchObject({ added: false })
   })
 
   it('passes an unavailable view on with its word only', async () => {

@@ -232,8 +232,9 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
     write: async (next: { address: string | null; enabled: boolean }) => { stored = { ...next }; writes.push({ ...next }); return true },
   }
   const calls: Array<[string, string, unknown]> = []
+  const contexts: unknown[] = []
   const ops = over.ops === undefined
-    ? { call: (conn: string, tool: string, args: unknown) => { calls.push([conn, tool, args]); return { ok: true, data: { id: 'item-1' } } } }
+    ? { call: (conn: string, tool: string, args: unknown, context?: unknown) => { calls.push([conn, tool, args]); contexts.push(context); return { ok: true, data: { id: 'item-1' } } } }
     : over.ops
   const { sockets, make } = socketFactory({ silent: over.silent === true })
   const changes: number[] = []
@@ -242,7 +243,7 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
     keys, settings, openOps: (over.openOps ?? (() => ops)) as never, socket: make, version: '3.5.0', allowLoopback: over.loopback ?? true,
     random: over.random ?? (() => 1), onChange: () => changes.push(1), log: (line: string) => logged.push(line),
   })
-  return { client, keys, sockets, calls, writes, changes, logged, stored: () => stored, dir }
+  return { client, keys, sockets, calls, contexts, writes, changes, logged, stored: () => stored, dir }
 }
 
 /** Lets the client's own awaits (settings, keys, signing) run. */
@@ -432,6 +433,33 @@ describe('the client against a fake relay', () => {
     socket.receive({ t: 'call', id: 'a31', conn: CONN_A, tool: 'pending', args: {} })
     await settle()
     expect(socket.json().at(-1)).toMatchObject({ id: 'a31', ok: true })
+  })
+
+  it('tells the store the connection’s label, for the item’s stream', async () => {
+    const h = harness()
+    const socket = await online(h, [{ id: CONN_A, label: 'Claude', keys: 1 }])
+    socket.receive({ t: 'call', id: 'r', conn: CONN_A, tool: 'ask', args: { title: 't' } })
+    await settle()
+    expect(h.contexts).toEqual([{ label: 'Claude' }])
+  })
+
+  it('says whether the relay has added this Inbox in this run (added), for the key’s place in Settings', async () => {
+    const h = harness()
+    await h.client.start()
+    await settle()
+    expect(await h.client.view()).toMatchObject({ added: false })
+    const socket = h.sockets[0]!
+    socket.open()
+    socket.receive({ t: 'challenge', v: 1, nonce: NONCE })
+    await settle()
+    socket.receive({ t: 'welcome', v: 1, inbox: null, entitled: false, status: '', retry_after: 3600, connections: [] })
+    expect(await h.client.view()).toMatchObject({ added: false, state: 'not_added' })
+    vi.useRealTimers()
+    const later = harness()
+    await online(later)
+    expect(await later.client.view()).toMatchObject({ added: true })
+    expect(await later.client.turnOff()).toEqual({ ok: true })
+    expect(await later.client.view()).toMatchObject({ added: true, state: 'off' })
   })
 
   it('passes a store refusal on as its word, and refuses a connection it does not have', async () => {
@@ -675,6 +703,23 @@ describe('the client against a fake relay', () => {
     }
     expect(socket.closed).toBeNull()
     expect(h.sockets).toHaveLength(1)
+  })
+
+  it('a refusal that names no Inbox is told apart by its close: 4002 is not active, 4003 not added', async () => {
+    for (const [code, state, added] of [[4002, 'not_active', true], [4003, 'not_added', false]] as const) {
+      const h = harness()
+      await h.client.start()
+      await settle()
+      const socket = h.sockets[0]!
+      socket.open()
+      socket.receive({ t: 'challenge', v: 1, nonce: NONCE })
+      await settle()
+      socket.receive({ t: 'welcome', v: 1, inbox: null, entitled: false, status: '', retry_after: 3600, connections: [] })
+      socket.drop(code)
+      await settle()
+      expect(await h.client.view()).toMatchObject({ state, added })
+      vi.useRealTimers()
+    }
   })
 
   it('turning off closes the socket and stops every retry', async () => {

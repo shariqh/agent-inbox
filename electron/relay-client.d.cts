@@ -56,13 +56,15 @@ export type RelayView =
     status: string
     /** This Inbox's public key, base64url, for the relay's owner to add; null when it cannot be read. */
     key: string | null
+    /** The relay has added this Inbox, in this run. */
+    added: boolean
     connections: RelayConnection[]
   }
 export type RelayAnswer = { ok: true } | { ok: false; reason: string }
 export type RelayKeyAnswer = { ok: true; key: string; url: string; label: string } | { ok: false; reason: string }
 
 export interface RelayStoreOps {
-  call(conn: string, tool: string, args: unknown): { ok: true; data: object } | { ok: false; error: string }
+  call(conn: string, tool: string, args: unknown, context?: { label?: string }): { ok: true; data: object } | { ok: false; error: string }
   close?(): void
 }
 export interface RelaySocket {

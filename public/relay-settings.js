@@ -39,6 +39,14 @@ const STATES = {
   key_unreadable: 'Agent Inbox can’t read its relay key. Unlock this Mac, then open Settings again.',
 }
 
+// the relay's own words for its two refusals (docs/relay.md): the block's sentence already says each
+const RELAY_SAYS = {
+  not_added: 'This Inbox isn’t added to the relay yet.',
+  not_active: 'Remote access isn’t active for this Inbox.',
+}
+const REMOVED_MS = 5_000
+const sameWords = (a, b) => typeof a === 'string' && typeof b === 'string' && a.replace(/[‘’]/g, '\'').trim().toLowerCase() === b.replace(/[‘’]/g, '\'').trim().toLowerCase()
+
 const BAD_ADDRESS = 'Use the relay’s https:// address, like https://relay.example.com.'
 const SHARED = {
   no_keychain: UNAVAILABLE.no_keychain,
@@ -84,6 +92,7 @@ export function renderRelaySettings(host, {
   desk = () => globalThis.agentInboxDesk,
   documentRef = globalThis.document,
   copy = (text) => globalThis.navigator.clipboard.writeText(text),
+  schedule = (fn, ms) => globalThis.setTimeout(fn, ms),
 } = {}) {
   refreshShown = null
   const api = relay()
@@ -210,6 +219,7 @@ export function renderRelaySettings(host, {
   let view = null
   let busy = false
   let sentence = ''
+  let noted = false // the sentence is a note (a connection was removed), not a refusal
   let confirming = null // the connection asked about: { id, label }
   let shown = null // the key made, until Done: { key, url }
   let reads = 0
@@ -232,14 +242,20 @@ export function renderRelaySettings(host, {
     const word = available ? STATES[view.state] ?? '' : ''
     state.textContent = word
     state.hidden = word === ''
-    status.textContent = available ? view.status : ''
+    // the relay's own line, only when it says something the state sentence does not
+    const repeats = available && (sameWords(view.status, word) || sameWords(view.status, RELAY_SAYS[view.state]))
+    status.textContent = available && !repeats ? view.status : ''
     said.hidden = status.textContent === ''
+    // the key is for the relay's owner: shown while off, and until the relay has added this Inbox
     keyValue.textContent = available && typeof view.key === 'string' ? view.key : ''
-    keyBlock.hidden = keyValue.textContent === ''
+    const keyWanted = available && (view.state === 'off' || view.state === 'not_added' || view.added !== true)
+    keyBlock.hidden = keyValue.textContent === '' || !keyWanted
     const connections = available && Array.isArray(view.connections) ? view.connections : []
     list.replaceChildren(...connections.map((connection) => {
       const item = make('li', 'rs-connection')
       const remove = button(`relay-remove-${connection.id}`, 'Remove', 'rs-remove')
+      // only a connected relay can remove a key: offline, Remove could only say nothing changed
+      remove.hidden = view.state !== 'online'
       remove.addEventListener('click', () => {
         confirming = { id: connection.id, label: connection.label }
         sentence = ''
@@ -259,6 +275,7 @@ export function renderRelaySettings(host, {
     madeUrl.textContent = shown?.url ?? ''
     message.textContent = sentence
     message.hidden = sentence === ''
+    message.classList.toggle('connect-note', sentence !== '' && noted)
     for (const control of section.querySelectorAll('input, button')) control.disabled = busy
   }
 
@@ -282,6 +299,7 @@ export function renderRelaySettings(host, {
     if (busy) return
     busy = true
     sentence = ''
+    noted = false
     paint()
     let answer
     try {
@@ -322,9 +340,20 @@ export function renderRelaySettings(host, {
   })
   confirmYes.addEventListener('click', () => {
     if (confirming === null) return
-    const id = confirming.id
+    const { id, label: removed } = confirming
     confirming = null
-    void run('remove', () => api.remove(id), REMOVE)
+    void run('remove', () => api.remove(id), REMOVE, () => {
+      const said = `Removed ${removed}.`
+      sentence = said
+      noted = true
+      // the note lasts a few seconds, or until the next action
+      schedule(() => {
+        if (sentence !== said || !noted) return
+        sentence = ''
+        noted = false
+        paint()
+      }, REMOVED_MS)
+    })
   })
   done.addEventListener('click', () => {
     shown = null
@@ -352,6 +381,7 @@ export function renderRelaySettings(host, {
       if (!section.isConnected) return Promise.resolve(null)
       if (!busy) {
         sentence = ''
+        noted = false
         confirming = null
       }
       return refresh(true)

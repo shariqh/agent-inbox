@@ -18,9 +18,9 @@ const PUBLIC_KEY = 'P'.repeat(43)
 const CONNECTOR_KEY = `irk_${'K'.repeat(43)}`
 
 type View = Record<string, unknown>
-const OFF: View = { available: true, address: null, enabled: false, state: 'off', status: '', key: PUBLIC_KEY, connections: [] }
+const OFF: View = { available: true, address: null, enabled: false, state: 'off', status: '', key: PUBLIC_KEY, added: false, connections: [] }
 const ONLINE: View = {
-  available: true, address: ADDRESS, enabled: true, state: 'online', status: 'Connected.', key: PUBLIC_KEY,
+  available: true, address: ADDRESS, enabled: true, state: 'online', status: 'Connected.', key: PUBLIC_KEY, added: true,
   connections: [{ id: CONN_A, label: 'Claude', keys: 1 }],
 }
 
@@ -199,7 +199,8 @@ describe('turning it on and off', () => {
     expect(shown('relay-address')).toBe(false)
     expect(text('relay-where')).toContain(ADDRESS)
     expect(text('relay-state')).toBe('Connected.')
-    expect(text('relay-status')).toBe('Connected.')
+    // the relay saying the same thing is not said twice
+    expect(shown('relay-said')).toBe(false)
     await press('relay-turn-off')
     expect(api.turnOff).toHaveBeenCalledTimes(1)
   })
@@ -241,7 +242,44 @@ describe('turning it on and off', () => {
   })
 })
 
+describe('the relay’s own status line', () => {
+  it('shows only when it says something the state sentence does not', async () => {
+    await draw(relayBridge({ ...ONLINE, status: 'Connected until Friday.' }))
+    expect(text('relay-status')).toBe('Connected until Friday.')
+  })
+
+  it.each([
+    ['not_added', 'This Inbox isn\'t added to the relay yet.'],
+    ['not_active', 'Remote access isn\'t active for this Inbox.'],
+    ['online', 'connected.'],
+  ])('is not drawn for %s when it repeats what the block already says', async (state, status) => {
+    await draw(relayBridge({ ...ONLINE, state, status }))
+    expect(text('relay-state')).not.toBe('')
+    expect(shown('relay-said')).toBe(false)
+  })
+})
+
 describe('this Inbox’s key', () => {
+  it.each([
+    ['off', { ...OFF }],
+    ['off after it was added', { ...OFF, added: true, address: ADDRESS }],
+    ['not added', { ...ONLINE, state: 'not_added', added: false, status: '' }],
+    ['retrying before it was ever added', { ...ONLINE, state: 'retrying', added: false, status: '' }],
+  ])('is shown %s', async (_name, view) => {
+    await draw(relayBridge(view))
+    expect(shown('relay-key')).toBe(true)
+    expect(shown('relay-key-copy')).toBe(true)
+  })
+
+  it.each([
+    ['connected', { ...ONLINE }],
+    ['not active (the relay knows it)', { ...ONLINE, state: 'not_active', status: '' }],
+    ['retrying after it was added', { ...ONLINE, state: 'retrying', status: '' }],
+  ])('is not shown when %s', async (_name, view) => {
+    await draw(relayBridge(view))
+    expect(shown('relay-key')).toBe(false)
+  })
+
   it('shows the public key with Copy, for the relay’s owner', async () => {
     await draw(relayBridge())
     expect(text('relay-key')).toBe(PUBLIC_KEY)
@@ -313,6 +351,41 @@ describe('connections and connector keys', () => {
     await press('relay-create')
     expect(text('relay-message')).toMatch(words)
     expect(shown('relay-made')).toBe(false)
+  })
+
+  it('while not connected, lists the connections with their keys but offers no Remove', async () => {
+    await draw(relayBridge({ ...ONLINE, state: 'retrying', status: '' }))
+    expect($('relay-connections')!.textContent).toContain('Claude1 key')
+    expect(shown(`relay-remove-${CONN_A}`)).toBe(false)
+  })
+
+  it('after Remove, says which connection was removed, until the next action', async () => {
+    const api = relayBridge(ONLINE)
+    api.remove.mockImplementationOnce(async () => {
+      api.quietly({ ...ONLINE, connections: [] })
+      return { ok: true }
+    })
+    await draw(api)
+    await press(`relay-remove-${CONN_A}`)
+    await press('relay-confirm-yes')
+    expect(text('relay-message')).toBe('Removed Claude.')
+    expect($('relay-message')!.classList.contains('connect-note')).toBe(true)
+    await press('relay-create')
+    expect(text('relay-message')).toBe('')
+  })
+
+  it('the removed note goes by itself after a few seconds', async () => {
+    const api = relayBridge(ONLINE)
+    const timers: Array<() => void> = []
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    renderRelaySettings(host, { relay: () => api as never, desk: () => localDesk() as never, documentRef: document, copy: async () => {}, schedule: (fn: () => void) => { timers.push(fn) } })
+    await flush()
+    await press(`relay-remove-${CONN_A}`)
+    await press('relay-confirm-yes')
+    expect(text('relay-message')).toBe('Removed Claude.')
+    for (const fn of timers.splice(0)) fn()
+    expect(text('relay-message')).toBe('')
   })
 
   it('Create is there only while connected', async () => {

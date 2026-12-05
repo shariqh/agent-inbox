@@ -946,7 +946,7 @@ function relayView(value) {
       (value.address !== null && !relayOrigin(value.address)) || (value.key !== null && (typeof value.key !== 'string' || !RELAY_PUBLIC_KEY.test(value.key)))) {
     return off('failed')
   }
-  return { available: true, address: value.address, enabled: value.enabled, state: value.state, status: value.status, key: value.key, connections: list }
+  return { available: true, address: value.address, enabled: value.enabled, state: value.state, status: value.status, key: value.key, added: value.added === true, connections: list }
 }
 
 function relayResult(value) {

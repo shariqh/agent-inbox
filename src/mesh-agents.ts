@@ -4,9 +4,12 @@
 // `mesh.json` lazily, by mesh-config.ts's rule, only when a page reads /api/version or
 // /api/mesh/agents (one lstat per 5 s at most; no timer, no fs.watch), and fetches each
 // configured agent's card from the configured endpoint only, on a trigger: an open or a
-// Refresh. It never starts an agent, never sends a token and never opens mesh/tokens or
-// mesh/wrappers; the other files it reads are a local agent's budget (unslop, unslop-code), when it is checked, and the
-// run records (cards view V5 §5.7), through mesh-runs.ts's readRuns only. Every user-facing
+// Refresh. It never starts an agent, never sends a token and never opens mesh/tokens; the other
+// files it reads are a local agent's budget (unslop, unslop-code), when it is checked, the
+// run records (cards view V5 §5.7), through mesh-runs.ts's readRuns only, and what an agent runs
+// on: a local agent's profile (mesh/wrappers) and a made agent's description (mesh/agents), of
+// which only the server's name and the model reach the body, never an address, a key source or the
+// instructions. Every user-facing
 // reason, fix and the forget command live here, so no viewer, page or Electron file names the
 // clients or the command (test/mesh.test.ts's text guard).
 // Agent cards step 1 (D6): an agent `meshctl add` wrote is shown from the card copy meshctl keeps
@@ -22,8 +25,9 @@ import { request as httpsRequest } from 'node:https'
 import type { LookupFunction } from 'node:net'
 import { join } from 'node:path'
 import { canonicalCard, cardJson, checkCard, summarizeCard } from './agent-card.js'
-import { loopbackPort, meshFile, readCardCopy, readMesh, requestPostEndpoint } from './mesh-config.js'
+import { MODEL_NAME, SERVER_NAME, loopbackPort, meshFile, readCardCopy, readMesh, readPrivate, requestPostEndpoint } from './mesh-config.js'
 import { BUILT_IN_AGENTS, addedEntry, addedPlace, idRefusal } from './mesh-entry.js'
+import { madeDescription } from './mesh-made.js'
 import { readRuns } from './mesh-runs.js'
 import type { RunsCache, RunsRead } from './mesh-runs.js'
 
@@ -50,6 +54,8 @@ const BLURB: Record<Agent, string> = {
 }
 // what each built-in needs before it can be turned on, for the Agent cards tab's Marketplace (step 2b, D8)
 const NEEDS: Record<Agent, 'model-server' | 'address-and-token'> = { unslop: 'model-server', 'unslop-code': 'model-server', 'request-post': 'address-and-token' }
+// the model a local agent's profile uses when it names none (packages/mesh's DEFAULT_MODEL and CODE_MODEL)
+const DEFAULT_MODEL: Partial<Record<Agent, string>> = { unslop: 'chat-long', 'unslop-code': 'coder-next' }
 const UNCHECKED: Result = { state: 'unchecked', reason: 'press Refresh', fix: null, checkedAt: null, card: null }
 const OFF = { on: false, agents: [] }
 const BUDGET_MAX = 4 * 1024
@@ -139,6 +145,32 @@ export interface MeshAgents {
 
 const isLocal = (name: Agent): boolean => name in LOCAL_BUDGET
 
+/** The server's name (null: the profile's own address and key) and the model an agent runs on. */
+type RunsOn = { server: string | null; model: string }
+
+/**
+ * A local agent's profile, read by meshctl's rule (a private file you own): the server it names, or
+ * null for its own baseUrl, and its model, else its default. Nothing else of the file is kept.
+ */
+function profileRunsOn(dir: string, name: Agent): RunsOn | null {
+  try {
+    const p: unknown = JSON.parse(readPrivate(join(dir, 'mesh', 'wrappers', `${name}.json`)))
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return null
+    const { server, baseUrl, model = DEFAULT_MODEL[name] } = p as Record<string, unknown>
+    if (typeof model !== 'string' || !MODEL_NAME.test(model)) return null
+    if (server !== undefined) return typeof server === 'string' && SERVER_NAME.test(server) ? { server, model } : null
+    return typeof baseUrl === 'string' ? { server: null, model } : null
+  } catch {
+    return null
+  }
+}
+
+/** A made agent's description, by meshctl's rule: its server and model. */
+function madeRunsOn(dir: string, id: string): RunsOn | null {
+  const read = madeDescription(dir, id)
+  return typeof read === 'object' ? { server: read.card.server, model: read.card.model } : null
+}
+
 const where = (name: Agent, endpoint: string | null): Where =>
   isLocal(name) ? 'local' : !endpoint ? null : endpoint.startsWith('https:') ? 'tailnet' : 'ssh-tunnel'
 
@@ -222,6 +254,14 @@ export function meshAgents(opts: MeshAgentsOpts): MeshAgents {
   let identity: string | undefined
   let config: Config | null = null
   const history = new Map<string, { at: number; read: RunsRead; cache: RunsCache }>()
+  // what each agent runs on, by key, read again at most every 5 s: meshctl change and enable rewrite
+  // the description or the profile, never mesh.json
+  const runsOnRead = new Map<string, { at: number; value: RunsOn | null }>()
+  function runsOnOf(key: string, read: () => RunsOn | null): { runsOn: RunsOn } | Record<string, never> {
+    let entry = runsOnRead.get(key)
+    if (!entry || now() - entry.at >= STAT_EVERY_MS) runsOnRead.set(key, entry = { at: now(), value: read() })
+    return entry.value ? { runsOn: entry.value } : {}
+  }
 
   // V5 §5.7: one readdir pass per agent per 5 s at most, shared by the route and lastRun; each
   // day file is parsed again only when its identity, size or mtime changed.
@@ -316,6 +356,8 @@ export function meshAgents(opts: MeshAgentsOpts): MeshAgents {
       checkNote: `The app does not check added agents. meshctl check ${rec.id} does.`,
       card: copy.shown?.summary ?? null, cardJson: copy.shown?.json ?? null, lastSeen: null,
       lastRun: ((run) => run ? { at: run['at'], op: run['op'], outcome: run['outcome'] } : null)(runsOf(rec.id).runs[0]),
+      // a made agent's server and model; an agent added by its card address runs elsewhere and has none
+      ...runsOnOf(`mesh.json:${rec.id}`, () => (rec.where === 'local' ? madeRunsOn(opts.dir, rec.id) : null)),
     }
   }
 
@@ -350,6 +392,8 @@ export function meshAgents(opts: MeshAgentsOpts): MeshAgents {
       lastRun: ((run) => run ? { at: run['at'], op: run['op'], outcome: run['outcome'] } : null)(runsOf(rec.name).runs[0]),
       // another day's counts read as zero for today; no file, or a refused one, sends no key
       ...(rec.usage ? { usage: rec.usage.date === today ? rec.usage : { date: today, tasks: 0, modelMs: 0 } } : {}),
+      // a local agent's server and model; request-post runs elsewhere and has none
+      ...runsOnOf(`mesh.json:${rec.name}`, () => (isLocal(rec.name) ? profileRunsOn(opts.dir, rec.name) : null)),
     }
   }
 

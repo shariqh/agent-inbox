@@ -1798,7 +1798,7 @@ describe('meshctl add and remove (#529, mesh design §6.7, D13–D17, §8.8)', (
     expect(usage).toContain('add <card-url> [--id <id>] [--token-file <path>] [--key-thumbprint <t>] [--expect-pin <sha256>] [--json] [--apply]')
     expect(usage).toContain('add <card-url> --move <id> [--token-file <path>] [--key-thumbprint <t>] [--expect-pin <sha256>] [--json] [--apply]')
     expect(usage).toContain('remove <id> [--json] [--apply]')
-    expect(usage).toContain('enable, disable, add, remove and server add|set|remove also take --json')
+    expect(usage).toContain('enable, disable, add, change, remove and server add|set|remove also take --json')
     const doc = readFileSync(join(REPO, 'docs', 'mesh-call.md'), 'utf8')
     const signed = await signedAgent(K1, (c) => { c.provider = { organization: 'Example Org' } })
     const c = plan(await t.add(signed.url, '--id', 'echo', '--token-file', t.tokenFile, '--json')).card!
@@ -1908,10 +1908,13 @@ describe('no new dependency (design §2.3, §2.4c)', () => {
     // run records (cards view V5 §5.6): Node core only
     expect([...code('src/mesh-runs.ts').matchAll(SPECIFIERS)].map((m) => m[2]!)).toEqual(['node:crypto', 'node:fs', 'node:path'])
     // the viewer's cards view (agent cards view design §3.4): HTTP, the config rule, the added-entry
-    // rule (Agent cards D6), the hash of the card pin and the run reader only (V5 §5.7), so it can
-    // never start an agent (no child_process) or open the hub
+    // rule (Agent cards D6), the hash of the card pin, the run reader only (V5 §5.7) and a made
+    // agent's description reader (its server and model), so it can never start an agent (no
+    // child_process) or open the hub
     expect([...code('src/mesh-agents.ts').matchAll(SPECIFIERS)].map((m) => m[2]!))
-      .toEqual(['node:crypto', 'node:fs', 'node:http', 'node:http', 'node:https', 'node:net', 'node:path', './agent-card.js', './mesh-config.js', './mesh-entry.js', './mesh-runs.js', './mesh-runs.js'])
+      .toEqual(['node:crypto', 'node:fs', 'node:http', 'node:http', 'node:https', 'node:net', 'node:path', './agent-card.js', './mesh-config.js', './mesh-entry.js', './mesh-made.js', './mesh-runs.js', './mesh-runs.js'])
+    // a made agent's rule and readers: the config rule and Node's path only
+    expect([...code('src/mesh-made.ts').matchAll(SPECIFIERS)].map((m) => m[2]!)).toEqual(['node:path', './mesh-config.js'])
     // the card rule is pure (agent cards view design §3.4): no import at all, Node core included
     expect([...code('src/agent-card.ts').matchAll(SPECIFIERS)].map((m) => m[2]!)).toEqual([])
     // the untrusted-result frame (#528, D16): pure too, so every client can share it

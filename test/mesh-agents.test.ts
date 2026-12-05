@@ -915,3 +915,67 @@ describe('unslop-code, the second local agent', () => {
     expect(plain.connections).toBe(0)
   })
 })
+
+describe('what an agent runs on: its server and model, names only (agent server and model)', () => {
+  const ECHO_ENTRY = { card: 'http://127.0.0.1:4555/.well-known/agent-card.json', endpoint: 'http://127.0.0.1:4555/', tokenFile: '/nonexistent/token', cardSha256: '0'.repeat(64) }
+  const INSTRUCTIONS = 'CANARYINSTRUCTIONS List each action item on its own line.'
+  function privateFile(path: string, text: string): void {
+    mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 })
+    writeFileSync(path, text)
+    chmodSync(path, 0o600)
+  }
+  const profile = (dir: string, name: string, doc: Json) => privateFile(join(dir, 'mesh', 'wrappers', `${name}.json`), JSON.stringify(doc))
+  const describe_ = (dir: string, id: string, server: string, model: string) => privateFile(join(dir, 'mesh', 'agents', `${id}.json`),
+    JSON.stringify({ schema: 1, name: id, description: 'Turns meeting notes into action items.', instructions: INSTRUCTIONS, server, model }))
+  const serversJson = (dir: string) => privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { box: { baseUrl: 'https://models.example/llm', apiKey: { file: '/Users/someone/.keys/box' } }, claude: { kind: 'claude-code' } } }))
+  const runsOn = async (s: ReturnType<typeof setup>) => Object.fromEntries(((await s.agents()).agents as Json[]).map((a) => [a.name, a.runsOn]))
+
+  it('a built-in names the server and model of its profile, the model its default when the profile leaves it out', async () => {
+    const s = setup({ schema: 1, agents: { unslop: { endpoint: 'http://127.0.0.1:4420', profile: 'unslop' }, 'unslop-code': { endpoint: 'http://127.0.0.1:4421', profile: 'unslop-code' } } })
+    profile(s.dir, 'unslop', { skill: '/x', server: 'claude', model: 'opus', start: ['/bin/false'] })
+    profile(s.dir, 'unslop-code', { server: 'box', start: ['/bin/false'] })
+    expect(await runsOn(s)).toEqual({ unslop: { server: 'claude', model: 'opus' }, 'unslop-code': { server: 'box', model: 'coder-next' } })
+  })
+
+  it('a built-in with its own address and key says so with no server name, and never its address or key path', async () => {
+    const s = setup({ schema: 1, agents: { unslop: { endpoint: 'http://127.0.0.1:4420', profile: 'unslop' } } })
+    profile(s.dir, 'unslop', { skill: '/x', baseUrl: 'https://models.example/llm', apiKey: { file: '/Users/someone/.keys/box' }, start: ['/bin/false'] })
+    expect(await runsOn(s)).toEqual({ unslop: { server: null, model: 'chat-long' } })
+    const text = await (await s.app.request('/api/mesh/agents')).text()
+    for (const secret of ['models.example', '.keys', 'apiKey', 'baseUrl', '/Users/someone']) expect(text, secret).not.toContain(secret)
+  })
+
+  it('no key when the profile is missing, open to others, not JSON or names a server or model that breaks its rule', async () => {
+    const s = setup({ schema: 1, agents: { unslop: { endpoint: 'http://127.0.0.1:4420', profile: 'unslop' }, 'unslop-code': { endpoint: 'http://127.0.0.1:4421', profile: 'unslop-code' }, 'request-post': { endpoint: 'https://svc.tailnet-example.ts.net' } } })
+    profile(s.dir, 'unslop-code', { server: 'box', model: 'm' })
+    chmodSync(join(s.dir, 'mesh', 'wrappers', 'unslop-code.json'), 0o644)
+    expect(await runsOn(s)).toEqual({ 'request-post': undefined, unslop: undefined, 'unslop-code': undefined })
+    for (const [doc, label] of [['{', 'not JSON'], [JSON.stringify({ server: 'Box/../x', model: 'm' }), 'server'], [JSON.stringify({ server: 'box', model: 'a b' }), 'model']] as const) {
+      privateFile(join(s.dir, 'mesh', 'wrappers', 'unslop.json'), doc)
+      s.clock.t += 5_000
+      expect((await runsOn(s))['unslop'], label).toBeUndefined()
+    }
+  })
+
+  it('a made agent names its description\'s server and model; its instructions never reach the body; a plain added agent has none', async () => {
+    const s = setup({ schema: 1, agents: { 'action-items': ECHO_ENTRY, echo: { ...ECHO_ENTRY, endpoint: 'http://127.0.0.1:4556/' } } })
+    serversJson(s.dir)
+    describe_(s.dir, 'action-items', 'box', 'chat-long')
+    profile(s.dir, 'action-items', { made: true, port: 4555, start: ['/bin/false'] })
+    expect(await runsOn(s)).toEqual({ 'action-items': { server: 'box', model: 'chat-long' }, echo: undefined })
+    const text = await (await s.app.request('/api/mesh/agents')).text()
+    for (const secret of ['CANARYINSTRUCTIONS', 'models.example', '.keys']) expect(text, secret).not.toContain(secret)
+  })
+
+  it('is read again at most every 5 s, so a change shows without mesh.json changing', async () => {
+    const s = setup({ schema: 1, agents: { 'action-items': ECHO_ENTRY } })
+    serversJson(s.dir)
+    describe_(s.dir, 'action-items', 'box', 'chat-long')
+    expect((await runsOn(s))['action-items']).toEqual({ server: 'box', model: 'chat-long' })
+    describe_(s.dir, 'action-items', 'claude', 'haiku')
+    s.clock.t += 4_000
+    expect((await runsOn(s))['action-items']).toEqual({ server: 'box', model: 'chat-long' })
+    s.clock.t += 1_000
+    expect((await runsOn(s))['action-items']).toEqual({ server: 'claude', model: 'haiku' })
+  })
+})

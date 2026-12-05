@@ -316,6 +316,38 @@ describe('the client against a fake relay', () => {
     expect(view.status).not.toMatch(/[\u0000-\u001f\u007f‮]/)
   })
 
+  it.each([
+    ['101 emoji', '\u{1F600}'.repeat(101)],
+    ['199 letters and an emoji across the cut', `${'x'.repeat(199)}\u{1F600}`],
+  ])('cuts the status by UTF-16 units, as the page counts, with no half emoji left: %s', async (_name, status) => {
+    const h = harness()
+    const socket = await online(h, [{ id: CONN_A, label: '\u{1F600}'.repeat(31), keys: 1 }])
+    socket.receive({ t: 'replaced' })
+    const view = await h.client.view() as { status: string; connections: Array<{ label: string }> }
+    expect(view.connections[0]!.label.length).toBeLessThanOrEqual(60)
+    expect(view.connections[0]!.label).not.toMatch(/[\uD800-\uDBFF]$/)
+    vi.useRealTimers()
+    const again = harness()
+    await again.client.start()
+    await settle()
+    const s2 = again.sockets[0]!
+    s2.open()
+    s2.receive({ t: 'challenge', v: 1, nonce: NONCE })
+    await settle()
+    s2.receive({ t: 'welcome', v: 1, inbox: 'in_0123', entitled: true, status, retry_after: 0, connections: [] })
+    await settle()
+    const seen = (await again.client.view() as { status: string }).status
+    expect(seen.length).toBeLessThanOrEqual(200)
+    expect(seen).not.toMatch(/[\uD800-\uDBFF]$/)
+    expect(seen.startsWith(status.slice(0, 2))).toBe(true)
+  })
+
+  it('an unavailable view still says whether the settings are on, and where', async () => {
+    const h = harness({ ops: null })
+    await h.client.start()
+    expect(await h.client.view()).toEqual({ available: false, reason: 'store', enabled: true, address: ADDRESS })
+  })
+
   it('sends ping every 30 seconds while online', async () => {
     const h = harness()
     const socket = await online(h)
@@ -549,7 +581,7 @@ describe('the client against a fake relay', () => {
     await client.start()
     await settle()
     expect(sockets).toHaveLength(0)
-    expect(await client.view()).toEqual({ available: false, reason: 'no_keychain' })
+    expect(await client.view()).toEqual({ available: false, reason: 'no_keychain', enabled: true, address: ADDRESS })
     expect(await client.turnOn(ADDRESS)).toEqual({ ok: false, reason: 'no_keychain' })
   })
 
@@ -558,7 +590,7 @@ describe('the client against a fake relay', () => {
     await h.client.start()
     await settle()
     expect(h.sockets).toHaveLength(0)
-    expect(await h.client.view()).toEqual({ available: false, reason: 'store' })
+    expect(await h.client.view()).toMatchObject({ available: false, reason: 'store' })
   })
 
   it('logs reason words only: never a key, a status, an argument or an address', async () => {

@@ -60,7 +60,7 @@ describe('the agentInboxRelay bridge', () => {
     const { bridge, invoke } = loadPreload(() => ({ ok: true }))
     const out = await bridge[name]!(...args)
     expect(invoke).not.toHaveBeenCalled()
-    expect(out).toEqual(name === 'view' ? { available: false, reason: 'failed' } : { ok: false, reason: 'bad_request' })
+    expect(out).toEqual(name === 'view' ? { available: false, reason: 'failed', enabled: false, address: null } : { ok: false, reason: 'bad_request' })
   })
 
   it('rebuilds a view field by field', async () => {
@@ -79,13 +79,27 @@ describe('the agentInboxRelay bridge', () => {
     ['a connection label over 60', { ...VIEW, connections: [{ id: CONN, label: 'x'.repeat(61), keys: 1 }] }],
   ])('a view with %s is a failed one', async (_name, value) => {
     const { bridge } = loadPreload(() => value)
-    expect(await bridge.view!()).toEqual({ available: false, reason: 'failed' })
+    expect(await bridge.view!()).toMatchObject({ available: false, reason: 'failed' })
+  })
+
+  it('a view that fails its checks still carries whether it is on, and its address, so Turn off stays', async () => {
+    const { bridge } = loadPreload(() => ({ ...VIEW, status: '\u{1F600}'.repeat(101) }))
+    expect(await bridge.view!()).toEqual({ available: false, reason: 'failed', enabled: true, address: 'https://relay.example.com' })
+    const bad = loadPreload(() => ({ ...VIEW, status: 'x'.repeat(300), address: 'javascript:x' }))
+    expect(await bad.bridge.view!()).toEqual({ available: false, reason: 'failed', enabled: true, address: null })
+    const keychain = loadPreload(() => ({ available: false, reason: 'no_keychain', enabled: true, address: 'https://relay.example.com' }))
+    expect(await keychain.bridge.view!()).toEqual({ available: false, reason: 'no_keychain', enabled: true, address: 'https://relay.example.com' })
+  })
+
+  it('takes a status of 200 UTF-16 units, emoji included', async () => {
+    const status = '\u{1F600}'.repeat(100)
+    expect(await loadPreload(() => ({ ...VIEW, status })).bridge.view!()).toEqual({ ...VIEW, status })
   })
 
   it('passes an unavailable view on with its word only', async () => {
-    expect(await loadPreload(() => ({ available: false, reason: 'no_keychain', more: 1 })).bridge.view!()).toEqual({ available: false, reason: 'no_keychain' })
-    expect(await loadPreload(() => ({ available: false })).bridge.view!()).toEqual({ available: false, reason: 'unavailable' })
-    expect(await loadPreload(() => { throw new Error('gone') }).bridge.view!()).toEqual({ available: false, reason: 'failed' })
+    expect(await loadPreload(() => ({ available: false, reason: 'no_keychain', more: 1 })).bridge.view!()).toEqual({ available: false, reason: 'no_keychain', enabled: false, address: null })
+    expect(await loadPreload(() => ({ available: false })).bridge.view!()).toEqual({ available: false, reason: 'unavailable', enabled: false, address: null })
+    expect(await loadPreload(() => { throw new Error('gone') }).bridge.view!()).toEqual({ available: false, reason: 'failed', enabled: false, address: null })
   })
 
   it('rebuilds a connector key answer, and refuses one that is not', async () => {

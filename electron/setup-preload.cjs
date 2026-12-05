@@ -933,14 +933,18 @@ function relayOrigin(value) {
 }
 
 function relayView(value) {
-  if (!isPlainObject(value)) return { available: false, reason: 'failed' }
-  if (value.available !== true) return { available: false, reason: wordOf(value.reason) ?? 'unavailable' }
+  // a view that cannot be shown still says whether the relay is on, and where, so the page keeps Turn off
+  const off = (reason) => ({
+    available: false, reason, enabled: isPlainObject(value) && value.enabled === true, address: isPlainObject(value) && relayOrigin(value.address) ? value.address : null,
+  })
+  if (!isPlainObject(value)) return off('failed')
+  if (value.available !== true) return off(wordOf(value.reason) ?? 'unavailable')
   const connections = Array.isArray(value.connections) && value.connections.length <= 10 ? value.connections : null
   const list = connections?.map((c) => (isPlainObject(c) && typeof c.id === 'string' && RELAY_CONN.test(c.id) && relayText(c.label, 1, 60) &&
     Number.isSafeInteger(c.keys) && c.keys >= 0 && c.keys <= 3 ? { id: c.id, label: c.label, keys: c.keys } : null))
   if (!list || list.includes(null) || !RELAY_STATES.has(value.state) || typeof value.enabled !== 'boolean' || !relayText(value.status, 0, 200) ||
       (value.address !== null && !relayOrigin(value.address)) || (value.key !== null && (typeof value.key !== 'string' || !RELAY_PUBLIC_KEY.test(value.key)))) {
-    return { available: false, reason: 'failed' }
+    return off('failed')
   }
   return { available: true, address: value.address, enabled: value.enabled, state: value.state, status: value.status, key: value.key, connections: list }
 }
@@ -963,7 +967,7 @@ const relayCall = (rebuild, channel, ...args) => ipcRenderer.invoke(channel, ...
 
 contextBridge.exposeInMainWorld('agentInboxRelay', {
   view(...args) {
-    if (args.length !== 0) return Promise.resolve({ available: false, reason: 'failed' })
+    if (args.length !== 0) return Promise.resolve(relayView(null))
     return relayCall(relayView, 'agent-inbox:relay-view')
   },
   turnOn(...args) {

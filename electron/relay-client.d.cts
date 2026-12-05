@@ -45,7 +45,8 @@ export function createPressGate(options?: { now?: () => number }): PressGate
 export type RelayState = 'off' | 'connecting' | 'online' | 'retrying' | 'not_added' | 'not_active' | 'replaced' | 'key_unreadable'
 export interface RelayConnection { id: string; label: string; keys: number }
 export type RelayView =
-  | { available: false; reason: 'no_keychain' | 'store' }
+  /** Not available, but still whether the settings say on, and where, so the page keeps Turn off. */
+  | { available: false; reason: 'no_keychain' | 'store'; enabled: boolean; address: string | null }
   | {
     available: true
     address: string | null

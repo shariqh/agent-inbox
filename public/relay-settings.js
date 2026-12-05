@@ -25,6 +25,7 @@ const MADE_HINT = 'This is the only time Agent Inbox shows this key. Paste it in
 const UNAVAILABLE = {
   no_keychain: 'Agent Inbox can’t use this Mac’s Keychain, so it can’t keep a relay key safe. Unlock this Mac, choose Allow if macOS asks, then open Settings again.',
   store: 'Remote access through a relay isn’t available in this build of Agent Inbox.',
+  failed: 'Agent Inbox couldn’t read the relay’s state. Open Settings again to try again.',
 }
 const UNOWNED = 'Another Agent Inbox viewer is running on this Mac, so this window can’t set up a relay. Quit it, then reopen Agent Inbox.'
 
@@ -219,14 +220,15 @@ export function renderRelaySettings(host, {
     unavailable.textContent = available ? '' : UNAVAILABLE[view?.reason] ?? UNOWNED
     unavailable.hidden = available
     hint.hidden = !available
-    const on = available && view.enabled === true
+    // the settings say on: Turn off stays, whatever else could be read
+    const on = view?.enabled === true
     form.hidden = !available || on
     if (available && !on && view.address !== typedFor) {
       address.value = view.address ?? ''
       typedFor = view.address
     }
     onBlock.hidden = !on
-    where.textContent = on ? `On, through ${view.address}` : ''
+    where.textContent = !on ? '' : typeof view.address === 'string' ? `On, through ${view.address}` : 'On.'
     const word = available ? STATES[view.state] ?? '' : ''
     state.textContent = word
     state.hidden = word === ''

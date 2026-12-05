@@ -141,6 +141,23 @@ describe('where it is drawn', () => {
   })
 })
 
+describe('when the view cannot be shown but the relay is on', () => {
+  it('still draws where it is on and Turn off', async () => {
+    const api = relayBridge({ available: false, reason: 'failed', enabled: true, address: ADDRESS })
+    await draw(api)
+    expect(text('relay-unavailable')).not.toBe('')
+    expect(text('relay-where')).toContain(ADDRESS)
+    await press('relay-turn-off')
+    expect(api.turnOff).toHaveBeenCalledTimes(1)
+    expect(shown('relay-turn-on')).toBe(false)
+  })
+
+  it('draws Turn off with no address when the address could not be read', async () => {
+    await draw(relayBridge({ available: false, reason: 'failed', enabled: true, address: null }))
+    expect(shown('relay-turn-off')).toBe(true)
+  })
+})
+
 describe('turning it on and off', () => {
   it('Turn on sends the typed address; Enter in the field does the same', async () => {
     const api = relayBridge()

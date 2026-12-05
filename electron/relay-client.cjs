@@ -50,6 +50,7 @@ const CALL_ID = /^[A-Za-z0-9-]{1,64}$/
 const WORD = /^[a-z_]{1,40}$/
 // one line of text: no control, format or line-separator character
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/gu
+const HIGH_SURROGATE_END = /[\uD800-\uDBFF]$/
 const STATUS_MAX = 200
 const LABEL_MAX = 60
 const ADDRESS_MAX = 300
@@ -84,9 +85,14 @@ function relayAddress(value) {
   return null
 }
 
-/** One line of the relay's text, made safe to show: unsafe characters dropped, at most `max` characters. */
+/**
+ * One line of the relay's text, made safe to show: unsafe characters dropped, at most `max` UTF-16 units
+ * (as the preload and the page count them), with no half of a pair left at the cut.
+ */
 function plainText(value, max) {
-  return typeof value === 'string' ? Array.from(value.replace(UNSAFE, '')).slice(0, max).join('') : ''
+  if (typeof value !== 'string') return ''
+  const text = value.replace(UNSAFE, '').slice(0, max)
+  return HIGH_SURROGATE_END.test(text) ? text.slice(0, -1) : text
 }
 
 /** A label of 1..60 characters with no unsafe character, trimmed; else null. */
@@ -533,8 +539,10 @@ function createRelayClient(options) {
   }
 
   function viewNow() {
-    if (!keys.available()) return { available: false, reason: 'no_keychain' }
-    if (storeOps() === null) return { available: false, reason: 'store' }
+    // whether it is on, and where, even then: the page keeps Turn off for settings that say on
+    const settled = { enabled: current.enabled, address: current.address }
+    if (!keys.available()) return { available: false, reason: 'no_keychain', ...settled }
+    if (storeOps() === null) return { available: false, reason: 'store', ...settled }
     return {
       available: true,
       address: current.address,

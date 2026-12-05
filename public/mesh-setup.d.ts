@@ -42,8 +42,8 @@ export function installMeshSetup(deps: {
   open(): boolean
   title(): string | null
   back(): boolean
-  /** `agent.made`: an added agent made on this Mac from a card file, whose foot also has Change server */
-  paint(input: { body: any; agent: { name: string; added?: boolean; made?: boolean } | null }): void
+  /** `agent.made`: an added agent made on this Mac from a card file, whose foot also has Change server; `agent.runsOn`: what it runs on now, chosen when Change server opens */
+  paint(input: { body: any; agent: { name: string; added?: boolean; made?: boolean; runsOn?: { server: string | null; model: string } | null } | null }): void
   /** the tab's agents input without an agent just removed, until the data stops naming it */
   visible<T>(input: T): T
   state(): number

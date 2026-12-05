@@ -223,7 +223,7 @@ export function installMeshSetup(deps) {
   const removed = new Map()
   // the open set-up page, or null; the agent page's foot
   let page = null
-  const foot = { agent: null, added: false, made: false, asking: false, message: '' }
+  const foot = { agent: null, added: false, made: false, runsOn: null, asking: false, message: '' }
   // an agent just turned on (or given another server), until it shows in the tab's data and is checked once
   let fresh = null
   let version = 0
@@ -599,6 +599,8 @@ export function installMeshSetup(deps) {
   function blank(kind, extra) {
     return {
       kind, opener: null, back: null, agent: null, change: false, made: false, message: '', review: null, file: null,
+      // Change server: the server and model the agent runs on now, chosen when the page opens
+      current: null,
       // Add an agent: what its Check checked, which its Add adds exactly
       checked: null,
       // `kind`: Add a server's "What kind" choice, not the page's own kind
@@ -628,12 +630,14 @@ export function installMeshSetup(deps) {
   }
 
   // `made`: a made agent's Change server, which runs change-agent in place of enable-model-agent
-  function openAgent(name, { opener = null, change = false, made = false } = {}) {
+  // `runsOn`: the server and model it runs on now (the tab's data), chosen when they are there to choose
+  function openAgent(name, { opener = null, change = false, made = false, runsOn = null } = {}) {
     if (busy() || !usable()) return
-    page = blank('agent', { opener, agent: name, change, made })
+    const now = change && typeof runsOn?.server === 'string' && typeof runsOn.model === 'string' ? { server: runsOn.server, model: runsOn.model } : null
+    page = blank('agent', { opener, agent: name, change, made, current: now })
     // the server it uses now, else the only one there is, is chosen already
     const list = servers?.list ?? []
-    const current = change ? list.find((server) => strings(server.agents).includes(name)) : undefined
+    const current = change ? list.find((server) => server.name === now?.server) ?? list.find((server) => strings(server.agents).includes(name)) : undefined
     const chosen = current ?? (list.length === 1 ? list[0] : undefined)
     if (picksModel(page) && chosen) page.values.server = String(chosen.name)
     show()
@@ -1026,10 +1030,16 @@ export function installMeshSetup(deps) {
     const waiting = () => (serverOf(name)?.kind === COPILOT
       ? { server: name, state: 'typed', models: [], why: '', copilot: true }
       : { server: name, state: 'asking', models: [], why: '' })
+    // the model the agent runs on now, when this is the server it runs on
+    const currentModel = () => (page.current?.server === name ? page.current.model : null)
+    // a typed field shows it when nothing is typed yet; a list chooses it only when it lists it
+    const typedCurrent = () => { if (currentModel() && !page.values.model) page.values.model = currentModel() }
+    const listedCurrent = (models) => { if (models.includes(currentModel())) page.values.model = currentModel() }
     const ask = async () => {
       if (page !== mine || page.values.server !== name) return
       page.model = waiting()
       const copilot = page.model.copilot === true
+      if (copilot) typedCurrent()
       if (copilot && focus) {
         // the field is there now: focus goes to it before the check disables the server list
         changed()
@@ -1044,18 +1054,22 @@ export function installMeshSetup(deps) {
         const kind = checkKind(answer, serverOf(name))
         if (kind === CLAUDE) {
           page.model = { server: name, state: 'list', models: CLAUDE_MODELS, why: reached ? '' : said }
+          listedCurrent(CLAUDE_MODELS)
           return
         }
         if (kind === COPILOT) {
           page.model = { server: name, state: 'typed', models: [], why: reached ? '' : said, copilot: true }
+          typedCurrent()
           return
         }
         const models = reached ? strings(answer.models) : []
         if (models.length) {
           page.model = { server: name, state: 'list', models, why: '' }
           if (models.length === 1) page.values.model = models[0]
+          listedCurrent(models)
         } else {
           page.model = { server: name, state: 'typed', models: [], why: reached ? 'The server lists no models.' : said }
+          typedCurrent()
         }
       })
       const model = () => (page === mine && els ? els.form.querySelector(page.model.state === 'typed' ? '.ms-model-text' : '.ms-model-list') : null)
@@ -1283,7 +1297,7 @@ export function installMeshSetup(deps) {
       if (!control || control.disabled || !foot.agent) return
       // the question's own Cancel goes back to the button that asked it: Turn off, or an added agent's Remove
       const asker = foot.added ? '.ms-remove-agent' : '.ms-off'
-      if (control.classList.contains('ms-change')) openAgent(foot.agent, { change: true, made: foot.made, opener: () => footEl.querySelector('.ms-change') })
+      if (control.classList.contains('ms-change')) openAgent(foot.agent, { change: true, made: foot.made, runsOn: foot.runsOn, opener: () => footEl.querySelector('.ms-change') })
       else if (control.classList.contains('ms-off') || control.classList.contains('ms-remove-agent')) {
         foot.asking = true
         foot.message = ''
@@ -1368,6 +1382,7 @@ export function installMeshSetup(deps) {
       foot.message = ''
     }
     foot.made = made
+    foot.runsOn = agent?.runsOn ?? null
     // only with the bridge, and only for a built-in agent that is on or an agent added by its address
     if (!usable() || !name) {
       el.remove()

@@ -127,8 +127,8 @@ instructions, its card and its card pin stay as they are.
 In the app:
 
 1. Open the agent's page (press its card under **Yours**) and press **Change server**.
-   Expect the page to open with the server it uses now chosen, and that server's models listed: an
-   address server's own list, `haiku`, `sonnet` and `opus` for Claude Code, or a field to type the name
+   Expect the page to open with the server and model it uses now chosen, and that server's models
+   listed: an address server's own list, `haiku`, `sonnet` and `opus` for Claude Code, or a field to type the name
    for Copilot (or for a server the app cannot ask).
 2. Pick the server and the model, and press **Check**.
    Expect `Changing the server will` with two lines, `Point <agent> at server <server>, model <model>.`

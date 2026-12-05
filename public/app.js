@@ -961,7 +961,9 @@ function paintAgentCards() {
   const agent = current && body?.on === true && Array.isArray(body.agents) ? body.agents.find((a) => String(a.key) === current.key) : null
   // an added agent's foot offers Remove (and, for one made here, which names its server and model,
   // Change server), a built-in's Change server and Turn off
-  meshSetup.paint({ body: input?.body ?? null, agent: agent ? (agent.kind === 'added' ? { name: String(agent.name), added: true, made: Boolean(agent.runsOn) } : { name: String(agent.name) }) : null })
+  // `runsOn`: the server and model it runs on now, which Change server starts on
+  const runsOn = agent?.runsOn ?? null
+  meshSetup.paint({ body: input?.body ?? null, agent: agent ? (agent.kind === 'added' ? { name: String(agent.name), added: true, made: Boolean(runsOn), runsOn } : { name: String(agent.name), runsOn }) : null })
   if (activeTab === 'cards' && !document.getElementById('cards').hidden) paintPageHeading('cards')
 }
 // A card's press, a deep link: the agent's page in the Agent cards tab, painted at once from the

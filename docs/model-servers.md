@@ -130,7 +130,9 @@ them ([docs/made-agents.md](made-agents.md#change-its-server-and-model)).
 
 The agent reads the server's entry when it starts. Every minute it reads the entry again; when
 the entry changed or is gone, it stops (its log says `stopped (server)`), and the next call starts
-it with the new settings. An agent with an inline profile never reads `servers.json`.
+it with the new settings. It reads its profile again too: when the profile names another
+server or model (`meshctl enable --<agent> --server <name> --model <model>`, or **Change server** in
+the app), it stops (`stopped (profile)`), and the next call starts it on those. An agent with an inline profile never reads `servers.json`.
 
 ## The commands
 

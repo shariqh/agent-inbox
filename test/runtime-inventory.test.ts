@@ -17,7 +17,26 @@ import type { RuntimeInventory, RuntimeMeasurer } from '../src/runtime-inventory
 import { hooksHome, installRuntime, installStaged, stageRuntime } from './hooks-runtime.js'
 import { installRuntimeVersion, registerHost, releaseRuntime } from './release-runtime.js'
 import type { HooksHome, StagedRuntime } from './hooks-runtime.js'
-import { configFiles, hooksOf, launcher, notUses, PIN_CASES, startOf, UNREADABLE_CONFIGS, USE_SHAPES, writeJson, writePinFile } from './runtime-uses.js'
+import {
+  AGENT_USE_SHAPES,
+  agentNotUses,
+  configFiles,
+  hooksOf,
+  launcher,
+  madeProfile,
+  meshctlShim,
+  meshPaths,
+  notUses,
+  PIN_CASES,
+  readableAgain,
+  startOf,
+  UNREADABLE_AGENT_FILES,
+  UNREADABLE_CONFIGS,
+  USE_SHAPES,
+  writeJson,
+  writePinFile,
+  writePrivate,
+} from './runtime-uses.js'
 import { accentedRoot, RUNTIME_SPELLINGS } from './runtime-spellings.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -271,6 +290,51 @@ describe('readRuntimes agrees with the prune gate (#294)', () => {
   })
 })
 
+// #695: a mesh agent's start profile or shim uses the runtime it names.
+describe('readRuntimes agrees with the prune gate about mesh agents (#695)', () => {
+  it.each(AGENT_USE_SHAPES)('%s', (_label, shape) => {
+    const h = hooksHome()
+    const old = installRuntime(h, OLD)
+    installRuntime(h, HOOKS)
+    const label = shape(old.dir, h.home)
+    expect(viewerAnswer(h)).toEqual(scriptAnswer(h))
+    expect(viewerAnswer(h)).toMatchObject({ state: 'ok', runtimes: expect.arrayContaining([{ runtimeId: old.runtimeId, verdict: 'used', usedBy: [label] }]) })
+  })
+
+  it('a profile meshctl never reads, a file that is no shim, or a runtime that is not there', () => {
+    const h = hooksHome()
+    const old = installRuntime(h, OLD)
+    agentNotUses(old.dir, h.home)
+    expect(viewerAnswer(h)).toEqual(scriptAnswer(h))
+    expect(viewerAnswer(h)).toEqual({ state: 'ok', runtimes: [{ runtimeId: old.runtimeId, verdict: 'unused', usedBy: [] }] })
+  })
+
+  it.each(UNREADABLE_AGENT_FILES)('%s: both offer nothing and name it', (_label, arrange, why) => {
+    if (process.getuid?.() === 0) return // root reads it anyway
+    const h = hooksHome()
+    const old = installRuntime(h, OLD)
+    const culprit = arrange(h.home)
+    try {
+      expect(viewerAnswer(h)).toEqual(scriptAnswer(h))
+      expect(viewerAnswer(h)).toEqual({ state: 'unknown', why: `${culprit.split(h.home).join('~')} ${why}` })
+      expect(read(h).entries).toEqual([expect.objectContaining({ runtimeId: old.runtimeId, status: 'unchecked' })])
+      expect(JSON.stringify(read(h))).not.toContain('s3cret')
+    } finally {
+      readableAgain(h.home)
+    }
+  })
+
+  it('reads every mesh dir it is given', () => {
+    const h = hooksHome()
+    const old = installRuntime(h, OLD)
+    const meshDir = scratchDir('runtimes-mesh-')
+    writePrivate(join(meshDir, 'mesh', 'wrappers', 'digest.json'), madeProfile(old.dir, 'digest'))
+    expect(read(h).entries).toMatchObject([{ status: 'unused' }])
+    expect(readRuntimes({ home: h.home, runtimeRoot: h.runtimeRoot, current: null, measure: measureRuntime, meshDirs: [meshDir] }).entries)
+      .toMatchObject([{ status: 'used', usedBy: ['agent digest'] }])
+  })
+})
+
 // /api/setup carries the inventory to the Setup panel. Electron serves the
 // viewer from its main process, so a read with nothing changed reads stamps
 // alone, and a folder is walked again only when its own stamps moved.
@@ -383,6 +447,33 @@ describe('/api/setup runtimes (#294)', () => {
     writeFileSync(join(old, '.DS_Store'), 'finder\n')
     expect((await read(app)).entries.find((e) => e.runtimeId === idOf(old))).toMatchObject({ status: 'changed' })
     expect(measured).toEqual([`read ${idOf(old)}`, `walk ${idOf(old)}`])
+  })
+
+  // #695: a profile written, rewritten or removed moves a stamp the list is keyed on
+  it('re-reads uses when an agent\'s start profile or shim changes, and reads the mesh dir AGENT_INBOX_MESH_DIR names', async () => {
+    const release = releaseRuntime('2.0.0')
+    const old = release.installVersion('1.2.2')
+    const app = createViewer(db(), release.viewer)
+    expect((await read(app)).entries).toMatchObject([{ runtimeId: idOf(old), status: 'unused' }])
+
+    const profile = join(meshPaths(release.home).wrappers, 'action-items.json')
+    writePrivate(profile, madeProfile(old, 'action-items'))
+    expect((await read(app)).entries).toMatchObject([{ status: 'used', usedBy: ['agent action-items'] }])
+
+    writePrivate(profile, madeProfile(join(release.home, 'elsewhere'), 'action-items'))
+    expect((await read(app)).entries).toMatchObject([{ status: 'unused' }])
+
+    writePrivate(join(meshPaths(release.home).bin, 'meshctl'), meshctlShim(old), 0o755)
+    expect((await read(app)).entries).toMatchObject([{ status: 'used', usedBy: ['the meshctl command'] }])
+
+    const meshDir = scratchDir('runtimes-mesh-env-')
+    writePrivate(join(meshDir, 'mesh', 'wrappers', 'digest.json'), madeProfile(old, 'digest'))
+    try {
+      vi.stubEnv('AGENT_INBOX_MESH_DIR', meshDir)
+      expect((await read(createViewer(db(), release.viewer))).entries).toMatchObject([{ status: 'used', usedBy: ['agent digest', 'the meshctl command'] }])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('sees a change deep inside a runtime, which moves none of its stamps, once the backstop passes', async () => {

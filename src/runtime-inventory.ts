@@ -9,7 +9,8 @@
 // decides again under the setup lock, and also keeps a runtime that a running
 // process uses, which nothing here can see. Each host config is parsed in
 // memory and dropped: only which runtimes it uses is kept, never a command, an
-// argument or anything else in it.
+// argument or anything else in it. A mesh agent's start profile or shim (#695)
+// is read the same way, and names the agent it starts.
 //
 // A runtime a running agent-inbox-driver is pinned to (#412) is used too: a
 // pin under `<runtime root>/.pins/<id>/` read by the script's own rules
@@ -29,18 +30,18 @@
 // its manifest's stamps hold. The prune's own check also hashes each file
 // (the main thread here cannot), so a file changed in place at the same size
 // and mode shows here as unused, and the prune keeps it and says why.
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { basename, dirname, join, sep } from 'node:path'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 
 export type RuntimeStatus = 'current' | 'used' | 'unused' | 'changed' | 'not-a-runtime' | 'unchecked'
 
 /**
  * current       — this app's own runtime
- * used          — a host config uses it, or a running driver is pinned to it (`usedBy` names which)
+ * used          — a host config or a mesh agent uses it, or a running driver is pinned to it (`usedBy` names which)
  * unused        — nothing does: Setup's prune removes it
  * changed       — no longer matches its manifest, so the prune leaves it
  * not-a-runtime — a folder without a manifest naming it, which the prune leaves
- * unchecked     — a host config or the driver pins could not be read, so nothing is offered
+ * unchecked     — a host config, an agent's start profile or shim, or the driver pins could not be read, so nothing is offered
  */
 export interface RuntimeEntry {
   runtimeId: string
@@ -352,42 +353,169 @@ function identitiesAbove(path: string): Set<string> {
   }
 }
 
-// Which of `ids` the host configs under `home` use, by label; or the first config that proves nothing, and why.
-function scanUses(home: string, runtimeRoot: string, ids: string[]): { uses: Map<string, Set<string>> } | { unreadable: string; reason: string } {
-  const rootIdentity = identityOf(runtimeRoot)
-  const runtimes = ids.map((id) => ({ id, identity: identityOf(join(runtimeRoot, id)) }))
+type Scan = { runtimes: Array<{ id: string; identity: string | null }>; rootIdentity: string | null; home: string; budget: { paths: number } }
+
+// Rule (b) for one launcher's strings: adds each runtime an absolute or `~/`
+// candidate among them leads into; false, adding nothing, past the path limit.
+function launcherUses(strings: string[], { runtimes, rootIdentity, home, budget }: Scan, use: (id: string) => void): boolean {
+  const placed = [...candidatesOf(strings)].map((c) => placedPath(c, home)).filter((p): p is string => p !== null)
+  budget.paths += placed.length
+  if (budget.paths > MAX_LAUNCHER_PATHS) return false
+  for (const path of placed) {
+    const code = statError(path)
+    if (isAbsence(code)) continue
+    const above = identitiesAbove(path)
+    const inRoot = code !== null && rootIdentity !== null && above.has(rootIdentity)
+    for (const { id, identity } of runtimes) {
+      if (inRoot || (identity !== null && above.has(identity))) use(id)
+    }
+  }
+  return true
+}
+
+// Rule (a) over `texts`: each runtime one of them names as a whole name.
+function namedUses(texts: string[], { runtimes, home }: Scan, use: (id: string) => void): void {
+  for (const { id } of runtimes) {
+    if (texts.some((text) => text.includes(id) && [...candidatesOf([text])].some((c) => namesById(c, id, home)))) use(id)
+  }
+}
+
+// Which of `ids` the host configs under `home` and the mesh agents in
+// `meshDirs` use, by label; or the first file that proves nothing, and why.
+function scanUses(home: string, runtimeRoot: string, ids: string[], meshDirs: string[]): { uses: Map<string, Set<string>> } | { unreadable: string; reason: string } {
+  const scan: Scan = { runtimes: ids.map((id) => ({ id, identity: identityOf(join(runtimeRoot, id)) })), rootIdentity: identityOf(runtimeRoot), home, budget: { paths: 0 } }
   const uses = new Map<string, Set<string>>()
-  const use = (id: string, label: string) => uses.set(id, (uses.get(id) ?? new Set()).add(label))
-  let paths = 0
+  const tooMany = `names more than ${MAX_LAUNCHER_PATHS} paths in its launchers, too many to check`
   for (const file of referenceFiles(home)) {
     const config = readConfig(file, home)
     if (config.state === 'missing') continue
     if (config.state === 'unknown') return { unreadable: file, reason: config.reason }
     const label = LABELS.get(basename(file)) ?? file
+    const use = (id: string) => uses.set(id, (uses.get(id) ?? new Set()).add(label))
     // (b) a launcher path that leads into a runtime, by identity
-    for (const launcher of findLaunchers(config.value)) {
-      const placed = [...candidatesOf(stringValues(launcher))].map((c) => placedPath(c, home)).filter((p): p is string => p !== null)
-      paths += placed.length
-      if (paths > MAX_LAUNCHER_PATHS) {
-        return { unreadable: file, reason: `names more than ${MAX_LAUNCHER_PATHS} paths in its launchers, too many to check` }
-      }
-      for (const path of placed) {
-        const code = statError(path)
-        if (isAbsence(code)) continue
-        const above = identitiesAbove(path)
-        const inRoot = code !== null && rootIdentity !== null && above.has(rootIdentity)
-        for (const { id, identity } of runtimes) {
-          if (inRoot || (identity !== null && above.has(identity))) use(id, label)
-        }
-      }
-    }
+    if (!findLaunchers(config.value).every((launcher) => launcherUses(stringValues(launcher), scan, use))) return { unreadable: file, reason: tooMany }
     // (a) the id as a whole name, anywhere in the config
-    const values = stringValues(config.value)
-    for (const { id } of runtimes) {
-      if (values.some((text) => text.includes(id) && [...candidatesOf([text])].some((c) => namesById(c, id, home)))) use(id, label)
-    }
+    namedUses(stringValues(config.value), scan, use)
+  }
+  for (const source of agentSources(meshDirs)) {
+    if ('reason' in source) return { unreadable: source.file, reason: source.reason }
+    const use = (id: string) => uses.set(id, (uses.get(id) ?? new Set()).add(source.label))
+    if (!launcherUses(source.launcher, scan, use)) return { unreadable: source.file, reason: tooMany }
+    namedUses(source.texts, scan, use)
   }
   return { uses }
+}
+
+// A mesh agent's start profile, <mesh dir>/mesh/wrappers/<id>.json, and the
+// shims in <mesh dir>/bin, as runtime-config.mjs agentSources reads them
+// (#695): only a profile named <id>.json and a file whose first two lines are
+// a shim's, each a regular file never reached through a symlink, at most 64 KiB.
+const AGENT_FILE_MAX_BYTES = 64 * 1024
+const MAX_AGENT_FILES = 1024
+const AGENT_NAME = '[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?'
+const PROFILE_NAME = new RegExp(`^(${AGENT_NAME})\\.json$`)
+const SHIM_NAME = new RegExp(`^${AGENT_NAME}$`)
+const SHIM_HEAD = new RegExp(`^#!/bin/sh\\n# agent-inbox (${AGENT_NAME}) shim \\(#\\d+\\)`)
+const SHIM_PATH = /^(?:node|meshctl)='((?:[^']|'\\'')*)'$/gm
+
+/**
+ * The mesh dirs whose agents can use a runtime (runtime-config.mjs meshDirsOf):
+ * the one an absolute AGENT_INBOX_MESH_DIR names, else an AGENT_INBOX_DB hub's
+ * folder, and `~/.agent-inbox`, where the command-line shim always is.
+ */
+export function meshDirsOf(home: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const own = join(home, '.agent-inbox')
+  const configured = env['AGENT_INBOX_MESH_DIR']
+  const db = env['AGENT_INBOX_DB']
+  const dir = configured && isAbsolute(configured) ? configured : db ? dirname(resolve(db)) : own
+  return dir === own ? [own] : [dir, own]
+}
+
+type AgentRead = { state: 'skipped' } | { state: 'unknown'; reason: string } | { state: 'ok'; text: string }
+type AgentSource = { file: string; label: string; launcher: string[]; texts: string[] } | { file: string; reason: string }
+
+function agentFolder(path: string): { names: string[] } | { reason: string } | null {
+  let st: import('node:fs').Stats
+  try {
+    st = statSync(path)
+  } catch (err) {
+    return isAbsence(errorCode(err) ?? null) ? null : { reason: unreadable(err) }
+  }
+  if (!st.isDirectory()) return null
+  let names: string[]
+  try {
+    names = readdirSync(path)
+  } catch (err) {
+    return { reason: unreadable(err) }
+  }
+  return names.length > MAX_AGENT_FILES ? { reason: `holds more than ${MAX_AGENT_FILES} files, too many to check` } : { names: names.sort() }
+}
+
+function agentFileText(path: string, large: AgentRead): AgentRead {
+  let fd: number | undefined
+  try {
+    const st = lstatSync(path)
+    if (!st.isFile()) return { state: 'skipped' }
+    if (st.size > AGENT_FILE_MAX_BYTES) return large
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    if (!fstatSync(fd).isFile()) return { state: 'skipped' }
+    const buffer = Buffer.alloc(AGENT_FILE_MAX_BYTES + 1)
+    let length = 0
+    for (let read; length < buffer.length && (read = readSync(fd, buffer, length, buffer.length - length, null)) > 0;) length += read
+    return length > AGENT_FILE_MAX_BYTES ? large : { state: 'ok', text: buffer.toString('utf8', 0, length) }
+  } catch (err) {
+    const code = errorCode(err) ?? null
+    return isAbsence(code) || code === 'ELOOP' ? { state: 'skipped' } : { state: 'unknown', reason: unreadable(err) }
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+function agentSources(meshDirs: string[]): AgentSource[] {
+  const out: AgentSource[] = []
+  for (const dir of [...new Set(meshDirs)]) {
+    const wrappers = join(dir, 'mesh', 'wrappers')
+    const profiles = agentFolder(wrappers)
+    if (profiles && 'reason' in profiles) out.push({ file: wrappers, reason: profiles.reason })
+    for (const name of profiles && 'names' in profiles ? profiles.names : []) {
+      const id = PROFILE_NAME.exec(name)?.[1]
+      if (id === undefined) continue
+      const file = join(wrappers, name)
+      const read = agentFileText(file, { state: 'unknown', reason: `is larger than ${AGENT_FILE_MAX_BYTES / 1024} KiB` })
+      if (read.state === 'skipped') continue
+      if (read.state === 'unknown') {
+        out.push({ file, reason: read.reason })
+        continue
+      }
+      let profile: unknown
+      try {
+        profile = JSON.parse(read.text)
+      } catch {
+        profile = undefined
+      }
+      const start = isPlainObject(profile) && Array.isArray(profile['start']) ? profile['start'].filter((s): s is string => typeof s === 'string') : []
+      out.push({ file, label: `agent ${id}`, launcher: start, texts: isPlainObject(profile) ? stringValues(profile) : [read.text] })
+    }
+    const bin = join(dir, 'bin')
+    const shims = agentFolder(bin)
+    if (shims && 'reason' in shims) out.push({ file: bin, reason: shims.reason })
+    for (const name of shims && 'names' in shims ? shims.names : []) {
+      if (!SHIM_NAME.test(name)) continue
+      const file = join(bin, name)
+      // a file this large is no shim
+      const read = agentFileText(file, { state: 'skipped' })
+      if (read.state === 'skipped') continue
+      if (read.state === 'unknown') {
+        out.push({ file, reason: read.reason })
+        continue
+      }
+      const agent = SHIM_HEAD.exec(read.text)?.[1]
+      if (agent === undefined) continue
+      const paths = [...read.text.matchAll(SHIM_PATH)].map((m) => m[1]!.replaceAll(`'\\''`, `'`))
+      out.push({ file, label: agent === 'meshctl' ? 'the meshctl command' : `agent ${agent}`, launcher: paths, texts: [read.text] })
+    }
+  }
+  return out
 }
 
 const PINS_DIR = '.pins'
@@ -485,11 +613,13 @@ function shown(file: string, home: string): string {
  * what uses it. `current` is this app's runtime id (null in a checkout), and
  * `measure` describes one folder (measureRuntime, cached by the caller).
  */
-export function readRuntimes({ home, runtimeRoot, current, measure }: {
+export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [join(home, '.agent-inbox')] }: {
   home: string
   runtimeRoot: string
   current: string | null
   measure: RuntimeMeasurer
+  /** the mesh dirs whose agents' start profiles and shims can use a runtime (#695): runtime-config.mjs meshDirsOf */
+  meshDirs?: string[]
 }): RuntimeInventory {
   let names: string[]
   try {
@@ -512,7 +642,7 @@ export function readRuntimes({ home, runtimeRoot, current, measure }: {
     else if (name === current) entries.push({ runtimeId: name, version: measured.version, bytes: measured.bytes, status: 'current', usedBy: [] })
     else candidates.push({ runtimeId: name, dir, measured })
   }
-  const configs = candidates.length > 0 ? scanUses(home, runtimeRoot, candidates.map((c) => c.runtimeId)) : { uses: new Map<string, Set<string>>() }
+  const configs = candidates.length > 0 ? scanUses(home, runtimeRoot, candidates.map((c) => c.runtimeId), meshDirs) : { uses: new Map<string, Set<string>>() }
   // the script reads the pins only once the configs proved something, as here
   const pins = candidates.length > 0 && !('unreadable' in configs) ? scanPins(runtimeRoot) : { live: new Map<string, Set<string>>() }
   const scan = 'unreadable' in configs ? configs : 'unreadable' in pins ? pins : configs

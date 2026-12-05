@@ -537,3 +537,137 @@ describe('the review round: new --apply\'s undo, the lock, remove, ports (F1, F2
     expect(files(t.dir)).toContain(join('mesh', 'agents', `${long}.json`))
   }, 60_000)
 })
+
+/** Every file under `dir` but the fake runners' pid files, with its text. */
+const snapshot = (dir: string): Record<string, string> => Object.fromEntries(files(dir)
+  .filter((f) => !f.startsWith('fake-pids') && statSync(join(dir, f)).isFile())
+  .map((f) => [f, readFileSync(join(dir, f), 'utf8')]))
+
+describe('meshctl change: a made agent\'s server and model', () => {
+  const MOVED = `the server claude to box and the model sonnet to chat-long`
+  const AFTER = `A running ${ID} stops within a minute, and its next call starts it on the new server and model.`
+
+  it('the dry run says what it would change in the description, never the instructions, and writes nothing', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    const before = snapshot(t.dir)
+    const r = t.ctl('change', ID, '--server', 'box', '--model', 'chat-long')
+    expect([r.code, r.err]).toEqual([0, ''])
+    expect(r.out).toBe(`Dry run.\n1/1 Would change the description ${t.dir}/mesh/agents/${ID}.json: ${MOVED}; its instructions stay as they are and are not printed. ${AFTER}\nNothing changed. Re-run with --apply.\n`)
+    expect(r.out).not.toContain('meeting notes')
+    expect(snapshot(t.dir)).toEqual(before)
+  }, 30_000)
+
+  it('--apply rewrites only the description\'s server and model (0600); every other file stays as it was, and status and server list follow', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    const description = join(t.dir, 'mesh', 'agents', `${ID}.json`)
+    const before = snapshot(t.dir)
+    const r = t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--apply')
+    expect([r.code, r.err]).toEqual([0, ''])
+    expect(r.out).toBe(`1/1 Changed ${description}: ${MOVED}. ${AFTER}\n`)
+    expect(JSON.parse(readFileSync(description, 'utf8'))).toEqual({ schema: 1, ...EXAMPLE, server: 'box', model: 'chat-long' })
+    expect(statSync(description).mode & 0o777).toBe(0o600)
+    const after = snapshot(t.dir)
+    expect(Object.keys(after).filter((f) => after[f] !== before[f])).toEqual([`mesh/agents/${ID}.json`])
+    expect(t.ctl('status').out).toContain('made here, on the server box with the model chat-long.')
+    expect(JSON.parse(t.ctl('server', 'list', '--json').out).servers.map((s: { name: string; agents: string[] }) => [s.name, s.agents])).toEqual([['claude', []], ['box', [ID]]])
+    // the same settings again: nothing to do
+    const again = t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--apply')
+    expect([again.code, again.out, again.err]).toEqual([0, `${ID} already runs on the server box with the model chat-long. Nothing to do.\n`, ''])
+  }, 30_000)
+
+  it('--json prints one plan object, a dry run or applied', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    const dry = t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--json')
+    expect([dry.code, dry.err]).toEqual([0, ''])
+    expect(JSON.parse(dry.out)).toEqual({ applied: false, steps: [`Would change the description ${t.dir}/mesh/agents/${ID}.json: ${MOVED}; its instructions stay as they are and are not printed. ${AFTER}`] })
+    const done = t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--json', '--apply')
+    expect(JSON.parse(done.out)).toEqual({ applied: true, steps: [`Changed ${t.dir}/mesh/agents/${ID}.json: ${MOVED}. ${AFTER}`] })
+    const refused = t.ctl('change', ID, '--server', 'nowhere', '--model', 'm', '--json')
+    expect([refused.code, JSON.parse(refused.out)]).toEqual([1, { applied: false, steps: [], refused: '"server" names no model server in servers.json (meshctl server list shows them). Nothing changed.' }])
+  }, 30_000)
+
+  it('takes the server and model by new\'s card rules: a model a server cannot take, a missing one, an unknown server; Claude Code\'s model is sonnet when left out', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card({ ...EXAMPLE, server: 'box', model: 'chat-long' }), '--apply'])).code).toBe(0)
+    const before = snapshot(t.dir)
+    for (const [args, words] of [
+      [['--server', 'box'], '"model" is needed unless the server is Claude Code on this Mac'],
+      [['--server', 'claude', '--model', 'chat-long'], '"model" must be haiku, sonnet or opus: the server is Claude Code on this Mac'],
+      [['--server', 'nowhere', '--model', 'm'], '"server" names no model server in servers.json (meshctl server list shows them)'],
+      [['--server', 'Box', '--model', 'm'], '"server" must be a model server\'s name: 1 to 40 lower-case letters, digits or "-"'],
+      [['--server', 'box', '--model', 'a b'], '"model" must be 1 to 64 letters, digits, ".", "_", ":", "/" or "-"'],
+    ] as const) {
+      const r = t.ctl('change', ID, ...args, '--apply')
+      expect([args.join(' '), r.code, r.out, r.err]).toEqual([args.join(' '), 1, '', `Refused: ${words}. Nothing changed.\n`])
+    }
+    expect(snapshot(t.dir)).toEqual(before)
+    const claude = t.ctl('change', ID, '--server', 'claude', '--apply')
+    expect([claude.code, claude.err]).toEqual([0, ''])
+    expect(claude.out).toContain(': the server box to claude and the model chat-long to sonnet.')
+    const model = t.ctl('change', ID, '--server', 'claude', '--model', 'opus')
+    expect(model.out).toContain(': the model sonnet to opus; its instructions stay')
+  }, 30_000)
+
+  it('refuses a built-in, an agent added by its card address, an id mesh.json does not hold, an entry add did not write and a broken description', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    const plainToken = 'p5'.repeat(20)
+    const port = await plainAgent(plainToken)
+    expect(await runAdd([`http://127.0.0.1:${port}/.well-known/agent-card.json`, '--id', 'plain', '--token-file', privateFile(join(t.home, 'p.token'), `${plainToken}\n`), '--apply'], { env: { AGENT_INBOX_MESH_DIR: t.dir }, home: t.home, out: () => {}, err: () => {} })).toBe(0)
+    const refused = (id: string, words: string): void => {
+      const r = t.ctl('change', id, '--server', 'box', '--model', 'chat-long', '--apply')
+      expect([id, r.code, r.out, r.err]).toEqual([id, 1, '', `Refused: ${words}. Nothing changed.\n`])
+    }
+    refused('unslop', 'unslop is a built-in agent: meshctl enable --unslop --server <name> --model <model> changes its server')
+    refused('unslop-code', 'unslop-code is a built-in agent: meshctl enable --unslop-code --server <name> --model <model> changes its server')
+    refused('request-post', 'request-post is a built-in agent, and it runs on no model server here')
+    refused('plain', 'plain was added by its card address: it runs elsewhere, so it has no model server here')
+    refused('nobody', `nobody is not in ${t.dir}/mesh.json: meshctl new makes an agent`)
+    refused('Bad_Id', 'the id must be 1-40 lower-case letters, digits and inner hyphens')
+    const mesh = JSON.parse(readFileSync(join(t.dir, 'mesh.json'), 'utf8'))
+    writeFileSync(join(t.dir, 'mesh.json'), JSON.stringify({ ...mesh, agents: { ...mesh.agents, hand: { endpoint: 'http://127.0.0.1:4498' } } }))
+    refused('hand', 'agents.hand was not written by meshctl add, so change leaves it alone')
+    privateFile(join(t.dir, 'mesh', 'agents', `${ID}.json`), '{"schema":1,"secret":"sk-ant-CANARY0123456789"}')
+    refused(ID, `the description of ${ID} cannot be read or breaks the rule: meshctl remove ${ID} --apply, then make it again`)
+  }, 30_000)
+
+  it('--apply holds the setup lock: while another setup holds it, change is refused and writes nothing', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    const before = snapshot(t.dir)
+    const lock = holdSetupLock({}, t.home)
+    if ('refused' in lock) throw new Error(lock.refused)
+    try {
+      const r = t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--apply')
+      expect([r.code, r.err]).toEqual([1, 'Refused: another setup is running (it holds the setup lock): try again when it ends. Nothing changed.\n'])
+      expect(snapshot(t.dir)).toEqual(before)
+    } finally {
+      lock.release()
+    }
+    expect(t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--apply').code).toBe(0)
+  }, 30_000)
+
+  it('a running agent stops once its description changes, and the next call starts it again on the new server and model', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    expect((await t.call(ID)).out).toContain('(claude/sonnet)')
+    expect(runners(t.dir).filter(alive)).toHaveLength(1)
+    expect(t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--apply').code).toBe(0)
+    expect(await waitFor(() => runners(t.dir).filter(alive).length === 0)).toBe(true)
+    const r = await t.call(ID)
+    expect([r.code, r.err]).toEqual([0, `meshctl call: ${ID}: starting the agent\n`])
+    expect(r.out).toContain(`made answer from ${ID}: 20 characters (box/chat-long)`)
+  }, 30_000)
+
+  it('usage errors exit 2: no id, no --server, a repeated or unknown flag, two ids', () => {
+    const t = setup()
+    for (const args of [[], [ID], ['--server', 'box'], [ID, '--model', 'm'], [ID, '--server', 'box', '--server', 'box'], [ID, '--server', 'box', '--port', '4430'], [ID, ID, '--server', 'box'], [ID, '--server']]) {
+      const r = t.ctl('change', ...args)
+      expect([args.join(' '), r.code, r.out]).toEqual([args.join(' '), 2, ''])
+      expect(r.err).toMatch(/^usage: agent-inbox-meshctl/)
+    }
+  })
+})

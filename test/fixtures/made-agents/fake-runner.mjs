@@ -5,8 +5,9 @@
 // the card with the identity proof and answers SendMessage, reading the same files the real one
 // reads. FAKE_RUNNER (in the environment it inherits) bends it: `card-fail`, `try-fail`,
 // `no-listen`, `slow-fail` (it exits 1 after 2 s, listening on nothing), `other-card`, `unproven` (it answers without the identity proof, as another process on the port would). It records its pid under <mesh dir>/fake-pids/ so a test can stop it,
-// and it stops once its mesh.json entry, seen once, is gone or names another port, or its start
-// profile is gone.
+// and it stops once its mesh.json entry, seen once, is gone or names another port, its start
+// profile is gone, or its description changed (meshctl change). Its answer names the description's
+// server and model.
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -55,7 +56,9 @@ if (args[0] === '--card') {
     process.exit(1)
   }
   if (mode === 'slow-fail') await new Promise(() => {})
-  const description = JSON.parse(readFileSync(join(dir, 'mesh', 'agents', `${id}.json`), 'utf8'))
+  const descriptionFile = join(dir, 'mesh', 'agents', `${id}.json`)
+  const descriptionText = readFileSync(descriptionFile, 'utf8')
+  const description = JSON.parse(descriptionText)
   const token = readFileSync(join(dir, 'mesh', 'tokens', id), 'utf8').trim()
   const port = JSON.parse(readFileSync(join(dir, 'mesh', 'wrappers', `${id}.json`), 'utf8')).port
   const served = JSON.stringify(card(id, mode === 'other-card' ? 'Another description.' : description.description, port))
@@ -71,7 +74,7 @@ if (args[0] === '--card') {
       if (req.headers.authorization !== `Bearer ${token}`) return void res.writeHead(401).end()
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       const input = body.params.message.parts[0].text
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { message: { messageId: 'm1', role: 'ROLE_AGENT', parts: [{ text: `made answer from ${id}: ${input.length} characters` }] } } }))
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { message: { messageId: 'm1', role: 'ROLE_AGENT', parts: [{ text: `made answer from ${id}: ${input.length} characters (${description.server}/${description.model})` }] } } }))
     })
   })
   server.listen(port, '127.0.0.1', () => process.stderr.write(`made-agent: ${id} listening on http://127.0.0.1:${port}/\n`))
@@ -79,6 +82,12 @@ if (args[0] === '--card') {
   // the real runner's gate, faster: once the entry has been seen, its going (or naming another port) stops it, as does remove's deleting the profile
   let seen = false
   setInterval(() => {
+    let now = ''
+    try { now = readFileSync(descriptionFile, 'utf8') } catch { /* gone */ }
+    if (now !== descriptionText && existsSync(join(dir, 'mesh', 'wrappers', `${id}.json`))) {
+      process.stderr.write('made-agent: stopped (description)\n')
+      process.exit(0)
+    }
     let entry
     try { entry = JSON.parse(readFileSync(join(dir, 'mesh.json'), 'utf8')).agents?.[id] } catch { /* none */ }
     const on = entry !== undefined && entry.endpoint === `http://127.0.0.1:${port}/`

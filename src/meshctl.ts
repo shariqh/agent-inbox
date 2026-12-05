@@ -147,7 +147,8 @@ enable, disable, add, remove and server add|set|remove also take --json: they pr
 { "applied", "steps", "refused"?, "notes"? }, each step its first line as the text prints it;
 add's also has "card", the card's summary as cleaned fields (docs/mesh-call.md); new takes --json too, with the same "card".
 The Agents view is always on, so enable --agents-view writes nothing.
-enable --unslop needs packages/mesh built in the checkout (npm ci && npm run build there);
+enable --unslop runs packages/mesh's runner: an installed runtime carries it, and a checkout needs
+it built (npm run build:mesh);
 it listens on http://127.0.0.1:<port> only (default ${UNSLOP_PORT}). disable --unslop keeps the
 profile, logs, deny list and run records unless --purge. unslop is what <mesh dir>/bin/unslop runs:
 it sends one public draft to the agent (docs/unslop.md).
@@ -201,7 +202,7 @@ endpoint: add moves it. add --move <id> moves agents.<id> to the card URL given,
 the card must declare the entry's agentId and match its pin; only the card URL and endpoint
 change (and the token copy, with --token-file), so the pin and run records stay.
 new makes an agent from a card file a chat wrote (name, description, instructions, server, model):
-the one shared runner in packages/mesh serves it (the checkout needs packages/mesh built), sending
+the one shared runner in packages/mesh serves it (a checkout needs packages/mesh built), sending
 each request to that model server with the instructions. A dry run shows its card and pin; --try
 <file> sends the sample and the instructions to the server and prints the answer; --apply writes its
 description, token and start profile, starts it, and adds it as add would. call starts it when it is

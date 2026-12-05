@@ -28,7 +28,7 @@
 //     --output build/runtime/darwin-arm64 \
 //     [--repo-root <dir>] [--package-version <v>] [--source-commit <sha>] \
 //     [--check-only] [--force]
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import {
   chmodSync,
@@ -50,6 +50,7 @@ import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildManifest, copyTreePreservingMode, isMainModule, verifyPayload, writeManifestFile } from './runtime-payload.mjs'
 import { copyAgentInboxLicense } from './license.mjs'
+import { verifyStagedLockGraph } from './package-app-stage.mjs'
 import { pruneNodeModules } from './prune-node-modules.mjs'
 import { MCP_PROBE_TIMEOUT_MS, probeRuntimeMcp } from './runtime-mcp-probe.mjs'
 import {
@@ -264,6 +265,57 @@ function copyNodeModulesDereferenced(srcRoot, destRoot) {
   }
 }
 
+// #694: meshctl starts these from <runtime>/packages/mesh/dist for unslop,
+// unslop-code and every agent made with `meshctl new`. packages/mesh is a
+// separate package with its own lockfile and is not built by `npm run build`.
+const MESH_DIR = ['packages', 'mesh']
+const MESH_RUNNERS = ['wrap.js', 'made-agent.js']
+
+function buildMeshPackageJson(meshPkg) {
+  const { name, version, private: isPrivate, type, license, engines, bin, dependencies } = meshPkg
+  return { name, version, private: isPrivate, type, license, engines, bin, dependencies }
+}
+
+/**
+ * Stage packages/mesh: its built dist/, a production-only package.json, and
+ * exactly its own lockfile's production graph, installed by the distribution's
+ * npm without lifecycle scripts (nothing in it builds anything) and verified
+ * against that lockfile as package-app.sh verifies the app's graph: versions,
+ * npm's recorded integrity, no dev-only or unlocked package, no symlink.
+ */
+function stageMeshPackage(stageDir, { repoRoot, nodeBin, npmCli }) {
+  const source = join(repoRoot, ...MESH_DIR)
+  const dest = join(stageDir, ...MESH_DIR)
+  for (const rel of ['package.json', 'package-lock.json', ...MESH_RUNNERS.map((name) => `dist/${name}`)]) {
+    if (!existsSync(join(source, ...rel.split('/')))) {
+      throw new StageRuntimeError(`repo is missing packages/mesh/${rel} at ${source} — run \`npm run build:mesh\` first`)
+    }
+  }
+  writeJsonFile(join(dest, 'package.json'), buildMeshPackageJson(JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))))
+  const lockFile = join(source, 'package-lock.json')
+  copyFilePreserving(lockFile, join(dest, 'package-lock.json'))
+  execFileSync(nodeBin, [npmCli, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+    cwd: dest,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 10 * 60_000,
+  })
+  // dereferenced and pruned as the runtime's own node_modules is (#291)
+  const modules = join(dest, 'node_modules')
+  if (existsSync(modules)) {
+    const dereffed = join(dest, '.node_modules_deref')
+    copyNodeModulesDereferenced(modules, dereffed)
+    rmSync(modules, { recursive: true, force: true })
+    renameSync(dereffed, modules)
+    pruneNodeModules(dest)
+  }
+  try {
+    verifyStagedLockGraph({ lockPath: lockFile, appRoot: dest })
+  } catch (err) {
+    throw new StageRuntimeError(`staged packages/mesh: ${err.message}`)
+  }
+  copyTreePreservingMode(join(source, 'dist'), join(dest, 'dist'))
+}
+
 function probeStagedNativeDependency(stageDir, nodeBin, phase) {
   try {
     execFileSync(nodeBin, ['-e', "const Database=require('better-sqlite3'); new Database(':memory:').close()"], {
@@ -390,6 +442,26 @@ function runStagedSelftest(stageDir, adapter, { nodeVersion, nodeModulesAbi }) {
       throw new StageRuntimeError(`staged runtime failed its MCP server probe — refusing to publish: ${err.message}`)
     }
     passed('MCP server probe (initialize + tools/list)', started, MCP_PROBE_TIMEOUT_MS)
+    // #694: with no arguments each runner loads its whole module graph, then
+    // exits 4 on the usage error, so any other exit is a graph that does not load
+    const meshStarted = process.hrtime.bigint()
+    const runners = MESH_RUNNERS.map((name) => `dist/${name}`)
+    for (const runner of runners) {
+      const run = spawnSync(stagedNode, [join(stageDir, ...MESH_DIR, ...runner.split('/'))], {
+        cwd: stageDir,
+        env: { ...process.env, AGENT_INBOX_DB: join(scratchDir, 'inbox.db'), AGENT_INBOX_MESH_DIR: scratchDir },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 30_000,
+      })
+      if (run.status !== 4) {
+        const how = run.error?.message ?? (run.signal ? `signal ${run.signal}` : `exit ${run.status}`)
+        throw new StageRuntimeError(
+          `staged runtime failed its packages/mesh runner check — refusing to publish: ${runner} ended with ${how}: ${(run.stderr ?? '').trim()}`,
+        )
+      }
+    }
+    passed(`packages/mesh runner check (${runners.join(', ')})`, meshStarted, 30_000)
   } finally {
     rmSync(scratchDir, { recursive: true, force: true })
   }
@@ -455,6 +527,7 @@ function stageInto(stageDir, {
   }
   copyTreePreservingMode(distDir, join(stageDir, 'dist'))
   stagePublicModules(repoRoot, stageDir)
+  stageMeshPackage(stageDir, { repoRoot, nodeBin, npmCli })
 
   runStagedSelftest(stageDir, adapter, { nodeVersion, nodeModulesAbi })
 

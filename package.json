@@ -1,6 +1,6 @@
 {
   "name": "agent-inbox",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "Local, cross-project attention inbox for coding agents",
   "private": true,
   "license": "MIT",
@@ -27,6 +27,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "build:mesh": "npm ci --prefix packages/mesh --ignore-scripts --no-audit --no-fund && npm run build --prefix packages/mesh",
     "mcp": "tsx src/mcp-server.ts",
     "view": "tsx src/viewer-server.ts",
     "marketing": "node scripts/serve-marketing.mjs",

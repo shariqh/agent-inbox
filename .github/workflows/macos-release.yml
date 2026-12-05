@@ -95,6 +95,7 @@ jobs:
       - run: npm ci
       - run: echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct '${{ needs.validate-tag.outputs.source-commit }}')" >> "$GITHUB_ENV"
       - run: npm run build
+      - run: npm run build:mesh
       - name: Stage verified native runtime
         run: >-
           npm run stage:runtime:native --

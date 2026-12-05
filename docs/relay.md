@@ -30,7 +30,8 @@ it on again.
 - **The relay key.** An Ed25519 key pair made by the app. Its private half is kept only as Electron
   `safeStorage`'s encryption of it (the Keychain on macOS), in the app's data folder; there is no
   plain-text copy. Where `safeStorage` cannot encrypt, the feature says so and stays off. Each
-  connection signs a fresh challenge, so there is no bearer token to steal.
+  connection signs a fresh challenge together with the relay's own address, so there is no bearer
+  token to steal and no signature another relay could reuse.
 - **Connector keys.** Made by the app, shown once, never stored by the Inbox. Only their SHA-256
   goes to the relay.
 - **Everything else in the Inbox.** A relay connection runs only `ask`, `pending` and `resolve`, and
@@ -63,8 +64,14 @@ upgrading when it is missing or malformed.
 1. The relay sends `{"t":"challenge","v":1,"nonce":"<32 random bytes, base64url>"}`.
 2. Within 10 seconds the Inbox sends
    `{"t":"hello","v":1,"key":"<the same public key>","sig":"<signature>","app":"<x.y.z>"}`, where
-   the signature is Ed25519 over the UTF-8 bytes of `agent-inbox-relay-v1:` followed by the nonce,
-   base64url. A missing or late hello, or a `key` that differs from the header, closes with 4001.
+   the signature is Ed25519 over the UTF-8 bytes of `agent-inbox-relay-v1:<relay origin>:<nonce>`,
+   base64url. `<relay origin>` is the origin of the address the Inbox dialed, as
+   `new URL(address).origin` gives it: scheme, host, and port when it is not the default, with no
+   trailing slash (`https://relay.example.com`). A relay checks the signature against its own
+   configured origin, never one taken from the request, so a signature made for one relay is no good
+   at another. A missing or late hello, a bad signature, or a `key` that differs from the header,
+   closes with 4001. After its hello the Inbox sends nothing but `ping` until the welcome arrives,
+   and a relay sends no welcome until it has checked a hello.
 3. The relay checks the signature, finds the account by public key and sends
    `{"t":"welcome","v":1,"inbox":"<account id or null>","entitled":<bool>,"status":"<plain text, at most 200 characters>","retry_after":<seconds or 0>,"connections":[{"id":"<conn id>","label":"<label>","keys":<n>}]}`.
    - A key the relay does not know: `inbox` is null, then close 4003.

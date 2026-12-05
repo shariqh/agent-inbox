@@ -10,7 +10,9 @@
 // - The relay settings: the address and whether it is on, in userData `relay-settings.json` (0600).
 // - The client: protocol v1 (docs/relay.md). Each connection signs the relay's fresh challenge.
 //   The upgrade request carries the public key in X-Agent-Inbox-Key, the key the hello signs with.
-//   Every frame from the relay is checked; a malformed one closes the socket with 1008 and nothing
+//   The hello signs `agent-inbox-relay-v1:<the relay's origin>:<nonce>`, so the signature is good at
+//   the relay this Inbox dialed and nowhere else, and after it the Inbox sends nothing but ping until
+//   the welcome. Every frame from the relay is checked; a malformed one closes the socket with 1008 and nothing
 //   is echoed. Calls go to the store's operations (src/relay-ops.ts) only for a connection this
 //   Inbox has; a connector key is made here, shown once to the caller, and only its SHA-256 goes
 //   to the relay. Lost connections come back with backoff (1 s doubling to 5 minutes, with jitter);
@@ -351,7 +353,8 @@ function createRelayClient(options) {
       return
     }
     if (stopped || !current.enabled || socket !== null) return
-    const url = new URL('/connect', current.address)
+    const origin = new URL(current.address).origin
+    const url = new URL('/connect', origin)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     let ws
     try {
@@ -408,7 +411,8 @@ function createRelayClient(options) {
       entry.phase = 'welcome'
       let sig
       try {
-        sig = await keys.sign(`${SIGN_PREFIX}${message.nonce}`)
+        // the signed words name the relay this Inbox dialed: a relay elsewhere cannot replay them
+        sig = await keys.sign(`${SIGN_PREFIX}${origin}:${message.nonce}`)
       } catch {
         return fail('key unreadable')
       }

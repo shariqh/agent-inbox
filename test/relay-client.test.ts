@@ -48,8 +48,8 @@ describe('the relay key', () => {
     const publicKey = await keys.publicKey()
     expect(publicKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(Buffer.from(publicKey, 'base64url')).toHaveLength(32)
-    const signature = await keys.sign(`agent-inbox-relay-v1:${NONCE}`)
-    expect(verifies(publicKey, `agent-inbox-relay-v1:${NONCE}`, signature)).toBe(true)
+    const signature = await keys.sign(`agent-inbox-relay-v1:${ADDRESS}:${NONCE}`)
+    expect(verifies(publicKey, `agent-inbox-relay-v1:${ADDRESS}:${NONCE}`, signature)).toBe(true)
     expect(verifies(publicKey, 'agent-inbox-relay-v1:other', signature)).toBe(false)
 
     // the file holds only safeStorage's output: no PKCS#8, PEM, JWK or base64 of the private half
@@ -230,7 +230,48 @@ describe('the client against a fake relay', () => {
     await settle()
     const [hello] = socket.json()
     expect(hello).toEqual({ t: 'hello', v: 1, key: await h.keys.publicKey(), sig: expect.any(String), app: '3.5.0' })
-    expect(verifies(hello!.key as string, `agent-inbox-relay-v1:${NONCE}`, hello!.sig as string)).toBe(true)
+    // the signed words name the relay this Inbox dialed, so the signature is good at that relay alone
+    expect(verifies(hello!.key as string, `agent-inbox-relay-v1:${ADDRESS}:${NONCE}`, hello!.sig as string)).toBe(true)
+    expect(verifies(hello!.key as string, `agent-inbox-relay-v1:${NONCE}`, hello!.sig as string)).toBe(false)
+  })
+
+  it('a relay at another origin cannot use the signature: it checks against its own origin and fails', async () => {
+    const h = harness({ settings: { address: 'http://127.0.0.1:8787', enabled: true } })
+    await h.client.start()
+    await settle()
+    const socket = h.sockets[0]!
+    expect(socket.url).toBe('ws://127.0.0.1:8787/connect')
+    socket.open()
+    socket.receive({ t: 'challenge', v: 1, nonce: NONCE })
+    await settle()
+    const [hello] = socket.json()
+    const relayCheck = (origin: string) => verifies(hello!.key as string, `agent-inbox-relay-v1:${origin}:${NONCE}`, hello!.sig as string)
+    expect(relayCheck('http://127.0.0.1:8787')).toBe(true)
+    for (const other of [ADDRESS, 'https://127.0.0.1:8787', 'http://127.0.0.1:8788', 'http://localhost:8787', 'http://127.0.0.1:8787/']) {
+      expect(relayCheck(other), other).toBe(false)
+    }
+  })
+
+  it('sends nothing but ping between its hello and the welcome', async () => {
+    const h = harness()
+    await h.client.start()
+    await settle()
+    const socket = h.sockets[0]!
+    socket.open()
+    socket.receive({ t: 'challenge', v: 1, nonce: NONCE })
+    await settle()
+    expect(socket.sent).toHaveLength(1)
+    expect(await h.client.createKey('Claude')).toEqual({ ok: false, reason: 'offline' })
+    expect(await h.client.removeConnection(CONN_A)).toEqual({ ok: false, reason: 'not_found' })
+    socket.receive({ t: 'ack', req: 'r', ok: true })
+    socket.receive('pong')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(socket.sent.slice(1).filter((frame) => frame !== 'ping')).toEqual([])
+    // a call before the welcome is refused by closing, never answered
+    socket.receive({ t: 'call', id: 'r1', conn: CONN_A, tool: 'pending', args: {} })
+    await settle()
+    expect(socket.sent.slice(1).filter((frame) => frame !== 'ping')).toEqual([])
+    expect(h.calls).toEqual([])
   })
 
   it('sends the public key in X-Agent-Inbox-Key on every connect, the same key the hello carries', async () => {

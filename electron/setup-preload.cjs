@@ -909,6 +909,87 @@ contextBridge.exposeInMainWorld('agentInboxConnect', {
   },
 })
 
+// Remote access through a relay (electron/relay-client.cjs, docs/relay.md). Main answers only this Mac's own
+// page; each call sends its one channel with checked arguments, and each answer is rebuilt field by field.
+// A connector key comes back once, from Create; nothing else ever carries one.
+const RELAY_STATES = new Set(['off', 'connecting', 'online', 'retrying', 'not_added', 'not_active', 'replaced', 'key_unreadable'])
+const RELAY_CONN = /^c_[0-9a-f]{32}$/
+const RELAY_PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/
+const RELAY_CONNECTOR_KEY = /^irk_[A-Za-z0-9_-]{43}$/
+const RELAY_UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/u
+const relayText = (value, min, max) => typeof value === 'string' && value.length >= min && value.length <= max && !RELAY_UNSAFE.test(value)
+const relayBad = () => ({ ok: false, reason: 'bad_request' })
+const relayFailed = () => ({ ok: false, reason: 'failed' })
+
+function relayOrigin(value) {
+  if (typeof value !== 'string' || value.length > 300) return false
+  try {
+    const url = new URL(value)
+    const loopback = url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+    return (url.protocol === 'https:' || loopback) && url.origin === value
+  } catch {
+    return false
+  }
+}
+
+function relayView(value) {
+  if (!isPlainObject(value)) return { available: false, reason: 'failed' }
+  if (value.available !== true) return { available: false, reason: wordOf(value.reason) ?? 'unavailable' }
+  const connections = Array.isArray(value.connections) && value.connections.length <= 10 ? value.connections : null
+  const list = connections?.map((c) => (isPlainObject(c) && typeof c.id === 'string' && RELAY_CONN.test(c.id) && relayText(c.label, 1, 60) &&
+    Number.isSafeInteger(c.keys) && c.keys >= 0 && c.keys <= 3 ? { id: c.id, label: c.label, keys: c.keys } : null))
+  if (!list || list.includes(null) || !RELAY_STATES.has(value.state) || typeof value.enabled !== 'boolean' || !relayText(value.status, 0, 200) ||
+      (value.address !== null && !relayOrigin(value.address)) || (value.key !== null && (typeof value.key !== 'string' || !RELAY_PUBLIC_KEY.test(value.key)))) {
+    return { available: false, reason: 'failed' }
+  }
+  return { available: true, address: value.address, enabled: value.enabled, state: value.state, status: value.status, key: value.key, connections: list }
+}
+
+function relayResult(value) {
+  if (!isPlainObject(value)) return relayFailed()
+  if (value.ok === true) return { ok: true }
+  if (value.ok === false) return { ok: false, reason: wordOf(value.reason) ?? 'failed' }
+  return value.available === false ? { ok: false, reason: 'unavailable' } : relayFailed()
+}
+
+function relayKeyResult(value) {
+  if (!isPlainObject(value) || value.ok !== true) return relayResult(value)
+  if (typeof value.key !== 'string' || !RELAY_CONNECTOR_KEY.test(value.key) || !relayText(value.label, 1, 60) || typeof value.url !== 'string' ||
+      !value.url.endsWith('/mcp') || !relayOrigin(value.url.slice(0, -4))) return relayFailed()
+  return { ok: true, key: value.key, url: value.url, label: value.label }
+}
+
+const relayCall = (rebuild, channel, ...args) => ipcRenderer.invoke(channel, ...args).then(rebuild, () => rebuild(undefined))
+
+contextBridge.exposeInMainWorld('agentInboxRelay', {
+  view(...args) {
+    if (args.length !== 0) return Promise.resolve({ available: false, reason: 'failed' })
+    return relayCall(relayView, 'agent-inbox:relay-view')
+  },
+  turnOn(...args) {
+    if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length > 300) return Promise.resolve(relayBad())
+    return relayCall(relayResult, 'agent-inbox:relay-turn-on', args[0])
+  },
+  turnOff(...args) {
+    return args.length === 0 ? relayCall(relayResult, 'agent-inbox:relay-turn-off') : Promise.resolve(relayBad())
+  },
+  createKey(...args) {
+    if (args.length !== 1 || typeof args[0] !== 'string' || args[0].length > 200) return Promise.resolve(relayBad())
+    return relayCall(relayKeyResult, 'agent-inbox:relay-create-key', args[0])
+  },
+  remove(...args) {
+    if (args.length !== 1 || typeof args[0] !== 'string' || !RELAY_CONN.test(args[0])) return Promise.resolve(relayBad())
+    return relayCall(relayResult, 'agent-inbox:relay-remove', args[0])
+  },
+  // the change message carries nothing: the page asks view() again
+  onChange(callback) {
+    if (typeof callback !== 'function') return () => {}
+    const listener = () => callback()
+    ipcRenderer.on('agent-inbox:relay-changed', listener)
+    return () => ipcRenderer.removeListener('agent-inbox:relay-changed', listener)
+  },
+})
+
 function isByteCount(value) {
   return Number.isSafeInteger(value) && value >= 0
 }

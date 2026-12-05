@@ -60,6 +60,7 @@ const KEYS_MAX = 3
 const ACK_MS = 10_000
 const HANDSHAKE_MS = 20_000
 const PING_MS = 30_000
+const PINGS_UNANSWERED_MAX = 2
 const BACKOFF_FIRST_MS = 1_000
 const BACKOFF_MAX_MS = 5 * 60_000
 const RETRY_AFTER_MAX_S = 24 * 60 * 60
@@ -338,11 +339,16 @@ function createRelayClient(options) {
     }
   }
 
-  /** Closes the socket in hand, as `code`, and forgets it. */
+  /**
+   * Ends the socket in hand, as `code`, and forgets it: its close event, whenever it comes (if ever),
+   * changes nothing. The caller says what follows.
+   */
   function drop(code) {
     const open = socket
     if (open === null) return
     socket = null
+    open.dropped = true
+    settleAcks({ ok: false, reason: 'offline' })
     open.end(code)
   }
 
@@ -401,7 +407,7 @@ function createRelayClient(options) {
       schedule(backoff())
       return
     }
-    const entry = { ws, phase: 'challenge', retryAfter: 0, ping: null, handshake: null, closed: false, end: null }
+    const entry = { ws, phase: 'challenge', retryAfter: 0, ping: null, missed: 0, handshake: null, closed: false, dropped: false, end: null }
     socket = entry
     status = ''
     setState('connecting')
@@ -430,10 +436,19 @@ function createRelayClient(options) {
         // already closed
       }
     }
+    // a broken relay or link: this socket is ended at once and a new one follows with backoff, whether
+    // or not the old one ever reports its close
     const fail = (word) => {
       log(word)
-      if (socket === entry) drop(1008)
-      else entry.end(1008)
+      if (socket !== entry) {
+        entry.dropped = true
+        entry.end(1008)
+        return
+      }
+      drop(1008)
+      if (stopped || !current.enabled) return
+      setState('retrying')
+      schedule(backoff())
     }
 
     entry.handshake = later(() => {
@@ -474,7 +489,12 @@ function createRelayClient(options) {
       entry.handshake = null
       connections = list
       attempt = 0
-      entry.ping = every(() => send('ping'), PING_MS)
+      // two pings in a row with no pong: the socket is half open, so it is ended and made again
+      entry.ping = every(() => {
+        if (entry.missed >= PINGS_UNANSWERED_MAX) return fail('no pong')
+        entry.missed += 1
+        send('ping')
+      }, PING_MS)
       entry.ping?.unref?.()
       log('online')
       setState('online')
@@ -521,7 +541,10 @@ function createRelayClient(options) {
       if (socket !== entry) return
       const data = event?.data
       if (typeof data !== 'string') return fail('bad frame')
-      if (data === 'pong') return
+      if (data === 'pong') {
+        entry.missed = 0
+        return
+      }
       if (Buffer.byteLength(data, 'utf8') > FRAME_MAX) return fail('frame too large')
       let message
       try {
@@ -541,7 +564,9 @@ function createRelayClient(options) {
     ws.onclose = (event) => {
       entry.closed = true
       finish()
-      if (socket === entry) socket = null
+      // a socket this Inbox already ended, or an old one closing late, changes nothing
+      if (entry.dropped || socket !== entry) return
+      socket = null
       settleAcks({ ok: false, reason: 'offline' })
       if (stopped || entry.phase === 'replaced' || !current.enabled) return
       const code = event?.code

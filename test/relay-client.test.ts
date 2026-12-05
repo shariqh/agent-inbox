@@ -174,7 +174,8 @@ interface FakeSocket {
   json(): Array<Record<string, unknown>>
 }
 
-function socketFactory() {
+/** `silent`: a socket whose close() never reports back, as a half-open one may not. */
+function socketFactory({ silent = false } = {}) {
   const sockets: FakeSocket[] = []
   const make = (url: string, init?: unknown) => {
     const socket = {
@@ -189,7 +190,7 @@ function socketFactory() {
       close(code?: number) {
         if (this.closed) return
         this.closed = { code }
-        this.onclose?.({ code: code ?? 1005 })
+        if (!silent) this.onclose?.({ code: code ?? 1005 })
       },
     }
     const fake: FakeSocket = {
@@ -200,7 +201,7 @@ function socketFactory() {
       open: () => socket.onopen?.(),
       receive: (data) => socket.onmessage?.({ data: typeof data === 'string' ? data : JSON.stringify(data) }),
       drop: (code) => {
-        socket.closed = { code }
+        socket.closed ??= { code }
         socket.onclose?.({ code })
       },
       json: () => socket.sent.filter((text) => text !== 'ping').map((text) => JSON.parse(text) as Record<string, unknown>),
@@ -211,7 +212,7 @@ function socketFactory() {
   return { sockets, make }
 }
 
-function harness(over: { settings?: { address: string | null; enabled: boolean }; ops?: unknown; random?: () => number } = {}) {
+function harness(over: { settings?: { address: string | null; enabled: boolean }; ops?: unknown; random?: () => number; silent?: boolean } = {}) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   vi.setSystemTime(new Date('2026-12-04T12:00:00.000Z'))
   const dir = scratchDir('relay-client-')
@@ -226,7 +227,7 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
   const ops = over.ops === undefined
     ? { call: (conn: string, tool: string, args: unknown) => { calls.push([conn, tool, args]); return { ok: true, data: { id: 'item-1' } } } }
     : over.ops
-  const { sockets, make } = socketFactory()
+  const { sockets, make } = socketFactory({ silent: over.silent === true })
   const changes: number[] = []
   const logged: string[] = []
   const client = createRelayClient({
@@ -392,7 +393,10 @@ describe('the client against a fake relay', () => {
     expect(pings()).toBe(0)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(pings()).toBe(1)
-    await vi.advanceTimersByTimeAsync(60_000)
+    for (let n = 0; n < 2; n += 1) {
+      socket.receive('pong')
+      await vi.advanceTimersByTimeAsync(30_000)
+    }
     expect(pings()).toBe(3)
   })
 
@@ -603,6 +607,66 @@ describe('the client against a fake relay', () => {
     await vi.advanceTimersByTimeAsync(1_000)
     await settle()
     expect(h.sockets).toHaveLength(2)
+  })
+
+  it('a socket that never reports its close: a bad frame still moves to retrying, and a new socket comes', async () => {
+    const h = harness({ silent: true })
+    const first = await online(h)
+    first.receive('not json')
+    await settle()
+    expect(first.closed).toEqual({ code: 1008 })
+    expect(await h.client.view()).toMatchObject({ state: 'retrying' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settle()
+    expect(h.sockets).toHaveLength(2)
+  })
+
+  it('a late close from the old socket leaves the new connection alone', async () => {
+    const h = harness({ silent: true })
+    const first = await online(h)
+    first.receive('not json')
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settle()
+    const second = await online(h)
+    expect(second).not.toBe(first)
+    expect(await h.client.view()).toMatchObject({ state: 'online' })
+    first.drop(1006)
+    await settle()
+    expect(await h.client.view()).toMatchObject({ state: 'online' })
+    // ten minutes with the new relay answering every ping: no other socket is made
+    for (let n = 0; n < 20; n += 1) {
+      await vi.advanceTimersByTimeAsync(30_000)
+      second.receive('pong')
+    }
+    expect(h.sockets).toHaveLength(2)
+    // and the new one still serves calls
+    second.receive({ t: 'call', id: 'r', conn: CONN_A, tool: 'pending', args: {} })
+    await settle()
+    expect(second.json().at(-1)).toMatchObject({ t: 'result', id: 'r', ok: true })
+  })
+
+  it('a relay that stops answering ping: after two missed pongs the socket is ended and a new one comes', async () => {
+    const h = harness({ silent: true })
+    const socket = await online(h)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(socket.closed).toBeNull()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(socket.closed).not.toBeNull()
+    expect(await h.client.view()).toMatchObject({ state: 'retrying' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settle()
+    expect(h.sockets).toHaveLength(2)
+  })
+
+  it('a relay that answers every ping keeps its socket', async () => {
+    const h = harness()
+    const socket = await online(h)
+    for (let n = 0; n < 10; n += 1) {
+      await vi.advanceTimersByTimeAsync(30_000)
+      socket.receive('pong')
+    }
+    expect(socket.closed).toBeNull()
+    expect(h.sockets).toHaveLength(1)
   })
 
   it('turning off closes the socket and stops every retry', async () => {

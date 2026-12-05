@@ -6,7 +6,9 @@
 // server, and no viewer, page or Electron file names it.
 // Writing is best effort and silent: it never changes a client's exit, stdout or stderr.
 // An agent added with `meshctl add` (#530) records under its id, `<id>-<date>.jsonl`, with the
-// common fields only and `op` always `call`; the viewer does not read those yet.
+// common fields only and `op` always `call`. A model agent's record also names the model server
+// and the model that handled the run, by their names only (unslop's and unslop-code's from their
+// result, a made agent's from what it reported to call): one server per run, never a card-level value.
 import { randomBytes } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmdirSync, unlinkSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,6 +38,9 @@ export interface RunCollector {
   brand?: string
   /** set by the entry's catch: an internal error */
   internal?: boolean
+  /** call: the model server's name and the model a made agent reported for this run */
+  server?: string
+  model?: string
 }
 export type RunEnd = { exit: number } | { exit: null; signal: NodeJS.Signals }
 
@@ -65,11 +70,11 @@ const COMMON = ['v', 'id', 'agent', 'op', 'at', 'ms', 'exit', 'signal', 'outcome
 // what a model agent's run spent: its model calls, and the tokens its replies reported in and out
 const SPENT = ['calls', 'tokensIn', 'tokensOut']
 const FIELDS: Record<Kind, string[]> = {
-  unslop: [...COMMON, 'status', 'bytesIn', 'attempts', 'model', 'rules', 'timing', 'warnings', ...SPENT],
-  'unslop-code': [...COMMON, 'status', 'files', 'bytesIn', 'removed', 'suggestions', 'model', 'timing', ...SPENT],
+  unslop: [...COMMON, 'status', 'bytesIn', 'attempts', 'server', 'model', 'rules', 'timing', 'warnings', ...SPENT],
+  'unslop-code': [...COMMON, 'status', 'files', 'bytesIn', 'removed', 'suggestions', 'server', 'model', 'timing', ...SPENT],
   'request-post': [...COMMON, 'phase', 'created', 'throughGo', 'channels', 'brand', 'fields'],
   'web-search': COMMON,
-  added: COMMON,
+  added: [...COMMON, 'server', 'model'],
 }
 const CLASS = /^[a-z][a-z0-9-]{0,23}$/
 const CHANNELS = ['blog', 'x-thread', 'x-standalone', 'linkedin']
@@ -112,6 +117,8 @@ const RULES: Record<string, (v: unknown, r: Json) => boolean> = {
   calls: (v) => int(v, 100_000),
   tokensIn: (v) => int(v, 1e12),
   tokensOut: (v) => int(v, 1e12),
+  // a model server's name (servers.json's rule): never an address, a key or a key source
+  server: test(/^[a-z0-9][a-z0-9-]{0,39}$/),
   model: test(/^[A-Za-z0-9._:/-]{1,64}$/),
   rules: test(/^[0-9a-f]{12}$/),
   timing: (v, r) => !!v && typeof v === 'object' && Object.keys(v).join() === TIMING[kindOf(r['agent'])!] && Object.values(v).every((n) => int(n)),
@@ -165,7 +172,7 @@ function buildLine(agent: string, c: RunCollector, end: RunEnd, now: number): st
   r['outcome'] = end.exit === null ? 'interrupted' : reason === 'internal' ? 'failed' : OUTCOMES[kind][end.exit]
   const candidates: Json = kind === 'unslop'
     ? {
-        classes: list(d['screen'], 8), task: c.task, status: d['status'], bytesIn: c.bytesIn, attempts: d['attempts'], model: d['model'],
+        classes: list(d['screen'], 8), task: c.task, status: d['status'], bytesIn: c.bytesIn, attempts: d['attempts'], server: d['server'], model: d['model'],
         rules: typeof d['rulesSha256'] === 'string' ? d['rulesSha256'].slice(0, 12) : undefined,
         timing: { queued: ms['queued'], load: ms['load'], model: ms['model'], check: ms['check'] },
         warnings: list((Array.isArray(d['warnings']) ? d['warnings'] : []).map((w) => (w && typeof w === 'object' ? (w as Json)['class'] : undefined)), 8),
@@ -173,7 +180,7 @@ function buildLine(agent: string, c: RunCollector, end: RunEnd, now: number): st
       }
     : kind === 'unslop-code'
       ? {
-          task: c.task, status: d['status'], files: c.files, bytesIn: c.bytesIn, removed: c.removed, suggestions: c.suggestions, model: d['model'],
+          task: c.task, status: d['status'], files: c.files, bytesIn: c.bytesIn, removed: c.removed, suggestions: c.suggestions, server: d['server'], model: d['model'],
           // its agent measures with performance.now(), so the timings come with fractions
           timing: { queued: whole(ms['queued']), load: whole(ms['load']), model: whole(ms['model']) },
           ...spent,
@@ -183,12 +190,12 @@ function buildLine(agent: string, c: RunCollector, end: RunEnd, now: number): st
             classes: list(d['classes'], 8), phase: d['phase'] ?? c.phase, created: d['created'], throughGo: c.throughGo,
             channels: c.channels, brand: c.brand, fields: Array.isArray(d['fields']) ? d['fields'].filter((f) => ARGUMENTS.includes(f as string)).slice(0, 8) : undefined,
           }
-        : { task: c.task }
+        : { task: c.task, server: c.server, model: c.model }
   for (const [key, value] of Object.entries(candidates)) if (value !== undefined && RULES[key]!(value, r)) r[key] = value
   if (r['reason'] !== undefined && !RULES['reason']!(r['reason'], r)) delete r['reason']
   // the builder's last cap (§5.4): what the run spent goes first, as one unit, then the lists
   // shorten and the other optional fields drop, until the line fits
-  const optional = [...SPENT, 'warnings', 'classes', 'fields', 'model', 'task', 'timing', 'rules', 'channels', 'brand']
+  const optional = [...SPENT, 'warnings', 'classes', 'fields', 'model', 'server', 'task', 'timing', 'rules', 'channels', 'brand']
   for (;;) {
     const record = validRun(r)
     if (!record) return undefined

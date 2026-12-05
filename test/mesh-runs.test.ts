@@ -798,3 +798,55 @@ describe('the reader (§5.7, slice V5b)', () => {
     expect(readRuns(dir, 'unslop', now, cache).runs).toHaveLength(2)
   })
 })
+
+describe('the model server and model of each run (agent server and model)', () => {
+  const home = () => {
+    const dir = scratchDir('runs-server-')
+    mkdirSync(join(dir, 'mesh'), { mode: 0o700 })
+    return dir
+  }
+
+  it('unslop and unslop-code record the server their result names beside its model', () => {
+    const dir = home()
+    appendRun(dir, 'unslop-code', { armed: Date.now() - 5, op: 'clean', data: { code: 0, status: 'cleaned', model: 'llama-max', server: 'garden' } }, { exit: 0 })
+    appendRun(dir, 'unslop', { armed: Date.now() - 5, op: 'docs', data: { code: 0, status: 'rewritten', model: 'sonnet', server: 'claude' } }, { exit: 0 })
+    expect(readRuns(dir, 'unslop-code', Date.now()).runs[0]).toMatchObject({ server: 'garden', model: 'llama-max' })
+    expect(readRuns(dir, 'unslop', Date.now()).runs[0]).toMatchObject({ server: 'claude', model: 'sonnet' })
+  })
+
+  it('a made agent\'s call records the server and model it reported; an added agent that reports none records neither, as before', () => {
+    const dir = home()
+    appendRun(dir, 'action-items', { armed: Date.now() - 5, op: 'call', server: 'garden', model: 'llama-max' }, { exit: 0 })
+    appendRun(dir, 'pdf-reader', { armed: Date.now() - 5, op: 'call' }, { exit: 0 })
+    const [made] = readRuns(dir, 'action-items', Date.now()).runs
+    expect(made).toMatchObject({ agent: 'action-items', op: 'call', outcome: 'ok', server: 'garden', model: 'llama-max' })
+    const [plain] = records(dir).filter((r) => r['agent'] === 'pdf-reader')
+    expect(Object.keys(plain!).sort()).toEqual([...COMMON].sort())
+  })
+
+  it('a server or model that breaks its name rule is left out, never the record; request-post never records either', () => {
+    const dir = home()
+    appendRun(dir, 'action-items', { armed: Date.now() - 5, op: 'call', server: 'https://box.example/llm', model: 'a model with spaces' }, { exit: 0 })
+    appendRun(dir, 'unslop-code', { armed: Date.now() - 5, op: 'clean', data: { code: 0, status: 'cleaned', model: 'coder-next', server: 'Box Name' } }, { exit: 0 })
+    appendRun(dir, 'request-post', { armed: Date.now() - 5, op: 'status', data: { server: 'garden', model: 'llama-max' } }, { exit: 0 })
+    const all = records(dir)
+    expect(all).toHaveLength(3)
+    for (const r of all) expect(r).not.toHaveProperty('server')
+    expect(all.find((r) => r['agent'] === 'action-items')).not.toHaveProperty('model')
+    expect(all.find((r) => r['agent'] === 'unslop-code')).toMatchObject({ model: 'coder-next' })
+    expect(runBytes(dir)).not.toMatch(/box\.example|spaces|Box Name/)
+  })
+
+  it('the reader takes records with and without them: an older record stays valid, one with a bad server is skipped and counted', () => {
+    const dir = home()
+    mkdirSync(runsDir(dir), { mode: 0o700 })
+    const at = new Date(Date.now() - 1000).toISOString()
+    const base = { v: 1, agent: 'action-items', op: 'call', at, ms: 20, exit: 0, outcome: 'ok' }
+    privateFile(join(runsDir(dir), `action-items-${localDate(Date.now())}.jsonl`), [
+      { ...base, id: 'aaaaaaaaaa' }, { ...base, id: 'bbbbbbbbbb', server: 'garden', model: 'llama-max' }, { ...base, id: 'cccccccccc', server: 'not a name' },
+    ].map((r) => `\n${JSON.stringify(r)}\n`).join(''))
+    const read = readRuns(dir, 'action-items', Date.now())
+    expect(read.skipped).toBe(1)
+    expect(read.runs.map((r) => [r['id'], r['server'], r['model']]).sort()).toEqual([['aaaaaaaaaa', undefined, undefined], ['bbbbbbbbbb', 'garden', 'llama-max']])
+  })
+})

@@ -12,8 +12,9 @@
 //
 // Serving, it takes its port from its start profile (`mesh/wrappers/<id>.json`), never from
 // mesh.json, so it can serve before `meshctl new` adds its entry. Like the built-ins it stops
-// within a minute of its mesh.json entry going or naming another port, its token file changing or
-// its model server's entry changing, after 30 idle minutes, and on SIGTERM. Its logs and results
+// within a minute of its mesh.json entry going or naming another port, its token file changing,
+// its model server's entry changing or its description changing (`meshctl change` gives it another
+// server or model; the next call starts it on those), after 30 idle minutes, and on SIGTERM. Its logs and results
 // hold counts, timings and class names only: never the input, the answer, the instructions, a key
 // or a path. Before any model call the input passes the privacy screen's secret class.
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -43,7 +44,7 @@ export const INPUT_MAX = 64 * 1024
 /** The front door's body limit: 64 KiB of text, every character escaped as \u00XX, and the request around it. */
 export const BODY_MAX = 6 * INPUT_MAX + 16 * 1024
 export const MAX_TOKENS = 4096
-export type StopReason = 'mesh.json' | 'token' | 'server' | 'idle' | 'signal'
+export type StopReason = 'mesh.json' | 'token' | 'server' | 'description' | 'idle' | 'signal'
 /** The built-in agents' names, which a made agent never takes: src/mesh-entry.ts's BUILT_IN_AGENTS (a test holds them equal). */
 export const BUILT_IN: readonly string[] = ['unslop', 'unslop-code', 'request-post', 'web-search']
 /** A try's model call limit: below the 300 s meshctl gives the try's process, so a slow server is said, not killed. */
@@ -281,6 +282,7 @@ export async function startMade(o: MadeOptions): Promise<Made> {
     let on = false
     let sameToken = false
     let sameServer = false
+    let sameCard = false
     try {
       on = entryPort(o.meshDir, id) === port
     } catch {}
@@ -290,9 +292,13 @@ export async function startMade(o: MadeOptions): Promise<Made> {
     try {
       sameServer = entryKey(serverEntry(o.meshDir, card.server)) === key
     } catch {}
+    try {
+      sameCard = JSON.stringify(readDescription(o.meshDir, id)) === JSON.stringify(card)
+    } catch {}
     if (!on) void stop('mesh.json')
     else if (!sameToken) void stop('token')
     else if (!sameServer) void stop('server')
+    else if (!sameCard) void stop('description')
     else if (agent.idleMs() >= (o.idleLimitMs ?? IDLE_MS)) void stop('idle')
   })
   return { port: agent.port, exited, stop }

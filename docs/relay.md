@@ -1,0 +1,128 @@
+# Remote access through a relay
+
+Agent Inbox can connect to a relay so that an assistant on the web (Claude on claude.ai, for
+example, through a custom connector) can ask you questions in your Inbox and read your answers
+later. The Inbox opens one outgoing WebSocket to the relay and keeps it open. Nothing on your Mac
+accepts a connection from the internet, and the relay never reaches anything but the three
+operations below.
+
+Anyone can run a relay: this page is the whole protocol.
+
+## Turning it on
+
+Settings → Macs → **Remote access through a relay**, on the Mac that holds the Inbox (never from
+another Mac's Inbox page):
+
+1. Type the relay's address (`https://relay.example.com`) and press **Turn on**.
+2. Give the relay's owner **This Inbox's key** (Copy is beside it). The relay adds it to its list;
+   until then the block says the relay hasn't added this Inbox yet, and the Inbox asks again later.
+3. Once it says **Connected.**, type a label (Claude by default) and press **Create connector key**.
+   The key (`irk_…`) is shown once, with Copy and the address to use, `https://relay.example.com/mcp`.
+   Paste both into the assistant's connector. Press **Done** and the key is gone from the page.
+4. **Remove** beside a connection removes all of its keys at once; the next call with one is refused.
+
+If another Agent Inbox connects to the relay with the same key, the relay keeps the newer
+connection, and this one says "Another connection replaced this one." and stays off until you turn
+it on again.
+
+## What it never exposes
+
+- **The relay key.** An Ed25519 key pair made by the app. Its private half is kept only as Electron
+  `safeStorage`'s encryption of it (the Keychain on macOS), in the app's data folder; there is no
+  plain-text copy. Where `safeStorage` cannot encrypt, the feature says so and stays off. Each
+  connection signs a fresh challenge, so there is no bearer token to steal.
+- **Connector keys.** Made by the app, shown once, never stored by the Inbox. Only their SHA-256
+  goes to the relay.
+- **Everything else in the Inbox.** A relay connection runs only `ask`, `pending` and `resolve`, and
+  only on its own items: they are filed in the reserved project `@relay` with the connection's id,
+  and `pending` and `resolve` match on that id. No agent tool reads or answers them (`answer` and
+  `resolve` refuse an item that belongs to a relay connection).
+- **Who can change it.** Only Electron main holds the key and the socket. Turning it on, creating
+  a key and removing a connection go through owned IPC from this Mac's own Settings page, each
+  with a fresh key press or click in that window (within 5 seconds, used up by the call). No HTTP
+  route can create or remove a key, read the relay key or change the relay settings.
+- **What the relay sends back.** Its status is shown as plain text of at most 200 characters, and
+  every frame is checked; a malformed frame closes the socket and nothing is echoed.
+
+**The limit, said plainly:** an agent that can drive your screen (computer use) can press a button
+as you can. The press rule stops scripts and agents that use the app's tools and APIs, not one
+that moves the mouse.
+
+The app stores the relay's address and whether it is on in `relay-settings.json`, and the
+encrypted key in `relay-key`, both in its data folder.
+
+## Protocol v1: Inbox and relay
+
+A WebSocket at `wss://<relay>/connect`. Text frames carry JSON objects of at most 64 KiB, except
+the keepalive strings. Either side closes with 1008 on a malformed frame and never echoes input.
+
+The upgrade request carries the Inbox's public key in the header
+`X-Agent-Inbox-Key: <raw 32-byte Ed25519 public key, base64url>`. A relay answers HTTP 400 before
+upgrading when it is missing or malformed.
+
+1. The relay sends `{"t":"challenge","v":1,"nonce":"<32 random bytes, base64url>"}`.
+2. Within 10 seconds the Inbox sends
+   `{"t":"hello","v":1,"key":"<the same public key>","sig":"<signature>","app":"<x.y.z>"}`, where
+   the signature is Ed25519 over the UTF-8 bytes of `agent-inbox-relay-v1:` followed by the nonce,
+   base64url. A missing or late hello, or a `key` that differs from the header, closes with 4001.
+3. The relay checks the signature, finds the account by public key and sends
+   `{"t":"welcome","v":1,"inbox":"<account id or null>","entitled":<bool>,"status":"<plain text, at most 200 characters>","retry_after":<seconds or 0>,"connections":[{"id":"<conn id>","label":"<label>","keys":<n>}]}`.
+   - A key the relay does not know: `inbox` is null, then close 4003.
+   - An Inbox the relay does not serve: `entitled` is false, then close 4002.
+   The Inbox waits `retry_after` seconds before it connects again after either.
+4. Calls, relay to Inbox: `{"t":"call","id":"<uuid>","conn":"<conn id>","tool":"ask"|"pending"|"resolve","args":{…}}`.
+   The Inbox answers `{"t":"result","id":"<same>","ok":true,"data":{…}}` or
+   `{"t":"result","id":"<same>","ok":false,"error":"<reason word>"}`. The relay waits 10 seconds.
+5. Connector keys, Inbox to relay:
+   `{"t":"key_add","req":"<uuid>","conn":"<conn id>","label":"<1 to 60 characters>","hash":"<SHA-256 hex of the whole key>"}`
+   and `{"t":"key_remove","req":"<uuid>","conn":"<conn id>"}` (every key of that connection). The
+   relay answers `{"t":"ack","req":"<same>","ok":<bool>,"error":"<reason word, when not ok>"}`.
+   Connection ids are made by the Inbox: `c_` followed by 16 random bytes in hex. At most 10
+   connections, and 3 keys per connection, per Inbox.
+6. A newer authenticated connection for the same Inbox makes the relay send `{"t":"replaced"}` to
+   the older one and close it with 4000.
+7. Keepalive: the Inbox sends the text `ping` every 30 seconds and the relay answers `pong`.
+
+The Inbox reconnects after a lost connection with backoff: 1 second, doubling, up to 5 minutes,
+with jitter.
+
+## Protocol v1: the MCP endpoint (relay)
+
+`POST https://<relay>/mcp` with `Authorization: Bearer irk_<key>`, where a key is `irk_` followed by
+32 random bytes in base64url without padding. The relay hashes the whole string (SHA-256 hex),
+finds its connection and Inbox, checks that it serves that Inbox and that it is within its limits,
+then handles JSON-RPC (one message or a batch, a body of at most 64 KiB):
+
+- `initialize`: the client's `protocolVersion` if it is `2025-11-25`, `2025-06-18` or `2025-03-26`,
+  else `2025-06-18`; `capabilities: { tools: {} }`; `serverInfo: { name: "agent-inbox-relay", version }`;
+  and short `instructions` saying the tools post questions to the person's Agent Inbox and read their
+  answers later.
+- `notifications/*`: 202 with no body. `ping`: `{}`. `tools/list`: the three tools below.
+- `tools/call`: passed to the Inbox. The result is `content: [{ type: "text", text: <JSON of data> }]`
+  with `structuredContent: data`. A failure is `isError: true` with one plain sentence: the Inbox is
+  offline, it did not answer in time, the relay does not serve it, or it refused the request (with
+  its reason word).
+- `GET`, `DELETE` and other methods: 405. No key or an unknown one: 401 with
+  `WWW-Authenticate: Bearer` and no detail. There are no sessions.
+
+The tools, checked cheaply by the relay and fully by the Inbox:
+
+| Tool | Input | Output |
+|---|---|---|
+| `ask` | `title` 1 to 120 characters; `detail` at most 240; `options`, optional, 2 to 4 of `{ label 1 to 60, detail at most 200 }`; `context` at most 4000, optional | `{ id }` |
+| `pending` | `{}` | `{ answers: [{ id, title, answer, answered_at, note? }], open }`: the connection's answered, unresolved items, oldest first, at most 50 and at most what fits one frame; `answer` and `note` at most 2000 characters each; `open` counts its unanswered items |
+| `resolve` | `id`; `outcome` at most 240, optional | `{ ok: true }`, for the connection's own items only |
+
+The Inbox refuses anything else with a reason word: `bad_request` (a field out of its limits, an
+unknown field, a control character in a one-line field), `bad_connection`, `unknown_connection`,
+`unknown_tool`, `not_found` (also for another connection's item), `not_open`, `unavailable` or
+`failed`.
+
+## Where the code is
+
+- `electron/relay-client.cjs`: the key, the settings, the client and the owned IPC channels.
+- `src/relay-ops.ts`: the three operations and their field checks, run by Electron main on its own
+  connection to the Inbox's database (it loads where the viewer runs inside the app, as in the
+  packaged app; a checkout started with `npm run electron` runs the viewer under Node and shows the
+  feature as not available in this build).
+- `public/relay-settings.js`: the Settings block.

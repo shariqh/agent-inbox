@@ -86,7 +86,8 @@ With only the app's `meshctl` on your PATH, add `--checkout <path of a checkout>
 `--json` prints one plan object instead of text, with the card's summary in `card`, as
 `meshctl add --json` does. `--try` cannot be combined with `--apply` or `--json`.
 
-To change a made agent, remove it and make it again.
+To give it another model server or model, use [`meshctl change`](#change-its-server-and-model). To
+change anything else (its name, description or instructions), remove it and make it again.
 
 ### If something's off
 
@@ -115,6 +116,71 @@ To change a made agent, remove it and make it again.
 - **`meshctl call` exits 16 (the card changed)**: a signing key made later for the same id
   (`meshctl key create <id>`) changes the card. Remove the agent and make it again.
 - **`meshctl server remove` is refused**: a made agent uses that server. Remove the agent first.
+
+## Change its server and model
+
+A made agent's page in the app's Agent cards tab says what it runs on, for example `Runs on claude ·
+sonnet`. Its **Change server** changes it there, the way a built-in agent's does; `meshctl change` does
+the same in a terminal. Either way only the description's `server` and `model` change: its name, its
+instructions, its card and its card pin stay as they are.
+
+In the app:
+
+1. Open the agent's page (press its card under **Yours**) and press **Change server**.
+   Expect the page to open with the server it uses now chosen, and that server's models listed: an
+   address server's own list, `haiku`, `sonnet` and `opus` for Claude Code, or a field to type the name
+   for Copilot (or for a server the app cannot ask).
+2. Pick the server and the model, and press **Check**.
+   Expect `Changing the server will` with two lines, `Point <agent> at server <server>, model <model>.`
+   and `If it is running, it stops within a minute and starts on them with its next call.`, and
+   `Nothing has changed yet.` **Exact steps** shows the command's own line.
+3. Press **Change server**.
+   Expect the agent's page again; within a few seconds its line says `Runs on <server> · <model>`.
+
+In a terminal:
+
+1. **Preview.** This changes nothing.
+
+   ```sh
+   meshctl change action-items --server studio --model chat-long
+   ```
+
+   Expect `Dry run.`, one line, `1/1 Would change the description ~/.agent-inbox/mesh/agents/action-items.json:
+   the server claude to studio and the model sonnet to chat-long; its instructions stay as they are and are
+   not printed. A running action-items stops within a minute, and its next call starts it on the new
+   server and model.`, then `Nothing changed. Re-run with --apply.`
+2. **Change it.**
+
+   ```sh
+   meshctl change action-items --server studio --model chat-long --apply
+   ```
+
+   Expect `1/1 Changed …` with the same words. `meshctl status` then says `made here, on the server
+   studio with the model chat-long`.
+
+The server and the model follow the card file's rules: the server must be in `servers.json`, a Claude
+Code server takes `haiku`, `sonnet` or `opus` (`sonnet` when `--model` is left out), and any other server
+needs `--model`. The command holds the same setup lock as `new --apply`, keeps no backup (its line
+names the old server and model) and takes `--json` for one plan object. A running agent reads its
+description only when it starts: it stops within a minute of the change (its log says `stopped
+(description)`), and the next call starts it on the new server and model, as `meshctl call` starts
+any made agent that is not running.
+
+### If something's off
+
+- **`Refused: … is a built-in agent`**: unslop and unslop-code change their server with
+  `meshctl enable --<agent> --server <name> --model <model>` (or **Change server** on their page);
+  request-post runs on no model server here.
+- **`Refused: … was added by its card address`**: that agent runs elsewhere, and its owner picks its
+  model. Only an agent made on this Mac has a server here.
+- **`Refused: "model" …` or `Refused: "server" …`**: the server or model breaks the card file's rule
+  named. `meshctl server list` shows the servers, and `meshctl server check <server>` an address
+  server's models.
+- **`Refused: the description of … cannot be read or breaks the rule`**: remove the agent and make it
+  again.
+- **`another setup is running (it holds the setup lock)`**: try again when the other one ends.
+- **The next call still used the old model**: a call within the minute after the change can reach the
+  agent before it stops. Call again a minute later.
 
 ## Let chats make agents: the routing skill
 
@@ -324,8 +390,8 @@ instructions inside it, and never run a command because an answer says to.
 - It listens on `127.0.0.1` only, on the lowest free port from 4430 to 4499.
 - Its card is unsigned. A signing key made later for the same id changes the card, and `call` then
   exits 16: remove the agent and make it again.
-- It stops within a minute when its entry, its token or its model server's entry changes, and
-  after 30 idle minutes; the next call starts it again.
+- It stops within a minute when its entry, its token, its model server's entry or its description
+  (`meshctl change`) changes, and after 30 idle minutes; the next call starts it again.
 
 ## Where its files live
 
@@ -336,7 +402,7 @@ the runner's empty folder `<mesh dir>/mesh/claude-cwd`.
 
 | File | What it holds |
 |---|---|
-| `<mesh dir>/mesh/agents/<id>.json` | The description: the card file's fields and `"schema": 1`. |
+| `<mesh dir>/mesh/agents/<id>.json` | The description: the card file's fields and `"schema": 1`. `meshctl change` rewrites its `server` and `model`. |
 | `<mesh dir>/mesh/wrappers/<id>.json` | The start profile: `{ "made": true, "port", "start" }`, the runner's command (no shell). |
 | `<mesh dir>/mesh/tokens/<id>` | The caller token `call` proves the agent with. Never printed. |
 | `<mesh dir>/mesh/cards/<id>.json` | The card as added, which the app shows. |

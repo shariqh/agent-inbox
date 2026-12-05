@@ -3,7 +3,7 @@
 // opened from a card in "Yours". One slot: opening another agent replaces it;
 // "← Agent cards" (or Escape) goes back to the grid; nothing is persisted, so a reload starts
 // without it. The page owns its way back, its header (state dot, name, state word and reason,
-// Built in or Added by you, checked, Refresh), the fix, usage and last-run lines the card left
+// Built in or Added by you, checked, Refresh), the line saying what it runs on, the fix, usage and last-run lines the card left
 // out, and an inner tablist. Details is exactly what V3's expanded row showed: the card's lines
 // and a nested Card JSON whose <pre> is rewritten only when it changes. Run history (V5d,
 // public/mesh-runs-tab.js) is the inner tablist's first tab and the default on every open.
@@ -22,6 +22,24 @@ const GONE = 'This agent is not in mesh.json any more'
 // step 2b (D4): an agent the app has just turned on (or added by its card address), until the viewer's next read names it
 const PENDING = 'Turned on. Its details show in a moment.'
 const ADDED = 'Added. Its details show in a moment.'
+
+/**
+ * What the agent runs on, in one line: the model server and model a built-in on this Mac or a made
+ * agent names (`runsOn`, names only), else the host an agent that runs elsewhere answers at. A local
+ * built-in whose profile could not be read has none.
+ */
+function runsLine(agent) {
+  const on = agent.runsOn
+  if (on && typeof on === 'object' && typeof on.model === 'string') {
+    return typeof on.server === 'string' ? `Runs on ${on.server} · ${on.model}` : `Runs on its own server settings · ${on.model}`
+  }
+  if (agent.kind !== 'added' && agent.where === 'local') return ''
+  try {
+    return typeof agent.endpoint === 'string' ? `Runs at ${new URL(agent.endpoint).host}` : ''
+  } catch {
+    return ''
+  }
+}
 
 const ago = (ms) => (relMs(Math.max(0, ms)) === 'moments' ? 'just now' : `${relMs(Math.max(0, ms))} ago`)
 const clock = (at) => {
@@ -134,7 +152,7 @@ export function installMeshAgentPage(deps) {
     const json = make('details', 'ma-json')
     json.append(make('summary', '', 'Card JSON'), make('pre', 'ma-json-text'))
     panels[INNER.findIndex(([id]) => id === 'details')].append(make('dl', 'ma-lines'), json)
-    page.append(back, head, make('p', 'map-note'), make('div', 'ma-fix'), make('p', 'map-usage'), make('p', 'map-lastrun'), make('p', 'map-gone', GONE),
+    page.append(back, head, make('p', 'map-runs'), make('p', 'map-note'), make('div', 'ma-fix'), make('p', 'map-usage'), make('p', 'map-lastrun'), make('p', 'map-gone', GONE),
       make('p', 'ma-stale', 'could not read; showing what was last read'), tabs, ...panels)
     deps.wireTablist?.(tabs, 'horizontal')
     refresh.addEventListener('click', () => { if (current) deps.onRefresh?.(current.name) })
@@ -222,6 +240,9 @@ export function installMeshAgentPage(deps) {
     setText(page.querySelector('.map-checked'), row.added ? '' : model.checked)
     setHidden(page.querySelector('.map-checked'), row.added)
     setHidden(page.querySelector('.map-refresh'), row.added)
+    const runsOn = page.querySelector('.map-runs')
+    setText(runsOn, runsLine(agent))
+    setHidden(runsOn, !runsOn.textContent)
     setText(page.querySelector('.map-note'), row.note)
     setHidden(page.querySelector('.map-note'), !row.note)
     // the fix, a local agent's usage and the last run, each in full and only when there is one
@@ -260,6 +281,11 @@ export function installMeshAgentPage(deps) {
         if (lines) {
           lines.replaceChildren()
           lines.dataset.key = ''
+        }
+        const runsOn = deps.page()?.querySelector('.map-runs')
+        if (runsOn) {
+          runsOn.textContent = ''
+          runsOn.hidden = true
         }
         lastJson = null
       }

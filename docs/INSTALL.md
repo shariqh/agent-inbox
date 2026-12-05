@@ -434,7 +434,8 @@ In the Agent Inbox app's own window, **Remove** removes exactly the runtimes tha
 Setup reads the list again just before it starts, and does nothing if it changed; the removal
 itself checks again, under the setup lock, and keeps anything that has started being used,
 such as a runtime an agent session still runs the MCP server it started with from, until you
-exit it. Setup does not read a project's own settings (`.mcp.json` or
+exit it. A runtime a mesh agent starts from (unslop, unslop-code or one a chat made) counts as
+used, so it is not in that row. Setup does not read a project's own settings (`.mcp.json` or
 `.claude/settings.json`); a session started from one keeps its runtime while it runs. A runtime that no longer matches
 what was installed (a file added, removed or changed) is left alone, and so is any folder
 that is not a runtime. If a host config exists but proves nothing (it is not valid JSON, for
@@ -458,14 +459,22 @@ The dry run lists each runtime and what would happen to it, and changes nothing.
   or Claude Desktop's config, wherever a value names the runtime (unless as a path to a
   folder that no longer exists) or a command, argument or environment path in an MCP server
   or hook leads into it, through a symlink or however its case or accents are spelled;
+- no mesh agent starts from: unslop, unslop-code and every agent `meshctl new` makes run
+  the runtime that set them up, named in each one's start profile
+  (`~/.agent-inbox/mesh/wrappers/<id>.json`, whose `start` is never rewritten) and in the
+  shims in `~/.agent-inbox/bin` (the agents' and the `meshctl` command's). The mesh dir an
+  absolute `AGENT_INBOX_MESH_DIR` names is read too. Such a runtime is kept and named,
+  `Kept v3.4.1 (<runtime-id>): used by agent unslop.`; to free it, set that profile's
+  `start` to the same files in the newer runtime and run `meshctl enable --<agent>` from it
+  again for its shim (or **Update agents**, for the `meshctl` command);
 - no running process names, such as an agent session still running the MCP server it
   started with. Exit that session and run it again to remove that runtime too; and
 - still matches what was installed. A runtime with a file added, removed or changed is
   kept and named, with what changed: a `.DS_Store` that Finder wrote when you opened the
   folder is enough. Delete what was added and run it again to remove that runtime too.
 
-If a host config exists but cannot be read, nothing is removed; the script names the file
-and why, but never quotes it, since it can hold a secret. Project-scope configs
+If a host config, a start profile or a shim exists but cannot be read, nothing is removed;
+the script names the file and why, but never quotes it, since it can hold a secret. Project-scope configs
 (`<project>/.mcp.json`, `<project>/.claude/settings*.json`) are not read; a session started
 from one is still protected while it runs. Each removal is the same one the installer
 makes: the runtime folder is checked against its manifest and renamed into a `.trash-…`

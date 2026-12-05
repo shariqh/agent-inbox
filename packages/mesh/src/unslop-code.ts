@@ -27,6 +27,8 @@ export type FileResult = {
   removed: number[]; dropped: Decision['dropped']; suggestions: Suggestion[]
 }
 export type CodeSlopResult = {
+  /** the model server the profile names, which the agent adds (a run record keeps it); none for an inline profile */
+  server?: string
   code: CodeOutcome; status: CodeStatus; reason?: string; patch: string; files: FileResult[]
   model: string; calls: number; ms: { queued: number; load: number; model: number }
   /** the tokens the model replies reported, summed (Claude Code D6); absent when none reported any */

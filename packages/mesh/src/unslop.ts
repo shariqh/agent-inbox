@@ -20,6 +20,8 @@ export type Outcome = 0 | 10 | 11 | 12 | 13
 export type Status = 'rewritten' | 'unchanged' | 'kept-original' | 'rejected' | 'busy' | 'failed'
 export type Ms = { queued: number; load: number; model: number; check: number }
 export type UnslopResult = {
+  /** the model server the profile names, which the agent adds (a run record keeps it); none for an inline profile */
+  server?: string
   code: Outcome
   status: Status
   /** codes 0 and 10 only: the edited text, or the original */

@@ -211,6 +211,12 @@ function createBudget(file: string, now: () => number): { take(): boolean; spend
   }
 }
 
+/** The model server a profile names (backendOf checked its name), for its result: a run record keeps it beside the model. */
+const named = (p: object): { server?: string } => {
+  const server = (p as { server?: unknown }).server
+  return typeof server === 'string' ? { server } : {}
+}
+
 /** What a profile's agent needs once its profile, port and token are read. */
 type Context = { root: string; env: NodeJS.ProcessEnv; now: () => number; post?: Post; log: (entry: object) => void; claudePaths?: readonly string[]; copilotPaths?: readonly string[] }
 /** Per agent: parse its profile (first, so a bad profile is reported before the token), then build its skill. */
@@ -249,7 +255,7 @@ const AGENTS = {
             },
             rules: r, post, now, log, onState,
           })
-          return r.stale ? { ...result, skillStale: true } : result
+          return { ...result, ...named(profile), ...(r.stale ? { skillStale: true } : {}) }
         },
       })
     }
@@ -263,7 +269,7 @@ const AGENTS = {
       const { now, log } = c
       const { baseUrl, apiKey, post, kind } = transport(c, backend)
       const profile = { baseUrl, apiKey, model: p.model, sampling: kind === 'address' ? p.sampling : undefined }
-      return codeSkill({ run: (task, onState) => runCodeSlop(task, { profile, post, now, log, onState }) })
+      return codeSkill({ run: async (task, onState) => ({ ...await runCodeSlop(task, { profile, post, now, log, onState }), ...named(p) }) })
     }
   },
 } satisfies Record<string, AgentDef>

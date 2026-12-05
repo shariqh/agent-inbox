@@ -214,6 +214,21 @@ describe('a profile that names a model server (model servers D2, D3)', () => {
     }
   })
 
+  it('its result names the server and model that ran it (a run record keeps them); an inline profile\'s names its model only', async () => {
+    const dataOf = (task: any) => [...(task.artifacts ?? []).flatMap((a: any) => a.parts), ...(task.status?.message?.parts ?? [])].find((p: any) => p.data)?.data
+    const { dir, port } = await home('unslop-code')
+    servers(dir, { box: { baseUrl: backendUrl, apiKey: { env: 'BOX_KEY' } } })
+    profile(dir, 'unslop-code', { server: 'box', model: 'coder-next' })
+    await agent(dir, 'unslop-code')
+    expect(dataOf(await cleanOne(port))).toMatchObject({ server: 'box', model: 'coder-next' })
+    const inline = await home('unslop-code')
+    profile(inline.dir, 'unslop-code', { baseUrl: backendUrl, apiKey: { env: 'BOX_KEY' }, model: 'coder-next' })
+    await agent(inline.dir, 'unslop-code')
+    const data = dataOf(await cleanOne(inline.port))
+    expect(data).toMatchObject({ model: 'coder-next' })
+    expect(data).not.toHaveProperty('server')
+  })
+
   it('an inline profile\'s agent never reads servers.json: one that would be refused changes nothing', async () => {
     for (const agentName of ['unslop', 'unslop-code'] as const) {
       const { dir, skill } = await home(agentName)

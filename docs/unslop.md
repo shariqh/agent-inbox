@@ -328,7 +328,7 @@ stderr.
 
 Each line holds the end time, the duration, the kind, the exit code and an outcome word, plus
 the result's fixed facts: its status, reason and refusal classes, the draft's size in bytes, the
-attempts, the model name, the first 12 characters of the rules hash, the timings, the warning
+attempts, the model name and the name of the model server that ran it (when the profile names one), the first 12 characters of the rules hash, the timings, the warning
 classes, what the run spent (`calls`, the model calls made, and `tokensIn` and `tokensOut`, the
 tokens its replies reported) and the agent's task id (to find its own log line). The app's Run
 history ends a run's details with them, as `N calls · X tokens`.

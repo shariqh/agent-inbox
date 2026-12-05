@@ -409,3 +409,4 @@ the runner's empty folder `<mesh dir>/mesh/claude-cwd`.
 | `<mesh dir>/mesh/logs/<id>-agent.log` | The runner's start and stop lines. |
 | `<mesh dir>/mesh/logs/<id>-<date>.log` | One line per request: sizes, timings and outcome, never text. |
 | `<mesh dir>/mesh.json` | Its entry, `agents.<id>`, as `meshctl add` writes one. |
+| `<mesh dir>/mesh/runs/<id>-<date>.jsonl` | One record per `meshctl call`, kept 30 days ([docs/mesh-call.md](mesh-call.md#what-this-mac-keeps)): the outcome and timings, and the names of the model server and model that ran it, which its page's Run history shows (`garden · llama-max`). `meshctl forget-runs --id <id> --apply` deletes them; `remove` does too. |

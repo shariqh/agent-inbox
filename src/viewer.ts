@@ -24,7 +24,7 @@ import { issueKeySets } from '../public/issue-key.js'
 import { hooksSettingsBlock } from './hook.js'
 import { agentConfigFiles, readAgentHosts, readCliShim, registeredRuntimeVersion } from './agent-hosts.js'
 import type { AgentHosts, CliShim, HostRegistration, RuntimeVerifier } from './agent-hosts.js'
-import { measureRuntime, readRuntimes, referenceFiles } from './runtime-inventory.js'
+import { measureRuntime, meshDirsOf, readRuntimes, referenceFiles } from './runtime-inventory.js'
 import type { RuntimeInventory, RuntimeMeasure, RuntimeMeasurer } from './runtime-inventory.js'
 import { buildStamp, readBakedInfo } from './stamp.js'
 import type { BakedInfo, BuildStamp } from './stamp.js'
@@ -477,6 +477,21 @@ function pinsStamp(runtimeRoot: string): [string | null, Array<[string, string |
   return [entryStamp(pins), ids]
 }
 
+// #695: the folders holding the mesh agents' start profiles and shims, and
+// each entry in them. A profile or shim written, rewritten or removed moves
+// its folder's or its own stamp.
+function meshAgentsStamp(meshDirs: string[]): Array<[string, string | null, Array<[string, string | null]> | null]> {
+  return meshDirs.flatMap((dir) => [resolve(dir, 'mesh', 'wrappers'), resolve(dir, 'bin')]).map((folder) => {
+    let entries: Array<[string, string | null]> | null
+    try {
+      entries = readdirSync(folder).sort().map((name) => [name, entryStamp(resolve(folder, name))])
+    } catch {
+      entries = null
+    }
+    return [folder, targetStamp(folder), entries]
+  })
+}
+
 function releaseRuntimeKey(baked: BakedInfo, hostKey: string, runtimeRoot: string, appRoot: string): string {
   const payload = baked.runtimePayloads?.[hostKey]
   const source = payload && isContainedRelativePath(payload.path) ? resolve(appRoot, payload.path) : null
@@ -926,7 +941,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   }
 
   // Issue #294: what Setup's Runtimes block lists. Re-read when a host config
-  // the prune gate reads (link or target) or the runtime root changes, and
+  // the prune gate reads (link or target), a mesh agent's start profile or
+  // shim (#695) or the runtime root changes, and
   // otherwise after the same backstop. Each runtime folder's manifest is read
   // once per stamp of the folder and its manifest, and an unused one's folder
   // walked once (the only walk, about 40 ms for a 4,000-file runtime), so a
@@ -937,8 +953,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   const measures = new Map<string, { key: string; at: number; value: RuntimeMeasure | null }>()
   let runtimesCache: { key: string; at: number; value: RuntimeInventory } | undefined
   const runtimeInventory = (current: string | null): RuntimeInventory | null => {
+    const meshDirs = meshDirsOf(agentHome)
     const key = JSON.stringify([
       referenceFiles(agentHome).map((file) => [entryStamp(file), targetStamp(file)]),
+      meshAgentsStamp(meshDirs),
       runtimeRootStamp(runtimeRoot),
       pinsStamp(runtimeRoot),
       current,
@@ -953,6 +971,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
         home: agentHome,
         runtimeRoot,
         current,
+        meshDirs,
         measure: (dir, runtimeId, walk) => {
           seen.add(dir)
           const stamp = `${entryStamp(dir)}|${entryStamp(resolve(dir, MANIFEST_FILE))}`

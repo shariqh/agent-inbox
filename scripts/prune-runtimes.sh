@@ -9,6 +9,9 @@
 #   - no host config uses: ~/.claude.json (every scope in it),
 #     ~/.claude/settings.json, ~/.claude/settings.local.json,
 #     ~/.copilot/mcp-config.json or Claude Desktop's config, and
+#   - no mesh agent's start profile or shim names (#695): <mesh dir>/mesh/
+#     wrappers/<id>.json and <mesh dir>/bin, in ~/.agent-inbox and the mesh
+#     dir an absolute AGENT_INBOX_MESH_DIR names, and
 #   - no running agent-inbox-driver is pinned to (#412: a pin in
 #     $RUNTIME_ROOT/.pins/<runtime-id>/ whose driver still runs), and
 #   - no running process names, and
@@ -16,7 +19,7 @@
 #     change it: such a runtime is kept and named, never attempted),
 # checking each one again just before runtime-payload.mjs prune removes it.
 # --apply first removes up to 64 stale pins, whose drivers are gone.
-# A host config that cannot be read means nothing is removed. Project-scope
+# A host config, start profile or shim that cannot be read means nothing is removed. Project-scope
 # configs (<project>/.mcp.json, <project>/.claude/settings*.json) are not read.
 #
 # Usage, from an installed runtime or the app's own runtime payload:

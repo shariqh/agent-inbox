@@ -3,7 +3,7 @@
 // viewer's agreement test (runtime-inventory.test.ts), so each case is written once.
 //
 // Deliberately NOT named *.test.ts: it is imported, never collected.
-import { cpSync, mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { basename, dirname, join } from 'node:path'
 import { processIdentity } from '../scripts/runtime-pins.mjs'
@@ -190,6 +190,159 @@ export const UNREADABLE_CONFIGS: Array<[string, (home: string) => string, string
     return configFiles(home).claude
   }, 'names more than 4096 paths in its launchers'],
 ]
+
+// ── mesh agents (#695) ──────────────────────────────────────────────────────
+// meshctl writes each local or made agent's start profile to
+// <mesh dir>/mesh/wrappers/<id>.json, whose `start` runs the runtime's own Node
+// and packages/mesh, and the agents' shims to <mesh dir>/bin, beside the
+// meshctl shim install-agents.sh writes. Each names the runtime that wrote it.
+
+/** Where the default mesh dir keeps start profiles and shims, under `home`. */
+export const meshPaths = (home: string) => ({
+  wrappers: join(home, '.agent-inbox', 'mesh', 'wrappers'),
+  bin: join(home, '.agent-inbox', 'bin'),
+})
+
+/** Writes `text` as meshctl writes a profile or shim: in a 0700 folder, at `mode`. */
+export function writePrivate(path: string, text: string, mode = 0o600): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  writeFileSync(path, text, { mode })
+  chmodSync(path, mode)
+}
+
+const sq = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`
+
+/** A made agent's start profile, as meshctl new writes it, run from the runtime at `dir`. */
+export const madeProfile = (dir: string, id: string): string =>
+  `${JSON.stringify({ made: true, port: 41234, start: [join(dir, 'bin', 'node'), join(dir, 'packages', 'mesh', 'dist', 'made-agent.js'), '--id', id] }, null, 2)}\n`
+
+/** unslop's profile, as meshctl enable --unslop writes it and the person fills it in. */
+export const unslopProfile = (dir: string): string => `${JSON.stringify({
+  _about: 'The unslop agent\'s profile (agent-inbox #483).',
+  skill: '/Users/someone/skills/unslop',
+  server: 'box',
+  model: 'chat-long',
+  start: [join(dir, 'bin', 'node'), join(dir, 'packages', 'mesh', 'dist', 'wrap.js'), '--agent', 'openai-compatible', '--profile', 'unslop'],
+}, null, 2)}\n`
+
+/** An agent's shim, as meshctl enable writes it (src/meshctl.ts shimText). */
+export const agentShim = (agent: string, dir: string, meshDir: string): string => `#!/bin/sh
+# agent-inbox ${agent} shim (#483), written by meshctl enable --${agent}. Do not edit.
+AGENT_INBOX_MESH_DIR=${sq(meshDir)}; export AGENT_INBOX_MESH_DIR
+node=${sq(join(dir, 'bin', 'node'))}
+meshctl=${sq(join(dir, 'dist', 'meshctl.js'))}
+if [ ! -x "$node" ] || [ ! -f "$meshctl" ]; then
+  echo 'agent-inbox ${agent}: this shim is stale: run meshctl enable --${agent} again' >&2
+  exit 18
+fi
+exec "$node" "$meshctl" ${agent} "$@"
+`
+
+/** The meshctl shim, as install-agents.sh writes it for a Setup runtime. */
+export const meshctlShim = (dir: string): string => `#!/bin/sh
+# agent-inbox meshctl shim (#540), kind=runtime, written by install-agents.sh. Do not edit.
+node=${sq(join(dir, 'bin', 'node'))}
+meshctl=${sq(join(dir, 'dist', 'meshctl.js'))}
+exec "$node" "$meshctl" "$@"
+`
+
+/** One mesh file that uses the runtime at `dir`, written under `home`, and the label Setup names it by. */
+export type AgentUseShape = (dir: string, home: string) => string
+
+// Each shape names one runtime, and every one keeps it.
+export const AGENT_USE_SHAPES: Array<[string, AgentUseShape]> = [
+  ['a made agent\'s start profile', (dir, home) => {
+    writePrivate(join(meshPaths(home).wrappers, 'action-items.json'), madeProfile(dir, 'action-items'))
+    return 'agent action-items'
+  }],
+  ['unslop\'s profile', (dir, home) => {
+    writePrivate(join(meshPaths(home).wrappers, 'unslop.json'), unslopProfile(dir))
+    return 'agent unslop'
+  }],
+  ['an agent\'s shim', (dir, home) => {
+    writePrivate(join(meshPaths(home).bin, 'unslop-code'), agentShim('unslop-code', dir, join(home, '.agent-inbox')), 0o755)
+    return 'agent unslop-code'
+  }],
+  ['the meshctl shim', (dir, home) => {
+    writePrivate(join(meshPaths(home).bin, 'meshctl'), meshctlShim(dir), 0o755)
+    return 'the meshctl command'
+  }],
+  // the person may have edited it by hand: a profile that is no JSON still names its runtime
+  ['a profile that is not valid JSON', (dir, home) => {
+    writePrivate(join(meshPaths(home).wrappers, 'notes.json'), `{"start": ["${join(dir, 'bin', 'node')}", `)
+    return 'agent notes'
+  }],
+  ['a profile whose start reaches the runtime through a symlinked alias', (dir, home) => {
+    mkdirSync(join(home, 'aliases'))
+    symlinkSync(join(dir, 'bin', 'node'), join(home, 'aliases', 'inbox-node'))
+    writePrivate(join(meshPaths(home).wrappers, 'digest.json'), JSON.stringify({ made: true, port: 41235, start: [join(home, 'aliases', 'inbox-node'), '/opt/x/made-agent.js'] }))
+    return 'agent digest'
+  }],
+  ['a shim anyone may write', (dir, home) => {
+    writePrivate(join(meshPaths(home).bin, 'request-post'), agentShim('request-post', dir, join(home, '.agent-inbox')), 0o777)
+    return 'agent request-post'
+  }],
+]
+
+/**
+ * Mesh files that name the runtime at `dir` without anything starting from
+ * them: a profile meshctl never reads (a backup, a symlink, a name no agent
+ * has), a file in bin that is no shim, and a profile naming a runtime that is
+ * not there.
+ */
+export function agentNotUses(dir: string, home: string): void {
+  const { wrappers, bin } = meshPaths(home)
+  writePrivate(join(wrappers, 'unslop.json.bak-20261204T101010'), unslopProfile(dir))
+  writePrivate(join(wrappers, 'unslop-code.json.tmp-123'), unslopProfile(dir))
+  writePrivate(join(home, 'elsewhere', 'digest.json'), madeProfile(dir, 'digest'))
+  symlinkSync(join(home, 'elsewhere', 'digest.json'), join(wrappers, 'digest.json'))
+  writePrivate(join(wrappers, 'Not An Id.json'), madeProfile(dir, 'x'))
+  mkdirSync(join(wrappers, 'folder.json'))
+  writePrivate(join(wrappers, 'gone.json'), madeProfile(join(home, 'deleted-root', basename(dir)), 'gone'))
+  writePrivate(join(bin, 'notes'), `#!/bin/sh\nexec ${join(dir, 'bin', 'node')} "$@"\n`, 0o755)
+  writePrivate(join(home, 'elsewhere', 'meshctl'), meshctlShim(dir), 0o755)
+  symlinkSync(join(home, 'elsewhere', 'meshctl'), join(bin, 'meshctl'))
+}
+
+// A start profile or shim that is there but cannot be read could hide the one
+// agent that still uses a runtime, so nothing at all may be removed. Each
+// returns the path a refusal names, and says what the refusal says about it.
+export const UNREADABLE_AGENT_FILES: Array<[string, (home: string) => string, string]> = [
+  ['a profile that cannot be read', (home) => {
+    const file = join(meshPaths(home).wrappers, 'unslop.json')
+    writePrivate(file, '{"apiKey": "s3cret"}', 0o000)
+    return file
+  }, 'is unreadable (EACCES)'],
+  ['a profile larger than 64 KiB', (home) => {
+    const file = join(meshPaths(home).wrappers, 'unslop.json')
+    writePrivate(file, '{"apiKey": "s3cret"}')
+    truncateSync(file, 64 * 1024 + 1)
+    return file
+  }, 'is larger than 64 KiB'],
+  ['a profile folder that cannot be listed', (home) => {
+    const folder = meshPaths(home).wrappers
+    writePrivate(join(folder, 'unslop.json'), '{"apiKey": "s3cret"}')
+    chmodSync(folder, 0o000)
+    return folder
+  }, 'is unreadable (EACCES)'],
+  ['a file in the shim folder that cannot be read', (home) => {
+    const file = join(meshPaths(home).bin, 'unslop')
+    writePrivate(file, '#!/bin/sh\n# s3cret\n', 0o000)
+    return file
+  }, 'is unreadable (EACCES)'],
+]
+
+/** Puts back what UNREADABLE_AGENT_FILES took away, so the scratch folder can be removed. */
+export function readableAgain(home: string): void {
+  const { wrappers, bin } = meshPaths(home)
+  for (const path of [wrappers, join(wrappers, 'unslop.json'), join(bin, 'unslop')]) {
+    try {
+      chmodSync(path, 0o700)
+    } catch {
+      // not there in this case
+    }
+  }
+}
 
 // ── driver pins (#412) ──────────────────────────────────────────────────────
 // A running agent-inbox-driver pins the runtime it runs from in

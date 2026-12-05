@@ -27,7 +27,24 @@ import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hooksHome, installRuntime, installStaged, stageRuntime } from './hooks-runtime.js'
 import type { HooksHome, StagedRuntime } from './hooks-runtime.js'
-import { configFiles, hooksOf, launcher, notUses, UNREADABLE_CONFIGS, USE_SHAPES, writeJson } from './runtime-uses.js'
+import {
+  AGENT_USE_SHAPES,
+  agentNotUses,
+  agentShim,
+  configFiles,
+  hooksOf,
+  launcher,
+  madeProfile,
+  meshctlShim,
+  meshPaths,
+  notUses,
+  readableAgain,
+  UNREADABLE_AGENT_FILES,
+  UNREADABLE_CONFIGS,
+  USE_SHAPES,
+  writeJson,
+  writePrivate,
+} from './runtime-uses.js'
 import { accentedRoot, RUNTIME_SPELLINGS } from './runtime-spellings.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -313,6 +330,91 @@ describe('what counts as using a runtime (#294)', () => {
     } finally {
       chmodSync(files(f.h).claude, 0o644)
     }
+  })
+})
+
+// #695: unslop, unslop-code and every made agent start from the runtime that
+// set them up, so their start profiles and shims use it as a host config does.
+describe('mesh agents\' start profiles and shims use a runtime (#695)', { timeout: PRUNE_RUNS_MS }, () => {
+  it.each(AGENT_USE_SHAPES)('%s keeps the runtime it names', (_label, shape) => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const label = shape(old.dir, f.h.home)
+
+    expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: [label] })
+    expect(references(f, old.runtimeId).status).toBe('referenced')
+  })
+
+  it('does not count a profile meshctl never reads, a file that is no shim, or a runtime that is not there', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    agentNotUses(old.dir, f.h.home)
+
+    expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'unused', usedBy: [], pids: [] })
+    expect(references(f, old.runtimeId).status).toBe('unreferenced')
+  })
+
+  it('reads the mesh dir AGENT_INBOX_MESH_DIR names as well as the default one', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const other = installRuntime(f.h, OLDER_HOOKS)
+    const meshDir = scratchDir('prune-mesh-')
+    writePrivate(join(meshDir, 'mesh', 'wrappers', 'digest.json'), madeProfile(old.dir, 'digest'))
+    writePrivate(join(meshPaths(f.h.home).wrappers, 'action-items.json'), madeProfile(other.dir, 'action-items'))
+
+    const result = spawnSync(process.execPath, [CONFIG_CLI, 'unused', '--runtime-root', f.h.runtimeRoot, '--home', f.h.home], {
+      encoding: 'utf8', env: { ...f.h.env, AGENT_INBOX_MESH_DIR: meshDir },
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect((JSON.parse(result.stdout) as Verdicts).runtimes.map((r) => [r.runtimeId, r.verdict, r.usedBy])).toEqual([
+      [old.runtimeId, 'used', ['agent digest']],
+      [other.runtimeId, 'used', ['agent action-items']],
+    ].sort(([a], [b]) => (a! < b! ? -1 : 1)))
+  })
+
+  it.each(UNREADABLE_AGENT_FILES)('removes nothing at all when %s is there, and names it without quoting it', (_label, arrange, why) => {
+    if (process.getuid?.() === 0) return // root reads it anyway
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const culprit = arrange(f.h.home)
+    try {
+      const verdicts = unused(f)
+      expect(verdicts).toMatchObject({ status: 'unknown', runtimes: [] })
+      expect(verdicts.reason).toBe(`${culprit} ${why}`)
+      expect(references(f, old.runtimeId).status).toBe('unknown')
+
+      const applied = prune(f, ['--apply'])
+      expect(applied.status).toBe(1)
+      expect(applied.stderr).toContain(`${culprit} ${why}`)
+      expect(applied.stderr).toContain('Nothing was removed')
+      expect(applied.stderr + applied.stdout).not.toContain('s3cret')
+      expect(runtimes(f.h)).toEqual([old.runtimeId])
+    } finally {
+      readableAgain(f.h.home)
+    }
+  })
+
+  it('keeps the runtime an agent starts from, says which agent, and removes it once the agent starts from another', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const current = installRuntime(f.h, OLDER_HOOKS)
+    const profile = join(meshPaths(f.h.home).wrappers, 'action-items.json')
+    writePrivate(profile, madeProfile(old.dir, 'action-items'))
+    writePrivate(join(meshPaths(f.h.home).bin, 'unslop'), agentShim('unslop', old.dir, join(f.h.home, '.agent-inbox')), 0o755)
+    writePrivate(join(meshPaths(f.h.home).bin, 'meshctl'), meshctlShim(current.dir), 0o755)
+
+    const kept = prune(f, ['--apply'])
+    expect(kept.status, kept.stderr).toBe(0)
+    expect(kept.stdout).toContain(`Kept v${OLD} (${old.runtimeId}): used by agent action-items, agent unslop.`)
+    expect(kept.stdout).toContain(`Kept v${OLDER_HOOKS} (${current.runtimeId}): used by the meshctl command.`)
+    expect(runtimes(f.h)).toEqual([old.runtimeId, current.runtimeId].sort())
+
+    writePrivate(profile, madeProfile(current.dir, 'action-items'))
+    writePrivate(join(meshPaths(f.h.home).bin, 'unslop'), agentShim('unslop', current.dir, join(f.h.home, '.agent-inbox')), 0o755)
+    const removed = prune(f, ['--apply'])
+    expect(removed.status, removed.stderr).toBe(0)
+    expect(removed.stdout).toContain(`Removed v${OLD} (${old.runtimeId}).`)
+    expect(runtimes(f.h)).toEqual([current.runtimeId])
   })
 })
 

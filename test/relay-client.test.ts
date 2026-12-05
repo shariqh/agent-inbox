@@ -128,6 +128,7 @@ describe('the relay settings', () => {
 
 interface FakeSocket {
   url: string
+  init: unknown
   sent: string[]
   closed: { code?: number } | null
   open(): void
@@ -138,7 +139,7 @@ interface FakeSocket {
 
 function socketFactory() {
   const sockets: FakeSocket[] = []
-  const make = (url: string) => {
+  const make = (url: string, init?: unknown) => {
     const socket = {
       url,
       sent: [] as string[],
@@ -156,6 +157,7 @@ function socketFactory() {
     }
     const fake: FakeSocket = {
       url,
+      init,
       get sent() { return socket.sent },
       get closed() { return socket.closed },
       open: () => socket.onopen?.(),
@@ -229,6 +231,23 @@ describe('the client against a fake relay', () => {
     const [hello] = socket.json()
     expect(hello).toEqual({ t: 'hello', v: 1, key: await h.keys.publicKey(), sig: expect.any(String), app: '3.5.0' })
     expect(verifies(hello!.key as string, `agent-inbox-relay-v1:${NONCE}`, hello!.sig as string)).toBe(true)
+  })
+
+  it('sends the public key in X-Agent-Inbox-Key on every connect, the same key the hello carries', async () => {
+    const h = harness({ random: () => 0 })
+    await h.client.start()
+    await settle()
+    const socket = h.sockets[0]!
+    expect(socket.init).toEqual({ headers: { 'X-Agent-Inbox-Key': await h.keys.publicKey() } })
+    socket.open()
+    socket.receive({ t: 'challenge', v: 1, nonce: NONCE })
+    await settle()
+    expect(socket.json()[0]!.key).toBe((socket.init as { headers: Record<string, string> }).headers['X-Agent-Inbox-Key'])
+    socket.drop(1006)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settle()
+    expect(h.sockets).toHaveLength(2)
+    expect(h.sockets[1]!.init).toEqual(socket.init)
   })
 
   it('goes online on welcome, with the relay’s status as plain text and its connections', async () => {

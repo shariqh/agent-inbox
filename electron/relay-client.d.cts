@@ -85,7 +85,8 @@ export function createRelayClient(options: {
   keys: RelayKeys
   settings: RelaySettings
   openOps: () => RelayStoreOps | null
-  socket: (url: string) => RelaySocket
+  /** Opens the WebSocket; `init.headers` carries X-Agent-Inbox-Key, the public key. */
+  socket: (url: string, init: { headers: Record<string, string> }) => RelaySocket
   version: string
   random?: () => number
   randomBytes?: (size: number) => Buffer

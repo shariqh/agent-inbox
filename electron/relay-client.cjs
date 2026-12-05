@@ -9,6 +9,7 @@
 //   cannot be decrypted is never replaced: the relay knows this Inbox by its public half.
 // - The relay settings: the address and whether it is on, in userData `relay-settings.json` (0600).
 // - The client: protocol v1 (docs/relay.md). Each connection signs the relay's fresh challenge.
+//   The upgrade request carries the public key in X-Agent-Inbox-Key, the key the hello signs with.
 //   Every frame from the relay is checked; a malformed one closes the socket with 1008 and nothing
 //   is echoed. Calls go to the store's operations (src/relay-ops.ts) only for a connection this
 //   Inbox has; a connector key is made here, shown once to the caller, and only its SHA-256 goes
@@ -38,6 +39,7 @@ const CHANNELS = Object.freeze({
 })
 
 const SIGN_PREFIX = 'agent-inbox-relay-v1:'
+const KEY_HEADER = 'X-Agent-Inbox-Key'
 const FRAME_MAX = 64 * 1024
 const NONCE = /^[A-Za-z0-9_-]{43}$/
 const CONN = /^c_[0-9a-f]{32}$/
@@ -230,7 +232,7 @@ function connectionsOf(value) {
 
 /**
  * The client. Options: `keys`, `settings`, `openOps()` (the store's operations, `{ call(conn, tool,
- * args) }`, or null where they cannot load), `socket(url)` (a WebSocket), `version`, and for the test
+ * args) }`, or null where they cannot load), `socket(url, { headers })` (a WebSocket), `version`, and for the test
  * `now`, `random()` (0..1, the jitter), `randomBytes`, `setTimeout`/`clearTimeout`/`setInterval`/
  * `clearInterval`, `onChange()` and `log(line)`. No method rejects.
  */
@@ -353,7 +355,8 @@ function createRelayClient(options) {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     let ws
     try {
-      ws = openSocket(url.href)
+      // the upgrade request names the key the hello will sign with (protocol v1): the relay refuses a mismatch
+      ws = openSocket(url.href, { headers: { [KEY_HEADER]: publicKey } })
     } catch {
       log('socket failed')
       setState('retrying')

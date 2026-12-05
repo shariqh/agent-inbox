@@ -1045,7 +1045,8 @@ function startRelay() {
     keys: createRelayKeys({ safeStorage, filePath: path.join(app.getPath('userData'), 'relay-key') }),
     settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json') }),
     openOps: openRelayOps,
-    socket: (url) => new WebSocket(url),
+    // Node's WebSocket (undici) takes the upgrade request's headers in its second argument
+    socket: (url, init) => new WebSocket(url, init),
     version: app.getVersion(),
     onChange: relayChanged,
     log: (line) => console.log(`[agent-inbox] ${line}`),

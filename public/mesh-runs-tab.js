@@ -95,10 +95,18 @@ function spent(run, facts) {
   facts.push(plural(run.calls, 'call'), `${short(tokens)} token${tokens === 1 ? '' : 's'}`)
 }
 
+// the model server and model that ran it, as its record names them ("garden · llama-max"); a run
+// recorded before records held the server names none, so it reads as it did
+const ranOn = (run) => (typeof run.server === 'string' && run.server && typeof run.model === 'string' && run.model ? `${run.server} · ${run.model}` : '')
+const BUILT_IN = new Set(['unslop', 'unslop-code', 'request-post', 'web-search'])
+
 // the Details cell's facts, joined with " · "
 function detailsText(run, outcome) {
   const facts = []
+  // an agent made here: what ran it comes first (an agent added by its card address records none)
+  if (!BUILT_IN.has(run.agent) && ranOn(run)) facts.push(ranOn(run))
   if (run.agent === 'unslop') {
+    if (ranOn(run)) facts.push(ranOn(run))
     if (Number.isFinite(run.timing?.model)) facts.push(`model ${took(run.timing.model)}`)
     if (Number.isFinite(run.attempts)) facts.push(plural(run.attempts, 'attempt'))
     if (run.rules) facts.push(`rules ${run.rules}`)
@@ -111,7 +119,8 @@ function detailsText(run, outcome) {
     if (Number.isFinite(run.removed)) facts.push(`${plural(run.removed, 'line')} removed`)
     if (Number.isFinite(run.suggestions)) facts.push(plural(run.suggestions, 'suggestion'))
     if (Number.isFinite(run.bytesIn)) facts.push(`${(run.bytesIn / 1000).toFixed(1)} KB`)
-    if (typeof run.model === 'string' && run.model) facts.push(run.model)
+    if (ranOn(run)) facts.push(ranOn(run))
+    else if (typeof run.model === 'string' && run.model) facts.push(run.model)
     if (Number.isFinite(run.timing?.model)) facts.push(`model ${took(run.timing.model)}`)
     for (const key of ['load', 'queued']) if (run.timing?.[key] >= 1000) facts.push(`${key} ${took(run.timing[key])}`)
     spent(run, facts)

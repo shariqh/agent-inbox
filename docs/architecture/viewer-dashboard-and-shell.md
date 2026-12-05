@@ -399,8 +399,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `apply: false` first; the form's **Check** shows the dry run's steps as text under "Turning it
   on will", then **Turn on**; a refusal's own words replace them. An agent's page that is on has a
   foot with **Turn off** (asked in place, then `disable`) and, for unslop and unslop-code, **Change
-  server**; an added agent's page has a foot with **Remove** only (asked in place, then
-  `remove-agent` dry and applied, its run records going too). Files are
+  server**; an added agent's page has a foot with **Remove** (asked in place, then
+  `remove-agent` dry and applied, its run records going too) and, for an agent made on this Mac (its
+  body names a `runsOn`), **Change server**, the same page as a built-in's that runs `change-agent`
+  in place of `enable-model-agent`. Every agent's page says what it runs on in one line (`.map-runs`):
+  `Runs on <server> · <model>` from `runsOn`, else `Runs at <host>` of an agent that runs elsewhere. Files are
   picked by `chooseFile()`, which answers a handle and a base name; the handle goes back to main and
   is never drawn. The bridge's failure reasons have fixed sentences in the module. The open page,
   its values, the row asking "Remove?" and the running operation are the module's state, joined to

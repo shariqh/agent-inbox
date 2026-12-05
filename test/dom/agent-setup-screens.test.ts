@@ -1660,7 +1660,7 @@ describe('setting up an agent on a Copilot server', () => {
     await settle()
     expect(select('server').value).toBe('copilot')
     expect([shown(select('model')), shown(field('model')), shown(modelHint()), shown(why())]).toEqual([false, true, true, false])
-    // the page is not told the agent's current model: the field starts empty, and Check asks for a name
+    // a body with no runsOn tells the page no current model: the field starts empty, and Check asks for a name
     expect(field('model')!.value).toBe('')
     click(buttonLabelled('Check', setup()))
     await settle()
@@ -2693,5 +2693,174 @@ describe('the house rules (D7)', () => {
     const mine = css.slice(css.indexOf('agent setup in the app (step 2b)'), css.indexOf('/* Run history (cards view V5d)'))
     expect(mine.length).toBeGreaterThan(0)
     expect(mine).not.toMatch(/\border\s*:|:hover|:focus-within|@media/)
+  })
+})
+
+describe('a made agent’s page: Change server (agent server and model)', () => {
+  const made = (over: Json = {}) => agent('action-items', {
+    kind: 'added', where: 'local', endpoint: 'http://127.0.0.1:4430/', state: 'added', checkedAt: null,
+    runsOn: { server: 'local', model: 'model-a' }, ...over,
+  })
+  const plain = () => agent('pdf-reader', { kind: 'added', where: 'tailnet', endpoint: 'https://studio.tailnet-example.ts.net/pdf/a2a', state: 'added', checkedAt: null })
+  const foot = () => agentPage().querySelector<HTMLElement>('.ms-foot')!
+  const actions = () => foot().querySelector<HTMLElement>('.ms-actions')!
+  const options = () => [...select('model').options].map((o) => o.textContent)
+  async function openMade(servers: Json[] = [server('local', { agents: ['action-items'] }), server('lab')], agents: Json[] = [made(), plain()]) {
+    const booted = await boot({ agents, available: ALL_OFFERED, bridge: { servers } })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await enter()
+    click(card('action-items'))
+    await settle()
+    return booted
+  }
+
+  it('its foot holds Change server and Remove; an agent added by its card address keeps Remove only', async () => {
+    await openMade()
+    expect([...actions().querySelectorAll('button')].filter(shown).map((b) => b.textContent)).toEqual(['Change server', 'Remove'])
+    click(agentPage().querySelector('.map-back'))
+    await settle()
+    click(card('pdf-reader'))
+    await settle()
+    expect([...actions().querySelectorAll('button')].filter(shown).map((b) => b.textContent)).toEqual(['Remove'])
+  })
+
+  it('opens with its server chosen and that server’s models, Check runs change dry, Change server runs it applied, and focus comes back', async () => {
+    const { bridge } = await openMade()
+    click(buttonLabelled('Change server', actions()))
+    await settle()
+    expect(title().textContent).toBe('action-items')
+    expect(select('server').value).toBe('local')
+    expect(options()).toEqual(['Choose a model', 'model-a', 'model-b'])
+    choose(select('server'), 'lab')
+    await settle()
+    choose(select('model'), 'model-b')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect([...setup().querySelectorAll('.ms-steps li')].map((li) => li.textContent)).toEqual([
+      'Point action-items at server lab, model model-b.',
+      'If it is running, it stops within a minute and starts on them with its next call.',
+    ])
+    expect(setup().querySelector('.ms-review-title')?.textContent).toBe('Changing the server will')
+    click(buttonLabelled('Change server', setup()))
+    await settle()
+    await pollTick()
+    expect(bridge.ops()).toEqual([
+      ['check-server', { name: 'local' }],
+      ['check-server', { name: 'lab' }],
+      ['change-agent', { id: 'action-items', server: 'lab', model: 'model-b', apply: false }],
+      ['change-agent', { id: 'action-items', server: 'lab', model: 'model-b', apply: true }],
+    ])
+    expect(bridge.ops().some(([op]) => op === 'enable-model-agent')).toBe(false)
+    expect(shown(agentPage())).toBe(true)
+    expect(document.activeElement).toBe(buttonLabelled('Change server', actions()))
+  })
+
+  it('a Claude Code server offers its three models; a Copilot server takes a typed name by its rule before anything runs', async () => {
+    const { bridge } = await openMade([server('local', { agents: ['action-items'] }), claudeServer('claude'), copilotServer('pilot')])
+    bridge.s.answers['check-server'] = (values) => (values['name'] === 'claude' ? checkedClaude() : values['name'] === 'pilot' ? checkedCopilot() : checked())
+    click(buttonLabelled('Change server', actions()))
+    await settle()
+    choose(select('server'), 'claude')
+    await settle()
+    expect(options()).toEqual(['Choose a model', 'haiku', 'sonnet', 'opus'])
+    choose(select('server'), 'pilot')
+    await settle()
+    const typedModel = setup().querySelector<HTMLInputElement>('.ms-model-text')!
+    expect(shown(typedModel)).toBe(true)
+    type(typedModel, '-bad')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe('A Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-".')
+    expect(bridge.ops().filter(([op]) => op === 'change-agent')).toEqual([])
+    type(typedModel, 'gpt-6-luna')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(bridge.ops().at(-1)).toEqual(['change-agent', { id: 'action-items', server: 'pilot', model: 'gpt-6-luna', apply: false }])
+  })
+
+  it('a refusal replaces the steps with its own words, as text, and offers only Back; nothing is applied', async () => {
+    const { bridge } = await openMade()
+    bridge.s.answers['change-agent'] = () => meshProcess.meshAnswer('plan', JSON.stringify({ applied: false, steps: [], refused: '<b>the description of action-items cannot be read</b>. Nothing changed.' }), 1) as Json
+    click(buttonLabelled('Change server', actions()))
+    await settle()
+    choose(select('model'), 'model-a')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    const refused = setup().querySelector<HTMLElement>('.ms-refused')!
+    expect(refused.textContent).toBe('<b>the description of action-items cannot be read</b>. Nothing changed.')
+    expect(refused.querySelector('b')).toBeNull()
+    expect(shown(buttonLabelled('Change server', setup()))).toBe(false)
+    expect(shown(buttonLabelled('Back', setup()))).toBe(true)
+    expect(bridge.ops().filter(([op, values]) => op === 'change-agent' && values['apply'] === true)).toEqual([])
+  })
+})
+
+describe('Change server starts on the current server and model (agent server and model)', () => {
+  const made = (runsOn: Json) => agent('action-items', { kind: 'added', where: 'local', endpoint: 'http://127.0.0.1:4430/', state: 'added', checkedAt: null, runsOn })
+  const options = () => [...select('model').options].map((o) => o.textContent)
+  async function change(agents: Json[], servers: Json[], answers: (values: Json) => Json = () => checked(), name = String(agents[0]!['name'])) {
+    const booted = await boot({ agents, available: [OFFERED['unslop']!], bridge: { servers } })
+    booted.bridge.s.answers['check-server'] = answers
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await enter()
+    click(card(name))
+    await settle()
+    click(buttonLabelled('Change server', agentPage().querySelector('.ms-foot')!))
+    await settle()
+    return booted
+  }
+
+  it('a built-in: its server and its model in the server\'s list are chosen, so Check runs without a choice', async () => {
+    const { bridge } = await change([on('unslop-code', { runsOn: { server: 'lab', model: 'model-b' } })], [server('local'), server('lab', { agents: ['unslop-code'] })])
+    expect(select('server').value).toBe('lab')
+    expect(select('model').value).toBe('model-b')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(bridge.ops().at(-1)).toEqual(['enable-model-agent', { agent: 'unslop-code', server: 'lab', model: 'model-b', apply: false }])
+  })
+
+  it('a made agent on Claude Code: its model among the three is chosen; another server starts with none, and coming back chooses it again', async () => {
+    await change([made({ server: 'claude', model: 'opus' })], [claudeServer('claude', { agents: ['action-items'] }), server('lab')],
+      (values) => (values['name'] === 'claude' ? checkedClaude() : checked()))
+    expect(select('server').value).toBe('claude')
+    expect(options()).toEqual(['Choose a model', 'haiku', 'sonnet', 'opus'])
+    expect(select('model').value).toBe('opus')
+    choose(select('server'), 'lab')
+    await settle()
+    expect(select('model').value).toBe('')
+    choose(select('server'), 'claude')
+    await settle()
+    expect(select('model').value).toBe('opus')
+  })
+
+  it('a current model the server does not list leaves the list unselected', async () => {
+    await change([made({ server: 'lab', model: 'model-z' })], [server('lab', { agents: ['action-items'] })])
+    expect(options()).toEqual(['Choose a model', 'model-a', 'model-b'])
+    expect(select('model').value).toBe('')
+  })
+
+  it('where the model is typed (a server that cannot be asked, or Copilot) the current model is the typed value', async () => {
+    await change([made({ server: 'lab', model: 'org/model:7b' })], [server('lab', { agents: ['action-items'] })], () => checked('unreachable'))
+    expect(shown(field('model'))).toBe(true)
+    expect(field('model')!.value).toBe('org/model:7b')
+  })
+
+  it('a Copilot server shows the current model in its field at once, before its check answers', async () => {
+    const booted = await boot({ agents: [made({ server: 'pilot', model: 'gpt-6-luna' })], available: [OFFERED['unslop']!], bridge: { servers: [copilotServer('pilot', { agents: ['action-items'] })] } })
+    booted.bridge.s.answers['check-server'] = () => checkedCopilot()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await enter()
+    click(card('action-items'))
+    await settle()
+    const release = booted.bridge.hold()
+    click(buttonLabelled('Change server', agentPage().querySelector('.ms-foot')!))
+    await settle()
+    expect([shown(field('model')), field('model')!.value]).toEqual([true, 'gpt-6-luna'])
+    release()
+    await settle()
+    expect(field('model')!.value).toBe('gpt-6-luna')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(booted.bridge.ops().at(-1)).toEqual(['change-agent', { id: 'action-items', server: 'pilot', model: 'gpt-6-luna', apply: false }])
   })
 })

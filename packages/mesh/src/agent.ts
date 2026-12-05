@@ -5,7 +5,9 @@
 // this process would otherwise refuse until it stopped), or after 30 idle minutes. A profile
 // names its model backend inline (`baseUrl`, `apiKey`) or by a model server's name (`server`, an
 // entry of mesh/servers.json, model servers step 1): such an agent also stops within a minute of
-// that entry changing or going, so its next call starts it with the new settings. An inline
+// that entry changing or going, so its next call starts it with the new settings. It also stops
+// within a minute of its profile naming another server or model (`meshctl enable --<agent> --server`,
+// the app's Change server), or going, so the next call starts it on those. An inline
 // profile's agent never reads servers.json. A server may be Claude Code on this Mac (`{ "kind":
 // "claude-code" }`): the agent then finds the claude program when it starts and makes each model
 // call by running it once (claude-post.ts) in the empty folder mesh/claude-cwd, with the model
@@ -48,7 +50,7 @@ type Backend = { baseUrl: string; apiKey?: KeySource } | { kind: ServerKindName;
  */
 const PLACEHOLDER_URL: Record<ServerKindName, string> = { 'claude-code': 'http://127.0.0.1:9/claude-code', copilot: 'http://127.0.0.1:9/copilot' }
 type Profile = BackendProfile & { skill: string; terms?: string[]; allowEmails?: string[]; customerPaths?: string[] }
-export type StopReason = 'mesh.json' | 'token' | 'server' | 'idle' | 'signal'
+export type StopReason = 'mesh.json' | 'token' | 'server' | 'profile' | 'idle' | 'signal'
 export type AgentOptions = {
   meshDir: string
   profile: string
@@ -209,6 +211,12 @@ function createBudget(file: string, now: () => number): { take(): boolean; spend
   }
 }
 
+/** The model server a profile names (backendOf checked its name), for its result: a run record keeps it beside the model. */
+const named = (p: object): { server?: string } => {
+  const server = (p as { server?: unknown }).server
+  return typeof server === 'string' ? { server } : {}
+}
+
 /** What a profile's agent needs once its profile, port and token are read. */
 type Context = { root: string; env: NodeJS.ProcessEnv; now: () => number; post?: Post; log: (entry: object) => void; claudePaths?: readonly string[]; copilotPaths?: readonly string[] }
 /** Per agent: parse its profile (first, so a bad profile is reported before the token), then build its skill. */
@@ -247,7 +255,7 @@ const AGENTS = {
             },
             rules: r, post, now, log, onState,
           })
-          return r.stale ? { ...result, skillStale: true } : result
+          return { ...result, ...named(profile), ...(r.stale ? { skillStale: true } : {}) }
         },
       })
     }
@@ -261,12 +269,18 @@ const AGENTS = {
       const { now, log } = c
       const { baseUrl, apiKey, post, kind } = transport(c, backend)
       const profile = { baseUrl, apiKey, model: p.model, sampling: kind === 'address' ? p.sampling : undefined }
-      return codeSkill({ run: (task, onState) => runCodeSlop(task, { profile, post, now, log, onState }) })
+      return codeSkill({ run: async (task, onState) => ({ ...await runCodeSlop(task, { profile, post, now, log, onState }), ...named(p) }) })
     }
   },
 } satisfies Record<string, AgentDef>
 export type AgentName = keyof typeof AGENTS
 export const isAgentName = (name: string): name is AgentName => Object.hasOwn(AGENTS, name)
+
+/** What the gate compares of a profile: the server it names and its model (a profile that is not JSON throws). */
+const choiceKey = (text: string): string => {
+  const p = JSON.parse(text) as { server?: unknown; model?: unknown } | null
+  return JSON.stringify([p?.server ?? null, p?.model ?? null])
+}
 
 export async function startAgent(o: AgentOptions): Promise<Agent> {
   const name = o.profile
@@ -282,7 +296,10 @@ export async function startAgent(o: AgentOptions): Promise<Agent> {
     named = { server, key: entryKey(entry) }
     return entry
   }
-  const build: ReturnType<AgentDef> = AGENTS[name](readPrivate(join(root, 'wrappers', `${name}.json`)), lookup)
+  const profileFile = join(root, 'wrappers', `${name}.json`)
+  const profileText = readPrivate(profileFile)
+  const build: ReturnType<AgentDef> = AGENTS[name](profileText, lookup)
+  const chosen = choiceKey(profileText)
   const tokenFile = join(root, 'tokens', name)
   const token = readPrivate(tokenFile).trim()
   if (!/^[\x21-\x7E]{32,}$/.test(token)) throw new ConfigError('the token must be at least 32 printable characters')
@@ -331,9 +348,14 @@ export async function startAgent(o: AgentOptions): Promise<Agent> {
         sameServer = false
       }
     }
+    let sameProfile = false
+    try {
+      sameProfile = choiceKey(readPrivate(profileFile)) === chosen
+    } catch {}
     if (!on) void stop('mesh.json')
     else if (!sameToken) void stop('token')
     else if (!sameServer) void stop('server')
+    else if (!sameProfile) void stop('profile')
     else if (server.idleMs() >= IDLE_MS) void stop('idle')
   })
   return { port, exited, stop }

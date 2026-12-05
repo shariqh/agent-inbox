@@ -134,7 +134,8 @@ writer of the mesh folder, with all of its own checks.
   `check-agent { address, token? }` (`add <address> [--token-file <path>] --json`: add's dry run
   with no `--id`; it takes no `apply` and never writes), `add-agent { address, id, pin, token? }`
   (`add <address> --id <id> [--token-file <path>] --expect-pin <pin> --json`, never `--move`) and
-  `remove-agent { id }` (`remove <id> --json`). Main checks every value before anything runs: exactly
+  `remove-agent { id }` (`remove <id> --json`), and `change-agent { id, server, model }` (`change <id>
+  --server <name> --model <model> --json`: a made agent's model server and model). Main checks every value before anything runs: exactly
   the operation's keys, a server name `^[a-z0-9][a-z0-9-]{0,39}$`, a model
   `^[A-Za-z0-9._:/-]{1,64}$`, an `http:` or `https:` URL with no credentials, space or control
   character and at most 2048 characters, `apply` a boolean, and no value starting with `-`. The

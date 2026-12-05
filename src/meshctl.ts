@@ -40,6 +40,8 @@
 //   meshctl remove <id> [--json] [--apply]   take an added agent out again
 //   meshctl new <id> --from <card file> [--try <file>] [--checkout <path>] [--json] [--apply]
 //                                            make an agent from a card file (src/mesh-made.ts)
+//   meshctl change <id> --server <name> [--model <model>] [--json] [--apply]
+//                                            a made agent's model server and model
 //   meshctl key create|show|rotate|retire <agent> [--apply]
 //                                            an agent's card-signing key (src/mesh-keys.ts, #536)
 //   meshctl call <id> [--skill <s>] [--json] [--report <file>] [--timeout <s>] < request
@@ -125,6 +127,7 @@ const USAGE = `usage: agent-inbox-meshctl status
        agent-inbox-meshctl add <card-url> --move <id> [--token-file <path>] [--key-thumbprint <t>] [--expect-pin <sha256>] [--json] [--apply]
        agent-inbox-meshctl remove <id> [--json] [--apply]
        agent-inbox-meshctl new <id> --from <card file> [--try <file>] [--checkout <path>] [--json] [--apply]
+       agent-inbox-meshctl change <id> --server <name> [--model <model>] [--json] [--apply]
        agent-inbox-meshctl key create|show|rotate|retire <agent> [--apply]
        agent-inbox-meshctl call <id> [--skill <skill>] [--json] [--report <file>] [--timeout <s>] < request
        agent-inbox-meshctl check <card-url> [--level local|publishable] [--strict] [--json] [--token-file <path> [--send <file>]]
@@ -142,8 +145,8 @@ const USAGE = `usage: agent-inbox-meshctl status
        agent-inbox-meshctl server remove <name> [--apply]
        agent-inbox-meshctl server check <name> [--json]
 
-Without --apply, enable, disable, add, new, remove, forget-runs, skills, key and server add|set|remove are dry runs: they print what they would do.
-enable, disable, add, remove and server add|set|remove also take --json: they print one JSON object,
+Without --apply, enable, disable, add, new, change, remove, forget-runs, skills, key and server add|set|remove are dry runs: they print what they would do.
+enable, disable, add, change, remove and server add|set|remove also take --json: they print one JSON object,
 { "applied", "steps", "refused"?, "notes"? }, each step its first line as the text prints it;
 add's also has "card", the card's summary as cleaned fields (docs/mesh-call.md); new takes --json too, with the same "card".
 The Agents view is always on, so enable --agents-view writes nothing.
@@ -207,6 +210,9 @@ each request to that model server with the instructions. A dry run shows its car
 <file> sends the sample and the instructions to the server and prints the answer; --apply writes its
 description, token and start profile, starts it, and adds it as add would. call starts it when it is
 not running; remove takes it out with its files (docs/made-agents.md).
+change <id> --server <name> [--model <model>] gives a made agent another model server or model, by
+new's rules for the card file: it rewrites only those two in its description, under the setup lock.
+A running agent stops within a minute, and its next call starts it on the new settings.
 key create|show|rotate|retire <agent> manages <mesh dir>/mesh/keys/<agent>.jwk, the agent's
 card-signing key (0600, never printed; show prints the public key and its thumbprint).
 call sends one request to an added agent: it checks the card pin and, on loopback, the agent's
@@ -642,11 +648,11 @@ function keyFileRefusal(path: string): string | undefined {
 }
 
 /**
- * Whether a command takes --json for a plan (D6): enable, disable, remove and server add|set|remove.
+ * Whether a command takes --json for a plan (D6): enable, disable, remove, change and server add|set|remove.
  * add takes it too, in runAdd (it is async, and this path answers add with 4).
  */
 const wantsPlan = (argv: string[]): boolean => argv.includes('--json')
-  && (argv[0] === 'enable' || argv[0] === 'disable' || argv[0] === 'remove' || (argv[0] === 'server' && ['add', 'set', 'remove'].includes(argv[1] ?? '')))
+  && (argv[0] === 'enable' || argv[0] === 'disable' || argv[0] === 'remove' || argv[0] === 'change' || (argv[0] === 'server' && ['add', 'set', 'remove'].includes(argv[1] ?? '')))
 
 export function runMeshctl(argv: string[], io: MeshctlIo = {}): number {
   const json = wantsPlan(argv) ? planCapture(io) : undefined
@@ -716,6 +722,7 @@ function meshctl(argv: string[], io: MeshctlIo, plan?: Plan): number {
     if (rest[0] === 'help' || rest[0] === '--help') { out(KEY_USAGE); return 0 }
     return runKey(rest, { dir: resolve(meshDir(env, home)), show: (path) => shown(path, home), out, err })
   }
+  if (command === 'change') return changeAgent(rest, { env, home, out, err }, plan)
   const flags = new Set<string>()
   const values = new Map<string, string>()
   // `server` reads its own arguments (below)
@@ -2228,6 +2235,88 @@ async function newAgent(args: string[], io: MeshctlIo, plan?: Plan, parsed?: { a
 
 /** A failed step of new's --apply, in words for the person. */
 class StepFailure extends Error {}
+
+/**
+ * `change <id> --server <name> [--model <model>] [--json] [--apply]`: a made agent's model server and
+ * model. It rewrites only those two keys of the agent's description, by new's card rule (a model is
+ * needed unless the server is Claude Code on this Mac, where it is sonnet when left out), and holds
+ * the setup lock while it does. The runner reads its description when it starts, and its gate stops
+ * it within a minute of the description changing; the next call starts it on the new settings.
+ */
+function changeAgent(args: string[], io: { env: NodeJS.ProcessEnv; home: string; out: (text: string) => void; err: (text: string) => void }, plan?: Plan): number {
+  const { env, home, out, err } = io
+  const usage = (): number => { err(USAGE); return 2 }
+  const refuse = (reason: string): number => { err(`Refused: ${reason}. Nothing changed.\n`); return 1 }
+  let id: string | undefined
+  const values = new Map<string, string>()
+  let apply = false
+  let asJson = false
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '--apply' && !apply) apply = true
+    else if (arg === '--json' && plan && !asJson) asJson = true
+    else if (arg === '--server' || arg === '--model') {
+      const value = args[++i]
+      if (value === undefined || values.has(arg)) return usage()
+      values.set(arg, value)
+    } else if (!arg.startsWith('-') && id === undefined) id = arg
+    else return usage()
+  }
+  const server = values.get('--server')
+  if (id === undefined || server === undefined) return usage()
+  if (BUILT_IN_AGENTS.includes(id)) {
+    return refuse((LOCAL_AGENTS as readonly string[]).includes(id)
+      ? `${id} is a built-in agent: meshctl enable --${id} --server <name> --model <model> changes its server`
+      : `${id} is a built-in agent, and it runs on no model server here`)
+  }
+  const idBad = idRefusal(id)
+  if (idBad) return refuse(idBad)
+  const lock = apply ? holdSetupLock(env, home) : undefined
+  if (lock && 'refused' in lock) return refuse(lock.refused)
+  try {
+    const dir = resolve(meshDir(env, home))
+    const file = meshFile(dir)
+    const name = shown(file, home)
+    const existing = readMesh(file)
+    if (existing.kind === 'refused') return refuse(`${name} ${existing.reason}`)
+    const agents = existing.kind === 'present' ? objectOf(existing.doc['agents']) ?? {} : {}
+    if (!Object.hasOwn(agents, id)) return refuse(`${id} is not in ${name}: meshctl new makes an agent`)
+    const entry = addedEntry(id, agents[id])
+    if (entry === undefined) return refuse(`agents.${id} was not written by meshctl add, so change leaves it alone`)
+    if (entry === 'invalid') return refuse(`the entry for ${id} breaks meshctl add's rules: remove it and add it again`)
+    const paths = madePaths(dir, id)
+    if (!exists(paths.description) && madeProfile(dir, id) === 'missing') return refuse(`${id} was added by its card address: it runs elsewhere, so it has no model server here`)
+    const stored = madeDescription(dir, id)
+    if (typeof stored !== 'object') return refuse(`the description of ${id} ${stored === 'missing' ? 'is missing' : 'cannot be read or breaks the rule'}: meshctl remove ${id} --apply, then make it again`)
+    const servers = readServers(dir)
+    if (servers.kind === 'refused') return refuse(`${shown(serversFile(dir), home)} ${SERVERS_REASONS[servers.reason]}`)
+    const old = stored.card
+    // new's card rule, on the stored card with the server and model given
+    const model = values.get('--model')
+    const read = parseMadeCard(JSON.stringify({ name: old.name, description: old.description, instructions: old.instructions, server, ...(model === undefined ? {} : { model }) }), id, serverKinds(dir))
+    if ('refused' in read) return refuse(read.refused)
+    const card = read.card
+    if (card.server === old.server && card.model === old.model) {
+      out(`${id} already runs on the server ${card.server} with the model ${card.model}. Nothing to do.\n`)
+      return 0
+    }
+    const what = [
+      ...(card.server === old.server ? [] : [`the server ${old.server} to ${card.server}`]),
+      ...(card.model === old.model ? [] : [`the model ${old.model} to ${card.model}`]),
+    ].join(' and ')
+    const after = `A running ${id} stops within a minute, and its next call starts it on the new server and model.`
+    const description = shown(paths.description, home)
+    return runSteps([{
+      dry: `Would change the description ${description}: ${what}; its instructions stay as they are and are not printed. ${after}`,
+      run: () => {
+        writeAtomic(paths.description, `${JSON.stringify({ schema: 1, ...card }, null, 2)}\n`, 0o600)
+        return `Changed ${description}: ${what}. ${after}`
+      },
+    }], apply, out, err, `${description} was not changed.`, plan)
+  } finally {
+    if (lock && !('refused' in lock)) lock.release()
+  }
+}
 
 /**
  * `check` (#538), and `check <id>` (Agent cards step 1, D6): an added agent's id stands for its

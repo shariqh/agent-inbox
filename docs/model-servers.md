@@ -54,9 +54,11 @@ opens). A server at an address takes a name, an
 address and either no key or a key file picked in the app's own file dialog (the app keeps the
 file's path in the main process; the page sees only its name). A key from a command or a variable
 is added with `meshctl`. **Make it a server** turns an agent's inline settings into a server
-(`server add --from <agent> --move`). Setting up unslop-code, or **Change server** on its page,
-picks a server and a model from the server's own list. The commands below stay the way to do
-everything else.
+(`server add --from <agent> --move`). Setting up unslop-code, or **Change server** on its page or on
+the page of an agent made on this Mac ([docs/made-agents.md](made-agents.md#change-its-server-and-model)),
+picks a server and a model from the server's own list. Each of those pages says what the agent runs
+on, for example `Runs on studio · sonnet`, and **Change server** opens with that server and model
+chosen (a model the server does not list leaves its list unchosen). The commands below stay the way to do everything else.
 
 A [Claude Code](#claude-code-on-this-mac) server takes only a name; the page says `Uses the Claude
 Code you are signed in to. No key to enter.`, and Save runs `server add <name> --claude-code`, a dry
@@ -90,8 +92,8 @@ shows the field to type the model's name at once, without waiting for the check,
 model’s name as Copilot shows it under /model. Each call is billed to your Copilot plan.` under it,
 and the check's words too when the check fails. A name that breaks Copilot's rule is refused on the
 page before any command runs, an empty field included: `A Copilot model name is 1 to 64 letters,
-digits, ".", "_", ":", "/" or "-", and does not start with "-".` The field starts empty, also when
-the agent already uses that server, because the app is not told an agent's current model.
+digits, ".", "_", ":", "/" or "-", and does not start with "-".` On **Change server** to the server
+the agent uses now, the field holds the model it uses now; otherwise it starts empty.
 
 ### A key the app cannot read
 
@@ -123,11 +125,15 @@ A local agent's profile (`<mesh dir>/mesh/wrappers/unslop.json` or `unslop-code.
 either `"server": "<name>"` or its own inline `baseUrl` (with an optional `apiKey`), never both.
 A profile with both, or with neither, is refused when the agent starts, with a message that names
 the profile and the rule. `model`, `sampling` and the other keys stay in the profile as before.
-Inline profiles keep working exactly as they did.
+Inline profiles keep working exactly as they did. An agent made with `meshctl new` names its server
+and model in its description instead; `meshctl change <id> --server <name> --model <model>` changes
+them ([docs/made-agents.md](made-agents.md#change-its-server-and-model)).
 
 The agent reads the server's entry when it starts. Every minute it reads the entry again; when
 the entry changed or is gone, it stops (its log says `stopped (server)`), and the next call starts
-it with the new settings. An agent with an inline profile never reads `servers.json`.
+it with the new settings. It reads its profile again too: when the profile names another
+server or model (`meshctl enable --<agent> --server <name> --model <model>`, or **Change server** in
+the app), it stops (`stopped (profile)`), and the next call starts it on those. An agent with an inline profile never reads `servers.json`.
 
 ## The commands
 

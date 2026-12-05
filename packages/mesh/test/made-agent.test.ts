@@ -420,6 +420,26 @@ describe('the review round: limits, words and screens (F4, F5, F7, F8, T1, T8)',
 })
 
 describe('serving a made agent (D2)', () => {
+  it('every result names the model server and model that ran it, in A2A metadata under the profile extension, never in the answer', async () => {
+    const PROFILE_URI = 'https://shariqh.github.io/agent-inbox/ext/profile/v1'
+    const ran = { [PROFILE_URI]: { server: 'box', model: 'chat-long' } }
+    const fake = await fakeServer('- Send the notes [Sam]')
+    const dir = meshHome(fake.url)
+    const port = await freePort()
+    madeFiles(dir, port, { ...EXAMPLE, server: 'box', model: 'chat-long' })
+    const agent = spawnTs(RUNNER, ['--id', ID], { AGENT_INBOX_MESH_DIR: dir })
+    await vi.waitFor(() => expect(agent.stderr()).toContain('listening'), { timeout: 15_000 })
+    const done = await post(port, send('Sam sends the notes.'))
+    expect(done.result.task.artifacts[0].parts).toEqual([{ text: '- Send the notes [Sam]', mediaType: 'text/plain' }])
+    expect(done.result.task.artifacts[0].metadata).toEqual(ran)
+    const screened = await post(port, send('token sk-ant-api03-abcdefghijklmnopqrstuvwxyz here'))
+    expect([screened.result.task.status.state, screened.result.task.status.message.metadata]).toEqual(['TASK_STATE_REJECTED', ran])
+    fake.mode('503')
+    const busy = await post(port, send('notes'))
+    expect(busy.result.task.status.message.metadata).toEqual(ran)
+    expect(JSON.stringify([done, screened, busy])).not.toMatch(/127\.0\.0\.1|apiKey|baseUrl/)
+  }, 30_000)
+
   it('serves before its mesh.json entry exists, proves its token, answers 64 KiB of text, and keeps every canary out of stderr and the log', async () => {
     const canary = `Mc${randomBytes(6).toString('hex')}`
     const fake = await fakeServer(`answer ${canary}`)
@@ -483,7 +503,7 @@ describe('serving a made agent (D2)', () => {
     expect((await run(['--id', 'unslop'], { AGENT_INBOX_MESH_DIR: dir })).code).toBe(1)
   })
 
-  it('the gate: no entry stops it at the first tick; the entry on another port, a new token or a changed server stop it; so do idle minutes', async () => {
+  it('the gate: no entry stops it at the first tick; the entry on another port, a new token, a changed server or a changed description stop it; so do idle minutes', async () => {
     const fake = await fakeServer()
     const start = async (setup: (dir: string, port: number) => void, idle?: number): Promise<{ child: Child; dir: string; port: number }> => {
       const dir = meshHome(fake.url)
@@ -502,9 +522,12 @@ describe('serving a made agent (D2)', () => {
     expect(await stopped((await start((dir, port) => setEntry(dir, ID, port + 1))).child)).toBe('mesh.json')
     expect(await stopped((await start((dir) => privateFile(join(dir, 'mesh', 'tokens', ID), `${'z9'.repeat(20)}\n`))).child)).toBe('token')
     expect(await stopped((await start((dir) => privateFile(join(dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { box: { baseUrl: 'http://127.0.0.1:10' }, claude: { kind: 'claude-code' } } })))).child)).toBe('server')
+    // meshctl change: another model, or another server, in its description
+    expect(await stopped((await start((dir) => privateFile(join(dir, 'mesh', 'agents', `${ID}.json`), JSON.stringify({ schema: 1, ...EXAMPLE, server: 'box', model: 'other-model' })))).child)).toBe('description')
+    expect(await stopped((await start((dir) => privateFile(join(dir, 'mesh', 'agents', `${ID}.json`), JSON.stringify({ schema: 1, ...EXAMPLE, server: 'claude', model: 'sonnet' })))).child)).toBe('description')
     expect(await stopped((await start(() => {}, 300)).child)).toBe('idle')
-    // with nothing changed and the default idle limit it keeps serving
-    const kept = await start(() => {})
+    // with nothing changed (its description written again as it was) and the default idle limit it keeps serving
+    const kept = await start((dir) => privateFile(join(dir, 'mesh', 'agents', `${ID}.json`), JSON.stringify({ schema: 1, ...EXAMPLE, server: 'box', model: 'chat-long' }, null, 2)))
     await new Promise((resolve) => setTimeout(resolve, 600))
     expect(kept.child.child.exitCode).toBeNull()
     expect((await post(kept.port, send('notes'))).result.task.status.state).toBe('TASK_STATE_COMPLETED')
@@ -738,6 +761,28 @@ describe('made end to end: meshctl new, call and remove with the real runner (D3
     }
     expect(done, 'the runner bound the port before the listener three times').toBe(true)
   }, 120_000)
+
+  it('meshctl change: the description names the new server and model, and the runner the next call starts sends that model', async () => {
+    const t = await setup()
+    privateFile(join(t.dir, 'mesh', 'servers.json'), JSON.stringify({ schema: 1, servers: { box: { baseUrl: t.fake.url }, lab: { baseUrl: t.fake.url } } }))
+    expect((await t.newAgent([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    expect((await t.call('Sam sends the notes.')).code).toBe(0)
+    expect(t.fake.bodies.at(-1)!.model).toBe('chat-long')
+    const changed = t.ctl('change', ID, '--server', 'lab', '--model', 'coder-next', '--apply')
+    expect([changed.code, changed.err]).toEqual([0, ''])
+    expect(JSON.parse(readFileSync(join(t.dir, 'mesh', 'agents', `${ID}.json`), 'utf8'))).toMatchObject({ server: 'lab', model: 'coder-next' })
+    expect(t.ctl('status').out).toContain('made here, on the server lab with the model coder-next.')
+    // its gate stops it within a minute; this test stops it now, so the next call starts the new one
+    for (const pid of readFileSync(join(t.home, 'pids'), 'utf8').split('\n').filter(Boolean).map(Number)) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+    const port = (JSON.parse(readFileSync(join(t.dir, 'mesh', 'wrappers', `${ID}.json`), 'utf8')) as { port: number }).port
+    await vi.waitFor(async () => expect(await new Promise((resolve) => { const s = createNetServer(); s.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => s.close(() => resolve(true))) })).toBe(true), { timeout: 10_000 })
+    const r = await t.call('Sam sends the notes.')
+    expect([r.code, r.err]).toEqual([0, `meshctl call: ${ID}: starting the agent\n`])
+    expect(t.fake.bodies.at(-1)!.model).toBe('coder-next')
+    // each run's record names the server and model the runner reported for it
+    const { readRuns } = (await import(ROOT('mesh-runs.ts'))) as { readRuns: (dir: string, agent: string, now: number) => { runs: Json[] } }
+    expect(readRuns(t.dir, ID, Date.now()).runs.map((run) => [run['server'], run['model']]).sort()).toEqual([['box', 'chat-long'], ['lab', 'coder-next']])
+  }, 60_000)
 
   it('a signing key made after the agent changes its card: call exits 16 and says to remove and make it again (T5)', async () => {
     const t = await setup()

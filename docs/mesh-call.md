@@ -430,10 +430,16 @@ matches.
 ## What this Mac keeps
 
 Each call that got past the entry check appends one run record to
-`<mesh dir>/mesh/runs/<id>-<date>.jsonl`, kept 30 days: the common fields only (`v`, `id`,
+`<mesh dir>/mesh/runs/<id>-<date>.jsonl`, kept 30 days: the common fields (`v`, `id`,
 `agent` = the id, `op` = `call`, `at`, `ms`, `exit`, `signal`, `outcome`, `reason`, `task`), with
-`reason` from this client's own fixed words, never the agent's. No request, result, card text or
-token is recorded. The Agents home does not show added agents' runs yet.
+`reason` from this client's own fixed words, never the agent's. For an agent made on this Mac
+([docs/made-agents.md](made-agents.md)) it also keeps `server` and `model`: the names of the model
+server and model the agent reported for that run, in A2A metadata under the profile extension
+(`https://shariqh.github.io/agent-inbox/ext/profile/v1`: `{ "server", "model" }`, on the result's
+artifact or its final status message). Each is kept only when it fits its name rule (the server's is
+`servers.json`'s); call never reads that metadata from an agent added by its card address. No request,
+result, card text, address, key or token is recorded. The agent's page shows the runs in its Run
+history, with `<server> · <model>` on each run that names them.
 `npm run meshctl -- forget-runs --id <id> --apply` deletes one agent's records now (`--all` every
 agent's), and `meshctl remove <id> --apply` deletes them with the entry, so an agent added later
 under the same id starts with no history.

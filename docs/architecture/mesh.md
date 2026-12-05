@@ -175,8 +175,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `size + line` would pass 256 KiB. Network-mounted mesh dirs are unsupported for run history. A
   record is a closed schema with fixed vocabularies and patterns (§5.4; one rule table serves the
   builder and the validator): `v`, `id`, `agent`, `op`, `at` (the end), `ms`, `exit`, `signal`,
-  `outcome`, `reason`, `classes`, `task`; for unslop `status`, `bytesIn`, `attempts`, `model`,
-  `rules`, `timing`, `warnings`, and for both model agents what the run spent: `calls` (0 to
+  `outcome`, `reason`, `classes`, `task`; for unslop `status`, `bytesIn`, `attempts`, `server`, `model`,
+  `rules`, `timing`, `warnings` (unslop-code's likewise hold `server` beside `model`: the model server
+  the profile names, which the agent adds to its result; servers.json's name rule; none for an inline
+  profile), and for both model agents what the run spent: `calls` (0 to
   100 000), `tokensIn` and `tokensOut` (0 to 10^12), copied from the result's `calls` and
   `tokens { in, out }` and dropped together, first, when a record would pass the line cap; for request-post `phase`, `created`, `throughGo`, `fields`, and
   `channels` and `brand` on exit 0 only. Never text, a prompt, a query, an answer, a title, a
@@ -1329,11 +1331,14 @@ a changed card).
   0600); one it cannot write makes the exit 13. `state` sits outside the frame, so the client
   keeps only A2A 1.0's `TASK_STATE_*` names and ignores any other string an agent sends. stdout gets the frame only on 0.
 - **Run records.** `runClient('call', …)` appends one record per call under the id: `mesh-runs.ts`
-  takes any id that fits `add`'s id rule as kind `added`, with the common fields only, `op`
+  takes any id that fits `add`'s id rule as kind `added`, with the common fields, `op`
   always `call`, the outcomes of the exit table (16 is `card-changed`) and `reason` from the
-  client's own fixed words. The day file is `<id>-<date>.jsonl`; `pruneRuns()` without a list
-  now expires every agent's files, added ones included. The viewer does not read added agents'
-  records yet (`readRuns` would accept them; no UI here). `remove <id>` deletes them with the
+  client's own fixed words, plus, for a made agent only, the `server` and `model` it reported for
+  that run (A2A metadata under the profile extension on the artifact or the final status message,
+  which the kit's `RunResult.metadata` carries; one server per run, so a card served by several
+  servers later needs no new field). The day file is `<id>-<date>.jsonl`; `pruneRuns()` without a list
+  now expires every agent's files, added ones included. An agent's page reads them in its Run history,
+  with `<server> · <model>` on each run that names them. `remove <id>` deletes them with the
   entry, `forget-runs --id <id>` on their own, and `forget-runs --all` with every other agent's.
 - **Tests:** `test/mesh-call.test.ts` runs the client against a fake agent built from the
   web-search conformance fixtures (card, recorded streams, `GetTask`, `SendMessage` answers):

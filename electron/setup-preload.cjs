@@ -481,6 +481,7 @@ const MESH_OPERATIONS = Object.freeze({
   'check-agent': ['address', 'token'],
   'add-agent': ['address', 'id', 'pin', 'apply', 'token'],
   'remove-agent': ['id', 'apply'],
+  'change-agent': ['id', 'server', 'model', 'apply'],
 })
 const MESH_REASONS = new Set([
   'unavailable', 'invalid', 'handle', 'busy', 'setup', 'updating', 'quitting',

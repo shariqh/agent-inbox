@@ -189,6 +189,46 @@ describe('a profile that names a model server (model servers D2, D3)', () => {
     }
   })
 
+  it('the gate stops it with "profile" when its profile names another server or model (Change server), and not when it is written again unchanged', async () => {
+    const changes: Array<[string, AgentName, (dir: string, skill: string) => void]> = [
+      ['model', 'unslop-code', (dir) => profile(dir, 'unslop-code', { server: 'box', model: 'coder-next-2' })],
+      ['server', 'unslop-code', (dir) => profile(dir, 'unslop-code', { server: 'other', model: 'coder-next' })],
+      ['model left out', 'unslop-code', (dir) => profile(dir, 'unslop-code', { server: 'box' })],
+      ['unslop model', 'unslop', (dir, skill) => profile(dir, 'unslop', { skill, server: 'box', model: 'chat-short' })],
+      ['inline to a server', 'unslop', (dir, skill) => profile(dir, 'unslop', { skill, server: 'other', model: 'coder-next' })],
+      ['profile gone', 'unslop-code', (dir) => unlinkSync(join(dir, 'mesh', 'wrappers', 'unslop-code.json'))],
+    ]
+    for (const [what, name, change] of changes) {
+      const { dir, skill } = await home(name)
+      servers(dir, { box: { baseUrl: backendUrl, apiKey: { env: 'BOX_KEY' } }, other: { baseUrl: 'https://other.example' } })
+      const first = what === 'inline to a server' ? { baseUrl: backendUrl, apiKey: { env: 'BOX_KEY' }, model: 'coder-next' } : { server: 'box', model: name === 'unslop' ? 'chat-long' : 'coder-next' }
+      profile(dir, name, { ...(name === 'unslop' ? { skill } : {}), ...first })
+      const a = await agent(dir, name)
+      // the same server and model written again, with another key changed: it keeps running
+      profile(dir, name, { ...(name === 'unslop' ? { skill } : {}), ...first, _about: 'rewritten', sampling: { temperature: 0.1 } })
+      a.tick()
+      expect(await settled(a.exited), what).toBe(false)
+      change(dir, skill)
+      a.tick()
+      expect(await a.exited, what).toBe('profile')
+    }
+  })
+
+  it('its result names the server and model that ran it (a run record keeps them); an inline profile\'s names its model only', async () => {
+    const dataOf = (task: any) => [...(task.artifacts ?? []).flatMap((a: any) => a.parts), ...(task.status?.message?.parts ?? [])].find((p: any) => p.data)?.data
+    const { dir, port } = await home('unslop-code')
+    servers(dir, { box: { baseUrl: backendUrl, apiKey: { env: 'BOX_KEY' } } })
+    profile(dir, 'unslop-code', { server: 'box', model: 'coder-next' })
+    await agent(dir, 'unslop-code')
+    expect(dataOf(await cleanOne(port))).toMatchObject({ server: 'box', model: 'coder-next' })
+    const inline = await home('unslop-code')
+    profile(inline.dir, 'unslop-code', { baseUrl: backendUrl, apiKey: { env: 'BOX_KEY' }, model: 'coder-next' })
+    await agent(inline.dir, 'unslop-code')
+    const data = dataOf(await cleanOne(inline.port))
+    expect(data).toMatchObject({ model: 'coder-next' })
+    expect(data).not.toHaveProperty('server')
+  })
+
   it('an inline profile\'s agent never reads servers.json: one that would be refused changes nothing', async () => {
     for (const agentName of ['unslop', 'unslop-code'] as const) {
       const { dir, skill } = await home(agentName)

@@ -5,6 +5,8 @@
 // page title. Click-driven only: keys and hashes are in test/dom/agent-cards-keys.test.ts and
 // agent-cards-links.test.ts.
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type Database from 'better-sqlite3'
 import { bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
 import { agent, fakeMesh } from './agent-cards-fake.js'
@@ -136,5 +138,63 @@ describe('the agent’s name on its page', () => {
     expect(head.querySelector('.map-badge')?.textContent).toBe('Built in')
     // no extra heading on the page: the title is the one heading that names the agent
     expect(page().querySelector('h1, h2')).toBeNull()
+  })
+})
+
+describe('what the agent runs on (agent server and model)', () => {
+  const runs = () => page().querySelector<HTMLElement>('.map-runs')
+  const made = (over: Record<string, unknown> = {}) => agent('action-items', {
+    kind: 'added', where: 'local', endpoint: 'http://127.0.0.1:4430/', state: 'added', checkedAt: null, checkNote: 'The app does not check added agents. meshctl check action-items does.',
+    runsOn: { server: 'studio', model: 'chat-long' }, ...over,
+  })
+
+  it('a built-in on a model server: one line, its server and model; on its own address and key it says so', async () => {
+    await enter([builtIn('unslop', { runsOn: { server: 'studio', model: 'chat-long' } }), agent('unslop-code', { endpoint: 'http://127.0.0.1:4421', runsOn: { server: null, model: 'coder-next' } })])
+    await open('unslop')
+    expect(runs()?.textContent).toBe('Runs on studio · chat-long')
+    expect(visible(runs())).toBe(true)
+    click(page().querySelector('.map-back'))
+    await settle()
+    await open('unslop-code')
+    expect(runs()?.textContent).toBe('Runs on its own server settings · coder-next')
+  })
+
+  it('a made agent: the server and model of its description', async () => {
+    await enter([made({ runsOn: { server: 'claude', model: 'sonnet' } })])
+    await open('action-items')
+    expect(runs()?.textContent).toBe('Runs on claude · sonnet')
+    expect(visible(runs())).toBe(true)
+  })
+
+  it('an agent added by its card address and request-post run elsewhere: the host they run at', async () => {
+    await enter([echo(), builtIn('request-post', { where: 'tailnet', endpoint: 'https://svc.tailnet-example.ts.net' })])
+    await open('echo')
+    expect(runs()?.textContent).toBe('Runs at agent.example.com')
+    click(page().querySelector('.map-back'))
+    await settle()
+    await open('request-post')
+    expect(runs()?.textContent).toBe('Runs at svc.tailnet-example.ts.net')
+  })
+
+  it('a local built-in whose profile could not be read has no line, and it leaves the layout', async () => {
+    await enter([builtIn('unslop')])
+    await open('unslop')
+    expect(runs()?.textContent).toBe('')
+    expect(visible(runs())).toBe(false)
+    const css = readFileSync(resolve(__dirname, '../../public/style.css'), 'utf8')
+    expect(css.split('}').find((rule) => rule.includes('.map-runs[hidden]'))).toMatch(/\{ display: none;\s*$/)
+  })
+
+  it('names from the body are text only, and a change repaints the same line in place', async () => {
+    const fake = await enter([made({ runsOn: { server: '<img src=x onerror=alert(1)>', model: 'm' } })])
+    await open('action-items')
+    const line = runs()!
+    expect(line.textContent).toBe('Runs on <img src=x onerror=alert(1)> · m')
+    expect(line.querySelector('img')).toBeNull()
+    fake.s.body = { on: true, agents: [made({ runsOn: { server: 'claude', model: 'haiku' } })], others: 0 }
+    await pollTick()
+    await settle()
+    expect(runs()).toBe(line)
+    expect(line.textContent).toBe('Runs on claude · haiku')
   })
 })

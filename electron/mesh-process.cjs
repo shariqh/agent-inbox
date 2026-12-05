@@ -272,6 +272,11 @@ const OPERATIONS = Object.freeze({
     argv: (v, file) => ['add', v.address, '--id', v.id, ...tokenArgs(v.token, file), '--expect-pin', v.pin, '--json'],
   },
   'remove-agent': { kind: 'plan', required: ['id', 'apply'], argv: (v) => ['remove', v.id, '--json'] },
+  // a made agent's model server and model (meshctl change), always both; the command refuses any other agent
+  'change-agent': {
+    kind: 'plan', required: ['id', 'server', 'model', 'apply'],
+    argv: (v) => ['change', v.id, '--server', v.server, '--model', v.model, '--json'],
+  },
 })
 
 function keyArgs(key, file) {

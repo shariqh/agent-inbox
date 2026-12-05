@@ -2118,7 +2118,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 }
 .agent-cards-home[hidden], .agent-cards-agent[hidden], .agent-cards-off[hidden], .agent-cards-setup[hidden] { display: none; }
 .agent-cards-off { margin: 0; color: var(--app-muted); }
-.ma-stale[hidden], .ma-others[hidden], .ma-line[hidden], .ma-fix[hidden], .ma-json[hidden], .map-usage[hidden], .map-lastrun[hidden], .ma-grid[hidden], .ma-empty[hidden] { display: none; }
+.ma-stale[hidden], .ma-others[hidden], .ma-line[hidden], .ma-fix[hidden], .ma-json[hidden], .map-usage[hidden], .map-runs[hidden], .map-lastrun[hidden], .ma-grid[hidden], .ma-empty[hidden] { display: none; }
 .ma-head { display: flex; align-items: baseline; gap: 10px; padding: 0 4px; }
 .ma-title-text { margin: 0; color: var(--app-text); font-size: 17px; font-weight: 600; }
 .ma-count, .ma-checked { color: var(--app-text-soft); font-size: 12.5px; }
@@ -2192,8 +2192,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .map-status { color: var(--app-muted); }
 .map-checked { color: var(--app-text-soft); font-size: 11.5px; }
 .map-refresh { padding: 3px 9px; border: 1px solid var(--app-border); border-radius: 7px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: 11.5px; font-weight: 650; cursor: pointer; }
-#agentPage > .ma-fix, .map-note, .map-gone, #agentPage > .ma-stale, .map-usage, .map-lastrun { margin: 8px 0 0; font-size: 12px; }
-.map-note, .map-gone, .map-usage, .map-lastrun { color: var(--app-muted); }
+#agentPage > .ma-fix, .map-runs, .map-note, .map-gone, #agentPage > .ma-stale, .map-usage, .map-lastrun { margin: 8px 0 0; font-size: 12px; }
+.map-runs, .map-note, .map-gone, .map-usage, .map-lastrun { color: var(--app-muted); }
 .map-gone[hidden], .map-panel[hidden] { display: none; }
 .map-tabs { display: flex; gap: 4px; margin: 14px 0 0; border-bottom: 1px solid var(--app-border); }
 .map-tab { padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--app-muted); font: inherit; cursor: pointer; }

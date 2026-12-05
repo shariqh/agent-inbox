@@ -5,7 +5,8 @@
 // shared runner in packages/mesh. This module holds the card file rule (D1), which packages/mesh's
 // src/made-card.ts repeats for the runner (the shared cases in test/fixtures/made-agents/ hold both
 // to the same verdicts in the same words), and the readers status, remove, server and call use.
-// Node core and the config reader only; only meshctl imports it.
+// Node core and the config reader only; meshctl imports it, and the viewer's agent list
+// (src/mesh-agents.ts), which keeps only a made agent's server and model.
 import { join } from 'node:path'
 import { COPILOT_MODEL_RULE, SERVER_NAME, kindOf, modelFits, readPrivate, readServers, type ServerKindName } from './mesh-config.js'
 
@@ -113,7 +114,7 @@ export function madeProfile(dir: string, id: string): { port: number } | 'missin
 /** A made agent's log files (its start log and its day logs), by name; `id` passed the id rule. */
 export const madeLog = (id: string): RegExp => new RegExp(`^${id}-(?:\\d{4}-\\d{2}-\\d{2}|agent)\\.log$`)
 
-/** The stored description of `id` (status, the server commands): its card, or why it cannot be read. */
+/** The stored description of `id` (status, change, the server commands, the viewer): its card, or why it cannot be read. */
 export function madeDescription(dir: string, id: string): { card: MadeCard } | 'missing' | 'refused' {
   let text: string
   try {

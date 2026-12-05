@@ -1705,6 +1705,39 @@ describe('unslop-code in the Agent cards tab', () => {
     ])
   })
 
+  it('each run names the server and model that ran it, so runs before and after Change server read differently; older runs and an added agent\'s keep their words', async () => {
+    const made = echo({ key: 'mesh.json:action-items', name: 'action-items', where: 'local', endpoint: 'http://127.0.0.1:4430/', runsOn: { server: 'garden', model: 'llama-max' } })
+    const fake = fakeMesh(body(up(), unslop(), made, echo()))
+    const call = (id: string, endedAgo: number, agent: string, over: Json = {}): Json => ({ v: 1, id: id.padEnd(10, 'a'), agent, op: 'call', at: at(endedAgo), ms: 2100, exit: 0, outcome: 'ok', ...over })
+    fake.s.runs = {
+      'unslop-code': [run('a', MIN, { server: 'garden', model: 'llama-max' }), run('b', 2 * MIN, { server: 'box', model: 'coder-next' }), run('c', 3 * MIN)],
+      unslop: [
+        { v: 1, id: 'paaaaaaaaa', agent: 'unslop', op: 'docs', at: at(MIN), ms: 8400, exit: 0, outcome: 'ok', status: 'rewritten', server: 'claude', model: 'sonnet', attempts: 1 },
+        { v: 1, id: 'qaaaaaaaaa', agent: 'unslop', op: 'docs', at: at(2 * MIN), ms: 8400, exit: 0, outcome: 'ok', status: 'rewritten', model: 'chat-long', attempts: 1 },
+      ],
+      'action-items': [
+        call('r', MIN, 'action-items', { server: 'garden', model: 'llama-max' }),
+        call('s', 2 * MIN, 'action-items', { exit: 13, outcome: 'failed', reason: 'deadline', server: '<b>box</b>', model: 'chat-long' }),
+        call('t', 3 * MIN, 'action-items'),
+      ],
+      echo: [call('u', MIN, 'echo')],
+    }
+    await boot({ mesh: fake })
+    await openAgent('unslop-code')
+    expect(cells().map((row) => row[4])).toEqual([
+      '3 files · 12 lines removed · 2 suggestions · 4.1 KB · garden · llama-max · model 0.8 s',
+      '3 files · 12 lines removed · 2 suggestions · 4.1 KB · box · coder-next · model 0.8 s',
+      '3 files · 12 lines removed · 2 suggestions · 4.1 KB · coder-test · model 0.8 s',
+    ])
+    await openAgent('unslop')
+    expect(cells().map((row) => row[4])).toEqual(['claude · sonnet · 1 attempt', '1 attempt'])
+    await openAgent('action-items')
+    expect(cells().map((row) => row[4])).toEqual(['garden · llama-max', '<b>box</b> · chat-long · deadline', ''])
+    expect(panel().querySelector('b')).toBeNull()
+    await openAgent('echo')
+    expect(cells().map((row) => row[4])).toEqual([''])
+  })
+
   it('the card\'s last run follows lastRun, and no public file says meshctl or names a client', () => {
     expect(meshRows(body(code({ lastRun: { at: at(5 * MIN), op: 'clean', outcome: 'refused' } })), Date.now()).rows[0]!.lastrun).toBe(`Last run ${hhmm(at(5 * MIN))} · refused`)
     for (const file of ['mesh-section.js', 'mesh-agent-page.js', 'mesh-runs-tab.js']) {

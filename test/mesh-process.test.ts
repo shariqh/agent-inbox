@@ -202,6 +202,11 @@ describe('meshArgv: each fixed operation maps to exactly one argv', () => {
       ['add', 'http://127.0.0.1:9000', '--id', 'echo', '--token-file', '/Users/me/token', '--expect-pin', PIN, '--json'], 'add'],
     ['remove-agent', { id: 'pdf-reader', apply: false }, ['remove', 'pdf-reader', '--json'], 'plan'],
     ['remove-agent', { id: 'pdf-reader', apply: true }, ['remove', 'pdf-reader', '--json', '--apply'], 'plan'],
+    // a made agent's server and model: always both, so the command never picks a model itself
+    ['change-agent', { id: 'action-items', server: 'box', model: 'coder-next', apply: false },
+      ['change', 'action-items', '--server', 'box', '--model', 'coder-next', '--json'], 'plan'],
+    ['change-agent', { id: 'notes2', server: 'claude', model: 'sonnet', apply: true },
+      ['change', 'notes2', '--server', 'claude', '--model', 'sonnet', '--json', '--apply'], 'plan'],
   ] as const)('%s %j', (operation, values, expected, kind) => {
     expect(argv(operation, values)).toEqual({ argv: expected, kind })
   })
@@ -269,6 +274,13 @@ describe('meshArgv: each fixed operation maps to exactly one argv', () => {
     ['add-agent', { address: 'https://hub.example.ts.net/a2a', id: 'hub', pin: PIN }],
     ['add-agent', { address: 'https://hub.example.ts.net/a2a', id: 'hub', pin: PIN, apply: true, move: 'hub' }],
     ['remove-agent', { id: 'hub' }], ['remove-agent', { id: 'hub', apply: true, purge: true }],
+    // a made agent's change: its id (never a built-in's), a server and a model, and apply
+    ['change-agent', { id: 'notes', server: 'box', apply: false }], ['change-agent', { id: 'notes', model: 'm', apply: false }],
+    ['change-agent', { id: 'notes', server: 'box', model: 'm' }], ['change-agent', { id: 'notes', server: 'box', model: 'm', apply: false, checkout: '/tmp' }],
+    ['change-agent', { id: 'unslop', server: 'box', model: 'm', apply: false }], ['change-agent', { id: 'web-search', server: 'box', model: 'm', apply: false }],
+    ['change-agent', { id: 'Notes', server: 'box', model: 'm', apply: false }], ['change-agent', { id: '--apply', server: 'box', model: 'm', apply: false }],
+    ['change-agent', { id: 'notes', server: 'Box', model: 'm', apply: false }], ['change-agent', { id: 'notes', server: 'box', model: '-m', apply: false }],
+    ['change-agent', { id: 'notes', server: 'box', model: 'a b', apply: false }], ['change-agent', { id: 'notes', server: 'box', model: 'm', apply: 'true' }],
     // a pin is 64 lower-case hex characters
     ...[PIN.toUpperCase(), PIN.slice(1), `${PIN}0`, `-${PIN.slice(1)}`, '', 7].map((pin) => ['add-agent', { address: 'https://hub.example.ts.net/a2a', id: 'hub', pin, apply: false }]),
     // a token file goes only with an agent on this Mac
@@ -1047,23 +1059,26 @@ describe('agentInboxMesh: the page’s bridge', () => {
     expect(await run('check-server', { ...base, kind: 'Copilot' })).toEqual({ ok: false, reason: 'failed' })
   })
 
-  it('sends the three agent operations with exactly their values, and refuses any other key', async () => {
+  it('sends the four agent operations with exactly their values, and refuses any other key', async () => {
     const { mesh, invoke } = loadPreload(() => null)
     await mesh.run('check-agent', { address: 'http://127.0.0.1:9000/card', token: TOKEN_HANDLE })
     await mesh.run('add-agent', { address: 'https://hub.example.ts.net/a2a', id: 'hub', pin: PIN, apply: true })
     await mesh.run('remove-agent', { id: 'hub', apply: false })
+    await mesh.run('change-agent', { id: 'hub', server: 'box', model: 'coder-next', apply: false })
     expect(invoke.mock.calls).toEqual([
       ['agent-inbox:mesh-run', 'check-agent', { address: 'http://127.0.0.1:9000/card', token: TOKEN_HANDLE }],
       ['agent-inbox:mesh-run', 'add-agent', { address: 'https://hub.example.ts.net/a2a', id: 'hub', pin: PIN, apply: true }],
       ['agent-inbox:mesh-run', 'remove-agent', { id: 'hub', apply: false }],
+      ['agent-inbox:mesh-run', 'change-agent', { id: 'hub', server: 'box', model: 'coder-next', apply: false }],
     ])
     for (const [operation, values] of [
       ['check-agent', { address: 'https://hub.example.ts.net/a2a', apply: true }], ['add-agent', { address: 'https://hub.example.ts.net/a2a', id: 'hub', pin: PIN, apply: true, move: 'hub' }],
       ['remove-agent', { id: 'hub', apply: false, purge: true }], ['check-agent', { address: 'x'.repeat(2049) }],
+      ['change-agent', { id: 'hub', server: 'box', model: 'm', apply: false, checkout: '/tmp' }],
     ] as const) {
       expect(await mesh.run(operation, values), operation).toEqual({ ok: false, reason: 'invalid' })
     }
-    expect(invoke).toHaveBeenCalledTimes(3)
+    expect(invoke).toHaveBeenCalledTimes(4)
   })
 
   it('rebuilds an add’s answer with its card, as main does: its own fields and caps, and nothing else', async () => {

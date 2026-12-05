@@ -420,6 +420,26 @@ describe('the review round: limits, words and screens (F4, F5, F7, F8, T1, T8)',
 })
 
 describe('serving a made agent (D2)', () => {
+  it('every result names the model server and model that ran it, in A2A metadata under the profile extension, never in the answer', async () => {
+    const PROFILE_URI = 'https://shariqh.github.io/agent-inbox/ext/profile/v1'
+    const ran = { [PROFILE_URI]: { server: 'box', model: 'chat-long' } }
+    const fake = await fakeServer('- Send the notes [Sam]')
+    const dir = meshHome(fake.url)
+    const port = await freePort()
+    madeFiles(dir, port, { ...EXAMPLE, server: 'box', model: 'chat-long' })
+    const agent = spawnTs(RUNNER, ['--id', ID], { AGENT_INBOX_MESH_DIR: dir })
+    await vi.waitFor(() => expect(agent.stderr()).toContain('listening'), { timeout: 15_000 })
+    const done = await post(port, send('Sam sends the notes.'))
+    expect(done.result.task.artifacts[0].parts).toEqual([{ text: '- Send the notes [Sam]', mediaType: 'text/plain' }])
+    expect(done.result.task.artifacts[0].metadata).toEqual(ran)
+    const screened = await post(port, send('token sk-ant-api03-abcdefghijklmnopqrstuvwxyz here'))
+    expect([screened.result.task.status.state, screened.result.task.status.message.metadata]).toEqual(['TASK_STATE_REJECTED', ran])
+    fake.mode('503')
+    const busy = await post(port, send('notes'))
+    expect(busy.result.task.status.message.metadata).toEqual(ran)
+    expect(JSON.stringify([done, screened, busy])).not.toMatch(/127\.0\.0\.1|apiKey|baseUrl/)
+  }, 30_000)
+
   it('serves before its mesh.json entry exists, proves its token, answers 64 KiB of text, and keeps every canary out of stderr and the log', async () => {
     const canary = `Mc${randomBytes(6).toString('hex')}`
     const fake = await fakeServer(`answer ${canary}`)

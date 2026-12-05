@@ -27,7 +27,7 @@ import { claudePost } from './claude-post.js'
 import { copilotPost } from './copilot-post.js'
 import { ConfigError, appendPrivate, localDate, readPrivate } from './files.js'
 import { readApiKey } from './key-source.js'
-import { loadSigningKeys, meshCard, readToken, servedCard, startKitAgent } from './kit/index.js'
+import { PROFILE, loadSigningKeys, meshCard, readToken, servedCard, startKitAgent } from './kit/index.js'
 import type { Run, RunResult } from './kit/index.js'
 import { CARD_FILE_MAX, MADE_ID, parseMadeCard } from './made-card.js'
 import type { MadeCard, ServerKind } from './made-card.js'
@@ -161,6 +161,16 @@ export function madeRun(card: MadeCard, call: Transport, now: () => number = Dat
   }
 }
 
+/**
+ * Every result names the model server and model that ran it, as A2A metadata under the profile
+ * extension (never a part, so the answer call prints is the text alone): call keeps them in the run's
+ * record. One server per run, so an agent that picks among servers later reports the one it used.
+ */
+function ranOn(card: MadeCard, run: Run): Run {
+  const metadata = { [PROFILE]: { server: card.server, model: card.model } }
+  return async (...args) => ({ ...await run(...args), metadata })
+}
+
 /** A private file of the mesh, or a refusal in fixed words that hold no path. */
 function readOwn(path: string, what: string): string {
   try {
@@ -258,7 +268,7 @@ export async function startMade(o: MadeOptions): Promise<Made> {
   }
   const agent = await startKitAgent({
     agent: id, meshDir: o.meshDir, port, token, bodyMax: BODY_MAX, log, write: o.write,
-    card: (url, keys) => madeCard(id, card.description, url, keys), run: madeRun(card, call, now),
+    card: (url, keys) => madeCard(id, card.description, url, keys), run: ranOn(card, madeRun(card, call, now)),
   })
 
   let finished: (reason: StopReason) => void = () => {}

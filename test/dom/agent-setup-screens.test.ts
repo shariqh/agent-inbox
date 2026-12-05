@@ -2695,3 +2695,102 @@ describe('the house rules (D7)', () => {
     expect(mine).not.toMatch(/\border\s*:|:hover|:focus-within|@media/)
   })
 })
+
+describe('a made agent’s page: Change server (agent server and model)', () => {
+  const made = (over: Json = {}) => agent('action-items', {
+    kind: 'added', where: 'local', endpoint: 'http://127.0.0.1:4430/', state: 'added', checkedAt: null,
+    runsOn: { server: 'local', model: 'model-a' }, ...over,
+  })
+  const plain = () => agent('pdf-reader', { kind: 'added', where: 'tailnet', endpoint: 'https://studio.tailnet-example.ts.net/pdf/a2a', state: 'added', checkedAt: null })
+  const foot = () => agentPage().querySelector<HTMLElement>('.ms-foot')!
+  const actions = () => foot().querySelector<HTMLElement>('.ms-actions')!
+  const options = () => [...select('model').options].map((o) => o.textContent)
+  async function openMade(servers: Json[] = [server('local', { agents: ['action-items'] }), server('lab')], agents: Json[] = [made(), plain()]) {
+    const booted = await boot({ agents, available: ALL_OFFERED, bridge: { servers } })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    await enter()
+    click(card('action-items'))
+    await settle()
+    return booted
+  }
+
+  it('its foot holds Change server and Remove; an agent added by its card address keeps Remove only', async () => {
+    await openMade()
+    expect([...actions().querySelectorAll('button')].filter(shown).map((b) => b.textContent)).toEqual(['Change server', 'Remove'])
+    click(agentPage().querySelector('.map-back'))
+    await settle()
+    click(card('pdf-reader'))
+    await settle()
+    expect([...actions().querySelectorAll('button')].filter(shown).map((b) => b.textContent)).toEqual(['Remove'])
+  })
+
+  it('opens with its server chosen and that server’s models, Check runs change dry, Change server runs it applied, and focus comes back', async () => {
+    const { bridge } = await openMade()
+    click(buttonLabelled('Change server', actions()))
+    await settle()
+    expect(title().textContent).toBe('action-items')
+    expect(select('server').value).toBe('local')
+    expect(options()).toEqual(['Choose a model', 'model-a', 'model-b'])
+    choose(select('server'), 'lab')
+    await settle()
+    choose(select('model'), 'model-b')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect([...setup().querySelectorAll('.ms-steps li')].map((li) => li.textContent)).toEqual([
+      'Point action-items at server lab, model model-b.',
+      'If it is running, it stops within a minute and starts on them with its next call.',
+    ])
+    expect(setup().querySelector('.ms-review-title')?.textContent).toBe('Changing the server will')
+    click(buttonLabelled('Change server', setup()))
+    await settle()
+    await pollTick()
+    expect(bridge.ops()).toEqual([
+      ['check-server', { name: 'local' }],
+      ['check-server', { name: 'lab' }],
+      ['change-agent', { id: 'action-items', server: 'lab', model: 'model-b', apply: false }],
+      ['change-agent', { id: 'action-items', server: 'lab', model: 'model-b', apply: true }],
+    ])
+    expect(bridge.ops().some(([op]) => op === 'enable-model-agent')).toBe(false)
+    expect(shown(agentPage())).toBe(true)
+    expect(document.activeElement).toBe(buttonLabelled('Change server', actions()))
+  })
+
+  it('a Claude Code server offers its three models; a Copilot server takes a typed name by its rule before anything runs', async () => {
+    const { bridge } = await openMade([server('local', { agents: ['action-items'] }), claudeServer('claude'), copilotServer('pilot')])
+    bridge.s.answers['check-server'] = (values) => (values['name'] === 'claude' ? checkedClaude() : values['name'] === 'pilot' ? checkedCopilot() : checked())
+    click(buttonLabelled('Change server', actions()))
+    await settle()
+    choose(select('server'), 'claude')
+    await settle()
+    expect(options()).toEqual(['Choose a model', 'haiku', 'sonnet', 'opus'])
+    choose(select('server'), 'pilot')
+    await settle()
+    const typedModel = setup().querySelector<HTMLInputElement>('.ms-model-text')!
+    expect(shown(typedModel)).toBe(true)
+    type(typedModel, '-bad')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(message().textContent).toBe('A Copilot model name is 1 to 64 letters, digits, ".", "_", ":", "/" or "-", and does not start with "-".')
+    expect(bridge.ops().filter(([op]) => op === 'change-agent')).toEqual([])
+    type(typedModel, 'gpt-6-luna')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    expect(bridge.ops().at(-1)).toEqual(['change-agent', { id: 'action-items', server: 'pilot', model: 'gpt-6-luna', apply: false }])
+  })
+
+  it('a refusal replaces the steps with its own words, as text, and offers only Back; nothing is applied', async () => {
+    const { bridge } = await openMade()
+    bridge.s.answers['change-agent'] = () => meshProcess.meshAnswer('plan', JSON.stringify({ applied: false, steps: [], refused: '<b>the description of action-items cannot be read</b>. Nothing changed.' }), 1) as Json
+    click(buttonLabelled('Change server', actions()))
+    await settle()
+    choose(select('model'), 'model-a')
+    click(buttonLabelled('Check', setup()))
+    await settle()
+    const refused = setup().querySelector<HTMLElement>('.ms-refused')!
+    expect(refused.textContent).toBe('<b>the description of action-items cannot be read</b>. Nothing changed.')
+    expect(refused.querySelector('b')).toBeNull()
+    expect(shown(buttonLabelled('Change server', setup()))).toBe(false)
+    expect(shown(buttonLabelled('Back', setup()))).toBe(true)
+    expect(bridge.ops().filter(([op, values]) => op === 'change-agent' && values['apply'] === true)).toEqual([])
+  })
+})

@@ -1,7 +1,7 @@
 // Agent setup in the app, step 2b: the Agent cards tab's Marketplace and Model servers sections,
 // the set-up pages that open in the tab in place of an agent's page (add a server, make an agent's
 // own settings a server, set up an agent, add an agent by its card address), and the foot of an
-// agent's page (Change server, Turn off; Remove for an added agent). Everything runs through the local window's mesh bridge (`agentInboxMesh`, step 2a), a dry
+// agent's page (Change server, Turn off; Remove for an added agent, and Change server for a made one). Everything runs through the local window's mesh bridge (`agentInboxMesh`, step 2a), a dry
 // run first; another Mac's page and a browser have no bridge and see the Marketplace only.
 //
 // House rules: what came from the bridge, the command or a server is set as text, never markup. An
@@ -14,6 +14,8 @@
 // the built-ins the Marketplace draws; unslop's rules folder cannot be set from the app yet (D4)
 const OFFERS = new Set(['unslop', 'unslop-code', 'request-post'])
 const MODEL_AGENTS = new Set(['unslop', 'unslop-code'])
+// a page that picks a server and a model: a model agent's, or a made agent's Change server
+const picksModel = (page) => MODEL_AGENTS.has(page.agent) || page.made === true
 const NEEDS = { 'model-server': 'Needs a model server', 'address-and-token': 'Needs an address and a token' }
 const TERMINAL = 'Set up in a terminal for now (docs/unslop.md).'
 const ELSEWHERE = 'Set these up in the app on the Mac that runs your agents.'
@@ -221,7 +223,7 @@ export function installMeshSetup(deps) {
   const removed = new Map()
   // the open set-up page, or null; the agent page's foot
   let page = null
-  const foot = { agent: null, added: false, asking: false, message: '' }
+  const foot = { agent: null, added: false, made: false, asking: false, message: '' }
   // an agent just turned on (or given another server), until it shows in the tab's data and is checked once
   let fresh = null
   let version = 0
@@ -596,7 +598,7 @@ export function installMeshSetup(deps) {
 
   function blank(kind, extra) {
     return {
-      kind, opener: null, back: null, agent: null, change: false, message: '', review: null, file: null,
+      kind, opener: null, back: null, agent: null, change: false, made: false, message: '', review: null, file: null,
       // Add an agent: what its Check checked, which its Add adds exactly
       checked: null,
       // `kind`: Add a server's "What kind" choice, not the page's own kind
@@ -625,14 +627,15 @@ export function installMeshSetup(deps) {
     show()
   }
 
-  function openAgent(name, { opener = null, change = false } = {}) {
+  // `made`: a made agent's Change server, which runs change-agent in place of enable-model-agent
+  function openAgent(name, { opener = null, change = false, made = false } = {}) {
     if (busy() || !usable()) return
-    page = blank('agent', { opener, agent: name, change })
+    page = blank('agent', { opener, agent: name, change, made })
     // the server it uses now, else the only one there is, is chosen already
     const list = servers?.list ?? []
     const current = change ? list.find((server) => strings(server.agents).includes(name)) : undefined
     const chosen = current ?? (list.length === 1 ? list[0] : undefined)
-    if (MODEL_AGENTS.has(name) && chosen) page.values.server = String(chosen.name)
+    if (picksModel(page) && chosen) page.values.server = String(chosen.name)
     show()
     if (page.values.server) askModels(page.values.server, { focus: false })
   }
@@ -778,7 +781,7 @@ export function installMeshSetup(deps) {
       fields.append(refs.token)
       refs.first = address
       refs.cardAddress = address
-    } else if (MODEL_AGENTS.has(page.agent)) {
+    } else if (picksModel(page)) {
       const server = make('select', 'ms-select ms-server')
       server.name = 'server'
       server.addEventListener('change', () => {
@@ -878,6 +881,8 @@ export function installMeshSetup(deps) {
   // What turning it on (or changing the server) does, in the page's own words, from what the person chose
   function summary() {
     const { agent, change, values } = page
+    // a made agent keeps no backup: the steps name its old server and model
+    if (page.made) return [`Point ${agent} at server ${values.server}, model ${values.model}.`, 'If it is running, it stops within a minute and starts on them with its next call.']
     if (MODEL_AGENTS.has(agent)) {
       return change
         ? [`Point ${agent} at server ${values.server}, model ${values.model}.`, 'Keep a backup of its old settings.']
@@ -1068,11 +1073,13 @@ export function installMeshSetup(deps) {
   }
 
   function agentValues() {
-    if (MODEL_AGENTS.has(page.agent)) {
+    if (picksModel(page)) {
       if (!page.values.server) return 'Choose a model server.'
       // Copilot's own rule, before any command runs; an empty field breaks it too
       if (page.model.copilot === true && !copilotModel(page.values.model)) return COPILOT_RULE
       if (!MODEL_NAME.test(page.values.model)) return page.model.state === 'list' ? 'Choose a model.' : 'Type the model’s name.'
+      // the one difference a made agent's Change server has: the command it runs
+      if (page.made) return ['change-agent', { id: page.agent, server: page.values.server, model: page.values.model }]
       return ['enable-model-agent', { agent: page.agent, server: page.values.server, model: page.values.model }]
     }
     if (!httpAddress(page.values.endpoint.trim())) return 'Enter the service’s address, starting with http:// or https://.'
@@ -1276,7 +1283,7 @@ export function installMeshSetup(deps) {
       if (!control || control.disabled || !foot.agent) return
       // the question's own Cancel goes back to the button that asked it: Turn off, or an added agent's Remove
       const asker = foot.added ? '.ms-remove-agent' : '.ms-off'
-      if (control.classList.contains('ms-change')) openAgent(foot.agent, { change: true, opener: () => footEl.querySelector('.ms-change') })
+      if (control.classList.contains('ms-change')) openAgent(foot.agent, { change: true, made: foot.made, opener: () => footEl.querySelector('.ms-change') })
       else if (control.classList.contains('ms-off') || control.classList.contains('ms-remove-agent')) {
         foot.asking = true
         foot.message = ''
@@ -1351,6 +1358,8 @@ export function installMeshSetup(deps) {
   function paintFoot(agentPage, agent) {
     const el = footElement()
     const added = agent?.added === true
+    // a made agent is added too, and has a model server and model of its own
+    const made = added && agent?.made === true
     const name = agent && (added || OFFERS.has(agent.name)) ? agent.name : null
     if (foot.agent !== name || foot.added !== added) {
       foot.agent = name
@@ -1358,6 +1367,7 @@ export function installMeshSetup(deps) {
       foot.asking = false
       foot.message = ''
     }
+    foot.made = made
     // only with the bridge, and only for a built-in agent that is on or an agent added by its address
     if (!usable() || !name) {
       el.remove()
@@ -1365,7 +1375,7 @@ export function installMeshSetup(deps) {
     }
     if (el.parentNode !== agentPage || agentPage.lastElementChild !== el) agentPage.append(el)
     const change = el.querySelector('.ms-change')
-    setHidden(change, added || !MODEL_AGENTS.has(name))
+    setHidden(change, added ? !made : !MODEL_AGENTS.has(name))
     // while the question is open its own buttons answer it: the foot's buttons stay where they are, disabled
     setDisabled(change, busy() || foot.asking)
     const off = el.querySelector('.ms-off')

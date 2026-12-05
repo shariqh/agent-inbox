@@ -2,7 +2,8 @@
 // settings, the client that speaks protocol v1 to a relay (docs/relay.md), the press gate, and the
 // owned IPC channels. Every dependency is injected: no Electron, no network, no Keychain.
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -76,6 +77,42 @@ describe('the relay key', () => {
   it('on Linux’s basic_text backend: not available', () => {
     const storage = { ...fakeSafeStorage(), getSelectedStorageBackend: () => 'basic_text' }
     expect(createRelayKeys({ safeStorage: storage, filePath: join(dir, 'k'), platform: 'linux' }).available()).toBe(false)
+  })
+
+  const settlesWithin = <T>(promise: Promise<T>, ms: number) =>
+    Promise.race([promise.then(() => 'resolved', () => 'rejected'), new Promise((resolve) => setTimeout(() => resolve('still waiting'), ms))])
+
+  it('refuses a dangling link at the key path at once, makes no key, and leaves the link', async () => {
+    const filePath = join(dir, 'relay-key')
+    symlinkSync(join(dir, 'nowhere'), filePath)
+    let encrypts = 0
+    const storage = { ...fakeSafeStorage(), encryptString: (text: string) => { encrypts += 1; return fakeSafeStorage().encryptString(text) } }
+    const keys = createRelayKeys({ safeStorage: storage, filePath })
+    expect(await settlesWithin(keys.publicKey(), 2_000)).toBe('rejected')
+    expect(encrypts).toBe(0)
+    expect(lstatSync(filePath).isSymbolicLink()).toBe(true)
+    expect(existsSync(join(dir, 'nowhere'))).toBe(false)
+  })
+
+  it('refuses a folder or a link to a real file at the key path', async () => {
+    mkdirSync(join(dir, 'relay-key'))
+    expect(await settlesWithin(createRelayKeys({ safeStorage: fakeSafeStorage(), filePath: join(dir, 'relay-key') }).publicKey(), 2_000)).toBe('rejected')
+    const real = join(dir, 'real-key')
+    const good = createRelayKeys({ safeStorage: fakeSafeStorage(), filePath: real })
+    await good.publicKey()
+    symlinkSync(real, join(dir, 'linked-key'))
+    expect(await settlesWithin(createRelayKeys({ safeStorage: fakeSafeStorage(), filePath: join(dir, 'linked-key') }).publicKey(), 2_000)).toBe('rejected')
+  })
+
+  it('tries again at most once when another process wins the race and its key cannot be found', async () => {
+    let links = 0
+    const fsImpl = {
+      ...fsPromises,
+      link: async () => { links += 1; throw Object.assign(new Error('exists'), { code: 'EEXIST' }) },
+    }
+    const keys = createRelayKeys({ safeStorage: fakeSafeStorage(), filePath: join(dir, 'relay-key'), fsImpl })
+    expect(await settlesWithin(keys.publicKey(), 2_000)).toBe('rejected')
+    expect(links).toBe(2)
   })
 
   it('never replaces a key file it cannot decrypt', async () => {

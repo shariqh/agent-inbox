@@ -28,6 +28,7 @@
 // clock), so test/relay-client.test.ts runs without Electron or a network.
 const { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes: nodeRandomBytes, randomUUID, sign } = require('node:crypto')
 const fs = require('node:fs/promises')
+const { constants: { O_NOFOLLOW, O_RDONLY } } = require('node:fs')
 const path = require('node:path')
 
 const CHANNELS = Object.freeze({
@@ -125,14 +126,24 @@ function createRelayKeys({ safeStorage, filePath, platform = process.platform, f
   if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new TypeError('filePath must be absolute')
   let loaded = null
 
-  async function load() {
+  async function load(attempt = 0) {
     if (loaded) return loaded
     if (!encryptionAvailable(safeStorage, platform)) throw new Error('safeStorage cannot encrypt here')
-    let stored = null
+    // only a regular file is ever read: a link (dangling or not), a folder or anything else is refused
+    let info = null
     try {
-      stored = await fsImpl.readFile(filePath)
+      info = await fsImpl.lstat(filePath)
     } catch (error) {
       if (error?.code !== 'ENOENT') throw new Error('the relay key file cannot be read')
+    }
+    let stored = null
+    if (info !== null) {
+      if (!info.isFile()) throw new Error('the relay key file cannot be read')
+      try {
+        stored = await fsImpl.readFile(filePath, { flag: O_RDONLY | O_NOFOLLOW })
+      } catch {
+        throw new Error('the relay key file cannot be read')
+      }
     }
     if (stored !== null) {
       let text
@@ -161,7 +172,9 @@ function createRelayKeys({ safeStorage, filePath, platform = process.platform, f
     } catch (error) {
       await fsImpl.unlink(temp).catch(() => {})
       if (error?.code !== 'EEXIST') throw error
-      return load()
+      // another process made the key first: read it, once
+      if (attempt >= 1) throw new Error('the relay key file cannot be read')
+      return load(attempt + 1)
     }
     await fsImpl.unlink(temp).catch(() => {})
     loaded = { privateKey: pair.privateKey, publicKey: pair.publicKey.export({ format: 'jwk' }).x }

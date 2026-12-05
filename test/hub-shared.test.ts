@@ -79,9 +79,9 @@ describe('hub-shared: the route table', () => {
     ].sort())
   })
 
-  it('the reserved projects are the page’s two', () => {
+  it('the reserved projects are the page’s three', () => {
     expect([...RESERVED_PROJECTS].every((name) => isReservedProject(name))).toBe(true)
-    expect(RESERVED_PROJECTS).toEqual(['@sessions', '@mesh'])
+    expect(RESERVED_PROJECTS).toEqual(['@sessions', '@mesh', '@relay'])
   })
 
   it.each([

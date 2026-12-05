@@ -751,7 +751,7 @@ const SHARED_FAILURES = new Set(['offline', 'drive_busy', 'storage_full', 'refus
 const SHARED_PAUSES = new Set(['offline', 'busy', 'storage_full', 'upload_host'])
 const SHARED_PROJECTS_MAX = 200
 const SHARED_ACTIONS = new Set(['status', 'connect', 'finish', 'disconnect', 'projects'])
-const sharedName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 200 && !SHARED_CONTROL.test(value) && value !== '@sessions' && value !== '@mesh'
+const sharedName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 200 && !SHARED_CONTROL.test(value) && value !== '@sessions' && value !== '@mesh' && value !== '@relay'
 const sharedCount = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0)
 const sharedTime = (value) => typeof value === 'string' && SHARED_TIME.test(value)
 const sharedLink = (value) => typeof value === 'string' && value.length <= 2048 && value.startsWith('https://') && !/[\u0000-\u0020\u007f]/.test(value)

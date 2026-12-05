@@ -993,8 +993,10 @@ describe('electron/main.cjs wires the relay client (source)', () => {
     const start = main.slice(main.indexOf('function startRelay() {'), main.indexOf('\n}\n', main.indexOf('function startRelay() {')))
     expect(start).toContain('if (!viewerOwned || relayClient !== null) return')
     expect(start).toContain("keys: createRelayKeys({ safeStorage, filePath: path.join(app.getPath('userData'), 'relay-key') }),")
-    expect(start).toContain("settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json') }),")
     expect(start).toContain('socket: (url, init) => new WebSocket(url, init),')
+    // a loopback relay (one under test) only in an unpackaged build
+    expect(start).toContain("settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json'), allowLoopback: !app.isPackaged }),")
+    expect(start).toContain('allowLoopback: !app.isPackaged,')
     expect(main).toContain('  startRelay()\n')
     const beforeQuit = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf("app.on('will-quit'"))
     expect(beforeQuit).toContain('relayClient?.stop()')

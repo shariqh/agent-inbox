@@ -11,8 +11,8 @@ export const CHANNELS: Readonly<{
   changed: 'agent-inbox:relay-changed'
 }>
 
-/** The relay's origin from what was typed: https, or http on 127.0.0.1 or localhost; else null. */
-export function relayAddress(value: unknown): string | null
+/** The relay's origin from what was typed: https; with `loopback`, also http on 127.0.0.1 or localhost; else null. */
+export function relayAddress(value: unknown, options?: { loopback?: boolean }): string | null
 
 export interface RelayKeys {
   available(): boolean
@@ -34,7 +34,7 @@ export interface RelaySettings {
   read(): Promise<RelaySettingsValue>
   write(value: RelaySettingsValue): Promise<boolean>
 }
-export function createRelaySettings(options: { filePath: string; fsImpl?: unknown; random?: (size: number) => Buffer }): RelaySettings
+export function createRelaySettings(options: { filePath: string; fsImpl?: unknown; random?: (size: number) => Buffer; allowLoopback?: boolean }): RelaySettings
 
 export interface PressGate {
   record(input: { type?: string } | null | undefined): void
@@ -89,6 +89,8 @@ export function createRelayClient(options: {
   /** Opens the WebSocket; `init.headers` carries X-Agent-Inbox-Key, the public key. */
   socket: (url: string, init: { headers: Record<string, string> }) => RelaySocket
   version: string
+  /** Takes http on 127.0.0.1 or localhost as an address too: an unpackaged build only. */
+  allowLoopback?: boolean
   now?: () => number
   random?: () => number
   randomBytes?: (size: number) => Buffer

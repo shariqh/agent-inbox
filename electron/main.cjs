@@ -1043,11 +1043,13 @@ function startRelay() {
   if (!viewerOwned || relayClient !== null) return
   relayClient = createRelayClient({
     keys: createRelayKeys({ safeStorage, filePath: path.join(app.getPath('userData'), 'relay-key') }),
-    settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json') }),
+    settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json'), allowLoopback: !app.isPackaged }),
     openOps: openRelayOps,
     // Node's WebSocket (undici) takes the upgrade request's headers in its second argument
     socket: (url, init) => new WebSocket(url, init),
     version: app.getVersion(),
+    // a relay on this Mac's loopback (one under test) only in an unpackaged build
+    allowLoopback: !app.isPackaged,
     onChange: relayChanged,
     log: (line) => console.log(`[agent-inbox] ${line}`),
   })

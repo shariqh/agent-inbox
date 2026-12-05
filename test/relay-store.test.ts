@@ -206,6 +206,21 @@ describe('pending', () => {
     expect(getItem(db, left)?.reply_seen_at).toBeNull()
   })
 
+  it('says when the answer is a request to clarify or a decline (kind), and nothing for a plain answer', () => {
+    const plain = ask(CONN_A, { title: 'Plain' })
+    const unclear = ask(CONN_A, { title: 'Unclear' })
+    const no = ask(CONN_A, { title: 'No' })
+    replyItem(db, plain, 'Yes')
+    replyItem(db, unclear, 'Which one?', undefined, 'clarify')
+    replyItem(db, no, 'Not this', undefined, 'decline')
+    const out = ops.call(CONN_A, 'pending', {})
+    if (!out.ok) throw new Error(out.error)
+    const answers = (out.data as { answers: Array<Record<string, unknown>> }).answers
+    expect(answers.find((a) => a.id === plain)).not.toHaveProperty('kind')
+    expect(answers.find((a) => a.id === unclear)).toMatchObject({ kind: 'clarify', answer: 'Which one?' })
+    expect(answers.find((a) => a.id === no)).toMatchObject({ kind: 'decline', answer: 'Not this' })
+  })
+
   it('leaves out a resolved item', () => {
     const id = ask(CONN_A, { title: 'Done already' })
     replyItem(db, id, 'Yes')

@@ -129,11 +129,18 @@ describe('the relay address', () => {
     ['https://relay.example.com', 'https://relay.example.com'],
     ['https://relay.example.com/', 'https://relay.example.com'],
     ['  https://Relay.Example.com:8443  ', 'https://relay.example.com:8443'],
-    // the local end to end runs a relay under wrangler dev, on this Mac only
-    ['http://127.0.0.1:8787', 'http://127.0.0.1:8787'],
-    ['http://localhost:8787/', 'http://localhost:8787'],
   ])('takes %s as %s', (given, address) => {
     expect(relayAddress(given)).toBe(address)
+    expect(relayAddress(given, { loopback: true })).toBe(address)
+  })
+
+  it.each([
+    ['http://127.0.0.1:8787', 'http://127.0.0.1:8787'],
+    ['http://localhost:8787/', 'http://localhost:8787'],
+  ])('takes the loopback %s only where loopback is allowed (an unpackaged build, for a relay under test)', (given, address) => {
+    expect(relayAddress(given, { loopback: true })).toBe(address)
+    expect(relayAddress(given)).toBeNull()
+    expect(relayAddress(given, { loopback: false })).toBeNull()
   })
 
   it.each([
@@ -142,6 +149,7 @@ describe('the relay address', () => {
     'http://10.0.0.2:8787', '', 'x'.repeat(301), 7,
   ])('refuses %s', (given) => {
     expect(relayAddress(given)).toBeNull()
+    expect(relayAddress(given, { loopback: true })).toBeNull()
   })
 })
 
@@ -212,7 +220,7 @@ function socketFactory({ silent = false } = {}) {
   return { sockets, make }
 }
 
-function harness(over: { settings?: { address: string | null; enabled: boolean }; ops?: unknown; random?: () => number; silent?: boolean } = {}) {
+function harness(over: { settings?: { address: string | null; enabled: boolean }; ops?: unknown; openOps?: () => unknown; random?: () => number; silent?: boolean; loopback?: boolean } = {}) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   vi.setSystemTime(new Date('2026-12-04T12:00:00.000Z'))
   const dir = scratchDir('relay-client-')
@@ -231,7 +239,7 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
   const changes: number[] = []
   const logged: string[] = []
   const client = createRelayClient({
-    keys, settings, openOps: () => ops as never, socket: make, version: '3.5.0',
+    keys, settings, openOps: (over.openOps ?? (() => ops)) as never, socket: make, version: '3.5.0', allowLoopback: over.loopback ?? true,
     random: over.random ?? (() => 1), onChange: () => changes.push(1), log: (line: string) => logged.push(line),
   })
   return { client, keys, sockets, calls, writes, changes, logged, stored: () => stored, dir }
@@ -701,6 +709,23 @@ describe('the client against a fake relay', () => {
     expect(sockets).toHaveLength(0)
     expect(await client.view()).toEqual({ available: false, reason: 'no_keychain', enabled: true, address: ADDRESS })
     expect(await client.turnOn(ADDRESS)).toEqual({ ok: false, reason: 'no_keychain' })
+  })
+
+  it('a packaged build refuses a loopback address to turn on, and does not connect to one it finds saved', async () => {
+    const h = harness({ settings: { address: 'http://127.0.0.1:8787', enabled: true }, loopback: false })
+    await h.client.start()
+    await settle()
+    expect(h.sockets).toHaveLength(0)
+    expect(await h.client.turnOn('http://127.0.0.1:8787')).toEqual({ ok: false, reason: 'bad_address' })
+    expect(h.sockets).toHaveLength(0)
+  })
+
+  it('asks for the store again on the next call when it could not load the first time', async () => {
+    let tries = 0
+    const h = harness({ openOps: () => (++tries === 1 ? null : { call: () => ({ ok: true, data: {} }) }) })
+    expect(await h.client.view()).toMatchObject({ available: false, reason: 'store' })
+    expect(await h.client.view()).toMatchObject({ available: true })
+    expect(tries).toBe(2)
   })
 
   it('without the store it is not available', async () => {

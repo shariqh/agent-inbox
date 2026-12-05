@@ -525,6 +525,7 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
       ['projects with a text switch', [ID, 'projects', { all: 'false', names: [] }]],
       ['projects with 201 names', [ID, 'projects', { all: false, names: Array.from({ length: 201 }, (_, i) => `p${i}`) }]],
       ['projects with a reserved name', [ID, 'projects', { all: false, names: ['@mesh'] }]],
+      ['projects naming the relay’s reserved project', [ID, 'projects', { all: false, names: ['@relay'] }]],
       ['a body that is a list', [ID, 'disconnect', []]],
     ])('refuses %s without asking main', async (_label, args) => {
       const { connect, invoke } = load(() => ({ ok: true }))

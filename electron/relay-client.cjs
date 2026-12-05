@@ -73,8 +73,11 @@ const BAD_REQUEST = Object.freeze({ ok: false, reason: 'bad_request' })
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
 
-/** The relay's origin from what the person typed: https, or http on this Mac's loopback (a relay under test); else null. */
-function relayAddress(value) {
+/**
+ * The relay's origin from what the person typed: https; or, with `loopback` (an unpackaged build, for a
+ * relay under test), also http on 127.0.0.1 or localhost; else null.
+ */
+function relayAddress(value, { loopback = false } = {}) {
   if (typeof value !== 'string' || value.length > ADDRESS_MAX) return null
   let url
   try {
@@ -84,7 +87,7 @@ function relayAddress(value) {
   }
   if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '' || (url.pathname !== '/' && url.pathname !== '')) return null
   if (url.protocol === 'https:') return url.origin
-  if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) return url.origin
+  if (loopback === true && url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) return url.origin
   return null
 }
 
@@ -193,7 +196,7 @@ function createRelayKeys({ safeStorage, filePath, platform = process.platform, f
 }
 
 /** The relay settings file: `{ address, enabled }`, off when missing, unreadable or not valid. */
-function createRelaySettings({ filePath, fsImpl = fs, random = nodeRandomBytes }) {
+function createRelaySettings({ filePath, fsImpl = fs, random = nodeRandomBytes, allowLoopback = false }) {
   if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new TypeError('filePath must be absolute')
   const OFF = () => ({ address: null, enabled: false })
   return Object.freeze({
@@ -201,7 +204,7 @@ function createRelaySettings({ filePath, fsImpl = fs, random = nodeRandomBytes }
       try {
         const parsed = JSON.parse(await fsImpl.readFile(filePath, 'utf8'))
         if (!isPlainObject(parsed) || parsed.schema !== 1) return OFF()
-        const address = parsed.address === null ? null : relayAddress(parsed.address)
+        const address = parsed.address === null ? null : relayAddress(parsed.address, { loopback: allowLoopback === true })
         if (address === null && parsed.address !== null) return OFF()
         return { address, enabled: parsed.enabled === true && address !== null }
       } catch {
@@ -285,7 +288,7 @@ function createRelayClient(options) {
   let current = { address: null, enabled: false }
   let started = false
   let stopped = false
-  let ops
+  let ops = null
   // 'off' | 'connecting' | 'online' | 'retrying' | 'not_added' | 'not_active' | 'replaced' | 'key_unreadable'
   let state = 'off'
   let status = ''
@@ -310,17 +313,20 @@ function createRelayClient(options) {
     return true
   }
 
+  // the store's operations, loaded on first need; one that could not load is asked for again next time
+  let storeMissing = false
   const storeOps = () => {
-    if (ops === undefined) {
-      try {
-        ops = openOps() ?? null
-      } catch {
-        ops = null
-      }
-      if (ops === null) log('store unavailable')
+    if (ops) return ops
+    try {
+      ops = openOps() ?? null
+    } catch {
+      ops = null
     }
+    if (ops === null && !storeMissing) log('store unavailable')
+    storeMissing = ops === null
     return ops
   }
+  const loopback = options.allowLoopback === true
   const setState = (next) => {
     state = next
     changed()
@@ -377,6 +383,11 @@ function createRelayClient(options) {
   async function connect() {
     clearRetry()
     if (stopped || !current.enabled || current.address === null || socket !== null) return
+    // an address this build would not take (a loopback one, saved by an unpackaged build) is not dialed
+    if (relayAddress(current.address, { loopback }) === null) {
+      setState('off')
+      return
+    }
     if (!keys.available()) {
       setState('off')
       return
@@ -644,7 +655,7 @@ function createRelayClient(options) {
       return view
     },
     async turnOn(given) {
-      const address = relayAddress(given)
+      const address = relayAddress(given, { loopback })
       if (address === null) return { ok: false, reason: 'bad_address' }
       if (!keys.available()) return { ok: false, reason: 'no_keychain' }
       if (storeOps() === null) return { ok: false, reason: 'store' }

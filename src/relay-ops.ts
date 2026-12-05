@@ -107,6 +107,8 @@ function pending(db: Database.Database, conn: string, args: unknown): RelayResul
       answer: (item.reply ?? '').slice(0, ANSWER_MAX),
       answered_at: item.replied_at,
       ...(item.reply_context ? { note: item.reply_context.slice(0, ANSWER_MAX) } : {}),
+      // the person asked to clarify the question, or declined it: a plain answer carries no kind
+      ...(item.reply_kind === 'clarify' || item.reply_kind === 'decline' ? { kind: item.reply_kind } : {}),
     }
     const size = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1
     if (bytes + size > ANSWERS_BYTES) break

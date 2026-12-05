@@ -13,7 +13,9 @@ Anyone can run a relay: this page is the whole protocol.
 Settings → Macs → **Remote access through a relay**, on the Mac that holds the Inbox (never from
 another Mac's Inbox page):
 
-1. Type the relay's address (`https://relay.example.com`) and press **Turn on**.
+1. Type the relay's address (`https://relay.example.com`) and press **Turn on**. The address must
+   be https; only a build run from a checkout also takes `http://127.0.0.1:<port>` or
+   `http://localhost:<port>`, for a relay under test on the same Mac.
 2. Give the relay's owner **This Inbox's key** (Copy is beside it). The relay adds it to its list;
    until then the block says the relay hasn't added this Inbox yet, and the Inbox asks again later.
 3. Once it says **Connected.**, type a label (Claude by default) and press **Create connector key**.
@@ -36,14 +38,18 @@ it on again.
   goes to the relay.
 - **Everything else in the Inbox.** A relay connection runs only `ask`, `pending` and `resolve`, and
   only on its own items: they are filed in the reserved project `@relay` with the connection's id,
-  and `pending` and `resolve` match on that id. No agent tool reads or answers them (`answer` and
-  `resolve` refuse an item that belongs to a relay connection).
+  and `pending` and `resolve` match on that id. A connection may have at most 50 asks waiting for
+  an answer, and its calls are answered at most 30 a minute. Other sessions' MCP tools cannot read,
+  answer or close these items (`pending` refuses `@relay`, and `answer` and `resolve` refuse an item
+  that belongs to a relay connection). Like every other item, they are readable by any process on
+  this Mac that can use the local viewer's API or open the Inbox's database.
 - **Who can change it.** Only Electron main holds the key and the socket. Turning it on, creating
   a key and removing a connection go through owned IPC from this Mac's own Settings page, each
   with a fresh key press or click in that window (within 5 seconds, used up by the call). No HTTP
   route can create or remove a key, read the relay key or change the relay settings.
 - **What the relay sends back.** Its status is shown as plain text of at most 200 characters, and
-  every frame is checked; a malformed frame closes the socket and nothing is echoed.
+  every frame is checked; a malformed frame closes the socket and nothing is echoed. A socket that
+  misses two pongs in a row is ended and made again.
 
 **The limit, said plainly:** an agent that can drive your screen (computer use) can press a button
 as you can. The press rule stops scripts and agents that use the app's tools and APIs, not one
@@ -116,13 +122,13 @@ The tools, checked cheaply by the relay and fully by the Inbox:
 
 | Tool | Input | Output |
 |---|---|---|
-| `ask` | `title` 1 to 120 characters; `detail` at most 240; `options`, optional, 2 to 4 of `{ label 1 to 60, detail at most 200 }`; `context` at most 4000, optional | `{ id }` |
-| `pending` | `{}` | `{ answers: [{ id, title, answer, answered_at, note? }], open }`: the connection's answered, unresolved items, oldest first, at most 50 and at most what fits one frame; `answer` and `note` at most 2000 characters each; `open` counts its unanswered items |
+| `ask` | `title` 1 to 120 characters; `detail` at most 240; `options`, optional, 2 to 4 of `{ label 1 to 60, detail at most 200 }`; `context` at most 4000, optional | `{ id }`; refused with `too_many` while the connection has 50 unanswered asks |
+| `pending` | `{}` | `{ answers: [{ id, title, answer, answered_at, note?, kind? }], open }`: the connection's answered, unresolved items, oldest first, at most 50 and at most what fits one frame; `answer` and `note` at most 2000 characters each; `kind` is `clarify` (the person asks to clarify the question) or `decline` (they declined it), and absent for a plain answer; `open` counts its unanswered items |
 | `resolve` | `id`; `outcome` at most 240, optional | `{ ok: true }`, for the connection's own items only |
 
 The Inbox refuses anything else with a reason word: `bad_request` (a field out of its limits, an
 unknown field, a control character in a one-line field), `bad_connection`, `unknown_connection`,
-`unknown_tool`, `not_found` (also for another connection's item), `not_open`, `unavailable` or
+`unknown_tool`, `too_many`, `busy` (more than 30 calls a minute from one connection), `not_found` (also for another connection's item), `not_open`, `unavailable` or
 `failed`.
 
 ## Where the code is

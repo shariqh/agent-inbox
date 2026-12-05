@@ -1,0 +1,272 @@
+// The relay's store side: the `@relay` reserved project, the `relay_conn` column on items, and the
+// three operations a relay connection may run (src/relay-ops.ts), each limited to that connection's
+// own items. Real SQLite throughout; the MCP tools are driven in process.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { join } from 'node:path'
+import type { EventEmitter } from 'node:events'
+import Database from 'better-sqlite3'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { getItem, insertItem, listPending, openDb, replyItem } from '../src/store.js'
+import { createRelayOps } from '../src/relay-ops.js'
+import type { RelayOps } from '../src/relay-ops.js'
+import { buildMcpServer } from '../src/mcp.js'
+import { isReservedProject } from '../public/reserved-projects.js'
+import { quietPlace } from './quiet-place.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+const CONN_A = `c_${'a'.repeat(32)}`
+const CONN_B = `c_${'b'.repeat(32)}`
+
+let dir: string
+let path: string
+let db: Database.Database
+let ops: RelayOps
+
+beforeEach(() => {
+  dir = scratchDir('relay-store-')
+  path = join(dir, 'inbox.db')
+  db = openDb(path)
+  ops = createRelayOps(path)
+})
+
+afterEach(() => {
+  ops.close()
+  db.close()
+  removeScratchDirs()
+})
+
+const ask = (conn: string, args: unknown) => {
+  const out = ops.call(conn, 'ask', args)
+  if (!out.ok) throw new Error(`ask refused: ${out.error}`)
+  return (out.data as { id: string }).id
+}
+
+describe('the @relay reserved project', () => {
+  it('is reserved, beside @sessions and @mesh', () => {
+    expect(['@sessions', '@mesh', '@relay', '@Relay', 'relay'].map(isReservedProject)).toEqual([true, true, true, false, false])
+  })
+})
+
+describe('the relay_conn column', () => {
+  it('is added to a hub made before it, and is null on every item written without it', () => {
+    const old = join(dir, 'old.db')
+    const raw = new Database(old)
+    // the items table as the first hubs made it, before any added column
+    raw.exec(`CREATE TABLE items (id TEXT PRIMARY KEY, project TEXT NOT NULL, stream TEXT NOT NULL DEFAULT '',
+      agent TEXT NOT NULL DEFAULT 'unknown', kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+      next_step TEXT NOT NULL DEFAULT '', action_owner TEXT, impact TEXT NOT NULL DEFAULT '', next_after TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open', annotation TEXT, annotated_at TEXT, annotation_seen_at TEXT, annotation_seen_by TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT, reply_kind TEXT, response_revision INTEGER NOT NULL DEFAULT 0, snoozed_until TEXT,
+      outcome TEXT NOT NULL DEFAULT '', outcome_at TEXT, resolved_at TEXT)`)
+    raw.prepare(`INSERT INTO items (id, project, kind, title, created_at) VALUES ('x', 'p', 'note', 't', '2026-01-01T00:00:00.000Z')`).run()
+    raw.close()
+    const migrated = openDb(old)
+    try {
+      const columns = migrated.prepare(`SELECT name FROM pragma_table_info('items')`).pluck().all()
+      expect(columns).toContain('relay_conn')
+      expect(getItem(migrated, 'x')?.relay_conn).toBeNull()
+      const id = insertItem(migrated, { project: 'p', stream: '', agent: 'claude-code', kind: 'question', title: 'Ship it?' })
+      expect(getItem(migrated, id)?.relay_conn).toBeNull()
+    } finally {
+      migrated.close()
+    }
+  })
+})
+
+describe('ask', () => {
+  it('files a question in @relay, agent relay, carrying the connection', () => {
+    const id = ask(CONN_A, { title: 'Pick a name', detail: 'Two are left.', options: [{ label: 'Ada' }, { label: 'Grace', detail: 'Shorter.' }], context: 'Long background.' })
+    const item = getItem(db, id)!
+    expect(item).toMatchObject({
+      project: '@relay', agent: 'relay', kind: 'question', status: 'open', relay_conn: CONN_A,
+      title: 'Pick a name', detail: 'Two are left.', context: 'Long background.', session: null,
+      options: [{ label: 'Ada' }, { label: 'Grace', detail: 'Shorter.' }],
+    })
+    // no agent reads it through the project
+    expect(listPending(db, '@relay')).toEqual([])
+  })
+
+  it('takes a title alone', () => {
+    const id = ask(CONN_A, { title: 'Ready?' })
+    expect(getItem(db, id)).toMatchObject({ title: 'Ready?', detail: '', options: null, context: '' })
+  })
+
+  it.each([
+    ['no title', { detail: 'x' }],
+    ['a blank title', { title: '   ' }],
+    ['a title of 121 characters', { title: 'x'.repeat(121) }],
+    ['a title with a control character', { title: 'a\u0007b' }],
+    ['a detail of 241 characters', { title: 't', detail: 'x'.repeat(241) }],
+    ['a context of 4001 characters', { title: 't', context: 'x'.repeat(4001) }],
+    ['one option', { title: 't', options: [{ label: 'a' }] }],
+    ['five options', { title: 't', options: ['a', 'b', 'c', 'd', 'e'].map((label) => ({ label })) }],
+    ['an option label of 61 characters', { title: 't', options: [{ label: 'x'.repeat(61) }, { label: 'b' }] }],
+    ['an option detail of 201 characters', { title: 't', options: [{ label: 'a', detail: 'x'.repeat(201) }, { label: 'b' }] }],
+    ['an option with another key', { title: 't', options: [{ label: 'a', recommended: true }, { label: 'b' }] }],
+    ['another key', { title: 't', project: 'agent-inbox' }],
+    ['a number for a title', { title: 7 }],
+    ['an array', [{ title: 't' }]],
+    ['nothing', null],
+  ])('refuses %s, and writes nothing', (_name, args) => {
+    expect(ops.call(CONN_A, 'ask', args)).toEqual({ ok: false, error: 'bad_request' })
+    expect(db.prepare(`SELECT COUNT(*) FROM items`).pluck().get()).toBe(0)
+  })
+
+  it('takes every field at its cap', () => {
+    const id = ask(CONN_A, {
+      title: 'x'.repeat(120), detail: 'd'.repeat(240), context: 'c'.repeat(4000),
+      options: [{ label: 'l'.repeat(60), detail: 'o'.repeat(200) }, { label: 'b' }, { label: 'c' }, { label: 'e' }],
+    })
+    expect(getItem(db, id)?.title).toHaveLength(120)
+  })
+
+  it('refuses a connection id that is not one, and an unknown tool', () => {
+    expect(ops.call('c_short', 'ask', { title: 't' })).toEqual({ ok: false, error: 'bad_connection' })
+    expect(ops.call(CONN_A, 'flag', { title: 't' })).toEqual({ ok: false, error: 'unknown_tool' })
+    expect(ops.call(CONN_A, 'answer', { id: 'x', text: 'y' })).toEqual({ ok: false, error: 'unknown_tool' })
+  })
+})
+
+describe('pending', () => {
+  it('returns only this connection’s answered, open items, oldest first, and counts its unanswered ones', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-04T10:00:00.000Z'))
+      const first = ask(CONN_A, { title: 'First' })
+      vi.setSystemTime(new Date('2026-12-04T10:01:00.000Z'))
+      const second = ask(CONN_A, { title: 'Second' })
+      vi.setSystemTime(new Date('2026-12-04T10:02:00.000Z'))
+      ask(CONN_A, { title: 'Third, unanswered' })
+      const other = ask(CONN_B, { title: 'Theirs' })
+      const local = insertItem(db, { project: 'agent-inbox', stream: '', agent: 'claude-code', kind: 'question', title: 'Local' })
+      vi.setSystemTime(new Date('2026-12-04T10:03:00.000Z'))
+      replyItem(db, second, 'Yes', 'Only on weekdays.')
+      replyItem(db, first, 'No')
+      replyItem(db, other, 'Theirs answered')
+      replyItem(db, local, 'Local answered')
+
+      const out = ops.call(CONN_A, 'pending', {})
+      expect(out).toEqual({
+        ok: true,
+        data: {
+          answers: [
+            { id: first, title: 'First', answer: 'No', answered_at: '2026-12-04T10:03:00.000Z' },
+            { id: second, title: 'Second', answer: 'Yes', answered_at: '2026-12-04T10:03:00.000Z', note: 'Only on weekdays.' },
+          ],
+          open: 1,
+        },
+      })
+      // read: the card no longer says it waits for pickup
+      expect(getItem(db, first)?.reply_seen_at).not.toBeNull()
+      expect(getItem(db, other)?.reply_seen_at).toBeNull()
+      expect(ops.call(CONN_B, 'pending', {})).toMatchObject({ ok: true, data: { answers: [{ id: other }], open: 0 } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('caps an answer and its note at 2000 characters, and returns at most 50', () => {
+    const ids = Array.from({ length: 52 }, (_, n) => ask(CONN_A, { title: `Q${n}` }))
+    for (const id of ids) replyItem(db, id, 'a'.repeat(2500), 'n'.repeat(2500))
+    const out = ops.call(CONN_A, 'pending', {})
+    if (!out.ok) throw new Error(out.error)
+    const answers = (out.data as { answers: Array<{ answer: string; note: string }> }).answers
+    expect(answers).toHaveLength(50)
+    expect(answers[0]!.answer).toHaveLength(2000)
+    expect(answers[0]!.note).toHaveLength(2000)
+  })
+
+  it('leaves out a resolved item', () => {
+    const id = ask(CONN_A, { title: 'Done already' })
+    replyItem(db, id, 'Yes')
+    expect(ops.call(CONN_A, 'resolve', { id })).toEqual({ ok: true, data: { ok: true } })
+    expect(ops.call(CONN_A, 'pending', {})).toEqual({ ok: true, data: { answers: [], open: 0 } })
+  })
+
+  it('refuses any argument', () => {
+    expect(ops.call(CONN_A, 'pending', { project: 'agent-inbox' })).toEqual({ ok: false, error: 'bad_request' })
+    expect(ops.call(CONN_A, 'pending', [])).toEqual({ ok: false, error: 'bad_request' })
+  })
+})
+
+describe('resolve', () => {
+  it('closes the connection’s own item with its outcome', () => {
+    const id = ask(CONN_A, { title: 'Ship?' })
+    expect(ops.call(CONN_A, 'resolve', { id, outcome: 'Shipped.' })).toEqual({ ok: true, data: { ok: true } })
+    expect(getItem(db, id)).toMatchObject({ status: 'resolved', outcome: 'Shipped.' })
+  })
+
+  it('refuses another connection’s item, a local item, and an unknown id, and changes nothing', () => {
+    const theirs = ask(CONN_B, { title: 'Theirs' })
+    const local = insertItem(db, { project: 'agent-inbox', stream: '', agent: 'claude-code', kind: 'question', title: 'Local' })
+    for (const id of [theirs, local, '00000000-0000-4000-8000-000000000000']) {
+      expect(ops.call(CONN_A, 'resolve', { id })).toEqual({ ok: false, error: 'not_found' })
+    }
+    expect(getItem(db, theirs)?.status).toBe('open')
+    expect(getItem(db, local)?.status).toBe('open')
+  })
+
+  it('refuses a second close and bad fields', () => {
+    const id = ask(CONN_A, { title: 'Once' })
+    expect(ops.call(CONN_A, 'resolve', { id })).toMatchObject({ ok: true })
+    expect(ops.call(CONN_A, 'resolve', { id })).toEqual({ ok: false, error: 'not_open' })
+    expect(ops.call(CONN_A, 'resolve', { id: 'not-an-id' })).toEqual({ ok: false, error: 'bad_request' })
+    expect(ops.call(CONN_A, 'resolve', { id, outcome: 'x'.repeat(241) })).toEqual({ ok: false, error: 'bad_request' })
+    expect(ops.call(CONN_A, 'resolve', { id, extra: 1 })).toEqual({ ok: false, error: 'bad_request' })
+  })
+})
+
+describe('every other session’s tools refuse relay items', () => {
+  let server: McpServer | undefined
+  let client: Client | undefined
+  const removers: Array<() => void> = []
+
+  afterEach(async () => {
+    await client?.close()
+    await server?.close()
+    for (const remove of removers.splice(0)) remove()
+  })
+
+  async function connect() {
+    const events: EventEmitter = process
+    for (const signal of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+      const before = events.listeners(signal)
+      removers.push(() => {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      })
+    }
+    server = buildMcpServer(db, process.cwd(), { place: quietPlace })
+    client = new Client({ name: 'claude-code', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+  }
+  const refused = async (name: string, args: Record<string, unknown>) => {
+    const result = await client!.callTool({ name, arguments: args })
+    expect(result.isError, JSON.stringify(result)).toBe(true)
+    return (result.content as Array<{ text: string }>)[0]!.text
+  }
+
+  it('answer, resolve, pending and register: none reaches a relay item or @relay', async () => {
+    await connect()
+    const id = ask(CONN_A, { title: 'From the relay' })
+    replyItem(db, id, 'Yes')
+    expect(await refused('answer', { id, text: 'No' })).toMatch(/reserved|relay/)
+    expect(await refused('resolve', { id, outcome: 'Done.' })).toMatch(/reserved|relay/)
+    expect(await refused('pending', { project: '@relay' })).toMatch(/reserved/)
+    expect(await refused('register', { project: '@relay' })).toMatch(/reserved/)
+    expect(getItem(db, id)).toMatchObject({ status: 'open', reply: 'Yes', reply_source: 'inbox', reply_seen_at: null })
+  })
+
+  it('answer refuses an item carrying a relay connection even outside @relay', async () => {
+    await connect()
+    const id = insertItem(db, { project: 'agent-inbox', stream: '', agent: 'relay', kind: 'question', title: 'Odd', relay_conn: CONN_A })
+    expect(await refused('answer', { id, text: 'No' })).toMatch(/relay/)
+    expect(await refused('resolve', { id })).toMatch(/relay/)
+    expect(getItem(db, id)?.reply).toBeNull()
+  })
+})

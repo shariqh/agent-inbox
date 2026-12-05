@@ -59,6 +59,7 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:adoptChatRequests', 'session-start and prompt-submit move a resumed chat’s requests to its new session (PR 3, spec §3.8)'],
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
+  ['relay-ops.ts:createRelayOps', 'the relay client in electron/main.cjs requires it from dist/ (the next commit)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is
@@ -84,6 +85,7 @@ const ENTRY_POINTS = new Map<string, string>([
 // a destructuring require, `const { … } = require('…')`, so the wiring must use that form, or the
 // stale-entry check never fires.
 const NOT_YET_WIRED = new Map<string, string>([
+  ['src/relay-ops.ts', 'the relay client in electron/main.cjs requires it from dist/ (the next commit)'],
 ])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it

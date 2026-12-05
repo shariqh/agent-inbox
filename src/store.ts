@@ -102,6 +102,9 @@ export interface Item {
   // every row an older server wrote: those paths then stay plain text. Viewer
   // only: agent reads never carry it (src/shape.ts).
   repo_root: string | null
+  // the relay connection (`c_` + 32 hex) whose ask this is; NULL on every other item and on every
+  // row an older process writes. Only the relay's own operations read or write such an item.
+  relay_conn: string | null
   created_at: string
   updated_at: string
   resolved_at: string | null
@@ -126,6 +129,7 @@ export interface NewItem {
   issue_ref?: number | null
   head_repo?: string | null
   repo_root?: string | null
+  relay_conn?: string | null
 }
 
 export function defaultDbPath(): string {
@@ -775,6 +779,10 @@ function runMigrations(db: Database.Database): void {
   // issue #157 — the head repository the branch is pushed to. NULL on every
   // legacy row: it then expects a same-repository PR (see listLinkTargets).
   ensureColumn(db, 'items', 'head_repo', 'TEXT')
+  // the relay's asks: the connection each came through (src/relay-ops.ts). NULL on every other item
+  // and on every row an older process writes: its INSERT never names it.
+  ensureColumn(db, 'items', 'relay_conn', 'TEXT')
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_items_relay_conn ON items(relay_conn, created_at) WHERE relay_conn IS NOT NULL`)
   migrateReplyIntentLedger(db)
   ensureColumn(db, 'boards', 'repo', 'TEXT')
   ensureColumn(db, 'boards', 'issue_ref', 'INTEGER')
@@ -1240,11 +1248,11 @@ function insertItemRow(db: Database.Database, item: NewItem, handoff: boolean): 
     `INSERT INTO items (
        id, project, stream, agent, action_agent, session, kind, title, detail, next_step,
        action_owner, handoff, impact, next_after, context, options, repo, issue_ref, head_repo, repo_root,
-       status, created_at, updated_at)
+       relay_conn, status, created_at, updated_at)
      VALUES (
        @id, @project, @stream, @agent, @agent, @session, @kind, @title, @detail, @next_step,
        @action_owner, @handoff, @impact, @next_after, @context, @options, @repo, @issue_ref, @head_repo, @repo_root,
-       'open', @created_at, @updated_at)`,
+       @relay_conn, 'open', @created_at, @updated_at)`,
   ).run({
     id,
     project: item.project,
@@ -1266,6 +1274,7 @@ function insertItemRow(db: Database.Database, item: NewItem, handoff: boolean): 
     issue_ref: item.issue_ref ?? null,
     head_repo: item.head_repo ?? null,
     repo_root: item.repo_root ?? null,
+    relay_conn: item.relay_conn ?? null,
     created_at: now,
     updated_at: now,
   })
@@ -1634,6 +1643,39 @@ export function resolveItem(
     }
     return { ok: false, reason: 'response_changed' }
   })()
+}
+
+// ── the relay's asks (src/relay-ops.ts) ──────────────────────────────────────
+// Every statement names the connection, so a connection reaches only the items it asked.
+
+/** This connection's open questions that have an answer, oldest first, at most `limit`. */
+export function listRelayAnswered(db: Database.Database, conn: string, limit: number): Item[] {
+  const rows = db.prepare(`SELECT * FROM items
+      WHERE relay_conn = ? AND kind = 'question' AND status = 'open' AND COALESCE(reply, '') <> ''
+      ORDER BY created_at ASC, rowid ASC LIMIT ?`).all(conn, limit) as StoredItem[]
+  return rows.map(parseItem)
+}
+
+/** How many of this connection's open questions have no answer yet. */
+export function countRelayUnanswered(db: Database.Database, conn: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM items
+      WHERE relay_conn = ? AND kind = 'question' AND status = 'open' AND COALESCE(reply, '') = ''`).pluck().get(conn) as number
+}
+
+export type RelayResolveResult = { ok: true } | { ok: false; reason: 'not_found' | 'not_open' }
+
+/** Closes one of this connection's own open items, in one conditioned statement; any other item reads not_found. */
+export function resolveRelayItem(db: Database.Database, conn: string, id: string, outcome: string): RelayResolveResult {
+  const now = new Date().toISOString()
+  const text = outcome.trim()
+  const info = db.prepare(`UPDATE items
+      SET status = 'resolved', resolved_at = @now, updated_at = @now,
+          outcome = CASE WHEN @text <> '' THEN @text ELSE outcome END,
+          outcome_at = CASE WHEN @text <> '' THEN @now ELSE outcome_at END
+      WHERE id = @id AND relay_conn = @conn AND status = 'open'`).run({ id, conn, now, text })
+  if (info.changes > 0) return { ok: true }
+  const found = db.prepare(`SELECT status FROM items WHERE id = ? AND relay_conn = ?`).get(id, conn)
+  return { ok: false, reason: found ? 'not_open' : 'not_found' }
 }
 
 export function dismissItem(db: Database.Database, id: string): void {

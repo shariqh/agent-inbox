@@ -325,6 +325,12 @@ describe('native architecture release stages', () => {
       staged += stages.length
     }
     expect(staged).toBe(11)
+    // a packages/mesh change changes every runtime, so it runs the package gate
+    const aggregate = readFileSync(join(workflowsDir, 'release-aggregate.yml'), 'utf8')
+    const trigger = aggregate.slice(aggregate.indexOf('  pull_request:'), aggregate.indexOf('\npermissions:'))
+    for (const path of ['package.json', 'package-lock.json', 'src/**', 'tsconfig*.json']) {
+      expect(trigger).toContain(`      - "packages/mesh/${path}"`)
+    }
   })
 
   it('prunes each runtime before its probes, selftests and manifest (#291)', () => {

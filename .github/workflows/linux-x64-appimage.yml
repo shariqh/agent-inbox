@@ -56,6 +56,7 @@ jobs:
             test/setup-runner.test.ts
       - run: echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
       - run: npm run build
+      - run: npm run build:mesh
       - name: Stage verified native x64 runtime
         run: |
           mkdir -p build/reports

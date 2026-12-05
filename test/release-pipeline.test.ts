@@ -303,6 +303,30 @@ describe('native architecture release stages', () => {
     expect(source).not.toContain('pruneNativeAddonBuildArtifacts')
   })
 
+  it('builds packages/mesh before every runtime a workflow stages, since the runtime ships it (#694)', () => {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    expect(pkg.scripts['build:mesh']).toBe(
+      'npm ci --prefix packages/mesh --ignore-scripts --no-audit --no-fund && npm run build --prefix packages/mesh',
+    )
+    const workflowsDir = join(root, '.github', 'workflows')
+    const positions = (text: string, needle: string): number[] =>
+      [...text.matchAll(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((match) => match.index)
+    let staged = 0
+    for (const file of readdirSync(workflowsDir).filter((name) => name.endsWith('.yml'))) {
+      const text = readFileSync(join(workflowsDir, file), 'utf8')
+      const stages = positions(text, 'stage:runtime:native --')
+      const meshBuilds = positions(text, 'npm run build:mesh\n')
+      expect(meshBuilds.length, file).toBe(stages.length)
+      stages.forEach((stage, index) => {
+        const build = meshBuilds[index] as number
+        expect(build, `${file}: staging ${index + 1}`).toBeLessThan(stage)
+        expect(build, `${file}: staging ${index + 1}`).toBeGreaterThan(index ? stages[index - 1] as number : -1)
+      })
+      staged += stages.length
+    }
+    expect(staged).toBe(11)
+  })
+
   it('prunes each runtime before its probes, selftests and manifest (#291)', () => {
     const source = readFileSync(join(root, 'scripts', 'stage-runtime.mjs'), 'utf8')
     const deref = source.indexOf('renameSync(dereffed, srcModules)')

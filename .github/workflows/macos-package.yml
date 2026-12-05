@@ -56,6 +56,7 @@ jobs:
         run: npx vitest run test/setup-lock.test.ts
       - run: echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
       - run: npm run build
+      - run: npm run build:mesh
       - name: Stage verified native runtime
         run: >-
           npm run stage:runtime:native --

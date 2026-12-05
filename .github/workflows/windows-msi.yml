@@ -87,6 +87,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           npm run build
+          npm run build:mesh
           npm run --silent stage:runtime:native -- `
             --key win32-x64 `
             --inputs release/windows-inputs.json `

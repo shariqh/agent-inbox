@@ -14,8 +14,10 @@ import { createServer as createNetServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { runAdd, runClient, runMeshctl, runNew } from '../src/meshctl.js'
 import { holdSetupLock } from '../src/mesh-skills.js'
+import { readRuns } from '../src/mesh-runs.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
+type Json = Record<string, unknown>
 const REPO = new URL('..', import.meta.url).pathname
 const FAKE = join(REPO, 'test', 'fixtures', 'made-agents', 'fake-runner.mjs')
 const ID = 'action-items'
@@ -406,7 +408,7 @@ describe('status and the model servers see made agents (D6)', () => {
 })
 
 /** A plain loopback agent (what `meshctl add` takes): its card with the identity proof for `token`, and one answer. */
-async function plainAgent(token: string, name = 'plain'): Promise<number> {
+async function plainAgent(token: string, name = 'plain', metadata?: Json): Promise<number> {
   let port = 0
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = []
@@ -423,7 +425,7 @@ async function plainAgent(token: string, name = 'plain'): Promise<number> {
       }
       if (req.headers.authorization !== `Bearer ${token}`) return void res.writeHead(401).end()
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { message: { messageId: 'p1', role: 'ROLE_AGENT', parts: [{ text: `plain answer from ${name}` }] } } }))
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { message: { messageId: 'p1', role: 'ROLE_AGENT', parts: [{ text: `plain answer from ${name}` }], ...(metadata ? { metadata } : {}) } } }))
     })
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -670,4 +672,33 @@ describe('meshctl change: a made agent\'s server and model', () => {
       expect(r.err).toMatch(/^usage: agent-inbox-meshctl/)
     }
   })
+})
+
+describe('call keeps the server and model a made agent names in its run record (agent server and model)', () => {
+  const PROFILE = 'https://shariqh.github.io/agent-inbox/ext/profile/v1'
+  const newest = (dir: string, id: string) => readRuns(dir, id, Date.now()).runs[0]
+
+  it('each run records the server and model that ran it, so a run after Change server reads differently', async () => {
+    const t = setup()
+    expect((await t.make([ID, '--from', t.card(), '--apply'])).code).toBe(0)
+    expect((await t.call(ID)).code).toBe(0)
+    expect(newest(t.dir, ID)).toMatchObject({ agent: ID, op: 'call', outcome: 'ok', server: 'claude', model: 'sonnet' })
+    expect(t.ctl('change', ID, '--server', 'box', '--model', 'chat-long', '--apply').code).toBe(0)
+    expect(await waitFor(() => runners(t.dir).filter(alive).length === 0)).toBe(true)
+    expect((await t.call(ID)).code).toBe(0)
+    const runs = readRuns(t.dir, ID, Date.now()).runs
+    expect(runs.map((r) => [r['server'], r['model']]).sort()).toEqual([['box', 'chat-long'], ['claude', 'sonnet']])
+  }, 30_000)
+
+  it('an agent added by its card address that claims a server keeps the record it has today', async () => {
+    const t = setup()
+    const token = 'q6'.repeat(20)
+    const port = await plainAgent(token, 'plain', { [PROFILE]: { server: 'garden', model: 'llama-max' } })
+    expect(await runAdd([`http://127.0.0.1:${port}/.well-known/agent-card.json`, '--id', 'plain', '--token-file', privateFile(join(t.home, 'p.token'), `${token}\n`), '--apply'], { env: { AGENT_INBOX_MESH_DIR: t.dir }, home: t.home, out: () => {}, err: () => {} })).toBe(0)
+    expect((await t.call('plain')).code).toBe(0)
+    const run = newest(t.dir, 'plain')!
+    expect(run).toMatchObject({ agent: 'plain', outcome: 'ok' })
+    expect(run).not.toHaveProperty('server')
+    expect(run).not.toHaveProperty('model')
+  }, 30_000)
 })

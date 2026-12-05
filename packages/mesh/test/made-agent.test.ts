@@ -779,6 +779,9 @@ describe('made end to end: meshctl new, call and remove with the real runner (D3
     const r = await t.call('Sam sends the notes.')
     expect([r.code, r.err]).toEqual([0, `meshctl call: ${ID}: starting the agent\n`])
     expect(t.fake.bodies.at(-1)!.model).toBe('coder-next')
+    // each run's record names the server and model the runner reported for it
+    const { readRuns } = (await import(ROOT('mesh-runs.ts'))) as { readRuns: (dir: string, agent: string, now: number) => { runs: Json[] } }
+    expect(readRuns(t.dir, ID, Date.now()).runs.map((run) => [run['server'], run['model']]).sort()).toEqual([['box', 'chat-long'], ['lab', 'coder-next']])
   }, 60_000)
 
   it('a signing key made after the agent changes its card: call exits 16 and says to remove and make it again (T5)', async () => {

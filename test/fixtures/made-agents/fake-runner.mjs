@@ -7,12 +7,14 @@
 // `no-listen`, `slow-fail` (it exits 1 after 2 s, listening on nothing), `other-card`, `unproven` (it answers without the identity proof, as another process on the port would). It records its pid under <mesh dir>/fake-pids/ so a test can stop it,
 // and it stops once its mesh.json entry, seen once, is gone or names another port, its start
 // profile is gone, or its description changed (meshctl change). Its answer names the description's
-// server and model.
+// server and model, in its text and, as the real runner does, in the message's metadata.
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 
+// the real runner names the server and model of each result under this extension (packages/mesh's kit PROFILE)
+const PROFILE = 'https://shariqh.github.io/agent-inbox/ext/profile/v1'
 const args = process.argv.slice(2)
 const mode = process.env.FAKE_RUNNER ?? ''
 const dir = process.env.AGENT_INBOX_MESH_DIR
@@ -74,7 +76,7 @@ if (args[0] === '--card') {
       if (req.headers.authorization !== `Bearer ${token}`) return void res.writeHead(401).end()
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       const input = body.params.message.parts[0].text
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { message: { messageId: 'm1', role: 'ROLE_AGENT', parts: [{ text: `made answer from ${id}: ${input.length} characters (${description.server}/${description.model})` }] } } }))
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { message: { messageId: 'm1', role: 'ROLE_AGENT', parts: [{ text: `made answer from ${id}: ${input.length} characters (${description.server}/${description.model})` }], metadata: { [PROFILE]: { server: description.server, model: description.model } } } } }))
     })
   })
   server.listen(port, '127.0.0.1', () => process.stderr.write(`made-agent: ${id} listening on http://127.0.0.1:${port}/\n`))

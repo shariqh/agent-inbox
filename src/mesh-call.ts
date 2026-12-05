@@ -40,6 +40,8 @@ const INTERRUPTED = ['TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_AUTH_REQUIRED']
 // A2A 1.0's TaskState names: any other string an agent sends is ignored, so it never reaches the report
 const STATES = [...TERMINAL, ...INTERRUPTED, 'TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING']
 const TASK_ID = /^[\x21-\x7e]{1,128}$/
+// where a made agent names the model server and model that ran a result (A2A metadata, packages/mesh's kit PROFILE)
+const PROFILE_URI = 'https://shariqh.github.io/agent-inbox/ext/profile/v1'
 
 export const CALL_USAGE = `usage: agent-inbox-meshctl call <id> [--skill <skill>] [--json] [--report <file>] [--timeout <s>] < request
 Sends one request (stdin, at most 64 KiB of UTF-8) to an agent added with meshctl add and prints
@@ -267,11 +269,11 @@ async function call(id: string, skill: string | undefined, timeoutMs: number, io
     return { code: 11, reason: 'skill' }
   }
 
-  return task(id, text, obj(fetched['capabilities'])['streaming'] === true, new URL(entry.endpoint).pathname, link, timeoutMs, io, say, unproven)
+  return task(id, text, obj(fetched['capabilities'])['streaming'] === true, new URL(entry.endpoint).pathname, link, timeoutMs, io, say, unproven, made !== undefined)
 }
 
 /** One task: SendStreamingMessage (or SendMessage), GetTask while it is not final, CancelTask at the deadline. */
-async function task(id: string, text: string, streaming: boolean, path: string, link: MeshLink, timeoutMs: number, io: CallIo, say: (text: string) => void, unproven: () => Ended): Promise<Ended> {
+async function task(id: string, text: string, streaming: boolean, path: string, link: MeshLink, timeoutMs: number, io: CallIo, say: (text: string) => void, unproven: () => Ended, made = false): Promise<Ended> {
   const stop = new AbortController()
   const begun = Date.now()
   const timer = setTimeout(() => stop.abort('deadline'), timeoutMs)
@@ -289,14 +291,24 @@ async function task(id: string, text: string, streaming: boolean, path: string, 
   let reply: Json[] | undefined
   let statusParts: Json[] = []
   const artifacts = new Map<string, Json[]>()
+  // a made agent's own report of the server and model that ran the result, for the run record only
+  // (mesh-runs.ts keeps each by its name rule); any other agent's metadata is never read
+  const ranOn = (metadata: unknown): void => {
+    const named = obj(obj(metadata)[PROFILE_URI])
+    if (!made || !io.run || typeof named['server'] !== 'string' || typeof named['model'] !== 'string') return
+    io.run.server = named['server']
+    io.run.model = named['model']
+  }
   const status = (s: Json): void => {
     if (STATES.includes(s['state'] as string)) state = s['state'] as string
     const parts = list(obj(s['message'])['parts'])
     if (parts.length) statusParts = parts
+    ranOn(obj(s['message'])['metadata'])
   }
   const artifact = (a: Json, append: boolean): void => {
     const key = String(a['artifactId'] ?? artifacts.size)
     artifacts.set(key, [...(append ? artifacts.get(key) ?? [] : []), ...list(a['parts'])])
+    ranOn(a['metadata'])
   }
   // a Task, a Message, or one stream event (A2A 1.0's result wrappers)
   const take = (result: Json): void => {
@@ -313,6 +325,7 @@ async function task(id: string, text: string, streaming: boolean, path: string, 
     if (Array.isArray(message['parts'])) {
       reply = list(message['parts'])
       state = 'TASK_STATE_COMPLETED'
+      ranOn(message['metadata'])
     }
     if (result['artifactUpdate']) artifact(obj(obj(result['artifactUpdate'])['artifact']), obj(result['artifactUpdate'])['append'] === true)
     if (result['statusUpdate']) status(obj(obj(result['statusUpdate'])['status']))

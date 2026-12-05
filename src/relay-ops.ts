@@ -28,6 +28,8 @@ const LINE_CONTROL = /[\u0000-\u001f\u007f]/
 const TEXT_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 const ANSWERS_MAX = 50
 const ANSWER_MAX = 2000
+// the answers' share of one 64 KiB frame, leaving room for the frame around them
+const ANSWERS_BYTES = 60 * 1024
 
 const refuse = (error: string): RelayResult => ({ ok: false, error })
 const BAD = refuse('bad_request')
@@ -89,17 +91,26 @@ function ask(db: Database.Database, conn: string, args: unknown): RelayResult {
 
 function pending(db: Database.Database, conn: string, args: unknown): RelayResult {
   if (!isPlainObject(args) || Object.keys(args).length !== 0) return BAD
-  // marked read as they are handed over: the card stops saying it waits for pickup. A reply
-  // changed between the read and the mark is left for the next call, as the agents' pending does.
-  const answers = listRelayAnswered(db, conn, ANSWERS_MAX)
-    .filter((item) => markReplySeen(db, item.id, item.replied_at, item.response_revision))
-    .map((item) => ({
+  // The answer goes back in one relay frame of at most 64 KiB: answers that would not fit wait for
+  // the next call (an answered item comes back until it is resolved). Each is marked read as it is
+  // handed over, so the card stops saying it waits for pickup; a reply changed between the read and
+  // the mark is left for the next call, as the agents' pending does.
+  const answers: object[] = []
+  let bytes = 0
+  for (const item of listRelayAnswered(db, conn, ANSWERS_MAX)) {
+    const entry = {
       id: item.id,
       title: item.title,
       answer: (item.reply ?? '').slice(0, ANSWER_MAX),
       answered_at: item.replied_at,
       ...(item.reply_context ? { note: item.reply_context.slice(0, ANSWER_MAX) } : {}),
-    }))
+    }
+    const size = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1
+    if (bytes + size > ANSWERS_BYTES) break
+    if (!markReplySeen(db, item.id, item.replied_at, item.response_revision)) continue
+    answers.push(entry)
+    bytes += size
+  }
   return { ok: true, data: { answers, open: countRelayUnanswered(db, conn) } }
 }
 

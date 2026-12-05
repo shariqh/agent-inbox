@@ -169,13 +169,28 @@ describe('pending', () => {
 
   it('caps an answer and its note at 2000 characters, and returns at most 50', () => {
     const ids = Array.from({ length: 52 }, (_, n) => ask(CONN_A, { title: `Q${n}` }))
-    for (const id of ids) replyItem(db, id, 'a'.repeat(2500), 'n'.repeat(2500))
+    replyItem(db, ids[0]!, 'a'.repeat(2500), 'n'.repeat(2500))
+    for (const id of ids.slice(1)) replyItem(db, id, 'ok')
     const out = ops.call(CONN_A, 'pending', {})
     if (!out.ok) throw new Error(out.error)
     const answers = (out.data as { answers: Array<{ answer: string; note: string }> }).answers
     expect(answers).toHaveLength(50)
     expect(answers[0]!.answer).toHaveLength(2000)
     expect(answers[0]!.note).toHaveLength(2000)
+  })
+
+  it('fits one relay frame (64 KiB): answers that do not fit wait for the next call, unread', () => {
+    const ids = Array.from({ length: 30 }, (_, n) => ask(CONN_A, { title: `Q${n}` }))
+    for (const id of ids) replyItem(db, id, 'é'.repeat(2000), 'n'.repeat(2000))
+    const out = ops.call(CONN_A, 'pending', {})
+    if (!out.ok) throw new Error(out.error)
+    const answers = (out.data as { answers: Array<{ id: string }> }).answers
+    expect(Buffer.byteLength(JSON.stringify({ t: 'result', id: '6d1f3c1e-0000-4000-8000-000000000001', ok: true, data: out.data }))).toBeLessThanOrEqual(64 * 1024)
+    expect(answers.length).toBeGreaterThan(0)
+    expect(answers.length).toBeLessThan(30)
+    expect(answers.map((a) => a.id)).toEqual(ids.slice(0, answers.length))
+    const left = ids[answers.length]!
+    expect(getItem(db, left)?.reply_seen_at).toBeNull()
   })
 
   it('leaves out a resolved item', () => {

@@ -86,6 +86,7 @@ const ENTRY_POINTS = new Map<string, string>([
 // stale-entry check never fires.
 const NOT_YET_WIRED = new Map<string, string>([
   ['src/relay-ops.ts', 'the relay client in electron/main.cjs requires it from dist/ (the next commit)'],
+  ['electron/relay-client.cjs', 'electron/main.cjs requires it (the next commit)'],
 ])
 
 // electron/*.cjs is read as a CONSUMER only, never scanned for exports: it

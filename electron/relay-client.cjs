@@ -1,0 +1,668 @@
+'use strict'
+// Remote access through a relay (docs/relay.md): this Inbox keeps one outgoing WebSocket to a relay
+// the person names, and serves the relay three operations, ask, pending and resolve, against its own
+// store. Nothing on this Mac accepts a connection.
+//
+// - The relay key: an Ed25519 pair made here with node:crypto. Its private half is kept only as
+//   safeStorage's encryption of it, in userData `relay-key` (0600); there is no plain-text fallback,
+//   so where safeStorage cannot encrypt the feature says so and stays off. A key file that exists but
+//   cannot be decrypted is never replaced: the relay knows this Inbox by its public half.
+// - The relay settings: the address and whether it is on, in userData `relay-settings.json` (0600).
+// - The client: protocol v1 (docs/relay.md). Each connection signs the relay's fresh challenge.
+//   Every frame from the relay is checked; a malformed one closes the socket with 1008 and nothing
+//   is echoed. Calls go to the store's operations (src/relay-ops.ts) only for a connection this
+//   Inbox has; a connector key is made here, shown once to the caller, and only its SHA-256 goes
+//   to the relay. Lost connections come back with backoff (1 s doubling to 5 minutes, with jitter);
+//   a relay that does not know this Inbox, or says it is not active, is asked again after its
+//   retry_after; a replaced connection stays off until the person turns it on again.
+// - The IPC: five owned channels, agent-inbox:relay-*, answered only for this Mac's own Settings
+//   page (main's isOwned). Turning on, creating a key and removing a connection also need a fresh
+//   press in that window (main's takePress). No HTTP route reaches any of it.
+//
+// Logs carry reason words only: never a key, an address, a status, an argument or a frame.
+//
+// Policy only, every dependency injected (keys, settings, the store's operations, the socket, the
+// clock), so test/relay-client.test.ts runs without Electron or a network.
+const { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes: nodeRandomBytes, randomUUID, sign } = require('node:crypto')
+const fs = require('node:fs/promises')
+const path = require('node:path')
+
+const CHANNELS = Object.freeze({
+  view: 'agent-inbox:relay-view',
+  turnOn: 'agent-inbox:relay-turn-on',
+  turnOff: 'agent-inbox:relay-turn-off',
+  createKey: 'agent-inbox:relay-create-key',
+  remove: 'agent-inbox:relay-remove',
+  // main to this Mac's own page only, with nothing in it: the page asks view() again
+  changed: 'agent-inbox:relay-changed',
+})
+
+const SIGN_PREFIX = 'agent-inbox-relay-v1:'
+const FRAME_MAX = 64 * 1024
+const NONCE = /^[A-Za-z0-9_-]{43}$/
+const CONN = /^c_[0-9a-f]{32}$/
+const INBOX = /^[A-Za-z0-9_-]{1,64}$/
+const CALL_ID = /^[A-Za-z0-9-]{1,64}$/
+const WORD = /^[a-z_]{1,40}$/
+// one line of text: no control, format or line-separator character
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/gu
+const STATUS_MAX = 200
+const LABEL_MAX = 60
+const ADDRESS_MAX = 300
+const CONNECTIONS_MAX = 10
+const KEYS_MAX = 3
+const ACK_MS = 10_000
+const HANDSHAKE_MS = 20_000
+const PING_MS = 30_000
+const BACKOFF_FIRST_MS = 1_000
+const BACKOFF_MAX_MS = 5 * 60_000
+const RETRY_AFTER_MAX_S = 24 * 60 * 60
+const PRESS_MS = 5_000
+// input that is a person's press, not a hover: a mouse move or wheel does not count (electron/hub-view.cjs)
+const PRESSES = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'keyUp', 'char', 'gestureTap', 'touchStart', 'touchEnd'])
+const UNAVAILABLE = Object.freeze({ available: false })
+const BAD_REQUEST = Object.freeze({ ok: false, reason: 'bad_request' })
+
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
+
+/** The relay's origin from what the person typed: https, or http on this Mac's loopback (a relay under test); else null. */
+function relayAddress(value) {
+  if (typeof value !== 'string' || value.length > ADDRESS_MAX) return null
+  let url
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return null
+  }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '' || (url.pathname !== '/' && url.pathname !== '')) return null
+  if (url.protocol === 'https:') return url.origin
+  if (url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) return url.origin
+  return null
+}
+
+/** One line of the relay's text, made safe to show: unsafe characters dropped, at most `max` characters. */
+function plainText(value, max) {
+  return typeof value === 'string' ? Array.from(value.replace(UNSAFE, '')).slice(0, max).join('') : ''
+}
+
+/** A label of 1..60 characters with no unsafe character, trimmed; else null. */
+function labelOf(value) {
+  if (typeof value !== 'string') return null
+  UNSAFE.lastIndex = 0
+  if (UNSAFE.test(value)) return null
+  const text = value.trim()
+  return text.length >= 1 && text.length <= LABEL_MAX ? text : null
+}
+
+function encryptionAvailable(safeStorage, platform) {
+  try {
+    if (!safeStorage || !safeStorage.isEncryptionAvailable()) return false
+    if (platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function' && safeStorage.getSelectedStorageBackend() === 'basic_text') return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+const KEY_FORM = /^ed25519:([A-Za-z0-9+/]+={0,2})$/
+
+/**
+ * This Inbox's relay key. `available()` says whether safeStorage can keep it; `publicKey()` (the raw
+ * 32 bytes, base64url) and `sign(text)` make the pair on first use. Everything is injected.
+ */
+function createRelayKeys({ safeStorage, filePath, platform = process.platform, fsImpl = fs, random = nodeRandomBytes }) {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new TypeError('filePath must be absolute')
+  let loaded = null
+
+  async function load() {
+    if (loaded) return loaded
+    if (!encryptionAvailable(safeStorage, platform)) throw new Error('safeStorage cannot encrypt here')
+    let stored = null
+    try {
+      stored = await fsImpl.readFile(filePath)
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw new Error('the relay key file cannot be read')
+    }
+    if (stored !== null) {
+      let text
+      try {
+        text = safeStorage.decryptString(stored)
+      } catch {
+        throw new Error('the relay key cannot be decrypted')
+      }
+      const match = typeof text === 'string' ? KEY_FORM.exec(text) : null
+      if (match === null) throw new Error('the relay key file is not one')
+      const privateKey = createPrivateKey({ key: Buffer.from(match[1], 'base64'), format: 'der', type: 'pkcs8' })
+      if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('the relay key file is not one')
+      loaded = { privateKey, publicKey: createPublicKey(privateKey).export({ format: 'jwk' }).x }
+      return loaded
+    }
+    const pair = generateKeyPairSync('ed25519')
+    const der = pair.privateKey.export({ format: 'der', type: 'pkcs8' })
+    const encrypted = safeStorage.encryptString(`ed25519:${der.toString('base64')}`)
+    der.fill(0)
+    await fsImpl.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 })
+    const temp = `${filePath}.${process.pid}.${random(6).toString('hex')}.tmp`
+    await fsImpl.writeFile(temp, encrypted, { mode: 0o600, flag: 'wx' })
+    try {
+      // a link, never a rename: a key another process just made wins
+      await fsImpl.link(temp, filePath)
+    } catch (error) {
+      await fsImpl.unlink(temp).catch(() => {})
+      if (error?.code !== 'EEXIST') throw error
+      return load()
+    }
+    await fsImpl.unlink(temp).catch(() => {})
+    loaded = { privateKey: pair.privateKey, publicKey: pair.publicKey.export({ format: 'jwk' }).x }
+    return loaded
+  }
+
+  let loading = null
+  const key = () => (loading ??= load().finally(() => { loading = null }))
+
+  return Object.freeze({
+    available: () => encryptionAvailable(safeStorage, platform),
+    publicKey: async () => (await key()).publicKey,
+    sign: async (text) => sign(null, Buffer.from(text, 'utf8'), (await key()).privateKey).toString('base64url'),
+  })
+}
+
+/** The relay settings file: `{ address, enabled }`, off when missing, unreadable or not valid. */
+function createRelaySettings({ filePath, fsImpl = fs, random = nodeRandomBytes }) {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new TypeError('filePath must be absolute')
+  const OFF = () => ({ address: null, enabled: false })
+  return Object.freeze({
+    async read() {
+      try {
+        const parsed = JSON.parse(await fsImpl.readFile(filePath, 'utf8'))
+        if (!isPlainObject(parsed) || parsed.schema !== 1) return OFF()
+        const address = parsed.address === null ? null : relayAddress(parsed.address)
+        if (address === null && parsed.address !== null) return OFF()
+        return { address, enabled: parsed.enabled === true && address !== null }
+      } catch {
+        return OFF()
+      }
+    },
+    async write({ address, enabled }) {
+      const temp = `${filePath}.${process.pid}.${random(6).toString('hex')}.tmp`
+      try {
+        await fsImpl.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 })
+        await fsImpl.writeFile(temp, `${JSON.stringify({ schema: 1, address, enabled: enabled === true })}\n`, { mode: 0o600, flag: 'wx' })
+        await fsImpl.rename(temp, filePath)
+        return true
+      } catch {
+        await fsImpl.unlink(temp).catch(() => {})
+        return false
+      }
+    },
+  })
+}
+
+/** A press gate for one window: `record(input)` from its input events, `take(focused)` true once per press under 5 s. */
+function createPressGate({ now = Date.now } = {}) {
+  let last = null
+  return Object.freeze({
+    record(input) {
+      if (PRESSES.has(input?.type)) last = now()
+    },
+    take(focused) {
+      const t = now()
+      if (focused !== true || last === null || !Number.isFinite(t) || t < last || t - last >= PRESS_MS) return false
+      last = null
+      return true
+    },
+  })
+}
+
+/** The relay's list of connections, rebuilt: at most ten of `{ id, label, keys }`; null when it is not one. */
+function connectionsOf(value) {
+  if (!Array.isArray(value) || value.length > CONNECTIONS_MAX) return null
+  const out = []
+  for (const given of value) {
+    if (!isPlainObject(given) || typeof given.id !== 'string' || !CONN.test(given.id)) return null
+    const label = plainText(given.label, LABEL_MAX)
+    const keys = Number.isSafeInteger(given.keys) && given.keys >= 0 && given.keys <= KEYS_MAX ? given.keys : null
+    if (label === '' || keys === null || out.some((c) => c.id === given.id)) return null
+    out.push({ id: given.id, label, keys })
+  }
+  return out
+}
+
+/**
+ * The client. Options: `keys`, `settings`, `openOps()` (the store's operations, `{ call(conn, tool,
+ * args) }`, or null where they cannot load), `socket(url)` (a WebSocket), `version`, and for the test
+ * `now`, `random()` (0..1, the jitter), `randomBytes`, `setTimeout`/`clearTimeout`/`setInterval`/
+ * `clearInterval`, `onChange()` and `log(line)`. No method rejects.
+ */
+function createRelayClient(options) {
+  const { keys, settings, openOps, socket: openSocket, version } = options
+  const random = options.random ?? Math.random
+  const randomBytes = options.randomBytes ?? nodeRandomBytes
+  const later = options.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms))
+  const cancel = options.clearTimeout ?? ((handle) => globalThis.clearTimeout(handle))
+  const every = options.setInterval ?? ((fn, ms) => globalThis.setInterval(fn, ms))
+  const stopEvery = options.clearInterval ?? ((handle) => globalThis.clearInterval(handle))
+  const log = (word) => {
+    try {
+      options.log?.(`relay: ${word}`)
+    } catch {
+      // a logger that throws changes nothing
+    }
+  }
+  const changed = () => {
+    try {
+      options.onChange?.()
+    } catch {
+      // a listener that throws stops nothing
+    }
+  }
+
+  let current = { address: null, enabled: false }
+  let started = false
+  let stopped = false
+  let ops
+  // 'off' | 'connecting' | 'online' | 'retrying' | 'not_added' | 'not_active' | 'replaced' | 'key_unreadable'
+  let state = 'off'
+  let status = ''
+  let connections = []
+  let socket = null
+  let retry = null
+  let attempt = 0
+  const pendingAcks = new Map()
+
+  const storeOps = () => {
+    if (ops === undefined) {
+      try {
+        ops = openOps() ?? null
+      } catch {
+        ops = null
+      }
+      if (ops === null) log('store unavailable')
+    }
+    return ops
+  }
+  const setState = (next) => {
+    state = next
+    changed()
+  }
+
+  function clearRetry() {
+    if (retry !== null) cancel(retry)
+    retry = null
+  }
+
+  function settleAcks(answer) {
+    for (const [req, entry] of pendingAcks) {
+      pendingAcks.delete(req)
+      cancel(entry.timer)
+      entry.resolve(answer)
+    }
+  }
+
+  /** Closes the socket in hand, as `code`, and forgets it. */
+  function drop(code) {
+    const open = socket
+    if (open === null) return
+    socket = null
+    open.end(code)
+  }
+
+  function schedule(ms) {
+    clearRetry()
+    retry = later(() => {
+      retry = null
+      void connect()
+    }, ms)
+    retry?.unref?.()
+  }
+
+  function backoff() {
+    const step = Math.min(BACKOFF_FIRST_MS * 2 ** attempt, BACKOFF_MAX_MS)
+    attempt += 1
+    let jitter = 1
+    try {
+      const r = random()
+      jitter = Number.isFinite(r) ? Math.min(Math.max(r, 0), 1) : 1
+    } catch {
+      jitter = 1
+    }
+    return Math.round(step / 2 + (jitter * step) / 2)
+  }
+
+  async function connect() {
+    clearRetry()
+    if (stopped || !current.enabled || current.address === null || socket !== null) return
+    if (!keys.available()) {
+      setState('off')
+      return
+    }
+    if (storeOps() === null) {
+      setState('off')
+      return
+    }
+    let publicKey
+    try {
+      publicKey = await keys.publicKey()
+    } catch {
+      log('key unreadable')
+      setState('key_unreadable')
+      return
+    }
+    if (stopped || !current.enabled || socket !== null) return
+    const url = new URL('/connect', current.address)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    let ws
+    try {
+      ws = openSocket(url.href)
+    } catch {
+      log('socket failed')
+      setState('retrying')
+      schedule(backoff())
+      return
+    }
+    const entry = { ws, phase: 'challenge', retryAfter: 0, ping: null, handshake: null, closed: false, end: null }
+    socket = entry
+    status = ''
+    setState('connecting')
+
+    const send = (frame) => {
+      if (entry.closed) return
+      try {
+        ws.send(typeof frame === 'string' ? frame : JSON.stringify(frame))
+      } catch {
+        // the close that follows says what happened
+      }
+    }
+    entry.send = send
+    const finish = () => {
+      if (entry.ping !== null) stopEvery(entry.ping)
+      if (entry.handshake !== null) cancel(entry.handshake)
+      entry.ping = null
+      entry.handshake = null
+    }
+    entry.end = (code) => {
+      finish()
+      if (entry.closed) return
+      try {
+        ws.close(code)
+      } catch {
+        // already closed
+      }
+    }
+    const fail = (word) => {
+      log(word)
+      if (socket === entry) drop(1008)
+      else entry.end(1008)
+    }
+
+    entry.handshake = later(() => {
+      entry.handshake = null
+      if (socket === entry && entry.phase !== 'online') fail('handshake timeout')
+    }, HANDSHAKE_MS)
+
+    async function onChallenge(message) {
+      if (message.v !== 1 || typeof message.nonce !== 'string' || !NONCE.test(message.nonce)) return fail('bad challenge')
+      entry.phase = 'welcome'
+      let sig
+      try {
+        sig = await keys.sign(`${SIGN_PREFIX}${message.nonce}`)
+      } catch {
+        return fail('key unreadable')
+      }
+      if (socket !== entry) return
+      send({ t: 'hello', v: 1, key: publicKey, sig, app: typeof version === 'string' ? version : '0.0.0' })
+    }
+
+    function onWelcome(message) {
+      const inbox = message.inbox === null ? null : typeof message.inbox === 'string' && INBOX.test(message.inbox) ? message.inbox : undefined
+      const list = connectionsOf(message.connections)
+      const after = message.retry_after
+      if (message.v !== 1 || inbox === undefined || typeof message.entitled !== 'boolean' || list === null || !Number.isSafeInteger(after) || after < 0) return fail('bad welcome')
+      status = plainText(message.status, STATUS_MAX)
+      entry.retryAfter = Math.min(after, RETRY_AFTER_MAX_S)
+      if (inbox === null || !message.entitled) {
+        entry.phase = 'refused'
+        connections = list
+        log(inbox === null ? 'not added' : 'not active')
+        setState(inbox === null ? 'not_added' : 'not_active')
+        return
+      }
+      entry.phase = 'online'
+      if (entry.handshake !== null) cancel(entry.handshake)
+      entry.handshake = null
+      connections = list
+      attempt = 0
+      entry.ping = every(() => send('ping'), PING_MS)
+      entry.ping?.unref?.()
+      log('online')
+      setState('online')
+    }
+
+    function onCall(message) {
+      if (typeof message.id !== 'string' || !CALL_ID.test(message.id)) return fail('bad call')
+      const reply = (result) => send(result.ok === true
+        ? { t: 'result', id: message.id, ok: true, data: result.data }
+        : { t: 'result', id: message.id, ok: false, error: typeof result.error === 'string' && WORD.test(result.error) ? result.error : 'failed' })
+      if (typeof message.conn !== 'string' || !connections.some((c) => c.id === message.conn)) return reply({ ok: false, error: 'unknown_connection' })
+      if (typeof message.tool !== 'string') return reply({ ok: false, error: 'unknown_tool' })
+      const store = storeOps()
+      if (store === null) return reply({ ok: false, error: 'unavailable' })
+      let result
+      try {
+        result = store.call(message.conn, message.tool, message.args)
+      } catch {
+        result = null
+      }
+      reply(isPlainObject(result) ? result : { ok: false, error: 'failed' })
+    }
+
+    function onAck(message) {
+      const waiting = typeof message.req === 'string' ? pendingAcks.get(message.req) : undefined
+      if (waiting === undefined) return
+      pendingAcks.delete(message.req)
+      cancel(waiting.timer)
+      waiting.resolve(message.ok === true ? { ok: true } : { ok: false, reason: typeof message.error === 'string' && WORD.test(message.error) ? message.error : 'refused' })
+    }
+
+    function onReplaced() {
+      entry.phase = 'replaced'
+      log('replaced')
+      current = { ...current, enabled: false }
+      void settings.write(current)
+      status = ''
+      setState('replaced')
+      drop(1000)
+    }
+
+    ws.onmessage = (event) => {
+      if (socket !== entry) return
+      const data = event?.data
+      if (typeof data !== 'string') return fail('bad frame')
+      if (data === 'pong') return
+      if (Buffer.byteLength(data, 'utf8') > FRAME_MAX) return fail('frame too large')
+      let message
+      try {
+        message = JSON.parse(data)
+      } catch {
+        return fail('bad frame')
+      }
+      if (!isPlainObject(message)) return fail('bad frame')
+      if (message.t === 'challenge' && entry.phase === 'challenge') return void onChallenge(message)
+      if (message.t === 'welcome' && entry.phase === 'welcome') return onWelcome(message)
+      if (message.t === 'call' && entry.phase === 'online') return onCall(message)
+      if (message.t === 'ack' && entry.phase === 'online') return onAck(message)
+      if (message.t === 'replaced') return onReplaced()
+      return fail('bad frame')
+    }
+    ws.onerror = () => {}
+    ws.onclose = (event) => {
+      entry.closed = true
+      finish()
+      if (socket === entry) socket = null
+      settleAcks({ ok: false, reason: 'offline' })
+      if (stopped || entry.phase === 'replaced' || !current.enabled) return
+      const code = event?.code
+      if (code === 4000) return onReplaced()
+      if (entry.phase === 'refused' && entry.retryAfter > 0) {
+        schedule(entry.retryAfter * 1000)
+        return
+      }
+      setState('retrying')
+      schedule(backoff())
+    }
+  }
+
+  async function ask(frame) {
+    const open = socket
+    if (open === null || state !== 'online') return { ok: false, reason: 'offline' }
+    return await new Promise((resolve) => {
+      const timer = later(() => {
+        pendingAcks.delete(frame.req)
+        resolve({ ok: false, reason: 'no_answer' })
+      }, ACK_MS)
+      pendingAcks.set(frame.req, { resolve, timer })
+      open.send(frame)
+    })
+  }
+
+  function viewNow() {
+    if (!keys.available()) return { available: false, reason: 'no_keychain' }
+    if (storeOps() === null) return { available: false, reason: 'store' }
+    return {
+      available: true,
+      address: current.address,
+      enabled: current.enabled,
+      state,
+      status,
+      connections: connections.map((c) => ({ ...c })),
+    }
+  }
+
+  return Object.freeze({
+    /** Reads the settings and connects if they say on. */
+    async start() {
+      if (started) return
+      started = true
+      try {
+        current = await settings.read()
+      } catch {
+        current = { address: null, enabled: false }
+      }
+      if (current.enabled) await connect()
+      changed()
+    },
+    /** Closes the socket for good (the app quits). */
+    stop() {
+      stopped = true
+      clearRetry()
+      drop(1000)
+      settleAcks({ ok: false, reason: 'offline' })
+      try {
+        ops?.close?.()
+      } catch {
+        // closing at quit
+      }
+    },
+    async view() {
+      const view = viewNow()
+      if (view.available !== true) return view
+      try {
+        view.key = await keys.publicKey()
+      } catch {
+        view.key = null
+      }
+      return view
+    },
+    async turnOn(given) {
+      const address = relayAddress(given)
+      if (address === null) return { ok: false, reason: 'bad_address' }
+      if (!keys.available()) return { ok: false, reason: 'no_keychain' }
+      if (storeOps() === null) return { ok: false, reason: 'store' }
+      const next = { address, enabled: true }
+      if (!(await settings.write(next))) return { ok: false, reason: 'not_saved' }
+      clearRetry()
+      drop(1000)
+      current = next
+      attempt = 0
+      status = ''
+      connections = []
+      setState('connecting')
+      void connect()
+      return { ok: true }
+    },
+    async turnOff() {
+      const next = { address: current.address, enabled: false }
+      const saved = await settings.write(next)
+      current = next
+      clearRetry()
+      drop(1000)
+      status = ''
+      setState('off')
+      return saved ? { ok: true } : { ok: false, reason: 'not_saved' }
+    },
+    async createKey(given) {
+      if (socket === null || state !== 'online') return { ok: false, reason: 'offline' }
+      const label = labelOf(given)
+      if (label === null) return { ok: false, reason: 'bad_label' }
+      if (connections.length >= CONNECTIONS_MAX) return { ok: false, reason: 'too_many' }
+      const conn = `c_${randomBytes(16).toString('hex')}`
+      const key = `irk_${randomBytes(32).toString('base64url')}`
+      const hash = createHash('sha256').update(key, 'utf8').digest('hex')
+      const answer = await ask({ t: 'key_add', req: randomUUID(), conn, label, hash })
+      if (answer.ok !== true) return answer
+      connections = [...connections, { id: conn, label, keys: 1 }]
+      changed()
+      return { ok: true, key, url: `${current.address}/mcp`, label }
+    },
+    async removeConnection(conn) {
+      if (typeof conn !== 'string' || !connections.some((c) => c.id === conn)) return { ok: false, reason: 'not_found' }
+      const answer = await ask({ t: 'key_remove', req: randomUUID(), conn })
+      if (answer.ok !== true) return answer
+      connections = connections.filter((c) => c.id !== conn)
+      changed()
+      return { ok: true }
+    },
+  })
+}
+
+/**
+ * The five channels. Every one checks its arguments first (`bad_request`), then waits for main's
+ * proof of the window (`settled()`), then answers only `isOwned(event)`, this Mac's own Settings
+ * page; any other sender gets `{ available: false }` and nothing is called. Turning on, creating a
+ * key and removing a connection then need `takePress(event)`, a fresh press in that window.
+ */
+function registerRelayIpc({ ipcMain, settled, isOwned, takePress, relay }) {
+  function handle(channel, read, press, call) {
+    ipcMain.handle(channel, async (event, ...args) => {
+      const input = read(args)
+      if (input === null) return { ...BAD_REQUEST }
+      await settled()
+      const client = relay()
+      if (client === null || !isOwned(event)) return { ...UNAVAILABLE }
+      if (press && takePress(event) !== true) return { ok: false, reason: 'no_press' }
+      try {
+        return await call(client, input)
+      } catch {
+        return { ok: false, reason: 'failed' }
+      }
+    })
+  }
+  const none = (args) => (args.length === 0 ? [] : null)
+  const text = (max) => (args) => (args.length === 1 && typeof args[0] === 'string' && args[0].length <= max ? args[0] : null)
+  handle(CHANNELS.view, none, false, (client) => client.view())
+  handle(CHANNELS.turnOn, text(ADDRESS_MAX), true, (client, address) => client.turnOn(address))
+  handle(CHANNELS.turnOff, none, false, (client) => client.turnOff())
+  handle(CHANNELS.createKey, text(200), true, (client, label) => client.createKey(label))
+  handle(CHANNELS.remove, (args) => (args.length === 1 && typeof args[0] === 'string' && CONN.test(args[0]) ? args[0] : null), true,
+    (client, conn) => client.removeConnection(conn))
+}
+
+module.exports = {
+  CHANNELS,
+  createPressGate,
+  createRelayClient,
+  createRelayKeys,
+  createRelaySettings,
+  registerRelayIpc,
+  relayAddress,
+}

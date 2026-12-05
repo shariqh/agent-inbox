@@ -2,7 +2,7 @@
   "name": "agent-inbox-mesh",
   "version": "0.0.0",
   "private": true,
-  "description": "Agent mesh pieces (unslop agent first, #483). A separate, non-workspace package: the app's release pipeline never builds or ships it.",
+  "description": "Agent mesh pieces (unslop agent first, #483). A separate, non-workspace package; every runtime ships its dist and production dependencies (#694).",
   "type": "module",
   "license": "MIT",
   "engines": {

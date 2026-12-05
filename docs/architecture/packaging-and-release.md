@@ -95,6 +95,10 @@ These landed after v1 and still hold invariants; the release history itself is i
   shim, `setup-and-installers.md`), and `docs/macos-release.md` says how to verify it. Staging
   needs nothing new: meshctl is Node core plus `dist/` (`test/mesh.test.ts` pins its imports),
   and `test/install-runtime.test.ts` runs `meshctl status` from a payload-shaped runtime.
+  The agent runner meshctl starts for unslop, unslop-code and made agents is not meshctl:
+  it lives in `packages/mesh`, which every runtime carries since #694 (built by
+  `npm run build:mesh` in every workflow that stages a runtime, its graph verified against
+  its own lockfile; `mesh.md` has the detail).
 - **Portable release runtime** *(#74 Layer 1)* — the app may additionally embed a Node 24
   payload staged outside the Electron dependency tree: `darwin-arm64` alone since #296,
   which builds the macOS app for Apple silicon only (`darwin-x64` too through 1.x-last).

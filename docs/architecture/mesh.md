@@ -245,14 +245,27 @@ first the unslop agent (design:
 [`docs/superpowers/specs/2026-11-06-unslop-a2a-agent-design.md`](../../docs/superpowers/specs/2026-11-06-unslop-a2a-agent-design.md)),
 later the wrappers, the bridge and the bench (mesh design §2.3).
 
-- **It never ships.** It is a separate, non-workspace package with its own
-  `package.json` and `package-lock.json`; the root has no `workspaces` key, so its graph
-  never reaches the root lockfile or `test/fixtures/app-dependencies.txt`. The root
-  `tsconfig.json`, `vitest.config.ts` and `test/dead-exports.test.ts` do not reach it, no
-  staging, pruning or packaging script copies it, and no release workflow builds it. The
-  only workflow that does is the `mesh-package` job in `.github/workflows/ci.yml`
-  (ubuntu, Node 24: `npm ci`, typecheck, tests). Its one runtime dependency,
-  `@a2a-js/sdk` pinned to exactly 1.3.0 (which brings `jose`), is in that lockfile only.
+- **A separate package that every runtime ships (#694).** It is a non-workspace package
+  with its own `package.json` and `package-lock.json`; the root has no `workspaces` key, so
+  its graph never reaches the root lockfile or `test/fixtures/app-dependencies.txt`, and the
+  root `tsconfig.json`, `vitest.config.ts` and `test/dead-exports.test.ts` do not reach it.
+  Its one runtime dependency, `@a2a-js/sdk` pinned to exactly 1.3.0 (which brings `jose`),
+  is in that lockfile only. meshctl starts its runners (`dist/wrap.js` for unslop and
+  unslop-code, `dist/made-agent.js` for made agents) from `<root>/packages/mesh/dist`, where
+  `<root>` is the checkout or the installed runtime meshctl runs from, so
+  `scripts/stage-runtime.mjs` stages it into every runtime (the macOS app's, the AppImage's,
+  the DEB's and the native folders', which all stage through it): a production-only
+  `package.json`, its lockfile's production graph installed by the distribution's npm with
+  `--omit=dev --ignore-scripts`, dereferenced and pruned like the runtime's own
+  `node_modules` (#291), then checked by `verifyStagedLockGraph` (versions, npm's recorded
+  integrity, no dev-only, unlocked or symlinked package), and its built `dist`. Staging
+  refuses without that `dist` (`npm run build:mesh` builds it, and every release workflow
+  runs it after `npm run build`) and refuses to publish unless both runners, run from the
+  staged tree with no arguments, load and exit 4 on the usage error. As at the root, the
+  lockfile itself is removed before the manifest (the packager strips every
+  `package-lock.json`); npm's `node_modules/.package-lock.json` ships. The
+  `mesh-package` job in `.github/workflows/ci.yml` (ubuntu, Node 24: `npm ci`, typecheck,
+  tests) tests it.
 - **U1 (pure modules, no network, no writes):** `fidelity.ts` (§6.1-§6.2: output
   sentences are aligned to input sentences by their words; protected values keep their
   order inside an aligned sentence, and one that crossed sentences must keep its own

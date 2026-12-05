@@ -12,9 +12,11 @@ import { countRelayUnanswered, insertItem, listRelayAnswered, markReplySeen, ope
 import type { QuestionOption } from './store.js'
 
 export type RelayResult = { ok: true; data: object } | { ok: false; error: string }
+/** What the Inbox itself knows of the connection: its label, which becomes an ask's stream. */
+export interface RelayContext { label?: string }
 export interface RelayOps {
   /** Runs one operation for connection `conn`; never throws. */
-  call(conn: string, tool: string, args: unknown): RelayResult
+  call(conn: string, tool: string, args: unknown, context?: RelayContext): RelayResult
   close(): void
 }
 
@@ -69,7 +71,7 @@ function options(value: unknown): QuestionOption[] | null | undefined {
   return out
 }
 
-function ask(db: Database.Database, conn: string, args: unknown): RelayResult {
+function ask(db: Database.Database, conn: string, args: unknown, known: RelayContext): RelayResult {
   if (!isPlainObject(args) || !onlyKeys(args, ['title', 'detail', 'options', 'context'])) return BAD
   const title = line(args.title, 1, 120)
   const detail = text(args.detail, 240)
@@ -80,7 +82,8 @@ function ask(db: Database.Database, conn: string, args: unknown): RelayResult {
   if (countRelayUnanswered(db, conn) >= OPEN_MAX) return refuse('too_many')
   const id = insertItem(db, {
     project: RELAY_PROJECT,
-    stream: '',
+    // the connection's label as it is now ("Claude"): a later label leaves this item as it is
+    stream: line(known.label, 1, 60) ?? '',
     agent: RELAY_AGENT,
     kind: 'question',
     title,
@@ -92,7 +95,7 @@ function ask(db: Database.Database, conn: string, args: unknown): RelayResult {
   return { ok: true, data: { id } }
 }
 
-function pending(db: Database.Database, conn: string, args: unknown): RelayResult {
+function pending(db: Database.Database, conn: string, args: unknown, _context: RelayContext): RelayResult {
   if (!isPlainObject(args) || Object.keys(args).length !== 0) return BAD
   // The answer goes back in one relay frame of at most 64 KiB: answers that would not fit wait for
   // the next call (an answered item comes back until it is resolved). Each is marked read as it is
@@ -119,7 +122,7 @@ function pending(db: Database.Database, conn: string, args: unknown): RelayResul
   return { ok: true, data: { answers, open: countRelayUnanswered(db, conn) } }
 }
 
-function resolve(db: Database.Database, conn: string, args: unknown): RelayResult {
+function resolve(db: Database.Database, conn: string, args: unknown, _context: RelayContext): RelayResult {
   if (!isPlainObject(args) || !onlyKeys(args, ['id', 'outcome'])) return BAD
   const id = typeof args.id === 'string' && ITEM_ID.test(args.id) ? args.id : null
   const outcome = args.outcome === undefined ? '' : line(args.outcome, 0, 240)
@@ -134,11 +137,11 @@ const TOOLS = { ask, pending, resolve } as const
 export function createRelayOps(path: string): RelayOps {
   const db = openDb(path)
   return {
-    call(conn, tool, args) {
+    call(conn, tool, args, context = {}) {
       if (typeof conn !== 'string' || !CONN.test(conn)) return refuse('bad_connection')
       if (!Object.hasOwn(TOOLS, tool)) return refuse('unknown_tool')
       try {
-        return TOOLS[tool as keyof typeof TOOLS](db, conn, args)
+        return TOOLS[tool as keyof typeof TOOLS](db, conn, args, isPlainObject(context) ? context : {})
       } catch {
         // a store error carries no input back
         return refuse('failed')

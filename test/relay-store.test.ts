@@ -88,6 +88,20 @@ describe('ask', () => {
     expect(listPending(db, '@relay')).toEqual([])
   })
 
+  it('files the connection’s label as the item’s stream, cleaned, and a later label leaves older items as they were', () => {
+    const first = ops.call(CONN_A, 'ask', { title: 'One' }, { label: 'Claude' })
+    const second = ops.call(CONN_A, 'ask', { title: 'Two' }, { label: 'Claude on the phone' })
+    const odd = ops.call(CONN_A, 'ask', { title: 'Three' }, { label: 'bad\u0007label' })
+    const long = ops.call(CONN_A, 'ask', { title: 'Four' }, { label: 'x'.repeat(61) })
+    const none = ops.call(CONN_A, 'ask', { title: 'Five' })
+    const id = (out: typeof first) => (out.ok ? (out.data as { id: string }).id : '')
+    expect(getItem(db, id(first))?.stream).toBe('Claude')
+    expect(getItem(db, id(second))?.stream).toBe('Claude on the phone')
+    expect(getItem(db, id(odd))?.stream).toBe('')
+    expect(getItem(db, id(long))?.stream).toBe('')
+    expect(getItem(db, id(none))?.stream).toBe('')
+  })
+
   it('takes a title alone', () => {
     const id = ask(CONN_A, { title: 'Ready?' })
     expect(getItem(db, id)).toMatchObject({ title: 'Ready?', detail: '', options: null, context: '' })

@@ -2052,6 +2052,50 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'claude-code.md'), '# fixture claude instructions\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'copilot-cli.md'), '# fixture copilot instructions\n')
 
+  // #694: packages/mesh, the separate package whose runners meshctl starts from the
+  // runtime: one production dependency (with typings and a README to prune), one
+  // dev-only one that must stay out, and stand-in runners that load the dependency
+  // and exit 4 on the usage error, as the real ones do with no arguments
+  for (const name of ['mesh-dep', 'mesh-dev-dep']) {
+    const source = join(repoRoot, `.${name}-src`)
+    for (const [path, text] of [
+      ['package.json', JSON.stringify({ name, version: '1.0.0', main: 'index.js' }, null, 2)],
+      ['index.js', `module.exports = ${JSON.stringify(name)}\n`],
+      ['index.d.ts', 'export {}\n'],
+      ['README.md', `# ${name}\n`],
+      ['LICENSE', 'MIT\n'],
+    ] as const) {
+      mkdirSync(dirname(join(source, path)), { recursive: true })
+      writeFileSync(join(source, path), text)
+    }
+    execFileSync(nodeBin, [npmCli, 'pack', '--pack-destination', markerTarballs], {
+      cwd: source, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
+    })
+  }
+  const mesh = join(repoRoot, 'packages', 'mesh')
+  mkdirSync(join(mesh, 'dist'), { recursive: true })
+  writeFileSync(join(mesh, 'package.json'), JSON.stringify({
+    name: 'mesh-fixture',
+    version: '0.0.0',
+    private: true,
+    type: 'module',
+    scripts: { build: 'tsc' },
+    dependencies: { 'mesh-dep': `file:${join(markerTarballs, 'mesh-dep-1.0.0.tgz')}` },
+    devDependencies: { 'mesh-dev-dep': `file:${join(markerTarballs, 'mesh-dev-dep-1.0.0.tgz')}` },
+  }, null, 2))
+  execFileSync(nodeBin, [npmCli, 'install', '--package-lock-only', '--no-audit', '--no-fund'], {
+    cwd: mesh, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
+  })
+  for (const runner of ['wrap.js', 'made-agent.js']) {
+    writeFileSync(join(mesh, 'dist', runner), [
+      "import dep from 'mesh-dep'",
+      "if (process.env.FAKE_MESH_FAIL === '1') { console.error('fake mesh runner failure'); process.exit(1) }",
+      `process.stderr.write(\`usage: ${runner} (\${dep})\\n\`)`,
+      'process.exit(4)',
+      '',
+    ].join('\n'))
+  }
+
   return repoRoot
 }
 
@@ -2080,6 +2124,7 @@ describe.skipIf(!REAL_NODE_ROOT || !['darwin', 'linux'].includes(process.platfor
           expect.stringMatching(passed('selftest (bin/node dist/hook-cli.js selftest)', 30)),
           expect.stringMatching(passed('allocation-driven SQLite check (#135)', 180)),
           expect.stringMatching(passed('MCP server probe (initialize + tools/list)', 30)),
+          expect.stringMatching(passed('packages/mesh runner check (dist/wrap.js, dist/made-agent.js)', 30)),
         ])
         const result = JSON.parse(run.stdout) as { ok: boolean; runtimeId: string; output: string }
 
@@ -2132,6 +2177,30 @@ describe.skipIf(!REAL_NODE_ROOT || !['darwin', 'linux'].includes(process.platfor
         expect(paths).toContain('docs/reporting-snippet.md')
         expect(paths).toContain('docs/instructions/claude-code.md')
 
+        // #694: packages/mesh ships where meshctl looks for it (<runtime>/packages/mesh/dist),
+        // with exactly its lockfile's production graph, pruned like the runtime's own, and
+        // npm's record of that graph; its package.json carries no dev-only fields
+        expect(paths.filter((path) => path.startsWith('packages/mesh/')).sort()).toEqual([
+          'packages/mesh/dist/made-agent.js',
+          'packages/mesh/dist/wrap.js',
+          'packages/mesh/node_modules/.package-lock.json',
+          'packages/mesh/node_modules/mesh-dep/LICENSE',
+          'packages/mesh/node_modules/mesh-dep/index.js',
+          'packages/mesh/node_modules/mesh-dep/package.json',
+          'packages/mesh/package.json',
+        ])
+        expect(JSON.parse(readFileSync(join(output, 'packages', 'mesh', 'package.json'), 'utf8'))).toEqual({
+          name: 'mesh-fixture',
+          version: '0.0.0',
+          private: true,
+          type: 'module',
+          dependencies: { 'mesh-dep': expect.stringMatching(/^file:/) },
+        })
+        const meshRun = spawnSync(join(output, 'bin', 'node'), [join(output, 'packages', 'mesh', 'dist', 'made-agent.js')], {
+          encoding: 'utf8',
+        })
+        expect([meshRun.status, meshRun.stderr]).toEqual([4, 'usage: made-agent.js (mesh-dep)\n'])
+
         // No leftover staging temp directory beside the published output.
         const siblings = readdirSync(outputParent)
         expect(siblings.some((e) => e.startsWith('.agent-inbox-stage-'))).toBe(false)
@@ -2156,6 +2225,48 @@ describe.skipIf(!REAL_NODE_ROOT || !['darwin', 'linux'].includes(process.platfor
         expect(existsSync(output)).toBe(false)
         const siblings = readdirSync(outputParent)
         expect(siblings.some((e) => e.startsWith('.agent-inbox-stage-'))).toBe(false)
+      },
+      STAGING_TEST_TIMEOUT_MS,
+    )
+
+    it(
+      'refuses to stage a runtime without a built packages/mesh, naming the command that builds it (#694)',
+      () => {
+        const repoRoot = buildFixtureRepoRoot()
+        rmSync(join(repoRoot, 'packages', 'mesh', 'dist', 'made-agent.js'))
+        const outputParent = tmp('stage-no-mesh-')
+        const output = join(outputParent, 'runtime')
+
+        const result = runFail(STAGE_CLI, [
+          '--node-root', REAL_NODE_ROOT as string, '--platform', process.platform, '--arch', process.arch,
+          '--output', output, '--repo-root', repoRoot,
+        ])
+
+        expect(result.stderr).toContain('repo is missing packages/mesh/dist/made-agent.js')
+        expect(result.stderr).toContain('npm run build:mesh')
+        expect(existsSync(output)).toBe(false)
+        expect(readdirSync(outputParent).some((entry) => entry.startsWith('.agent-inbox-stage-'))).toBe(false)
+      },
+      STAGING_TEST_TIMEOUT_MS,
+    )
+
+    it(
+      'refuses publication when a staged packages/mesh runner does not load (#694)',
+      () => {
+        const repoRoot = buildFixtureRepoRoot()
+        const outputParent = tmp('stage-mesh-fail-')
+        const output = join(outputParent, 'runtime')
+
+        const result = runFail(STAGE_CLI, [
+          '--node-root', REAL_NODE_ROOT as string, '--platform', process.platform, '--arch', process.arch,
+          '--output', output, '--repo-root', repoRoot,
+        ], { ...process.env, FAKE_MESH_FAIL: '1' })
+
+        expect(result.stderr).toMatch(/failed its packages\/mesh runner check/)
+        expect(result.stderr).toContain('fake mesh runner failure')
+        expect(result.stderr).not.toMatch(/passed its packages\/mesh/)
+        expect(existsSync(output)).toBe(false)
+        expect(readdirSync(outputParent).some((entry) => entry.startsWith('.agent-inbox-stage-'))).toBe(false)
       },
       STAGING_TEST_TIMEOUT_MS,
     )

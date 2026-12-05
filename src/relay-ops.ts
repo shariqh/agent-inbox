@@ -27,6 +27,7 @@ const LINE_CONTROL = /[\u0000-\u001f\u007f]/
 // a text field: line breaks and tabs, but no other control character
 const TEXT_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 const ANSWERS_MAX = 50
+const OPEN_MAX = 50
 const ANSWER_MAX = 2000
 // the answers' share of one 64 KiB frame, leaving room for the frame around them
 const ANSWERS_BYTES = 60 * 1024
@@ -75,6 +76,8 @@ function ask(db: Database.Database, conn: string, args: unknown): RelayResult {
   const context = text(args.context, 4000)
   const choices = options(args.options)
   if (title === null || detail === null || context === null || choices === null) return BAD
+  // a connection cannot fill the Inbox: at most 50 of its asks wait for an answer at once
+  if (countRelayUnanswered(db, conn) >= OPEN_MAX) return refuse('too_many')
   const id = insertItem(db, {
     project: RELAY_PROJECT,
     stream: '',

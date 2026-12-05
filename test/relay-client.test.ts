@@ -368,6 +368,23 @@ describe('the client against a fake relay', () => {
     expect(socket.json().at(-1)).toEqual({ t: 'result', id: '6d1f3c1e-0000-4000-8000-000000000001', ok: true, data: { id: 'item-1' } })
   })
 
+  it('answers at most 30 calls a minute per connection, then busy until the minute refills', async () => {
+    const h = harness()
+    const socket = await online(h, [{ id: CONN_A, label: 'Claude', keys: 1 }, { id: CONN_B, label: 'Phone', keys: 1 }])
+    for (let n = 0; n < 31; n += 1) socket.receive({ t: 'call', id: `a${n}`, conn: CONN_A, tool: 'pending', args: {} })
+    socket.receive({ t: 'call', id: 'b0', conn: CONN_B, tool: 'pending', args: {} })
+    await settle()
+    const results = socket.json().filter((frame) => frame.t === 'result')
+    expect(results.filter((frame) => frame.ok === true)).toHaveLength(31)
+    expect(results.find((frame) => frame.id === 'a30')).toEqual({ t: 'result', id: 'a30', ok: false, error: 'busy' })
+    expect(results.find((frame) => frame.id === 'b0')).toMatchObject({ ok: true })
+    expect(h.calls).toHaveLength(31)
+    await vi.advanceTimersByTimeAsync(2_000)
+    socket.receive({ t: 'call', id: 'a31', conn: CONN_A, tool: 'pending', args: {} })
+    await settle()
+    expect(socket.json().at(-1)).toMatchObject({ id: 'a31', ok: true })
+  })
+
   it('passes a store refusal on as its word, and refuses a connection it does not have', async () => {
     const h = harness({ ops: { call: () => ({ ok: false, error: 'bad_request' }) } })
     const socket = await online(h)

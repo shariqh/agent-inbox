@@ -122,6 +122,15 @@ describe('ask', () => {
     expect(getItem(db, id)?.title).toHaveLength(120)
   })
 
+  it('refuses a 51st unanswered ask from one connection (too_many), while answered ones and other connections still count apart', () => {
+    const ids = Array.from({ length: 50 }, (_, n) => ask(CONN_A, { title: `Q${n}` }))
+    expect(ops.call(CONN_A, 'ask', { title: 'One more' })).toEqual({ ok: false, error: 'too_many' })
+    expect(ops.call(CONN_B, 'ask', { title: 'Theirs' })).toMatchObject({ ok: true })
+    replyItem(db, ids[0]!, 'Answered')
+    expect(ops.call(CONN_A, 'ask', { title: 'Now there is room' })).toMatchObject({ ok: true })
+    expect(ops.call(CONN_A, 'ask', { title: 'Full again' })).toEqual({ ok: false, error: 'too_many' })
+  })
+
   it('refuses a connection id that is not one, and an unknown tool', () => {
     expect(ops.call('c_short', 'ask', { title: 't' })).toEqual({ ok: false, error: 'bad_connection' })
     expect(ops.call(CONN_A, 'flag', { title: 't' })).toEqual({ ok: false, error: 'unknown_tool' })
@@ -168,9 +177,13 @@ describe('pending', () => {
   })
 
   it('caps an answer and its note at 2000 characters, and returns at most 50', () => {
-    const ids = Array.from({ length: 52 }, (_, n) => ask(CONN_A, { title: `Q${n}` }))
-    replyItem(db, ids[0]!, 'a'.repeat(2500), 'n'.repeat(2500))
-    for (const id of ids.slice(1)) replyItem(db, id, 'ok')
+    // each answered as it is asked: at most 50 may wait unanswered
+    const ids = Array.from({ length: 52 }, (_, n) => {
+      const id = ask(CONN_A, { title: `Q${n}` })
+      replyItem(db, id, n === 0 ? 'a'.repeat(2500) : 'ok', n === 0 ? 'n'.repeat(2500) : undefined)
+      return id
+    })
+    expect(ids).toHaveLength(52)
     const out = ops.call(CONN_A, 'pending', {})
     if (!out.ok) throw new Error(out.error)
     const answers = (out.data as { answers: Array<{ answer: string; note: string }> }).answers

@@ -63,6 +63,7 @@ const BACKOFF_FIRST_MS = 1_000
 const BACKOFF_MAX_MS = 5 * 60_000
 const RETRY_AFTER_MAX_S = 24 * 60 * 60
 const PRESS_MS = 5_000
+const CALLS_PER_MINUTE = 30
 // input that is a person's press, not a hover: a mouse move or wheel does not count (electron/hub-view.cjs)
 const PRESSES = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'keyUp', 'char', 'gestureTap', 'touchStart', 'touchEnd'])
 const UNAVAILABLE = Object.freeze({ available: false })
@@ -279,6 +280,21 @@ function createRelayClient(options) {
   let retry = null
   let attempt = 0
   const pendingAcks = new Map()
+  // each connection's calls: a bucket of 30 that refills over a minute
+  const buckets = new Map()
+  const clock = options.now ?? Date.now
+
+  function takeToken(conn) {
+    const t = clock()
+    const bucket = buckets.get(conn) ?? { tokens: CALLS_PER_MINUTE, at: t }
+    const elapsed = Number.isFinite(t) && t > bucket.at ? t - bucket.at : 0
+    bucket.tokens = Math.min(CALLS_PER_MINUTE, bucket.tokens + (elapsed * CALLS_PER_MINUTE) / 60_000)
+    bucket.at = Number.isFinite(t) ? Math.max(t, bucket.at) : bucket.at
+    buckets.set(conn, bucket)
+    if (bucket.tokens < 1) return false
+    bucket.tokens -= 1
+    return true
+  }
 
   const storeOps = () => {
     if (ops === undefined) {
@@ -458,6 +474,7 @@ function createRelayClient(options) {
         : { t: 'result', id: message.id, ok: false, error: typeof result.error === 'string' && WORD.test(result.error) ? result.error : 'failed' })
       if (typeof message.conn !== 'string' || !connections.some((c) => c.id === message.conn)) return reply({ ok: false, error: 'unknown_connection' })
       if (typeof message.tool !== 'string') return reply({ ok: false, error: 'unknown_tool' })
+      if (!takeToken(message.conn)) return reply({ ok: false, error: 'busy' })
       const store = storeOps()
       if (store === null) return reply({ ok: false, error: 'unavailable' })
       let result

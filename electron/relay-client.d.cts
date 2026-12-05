@@ -89,6 +89,7 @@ export function createRelayClient(options: {
   /** Opens the WebSocket; `init.headers` carries X-Agent-Inbox-Key, the public key. */
   socket: (url: string, init: { headers: Record<string, string> }) => RelaySocket
   version: string
+  now?: () => number
   random?: () => number
   randomBytes?: (size: number) => Buffer
   setTimeout?: (fn: () => void, ms: number) => unknown

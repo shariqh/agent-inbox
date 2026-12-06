@@ -40,7 +40,7 @@
 // A file that cannot be read is named by its path and a fixed kind, never by
 // the parser's or the file system's own text (#337): the file can hold other
 // MCP servers' API tokens. Only the count of parse errors is looked at.
-import { closeSync, fchmodSync, fchownSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -553,7 +553,8 @@ function checkShape(file, config) {
 
 // Publishes `text` at `file`, read as `seen`: a temporary file beside it, staged 0600 and given the
 // original's owner, group and mode, renamed over it only if it is still exactly what was read, or
-// linked in where there was none and still is none. `record` gets a copy of what is published.
+// linked in where there was none and still is none. Once published, `record` gets what was published
+// and `<record>.ino` its inode, which is all the installer's rollback will undo.
 function writeAtomic(file, text, seen, record) {
   const fail = (why) => new Refusal(`${file} ${why}`)
   mkdirSync(dirname(file), { recursive: true })
@@ -572,9 +573,9 @@ function writeAtomic(file, text, seen, record) {
       fchmodSync(descriptor, seen.stat.mode & 0o7777)
     }
     fsyncSync(descriptor)
+    const inode = fstatSync(descriptor, { bigint: true }).ino
     closeSync(descriptor)
     descriptor = null
-    if (record !== undefined) writeFileSync(record, text)
     if (seen.stat === undefined) {
       try {
         linkSync(temp, file)
@@ -582,11 +583,15 @@ function writeAtomic(file, text, seen, record) {
         throw err?.code === 'EEXIST' ? fail('changed while it was being edited; run again') : err
       }
       unlinkSync(temp)
-      return
+    } else {
+      const now = inspect(file)
+      if (now.text !== seen.text || ['ino', 'dev', 'mode', 'uid', 'gid'].some((key) => now.stat[key] !== seen.stat[key])) throw fail('changed while it was being edited; run again')
+      renameSync(temp, file)
     }
-    const now = inspect(file)
-    if (now.text !== seen.text || now.stat.ino !== seen.stat.ino || now.stat.dev !== seen.stat.dev) throw fail('changed while it was being edited; run again')
-    renameSync(temp, file)
+    if (record !== undefined) {
+      writeFileSync(record, text)
+      writeFileSync(`${record}.ino`, `${inode}\n`)
+    }
   } catch (err) {
     if (descriptor !== null) closeSync(descriptor)
     try {
@@ -598,14 +603,22 @@ function writeAtomic(file, text, seen, record) {
   }
 }
 
+// The caller's own record of the file, taken before this ran: {absent: true}, or {snapshot: <a copy>}. Anything else since is someone else's.
+function checkExpected(file, seen, expected) {
+  if (expected === undefined) return
+  const same = expected.absent === true ? seen.missing === true : seen.text !== undefined && seen.text === readFileSync(expected.snapshot, 'utf8')
+  if (!same) throw new Refusal(`${file} changed while it was being edited; run again`)
+}
+
 /**
  * Sets mcp.servers.agent-inbox in the config file at `file` to `value`,
  * creating a plain file with `$schema` (mode 0600) when there is none. Returns
  * whether the file changed.
  */
-export function setOpencodeServer(file, value, record) {
+export function setOpencodeServer(file, value, record, expected) {
   const seen = inspect(file)
   if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
+  checkExpected(file, seen, expected)
   const created = seen.missing === true
   const text = created ? `{\n  "$schema": "${SCHEMA_URL}"\n}\n` : seen.text
   const blank = !created && text.trim() === ''
@@ -619,8 +632,9 @@ export function setOpencodeServer(file, value, record) {
 }
 
 /** Removes mcp.servers.agent-inbox from the config file at `file`, and the `servers` and `mcp` that leaves empty; never deletes the file. Returns whether it changed. */
-export function removeOpencodeServer(file, record) {
+export function removeOpencodeServer(file, record, expected) {
   const seen = inspect(file)
+  checkExpected(file, seen, expected)
   if (seen.missing) return false
   if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
   const config = parseObject(file, seen.text)
@@ -632,13 +646,13 @@ export function removeOpencodeServer(file, record) {
 }
 
 const STATE_PRESENT = 10
-const USAGE = 'usage: opencode-config.mjs <locate --home|state --file|set --file --node --entry [--record]|remove --file [--record]|show --node --entry>'
+const USAGE = 'usage: opencode-config.mjs <locate --home|state --file|set --file --node --entry [--record] [--expect-absent|--expect <snapshot>]|remove --file [--record] [--expect <snapshot>]|show --node --entry>'
 
 function runCommand(argv, env) {
   const [command, ...rest] = argv
   let values
   try {
-    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, record: { type: 'string' } } }).values
+    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, record: { type: 'string' }, expect: { type: 'string' }, 'expect-absent': { type: 'boolean' } } }).values
   } catch {
     throw new TypeError(USAGE)
   }
@@ -646,6 +660,7 @@ function runCommand(argv, env) {
     if (typeof values[name] !== 'string' || values[name] === '') throw new TypeError(USAGE)
     return values[name]
   }
+  const expected = values['expect-absent'] ? { absent: true } : values.expect === undefined ? undefined : { snapshot: values.expect }
   switch (command) {
     case 'locate':
       process.stdout.write(`${opencodeWriteTarget(need('home'), env).file}\n`)
@@ -653,10 +668,10 @@ function runCommand(argv, env) {
     case 'state':
       return opencodeServerState(need('file')) === 'present' ? STATE_PRESENT : 0
     case 'set':
-      setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')), values.record)
+      setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')), values.record, expected)
       return 0
     case 'remove':
-      removeOpencodeServer(need('file'), values.record)
+      removeOpencodeServer(need('file'), values.record, expected)
       return 0
     case 'show':
       process.stdout.write(`${JSON.stringify({ mcp: { servers: { [OPENCODE_SERVER]: opencodeEntry(need('node'), need('entry')) } } }, null, 2)}\n`)

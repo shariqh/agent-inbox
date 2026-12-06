@@ -4385,5 +4385,64 @@ describe('registering with OpenCode (#707)', () => {
       expect(readFileSync(opencodeFile(f), 'utf8')).toBe(theirs)
       expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone; this run created it`)
     })
+
+    // round 2 (#714 review): the same bytes in a new inode are someone else's file
+    it('leaves a config replaced by a same-bytes copy alone', async () => {
+      const f = fixture()
+      seed(opencodeFile(f), REAL_SHAPE)
+
+      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
+        const copy = `${opencodeFile(f)}.theirs`
+        writeFileSync(copy, readFileSync(opencodeFile(f)))
+        renameSync(copy, opencodeFile(f))
+        process.kill(installer.child.pid!, 'SIGTERM')
+      })
+
+      expect(exit).toEqual({ code: 143, signal: null })
+      expect(readFileSync(opencodeFile(f), 'utf8')).toContain('"agent-inbox"')
+      expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone`)
+    })
+
+    // round 2: a file another writer creates after the snapshot said "absent" is never merged, then deleted
+    it('refuses to merge into a config another writer created after the snapshot, and never deletes it', () => {
+      const f = fixture()
+      installOpencode(f)
+      const racer = join(f.home, 'racing-node')
+      writeFileSync(racer, `#!/bin/sh
+if [ "$2" = set ] && [ ! -e "$INSTALL_STATE/raced" ]; then : > "$INSTALL_STATE/raced"; printf '{"model": "theirs"}\\n' > "${opencodeFile(f)}"; fi
+exec "${process.execPath}" "$@"
+`)
+      chmodSync(racer, 0o755)
+      useFakeMv(f)
+      f.env.FAIL_MV_TO = f.claudeFile
+      f.env.AGENT_INBOX_NODE = racer
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code).toBe(1)
+      expect(result.err).toContain(`${opencodeFile(f)} changed while it was being edited`)
+      expect(readFileSync(opencodeFile(f), 'utf8')).toBe('{"model": "theirs"}\n')
+    })
+
+    // round 2: the new inode cannot carry an access control list, so a config with one is refused
+    it('refuses a config with an access control list, changing nothing', () => {
+      const f = fixture()
+      const file = opencodeFile(f)
+      seed(file, REAL_SHAPE)
+      const user = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim()
+      const acl = process.platform === 'darwin'
+        ? spawnSync('/bin/chmod', ['+a', `user:${user} allow read`, file])
+        : spawnSync('setfacl', ['-m', `u:${user}:r`, file])
+      if (acl.status !== 0) return // no way to set an ACL on this runner
+      const before = unlocked(f)
+
+      for (const args of [[], ['--apply']]) {
+        const result = run(f, [...args, '--target', 'opencode'])
+
+        expect(result.code).toBe(1)
+        expect(result.err).toBe(`install-agents: opencode: ${file} has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again\n`)
+        expect(unlocked(f)).toEqual(before)
+      }
+    })
   })
 })

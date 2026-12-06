@@ -171,7 +171,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     takes the last one, an edit could reach the first). Only a regular file of one link is edited: a
     symlinked config, or one with a second hard link, is refused with the remedy, as is any instruction file
     (`AGENTS.md`, `CLAUDE.md`, the Copilot file) that is the same file (`-ef`) as one of the four
-    config names, so Markdown is never written into a config.
+    config names, so Markdown is never written into a config. A config with an access control list is refused
+    too, since the new file could not carry it (macOS `ls -le`, the GNU `+` after the mode; BusyBox shows neither).
   - *How it is edited.* The edit is built from jsonc-parser's syntax tree so that one insertion, replacement or
     removal touches the entry and the comma beside it and no other byte (`modify()` itself reflows a
     neighbour that shares its line). A removal takes the property (from the line break before it when it
@@ -179,7 +180,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     when that empties them, unless they still hold a comment. The result is parsed and compared with the
     expected value; then a temporary file beside the target, staged 0600, written in full, given the
     original's owner and group (or refused) and mode, is renamed over it only if the target is still the
-    same file with the same bytes, or linked in where there was none and still is none; anything else
+    same file (inode, device, mode, owner, group) with the same bytes, and still what the installer's
+    snapshot recorded (`--expect` / `--expect-absent`), or linked in where there was none and still is none; anything else
     refuses with "changed while it was being edited". Every message is fixed words and a path, never a byte
     of a file (#337).
   - *Ownership.* Runtime (Setup) mode replaces or removes only an entry `runtime-config.mjs registration
@@ -189,8 +191,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   - *Rollback.* Every applied change first copies the config file to `$WORK/opencode.mcp-config` (or marks it
     absent, and its folder if that too is new) and joins `NEEDS_RESTORE`. The restore is `cp` and `mv`, or
     removing the file this run created, so it runs no Node and needs no `isolated` step, and it covers every
-    trapped signal. The helper also leaves a copy of what it published (`$WORK/opencode.published`): the
-    rollback undoes only a file that still matches it, treats one that still matches the snapshot as
+    trapped signal. Once it has published, the helper leaves a copy of what it published and its inode
+    (`$WORK/opencode.published`, `.ino`): the rollback undoes only a regular file (not a link) with that
+    inode and those bytes, checked again with the restore copy already staged beside it, treats one that still matches the snapshot as
     nothing to undo, and leaves anything else alone, keeping the snapshot and naming the file and the
     snapshot, so an edit made while the run was paused is never overwritten or deleted. On an abnormal exit
     the snapshot is kept and named, as for the other hosts.

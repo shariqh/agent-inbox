@@ -146,12 +146,14 @@ interface IssueEcho { issue?: string; issue_rel?: IssueRel }
 // copies it, and pending()'s rows never select it.
 type RepoRoot = 'repo_root'
 
-export function agentItem<T extends { repo_root?: string | null }>(item: T): Omit<T, RepoRoot> {
-  const { repo_root: _root, ...rest } = item
+// Issue #704 — whether a watcher's contract was issued for an ask is the viewer's
+// evidence; an agent read never carries it.
+export function agentItem<T extends { repo_root?: string | null; watch_issued_at?: string | null }>(item: T): Omit<T, RepoRoot | 'watch_issued_at'> {
+  const { repo_root: _root, watch_issued_at: _issued, ...rest } = item
   return rest
 }
 
-type RowWithoutHistory = Omit<BoardRow, 'history' | RawRowLink | 'waits_on'> & IssueEcho & { history_count?: number; waits_on?: string[] }
+type RowWithoutHistory = Omit<BoardRow, 'history' | RawRowLink | 'waits_on' | 'watch_issued_version'> & IssueEcho & { history_count?: number; waits_on?: string[] }
 export type ShapedRow = RowWithoutHistory | Trimmed<RowWithoutHistory>
 // Issue #306 — a plan's `session` is the writing server's own presence id, read
 // by the Dashboard to put the plan on that session's lane; no agent read carries it.
@@ -168,7 +170,7 @@ function issueText(repo: string | null, number: number | null): string | undefin
 }
 
 function shapeRow(row: BoardRow, full: boolean, rel: IssueRel | undefined): ShapedRow {
-  const { history, issue_repo, issue_number, waits_on, ...rest } = row
+  const { history, issue_repo, issue_number, waits_on, watch_issued_version: _issued, ...rest } = row
   const issue = issueText(issue_repo, issue_number)
   const base: RowWithoutHistory = {
     ...rest,

@@ -4,7 +4,7 @@ import {
   secondaryLine, streamCounts, agentCounts, rowModel, urgencyChip, relMs,
   FRESH_MS, AGING_MS, freshnessTone, needsYouEntries, staleFoldLabel,
   SECONDARY_BUDGET, rowStarOption, stagedLabel, undoRefusal, handledUndoRefusal, repliedEntries,
-  ASK_SORT_OPTIONS, currentAskAt, askTimeModel, shortAge, sortNeedsYouByAsk, sortLaterEntries, laterBreakdown,
+  ASK_SORT_OPTIONS, currentAskAt, askTimeModel, shortAge, sortNeedsYouByAsk, sortLaterEntries, laterBreakdown, runsAnswerWatcher,
 } from '../public/rowview.js'
 import type { RowItem, Entry } from '../public/rowview.js'
 import { attentionCount } from '../public/attention.js'
@@ -303,6 +303,32 @@ describe('reason chips for deferred asks (#247)', () => {
     })
     expect(row).toMatchObject({ liveness: 'later', later: 'pinned', pinnedAt: '2026-07-22T12:00:00.000Z' })
     expect(rowModel({ kind: 'item', item: item(), liveness: 'waiting' })).toMatchObject({ later: null, pinnedAt: null })
+  })
+
+  it('carries an opencode quiet deferral too, and none for any other asker (#704)', () => {
+    const quiet = new Date(T0 + 3 * HOUR).toISOString()
+    const stop = { snoozed_until: quiet, watch_stopped_at: new Date(T0).toISOString(), watch_stopped_until: quiet }
+    expect(later('snoozed', { ...stop, action_agent: 'opencode', watch_issued_at: '2026-07-22T11:00:00.000Z' }))
+      .toMatchObject({ later: 'snoozed', quietUntil: quiet })
+    // an opencode ask an older server raised issued no watcher: its stored stop claims nothing
+    expect(later('snoozed', { ...stop, action_agent: 'opencode' })).toMatchObject({ later: 'snoozed', quietUntil: null })
+    expect(later('snoozed', { ...stop, action_agent: 'claude-code' })).toMatchObject({ later: 'snoozed', quietUntil: null })
+  })
+
+  it('runsAnswerWatcher: Copilot always; opencode only with the issued-contract evidence of THAT action (#704)', () => {
+    expect(runsAnswerWatcher({ action_agent: 'copilot' })).toBe(true)
+    expect(runsAnswerWatcher({ action_agent: 'claude-code' })).toBe(false)
+    expect(runsAnswerWatcher({ action_agent: null })).toBe(false)
+    expect(runsAnswerWatcher(null)).toBe(false)
+    // an item
+    expect(runsAnswerWatcher({ action_agent: 'opencode' })).toBe(false)
+    expect(runsAnswerWatcher({ action_agent: 'opencode', watch_issued_at: null })).toBe(false)
+    expect(runsAnswerWatcher({ action_agent: 'opencode', watch_issued_at: '2026-07-22T11:00:00.000Z' })).toBe(true)
+    // a row: the evidence names the action version
+    expect(runsAnswerWatcher({ action_agent: 'opencode', action_version: 2 })).toBe(false)
+    expect(runsAnswerWatcher({ action_agent: 'opencode', action_version: 2, watch_issued_version: null })).toBe(false)
+    expect(runsAnswerWatcher({ action_agent: 'opencode', action_version: 2, watch_issued_version: 1 })).toBe(false)
+    expect(runsAnswerWatcher({ action_agent: 'opencode', action_version: 2, watch_issued_version: 2 })).toBe(true)
   })
 
   it('says how long ago a pinned ask was set aside', () => {

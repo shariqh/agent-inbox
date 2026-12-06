@@ -50,9 +50,16 @@ export function inferRepoRoot(cwd: string): string | null {
   return root
 }
 
+export const OPENCODE_AGENT = 'opencode'
+// `opencode` alone, or followed by a separator: not `opencoder`.
+const OPENCODE_NAME = /^opencode(?:[-_/ .]|$)/
+
 export function inferAgent(clientName: string | undefined): string {
   if (!clientName) return 'unknown'
   const lower = clientName.toLowerCase()
+  // Before the substring rules, so a name that mentions another host (such as
+  // `opencode-claude`) still reads as opencode.
+  if (OPENCODE_NAME.test(lower)) return OPENCODE_AGENT
   if (lower.includes('claude')) return 'claude-code'
   if (lower.includes('copilot')) return 'copilot'
   return clientName

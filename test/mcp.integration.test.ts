@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import type { ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
@@ -9,7 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { acknowledgeHandoff, chooseSharedProjects, recordSharedCards, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
+import { acknowledgeHandoff, chooseSharedProjects, recordSharedCards, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, sendSessionMessage, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -434,6 +435,147 @@ describe('mcp round-trip', () => {
       await client.close()
     }
   }, 20000)
+
+  // Issue #704: opencode starts the contract's shell_command with its shell tool
+  // (background: true) and resumes the session when it exits. The test starts the
+  // very command the server returned and checks it ends the way the contract says.
+  it('hands an opencode client background-shell contracts that run the same watchers, and Claude Code none (#704)', async () => {
+    const dbPath = join(scratchDir('mcp-opencode-watch-'), 'inbox.db')
+    const connect = async (name: string) => {
+      const client = new Client({ name, version: '1.0.0' })
+      await client.connect(new StdioClientTransport({
+        command: 'npx', args: ['tsx', 'src/mcp-server.ts'],
+        env: { ...process.env, AGENT_INBOX_DB: dbPath },
+      }))
+      const call = async (tool: string, args: Record<string, unknown> = {}) => {
+        const result = await client.callTool({ name: tool, arguments: args })
+        expect(result.isError, JSON.stringify(result)).not.toBe(true)
+        return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
+      }
+      return { client, call }
+    }
+    const opencode = await connect('opencode')
+    const claude = await connect('claude-code')
+    const db = openDb(dbPath)
+    const run = (command: string) => spawnSync(command, { shell: true, encoding: 'utf8', env: { ...process.env, AGENT_INBOX_DB: dbPath }, timeout: 30000 })
+    const SHAPE = ['background', 'on_completion', 'shell_command']
+    try {
+      expect((await opencode.call('whoami')).agent).toBe('opencode')
+      await opencode.call('register', { project: 'opencode-watch' })
+      await claude.call('register', { project: 'opencode-watch' })
+
+      const question = await opencode.call('flag', { kind: 'question', title: 'which storage?', ...QUESTION_SHAPE })
+      expect(Object.keys(question.watch).sort()).toEqual(SHAPE)
+      expect(question.watch.background).toBe(true)
+      expect(question.watch.shell_command).toMatch(/watch-cli\.(?:js|ts)/)
+      expect(question.watch.on_completion).toMatch(/pending/)
+      expect(replyItem(db, question.id, 'SQLite').ok).toBe(true)
+      const answered = run(question.watch.shell_command)
+      expect(answered.status, answered.stderr).toBe(0)
+
+      const note = await opencode.call('flag', { kind: 'note', title: 'heads up', ...INFO_SHAPE })
+      expect(note.watch).toBeUndefined()
+
+      const created = await opencode.call('board_upsert', { title: 'Release', rows: [blockedRow('Upload'), { label: 'Docs', status: 'tracked' }] })
+      expect(created.watches).toHaveLength(1)
+      expect(Object.keys(created.watches[0]).sort()).toEqual(['action_version', 'background', 'label', 'on_completion', 'row_id', 'shell_command'])
+      let board = getBoard(db, 'opencode-watch', 'Release')!
+      let row = board.rows.find((r) => r.label === 'Upload')!
+      expect(created.watches[0]).toMatchObject({ row_id: row.id, action_version: 1, background: true })
+      expect(created.watches[0].shell_command).toContain("'--row'")
+
+      const rearmed = await opencode.call('board_get', { title: 'Release', watch: true })
+      expect(rearmed.watches).toHaveLength(1)
+      expect(rearmed.watches[0].shell_command).toBe(created.watches[0].shell_command)
+      expect(await opencode.call('board_get', { title: 'Release' })).not.toHaveProperty('watches')
+
+      const extra = await opencode.call('board_row', { title: 'Release', board_version: board.revision, ...blockedRow('Choose date') })
+      expect(extra.watch).toMatchObject({ action_version: 1, background: true })
+      expect(extra.watch).not.toHaveProperty('shell_id')
+      board = getBoard(db, 'opencode-watch', 'Release')!
+      row = board.rows.find((r) => r.label === 'Upload')!
+      const advanced = await opencode.call('board_advance', {
+        title: 'Release', board_version: board.revision, label: 'Upload', expected_revision: row.revision,
+        note: 'The next release is ready.', next_step: 'Upload the next build.', action_owner: 'task', impact: 'Makes the release available.',
+      })
+      expect(advanced.watch).toMatchObject({ row_id: row.id, action_version: 2, background: true })
+
+      // the human's answer ends the row watcher, with an exit status 0
+      board = getBoard(db, 'opencode-watch', 'Release')!
+      expect(annotateBoardRow(db, row.id, 'Done.', 'answer', board.rows.find((r) => r.label === 'Upload')!.revision, board.revision)).toBe(true)
+      const rowRun = run(advanced.watch.shell_command)
+      expect(rowRun.status, rowRun.stderr).toBe(0)
+
+      const session = (await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the opencode presence')).session
+      const idle = await opencode.call('pending')
+      expect(Object.keys(idle.message_watch).sort()).toEqual(SHAPE)
+      expect(idle.message_watch.shell_command).toContain(`'--messages' '${session}'`)
+      expect(idle.message_watch.on_completion).toContain('Exit 0: the human sent this session a message')
+      expect(sendSessionMessage(db, { id: '00000000-0000-4000-8000-0000000000e1', session, text: 'Wake up.' }).ok).toBe(true)
+      const woke = run(idle.message_watch.shell_command)
+      expect(woke.status, woke.stderr).toBe(0)
+      expect((await opencode.call('pending')).messages.map((m: { text: string }) => m.text)).toEqual(['Wake up.'])
+
+      expect((await claude.call('flag', { kind: 'question', title: 'which db?', ...QUESTION_SHAPE })).watch).toBeUndefined()
+      expect((await claude.call('board_upsert', { title: 'Claude board', rows: [blockedRow('Ship')] })).watches).toBeUndefined()
+      const claudePending = await claude.call('pending')
+      expect(claudePending.message_watch).toBeUndefined()
+      expect((await claude.call('status', { done: true })).message_watch).toBeUndefined()
+      const refused = await claude.client.callTool({ name: 'board_get', arguments: { title: 'Release', watch: true } })
+      expect(refused.isError).toBe(true)
+    } finally {
+      db.close()
+      await opencode.client.close()
+      await claude.client.close()
+    }
+  }, 90000)
+
+  // #704 review: a relative AGENT_INBOX_DB means the server's folder. The host runs the watcher in
+  // its shell's folder, which opencode may have in another workspace: there the same relative path
+  // named another database, and the watcher answered "closed" (0) or "server ended" (4) at once.
+  it.each(['copilot', 'opencode'])('a %s watcher opens the server\'s database when AGENT_INBOX_DB is relative and the shell is elsewhere', async (name) => {
+    const serverDir = realpathSync(scratchDir('mcp-relative-db-server-'))
+    const shellDir = scratchDir('mcp-relative-db-shell-')
+    const client = new Client({ name, version: '1.0.0' })
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', pathToFileURL(join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href, join(REPO_ROOT, 'src', 'mcp-server.ts')],
+      cwd: serverDir,
+      env: { ...process.env, AGENT_INBOX_DB: 'inbox.db' } as Record<string, string>,
+    }))
+    const db = openDb(join(serverDir, 'inbox.db'))
+    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: tool, arguments: args })
+      expect(result.isError, JSON.stringify(result)).not.toBe(true)
+      return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
+    }
+    const run = (command: string) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, AGENT_INBOX_WATCH_TIMEOUT_MS: '1000', AGENT_INBOX_WATCH_POLL_MS: '100' }
+      delete env['AGENT_INBOX_DB']
+      return spawnSync(command, { shell: true, cwd: shellDir, encoding: 'utf8', env, timeout: 30000 })
+    }
+    try {
+      await call('register', { project: 'relative-db' })
+      const question = await call('flag', { kind: 'question', title: 'which storage?', ...QUESTION_SHAPE })
+      expect(question.watch.shell_command).toContain(`'${join(serverDir, 'inbox.db')}'`)
+      // still unanswered: it waits (the forced 1 s timeout, 124), it does not find "no such question" (0)
+      const waiting = run(question.watch.shell_command)
+      expect(waiting.status, waiting.stdout + waiting.stderr).toBe(124)
+      expect(replyItem(db, question.id, 'SQLite').ok).toBe(true)
+      const answered = run(question.watch.shell_command)
+      expect(answered.status, answered.stdout + answered.stderr).toBe(0)
+      expect(answered.stdout).toContain('reply ready')
+
+      // the session's server is live in the server's database, so the message watcher waits too (124), not ends (4)
+      const idle = await call('pending')
+      const message = run(idle.message_watch.shell_command)
+      expect(message.status, message.stdout + message.stderr).toBe(124)
+      expect(existsSync(join(shellDir, 'inbox.db'))).toBe(false)
+    } finally {
+      db.close()
+      await client.close()
+    }
+  }, 90000)
 
   it('a resumed watcher can retrieve its original project without changing the current scope', async () => {
     const dbPath = join(scratchDir('mcp-project-wake-'), 'inbox.db')

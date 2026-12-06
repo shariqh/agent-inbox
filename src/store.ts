@@ -80,6 +80,10 @@ export interface Item {
   // issue #217 — who raised this ask, recorded only by writers that know the
   // watch stop. NULL on items an older server raised: its watcher ignores a stop.
   action_agent: string | null
+  // issue #704 — when the server handed this ask's agent a watcher's launch
+  // contract. NULL on an ask an older server raised, which issued none: the viewer
+  // draws the wait-stop control only for an opencode ask that has it.
+  watch_issued_at: string | null
   outcome: string
   outcome_at: string | null
   // issue #30 — the source-link identity inferred locally at write time:
@@ -979,6 +983,10 @@ function migrateRowActionWatchState(db: Database.Database): void {
   ensureColumn(db, 'items', 'action_agent', 'TEXT')
   ensureColumn(db, 'board_rows', 'action_agent', 'TEXT')
   ensureColumn(db, 'board_rows', 'action_agent_version', 'INTEGER')
+  // issue #704 — evidence that a watcher's contract was issued for the ask. Kept
+  // out of the trigger below: a row's version makes it stale on its own.
+  ensureColumn(db, 'items', 'watch_issued_at', 'TEXT')
+  ensureColumn(db, 'board_rows', 'watch_issued_version', 'INTEGER')
   db.exec(`CREATE TRIGGER IF NOT EXISTS reset_row_action_watch_state
     AFTER UPDATE OF action_version ON board_rows
     WHEN NEW.action_version IS NOT OLD.action_version
@@ -1737,6 +1745,21 @@ export function stopItemWatch(
   return stopAndDefer(db, stop, () => (until === null ? pinItem(db, id, true) : snoozeItem(db, id, until)))
 }
 
+// Issue #704 — the server issued a watcher's launch contract for this question.
+// Not content, like the #217 stop: updated_at and the response revision stay put.
+export function markItemWatchIssued(db: Database.Database, id: string): boolean {
+  return db.prepare(`UPDATE items SET watch_issued_at = ? WHERE id = ? AND watch_issued_at IS NULL`)
+    .run(new Date().toISOString(), id).changes > 0
+}
+
+// ...and for this action of a row. Names the version, so a later action, which a
+// server that issues no contract may start, is not covered by it.
+export function markRowWatchIssued(db: Database.Database, rowId: string, actionVersion: number): boolean {
+  return db.prepare(`UPDATE board_rows SET watch_issued_version = @version
+                      WHERE id = @id AND action_version = @version AND watch_issued_version IS NOT @version`)
+    .run({ id: rowId, version: actionVersion }).changes > 0
+}
+
 // Issue #247 — "Pin for later": the human sets an unanswered question (or, from
 // #612, an open hand-off) aside
 // with no return time, or (pinned false) brings it back. One conditioned
@@ -1973,6 +1996,10 @@ export interface BoardRow {
   // starts it. NULL when unknown: a legacy row, or an action an older server
   // started. Never the board's last writer, which can be another agent.
   action_agent: string | null
+  // issue #704 — the action_version a watcher's launch contract was issued for.
+  // It is stale by itself when a new action starts, so an older server that starts
+  // one, and issues no contract, leaves the row without evidence.
+  watch_issued_version: number | null
   // issue #103 PR2 — the row's explicit issue link, its only issue source.
   // Agent-owned row content; kept across board_advance and every status change.
   issue_repo: string | null
@@ -2003,7 +2030,7 @@ const ROW_COLUMNS = `
   id, label, status, note, next_step, action_owner, impact, next_after, options,
   context, annotation, annotation_kind, annotated_at, annotation_seen_at,
   annotation_seen_by, handled_at, handled_seen_at, handled_seen_by, snoozed_until,
-  pinned_at, watch_stopped_at, watch_stopped_until, action_agent, issue_repo, issue_number,
+  pinned_at, watch_stopped_at, watch_stopped_until, action_agent, watch_issued_version, issue_repo, issue_number,
   waits_on, outcome, outcome_at, created_at, updated_at, action_started_at, action_version,
   revision, history, position`
 
@@ -3777,18 +3804,26 @@ export function endActivity(db: Database.Database, session: string): void {
 // nulls gets its place back from the same reading. It names no other column: never `updated_at`
 // (liveness), `last_call_at`, a claim or a span, so a place re-read can neither keep a session
 // listed nor revive a cold claim (#45). Returns whether it changed the row.
-export function setActivityPlace(db: Database.Database, session: string, place: { desk?: string | null; remote_session?: string | null }): boolean {
+//
+// Issue #704 — `pane` is the one place value that never changes while a server runs, so the
+// presence upsert keeps it. It can be given here too, for a host whose server cannot own its
+// pane (opencode's shared service): null clears one a row got before the host was known.
+export function setActivityPlace(db: Database.Database, session: string, place: { desk?: string | null; remote_session?: string | null; pane?: string | null }): boolean {
   const setDesk = place.desk !== undefined ? 1 : 0
   const setRemote = place.remote_session !== undefined ? 1 : 0
-  if (!setDesk && !setRemote) return false
+  const setPane = place.pane !== undefined ? 1 : 0
+  if (!setDesk && !setRemote && !setPane) return false
   return db.prepare(
     `UPDATE activity SET
        desk = CASE WHEN @set_desk = 1 THEN @desk ELSE desk END,
-       remote_session = CASE WHEN @set_remote = 1 THEN @remote_session ELSE remote_session END
+       remote_session = CASE WHEN @set_remote = 1 THEN @remote_session ELSE remote_session END,
+       pane = CASE WHEN @set_pane = 1 THEN @pane ELSE pane END
      WHERE session = @session AND ended_at IS NULL
-       AND ((@set_desk = 1 AND desk IS NOT @desk) OR (@set_remote = 1 AND remote_session IS NOT @remote_session))`,
+       AND ((@set_desk = 1 AND desk IS NOT @desk) OR (@set_remote = 1 AND remote_session IS NOT @remote_session)
+         OR (@set_pane = 1 AND pane IS NOT @pane))`,
   ).run({
-    session, set_desk: setDesk, set_remote: setRemote, desk: place.desk ?? null, remote_session: place.remote_session ?? null,
+    session, set_desk: setDesk, set_remote: setRemote, set_pane: setPane,
+    desk: place.desk ?? null, remote_session: place.remote_session ?? null, pane: place.pane ?? null,
   }).changes > 0
 }
 

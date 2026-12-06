@@ -99,7 +99,7 @@ One line each; the detail, the reasons and the regressions behind them are in th
 - A held pointer, scroll or selection is never a suspension; drafts never auto-send (#279). → viewer-frontend
 - The loopback boundary lives in `src/viewer-network.ts`; no host-widening variable. → viewer-network
 - Hook and watcher stdout/stderr and exit codes are protocol contracts. → hooks-and-watcher, `docs/hooks.md`
-- The MCP server returns the Copilot watcher's launch contract and never spawns it. → hooks-and-watcher
+- The MCP server returns Copilot and opencode watch contracts, never spawns them. → hooks-and-watcher
 - Installers are transactional: fd 9 lock, rollback on signals, never quote a host config (#337). → setup-and-installers
 - Installs are granted to the owned viewer window and revoked on navigation (#216). → electron-app
 - Never edit `test/fixtures/shipped-updaters/`; never add a key to `update-preferences.json`. → updates

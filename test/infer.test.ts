@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { join, basename } from 'node:path'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { inferProject, inferStream, inferAgent, remoteUrl, parseRepoSlug, inferRepo, inferIssueRef, inferHeadRepo, inferRepoRoot } from '../src/infer.js'
+import { OPENCODE_AGENT, inferProject, inferStream, inferAgent, remoteUrl, parseRepoSlug, inferRepo, inferIssueRef, inferHeadRepo, inferRepoRoot } from '../src/infer.js'
 import { scratchDir } from './scratch.js'
 
 const REPO_ROOT = new URL('..', import.meta.url).pathname
@@ -51,6 +51,18 @@ describe('inferAgent', () => {
   })
   it('maps copilot client names', () => {
     expect(inferAgent('github-copilot-cli')).toBe('copilot')
+  })
+  it('maps opencode explicitly, before the claude and copilot substring rules (#704)', () => {
+    expect(inferAgent('opencode')).toBe('opencode')
+    expect(inferAgent('OpenCode')).toBe('opencode')
+    expect(inferAgent('opencode-claude')).toBe('opencode')
+    expect(inferAgent('opencode-copilot')).toBe('opencode')
+    expect(OPENCODE_AGENT).toBe('opencode')
+    for (const name of ['opencode_cli', 'opencode/2.4.5', 'OpenCode .x', 'opencode.dev']) expect(inferAgent(name)).toBe('opencode')
+    // a longer word is not opencode: it falls through to the rules below
+    expect(inferAgent('opencoder')).toBe('opencoder')
+    expect(inferAgent('opencoder-claude')).toBe('claude-code')
+    expect(inferAgent('not-opencode')).toBe('not-opencode')
   })
   it('passes through an unknown name, and defaults when absent', () => {
     expect(inferAgent('aider')).toBe('aider')

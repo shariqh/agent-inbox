@@ -11,11 +11,11 @@
 // is an intact runtime whose manifest names it. The last test runs the
 // installer's own helper over the same files and holds the two to agreement.
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
-import { readAgentHosts, readCliShim, registeredRuntimeVersion } from '../src/agent-hosts.js'
+import { agentConfigFiles, opencodeDirectory, readAgentHosts, readCliShim, registeredRuntimeVersion } from '../src/agent-hosts.js'
 import type { RuntimeVerifier } from '../src/agent-hosts.js'
 import { installRuntimeVersion, registerHost } from './release-runtime.js'
 import { scratchDir } from './scratch.js'
@@ -33,11 +33,12 @@ function scratch(): Scratch {
   return { home, runtimeRoot }
 }
 
-function read(s: Scratch, verify: RuntimeVerifier = verifyRuntimePayload) {
+function read(s: Scratch, verify: RuntimeVerifier = verifyRuntimePayload, env: NodeJS.ProcessEnv = {}) {
   return readAgentHosts({
     home: s.home,
     runtimeRoot: s.runtimeRoot,
     checkRuntime: (dir, runtimeId) => registeredRuntimeVersion(dir, runtimeId, verify),
+    env,
   })
 }
 
@@ -79,13 +80,13 @@ function writeHooks(s: Scratch, launchers: Array<{ command: string; entry: strin
 describe('readAgentHosts (#197)', () => {
   it('reports no registration when a config file or its agent-inbox entry is absent', () => {
     const s = scratch()
-    expect(read(s)).toEqual({ claude: { kind: 'none' }, copilot: { kind: 'none' }, hooks: { kind: 'none' } })
+    expect(read(s)).toEqual({ claude: { kind: 'none' }, copilot: { kind: 'none' }, opencode: { kind: 'none', installed: false }, hooks: { kind: 'none' } })
 
     writeConfig(s, 'claude', JSON.stringify({ mcpServers: { github: { command: '/usr/bin/gh', args: ['mcp'] } } }))
     writeConfig(s, 'copilot', '')
     mkdirSync(join(s.home, '.claude'), { recursive: true })
     writeFileSync(join(s.home, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [] } }))
-    expect(read(s)).toEqual({ claude: { kind: 'none' }, copilot: { kind: 'none' }, hooks: { kind: 'none' } })
+    expect(read(s)).toEqual({ claude: { kind: 'none' }, copilot: { kind: 'none' }, opencode: { kind: 'none', installed: false }, hooks: { kind: 'none' } })
   })
 
   it('names the Setup runtime, by id and version, that each host is registered to run', () => {
@@ -356,6 +357,222 @@ describe('readAgentHosts (#197)', () => {
     }
     expect([...seen].sort()).toEqual(['checkout', 'other', 'runtime', 'unknown'])
     expect([...attributedKinds].sort()).toEqual(['checkout', 'dead', 'elsewhere', 'other', 'runtime', 'unknown'])
+  })
+})
+
+// #708: opencode's registration, in JSONC under opencode's global folder, by the rule the installer
+// edits it with (scripts/opencode-config.mjs opencodeWriteTarget) and reads its ownership with
+// (`runtime-config.mjs registration --host opencode`).
+describe('opencode\'s registration (#708)', () => {
+  const folder = (s: Scratch): string => join(s.home, '.config', 'opencode')
+  const opencodeJson = (s: Scratch): string => join(folder(s), 'opencode.json')
+  const opencodeJsonc = (s: Scratch): string => join(folder(s), 'opencode.jsonc')
+  const server = (command: unknown, extra: Record<string, unknown> = {}) => ({ type: 'local', command, codemode: false, ...extra })
+  const write = (file: string, body: string): void => {
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, body)
+  }
+  const writeServers = (file: string, servers: Record<string, unknown>): void => write(file, JSON.stringify({ mcp: { servers } }))
+  const runtimeCommand = (dir: string): string[] => [join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]
+
+  it('says opencode is not installed when it has no folder, and not registered when it has one', () => {
+    const s = scratch()
+    expect(read(s).opencode).toEqual({ kind: 'none', installed: false })
+
+    mkdirSync(folder(s), { recursive: true })
+    expect(read(s).opencode).toEqual({ kind: 'none' })
+
+    writeServers(opencodeJson(s), { github: server(['/usr/bin/gh', 'mcp']) })
+    expect(read(s).opencode).toEqual({ kind: 'none' })
+  })
+
+  it('names the Setup runtime, by id and version, in opencode.json and in a commented opencode.jsonc', () => {
+    const s = scratch()
+    const old = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+    const id = old.slice(s.runtimeRoot.length + 1)
+    writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(old), { protocol: 'legacy' }) })
+    expect(read(s).opencode).toEqual({ kind: 'runtime', version: '1.2.8', runtimeId: id })
+
+    const fresh = scratch()
+    write(opencodeJsonc(fresh), `// kept by hand
+{
+  /* the one server this machine runs */
+  "mcp": { "servers": { "agent-inbox": { "type": "local", "command": ${JSON.stringify(runtimeCommand(installRuntimeVersion(fresh.runtimeRoot, '1.3.0')))}, }, }, },
+}
+`)
+    expect(read(fresh).opencode).toMatchObject({ kind: 'runtime', version: '1.3.0' })
+  })
+
+  it('reads the folder the installer writes in: OPENCODE_CONFIG_DIR, else XDG_CONFIG_HOME/opencode, else ~/.config/opencode', () => {
+    const s = scratch()
+    const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+    const xdg = join(s.home, 'xdg')
+    const custom = join(s.home, 'custom-opencode')
+    writeServers(join(xdg, 'opencode', 'opencode.json'), { 'agent-inbox': server(runtimeCommand(dir)) })
+    expect(read(s, verifyRuntimePayload, { XDG_CONFIG_HOME: xdg }).opencode).toMatchObject({ kind: 'runtime', version: '1.2.8' })
+    // ~/.config/opencode is not where it looks, so a registration there does not count
+    expect(read(s, verifyRuntimePayload, {}).opencode).toEqual({ kind: 'none', installed: false })
+    // an empty variable is unset
+    expect(read(s, verifyRuntimePayload, { XDG_CONFIG_HOME: '' }).opencode).toEqual({ kind: 'none', installed: false })
+
+    mkdirSync(custom)
+    expect(read(s, verifyRuntimePayload, { XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: custom }).opencode).toEqual({ kind: 'none' })
+    writeServers(join(custom, 'opencode.jsonc'), { 'agent-inbox': server(runtimeCommand(dir)) })
+    expect(read(s, verifyRuntimePayload, { XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: custom }).opencode).toMatchObject({ kind: 'runtime' })
+
+    expect(opencodeDirectory(s.home, { XDG_CONFIG_HOME: xdg, OPENCODE_CONFIG_DIR: custom })).toBe(custom)
+    // a variable opencode would resolve from its own working directory is a place this cannot look
+    expect(read(s, verifyRuntimePayload, { XDG_CONFIG_HOME: 'relative/xdg' }).opencode).toEqual({ kind: 'unknown', reason: 'folder' })
+    expect(read(s, verifyRuntimePayload, { OPENCODE_CONFIG_DIR: './here' }).opencode).toEqual({ kind: 'unknown', reason: 'folder' })
+  })
+
+  it('lists opencode\'s folder and files with the host config files, in the folder the environment names', () => {
+    const home = '/h'
+    expect(agentConfigFiles(home, {})).toEqual(expect.arrayContaining([
+      '/h/.claude.json', '/h/.copilot/mcp-config.json', '/h/.claude/settings.json', '/h/.config/opencode',
+      '/h/.config/opencode/opencode.json', '/h/.config/opencode/opencode.jsonc',
+    ]))
+    expect(agentConfigFiles(home, { XDG_CONFIG_HOME: '/x' })).toContain('/x/opencode/opencode.json')
+    expect(agentConfigFiles(home, { XDG_CONFIG_HOME: 'x' })).toHaveLength(3)
+  })
+
+  it('reports a source checkout by its path (the bridge), and any other command as not managed by Setup', () => {
+    const s = scratch()
+    const root = checkout()
+    writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, join(root, 'dist', 'mcp-server.js')]) })
+    expect(read(s).opencode).toEqual({ kind: 'checkout', path: realpathSync(root) })
+
+    const script = join(scratchDir('agent-hosts-other-'), 'server.js')
+    writeFileSync(script, '// someone else\'s build\n')
+    writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, script]) })
+    expect(read(s).opencode).toEqual({ kind: 'other' })
+
+    // a runtime outside the root is the installer's `custom`, which it never replaces
+    writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(scratchDir('agent-hosts-elsewhere-'), '1.2.8'))) })
+    expect(read(s).opencode).toEqual({ kind: 'other' })
+  })
+
+  it('cannot verify what the installer would refuse, and says why in a closed word', () => {
+    const dir = (s: Scratch) => installRuntimeVersion(s.runtimeRoot, '1.2.8')
+    const cases: Array<[string, string, (s: Scratch) => void]> = [
+      ['invalid JSON', 'invalid', (s) => write(opencodeJson(s), '{"mcp": {')],
+      ['text after its value', 'invalid', (s) => write(opencodeJsonc(s), '{} oops')],
+      ['not an object', 'not-object', (s) => write(opencodeJson(s), '[1]')],
+      ['the server in both files', 'two-files', (s) => {
+        writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(dir(s))) })
+        writeServers(opencodeJsonc(s), { 'agent-inbox': server(runtimeCommand(dir(s))) })
+      }],
+      ['one file broken beside the one that defines it', 'invalid', (s) => {
+        writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(dir(s))) })
+        write(opencodeJsonc(s), '{')
+      }],
+      ['the server in .opencode, which opencode loads only when started there', 'nested', (s) => {
+        writeServers(join(folder(s), '.opencode', 'opencode.json'), { 'agent-inbox': server(runtimeCommand(dir(s))) })
+      }],
+      ['the older mcp.<name> layout', 'old-layout', (s) => write(opencodeJson(s), JSON.stringify({ mcp: { 'agent-inbox': server(runtimeCommand(dir(s))) } }))],
+      ['a remote server', 'shape', (s) => writeServers(opencodeJson(s), { 'agent-inbox': { type: 'remote', url: 'https://example.com/mcp' } })],
+      ['a command that is one word', 'shape', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(['node']) })],
+      ['a command with a number in it', 'shape', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(['/n/node', 42]) })],
+      ['a bare command name', 'command', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(['node', join(dir(s), 'dist', 'mcp-server.js')]) })],
+      ['a relative entry with no cwd', 'command', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, './dist/mcp-server.js']) })],
+      ['a command through an {env:} variable', 'command', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(['{env:NODE_BIN}', join(dir(s), 'dist', 'mcp-server.js')]) })],
+    ]
+    for (const [label, reason, arrange] of cases) {
+      const s = scratch()
+      arrange(s)
+      expect(read(s).opencode, label).toEqual({ kind: 'unknown', reason })
+    }
+  })
+
+  it('places a relative command from an absolute cwd, as the installer does', () => {
+    const s = scratch()
+    const root = checkout()
+    writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, './dist/mcp-server.js'], { cwd: root }) })
+    expect(read(s).opencode).toEqual({ kind: 'checkout', path: realpathSync(root) })
+  })
+
+  it('says unknown, with no reason beyond the kind, for a runtime that does not verify', () => {
+    const s = scratch()
+    const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+    writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(dir)) })
+    writeFileSync(join(dir, 'dist', 'mcp-server.js'), '// tampered\n')
+    expect(read(s).opencode).toEqual({ kind: 'unknown' })
+  })
+
+  it.skipIf(process.getuid?.() === 0)('says unreadable, without the file name, for a config it cannot read', () => {
+    const s = scratch()
+    write(opencodeJson(s), '{}')
+    chmodSync(opencodeJson(s), 0o000)
+    expect(read(s).opencode).toEqual({ kind: 'unknown', reason: 'unreadable' })
+  })
+
+  it('never returns a command argument, an environment value, a comment or another server', () => {
+    const s = scratch()
+    const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+    write(opencodeJsonc(s), `// sk-SECRET-COMMENT
+{
+  "mcp": { "servers": {
+    "secret": { "type": "local", "command": ["/opt/secret/bin/tool", "--token", "ghp_SECRET_ARG"], "environment": { "API_KEY": "sk-SECRET-ENV" } },
+    "agent-inbox": { "type": "local", "command": ${JSON.stringify([...runtimeCommand(dir), '--token=sk-SECRET-OURS'])}, "environment": { "AGENT_INBOX_TOKEN": "sk-SECRET-OURS" } },
+  } },
+}
+`)
+    const hosts = read(s)
+    const text = JSON.stringify(hosts)
+    for (const secret of ['/opt/secret', 'ghp_SECRET_ARG', 'sk-SECRET', process.execPath, s.home]) expect(text, secret).not.toContain(secret)
+    expect(Object.keys(hosts.opencode).sort()).toEqual(['kind', 'runtimeId', 'version'])
+
+    // and a config that is broken names only a closed word, never what is in the file
+    write(opencodeJson(s), '{"mcp": {"servers": {"x": {"environment": {"API_KEY": sk-SECRET-BROKEN}}}}}')
+    expect(JSON.stringify(read(s).opencode)).toBe('{"kind":"unknown","reason":"invalid"}')
+  })
+
+  // test/agent-hosts.test.ts holds the viewer to the installer's own helper, as it does for Claude's
+  // and Copilot's: owned is a Setup runtime, absent is no registration, and the bridge is a checkout.
+  it('agrees with `runtime-config.mjs registration --host opencode` on which registrations Setup owns', () => {
+    const elsewhere = () => installRuntimeVersion(scratchDir('agent-hosts-elsewhere-'), '1.2.8')
+    const arrangements: Array<[string, (s: Scratch) => void, 'runtime' | 'none' | 'checkout' | 'other' | 'unknown']> = [
+      ['absent file', () => {}, 'none'],
+      ['no entry', (s) => writeServers(opencodeJson(s), {}), 'none'],
+      ['no mcp at all', (s) => write(opencodeJson(s), '{"theme": "dark"}'), 'none'],
+      ['old runtime', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8'))) }), 'runtime'],
+      ['current runtime, in a commented jsonc', (s) => write(opencodeJsonc(s), `// c\n{"mcp":{"servers":{"agent-inbox":{"type":"local","command":${JSON.stringify(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.3.0')))},}}},}`), 'runtime'],
+      ['the bridge (a checkout)', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, join(checkout(), 'dist', 'mcp-server.js')], {}) }), 'checkout'],
+      ['a runtime outside the root', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(elsewhere())) }), 'other'],
+      ['split', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server([join(installRuntimeVersion(s.runtimeRoot, '1.2.8'), 'bin', 'node'), join(checkout(), 'dist', 'mcp-server.js')]) }), 'unknown'],
+      ['two runtimes', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server([join(installRuntimeVersion(s.runtimeRoot, '1.2.8'), 'bin', 'node'), join(installRuntimeVersion(s.runtimeRoot, '1.3.0'), 'dist', 'mcp-server.js')]) }), 'unknown'],
+      ['tampered', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(dir)) })
+        writeFileSync(join(dir, 'dist', 'mcp-server.js'), '// tampered\n')
+      }, 'unknown'],
+      ['invalid JSON', (s) => write(opencodeJson(s), '{'), 'unknown'],
+      ['a bare command name', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(['node', join(checkout(), 'dist', 'mcp-server.js')]) }), 'unknown'],
+      ['the older layout', (s) => write(opencodeJson(s), JSON.stringify({ mcp: { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8'))) } })), 'unknown'],
+      ['a remote server', (s) => writeServers(opencodeJson(s), { 'agent-inbox': { type: 'remote', url: 'https://example.com' } }), 'unknown'],
+    ]
+    const seen = new Set<string>()
+    for (const [label, arrange, expected] of arrangements) {
+      const s = scratch()
+      arrange(s)
+      const target = [opencodeJson(s), opencodeJsonc(s)].find((file) => existsSync(file)) ?? opencodeJson(s)
+      const installer = spawnSync(process.execPath, [
+        join(REPO, 'scripts', 'runtime-config.mjs'), 'registration', '--host', 'opencode',
+        '--file', target, '--runtime-root', s.runtimeRoot,
+      ], { encoding: 'utf8' })
+      expect(installer.status, installer.stderr).toBe(0)
+      const verdict = (JSON.parse(installer.stdout) as { status: string }).status
+      const kind = read(s).opencode.kind
+      expect(kind, `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(expected)
+      expect(kind === 'runtime', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'owned')
+      expect(kind === 'none', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'absent')
+      // the installer splits Setup's unknown in two: a registration it cannot place, and one split across two runtimes or a runtime and something else
+      expect(kind === 'unknown', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'unknown' || verdict === 'split')
+      // the bridge, and any other command Setup does not run, is the installer's `custom`
+      expect(kind === 'checkout' || kind === 'other', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'custom')
+      seen.add(kind)
+    }
+    expect([...seen].sort()).toEqual(['checkout', 'none', 'other', 'runtime', 'unknown'])
   })
 })
 

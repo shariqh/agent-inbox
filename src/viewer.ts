@@ -81,8 +81,8 @@ export interface ViewerOpts {
    *  the whole-runtime hashing the shared runtime lookup exists to avoid. */
   runtimeVerifier?: RuntimeVerifier
   /** issue #197 part 2: the home directory whose ~/.claude.json,
-   *  ~/.copilot/mcp-config.json and ~/.claude/settings.json say which build
-   *  each host's agents are registered to run; overridable so a test never
+   *  ~/.copilot/mcp-config.json, ~/.claude/settings.json and opencode's
+   *  opencode.json(c) say which build each host's agents are registered to run; overridable so a test never
    *  reads the real one. */
   agentHome?: string
   /** issue #294: how one runtime folder is measured, injected so a test can
@@ -255,13 +255,24 @@ interface SetupInfoResult {
   agentInstallCommand: string
   claudeInstallCommand: string
   copilotInstallCommand: string
+  opencodeInstallCommand: string
   claudeCommand: string
   copilotConfig: string
+  opencodeConfig: string
   snippet: string
   dbPath: string
   note: string
   hooksSettings: string
   hooksNote: string
+}
+
+// opencode's entry as scripts/opencode-config.mjs opencodeEntry writes it, for the person who sets it up by hand
+function opencodeSnippet(nodeBin: string, entry: string): string {
+  return JSON.stringify(
+    { mcp: { servers: { 'agent-inbox': { type: 'local', command: [nodeBin, entry], codemode: false, protocol: 'legacy' } } } },
+    null,
+    2,
+  )
 }
 
 function shellQuote(value: string): string {
@@ -295,12 +306,14 @@ function devSetupInfo(baked: BakedInfo | null): SetupInfoResult {
     agentInstallCommand: install,
     claudeInstallCommand: `${install} --target claude`,
     copilotInstallCommand: `${install} --target copilot`,
+    opencodeInstallCommand: `${install} --target opencode`,
     claudeCommand: `claude mcp add --scope user agent-inbox -- ${nodeBin} ${entry}`,
     copilotConfig: JSON.stringify(
       { mcpServers: { 'agent-inbox': { command: nodeBin, args: [entry] } } },
       null,
       2,
     ),
+    opencodeConfig: opencodeSnippet(nodeBin, entry),
     snippet: existsSync(snippetPath) ? readFileSync(snippetPath, 'utf8') : '',
     dbPath: defaultDbPath(),
     note,
@@ -343,8 +356,10 @@ function releaseSetupInfo(baked: BakedInfo, hostKey: string, lookup: ReleaseRunt
     agentInstallCommand: '',
     claudeInstallCommand: '',
     copilotInstallCommand: '',
+    opencodeInstallCommand: '',
     claudeCommand: '',
     copilotConfig: '',
+    opencodeConfig: '',
     snippet,
     dbPath,
     note: version
@@ -364,6 +379,7 @@ function releaseSetupInfo(baked: BakedInfo, hostKey: string, lookup: ReleaseRunt
     result.agentInstallCommand = install
     result.claudeInstallCommand = `${install} --target claude`
     result.copilotInstallCommand = `${install} --target copilot`
+    result.opencodeInstallCommand = `${install} --target opencode`
     result.note = `Run setup below to install the portable MCP runtime for Agent Inbox v${version} (${hostKey}).`
   }
 
@@ -380,6 +396,7 @@ function releaseSetupInfo(baked: BakedInfo, hostKey: string, lookup: ReleaseRunt
       null,
       2,
     ),
+    opencodeConfig: opencodeSnippet(runtime.nodeBin, runtime.entry),
     hooksSettings: JSON.stringify(hooksSettingsBlock(runtime.nodeBin, runtime.hookEntry), null, 2),
     hooksNote: 'Optional. Merge into ~/.claude/settings.json, then restart Claude Code.',
   }
@@ -524,7 +541,7 @@ interface AgentVersion {
   mode: 'dev' | 'release'
   runtimeInstalled: boolean | null
   updatable: boolean
-  hosts: { claude: HostVersion; copilot: HostVersion }
+  hosts: { claude: HostVersion; copilot: HostVersion; opencode: HostVersion }
   /** #617 — this viewer's own machine (the short host name, or AGENT_INBOX_MACHINE), only when it is a valid name */
   machine?: string
   mesh?: { agents: number }
@@ -560,6 +577,7 @@ interface AgentsInfo {
   updatable: boolean
   claude: HostRegistration
   copilot: HostRegistration
+  opencode: HostRegistration
   hooks: HostRegistration
   hooksCommand: string
   checkoutHooksCommand?: string
@@ -586,6 +604,7 @@ function agentsInfo(baked: BakedInfo | null, lookup: ReleaseRuntime | null, host
     updatable: canUpdateAgents(baked, lookup),
     claude: hosts.claude,
     copilot: hosts.copilot,
+    opencode: hosts.opencode,
     hooks: hosts.hooks,
     hooksCommand: moveHooks ? `bash ${shellQuote(hooksInstaller)} --apply` : '',
     ...(fromCheckout ? { checkoutHooksCommand: fromCheckout } : {}),
@@ -593,7 +612,7 @@ function agentsInfo(baked: BakedInfo | null, lookup: ReleaseRuntime | null, host
   }
 }
 
-const UNKNOWN_HOSTS: AgentHosts = { claude: { kind: 'unknown' }, copilot: { kind: 'unknown' }, hooks: { kind: 'unknown' } }
+const UNKNOWN_HOSTS: AgentHosts = { claude: { kind: 'unknown' }, copilot: { kind: 'unknown' }, opencode: { kind: 'unknown' }, hooks: { kind: 'unknown' } }
 
 // The Setup panel's Runtimes block (#294): each folder under the runtime root,
 // its size and what uses it. `removable` is whether Setup can run its prune
@@ -863,7 +882,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
 
   // Issue #197 part 2: what each host is REGISTERED to run (src/agent-hosts.ts),
   // shared by /api/setup and /api/version the same way. Re-read when one of the
-  // three host config files (link or target) or the runtime root changes —
+  // host config files, opencode's folder and its files included (link or target), or the runtime root changes —
   // which every install does — and otherwise after the same backstop. Checking
   // a registered runtime hashes it, so each one is checked once per stamp of
   // its directory and manifest; the current runtime the release lookup above
@@ -1054,7 +1073,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   app.get('/api/version', (c) => {
     const baked = readBakedInfo(bakedPath)
     const registered = agentHosts(baked)
-    const hosts = { claude: hostVersion(registered.claude), copilot: hostVersion(registered.copilot) }
+    const hosts = { claude: hostVersion(registered.claude), copilot: hostVersion(registered.copilot), opencode: hostVersion(registered.opencode) }
     const meshKey = opts.mesh?.version()
     const mesh = meshKey ? { mesh: meshKey } : {}
     if (baked?.schema !== 2) {

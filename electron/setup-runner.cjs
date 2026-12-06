@@ -16,7 +16,7 @@ const {
 // `hooks` (#206) moves Claude's hooks with the installed copy of this
 // release's runtime: see installedRuntime() below. `prune-runtimes` (#294)
 // removes the runtimes nothing uses, with this release's verified payload.
-const TARGETS = new Set(['all', 'claude', 'copilot', 'hooks', 'prune-runtimes'])
+const TARGETS = new Set(['all', 'claude', 'copilot', 'opencode', 'hooks', 'prune-runtimes'])
 const TARGET_NAMES = Object.freeze([...TARGETS])
 const HOOKS_REQUIRED_FILES = Object.freeze([...REQUIRED_FILES, 'scripts/install-hooks.sh'])
 const PRUNE_REQUIRED_FILES = Object.freeze([...REQUIRED_FILES, 'scripts/prune-runtimes.sh'])
@@ -24,7 +24,7 @@ const PRUNE_REQUIRED_FILES = Object.freeze([...REQUIRED_FILES, 'scripts/prune-ru
 // which must understand launch spec v1: launch-spec.js ships with it.
 const DRIVER_REQUIRED_FILES = Object.freeze([...REQUIRED_FILES, 'dist/driver-cli.js', 'dist/launch-spec.js'])
 
-// Setup is available only for the five targets handled by the fixed-purpose
+// Setup is available only for the six targets handled by the fixed-purpose
 // POSIX shell adapter. Selection is STRICT `${process.platform}-${process.arch}`
 // only: never uname, cross-architecture fallback, or Windows execution.
 const RUNTIME_KEYS = new Set(POSIX_SETUP_RUNTIME_KEYS)

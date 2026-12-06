@@ -169,7 +169,7 @@ function relativePath(item: string, executable: boolean): boolean {
 }
 
 // beyond a launcher's own strings, the absolute paths its command leads to from an absolute cwd; or why that cannot be told
-function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string } {
+export function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string } {
   const command = Array.isArray(launcher['command']) ? launcher['command'] : [launcher['command']]
   const items = command.filter((item): item is string => typeof item === 'string')
   const cwd = typeof launcher['cwd'] === 'string' ? launcher['cwd'] : null

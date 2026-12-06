@@ -24,7 +24,7 @@ import { scratchDir } from './scratch.js'
 const PAYLOAD_CLI = resolve(import.meta.dirname, '..', 'scripts', 'runtime-payload.mjs')
 const HOST = 'darwin-arm64'
 
-export type AgentHost = 'claude' | 'copilot'
+export type AgentHost = 'claude' | 'copilot' | 'opencode'
 
 export interface ReleaseRuntime {
   /** createViewer options that point a viewer at this bundle, runtime root and
@@ -111,11 +111,20 @@ export function installRuntimeVersion(runtimeRoot: string, version: string, opts
 
 /** Register (or replace) the agent-inbox MCP server in a host's config under `home`, keeping every other server. */
 export function registerHost(home: string, host: AgentHost, command: string, entry: string): void {
-  const file = host === 'claude' ? join(home, '.claude.json') : join(home, '.copilot', 'mcp-config.json')
+  const file = host === 'claude' ? join(home, '.claude.json')
+    : host === 'copilot' ? join(home, '.copilot', 'mcp-config.json')
+      : join(home, '.config', 'opencode', 'opencode.json')
   mkdirSync(dirname(file), { recursive: true })
   const config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> : {}
-  const servers = (config['mcpServers'] ?? {}) as Record<string, unknown>
-  config['mcpServers'] = { ...servers, 'agent-inbox': { command, args: [entry] } }
+  if (host === 'opencode') {
+    // as scripts/opencode-config.mjs opencodeEntry writes it, under mcp.servers
+    const mcp = (config['mcp'] ?? {}) as Record<string, unknown>
+    const servers = (mcp['servers'] ?? {}) as Record<string, unknown>
+    config['mcp'] = { ...mcp, servers: { ...servers, 'agent-inbox': { type: 'local', command: [command, entry], codemode: false, protocol: 'legacy' } } }
+  } else {
+    const servers = (config['mcpServers'] ?? {}) as Record<string, unknown>
+    config['mcpServers'] = { ...servers, 'agent-inbox': { command, args: [entry] } }
+  }
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`)
 }
 

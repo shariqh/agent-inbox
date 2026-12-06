@@ -415,7 +415,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   The Setup panel's direct action is deliberately Electron-only:
   `electron/setup-preload.cjs` exposes only `available()`/`install(target)`, with
   `contextIsolation:true` and `nodeIntegration:false`; `main.cjs` accepts only the
-  five fixed targets (`all`, `claude`, `copilot` and, since #206, `hooks` and, since #294,
+  six fixed targets (`all`, `claude`, `copilot`, `opencode` (#708) and, since #206, `hooks` and, since #294,
   `prune-runtimes`) and only
   while the app owns the exact local-viewer origin (the
   window binding update installs share, #216). A

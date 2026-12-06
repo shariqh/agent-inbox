@@ -1750,6 +1750,29 @@ describe('main\'s install handler and the hooks target (#206)', () => {
     })
   })
 
+  // #708: the opencode target is one more fixed agent target through the same handler
+  it('hands the opencode target to runAgentInstall with the verified release payload, through the same handler', async () => {
+    const m = mainInstall()
+    await expect(m.handler(m.event(), 'opencode')).resolves.toMatchObject({ ok: true, target: 'opencode' })
+    expect(m.run).toHaveBeenCalledOnce()
+    expect(m.run.mock.calls[0]![0]).toMatchObject({
+      repoRoot: RELEASE.path,
+      target: 'opencode',
+      runtimePayload: { key: RELEASE.key, path: RELEASE.path, digest: RELEASE.digest, packageVersion: RELEASE.packageVersion },
+    })
+  })
+
+  it('spawns install-agents.sh --apply --target opencode from the runtime payload, and nothing else', async () => {
+    const argsFile = join(scratchDir('setup-args-'), 'args')
+    const root = fixture(`#!/bin/bash
+printf '%s\\n' "$@" > "$ARGS_FILE"
+`)
+    const result = await runAgentInstall({ repoRoot: root, target: 'opencode', env: { ...process.env, ARGS_FILE: argsFile } })
+
+    expect(result).toMatchObject({ ok: true, exitCode: 0, target: 'opencode' })
+    expect(readFileSync(argsFile, 'utf8')).toBe('--apply\n--target\nopencode\n')
+  })
+
   it.each([
     // a reused or failed-over viewer is never this app's own: Setup stays off
     ['from a viewer this app does not own', { setupInstallEnabled: false }, {}, /unavailable for this viewer/],

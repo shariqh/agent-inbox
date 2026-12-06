@@ -33,6 +33,9 @@ import {
   UNREADABLE_AGENT_FILES,
   UNREADABLE_CONFIGS,
   USE_SHAPES,
+  writeUse,
+  commentedOpencode,
+  opencodeXdgFiles,
   writeJson,
   writePinFile,
   writePrivate,
@@ -50,7 +53,7 @@ const APP = '1.7.0-r294'
 afterEach(removeScratchDirs)
 
 function read(h: HooksHome, current: string | null = null, measure: RuntimeMeasurer = measureRuntime): RuntimeInventory {
-  return readRuntimes({ home: h.home, runtimeRoot: h.runtimeRoot, current, measure })
+  return readRuntimes({ home: h.home, runtimeRoot: h.runtimeRoot, current, measure, env: h.env })
 }
 
 /** What a runtime's own manifest records: every file's size, and the manifest itself. */
@@ -199,10 +202,38 @@ describe('readRuntimes agrees with the prune gate (#294)', () => {
     const h = hooksHome()
     const old = installRuntime(h, OLD)
     installRuntime(h, HOOKS)
-    const { file, value } = shape(old.dir, h.home)
-    writeJson(file, value)
+    writeUse(shape(old.dir, h.home))
     agree(h)
     expect(viewerAnswer(h)).toMatchObject({ state: 'ok', runtimes: expect.arrayContaining([expect.objectContaining({ runtimeId: old.runtimeId, verdict: 'used' })]) })
+  })
+
+  // the viewer and the installer can run under different environments: both roots are read
+  it('opencode\'s config under an absolute XDG_CONFIG_HOME', () => {
+    const plain = hooksHome()
+    const old = installRuntime(plain, OLD)
+    const xdg = join(scratchDir('opencode-xdg-'), 'config')
+    mkdirSync(join(xdg, 'opencode'), { recursive: true })
+    writeFileSync(opencodeXdgFiles(xdg).jsonc, commentedOpencode([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    const h = { ...plain, env: { ...plain.env, XDG_CONFIG_HOME: xdg } }
+    agree(h)
+    expect(viewerAnswer(h)).toEqual({ state: 'ok', runtimes: [{ runtimeId: old.runtimeId, verdict: 'used', usedBy: ['OpenCode'] }] })
+    agree(plain)
+    expect(viewerAnswer(plain)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'unused' }] })
+    const relative = { ...plain, env: { ...plain.env, XDG_CONFIG_HOME: 'relative/config' } }
+    agree(relative)
+    expect(viewerAnswer(relative)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'unused' }] })
+  })
+
+  it('a broken opencode config under XDG_CONFIG_HOME', () => {
+    const plain = hooksHome()
+    installRuntime(plain, OLD)
+    const xdg = join(scratchDir('opencode-xdg-'), 'config')
+    mkdirSync(join(xdg, 'opencode'), { recursive: true })
+    writeFileSync(opencodeXdgFiles(xdg).json, '{"mcp": {"servers": {"x": {"environment": {"TOKEN": s3cret-value}}}}}')
+    const h = { ...plain, env: { ...plain.env, XDG_CONFIG_HOME: xdg } }
+    expect(viewerAnswer(h)).toEqual({ state: 'unknown', why: `${opencodeXdgFiles(xdg).json} is not valid JSON` })
+    expect(scriptAnswer(h)).toEqual({ state: 'unknown', why: `${opencodeXdgFiles(xdg).json} is not valid JSON` })
+    expect(JSON.stringify(read(h))).not.toContain('s3cret')
   })
 
   it('a path to nothing, a config key or a longer name', () => {
@@ -531,13 +562,14 @@ describe('/api/setup runtimes (#294)', () => {
 })
 
 describe('the Runtimes block adds no execution surface (#294)', () => {
-  it('reads in the viewer with node:fs and node:path alone, and no HTTP route writes or runs anything', () => {
+  it('reads in the viewer with node:fs, node:path and the JSONC parser alone, and no HTTP route writes or runs anything', () => {
     const read = (...parts: string[]) => readFileSync(join(import.meta.dirname, '..', ...parts), 'utf8')
     const inventory = read('src', 'runtime-inventory.ts')
     const viewer = read('src', 'viewer.ts')
     const app = read('public', 'app.js')
 
-    expect([...inventory.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])).toEqual(['node:fs', 'node:path'])
+    // plus the JSONC parser (no dependencies, no I/O) opencode's config is read with (#706)
+    expect([...inventory.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])).toEqual(['node:fs', 'node:path', 'jsonc-parser'])
     expect(viewer).not.toMatch(/app\.(post|put|patch|delete)\('\/api\/[^']*runtime/)
     // the panel names the fixed target and nothing else
     expect([...app.matchAll(/agentInboxSetup\.install\(([^)]*)\)/g)].map((m) => m[1])).toContain("'prune-runtimes'")

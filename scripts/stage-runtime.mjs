@@ -367,6 +367,8 @@ const REQUIRED_SCRIPTS = [
   // #412: the pins rule, which runtime-config.mjs, runtime-payload.mjs's prune
   // and dist/driver-cli.js all import
   'runtime-pins.mjs',
+  // #706: how opencode's configs are read; runtime-config.mjs imports it, and it loads jsonc-parser
+  'opencode-config.mjs',
   'setup-filesystem.cjs',
   'setup-lock.sh',
   'run-isolated.mjs',

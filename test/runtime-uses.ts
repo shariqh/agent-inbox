@@ -21,7 +21,34 @@ export const configFiles = (home: string) => ({
   copilot: join(home, '.copilot', 'mcp-config.json'),
   desktopMac: join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
   desktopLinux: join(home, '.config', 'Claude', 'claude_desktop_config.json'),
+  opencode: join(home, '.config', 'opencode', 'opencode.json'),
+  opencodeJsonc: join(home, '.config', 'opencode', 'opencode.jsonc'),
 })
+
+/** opencode's config files under an XDG_CONFIG_HOME of `xdg`. */
+export const opencodeXdgFiles = (xdg: string) => ({
+  json: join(xdg, 'opencode', 'opencode.json'),
+  jsonc: join(xdg, 'opencode', 'opencode.jsonc'),
+})
+
+/** opencode's registration of Agent Inbox, as Setup writes it: `command` is one array of strings. */
+export const opencodeServers = (command: string[]) => ({ mcp: { servers: { 'agent-inbox': { type: 'local', command, codemode: false } } } })
+
+/** opencode.jsonc as a person keeps it: comments, a trailing comma and a block comment before the command. */
+export const commentedOpencode = (command: string[]): string => `// opencode config, edited by hand
+{
+  "$schema": "https://opencode.ai/config.json",
+  /* the one server this machine runs */
+  "mcp": {
+    "servers": {
+      "agent-inbox": {
+        "type": "local", // started over stdio
+        "command": ${JSON.stringify(command)},
+      },
+    },
+  },
+}
+`
 
 export const launcher = (dir: string, entry = 'mcp-server.js') => ({ command: join(dir, 'bin', 'node'), args: [join(dir, 'dist', entry)] })
 
@@ -31,8 +58,16 @@ export function hooksOf(dir: string): unknown {
   return { hooks: { Notification: [{ hooks: [hook('notification')] }], Stop: [{ hooks: [hook('stop'), hook('watch')] }] } }
 }
 
-/** One config that uses the runtime at `dir`, and the label Setup names it by. */
-export type UseShape = (dir: string, home: string) => { file: string; value: unknown; label: string }
+/** One config that uses the runtime at `dir`: its JSON `value`, or its `text` as written; and the label Setup names it by. */
+export type UseShape = (dir: string, home: string) => { file: string; label: string } & ({ value: unknown } | { text: string })
+
+/** Writes what a UseShape returned, as JSON or as the text it gave. */
+export function writeUse(use: ReturnType<UseShape>): void {
+  if ('text' in use) {
+    mkdirSync(dirname(use.file), { recursive: true })
+    writeFileSync(use.file, use.text)
+  } else writeJson(use.file, use.value)
+}
 
 // Each shape names one runtime, and every one keeps it.
 export const USE_SHAPES: Array<[string, UseShape]> = [
@@ -70,6 +105,25 @@ export const USE_SHAPES: Array<[string, UseShape]> = [
   })],
   ['Claude Desktop on Linux', (dir, home) => ({
     file: configFiles(home).desktopLinux, label: 'Claude Desktop', value: { mcpServers: { 'agent-inbox': launcher(dir) } },
+  })],
+  ['an opencode registration, its command one array', (dir, home) => ({
+    file: configFiles(home).opencode, label: 'OpenCode', value: opencodeServers([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode registration whose node is a symlinked alias', (dir, home) => {
+    mkdirSync(join(home, 'aliases'))
+    symlinkSync(join(dir, 'bin', 'node'), join(home, 'aliases', 'inbox-node'))
+    return { file: configFiles(home).opencode, label: 'OpenCode', value: opencodeServers([join(home, 'aliases', 'inbox-node'), '/opt/x/server.js']) }
+  }],
+  ['an opencode registration in a commented opencode.jsonc', (dir, home) => ({
+    file: configFiles(home).opencodeJsonc, label: 'OpenCode', text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode registration in a commented opencode.json', (dir, home) => ({
+    file: configFiles(home).opencode, label: 'OpenCode', text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode command array beside other servers', (dir, home) => ({
+    file: configFiles(home).opencode,
+    label: 'OpenCode',
+    value: { mcp: { servers: { other: { type: 'remote', url: 'https://example.test/mcp' }, inbox: { type: 'local', command: ['/usr/bin/env', join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')] } } } },
   })],
   ['a value outside any launcher', (dir, home) => ({
     file: configFiles(home).settings, label: 'Claude Code settings', value: { statusLine: { type: 'script', path: join(dir, 'dist', 'watch-cli.js') } },
@@ -147,6 +201,7 @@ export function notUses(dir: string, home: string): Array<{ file: string; value:
   return [
     { file: configFiles(home).copilot, value: { mcpServers: { gone: launcher(join(home, 'deleted-root', id)), home: { command: `~/deleted-root/${id}/bin/node` } } } },
     { file: configFiles(home).claude, value: { projects: { [dir]: { allowedTools: [] } }, notes: [`${dir}.tar.gz`, `${id}-backup`, `x${id}`] } },
+    { file: configFiles(home).opencode, value: opencodeServers([join(home, 'deleted-root', id, 'bin', 'node'), join(home, 'deleted-root', id, 'dist', 'mcp-server.js')]) },
   ]
 }
 
@@ -159,6 +214,17 @@ export const UNREADABLE_CONFIGS: Array<[string, (home: string) => string, string
     // an unquoted value: V8's message for this one quotes the text around it
     writeFileSync(configFiles(home).copilot, '{"mcpServers": {"x": {"env": {"TOKEN": s3cret-value}}}}')
     return configFiles(home).copilot
+  }, 'is not valid JSON'],
+  // opencode's own: JSONC parses, and a file that is not is named, never quoted
+  ['is an opencode.json with an unquoted value', (home) => {
+    mkdirSync(dirname(configFiles(home).opencode), { recursive: true })
+    writeFileSync(configFiles(home).opencode, '{"mcp": {"servers": {"x": {"type": "local", "environment": {"TOKEN": s3cret-value}}}}}')
+    return configFiles(home).opencode
+  }, 'is not valid JSON'],
+  ['is an opencode.jsonc with a comment that never ends', (home) => {
+    mkdirSync(dirname(configFiles(home).opencodeJsonc), { recursive: true })
+    writeFileSync(configFiles(home).opencodeJsonc, '{"mcp": {"servers": {}}, /* s3cret-value')
+    return configFiles(home).opencodeJsonc
   }, 'is not valid JSON'],
   ['is a directory', (home) => {
     mkdirSync(configFiles(home).settings, { recursive: true })

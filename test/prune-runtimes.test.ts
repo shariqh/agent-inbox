@@ -42,6 +42,9 @@ import {
   UNREADABLE_AGENT_FILES,
   UNREADABLE_CONFIGS,
   USE_SHAPES,
+  writeUse,
+  commentedOpencode,
+  opencodeXdgFiles,
   writeJson,
   writePrivate,
 } from './runtime-uses.js'
@@ -187,14 +190,50 @@ describe('what counts as using a runtime (#294)', () => {
   it.each(USE_SHAPES)('%s keeps the runtime it names', (_label, shape) => {
     const f = fixture()
     const old = installRuntime(f.h, OLD)
-    const { file, value, label } = shape(old.dir, f.h.home)
-    writeJson(file, value)
+    const use = shape(old.dir, f.h.home)
+    const { file, label } = use
+    writeUse(use)
 
     expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: [label] })
     const gate = references(f, old.runtimeId)
     expect(gate.status).toBe('referenced')
     // one match per launcher that uses it, all in the one file
     expect([...new Set(gate.matches.map((match) => match.file))]).toEqual([file])
+  })
+
+  // opencode's config is read under ~/.config and under an absolute
+  // XDG_CONFIG_HOME: the installer's and opencode's environments can differ.
+  it('reads opencode\'s config under an absolute XDG_CONFIG_HOME as well as ~/.config', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const xdg = join(scratchDir('opencode-xdg-'), 'config')
+    mkdirSync(join(xdg, 'opencode'), { recursive: true })
+    writeFileSync(opencodeXdgFiles(xdg).jsonc, commentedOpencode([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    const withXdg: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: xdg } } }
+
+    expect(verdictOf(withXdg, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: ['OpenCode'] })
+    expect(references(withXdg, old.runtimeId).status).toBe('referenced')
+    // not named by this environment: only ~/.config is read
+    expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'unused' })
+    // a relative XDG_CONFIG_HOME is no folder opencode reads
+    const relative: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: 'relative/config' } } }
+    expect(verdictOf(relative, old.runtimeId)).toMatchObject({ verdict: 'unused' })
+  })
+
+  it('removes nothing when opencode\'s config under XDG_CONFIG_HOME is broken, and names it', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const xdg = join(scratchDir('opencode-xdg-'), 'config')
+    mkdirSync(join(xdg, 'opencode'), { recursive: true })
+    writeFileSync(opencodeXdgFiles(xdg).json, '{"mcp": {"servers": {"x": {"environment": {"TOKEN": s3cret-value}}}}}')
+    const withXdg: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: xdg } } }
+
+    const verdicts = unused(withXdg)
+    expect(verdicts.status).toBe('unknown')
+    expect(verdicts.reason).toContain(`${opencodeXdgFiles(xdg).json} is not valid JSON`)
+    expect(verdicts.reason).not.toContain('s3cret')
+    expect(prune(withXdg, ['--apply']).status).toBe(1)
+    expect(runtimes(f.h)).toEqual([old.runtimeId])
   })
 
   // A path naming the id that is not there does not use it, nor does a config

@@ -60,6 +60,7 @@ import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { DEFAULT_MANIFEST_FILE, isMainModule, readManifestFile, verifyPayload } from './runtime-payload.mjs'
+import { NOT_VALID_JSON, isOpencodeConfigFile, opencodeConfigFiles, parseJsonc } from './opencode-config.mjs'
 import { PINS_DIR, pinLabel, processIdentities, runtimePins, sweepStalePins } from './runtime-pins.mjs'
 
 /** Resolve a path to its real, canonical filesystem identity, or null if it cannot be resolved (missing, unreadable, a loop). */
@@ -91,22 +92,27 @@ function firstSegmentUnder(root, child) {
 // quotes the text around the failure, secret and all, and of a failed read
 // only its error code, which holds nothing from the file.
 
-const NOT_VALID_JSON = 'is not valid JSON'
-
 /** A failed read in fixed words: `is unreadable (EACCES)`, its error code and nothing else. */
 function unreadable(err) {
   const code = err?.code
   return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? `is unreadable (${code})` : 'is unreadable'
 }
 
-/** The JSON in the config file at `path` ({} when it is blank), or the fixed words for why there is none. */
-function parseConfigFile(path) {
+/**
+ * The JSON in the config file at `path` ({} when it is blank), or the fixed
+ * words for why there is none. With `jsonc` (opencode's files) it may carry
+ * comments and trailing commas (opencode-config.mjs). Only a reader asks for
+ * that: merge-json and hooks write what they read back as plain JSON, which
+ * would drop the comments.
+ */
+function parseConfigFile(path, { jsonc = false } = {}) {
   let raw
   try {
     raw = readFileSync(path, 'utf8')
   } catch (err) {
     return { ok: false, reason: unreadable(err) }
   }
+  if (jsonc) return parseJsonc(raw)
   try {
     return { ok: true, value: raw.trim() === '' ? {} : JSON.parse(raw) }
   } catch {
@@ -197,9 +203,9 @@ export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, man
 //       case, the other Unicode form and a firmlink all count. A candidate
 //       stat refuses for another reason than absence (EACCES, ELOOP) counts
 //       for every runtime when what of it resolves lies in the runtime root.
-//       A launcher is any object with a string `command`: every MCP server
-//       registration (Claude Code, Copilot CLI, Claude Desktop) and every
-//       Claude hook.
+//       A launcher is any object whose `command` is a string, or opencode's
+//       array of strings: every MCP server registration (Claude Code, Copilot
+//       CLI, Claude Desktop, opencode) and every Claude hook.
 // Errors only ever keep. Every {command, args[0]} pair with absolute paths
 // that the verified-pair gate before this one matched is still matched by
 // (b): both paths resolved into R, so R is above the resolved command. So
@@ -207,14 +213,17 @@ export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, man
 // relative path against the installer's own working directory, which says
 // nothing about where a host launches; here a relative path counts through
 // (a) alone.) A file that exists but cannot be read (a symlink to nothing, not
-// a regular file, over 64 MB, not JSON) proves nothing, so the answer becomes
+// a regular file, over 64 MB, not JSON, or for opencode's not JSONC) proves nothing, so the answer becomes
 // `unknown` and nothing is pruned. Project-scope configs
 // (`<project>/.mcp.json`, `<project>/.claude/settings*.json`) are not read:
 // Setup never writes them, and the running-process check below still keeps a
 // runtime that a session started from one of them uses.
 
-/** The host config files whose launchers can use a runtime, under `home`. */
-export function referenceFiles(home) {
+/**
+ * The host config files whose launchers can use a runtime, under `home`;
+ * opencode's also under an absolute XDG_CONFIG_HOME in `env`.
+ */
+export function referenceFiles(home, env = process.env) {
   return [
     join(home, '.claude.json'),
     join(home, '.claude', 'settings.json'),
@@ -223,6 +232,8 @@ export function referenceFiles(home) {
     // Claude Desktop: macOS, then where its Linux builds keep it
     join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
     join(home, '.config', 'Claude', 'claude_desktop_config.json'),
+    // opencode: ~/.config/opencode and XDG_CONFIG_HOME/opencode (#706)
+    ...opencodeConfigFiles(home, env),
   ]
 }
 
@@ -232,6 +243,8 @@ const REFERENCE_LABELS = new Map([
   ['settings.local.json', 'Claude Code settings'],
   ['mcp-config.json', 'Copilot CLI'],
   ['claude_desktop_config.json', 'Claude Desktop'],
+  ['opencode.json', 'OpenCode'],
+  ['opencode.jsonc', 'OpenCode'],
 ])
 
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024
@@ -381,7 +394,7 @@ function readReferenceFile(file) {
   }
   if (!st.isFile()) return { state: 'unknown', reason: 'is not a regular file' }
   if (st.size > MAX_REFERENCE_FILE_BYTES) return { state: 'unknown', reason: 'is larger than 64 MB' }
-  const config = parseConfigFile(file)
+  const config = parseConfigFile(file, { jsonc: isOpencodeConfigFile(file) })
   return config.ok ? { state: 'ok', value: config.value } : { state: 'unknown', reason: config.reason }
 }
 
@@ -398,7 +411,12 @@ function stringValues(value) {
   return out
 }
 
-/** Every launcher in a parsed config: any object with a string `command`, wherever it sits. */
+/** Is `value` a launcher's command: a string, or opencode's non-empty array of strings? */
+function isCommand(value) {
+  return typeof value === 'string' || (Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string'))
+}
+
+/** Every launcher in a parsed config: any object whose `command` is a string or an array of strings, wherever it sits. */
 function findLaunchers(value) {
   const out = []
   const queue = [value]
@@ -407,7 +425,7 @@ function findLaunchers(value) {
     if (Array.isArray(node)) {
       for (const item of node) queue.push(item)
     } else if (isPlainObject(node)) {
-      if (typeof node.command === 'string') out.push(node)
+      if (isCommand(node.command)) out.push(node)
       for (const item of Object.values(node)) queue.push(item)
     }
   }
@@ -822,6 +840,30 @@ export function findUnusedRuntimes({
   return { status: 'ok', runtimes }
 }
 
+// How each host writes an MCP server: where it sits in the config, and how its
+// {command, args[0]} pair is found. opencode (#706) keeps it in JSONC at
+// `mcp.servers.<server> = {type: "local", command: [node, entry, ...]}`.
+const HOST_ADAPTERS = {
+  default: {
+    jsonc: false,
+    shape: '{command, args:[entry, ...]}',
+    where: (server) => `mcpServers.${server}`,
+    entry: (config, server) => (isPlainObject(config) && isPlainObject(config.mcpServers) ? config.mcpServers[server] : undefined),
+    pair: (entry) => (isPlainObject(entry) && typeof entry.command === 'string'
+      && Array.isArray(entry.args) && typeof entry.args[0] === 'string'
+      ? { node: entry.command, entry: entry.args[0] } : null),
+  },
+  opencode: {
+    jsonc: true,
+    shape: '{type: "local", command: [node, entry, ...]}',
+    where: (server) => `mcp.servers.${server}`,
+    entry: (config, server) => (isPlainObject(config) && isPlainObject(config.mcp) && isPlainObject(config.mcp.servers) ? config.mcp.servers[server] : undefined),
+    pair: (entry) => (isPlainObject(entry) && entry.type === 'local' && Array.isArray(entry.command) && entry.command.length >= 2
+      && entry.command.every((item) => typeof item === 'string')
+      ? { node: entry.command[0], entry: entry.command[1] } : null),
+  },
+}
+
 /**
  * Classify a host's MCP server REGISTRATION (Claude/Copilot-style
  * `{mcpServers: {<server>: {command, args:[entry, ...]}}}` config) against a
@@ -832,6 +874,10 @@ export function findUnusedRuntimes({
  * uninstall consults before ever touching (replacing OR removing) a host's
  * existing registration for `server` — it must never assume "no entry yet"
  * and "an entry we don't recognize" are the same thing.
+ *
+ * `host: 'opencode'` (#706) reads opencode's JSONC layout instead:
+ * `mcp.servers.<server> = {type: "local", command: [node, entry, ...]}`,
+ * classified as {command: command[0], args: [command[1], ...]}.
  *
  * Never throws. Status precedence, distinguishing the two cases that would
  * otherwise both look like "there's nothing to work with":
@@ -849,26 +895,27 @@ export function findUnusedRuntimes({
  * `node`/`entry` are included whenever a candidate pair was found (i.e. for
  * every status except 'absent' and the file-level 'unknown' cases).
  */
-export function classifyRuntimeRegistration({ filePath, runtimeRoot, server = 'agent-inbox', manifestFileName = DEFAULT_MANIFEST_FILE }) {
+export function classifyRuntimeRegistration({ filePath, runtimeRoot, server = 'agent-inbox', manifestFileName = DEFAULT_MANIFEST_FILE, host = null }) {
   if (!existsSync(filePath)) {
     return { status: 'absent', server, reason: 'registration file does not exist' }
   }
-  const config = parseConfigFile(filePath)
+  if (!Object.hasOwn(HOST_ADAPTERS, host ?? 'default')) return { status: 'unknown', server, reason: `${host} is not a host this reads` }
+  const adapter = HOST_ADAPTERS[host ?? 'default']
+  const config = parseConfigFile(filePath, { jsonc: adapter.jsonc })
   if (!config.ok) return { status: 'unknown', server, reason: `${filePath} ${config.reason}` }
   const parsed = config.value
 
-  const servers = isPlainObject(parsed) ? parsed.mcpServers : undefined
-  const serverEntry = isPlainObject(servers) ? servers[server] : undefined
+  const where = adapter.where(server)
+  const serverEntry = adapter.entry(parsed, server)
   if (serverEntry === undefined) {
-    return { status: 'absent', server, reason: `no mcpServers.${server} entry` }
+    return { status: 'absent', server, reason: `no ${where} entry` }
   }
-  if (!isPlainObject(serverEntry) || typeof serverEntry.command !== 'string'
-    || !Array.isArray(serverEntry.args) || typeof serverEntry.args[0] !== 'string') {
-    return { status: 'unknown', server, reason: `mcpServers.${server} is not a well-formed {command, args:[entry, ...]} registration` }
+  const pair = adapter.pair(serverEntry)
+  if (pair === null) {
+    return { status: 'unknown', server, reason: `${where} is not a well-formed ${adapter.shape} registration` }
   }
 
-  const node = serverEntry.command
-  const entry = serverEntry.args[0]
+  const { node, entry } = pair
   const classified = classifyRuntimeConfig({ nodeBinPath: node, entryPath: entry, runtimeRoot, manifestFileName })
   return { ...classified, server, node, entry }
 }
@@ -1520,7 +1567,10 @@ function runSweepPinsCmd(argv) {
  * MCP server registration:
  *
  *   runtime-config.mjs registration --file <host-config> --runtime-root <abs>
- *     [--server agent-inbox] [--manifest-file <name>]
+ *     [--server agent-inbox] [--host opencode] [--manifest-file <name>]
+ *
+ * --host opencode reads the file as opencode's JSONC (see classifyRuntimeRegistration);
+ * without it the file is Claude/Copilot-style JSON.
  *
  * stdout: `{status, server, node?, entry?, ...}` JSON — always, on success.
  *   status is one of absent|owned|custom|split|unknown (see
@@ -1536,15 +1586,20 @@ function runRegistrationCmd(argv) {
       file: { type: 'string' },
       'runtime-root': { type: 'string' },
       server: { type: 'string' },
+      host: { type: 'string' },
       'manifest-file': { type: 'string' },
     },
   })
   const filePath = resolve(requireString(values, 'file', 'registration'))
   const runtimeRoot = resolve(requireString(values, 'runtime-root', 'registration'))
+  if (values.host !== undefined && values.host !== 'opencode') {
+    throw new UsageError('registration: --host must be opencode, or omitted for Claude/Copilot-style JSON')
+  }
   const result = classifyRuntimeRegistration({
     filePath,
     runtimeRoot,
     server: values.server ?? 'agent-inbox',
+    host: values.host ?? null,
     manifestFileName: values['manifest-file'] ?? DEFAULT_MANIFEST_FILE,
   })
   process.stdout.write(`${JSON.stringify(result)}\n`)

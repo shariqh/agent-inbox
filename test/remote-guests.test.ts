@@ -317,7 +317,8 @@ describe('pairing a guest', () => {
   it('refuses the owner\'s code to a guest, and keeps it for the owner', async () => {
     const hub = await startHub({ devices: [], extra: { guests: [guest(lab, '2222222222222222')] } })
     const code = await ownerCode(hub)
-    await expectRefused(hub, 'pair', () => pairWith(hub, FRIEND, code))
+    // a paired guest's login reaches pairing only while a guest code made for it is pending
+    await expectRefused(hub, 'login', () => pairWith(hub, FRIEND, code))
     const doc = JSON.parse(readFileSync(hub.file, 'utf8'))
     expect([doc.devices, doc.guests.length]).toEqual([[], 1])
     const paired = await pairWith(hub, LOGIN, code)

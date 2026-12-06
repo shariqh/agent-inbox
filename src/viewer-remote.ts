@@ -512,12 +512,13 @@ export function remoteGate(opts: {
     if (headerValues(incoming, 'tailscale-funnel-request').length > 0) return refuse('funnel')
 
     // 3. the login Serve sets, once, one of the allowed logins ignoring case; a comma means a joined repeat.
-    //    #701: or a guest's own login, which goes no further without that guest's secret (step 8), or the
-    //    login a pending guest code was made for, which goes no further than pairing (step 7)
+    //    #701: or a guest's own login, which goes no further without that guest's secret (step 8); for
+    //    pairing, only the login a pending guest code was made for (so a paired guest cannot spend the
+    //    route's rate limit)
     const login = requestLogin(incoming)
     const pairing = c.req.method === 'POST' && incoming?.url === PAIR_PATH
     const owner = loginMatches(setting, incoming)
-    const guestLogin = login !== undefined && (setting.guests.some((guest) => guest.login === login) || (pairing && opts.pairLogin?.() === login))
+    const guestLogin = login !== undefined && (pairing ? opts.pairLogin?.() === login : setting.guests.some((guest) => guest.login === login))
     if (!owner && !guestLogin) return refuse('login')
 
     // 4. the path form, on the raw request target

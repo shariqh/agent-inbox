@@ -101,7 +101,7 @@ export interface ViewerOpts {
   sharedPaired?: boolean
   /**
    * #701: the projects a guest sees. Only the remote entry builds a viewer with it, one per guest's list,
-   * and reaches it only on GUEST_ROUTES (src/viewer-remote.ts): those routes read through the store with
+   * and reaches it only on the remote entry's GUEST_ROUTES: those routes read through the store with
    * the list, so nothing of another project, or of an `@` one, is read, counted or tagged for it.
    */
   scope?: readonly string[]

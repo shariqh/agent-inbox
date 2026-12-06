@@ -200,8 +200,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     there has written nothing to the config, and `rollback_transaction` undoes the other hosts as before;
     anything failing earlier never reaches the helper's edit. After the transaction ends, a config the run
     changed gets one dated copy beside it, `opencode.json.bak.<time>.<pid>` (like the instruction backups),
-    always created owner-only (0600, under `umask 077`), whatever the config's own mode, since the config can
-    hold other servers' tokens;
+    since the config can hold other servers' tokens, it is created exclusively (never over a file already at
+    the name; a numbered name is tried instead), made 0600 by `chmod` and checked (mode 0600, no ACL) while still
+    empty, and only then written, because a directory's default ACL can override a umask; a copy that cannot be
+    made private is removed unwritten, with `install-agents: warning: could not make a private copy of the
+    opencode config; no backup was written`, and the run still succeeds;
     opencode 2.4.5 loads only `opencode.json` and `opencode.jsonc` there (`names` in
     `packages/core/src/config/discovery.ts`), and the prune reader lists only those names too.
     **What remains** after those checks, exactly:
@@ -216,7 +219,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
        between that and the rename is dropped with the old file; Node has no portable way to read one inside
        the helper.
     4. A temporary file the helper cannot remove after a successful `link()` (a new config) is a warning,
-       `install-agents: warning: <file> was written, but <temp> could not be removed`, and the hidden
+       `install-agents: warning: <file> was written, but <temp> could not be removed`, printed only after
+       `TRANSACTION_ACTIVE=0` (a write to a closed pipe before that would roll the other hosts back while the
+       config stays published), and the hidden
        `.opencode-config.*` file stays for the person to delete; the publish is not failed.
     5. The dated copy is made after the commit, so if it cannot be written the run still succeeds and prints
        no `backed up` line.
@@ -226,10 +231,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     server path that contains either (checked in the preflight through `show`, so the dry run and `all` see it)
     is refused, and a checkout-mode uninstall (`state --removal`) refuses an existing entry whose `command` or
     `cwd` has one, the entry `registration --host opencode` calls `unknown`; `--force` still replaces it. Under
-    `--target all` either is a skip line, under `--target opencode` exit 1, and no message holds argv.
-  - *No empty folder left behind* (#715). Before staging an instruction file, the installer records which of
-    its folders do not exist yet (`$WORK/<target>.new-dirs`, deepest first); cleanup removes those that are
-    still empty after temp cleanup and any rollback, so a failed move into a new `~/.config/opencode/AGENTS.md`
+    `--target all` either is a skip line, under `--target opencode` exit 1, and no message holds argv; the earlier
+    "missing" and "not absolute" diagnostics for the Node and MCP server paths print `a path that contains a variable`
+    instead of a path that has one.
+  - *No empty folder left behind* (#715). Before staging an instruction file, the installer makes each missing
+    folder itself, one level at a time with `mkdir` (never `-p`), and records a folder (NUL-ended, in
+    `$WORK/<target>.new-dirs`) only when its own `mkdir` succeeded, so one another process made first is never
+    taken back; cleanup removes the recorded ones that are still empty, deepest first, after temp cleanup and any rollback, so a failed move into a new `~/.config/opencode/AGENTS.md`
     leaves no folder. A folder that holds anything is never touched.
   - *Presence and `all`.* OpenCode is present when `opencode` is on PATH or its config folder exists; its CLI
     is never run. `--target all` without it drops it before any work, prints `opencode: not installed (no

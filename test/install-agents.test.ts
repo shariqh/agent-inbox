@@ -4449,6 +4449,145 @@ describe('the OpenCode installer follow-ups (#715)', () => {
     expect(statSync(opencodeFile(f)).mode & 0o777).toBe(0o644)
   })
 
+  describe('the dated copy of the config (round 1 of the #720 review)', () => {
+    const backups = (f: Fixture): string[] => readdirSync(opencodeDir(f)).filter((name) => name.includes('.bak.'))
+
+    // a directory default ACL can override the umask, so the copy must be made private by chmod, and checked, before it holds any byte
+    it('is not written when it cannot be made private, and the run still succeeds with a warning', () => {
+      const f = pinned()
+      seed(opencodeFile(f), REAL_SHAPE, 0o644)
+      writeFileSync(join(f.fakebin, 'chmod'), '#!/bin/sh\ncase "$*" in *.bak.*) exit 0 ;; esac\nexec /bin/chmod "$@"\n')
+      chmodSync(join(f.fakebin, 'chmod'), 0o755)
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code, result.err).toBe(0)
+      expect(result.err).toContain('install-agents: warning: could not make a private copy of the opencode config; no backup was written\n')
+      expect(readJson(opencodeFile(f)).mcp!.servers!['agent-inbox']).toEqual(entryFor(f))
+      for (const name of backups(f)) expect(readFileSync(join(opencodeDir(f), name), 'utf8')).toBe('')
+      expect(backups(f).filter((name) => readFileSync(join(opencodeDir(f), name), 'utf8') !== '')).toEqual([])
+    })
+
+    it('never overwrites a file already at its name', () => {
+      const f = pinned()
+      const dir = opencodeDir(f)
+      seed(opencodeFile(f), REAL_SHAPE, 0o644)
+      // the stamp is fixed and both candidates for the installer's pid exist before it picks a name
+      writeFileSync(join(f.fakebin, 'date'), `#!/bin/sh
+case "$1" in +%Y%m%d%H%M%S) ;; *) exec /bin/date "$@" ;; esac
+stamp=20260101000000
+for p in "$PPID" "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; do [ -n "$p" ] && echo theirs > "${dir}/opencode.json.bak.$stamp.$p"; done
+echo $stamp
+`)
+      chmodSync(join(f.fakebin, 'date'), 0o755)
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code, result.err).toBe(0)
+      const names = backups(f).filter((name) => name.startsWith('opencode.json.bak.'))
+      const contents = names.map((name) => readFileSync(join(dir, name), 'utf8'))
+      expect(contents.filter((text) => text === 'theirs\n').length).toBeGreaterThanOrEqual(1)
+      expect(contents.filter((text) => text === REAL_SHAPE)).toHaveLength(1)
+      expect(statSync(join(dir, names[contents.indexOf(REAL_SHAPE)]!)).mode & 0o777).toBe(0o600)
+    })
+  })
+
+  it('prints a warning from the helper only after the commit, so a closed pipe cannot roll a published config back', async () => {
+    const f = pinned()
+    installOpencode(f)
+    const node = join(f.home, 'warning-node')
+    writeFileSync(node, `#!/bin/sh
+case "$1" in *opencode-config.mjs) if [ "$2" = set ]; then
+  touch "$INSTALL_STATE/set.paused"
+  while [ ! -f "$INSTALL_STATE/mv.release" ]; do sleep 0.05; ${boundedWait(20)}; done
+  "${process.execPath}" "$@" || exit
+  echo "warning: test leftover" >&2
+  exit 0
+fi ;; esac
+exec "${process.execPath}" "$@"
+`)
+    chmodSync(node, 0o755)
+    f.env.AGENT_INBOX_NODE = node
+    const installer = startInstaller(f, ['--apply'])
+    let exit: Exit
+    try {
+      await waitFor(join(f.state, 'set.paused'), 20_000)
+      await closeParentPipes(installer.child)
+      release(f)
+      exit = await installer.exited
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(exit).toEqual({ code: 141, signal: null })
+    expect(readJson(opencodeFile(f)).mcp!.servers).toHaveProperty('agent-inbox')
+    expect(managedBlock(readFileSync(f.claudeFile, 'utf8'))).toContain('agent-inbox')
+    expect(readFileSync(f.copilotFile, 'utf8')).toContain(BEGIN)
+    expect(existsSync(join(f.state, 'claude'))).toBe(true)
+  }, SIGNAL_ROLLBACK_TIMEOUT_MS)
+
+  describe('folders this run creates (round 1 of the #720 review)', () => {
+    function failingMove(f: Fixture): string {
+      installOpencode(f, 'command')
+      rmSync(f.claudeFile)
+      useFakeMv(f)
+      const agents = join(f.env.XDG_CONFIG_HOME!, 'opencode', 'AGENTS.md')
+      f.env.FAIL_MV_TO = agents
+      return agents
+    }
+
+    it('takes back no folder that another process created first', () => {
+      const f = pinned()
+      failingMove(f)
+      const raced = join(opencodeDir(f))
+      writeFileSync(join(f.fakebin, 'mkdir'), `#!/bin/sh
+for arg in "$@"; do last="$arg"; done
+if [ "$last" = "\${RACE_DIR:-}" ] && [ ! -d "$last" ]; then /bin/mkdir "$last"; exit 1; fi
+exec /bin/mkdir "$@"
+`)
+      chmodSync(join(f.fakebin, 'mkdir'), 0o755)
+      f.env.RACE_DIR = raced
+
+      run(f, ['--apply', '--target', 'opencode'])
+
+      expect(existsSync(raced)).toBe(true)
+      expect(existsSync(join(f.home, '.config'))).toBe(true)
+    })
+
+    it('never treats a line break in a folder name as two folders', () => {
+      const f = pinned()
+      const bystander = join(f.home, 'a')
+      mkdirSync(bystander)
+      const xdg = `${bystander}\nb`
+      f.env.XDG_CONFIG_HOME = xdg
+      installOpencode(f, 'command')
+      rmSync(f.claudeFile)
+      useFakeMv(f)
+      f.env.FAIL_MV_TO = join(xdg, 'opencode', 'AGENTS.md')
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code).toBe(1)
+      expect(existsSync(bystander)).toBe(true)
+      expect(existsSync(xdg)).toBe(false)
+    })
+  })
+
+  it('does not print a {file:} MCP server path that does not exist', () => {
+    const f = pinned()
+    installOpencode(f)
+    f.env.AGENT_INBOX_MCP_ENTRY = join(f.home, '{file:/secret/token}', 'nowhere.js')
+
+    for (const args of [[], ['--apply', '--target', 'opencode']]) {
+      const result = run(f, args)
+
+      expect(result.code).toBe(1)
+      expect(result.err).not.toContain('{file:')
+      expect(result.err).not.toContain('/secret/token')
+      expect(result.err).toContain('is missing — run')
+    }
+  })
+
   // the ACL is read last, just before the helper edits: a config that gains one while the installer works is caught
   // there, and a run that will not call the helper does not look
   it('checks for an access control list just before the edit, not before the entry is judged', () => {

@@ -34,6 +34,15 @@
 # restores everything it had changed and exits 128 + the signal number.
 set -u
 
+# A path in a message. opencode substitutes {env:} and {file:} in what it reads, so one holding either is
+# never printed: it can name a secret file or variable.
+shown_path() {
+  case "$1" in
+    *"{env:"* | *"{file:"*) echo "a path that contains a variable" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 APPLY=0
@@ -747,9 +756,33 @@ opencode_config() {
 # the helper refuses a file that no longer matches it. A refusal writes nothing to the config and
 # the caller rolls the other hosts back. OPENCODE_DONE is reported once the transaction is over.
 OPENCODE_DONE=""
-# What the helper said after a successful publish: a warning, such as a temporary file it could not remove.
+# What the helper said after a successful publish, such as a temporary file it could not remove. It is
+# printed only once the transaction is over: a write to a closed pipe before then would roll the other
+# hosts back while the config stays published.
+OPENCODE_WARNING=""
 opencode_warn() {
-  [ -z "$1" ] || echo "install-agents: $1" >&2
+  [ -z "$1" ] || OPENCODE_WARNING="install-agents: $1"
+}
+# Copies $1 to a new file named $2 (or $2.1, $2.2, ...) that only its owner can read, and prints its name.
+# The file is created exclusively, made 0600 and checked (mode, and no access control list, which on Linux a
+# directory's default ACL can add whatever the umask says) while it is still empty; if it cannot be made
+# private it is removed and nothing is written, so the config never lands in a readable file.
+private_copy() {
+  local source="$1" dest="$2" suffix=0 name listing
+  name="$dest"
+  until (set -o noclobber; : > "$name") 2>/dev/null; do
+    suffix=$((suffix + 1))
+    [ "$suffix" -le 20 ] || return 1
+    name="$dest.$suffix"
+  done
+  if chmod 600 "$name" 2>/dev/null && listing="$(ls -ld "$name" 2>/dev/null)" &&
+      [ "${listing:0:10}" = "-rw-------" ] && [ "${listing:10:1}" != "+" ] && opencode_refuse_acl "$name" &&
+      cat "$source" > "$name"; then
+    echo "$name"
+    return 0
+  fi
+  rm -f "$name"
+  return 1
 }
 register_opencode() {
   local code err state=absent ownership expect=(--expect-absent)
@@ -987,9 +1020,9 @@ else
     NODE="$JSON_NODE"
     [ -n "$NODE" ] || { echo "install-agents: no Node binary found — set AGENT_INBOX_NODE" >&2; exit 1; }
     NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
-    [ "$NODE_MAJOR" = 24 ] || { echo "install-agents: Node 24 is required; resolved '$NODE' reports major ${NODE_MAJOR:-unknown}" >&2; exit 1; }
-    [ -f "$ENTRY" ] || { echo "install-agents: $ENTRY is missing — run 'npm run build' first" >&2; exit 1; }
-    [ -f "$SELFTEST" ] || { echo "install-agents: $SELFTEST is missing — run 'npm run build' first" >&2; exit 1; }
+    [ "$NODE_MAJOR" = 24 ] || { echo "install-agents: Node 24 is required; resolved '$(shown_path "$NODE")' reports major ${NODE_MAJOR:-unknown}" >&2; exit 1; }
+    [ -f "$ENTRY" ] || { echo "install-agents: $(shown_path "$ENTRY") is missing — run 'npm run build' first" >&2; exit 1; }
+    [ -f "$SELFTEST" ] || { echo "install-agents: $(shown_path "$SELFTEST") is missing — run 'npm run build' first" >&2; exit 1; }
     if [ "$APPLY" -eq 1 ] && ! "$NODE" "$SELFTEST" selftest >/dev/null 2>&1; then
       echo "install-agents: Node selftest failed; use Node 24 or set AGENT_INBOX_NODE" >&2
       exit 1
@@ -1246,11 +1279,11 @@ refuse_opencode() {
 # An access control list would not survive the new file. macOS lists one under ls -le (its ls -l shows @,
 # not +, when the file also has extended attributes); GNU coreutils marks it with + after the mode. BusyBox ls shows neither.
 opencode_refuse_acl() {
-  local acl
-  acl="$(ls -lde "$OPENCODE_FILE" 2>/dev/null | sed -n 2p)"
-  case "$(ls -ld "$OPENCODE_FILE" 2>/dev/null)" in ??????????+*) acl=yes ;; esac
+  local acl file="${1:-$OPENCODE_FILE}"
+  acl="$(ls -lde "$file" 2>/dev/null | sed -n 2p)"
+  case "$(ls -ld "$file" 2>/dev/null)" in ??????????+*) acl=yes ;; esac
   [ -n "$acl" ] || return 0
-  refuse_opencode "opencode: $OPENCODE_FILE has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again"
+  refuse_opencode "opencode: $file has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again"
 }
 
 # Before any change, in the dry run too, every reason OpenCode's part of this
@@ -1301,8 +1334,8 @@ check_opencode() {
   fi
   [ -f "$OPENCODE_HELPER" ] || refuse_opencode "opencode config helper is missing: $OPENCODE_HELPER" || return 1
   if [ "$UNINSTALL" -eq 0 ]; then
-    case "$NODE" in /*) ;; *) refuse_opencode "opencode needs an absolute Node path; '$NODE' is not one"; return 1 ;; esac
-    case "$ENTRY" in /*) ;; *) refuse_opencode "opencode needs an absolute path to the MCP server; '$ENTRY' is not one"; return 1 ;; esac
+    case "$NODE" in /*) ;; *) refuse_opencode "opencode needs an absolute Node path; '$(shown_path "$NODE")' is not one"; return 1 ;; esac
+    case "$ENTRY" in /*) ;; *) refuse_opencode "opencode needs an absolute path to the MCP server; '$(shown_path "$ENTRY")' is not one"; return 1 ;; esac
     out="$(opencode_config show --node "$NODE" --entry "$ENTRY" 2>&1 >/dev/null)" || { refuse_opencode "opencode: ${out:-the entry could not be checked}"; return 1; }
   fi
   out="$(opencode_config locate --home "$HOME" 2>&1)" || {
@@ -1358,7 +1391,7 @@ if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
   if [ "$PROJECT_GIVEN" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
     # A stale dist/ would register a flag the server ignores.
     if ! grep -q -- '--project' "$ENTRY" 2>/dev/null; then
-      echo "install-agents: $ENTRY does not support --project yet; run npm run build first" >&2
+      echo "install-agents: $(shown_path "$ENTRY") does not support --project yet; run npm run build first" >&2
       exit 1
     fi
     if [ "$FORCE" -eq 0 ]; then
@@ -1387,7 +1420,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/agent-inbox-install.XXXXXX")" || exit 1
 # nor rolled back. A removed registration may then survive only in its
 # snapshot, and every snapshot stays in $WORK instead of being deleted with it.
 cleanup() {
-  local target temp_path keep_snapshots=0 kept=0
+  local target temp_path keep_snapshots=0 kept=0 created_dirs made
   # Whatever ended the run may have taken the reader of stderr with it.
   trap '' PIPE
   if [ "$TRANSACTION_ACTIVE" -eq 1 ]; then
@@ -1400,7 +1433,9 @@ cleanup() {
       rm -f "$temp_path"
     fi
     if [ -f "$WORK/$target.new-dirs" ]; then
-      while IFS= read -r temp_path; do rmdir "$temp_path" 2>/dev/null || true; done < "$WORK/$target.new-dirs"
+      created_dirs=()
+      while IFS= read -r -d '' temp_path; do created_dirs+=("$temp_path"); done < "$WORK/$target.new-dirs"
+      for ((made = ${#created_dirs[@]} - 1; made >= 0; made--)); do rmdir "${created_dirs[made]}" 2>/dev/null || true; done
     fi
     rm -f "$WORK/$target.new-dirs" "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
       "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot"
@@ -1753,16 +1788,22 @@ for target in "${TARGETS[@]}"; do
   fi
 
   dir="$(dirname "$file")"
-  # the folders this run is about to create, deepest first: cleanup removes any that stay empty
+  # each missing folder is made on its own and recorded (NUL-ended) only if this run made it; cleanup takes
+  # back the ones still empty
+  pending_dirs=()
   probe="$dir"
   while [ ! -e "$probe" ] && [ "$probe" != "$(dirname "$probe")" ]; do
-    printf '%s\n' "$probe" >> "$WORK/$target.new-dirs"
+    pending_dirs+=("$probe")
     probe="$(dirname "$probe")"
   done
-  if ! mkdir -p "$dir"; then
-    echo "install-agents: could not create $dir" >&2
-    exit 1
-  fi
+  for ((i = ${#pending_dirs[@]} - 1; i >= 0; i--)); do
+    if mkdir "${pending_dirs[i]}" 2>/dev/null; then
+      printf '%s\0' "${pending_dirs[i]}" >> "$WORK/$target.new-dirs"
+    elif [ ! -d "${pending_dirs[i]}" ]; then
+      echo "install-agents: could not create $dir" >&2
+      exit 1
+    fi
+  done
   temp="$(mktemp "$dir/.agent-inbox.$target.XXXXXX")" || {
     echo "install-agents: could not stage $file" >&2
     exit 1
@@ -1966,10 +2007,14 @@ fi
 TRANSACTION_ACTIVE=0
 if [ -n "$OPENCODE_DONE" ]; then
   echo "$OPENCODE_DONE" >&2
+  [ -z "$OPENCODE_WARNING" ] || echo "$OPENCODE_WARNING" >&2
   # one dated copy for the person, beside the file, when this run changed it
   if [ -f "$WORK/opencode.snapshot" ] && ! cmp -s "$OPENCODE_FILE" "$WORK/opencode.snapshot"; then
-    backup="$OPENCODE_FILE.bak.$(date +%Y%m%d%H%M%S).$$"
-    (umask 077 && cat "$WORK/opencode.snapshot" > "$backup") && echo "backed up → $backup" >&2
+    if backup="$(private_copy "$WORK/opencode.snapshot" "$OPENCODE_FILE.bak.$(date +%Y%m%d%H%M%S).$$")"; then
+      echo "backed up → $backup" >&2
+    else
+      echo "install-agents: warning: could not make a private copy of the opencode config; no backup was written" >&2
+    fi
   fi
 fi
 if [ "$RUNTIME_MODE" -eq 1 ]; then

@@ -414,4 +414,17 @@ describe('the scope tag on a guest\'s answers', () => {
     expect(await tagOf(undefined, '/api/items')).toBeNull()
     db.close()
   })
+
+  it('gives every guest list the same boot mark, so the owner changing a list is not read as a restart', async () => {
+    const dir = scratchDir('remote-guest-boot-')
+    const db = openDb(join(dir, 'inbox.db'))
+    const bootOf = async (scope: string[]) =>
+      (await createViewer(db, { ...viewerOpts(dir), scope }).request('/api/items')).headers.get('x-inbox-boot')
+    const garden = await bootOf(['garden'])
+    expect(garden).toBeTruthy()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(await bootOf(['garden', 'kitchen'])).toBe(garden)
+    expect(await bootOf([])).toBe(garden)
+    db.close()
+  })
 })

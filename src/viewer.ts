@@ -839,6 +839,9 @@ const GUEST_SESSION_FIELDS = [
   'last_call_at', 'calls', 'calls_at', 'host_turn_at', 'host_idle_at', 'host_tool_at',
 ] as const satisfies ReadonlyArray<keyof Activity>
 
+// every guest viewer this process builds answers with the same boot mark
+const GUEST_BOOT = new Date().toISOString()
+
 export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono {
   const app = new Hono()
   // #701: a guest's projects (undefined for the owner), and what its tags hash beside the bytes
@@ -1017,8 +1020,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   }
 
   // boot id lets a long-lived tab detect a server restart (= likely deploy)
-  // and reload itself instead of polling forever with stale frontend code
-  const boot = new Date().toISOString()
+  // and reload itself instead of polling forever with stale frontend code. A guest's viewer is
+  // built anew when the owner changes its list (#701), which is no restart, so guests share one
+  const boot = scope ? GUEST_BOOT : new Date().toISOString()
   app.use('*', async (c, next) => {
     await next()
     c.res.headers.set('x-inbox-boot', boot)

@@ -72,5 +72,9 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     const fold = document.querySelector('.stale-drafts-fold')?.textContent ?? ''
     expect(fold).toContain('This project is no longer shared with you')
     expect(fold).toContain('The iron one.')
+    // the hub did not restart: the page must not hold a reload behind the kept answer
+    await pollTick()
+    await settle()
+    expect(document.getElementById('pauseHint')?.textContent ?? '').not.toContain('Viewer updated')
   })
 })

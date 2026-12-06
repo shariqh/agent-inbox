@@ -1166,6 +1166,15 @@ function remoteDevice(value) {
   return { id: value.id, label: value.label, pairedAt: isRemoteTime(value.pairedAt) ? value.pairedAt : null }
 }
 
+// #701: a guest, with the account the owner typed for it and its projects, never one starting `@`
+const isRemoteName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 254
+function remoteGuest(value) {
+  const device = remoteDevice(value)
+  if (device === null || !isRemoteName(value.account) || !Array.isArray(value.projects) || value.projects.length > 256) return null
+  if (!value.projects.every((name) => isRemoteName(name) && !name.startsWith('@'))) return null
+  return { ...device, account: value.account, projects: [...value.projects] }
+}
+
 const isRemoteLabels = (value) => Array.isArray(value) && value.length <= 16 && value.every(isRemoteLabel)
 
 // what changed outside the app: labels, booleans and counts only
@@ -1194,7 +1203,7 @@ function remoteView(value) {
   if (value.available === false) return remoteUnavailable(value)
   if (value.available !== true) return null
   const {
-    enabled, host, port, devices, unreadableDevices, problem, flag, digest, wanted, stopped, resume, needsOwner, stateSaved, serve, removalHint, command, loginItem,
+    enabled, host, port, devices, guests, unreadableDevices, problem, flag, digest, wanted, stopped, resume, needsOwner, stateSaved, serve, removalHint, command, loginItem,
     listening, listenError, changes, refusal, inboxUnreachable,
   } = value
   if (typeof enabled !== 'boolean' || typeof flag !== 'boolean' || typeof wanted !== 'boolean' || typeof listening !== 'boolean') return null
@@ -1202,6 +1211,8 @@ function remoteView(value) {
   if (!Array.isArray(devices) || devices.length > 16 || !isRemoteCount(unreadableDevices) || unreadableDevices > 16) return null
   const listed = devices.map(remoteDevice)
   if (listed.includes(null)) return null
+  const guested = Array.isArray(guests) && guests.length <= 64 ? guests.map(remoteGuest) : [null]
+  if (guested.includes(null)) return null
   if (!remoteOr(problem, isRemoteWord) || !remoteOr(digest, (d) => typeof d === 'string' && REMOTE_DIGEST.test(d))) return null
   if (!remoteOr(stopped, (s) => isPlainObject(s) && isRemoteWord(s.reason) && typeof s.willResume === 'boolean')) return null
   if (!remoteOr(resume, (r) => isPlainObject(r) && isRemoteWord(r.waiting) && remoteOr(r.nextAt, Number.isSafeInteger))) return null
@@ -1214,7 +1225,7 @@ function remoteView(value) {
   const refused = refusal === null ? null : remoteRefusal(refusal)
   if ((changes !== null && changed === null) || (refusal !== null && refused === null)) return null
   return {
-    available: true, enabled, host, port, devices: listed, unreadableDevices, problem, flag, digest, wanted,
+    available: true, enabled, host, port, devices: listed, guests: guested, unreadableDevices, problem, flag, digest, wanted,
     stopped: stopped && { reason: stopped.reason, willResume: stopped.willResume },
     resume: resume && { waiting: resume.waiting, nextAt: resume.nextAt },
     needsOwner, stateSaved,
@@ -1303,6 +1314,16 @@ contextBridge.exposeInMainWorld('agentInboxRemoteEntry', {
   // Settings opened: main reads Serve again for the removal hint
   recheck(...args) {
     return args.length === 0 ? remoteCall('agent-inbox:remote-entry-recheck') : remoteInvalid()
+  },
+  // #701: a guest code for this account and these projects
+  addGuest(...args) {
+    if (args.length !== 2 || !isRemoteName(args[0]) || !Array.isArray(args[1]) || !args[1].every(isRemoteName)) return remoteInvalid()
+    return remoteCall('agent-inbox:remote-entry-add-guest', args[0], [...args[1]]).then((result) => (result.ok && !result.code ? remoteFailed() : result))
+  },
+  // #701: what one guest sees, a list (empty sees nothing)
+  setGuestProjects(...args) {
+    if (args.length !== 2 || typeof args[0] !== 'string' || !REMOTE_DEVICE_ID.test(args[0]) || !Array.isArray(args[1]) || !args[1].every(isRemoteName)) return remoteInvalid()
+    return remoteCall('agent-inbox:remote-entry-set-guest-projects', args[0], [...args[1]])
   },
   // one listener at a time, called with nothing; null removes it
   onChange(...args) {

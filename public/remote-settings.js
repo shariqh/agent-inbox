@@ -19,6 +19,10 @@ import { codeWords, familyWords, reasonFamily, testWords } from '/remote-words.j
 import { switchRow } from '/settings-rows.js'
 
 const RISK = 'A paired Mac can read everything here and send messages to your sessions, which may act without asking.'
+// #701: someone else's Mac (a guest) sees only the projects the owner picks, and can read and answer there
+const GUEST_RISK = 'Someone else’s Mac sees only the projects you pick. Their answers reach your agents in those projects, and those agents can still do anything on this Mac.'
+const ACCOUNT = /^[^\s@]+@[^\s@]+$/
+const sees = (projects) => (projects.length === 0 ? 'nothing right now' : projects.join(', '))
 const UNAVAILABLE = {
   unowned: 'Another Agent Inbox viewer is running on this Mac, so this window can’t change sharing. Quit it, then reopen Agent Inbox.',
   unsupported: 'Sharing this Inbox with your other Macs works on macOS.',
@@ -56,6 +60,8 @@ export function refreshRemoteSettings() {
 export function renderRemoteSettings(host, {
   bridge = () => globalThis.agentInboxRemoteEntry,
   documentRef = globalThis.document,
+  // #701: this Inbox's project names, for a guest's checklist; `@` ones are never offered
+  projects = () => [],
 } = {}) {
   refreshShown = null
   const api = bridge()
@@ -83,6 +89,8 @@ export function renderRemoteSettings(host, {
   const notes = { general: null, add: null, flag: null }
   let testResult = null
   let focusKey = null
+  // #701: Add someone else's Mac ({ step, account, picked }) or Change projects ({ id, label, picked }), or null
+  let guest = null
 
   const note = (slot, text) => {
     notes[slot] = text ? { text, key: null, at: Date.now() } : null
@@ -175,16 +183,21 @@ export function renderRemoteSettings(host, {
   function show(next) {
     if (next.available) {
       if (code) {
-        const added = next.devices.filter((device) => !code.ids.has(device.id))
+        const added = [...next.devices, ...next.guests].filter((device) => !code.ids.has(device.id))
         if (added.length > 0) {
           clearCode()
-          note('add', `${added.map((device) => device.label).join(', ')} can now use this Inbox.`)
+          // #701: a guest code's Mac says what it sees, and the steps are done
+          const said = (device) => (device.projects ? `${device.label} can now see ${sees(device.projects)}.` : `${device.label} can now use this Inbox.`)
+          if (added.every((device) => device.projects)) guest = null
+          note('add', added.every((device) => device.projects) ? added.map(said).join(' ') : `${added.map((device) => device.label).join(', ')} can now use this Inbox.`)
         } else if (!next.enabled || next.digest !== code.digest) {
           clearCode()
+          if (guest?.step === 3) guest = null
           note('add', CANCELLED)
         }
       }
-      if (confirmId && !next.devices.some((device) => device.id === confirmId)) confirmId = null
+      if (confirmId && ![...next.devices, ...next.guests].some((device) => device.id === confirmId)) confirmId = null
+      if (guest?.id && !next.guests.some((each) => each.id === guest.id)) guest = null
     }
     // each message lasts while what it speaks of stays as it was
     const key = keyOf(next)
@@ -254,7 +267,7 @@ export function renderRemoteSettings(host, {
     return act('addDevice', () => api.addDevice(), (result) => {
       if (result.ok === true && typeof result.code === 'string' && view.available && view.enabled) {
         // the digest and the Macs it was made under, from the view on screen when it was asked for
-        code = { code: result.code, expiresAt: Date.parse(result.expiresAt), digest: view.digest, ids: new Set(view.devices.map((device) => device.id)) }
+        code = { code: result.code, expiresAt: Date.parse(result.expiresAt), digest: view.digest, ids: new Set([...view.devices, ...view.guests].map((device) => device.id)) }
         codeTimer = setInterval(tickCode, 1000)
       } else if (result.ok === false) {
         note('add', codeWords(result.reason))
@@ -447,14 +460,24 @@ export function renderRemoteSettings(host, {
       run.id = 'remote-test'
       // a port another program holds: Test says so
       run.disabled = !v.listening && !v.listenError
-      tools.append(add, run)
+      const other = button('Add someone else’s Mac', 'add-guest', () => {
+        clearCode()
+        note('add', '')
+        guest = { step: 1, account: '', picked: new Set(), message: '' }
+        focusKey = 'guest-account'
+        paint()
+      })
+      other.disabled = !v.listening
+      tools.append(add, other, run)
     }
     const list = make('ul', 'remote-device-list')
-    for (const device of v.devices) {
+    for (const device of [...v.devices, ...v.guests]) {
       const item = make('li', 'remote-device')
       item.dataset.device = device.id
-      item.append(make('span', 'remote-device-label', device.label))
-      if (device.pairedAt) item.append(make('span', 'remote-device-when', `paired ${pairedDay(device.pairedAt)}`))
+      // #701: what it sees; a guest's account beside when it paired
+      item.append(make('span', 'remote-device-label', device.label), make('span', 'remote-device-scope', device.projects ? `Sees ${sees(device.projects)}` : 'Sees everything'))
+      const when = [device.account, device.pairedAt ? `paired ${pairedDay(device.pairedAt)}` : null].filter(Boolean).join(' · ')
+      if (when) item.append(make('span', 'remote-device-when', when))
       if (confirmId === device.id) {
         const confirm = make('div', 'remote-confirm')
         confirm.append(
@@ -478,11 +501,17 @@ export function renderRemoteSettings(host, {
           paint()
         })
         remove.setAttribute('aria-label', `Remove ${device.label}`)
+        if (device.projects) {
+          item.append(button('Change projects', `change-${device.id}`, () => {
+            guest = { id: device.id, label: device.label, picked: new Set(device.projects), message: '' }
+            paint()
+          }))
+        }
         item.append(remove)
       }
       list.append(item)
     }
-    if (v.devices.length > 0) box.append(list)
+    if (v.devices.length + v.guests.length > 0) box.append(list)
     if (code && v.enabled) {
       box.append(
         make('p', 'remote-code', code.code),
@@ -499,6 +528,94 @@ export function renderRemoteSettings(host, {
       })))
       box.append(line)
     }
+    return box
+  }
+
+  /** #701: the guest steps, in place of the list: Add someone else's Mac (three steps) or Change projects. */
+  function guestPart(v) {
+    const g = guest
+    const leave = () => {
+      if (g.step === 3) clearCode()
+      guest = null
+      focusKey = g.id ? `change-${g.id}` : 'add-guest'
+      paint()
+    }
+    const box = make('div', 'remote-guest')
+    const head = make('div', 'remote-guest-head')
+    head.append(make('h4', 'remote-guest-title', g.id ? `Change what ${g.label} sees` : 'Add someone else’s Mac'))
+    if (!g.id) head.append(make('span', 'remote-guest-step', `Step ${g.step} of 3`))
+    const back = button('← Paired Macs', 'guest-back', leave)
+    back.classList.add('remote-guest-back')
+    box.append(back, head)
+    const said = () => (g.message ? make('p', 'remote-guest-message', g.message) : null)
+    const actions = (...buttons) => {
+      const row = make('div', 'remote-guest-actions')
+      row.append(...buttons)
+      buttons[0].classList.add('remote-primary')
+      return row
+    }
+    const go = (step) => {
+      g.step = step
+      g.message = ''
+      paint()
+    }
+    if (g.step === 1) {
+      const input = make('input')
+      input.id = 'remote-guest-account'
+      input.type = 'email'
+      input.value = g.account
+      input.dataset.remoteFocus = 'guest-account'
+      input.addEventListener('input', () => { g.account = input.value.trim() })
+      const next = () => (ACCOUNT.test(g.account) ? go(2) : (g.message = 'Enter their Tailscale account, like name@example.com.', paint()))
+      input.addEventListener('keydown', (event) => { if (event.key === 'Enter') next() })
+      const label = make('label', 'remote-guest-label', 'Their Tailscale account')
+      label.htmlFor = input.id
+      box.append(label, input, make('p', 'remote-guest-note', `First, in Tailscale, share ${String(v.host).split('.')[0]} with this account.`), said() ?? '', actions(button('Next', 'guest-next', next), button('Cancel', 'guest-cancel', leave)))
+      return box
+    }
+    if (g.step === 3 && code) {
+      box.append(
+        make('p', 'remote-guest-sees', `${g.account} will see ${sees([...g.picked].sort())}`),
+        make('p', 'remote-code', code.code),
+        make('p', 'remote-code-address', `Address: https://${v.host}`),
+        make('p', 'remote-code-time', timeLeft(code.expiresAt - Date.now())),
+        make('p', 'remote-code-help', `On their Mac: Settings → Macs → Connect to another Mac. The code works once, for 10 minutes, and only for ${g.account}.`),
+        actions(button('Done', 'guest-done', leave), copyButton('Copy code', code.code, 'guest-copy')),
+      )
+      return box
+    }
+    if (!g.id) box.append(make('p', 'remote-guest-ask', `Which projects can ${g.account} see?`))
+    const names = [...new Set([...projects().filter((name) => typeof name === 'string' && !name.startsWith('@')), ...g.picked])].sort()
+    const list = make('div', 'remote-project-list')
+    for (const name of names) {
+      const { row } = checkbox(`remote-project-${names.indexOf(name)}`, name, g.picked.has(name), (on) => { if (on) g.picked.add(name); else g.picked.delete(name) })
+      row.classList.add('remote-project')
+      list.append(row)
+    }
+    box.append(list, make('p', 'remote-guest-note', GUEST_RISK), said() ?? '')
+    if (g.id) {
+      box.append(actions(button('Save', 'guest-save', () => act('other', () => api.setGuestProjects(g.id, [...g.picked].sort()), (r) => {
+        if (r.ok === true) guest = null
+        else g.message = failedWords(r.reason)
+      })), button('Cancel', 'guest-cancel', leave)))
+      return box
+    }
+    const next = () => {
+      if (g.picked.size === 0) {
+        g.message = 'Pick at least one project.'
+        paint()
+        return
+      }
+      void act('addDevice', () => api.addGuest(g.account, [...g.picked].sort()), (result) => {
+        if (result.ok === true && typeof result.code === 'string' && view.available && view.enabled) {
+          code = { code: result.code, expiresAt: Date.parse(result.expiresAt), digest: view.digest, ids: new Set([...view.devices, ...view.guests].map((device) => device.id)) }
+          codeTimer = setInterval(tickCode, 1000)
+          g.step = 3
+          focusKey = 'guest-done'
+        } else if (result.ok === false) g.message = codeWords(result.reason)
+      })
+    }
+    box.append(actions(button('Next', 'guest-next', next), button('Back', 'guest-prev', () => go(1))))
     return box
   }
 
@@ -528,6 +645,8 @@ export function renderRemoteSettings(host, {
     if (!v.available) return [make('p', 'setup-hint remote-unavailable', UNAVAILABLE[v.reason] ?? UNAVAILABLE.failed)]
     const status = statusOf(v)
     const general = noteText('general')
+    // #701: while a guest's steps are open they are all this section shows, under any flag
+    if (guest && v.enabled) return [v.flag ? flagPart(v) : null, guestPart(v)].filter(Boolean)
     return [
       v.flag ? flagPart(v) : null,
       switchPart(v, status),

@@ -18,7 +18,7 @@ const CODE = '7K3QX-9M2PD'
 type View = Record<string, unknown>
 
 const OFF: View = {
-  available: true, enabled: false, host: null, port: 4320, devices: [], unreadableDevices: 0, problem: null, flag: false, digest: D1,
+  available: true, enabled: false, host: null, port: 4320, devices: [], guests: [], unreadableDevices: 0, problem: null, flag: false, digest: D1,
   wanted: false, stopped: null, resume: null, needsOwner: null, stateSaved: true, serve: null, removalHint: null,
   command: 'tailscale serve --bg 4320', loginItem: { available: true, openAtLogin: false, needsApproval: false }, listening: false,
   listenError: null, changes: null, refusal: null, inboxUnreachable: false,
@@ -65,6 +65,11 @@ function bridge(start: View = OFF) {
       return { ok: true, voidedCode: false, devicesRemoved: 2, droppedEntries: 0 }
     }),
     recheck: vi.fn(async (): Promise<View> => ({ ok: true })),
+    addGuest: vi.fn(async (_account: string, _projects: string[]): Promise<View> => ({ ok: true, code: CODE, expiresAt: new Date(Date.now() + 600_000).toISOString() })),
+    setGuestProjects: vi.fn(async (id: string, projects: string[]): Promise<View> => {
+      view = { ...view, guests: (view.guests as Array<{ id: string }>).map((g) => (g.id === id ? { ...g, projects } : g)), digest: D2 }
+      return { ok: true, voidedCode: false }
+    }),
     onChange: vi.fn((fn: (() => void) | null) => { listener = fn; return true }),
   }
   Object.defineProperty(window, 'agentInboxRemoteEntry', { configurable: true, value: api })
@@ -75,12 +80,12 @@ function bridge(start: View = OFF) {
   })
 }
 
-async function draw(): Promise<HTMLElement | null> {
+async function draw(projects: string[] = ['garden', 'kitchen', '@sessions']): Promise<HTMLElement | null> {
   const mod = await import('../../public/remote-settings.js')
   const host = document.createElement('div')
   host.id = 'host'
   document.body.appendChild(host)
-  const section = mod.renderRemoteSettings(host)
+  const section = mod.renderRemoteSettings(host, { projects: () => projects })
   await settle()
   return section as HTMLElement | null
 }
@@ -965,6 +970,7 @@ describe('safety and keyboard', () => {
       ['BUTTON', 'button', 'Looks right'],
       ['INPUT', 'checkbox', 'Let my other Macs use this Inbox'],
       ['BUTTON', 'button', 'Add a Mac'],
+      ['BUTTON', 'button', 'Add someone else’s Mac'],
       ['BUTTON', 'button', 'Test'],
       ['BUTTON', 'button', 'Remove laptop'],
       ['BUTTON', 'button', 'Clear'],
@@ -1011,5 +1017,150 @@ describe('in the app', () => {
     db = freshDb()
     await bootApp(db)
     expect(document.getElementById('remote-settings')).toBeNull()
+  })
+})
+
+
+// #701 slice 4: what each paired Mac sees, Add someone else's Mac, and Change projects
+describe('guests: Settings → Macs on the hub', () => {
+  const STUDIO = 'studio.tail1234.ts.net'
+  const C = 'cccccccccccccccc'
+  const LAB = { id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'] }
+  const HUB_ON: View = { ...ON, host: STUDIO, devices: [LAPTOP], guests: [LAB] }
+  const lines = () => [...document.querySelectorAll('#remote-settings .remote-device')]
+  const type = (input: HTMLInputElement | null, value: string) => {
+    if (!input) throw new Error('no field')
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const ticks = () => [...document.querySelectorAll<HTMLInputElement>('#remote-settings .remote-project input')]
+  const tickNames = () => ticks().map((input) => input.closest('label')?.querySelector('.settings-row-label')?.textContent)
+
+  it('says what each Mac sees: everything, or its projects, with Change projects for a guest only', async () => {
+    bridge(HUB_ON)
+    await draw()
+    const [laptop, lab] = lines()
+    expect(laptop?.querySelector('.remote-device-scope')?.textContent).toBe('Sees everything')
+    expect(lab?.querySelector('.remote-device-label')?.textContent).toBe('lab')
+    expect(lab?.querySelector('.remote-device-scope')?.textContent).toBe('Sees garden')
+    expect(lab?.querySelector('.remote-device-when')?.textContent).toMatch(/^friend@example\.com · paired /)
+    expect(button('Change projects', laptop!)).toBeNull()
+    expect(button('Change projects', lab!)).not.toBeNull()
+    expect(lab?.querySelector('button[aria-label="Remove lab"]')).not.toBeNull()
+    expect(button('Add someone else’s Mac')?.disabled).toBe(false)
+  })
+
+  it('a guest that sees nothing says so', async () => {
+    bridge({ ...HUB_ON, guests: [{ ...LAB, projects: [] }, { ...LAB, id: C, label: 'shed', projects: ['garden', 'kitchen'] }] })
+    await draw()
+    expect(lines().map((li) => li.querySelector('.remote-device-scope')?.textContent)).toEqual(['Sees everything', 'Sees nothing right now', 'Sees garden, kitchen'])
+  })
+
+  it('Add someone else’s Mac: their account, then their projects, then the code for that account only', async () => {
+    const api = bridge(HUB_ON)
+    await draw()
+    click(button('Add someone else’s Mac'))
+    await settle()
+    expect(text('.remote-guest-title')).toBe('Add someone else’s Mac')
+    expect(text('.remote-guest-step')).toBe('Step 1 of 3')
+    expect(text('label[for="remote-guest-account"]')).toBe('Their Tailscale account')
+    expect(text('.remote-guest-note')).toBe('First, in Tailscale, share studio with this account.')
+    expect(sw()).toBeNull()
+    click(button('Next'))
+    await settle()
+    expect(text('.remote-guest-message')).toBe('Enter their Tailscale account, like name@example.com.')
+    type($<HTMLInputElement>('#remote-guest-account'), 'friend@example.com')
+    click(button('Next'))
+    await settle()
+    expect(text('.remote-guest-step')).toBe('Step 2 of 3')
+    expect(text('.remote-guest-ask')).toBe('Which projects can friend@example.com see?')
+    expect(tickNames()).toEqual(['garden', 'kitchen'])
+    expect(ticks().map((input) => input.checked)).toEqual([false, false])
+    expect(text('.remote-guest-note')).toBe('Someone else’s Mac sees only the projects you pick. Their answers reach your agents in those projects, and those agents can still do anything on this Mac.')
+    click(button('Next'))
+    await settle()
+    expect(text('.remote-guest-message')).toBe('Pick at least one project.')
+    expect(api.addGuest).not.toHaveBeenCalled()
+    // Back keeps what was typed
+    click(button('Back'))
+    await settle()
+    expect($<HTMLInputElement>('#remote-guest-account')?.value).toBe('friend@example.com')
+    click(button('Next'))
+    await settle()
+    click(ticks()[0]!)
+    click(button('Next'))
+    await settle()
+    expect(api.addGuest).toHaveBeenCalledWith('friend@example.com', ['garden'])
+    expect(text('.remote-guest-step')).toBe('Step 3 of 3')
+    expect(text('.remote-guest-sees')).toBe('friend@example.com will see garden')
+    expect(text('.remote-code')).toBe(CODE)
+    expect(text('.remote-code-address')).toBe(`Address: https://${STUDIO}`)
+    expect(text('.remote-code-time')).toBe('Time left: 10:00')
+    expect(text('.remote-code-help')).toBe('On their Mac: Settings → Macs → Connect to another Mac. The code works once, for 10 minutes, and only for friend@example.com.')
+    expect(button('Copy code')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(text('.remote-code-time')).toBe('Time left: 8:59')
+  })
+
+  it('goes back to the list when the guest pairs, saying what it sees', async () => {
+    const api = bridge({ ...HUB_ON, guests: [] })
+    await draw()
+    click(button('Add someone else’s Mac'))
+    await settle()
+    type($<HTMLInputElement>('#remote-guest-account'), 'friend@example.com')
+    click(button('Next'))
+    await settle()
+    click(ticks()[0]!)
+    click(button('Next'))
+    await settle()
+    api.set({ ...HUB_ON, digest: D2 })
+    api.ping()
+    await settle()
+    expect(text('.remote-code')).toBeNull()
+    expect(text('.remote-guest-title')).toBeNull()
+    expect(text('.remote-add-message')).toBe('lab can now see garden.')
+  })
+
+  it('Cancel and the back link go back to Paired Macs', async () => {
+    bridge(HUB_ON)
+    await draw()
+    for (const leave of ['Cancel', '← Paired Macs']) {
+      click(button('Add someone else’s Mac'))
+      await settle()
+      click(button(leave))
+      await settle()
+      expect(text('.remote-guest-title')).toBeNull()
+      expect(sw()).not.toBeNull()
+    }
+  })
+
+  it('Change projects rewrites only that guest’s list, through main', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, projects: ['garden', 'old'] }] })
+    await draw()
+    click(button('Change projects', lines()[1]!))
+    await settle()
+    expect(text('.remote-guest-title')).toBe('Change what lab sees')
+    // its own list, even a project this Inbox no longer has, so it can be taken away
+    expect(tickNames()).toEqual(['garden', 'kitchen', 'old'])
+    expect(ticks().map((input) => input.checked)).toEqual([true, false, true])
+    click(ticks()[0]!)
+    click(ticks()[1]!)
+    click(button('Save'))
+    await settle()
+    expect(api.setGuestProjects).toHaveBeenCalledWith(B, ['kitchen', 'old'])
+    expect(text('.remote-guest-title')).toBeNull()
+    expect(lines()[1]?.querySelector('.remote-device-scope')?.textContent).toBe('Sees kitchen, old')
+  })
+
+  it('Change projects may empty the list: the guest then sees nothing', async () => {
+    const api = bridge(HUB_ON)
+    await draw()
+    click(button('Change projects', lines()[1]!))
+    await settle()
+    click(ticks()[0]!)
+    click(button('Save'))
+    await settle()
+    expect(api.setGuestProjects).toHaveBeenCalledWith(B, [])
+    expect(lines()[1]?.querySelector('.remote-device-scope')?.textContent).toBe('Sees nothing right now')
   })
 })

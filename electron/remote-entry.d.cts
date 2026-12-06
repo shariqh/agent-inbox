@@ -50,6 +50,8 @@ export interface RemoteView {
   viewerPort: number
   logins: string[]
   devices: RemoteDeviceView[]
+  /** #701: the guests the reader keeps, each with its login and projects */
+  guests: Array<RemoteDeviceView & { login: string; projects: string[] }>
   /** device entries the viewer's reader drops (they still count toward its limit of 16) */
   unreadableDevices: number
   problem: RemoteProblem | null
@@ -156,7 +158,10 @@ export interface RemoteEntryController {
   clearUnreadable(): Promise<ClearResult>
   /** the one explicit repair: a file with group or other bits is rewritten 0600, off, with no devices */
   repairPermissions(): Promise<RepairResult>
-  requestCode(): Promise<CodeResult>
+  /** #701: with `guest`, a guest code for that account and those projects (at least one); `bad_guest` otherwise */
+  requestCode(guest?: unknown): Promise<CodeResult | { ok: false; reason: 'bad_guest' }>
+  /** #701: what one guest sees: its list only (empty sees nothing) */
+  setGuestProjects(id: unknown, projects: unknown): Promise<WriteResult | { ok: false; reason: 'bad_projects' | 'not_found' }>
   entryStatus(): Promise<{ ok: true; status: EntryStatus } | { ok: false; reason: 'unreachable' | 'bad_status' | 'bad_shape' }>
   selfTest(): Promise<SelfTestResult>
   start(): void

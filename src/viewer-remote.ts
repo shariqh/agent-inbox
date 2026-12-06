@@ -23,7 +23,7 @@ import type { HttpBindings } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { ErrorHandler, Handler, MiddlewareHandler } from 'hono'
 import { compress } from 'hono/compress'
-import { PAIR_PATH, createPairing, isDeviceLabel } from './remote-pair.js'
+import { PAIR_PATH, createPairing, guestGrant, isDeviceLabel } from './remote-pair.js'
 import type { GuestGrant, MadeCode, PairedDevice } from './remote-pair.js'
 import { UPDATE_PATH, remoteUpdateRoutes } from './remote-update.js'
 import type { RemoteUpdate } from './remote-update.js'
@@ -137,14 +137,6 @@ function parseDevice(value: unknown): RemoteDevice | null {
   return { id, label, digest: Buffer.from(secretSha256, 'hex') }
 }
 
-/** #701: a project a guest may be given: any name the hub could hold, never a reserved `@` one. */
-const isGuestProject = (value: unknown): value is string => plainText(value, 254) && !value.startsWith('@')
-
-/** #701: a guest's grant as the reader keeps it, or null: a login, and projects by isGuestProject, sorted and once each. */
-function guestGrant(login: unknown, projects: unknown): GuestGrant | null {
-  if (!plainText(login, 254) || !Array.isArray(projects) || !projects.every(isGuestProject)) return null
-  return { login: login.toLowerCase(), projects: [...new Set(projects)].sort() }
-}
 
 /**
  * #701: `guests`, read apart from `devices`, which an Agent Inbox that does not know it ignores, so a
@@ -643,8 +635,8 @@ export interface RemoteEntry {
   /**
    * A new pairing code, voiding any older one, or null while the entry is not on and listening. #701:
    * with a guest grant, a code only that login can use, pairing a guest with those projects; null when
-   * the grant is one the reader would refuse or the entry has no scoped viewer. Nothing calls it with
-   * one yet: the hub's Settings come with slice 4.
+   * the grant is one the reader would refuse or the entry has no scoped viewer. The hub's Settings ask
+   * for one through main and the loopback code route (Add someone else's Mac).
    */
   makeCode(guest?: GuestGrant): MadeCode | null
   address(): ReturnType<Server['address']>

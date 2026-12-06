@@ -155,6 +155,27 @@ function readableEntries(listed) {
   })
 }
 
+// #701: a guest's grant by the reader's rule (guestGrant in src/remote-pair.ts), mirrored
+const guestProject = (name) => plainText(name, 254) && !name.startsWith('@')
+function grantOf(login, projects) {
+  if (!plainText(login, 254) || !Array.isArray(projects) || !projects.every(guestProject)) return null
+  return { login: login.toLowerCase(), projects: [...new Set(projects)].sort() }
+}
+// a new guest's account, as Settings → Macs takes it: an account name with one @, like Tailscale's logins
+const NEW_LOGIN = /^[^\s@]+@[^\s@]+$/
+
+/** #701: the guests the reader keeps, as the panel draws them: an id no device or earlier guest holds, and a whole grant. */
+function readableGuests(doc, devices) {
+  const seen = new Set(devices.map((entry) => entry.id))
+  return (Array.isArray(doc.guests) ? doc.guests : []).flatMap((entry) => {
+    const id = isObject(entry) ? entry.id : undefined
+    const first = typeof id === 'string' && !seen.has(id)
+    if (typeof id === 'string') seen.add(id)
+    const grant = validDevice(entry) ? grantOf(entry.login, entry.projects) : null
+    return first && grant ? [{ id, label: entry.label, pairedAt: typeof entry.pairedAt === 'string' && PAIRED_AT.test(entry.pairedAt) ? entry.pairedAt : null, ...grant }] : []
+  })
+}
+
 /** The entries the reader keeps, in order. */
 const readableOf = (listed) => {
   const keep = readableEntries(listed)
@@ -182,6 +203,8 @@ function parseSetting(doc) {
     setting: {
       enabled: doc.enabled === true, viewerPort, port, host, logins: logins.map((login) => login.toLowerCase()), devices,
       unreadableDevices: listed.length - devices.length,
+      // the device ids the reader saw, readable or not, are taken
+      guests: readableGuests(doc, listed.filter(isObject)),
     },
   }
 }
@@ -342,15 +365,21 @@ function listenFailure(status, port) {
   return match[2] === 'EADDRINUSE' ? 'port_in_use' : 'cannot_listen'
 }
 
-/** The devices added at the end of the list, when nothing else changed; else null. */
+/** The devices and guests (#701) added at the end of their lists, when nothing else changed; else null. */
 function addedDevices(before, after) {
   // no state to compare with: a baseline kept only as a digest, across a restart
   if (before === null || before.file !== 'document' || after.file !== 'document') return null
-  for (const key of ['enabled', 'host', 'port', 'viewerPort', 'logins', 'guests']) if (canonical(before[key]) !== canonical(after[key])) return null
-  const was = before.devices === null ? [] : before.devices
-  if (!Array.isArray(was) || !Array.isArray(after.devices) || after.devices.length <= was.length) return null
-  for (let i = 0; i < was.length; i += 1) if (canonical(was[i]) !== canonical(after.devices[i])) return null
-  return after.devices.slice(was.length)
+  for (const key of ['enabled', 'host', 'port', 'viewerPort', 'logins']) if (canonical(before[key]) !== canonical(after[key])) return null
+  const tail = (key) => {
+    const was = before[key] ?? []
+    const now = after[key] ?? []
+    if (!Array.isArray(was) || !Array.isArray(now) || now.length < was.length) return null
+    for (let i = 0; i < was.length; i += 1) if (canonical(was[i]) !== canonical(now[i])) return null
+    return now.slice(was.length)
+  }
+  const devices = tail('devices')
+  const guests = tail('guests')
+  return devices && guests && devices.length + guests.length > 0 ? [...devices, ...guests] : null
 }
 
 /** The status route's answer, only when its shape is right, copied field by field. */
@@ -507,7 +536,7 @@ function createRemoteEntry(options = {}) {
   let listenError = null
   const NO_STATUS = Object.freeze({ ok: false, reason: 'unreachable' })
   const FALLBACK_VIEW = Object.freeze({
-    available: false, enabled: false, host: null, port, viewerPort, logins: [], devices: [], unreadableDevices: 0, problem: 'unreadable',
+    available: false, enabled: false, host: null, port, viewerPort, logins: [], devices: [], guests: [], unreadableDevices: 0, problem: 'unreadable',
   })
 
   async function tailnetSelf() {
@@ -526,7 +555,7 @@ function createRemoteEntry(options = {}) {
   }
 
   function viewOf(current) {
-    const base = { available: true, enabled: false, host: null, port, viewerPort, logins: [], devices: [], unreadableDevices: 0, problem: null }
+    const base = { available: true, enabled: false, host: null, port, viewerPort, logins: [], devices: [], guests: [], unreadableDevices: 0, problem: null }
     if (current.state === 'missing') return base
     if (current.state === 'refused') return { ...base, available: false, problem: current.reason }
     if (!current.setting) return { ...base, problem: current.problem }
@@ -541,6 +570,8 @@ function createRemoteEntry(options = {}) {
       logins: [...setting.logins],
       // never a secretSha256, never anything else from the file
       devices: setting.devices.map(({ id, label, pairedAt }) => ({ id, label, pairedAt })),
+      // #701: a guest's login is the account the owner typed for it
+      guests: setting.guests.map(({ id, label, pairedAt, login, projects }) => ({ id, label, pairedAt, login, projects: [...projects] })),
       // entries the reader drops still count toward its limit of 16, so the panel says how many
       unreadableDevices: setting.unreadableDevices,
       problem: setting.enabled && !mine ? 'other_viewer' : null,
@@ -741,7 +772,7 @@ function createRemoteEntry(options = {}) {
       const mine = new Set(recentCodes(CODE_WINDOW_MS).map((entry) => entry.codeId))
       const used = new Set()
       const labels = added.map((entry) => {
-        const device = current.setting.devices.find((known) => isObject(entry) && known.id === entry.id)
+        const device = [...current.setting.devices, ...current.setting.guests].find((known) => isObject(entry) && known.id === entry.id)
         const pairing = status.ok ? status.status.paired.find((seen) => isObject(entry) && seen.device === entry.id) : undefined
         if (!device || !pairing || !mine.has(pairing.codeId) || used.has(pairing.codeId)) return null
         used.add(pairing.codeId)
@@ -945,6 +976,10 @@ function createRemoteEntry(options = {}) {
       if (current.state === 'missing') return {}
       if (current.state === 'refused') return { refuse: current.reason }
       const listed = current.doc.devices
+      // #701: a guest goes by its id as a device does
+      if (Array.isArray(current.doc.guests) && current.doc.guests.some((entry) => isObject(entry) && entry.id === id)) {
+        return { doc: { ...current.doc, guests: current.doc.guests.filter((entry) => !(isObject(entry) && entry.id === id)) } }
+      }
       if (!Array.isArray(listed) || !readableOf(listed).some((entry) => entry.id === id)) return {}
       // the write also drops every entry the reader would drop
       const kept = readableOf(listed).filter((entry) => entry.id !== id)
@@ -998,7 +1033,24 @@ function createRemoteEntry(options = {}) {
     return result.ok ? { ...result, devicesRemoved: removed } : result
   }
 
-  async function requestCode() {
+  /**
+   * #701: what the guest with this id sees, and nothing else of the file: its `projects`, a list (an
+   * empty one sees nothing), never everything. An owner's write, so the watch accepts it.
+   */
+  async function setGuestProjects(id, projects) {
+    const grant = Array.isArray(projects) ? grantOf('x', projects) : null
+    if (typeof id !== 'string' || !DEVICE_ID.test(id) || grant === null) return { ok: false, reason: 'bad_projects' }
+    return write((current) => {
+      if (current.state !== 'document' || !current.setting) return { refuse: 'not_found' }
+      if (!current.setting.guests.some((entry) => entry.id === id)) return { refuse: 'not_found' }
+      return { doc: { ...current.doc, guests: current.doc.guests.map((entry) => (isObject(entry) && entry.id === id ? { ...entry, projects: grant.projects } : entry)) } }
+    })
+  }
+
+  /** A pairing code; #701: with `guest` ({ login, projects }), a guest code, for that account and those projects only. */
+  async function requestCode(guest) {
+    const grant = guest === undefined ? null : isObject(guest) && typeof guest.login === 'string' && NEW_LOGIN.test(guest.login) ? grantOf(guest.login, guest.projects) : null
+    if (guest !== undefined && (grant === null || grant.projects.length === 0)) return { ok: false, reason: 'bad_guest' }
     if (!(await view()).enabled) return { ok: false, reason: 'off' }
     if (typeof ownerToken !== 'string' || ownerToken === '') return { ok: false, reason: 'no_owner_token' }
     const base = `http://127.0.0.1:${viewerPort}`
@@ -1008,7 +1060,8 @@ function createRemoteEntry(options = {}) {
       try {
         response = await fetchImpl(`${base}/api/remote-entry/code`, {
           method: 'POST',
-          headers: { Origin: base, 'X-Agent-Inbox-Owner': ownerToken },
+          headers: { Origin: base, 'X-Agent-Inbox-Owner': ownerToken, ...(grant ? { 'Content-Type': 'application/json' } : {}) },
+          ...(grant ? { body: JSON.stringify({ guest: grant }) } : {}),
           redirect: 'error',
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         })
@@ -1430,6 +1483,7 @@ function createRemoteEntry(options = {}) {
     turnOn: safe(turnOn, { ok: false, reason: 'failed', step: 'file' }),
     turnOff: safe(turnOff, failed),
     removeDevice: safe(removeDevice, failed),
+    setGuestProjects: safe(setGuestProjects, failed),
     clearUnreadable: safe(clearUnreadable, failed),
     repairPermissions: safe(repairPermissions, failed),
     requestCode: safe(requestCode, failed),

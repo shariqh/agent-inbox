@@ -37,6 +37,9 @@ const CHANNELS = Object.freeze({
   turnOnRemovingDevices: 'agent-inbox:remote-entry-turn-on-remove-devices',
   // review round 1, item 6: Settings opened, so the removal hint is read again
   recheck: 'agent-inbox:remote-entry-recheck',
+  // #701: Add someone else's Mac (a guest code) and Change projects
+  addGuest: 'agent-inbox:remote-entry-add-guest',
+  setGuestProjects: 'agent-inbox:remote-entry-set-guest-projects',
 })
 // main → page: a bare ping, after which the page asks get() again
 const CHANGED = 'agent-inbox:remote-entry-changed'
@@ -57,11 +60,14 @@ const isDeviceId = (value) => typeof value === 'string' && DEVICE_ID.test(value)
 const isDigest = (value) => typeof value === 'string' && DIGEST.test(value)
 const isBoolean = (value) => typeof value === 'boolean'
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const isText = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 254
+const isProjects = (value) => Array.isArray(value) && value.length <= 256 && value.every(isText)
 
 // each channel's arguments, checked again here whatever the preload sent
 const ARGUMENTS = Object.freeze({
   get: [], turnOn: [], turnOff: [], removeDevice: [isDeviceId], clearUnreadable: [], repairPermissions: [],
   acknowledge: [isDigest], test: [], addDevice: [], setOpenAtLogin: [isBoolean], turnOnRemovingDevices: [], recheck: [],
+  addGuest: [isText, isProjects], setGuestProjects: [isDeviceId, isProjects],
 })
 
 const UNAVAILABLE = Object.freeze({ available: false })
@@ -190,6 +196,8 @@ function createRemoteEntryPanel({ controller, loginItem, changed = () => {}, swi
       host: word(view.host),
       port: controller.port,
       devices: Array.isArray(view.devices) ? view.devices.map(({ id, label, pairedAt }) => ({ id, label, pairedAt })) : [],
+      // #701: a guest's account is the one the owner typed for it, never the owner's own login
+      guests: Array.isArray(view.guests) ? view.guests.map(({ id, label, pairedAt, login, projects }) => ({ id, label, pairedAt, account: login, projects: [...projects] })) : [],
       unreadableDevices: view.unreadableDevices,
       problem: word(view.problem),
       flag: review.flag === true,
@@ -240,6 +248,8 @@ function createRemoteEntryPanel({ controller, loginItem, changed = () => {}, swi
     test: () => run(() => controller.selfTest(), []),
     addDevice: () => run(() => controller.requestCode(), ['code', 'expiresAt']),
     setOpenAtLogin: (value) => run(() => loginItem.set(value), ['openAtLogin']),
+    addGuest: (login, projects) => run(() => controller.requestCode({ login, projects }), ['code', 'expiresAt']),
+    setGuestProjects: (id, projects) => run(() => controller.setGuestProjects(id, projects), ['voidedCode']),
   })
 }
 

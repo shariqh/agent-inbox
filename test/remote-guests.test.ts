@@ -337,6 +337,30 @@ describe('pairing a guest', () => {
     await expectRefused(hub, 'login', () => pairWith(hub, FRIEND, made.code))
   })
 
+  // #701 slice 4: Settings → Macs asks main, and main asks this route, for a guest code
+  it('the loopback code route makes a guest code from a `guest` body, and an owner\'s code from none', async () => {
+    const hub = await startHub({ devices: [] })
+    const post = (body?: string) => fetch(`http://127.0.0.1:${hub.localPort}/api/remote-entry/code`, {
+      method: 'POST',
+      headers: { Origin: `http://127.0.0.1:${hub.localPort}`, 'X-Agent-Inbox-Owner': OWNER_TOKEN, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      ...(body === undefined ? {} : { body }),
+    })
+    const made = await post(JSON.stringify({ guest: { login: FRIEND, projects: ['garden'] } }))
+    expect(made.status).toBe(200)
+    const { code } = (await made.json()) as { code: string }
+    // a guest code: the owner's login cannot use it, the guest's can
+    await expectRefused(hub, 'pair', () => pairWith(hub, LOGIN, code))
+    expect((await pairWith(hub, FRIEND, code)).status).toBe(200)
+    expect(JSON.parse(readFileSync(hub.file, 'utf8')).guests).toHaveLength(1)
+    for (const bad of ['not json', '{"guest":{"login":"friend@example.com"}}', '{"guest":{"login":"friend@example.com","projects":["@mesh"]}}', '{"guest":"x"}']) {
+      const refused = await post(bad)
+      expect(refused.status, bad).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'bad_guest' })
+    }
+    expect(hub.entry.status().codePending).toBe(false)
+    expect((await post()).status).toBe(200)
+  })
+
   it.each([
     [{ login: '', projects: ['garden'] }],
     [{ login: FRIEND, projects: ['@sessions'] }],

@@ -62,7 +62,8 @@ function controllerStub(over: Json = {}) {
     repairPermissions: vi.fn(async () => { calls.push('repairPermissions'); return { ok: true, view, voidedCode: false, devicesRemoved: 3, ...leak } }),
     acknowledge: vi.fn(async (digest: unknown) => { calls.push(`acknowledge ${String(digest)}`); return { ok: false, reason: 'changed', ...leak } }),
     selfTest: vi.fn(async () => { calls.push('selfTest'); return { ok: false, reason: 'no_device_count', rose: 'login', ...leak } }),
-    requestCode: vi.fn(async () => { calls.push('requestCode'); return { ok: true, code: CODE, expiresAt: '2026-11-20T09:10:00.000Z', ...leak } }),
+    requestCode: vi.fn(async (guest?: unknown) => { calls.push(guest === undefined ? 'requestCode' : `requestCode ${JSON.stringify(guest)}`); return { ok: true, code: CODE, expiresAt: '2026-11-20T09:10:00.000Z', ...leak } }),
+    setGuestProjects: vi.fn(async (id: unknown, projects: unknown) => { calls.push(`setGuestProjects ${String(id)} ${JSON.stringify(projects)}`); return { ok: true, view, voidedCode: false, ...leak } }),
     recheckHint: vi.fn(async () => { calls.push('recheckHint') }),
     stop: vi.fn(() => { calls.push('stop') }),
     settled: vi.fn(async () => { calls.push('settled') }),
@@ -97,12 +98,30 @@ describe('what get() hands the panel', () => {
     expect(c.calls).toEqual(['entryStatus', 'review', 'state'])
     expect(view).toEqual({
       available: true, enabled: true, host: HOST, port: 4320,
-      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], unreadableDevices: 1, problem: null,
+      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], guests: [], unreadableDevices: 1, problem: null,
       flag: true, digest: DIGEST, wanted: true, stopped: { reason: 'funnel', willResume: false }, resume: { waiting: 'serve_not_ok:funnel', nextAt: 200 },
       needsOwner: null, stateSaved: false, serve: { ok: false, reason: 'no_handler' }, removalHint: 'tailscale serve --https=443 off',
       command: 'tailscale serve --bg 4320', loginItem: { available: true, openAtLogin: true, needsApproval: false }, listening: true,
       listenError: null, changes: CHANGES, refusal: null, inboxUnreachable: false,
     })
+  })
+
+  // #701 slice 4: a guest's account is the one the owner typed for it, never the owner's own login
+  it('lists each guest with its account and projects, and nothing else of it', async () => {
+    const c = controllerStub()
+    const guest = { id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', login: 'friend@example.com', projects: ['garden'], secretSha256: HASH }
+    const reviewed = c.review as unknown as { (): Promise<Json & { view: Json }>; mockImplementation(fn: () => Promise<unknown>): void }
+    const first = await reviewed()
+    reviewed.mockImplementation(async () => ({ ...first, view: { ...first.view, guests: [guest] } }))
+    const { panel } = panelOf(c)
+    expect((await panel.get()).guests).toEqual([{ id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'] }])
+  })
+
+  it('asks the controller for a guest code, and to change a guest\'s projects, with exactly what the page sent', async () => {
+    const { panel, c } = panelOf()
+    expect(await panel.addGuest('friend@example.com', ['garden'])).toEqual({ ok: true, code: CODE, expiresAt: '2026-11-20T09:10:00.000Z' })
+    expect(await panel.setGuestProjects(A, ['kitchen'])).toEqual({ ok: true, voidedCode: false })
+    expect(c.calls).toEqual(['requestCode {"login":"friend@example.com","projects":["garden"]}', `setGuestProjects ${A} ["kitchen"]`])
   })
 
   // review round 2, item 5
@@ -375,6 +394,8 @@ describe('the IPC channels', () => {
     ['agent-inbox:remote-entry-open-at-login', [true], [[], ['true'], [1], [true, false]]],
     ['agent-inbox:remote-entry-turn-on-remove-devices', [], [[true]]],
     ['agent-inbox:remote-entry-recheck', [], [['x']]],
+    ['agent-inbox:remote-entry-add-guest', ['friend@example.com', ['garden']], [[], ['friend@example.com'], [7, ['garden']], ['friend@example.com', 'garden'], ['friend@example.com', [7]], ['x'.repeat(255), ['garden']]]],
+    ['agent-inbox:remote-entry-set-guest-projects', [A, ['garden']], [[A], ['laptop', []], [A, 'garden'], [A, [null]], [A, ['garden'], 1]]],
   ]
 
   function world({ platform = 'darwin', trusted = true, owned = true, panel = true, settled = Promise.resolve() as Promise<unknown> } = {}) {
@@ -443,7 +464,7 @@ describe('the IPC channels', () => {
     for (const [channel, args] of CHANNELS) await w.call(channel, ...args)
     expect(w.p.c.calls).toEqual([
       'entryStatus', 'review', 'state', 'turnOn', 'turnOff', `removeDevice ${A}`, 'clearUnreadable', 'repairPermissions', `acknowledge ${DIGEST}`, 'selfTest', 'requestCode',
-      'turnOn {"removeDevices":true}', 'recheckHint',
+      'turnOn {"removeDevices":true}', 'recheckHint', 'requestCode {"login":"friend@example.com","projects":["garden"]}', `setGuestProjects ${A} ["garden"]`,
     ])
   })
 })
@@ -970,7 +991,9 @@ function loadPreload(answer: (channel: string, ...args: unknown[]) => unknown) {
 
 const GOOD = {
   available: true, enabled: true, host: HOST, port: 4320,
-  devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], unreadableDevices: 1, problem: null,
+  devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }],
+  guests: [{ id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'] }],
+  unreadableDevices: 1, problem: null,
   flag: true, digest: DIGEST, wanted: true, stopped: { reason: 'funnel', willResume: false }, resume: { waiting: 'serve_not_ok:funnel', nextAt: 200 },
   needsOwner: null, stateSaved: false, serve: { ok: false, reason: 'no_handler' }, removalHint: 'tailscale serve --https=443 off',
   command: 'tailscale serve --bg 4320', loginItem: { available: true, openAtLogin: true, needsApproval: false }, listening: true,
@@ -981,7 +1004,7 @@ describe('the agentInboxRemoteEntry bridge', () => {
   it('has exactly its members, each sending its channel and checked arguments only', async () => {
     const { bridge, invoke } = loadPreload(() => ({ ok: true }))
     expect(Object.keys(bridge).sort()).toEqual([
-      'acknowledge', 'addDevice', 'clearUnreadable', 'get', 'onChange', 'recheck', 'removeDevice', 'repairPermissions', 'setOpenAtLogin', 'test', 'turnOff', 'turnOn',
+      'acknowledge', 'addDevice', 'addGuest', 'clearUnreadable', 'get', 'onChange', 'recheck', 'removeDevice', 'repairPermissions', 'setGuestProjects', 'setOpenAtLogin', 'test', 'turnOff', 'turnOn',
       'turnOnRemovingDevices',
     ])
     await bridge.get!()
@@ -996,11 +1019,14 @@ describe('the agentInboxRemoteEntry bridge', () => {
     await bridge.setOpenAtLogin!(true)
     await bridge.turnOnRemovingDevices!()
     await bridge.recheck!()
+    await bridge.addGuest!('friend@example.com', ['garden'])
+    await bridge.setGuestProjects!(A, [])
     expect(invoke.mock.calls).toEqual([
       ['agent-inbox:remote-entry'], ['agent-inbox:remote-entry-turn-on'], ['agent-inbox:remote-entry-turn-off'], ['agent-inbox:remote-entry-remove-device', A],
       ['agent-inbox:remote-entry-clear-unreadable'], ['agent-inbox:remote-entry-repair'], ['agent-inbox:remote-entry-acknowledge', DIGEST],
       ['agent-inbox:remote-entry-test'], ['agent-inbox:remote-entry-add-device'], ['agent-inbox:remote-entry-open-at-login', true],
       ['agent-inbox:remote-entry-turn-on-remove-devices'], ['agent-inbox:remote-entry-recheck'],
+      ['agent-inbox:remote-entry-add-guest', 'friend@example.com', ['garden']], ['agent-inbox:remote-entry-set-guest-projects', A, []],
     ])
   })
 
@@ -1008,6 +1034,8 @@ describe('the agentInboxRemoteEntry bridge', () => {
     ['get', ['x']], ['turnOn', [true]], ['turnOff', [1]], ['removeDevice', []], ['removeDevice', ['laptop']], ['removeDevice', [A, 'x']],
     ['clearUnreadable', [1]], ['repairPermissions', ['x']], ['acknowledge', ['abc']], ['acknowledge', []], ['test', [1]], ['addDevice', ['laptop']],
     ['setOpenAtLogin', ['yes']], ['setOpenAtLogin', []], ['turnOnRemovingDevices', [true]], ['recheck', ['x']],
+    ['addGuest', ['friend@example.com']], ['addGuest', [7, ['garden']]], ['addGuest', ['friend@example.com', 'garden']], ['setGuestProjects', [A]], ['setGuestProjects', ['laptop', []]],
+    ['setGuestProjects', [A, [7]]],
   ] as const)('refuses %s(%j) without asking main', async (method, args) => {
     const { bridge, invoke } = loadPreload(() => GOOD)
     await expect(bridge[method]!(...args)).resolves.toEqual(method === 'get' ? { available: false, reason: 'invalid' } : { ok: false, reason: 'invalid' })
@@ -1018,6 +1046,7 @@ describe('the agentInboxRemoteEntry bridge', () => {
     const hostile = {
       ...GOOD, logins: [LOGIN], ownerToken: TOKEN,
       devices: [{ ...GOOD.devices[0], secretSha256: HASH, codeId: CODE_ID }],
+      guests: [{ ...GOOD.guests[0], secretSha256: HASH, login: LOGIN }],
       stopped: { ...GOOD.stopped, login: LOGIN }, resume: { ...GOOD.resume, codeId: CODE_ID }, serve: { ...GOOD.serve, present: true, login: LOGIN },
       loginItem: { ...GOOD.loginItem, path: '/Applications/x.app' },
       changes: { ...CHANGES, login: LOGIN, secretSha256: HASH },
@@ -1027,6 +1056,14 @@ describe('the agentInboxRemoteEntry bridge', () => {
     const answer = await bridge.get!()
     expect(answer).toEqual({ ...GOOD, refusal: { reason: 'no_handler', step: 'serve', devices: null, at: 70 } })
     expect(secrets(answer)).toEqual([])
+  })
+
+  // #701 slice 4
+  it('rebuilds each guest: a bad account or project list fails the view, never a project starting @', async () => {
+    for (const guests of [[{ ...GOOD.guests[0], account: 7 }], [{ ...GOOD.guests[0], projects: ['@mesh'] }], [{ ...GOOD.guests[0], projects: 'garden' }], 'lab', undefined]) {
+      const { bridge } = loadPreload(() => ({ ...GOOD, guests }))
+      await expect(bridge.get!(), JSON.stringify(guests)).resolves.toEqual({ available: false, reason: 'failed' })
+    }
   })
 
   // review round 1, item 9: one bad date never costs the panel

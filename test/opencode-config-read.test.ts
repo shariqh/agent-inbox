@@ -196,9 +196,12 @@ describe('runtime-config.mjs registration --host opencode', () => {
     const node = join(runtime.dir, 'bin', 'node')
     const entry = join(runtime.dir, 'dist', 'mcp-server.js')
     const file = fileIn(h)
-    write(file, JSON.stringify(opencodeServers([node, entry, '--legacy'])))
+    write(file, JSON.stringify(opencodeServers([node, entry])))
 
     expect(answer(h, file)).toMatchObject({ status: 'owned', runtimeId: runtime.runtimeId, node, entry, server: 'agent-inbox' })
+    // an element after the entry is one Update would drop (a --project restriction): not Setup's (#708)
+    write(file, JSON.stringify(opencodeServers([node, entry, '--legacy'])))
+    expect(answer(h, file)).toMatchObject({ status: 'custom', server: 'agent-inbox' })
   })
 
   it('reads a commented opencode.jsonc', () => {

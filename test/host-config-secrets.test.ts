@@ -493,7 +493,7 @@ describe('opencode\'s config (#706)', () => {
       writeFileSync(join(f.home, '.config', 'opencode', 'opencode.jsonc'), `// ${SECRET}
 ${JSON.stringify({ mcp: { servers: {
         other: { type: 'local', command: ['/opt/other', `--token=${SECRET}`], environment: { API_KEY: SECRET } },
-        'agent-inbox': { type: 'local', command: [join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js'), `--token=${SECRET}`], codemode: false },
+        'agent-inbox': { type: 'local', command: [join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js')], codemode: false },
       } } })}`)
 
       const { text, opencode } = await setup(f)

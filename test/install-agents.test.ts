@@ -4113,15 +4113,17 @@ describe('registering with OpenCode (#707)', () => {
 
     // #708 review: Setup's update replaces the WHOLE entry, so an entry with keys Setup never writes is left alone, file untouched
     it.each([
-      ['a disabled server', { disabled: true }],
-      ['its own environment', { environment: { TOKEN: 'x' } }],
-    ])('refuses to update or remove an entry that has %s, and leaves the file as it was', (_label, extra) => {
+      ['a disabled server', { disabled: true }, []],
+      ['its own environment', { environment: { TOKEN: 'x' } }, []],
+      ['a --project restriction after the entry', {}, ['--project', 'alpha']],
+    ])('refuses to update or remove an entry that has %s, and leaves the file as it was', (_label, extra, trailing) => {
       const f = fixture()
       installOpencode(f)
       const first = payloadFor('9.7.1-r708')
       expect(runFromRuntime(f, first, ['--apply', '--target', 'opencode']).code).toBe(0)
       const config = readJson(opencodeFile(f)) as { mcp: { servers: Record<string, object> } }
-      config.mcp.servers['agent-inbox'] = { ...config.mcp.servers['agent-inbox'], ...extra }
+      const registered = config.mcp.servers['agent-inbox'] as { command: string[] }
+      config.mcp.servers['agent-inbox'] = { ...registered, ...extra, command: [...registered.command, ...trailing] }
       writeFileSync(opencodeFile(f), `${JSON.stringify(config, null, 2)}\n`)
       const before = readFileSync(opencodeFile(f), 'utf8')
 

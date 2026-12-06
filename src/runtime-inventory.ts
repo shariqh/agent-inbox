@@ -803,6 +803,14 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
     // removable only while the folder still matches its manifest
     const intact = measured.intact ?? measure(dir, runtimeId, true)?.intact === true
     entries.push({ ...base, status: intact ? 'unused' : 'changed', usedBy })
+    // a folder it cannot list is not one that changed
+    if (!intact) {
+      try {
+        readdirSync(dir)
+      } catch (err) {
+        unread.push({ file: shown(dir, home), reason: unreadable(err) })
+      }
+    }
   }
   entries.sort((a, b) => (a.runtimeId < b.runtimeId ? -1 : a.runtimeId > b.runtimeId ? 1 : 0))
   const incomplete = unread.length > 0 ? { incomplete: { ...unread[0]!, count: unread.length } } : {}

@@ -190,6 +190,17 @@ describe('readRuntimes (#294)', () => {
       }
     })
 
+    it.skipIf(process.getuid?.() === 0)('counts a runtime folder it can read the manifest of but not list as incomplete, not changed', () => {
+      const h = hooksHome()
+      const old = installRuntime(h, OLD)
+      chmodSync(old.dir, 0o111)
+      try {
+        expect(read(h).incomplete).toEqual({ file: `~${old.dir.slice(h.home.length)}`, reason: 'is unreadable (EACCES)', count: 1 })
+      } finally {
+        chmodSync(old.dir, 0o700)
+      }
+    })
+
     it('says nothing is missing when a folder it listed is gone before it looked', () => {
       const h = hooksHome()
       installRuntime(h, OLD)

@@ -156,7 +156,8 @@ function readConfig(path: string): Config {
 
 function canonical(path: string): string | null {
   try {
-    return realpathSync(path)
+    // native: the OS follows a symlink's target physically, where JS realpath normalizes its `..` lexically
+    return realpathSync.native(path)
   } catch {
     return null
   }
@@ -358,7 +359,9 @@ function opencodeRegistration(home: string, env: NodeJS.ProcessEnv, runtimeRoot:
   const pair = opencodePair(holders[0])
   if (typeof pair === 'string') return unknownBecause(pair)
   // keys Setup never writes (a disabled server, an environment) would be dropped by a replace: not Setup's
-  if (Object.keys(holders[0] as Record<string, unknown>).some((key) => !OPENCODE_MANAGED_KEYS.includes(key))) return { kind: 'other' }
+  // or a command with an element after the entry (--project …), which Update's [node, entry] would drop
+  const holder = holders[0] as { command: unknown[] }
+  if (Object.keys(holder).some((key) => !OPENCODE_MANAGED_KEYS.includes(key)) || holder.command.length !== 2) return { kind: 'other' }
   const launcher = classifyLauncher(pair.node, pair.entry, runtimeRoot, check, 'mcp-server.js')
   return launcher.kind === 'elsewhere' ? { kind: 'other' } : launcher
 }

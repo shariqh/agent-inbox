@@ -25,6 +25,20 @@ const { verifyRuntimePayload } = createRequire(import.meta.url)('../electron/run
   verifyRuntimePayload: RuntimeVerifier
 }
 
+// A cleanly named symlink to `<link>/../node`, F/link -> custom/sub and F/node -> `realNode`: the OS follows the
+// target physically (custom/node), and JS realpathSync normalizes it lexically (F/node, `realNode`). Native realpath agrees with the OS.
+function aliasThroughLink(realNode: string): string {
+  const custom = scratchDir('agent-hosts-custom-')
+  mkdirSync(join(custom, 'sub'))
+  writeFileSync(join(custom, 'node'), '#!/bin/sh\n')
+  const f = scratchDir('agent-hosts-link-')
+  symlinkSync(join(custom, 'sub'), join(f, 'link'))
+  symlinkSync(realNode, join(f, 'node'))
+  const alias = join(scratchDir('agent-hosts-alias-'), 'node-alias')
+  symlinkSync(`${f}/link/../node`, alias)
+  return alias
+}
+
 interface Scratch { home: string; runtimeRoot: string }
 function scratch(): Scratch {
   const home = scratchDir('agent-hosts-')
@@ -259,6 +273,10 @@ describe('readAgentHosts (#197)', () => {
         symlinkSync(join(dir, 'bin', 'node'), join(f, 'node'))
         registerHost(s.home, 'claude', `${f}/link/../node`, join(dir, 'dist', 'mcp-server.js'))
       }],
+      ['a symlink alias whose target steps out of a link', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        registerHost(s.home, 'claude', aliasThroughLink(join(dir, 'bin', 'node')), join(dir, 'dist', 'mcp-server.js'))
+      }],
       ['malformed', (s) => writeConfig(s, 'claude', JSON.stringify({ mcpServers: { 'agent-inbox': { command: 'x' } } }))],
     ]
     for (const [label, arrange] of arrangements) {
@@ -274,8 +292,8 @@ describe('readAgentHosts (#197)', () => {
       expect(kind === 'runtime', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'owned')
       expect(kind === 'none', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'absent')
       // agreeing is not enough: neither may take these for Setup's runtime
-      if (/another product|\.\. segment/.test(label)) expect([kind, verdict], label).not.toContain('runtime')
-      if (/another product|\.\. segment/.test(label)) expect(verdict, label).not.toBe('owned')
+      if (/another product|\.\. segment|symlink alias/.test(label)) expect([kind, verdict], label).not.toContain('runtime')
+      if (/another product|\.\. segment|symlink alias/.test(label)) expect(verdict, label).not.toBe('owned')
     }
   })
 
@@ -559,7 +577,7 @@ describe('opencode\'s registration (#708)', () => {
 {
   "mcp": { "servers": {
     "secret": { "type": "local", "command": ["/opt/secret/bin/tool", "--token", "ghp_SECRET_ARG"], "environment": { "API_KEY": "sk-SECRET-ENV" } },
-    "agent-inbox": { "type": "local", "command": ${JSON.stringify([...runtimeCommand(dir), '--token=sk-SECRET-OURS'])} },
+    "agent-inbox": { "type": "local", "command": ${JSON.stringify(runtimeCommand(dir))} },
   } },
 }
 `)
@@ -611,6 +629,15 @@ describe('opencode\'s registration (#708)', () => {
         const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
         writeServers(opencodeJson(s), { 'agent-inbox': server([throughLink(join(dir, 'bin', 'node')), join(dir, 'dist', 'mcp-server.js')]) })
       }, 'unknown'],
+      ['a symlink alias whose target steps out of a link', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        writeServers(opencodeJson(s), { 'agent-inbox': server([aliasThroughLink(join(dir, 'bin', 'node')), join(dir, 'dist', 'mcp-server.js')]) })
+      }, 'unknown'],
+      // Update writes [node, entry] alone, so an element after the entry (a --project restriction) would be dropped
+      ['a trailing argument on a Setup runtime', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        writeServers(opencodeJson(s), { 'agent-inbox': server([...runtimeCommand(dir), '--project', 'alpha']) })
+      }, 'other'],
       ['a . segment', (s) => {
         const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
         writeServers(opencodeJson(s), { 'agent-inbox': server([`${dir}/bin/./node`, join(dir, 'dist', 'mcp-server.js')]) })

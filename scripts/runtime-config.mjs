@@ -66,7 +66,8 @@ import { PINS_DIR, pinLabel, processIdentities, runtimePins, sweepStalePins } fr
 /** Resolve a path to its real, canonical filesystem identity, or null if it cannot be resolved (missing, unreadable, a loop). */
 function tryCanonicalize(path) {
   try {
-    return realpathSync(path)
+    // native: the OS follows a symlink's target physically, where JS realpath normalizes its `..` lexically
+    return realpathSync.native(path)
   } catch {
     return null
   }
@@ -987,8 +988,9 @@ export function classifyRuntimeRegistration({ filePath, runtimeRoot, server = 'a
   if ('problem' in pair) return { status: 'unknown', server, reason: `${where} ${pair.problem}` }
 
   // opencode's own keys beside the ones Setup writes (a disabled server, an environment) would be dropped by a replace: not Setup's
-  if (host === 'opencode' && Object.keys(serverEntry).some((key) => !OPENCODE_MANAGED_KEYS.includes(key))) {
-    return { status: 'custom', server, reason: `${where} has keys Setup does not write` }
+  // or a command with an element after the entry (--project …), which Update's [node, entry] would drop
+  if (host === 'opencode' && (Object.keys(serverEntry).some((key) => !OPENCODE_MANAGED_KEYS.includes(key)) || serverEntry.command.length !== 2)) {
+    return { status: 'custom', server, reason: `${where} has keys or arguments Setup does not write` }
   }
   const { node, entry } = pair
   const classified = classifyRuntimeConfig({ nodeBinPath: node, entryPath: entry, runtimeRoot, manifestFileName })
@@ -1260,6 +1262,8 @@ function classifyHookLauncher({ command, entry, runtimeRoot, manifestFileName = 
     const gone = (!file && !statsAsWritten(entry)) || (isAbsolute(command) && !node && !statsAsWritten(command))
     return { kind: gone ? 'dead' : 'unknown' }
   }
+  // a path that runs but has a . or .. segment is never classified, as for an MCP registration
+  if (hasDotSegment(entry) || (isAbsolute(command) && hasDotSegment(command))) return { kind: 'unknown' }
   const root = runtimeRoot ? tryCanonicalize(runtimeRoot) : null
   const nodeIn = root !== null && node !== null && isUnder(root, node)
   const fileIn = root !== null && isUnder(root, file)

@@ -72,6 +72,11 @@ function tryCanonicalize(path) {
   }
 }
 
+/** Does `path` have a `.` or `..` segment? */
+function hasDotSegment(path) {
+  return path.split(/[\\/]/).some((segment) => segment === '.' || segment === '..')
+}
+
 /** Is `child` the same directory as, or nested under, `root` (both already canonical)? */
 function isUnder(root, child) {
   if (child === root) return true
@@ -140,6 +145,10 @@ export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, man
     if (!isAbsolute(nodeBinPath) || !isAbsolute(entryPath)) {
       return { status: 'unknown', reason: 'node binary or entry path is not absolute, so it cannot be placed' }
     }
+    // realpath applies `..` before it follows a link, so `<link>/../node` would be classified as a path the OS never runs
+    if (hasDotSegment(nodeBinPath) || hasDotSegment(entryPath)) {
+      return { status: 'unknown', reason: 'node binary or entry path has a . or .. segment, so it cannot be placed' }
+    }
     const canonicalNode = tryCanonicalize(nodeBinPath)
     const canonicalEntry = tryCanonicalize(entryPath)
     if (!canonicalNode || !canonicalEntry) {
@@ -170,7 +179,7 @@ export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, man
     const runtimeDir = join(canonicalRoot, nodeRuntimeId)
     let manifest
     try {
-      manifest = verifyPayload({ root: runtimeDir, manifestFileName, expect: { runtimeId: nodeRuntimeId } })
+      manifest = verifyPayload({ root: runtimeDir, manifestFileName, expect: { runtimeId: nodeRuntimeId, product: RUNTIME_PRODUCT } })
     } catch (err) {
       return { status: 'unknown', reason: `runtime directory has no valid ownership manifest: ${err.message}`, path: runtimeDir, problem: err.message }
     }
@@ -910,17 +919,15 @@ const HOST_ADAPTERS = {
         || !entry.command.every((item) => typeof item === 'string')) return null
       const launcher = opencodeLauncherPaths(entry)
       if ('problem' in launcher) return { problem: launcher.problem }
-      // what is not absolute is placed from an absolute cwd, never from this process's own; a bare command name is looked up on PATH
-      const cwd = typeof entry.cwd === 'string' && isAbsolute(entry.cwd) ? entry.cwd : null
+      // only an absolute path is placed: no PATH lookup, no cwd, no . or .. segment
       const [command, file] = entry.command
-      const node = isAbsolute(command) ? command : cwd !== null && command.includes('/') ? resolve(cwd, command) : null
-      const placed = isAbsolute(file) ? file : cwd !== null ? resolve(cwd, file) : null
-      if (node === null || placed === null) return { problem: 'starts its command by a name or relative path that cannot be placed' }
-      return { node, entry: placed }
+      if (![command, file].every((item) => isAbsolute(item) && !hasDotSegment(item))) return { problem: 'starts its command by a name, a relative path or a path with a . or .. segment, which cannot be placed' }
+      return { node: command, entry: file }
     },
   },
 }
 const LEGACY_OPENCODE_ENTRY = Symbol('mcp.<name>')
+const OPENCODE_MANAGED_KEYS = ['type', 'command', 'codemode', 'protocol']
 
 /**
  * Classify a host's MCP server REGISTRATION (Claude/Copilot-style
@@ -979,6 +986,10 @@ export function classifyRuntimeRegistration({ filePath, runtimeRoot, server = 'a
   }
   if ('problem' in pair) return { status: 'unknown', server, reason: `${where} ${pair.problem}` }
 
+  // opencode's own keys beside the ones Setup writes (a disabled server, an environment) would be dropped by a replace: not Setup's
+  if (host === 'opencode' && Object.keys(serverEntry).some((key) => !OPENCODE_MANAGED_KEYS.includes(key))) {
+    return { status: 'custom', server, reason: `${where} has keys Setup does not write` }
+  }
   const { node, entry } = pair
   const classified = classifyRuntimeConfig({ nodeBinPath: node, entryPath: entry, runtimeRoot, manifestFileName })
   // opencode's command is argv as written, and an argument can be a credential: only what is verified is echoed

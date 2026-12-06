@@ -426,7 +426,10 @@ describe('OpenCode in the agents block (#708)', () => {
     expect(setupHosts(agents({ kind: 'none', installed: false }))).toEqual(['claude', 'copilot'])
     expect(setupHosts(agents({ kind: 'none' }))).toEqual(['claude', 'copilot', 'opencode'])
     expect(setupHosts(agents(runtime('1.3.0')))).toEqual(['claude', 'copilot', 'opencode'])
-    expect(setupHosts(agents({ kind: 'unknown', reason: 'invalid' }))).toEqual(['claude', 'copilot', 'opencode'])
+    // never a step for what Setup leaves alone: a registration it cannot verify, a checkout (the bridge) or a custom command
+    for (const reg of [{ kind: 'unknown', reason: 'invalid' }, { kind: 'unknown' }, { kind: 'checkout', path: '/src/agent-inbox' }, { kind: 'other' }]) {
+      expect(setupHosts(agents(reg)), JSON.stringify(reg)).toEqual(['claude', 'copilot'])
+    }
     // a viewer from before #708, and nothing at all
     expect(setupHosts({ current: '1.3.0', claude: runtime('1.3.0') })).toEqual(['claude', 'copilot'])
     expect(setupHosts(null)).toEqual(['claude', 'copilot'])

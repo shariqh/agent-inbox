@@ -28,8 +28,8 @@
 // unknown into dead, elsewhere and unknown): both hook-install modes sort each
 // entry by it before they refuse or replace another install's hook set.
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { parse as parseJsonc, type ParseError } from 'jsonc-parser'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
+import { parse as parseJsonc, parseTree, type ParseError } from 'jsonc-parser'
 import { opencodeLauncherPaths } from './runtime-inventory.js'
 
 export type HostKind = 'none' | 'runtime' | 'checkout' | 'other' | 'unknown'
@@ -56,7 +56,7 @@ export interface HostRegistration {
   reason?: OpencodeReason
 }
 
-export type OpencodeReason = 'folder' | 'unreadable' | 'invalid' | 'not-object' | 'two-files' | 'nested' | 'old-layout' | 'shape' | 'command'
+export type OpencodeReason = 'folder' | 'unreadable' | 'link' | 'duplicate' | 'invalid' | 'not-object' | 'two-files' | 'nested' | 'old-layout' | 'shape' | 'command'
 
 export interface AgentHosts {
   claude: HostRegistration
@@ -97,6 +97,7 @@ const RUNTIME_ID = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,159}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 
 const OPENCODE_FILES = ['opencode.json', 'opencode.jsonc']
+const OPENCODE_MANAGED_KEYS = ['type', 'command', 'codemode', 'protocol']
 const isSet = (value: string | undefined): value is string => typeof value === 'string' && value !== ''
 
 /**
@@ -206,9 +207,13 @@ function checkoutRegistration(root: string): HostRegistration {
 // says what it is to Setup.
 type Launcher = HostRegistration | { kind: 'elsewhere' }
 
+// realpath applies `..` before it follows a link, so a path with a . or .. segment is never classified (the installer's rule)
+const hasDotSegment = (path: string): boolean => path.split(/[\\/]/).some((segment) => segment === '.' || segment === '..')
+
 function classifyLauncher(command: string, entry: string, runtimeRoot: string, check: RuntimeCheck, script: string): Launcher {
   // an entry that is not a path (`npx tsx src/…`) is somebody's own command
   if (!isAbsolute(entry)) return { kind: 'other' }
+  if (hasDotSegment(entry) || (isAbsolute(command) && hasDotSegment(command))) return { kind: 'unknown' }
   const file = canonical(entry)
   // a command looked up on PATH is never inside a runtime directory
   const node = isAbsolute(command) ? canonical(command) : null
@@ -250,25 +255,21 @@ function mcpRegistration(path: string, runtimeRoot: string, check: RuntimeCheck)
 // edit, and whether its entry is a Setup runtime. Every file the installer looks at
 // must be readable JSONC, or the installer refuses, and so is `unknown` here.
 
-type JsoncConfig = { state: 'absent' } | { state: 'unreadable' } | { state: 'invalid' } | { state: 'ok'; value: unknown }
+type JsoncConfig = { state: 'absent' } | { state: 'unreadable' } | { state: 'link' } | { state: 'invalid' } | { state: 'duplicate' } | { state: 'ok'; value: unknown }
 
 // As readConfig, but JSONC (comments and trailing commas, a file with nothing in it holds {}), and a
 // symlink to nothing is a file that is there and says nothing, never absent.
 function readJsonc(path: string): JsoncConfig {
   let size: number
   try {
-    const st = statSync(path)
+    const st = lstatSync(path)
+    // the installer edits only a regular file of one link (opencode-config.mjs inspect)
+    if (st.isSymbolicLink() || (st.isFile() && st.nlink > 1)) return { state: 'link' }
     if (!st.isFile()) return { state: 'unreadable' }
     size = st.size
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') return { state: 'unreadable' }
-    try {
-      lstatSync(path)
-      return { state: 'unreadable' }
-    } catch {
-      return { state: 'absent' }
-    }
+    return code === 'ENOENT' || code === 'ENOTDIR' ? { state: 'absent' } : { state: 'unreadable' }
   }
   if (size > MAX_CONFIG_BYTES) return { state: 'unreadable' }
   let raw: string
@@ -278,14 +279,32 @@ function readJsonc(path: string): JsoncConfig {
     return { state: 'unreadable' }
   }
   const errors: ParseError[] = []
-  const value: unknown = parseJsonc(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw, errors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true })
-  return errors.length > 0 ? { state: 'invalid' } : { state: 'ok', value: value === undefined ? {} : value }
+  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
+  const options = { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true }
+  const value: unknown = parseJsonc(text, errors, options)
+  if (errors.length > 0) return { state: 'invalid' }
+  return twiceOnPath(text, options) ? { state: 'duplicate' } : { state: 'ok', value: value === undefined ? {} : value }
+}
+
+// a key that appears twice along mcp → servers → agent-inbox: which one opencode keeps is not something to guess (opencode-config.mjs duplicateOnPath)
+function twiceOnPath(text: string, options: { allowTrailingComma: boolean; allowEmptyContent: boolean }): boolean {
+  type Node = ReturnType<typeof parseTree>
+  const child = (node: Node, key: string): Node[] => node?.type === 'object'
+    ? (node.children ?? []).filter((property) => property.children?.[0]?.value === key).map((property) => property.children?.[1])
+    : []
+  const walk = (nodes: Node[], keys: string[]): boolean => {
+    if (keys.length === 0) return false
+    const found = nodes.flatMap((node) => child(node, keys[0]!))
+    return found.length > nodes.filter((node) => node?.type === 'object').length || walk(found, keys.slice(1))
+  }
+  const root = parseTree(text, [], options)
+  return walk([root], ['mcp', 'servers', SERVER]) || walk([root], ['mcp', SERVER])
 }
 
 // Is `folder` there? true or false, or null for one that cannot be told (not readable, or a link to nothing).
 function folderExists(folder: string): boolean | null {
   try {
-    return statSync(folder).isDirectory()
+    return statSync(folder).isDirectory() ? true : null
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     if (code !== 'ENOENT' && code !== 'ENOTDIR') return null
@@ -300,17 +319,14 @@ function folderExists(folder: string): boolean | null {
 
 const unknownBecause = (reason: OpencodeReason): HostRegistration => ({ kind: 'unknown', reason })
 
-// the entry as the installer's adapter reads it: {node, entry} as absolute paths, or why not
+// the entry as the installer's adapter reads it: {node, entry} as absolute paths, or why not. Only an
+// absolute path is placed: no PATH lookup, no cwd, and classifyLauncher refuses a . or .. segment.
 function opencodePair(entry: unknown): { node: string; entry: string } | OpencodeReason {
   if (!isPlainObject(entry) || entry['type'] !== 'local' || !Array.isArray(entry['command']) || entry['command'].length < 2
     || !entry['command'].every((item) => typeof item === 'string')) return 'shape'
   if ('problem' in opencodeLauncherPaths(entry)) return 'command'
-  // what is not absolute is placed from an absolute cwd, never from this process's own
-  const cwd = typeof entry['cwd'] === 'string' && isAbsolute(entry['cwd']) ? entry['cwd'] : null
-  const [command, file] = entry['command'] as [string, string]
-  const node = isAbsolute(command) ? command : cwd !== null && command.includes('/') ? resolve(cwd, command) : null
-  const placed = isAbsolute(file) ? file : cwd !== null ? resolve(cwd, file) : null
-  return node === null || placed === null ? 'command' : { node, entry: placed }
+  const [node, file] = entry['command'] as [string, string]
+  return isAbsolute(node) && isAbsolute(file) ? { node, entry: file } : 'command'
 }
 
 function opencodeRegistration(home: string, env: NodeJS.ProcessEnv, runtimeRoot: string, check: RuntimeCheck): HostRegistration {
@@ -341,6 +357,8 @@ function opencodeRegistration(home: string, env: NodeJS.ProcessEnv, runtimeRoot:
   if (holders.length === 0) return { kind: 'none' }
   const pair = opencodePair(holders[0])
   if (typeof pair === 'string') return unknownBecause(pair)
+  // keys Setup never writes (a disabled server, an environment) would be dropped by a replace: not Setup's
+  if (Object.keys(holders[0] as Record<string, unknown>).some((key) => !OPENCODE_MANAGED_KEYS.includes(key))) return { kind: 'other' }
   const launcher = classifyLauncher(pair.node, pair.entry, runtimeRoot, check, 'mcp-server.js')
   return launcher.kind === 'elsewhere' ? { kind: 'other' } : launcher
 }

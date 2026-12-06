@@ -235,7 +235,8 @@ describe('runtime-config.mjs registration --host opencode', () => {
   })
 
   // opencode starts relative argv from the entry's cwd; this is told from the config, never from where it runs (#706)
-  it('places relative argv from an absolute cwd, through a symlink, and echoes only what it verified', () => {
+  // #708 review: only an absolute path is placed. A cwd, a link beside it or a . or .. segment is refused, never classified
+  it('is unknown for relative argv even from an absolute cwd, and echoes nothing it did not verify', () => {
     const h = hooksHome()
     const runtime = installRuntime(h, OLD)
     const launch = join(h.home, 'launch')
@@ -245,9 +246,11 @@ describe('runtime-config.mjs registration --host opencode', () => {
     const file = fileIn(h)
     write(file, JSON.stringify({ mcp: { servers: { 'agent-inbox': { type: 'local', command: ['./run-node', './bridge.js'], cwd: launch } } } }))
 
-    expect(answer(h, file)).toMatchObject({ status: 'owned', runtimeId: runtime.runtimeId, node: join(launch, 'run-node'), entry: join(launch, 'bridge.js') })
-    // the same answer wherever the check runs
-    expect(answer(h, file, undefined, runtime.dir)).toMatchObject({ status: 'owned', runtimeId: runtime.runtimeId })
+    expect(answer(h, file)).toEqual({
+      status: 'unknown',
+      server: 'agent-inbox',
+      reason: 'mcp.servers.agent-inbox starts its command by a name, a relative path or a path with a . or .. segment, which cannot be placed',
+    })
   })
 
   it.each([

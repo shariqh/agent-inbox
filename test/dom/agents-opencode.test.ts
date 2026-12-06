@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
-import { registerHost, releaseRuntime } from '../release-runtime.js'
+import { installRuntimeVersion, registerHost, releaseRuntime } from '../release-runtime.js'
 import type { ReleaseRuntime } from '../release-runtime.js'
 import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 import type { BootOptions } from './harness.js'
@@ -181,6 +181,28 @@ describe('Setup shows OpenCode\'s registration (#708)', () => {
     click(updateButton())
     await settle()
     expect(install.mock.calls).toEqual([['opencode']])
+  })
+
+  // #708 review: Set up again never submits `opencode` for a registration Setup leaves alone
+  it.each([
+    ['a runtime of another product, which the installer must not replace either', (r: ReleaseRuntime) => r.register('opencode', installRuntimeVersion(r.runtimeRoot, '1.2.8', { product: 'other-tool' })), 'OpenCode can’t be checked'],
+    ['a custom command', (r: ReleaseRuntime) => registerHost(r.home, 'opencode', process.execPath, join(r.home, 'elsewhere.js')), 'OpenCode custom command'],
+  ])('Set up again leaves OpenCode out for %s', async (_label, arrange, line) => {
+    const release = releaseRuntime('2.0.0')
+    const current = release.install()
+    release.register('claude', current)
+    release.register('copilot', current)
+    writeFileSync(join(release.home, 'elsewhere.js'), '')
+    arrange(release)
+    const install = vi.fn<Install>(async (t) => ok(String(t)))
+    bridge(install)
+
+    await boot(release)
+    expect(lineOf('opencode')).toBe(line)
+    click(setupButton())
+    await settle()
+
+    expect(install.mock.calls).toEqual([['claude'], ['copilot']])
   })
 
   it('in a browser tab, says where to update OpenCode', async () => {

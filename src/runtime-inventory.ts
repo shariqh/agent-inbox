@@ -31,7 +31,7 @@
 // its manifest's stamps hold. The prune's own check also hashes each file
 // (the main thread here cannot), so a file changed in place at the same size
 // and mode shows here as unused, and the prune keeps it and says why.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser'
 
@@ -723,6 +723,17 @@ function scanPins(runtimeRoot: string): { live: Map<string, Set<string>> } | { u
   return { live }
 }
 
+// the error opening `dir`'s manifest for reading, or null when it opens or is simply not there
+function manifestError(dir: string): unknown {
+  try {
+    accessSync(join(dir, MANIFEST_FILE), constants.R_OK)
+    return null
+  } catch (err) {
+    return errorCode(err) === 'ENOENT' || errorCode(err) === 'ENOTDIR' ? null : err
+  }
+}
+const manifestReadable = (dir: string): boolean => manifestError(dir) === null
+
 function shown(file: string, home: string): string {
   return isUnder(home, file) ? `~${file.slice(home.length)}` : file
 }
@@ -767,6 +778,8 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
       continue
     }
     const measured = measure(dir, name, false)
+    // a folder or manifest it cannot open is not "no runtime": the list is incomplete
+    if (measured === null && !manifestReadable(dir)) unread.push({ file: shown(dir, home), reason: unreadable(manifestError(dir)) })
     if (measured === null) entries.push({ runtimeId: name, version: null, bytes: null, status: 'not-a-runtime', usedBy: [] })
     else if (name === current) entries.push({ runtimeId: name, version: measured.version, bytes: measured.bytes, status: 'current', usedBy: [] })
     else candidates.push({ runtimeId: name, dir, measured })

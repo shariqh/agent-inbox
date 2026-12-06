@@ -334,6 +334,13 @@ describe('runtimesNote on a list Setup could not read all of (#708)', () => {
       .toBe(`Setup can't tell which runtimes are in use, so it removes none. ~/.claude.json is not valid JSON. ${lead} ~/.agent-inbox/runtime is unreadable (EACCES).`)
   })
 
+  it('offers no Remove while the list is incomplete, whatever else it shows', () => {
+    expect(runtimesAction({ state: 'ok', removable: true, entries, incomplete })).toBeNull()
+    expect(runtimesAction({ state: 'ok', removable: true, entries })?.ids).toEqual(['a'])
+    // the note still says why there is no button
+    expect(runtimesNote({ state: 'ok', removable: true, entries, incomplete }, true)).toContain(lead)
+  })
+
   it('says nothing more when everything was read, and never calls a half-formed report a complete one', () => {
     expect(runtimesNote({ state: 'ok', removable: true, entries: [], incomplete: undefined }, true)).toBeNull()
     expect(runtimesNote({ state: 'ok', removable: true, entries: [] }, true)).toBeNull()

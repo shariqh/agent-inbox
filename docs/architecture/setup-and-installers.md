@@ -759,13 +759,19 @@ These landed after v1 and still hold invariants; the release history itself is i
   on a `none` when its folder is not there (the viewer cannot run `command -v opencode`, so the folder is the
   test; the installer's `--target all` also counts the command on `PATH`), and `reason` on an `unknown` for
   each thing the installer refuses (`folder` a relative `XDG_CONFIG_HOME` or `OPENCODE_CONFIG_DIR`,
-  `unreadable`, `invalid`, `not-object`, `two-files`, `nested`, `old-layout`, `shape`, `command`).
+  `unreadable` (a regular file where the folder should be included), `link` (a symlinked or hard-linked
+  config, which the writer refuses), `duplicate` (a managed key twice), `invalid`, `not-object`, `two-files`, `nested`, `old-layout`, `shape`, `command`).
   `/api/version` carries only `hosts.opencode: {kind, version?}`; `/api/setup` adds `agents.opencode`, an
   `opencodeInstallCommand` (`… --target opencode`) and `opencodeConfig`, the entry as the installer writes
   it, for a person editing the file by hand. The panel's OpenCode line says `not installed`, `not set up`,
   `✓`, a version and which way it differs, `source checkout`, `custom command` or `can’t be checked:` and the
   closed words for the reason (`OPENCODE_REASONS` in `public/agents.js`; a word it does not know is shown as
-  plain `can’t be checked`). OpenCode is the third agent step of Update agents / Match agents, after
+  plain `can’t be checked`). Unusual is custom or unknown, never handled: an entry with a key outside
+  `type`, `command`, `codemode`, `protocol` (a `disabled` server, an `environment`) is `other` here and
+  `custom` for `registration --host opencode`, because a replace would drop it; a command that is not an
+  absolute path (no PATH lookup, no cwd) or has a `.` or `..` segment is `unknown` (realpath applies `..`
+  before it follows a link); and the installer's ownership rule also requires the manifest's product to be
+  `agent-inbox-runtime`. Set up agents runs OpenCode only for `none` (installed) or `runtime`. OpenCode is the third agent step of Update agents / Match agents, after
   `claude` and `copilot` and before the hooks; Set up agents runs it only when the viewer says it is installed, so a
   machine without OpenCode never gets a step that could only refuse. Electron accepts `opencode` as its sixth
   fixed target (`electron/setup-runner.cjs` and `electron/setup-process.cjs`); `setup-process.cjs` builds

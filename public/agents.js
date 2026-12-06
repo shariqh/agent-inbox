@@ -24,6 +24,8 @@ const APPLIES_ITSELF = 'OpenCode applies the change in running sessions on its o
 const OPENCODE_REASONS = {
   folder: 'XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR is not an absolute path',
   unreadable: 'its config file can’t be read',
+  link: 'its config file is a symlink or has another hard link, which the installer won’t edit',
+  duplicate: 'agent-inbox appears twice in its config file',
   invalid: 'its config file is not valid JSON',
   'not-object': 'its config file is not a JSON object',
   'two-files': 'agent-inbox is in both opencode.json and opencode.jsonc',
@@ -154,13 +156,14 @@ export function setupGuidance(hosts) {
 
 /**
  * The hosts "Set up agents" runs, one fixed target each, in order: Claude Code and Copilot, and OpenCode
- * once the viewer reports it installed (a registration or its folder is there), so a machine without it
- * never gets a step that can only refuse.
+ * only when it is installed and has no registration, or Setup's own: never a step for one Setup leaves alone
+ * (a checkout, a custom command, one it cannot verify) or that can only refuse.
  * @returns {string[]}
  */
 export function setupHosts(agents) {
   const opencode = agents && typeof agents === 'object' && agents.opencode ? registration(agents.opencode) : null
-  return opencode && !notInstalled('opencode', opencode) ? AGENT_HOSTS : AGENT_HOSTS.filter((host) => host !== 'opencode')
+  const setUp = opencode !== null && !notInstalled('opencode', opencode) && (opencode.kind === 'none' || opencode.kind === 'runtime')
+  return setUp ? AGENT_HOSTS : AGENT_HOSTS.filter((host) => host !== 'opencode')
 }
 
 const names = (hosts) => {

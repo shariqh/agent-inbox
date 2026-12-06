@@ -11,7 +11,7 @@
 // is an intact runtime whose manifest names it. The last test runs the
 // installer's own helper over the same files and holds the two to agreement.
 import { describe, expect, it } from 'vitest'
-import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -248,6 +248,17 @@ describe('readAgentHosts (#197)', () => {
         writeFileSync(join(dir, 'dist', 'mcp-server.js'), '// tampered\n')
       }],
       ['invalid JSON', (s) => writeConfig(s, 'claude', '{')],
+      ['another product\'s runtime inside the root', (s) => registerRuntime(s, 'claude', installRuntimeVersion(s.runtimeRoot, '1.2.8', { product: 'other-tool' }))],
+      ['a .. segment that steps out of a link', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        const custom = scratchDir('agent-hosts-custom-')
+        mkdirSync(join(custom, 'sub'))
+        writeFileSync(join(custom, 'node'), '#!/bin/sh\n')
+        const f = scratchDir('agent-hosts-link-')
+        symlinkSync(join(custom, 'sub'), join(f, 'link'))
+        symlinkSync(join(dir, 'bin', 'node'), join(f, 'node'))
+        registerHost(s.home, 'claude', `${f}/link/../node`, join(dir, 'dist', 'mcp-server.js'))
+      }],
       ['malformed', (s) => writeConfig(s, 'claude', JSON.stringify({ mcpServers: { 'agent-inbox': { command: 'x' } } }))],
     ]
     for (const [label, arrange] of arrangements) {
@@ -262,6 +273,9 @@ describe('readAgentHosts (#197)', () => {
       const kind = read(s).claude.kind
       expect(kind === 'runtime', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'owned')
       expect(kind === 'none', `${label}: installer says ${verdict}, viewer says ${kind}`).toBe(verdict === 'absent')
+      // agreeing is not enough: neither may take these for Setup's runtime
+      if (/another product|\.\. segment/.test(label)) expect([kind, verdict], label).not.toContain('runtime')
+      if (/another product|\.\. segment/.test(label)) expect(verdict, label).not.toBe('owned')
     }
   })
 
@@ -484,11 +498,43 @@ describe('opencode\'s registration (#708)', () => {
     }
   })
 
-  it('places a relative command from an absolute cwd, as the installer does', () => {
+  // a command that is not an absolute path is not placed from a cwd: Setup leaves it alone
+  it('refuses a relative command even with an absolute cwd', () => {
     const s = scratch()
     const root = checkout()
     writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, './dist/mcp-server.js'], { cwd: root }) })
-    expect(read(s).opencode).toEqual({ kind: 'checkout', path: realpathSync(root) })
+    expect(read(s).opencode).toEqual({ kind: 'unknown', reason: 'command' })
+  })
+
+  // what the writer (opencode-config.mjs locate) refuses is `can't be checked` here, never an entry Update could offer to replace
+  describe('refuses what the installer\'s writer refuses (#708 review)', () => {
+    const dir = (s: Scratch) => installRuntimeVersion(s.runtimeRoot, '1.2.8')
+    const entry = (s: Scratch) => ({ 'agent-inbox': server(runtimeCommand(dir(s))) })
+    const locate = (s: Scratch) => spawnSync(process.execPath, [join(REPO, 'scripts', 'opencode-config.mjs'), 'locate', '--home', s.home], { encoding: 'utf8', env: { ...process.env, HOME: s.home } })
+    const cases: Array<[string, string, (s: Scratch) => void]> = [
+      ['a symlinked config', 'link', (s) => {
+        const real = join(s.home, 'dotfiles', 'opencode.json')
+        writeServers(real, entry(s))
+        mkdirSync(folder(s), { recursive: true })
+        symlinkSync(real, opencodeJson(s))
+      }],
+      ['a config with a second hard link', 'link', (s) => {
+        writeServers(opencodeJson(s), entry(s))
+        linkSync(opencodeJson(s), join(s.home, 'second-link.json'))
+      }],
+      ['a managed key that appears twice, the last a valid entry', 'duplicate', (s) => {
+        const { command } = entry(s)['agent-inbox']
+        write(opencodeJson(s), `{"mcp":{"servers":{"agent-inbox":{"type":"remote","url":"https://example.com"},"agent-inbox":${JSON.stringify(server(command))}}}}`)
+      }],
+      ['a regular file in place of the config folder', 'unreadable', (s) => write(folder(s), 'not a folder')],
+    ]
+
+    it.each(cases)('%s is unknown with a closed reason, and the writer refuses it too', (_label, reason, arrange) => {
+      const s = scratch()
+      arrange(s)
+      expect(read(s).opencode).toEqual({ kind: 'unknown', reason })
+      expect(locate(s).status).toBe(1)
+    })
   })
 
   it('says unknown, with no reason beyond the kind, for a runtime that does not verify', () => {
@@ -513,7 +559,7 @@ describe('opencode\'s registration (#708)', () => {
 {
   "mcp": { "servers": {
     "secret": { "type": "local", "command": ["/opt/secret/bin/tool", "--token", "ghp_SECRET_ARG"], "environment": { "API_KEY": "sk-SECRET-ENV" } },
-    "agent-inbox": { "type": "local", "command": ${JSON.stringify([...runtimeCommand(dir), '--token=sk-SECRET-OURS'])}, "environment": { "AGENT_INBOX_TOKEN": "sk-SECRET-OURS" } },
+    "agent-inbox": { "type": "local", "command": ${JSON.stringify([...runtimeCommand(dir), '--token=sk-SECRET-OURS'])} },
   } },
 }
 `)
@@ -529,6 +575,17 @@ describe('opencode\'s registration (#708)', () => {
 
   // test/agent-hosts.test.ts holds the viewer to the installer's own helper, as it does for Claude's
   // and Copilot's: owned is a Setup runtime, absent is no registration, and the bridge is a checkout.
+  // F/link -> custom/sub and F/node -> the runtime's node: F/link/../node runs custom/node to the OS, and is F/node to realpath
+  function throughLink(realNode: string): string {
+    const custom = scratchDir('agent-hosts-custom-')
+    mkdirSync(join(custom, 'sub'))
+    writeFileSync(join(custom, 'node'), '#!/bin/sh\n')
+    const f = scratchDir('agent-hosts-link-')
+    symlinkSync(join(custom, 'sub'), join(f, 'link'))
+    symlinkSync(realNode, join(f, 'node'))
+    return `${f}/link/../node`
+  }
+
   it('agrees with `runtime-config.mjs registration --host opencode` on which registrations Setup owns', () => {
     const elsewhere = () => installRuntimeVersion(scratchDir('agent-hosts-elsewhere-'), '1.2.8')
     const arrangements: Array<[string, (s: Scratch) => void, 'runtime' | 'none' | 'checkout' | 'other' | 'unknown']> = [
@@ -547,6 +604,20 @@ describe('opencode\'s registration (#708)', () => {
         writeFileSync(join(dir, 'dist', 'mcp-server.js'), '// tampered\n')
       }, 'unknown'],
       ['invalid JSON', (s) => write(opencodeJson(s), '{'), 'unknown'],
+      // a manifest of another product, in the root, naming itself: not Setup's runtime, by the viewer or the installer (#708 review)
+      ['another product\'s runtime inside the root', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8', { product: 'other-tool' }))) }), 'unknown'],
+      // `<link>/..` is the link's target's parent to the OS and the link's own parent to realpath: refused, never classified
+      ['a .. segment that steps out of a link', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        writeServers(opencodeJson(s), { 'agent-inbox': server([throughLink(join(dir, 'bin', 'node')), join(dir, 'dist', 'mcp-server.js')]) })
+      }, 'unknown'],
+      ['a . segment', (s) => {
+        const dir = installRuntimeVersion(s.runtimeRoot, '1.2.8')
+        writeServers(opencodeJson(s), { 'agent-inbox': server([`${dir}/bin/./node`, join(dir, 'dist', 'mcp-server.js')]) })
+      }, 'unknown'],
+      // keys Setup never writes: a disabled server or its own environment would be dropped by a replace
+      ['a disabled entry on a Setup runtime', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8')), { disabled: true }) }), 'other'],
+      ['an entry with its own environment on a Setup runtime', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8')), { environment: { A: 'b' } }) }), 'other'],
       ['a bare command name', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(['node', join(checkout(), 'dist', 'mcp-server.js')]) }), 'unknown'],
       ['the older layout', (s) => write(opencodeJson(s), JSON.stringify({ mcp: { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8'))) } })), 'unknown'],
       ['a remote server', (s) => writeServers(opencodeJson(s), { 'agent-inbox': { type: 'remote', url: 'https://example.com' } }), 'unknown'],

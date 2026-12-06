@@ -29,7 +29,8 @@ function entriesOf(runtimes) {
  * @returns {{ids: string[], label: string} | null}
  */
 export function runtimesAction(runtimes) {
-  if (!runtimes || runtimes.state !== 'ok' || runtimes.removable !== true) return null
+  // never from a list that may be short: the prune decides for itself, but the label would count only what was read (#708)
+  if (!runtimes || runtimes.state !== 'ok' || runtimes.removable !== true || runtimes.incomplete) return null
   const entries = entriesOf(runtimes)
   const unused = entries.filter((e) => e.status === 'unused')
   if (!unused.length) return null

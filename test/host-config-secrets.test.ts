@@ -24,6 +24,7 @@ import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
 const CONFIG_CLI = join(REPO, 'scripts', 'runtime-config.mjs')
+const OPENCODE_CLI = join(REPO, 'scripts', 'opencode-config.mjs')
 
 // The fake token. V8 quotes ten characters on either side of the failure and
 // jq the first few of a value, so each broken config below puts the token's
@@ -429,6 +430,30 @@ describe('opencode\'s config (#706)', () => {
       says: (_f, kind) => `"reason":"${kind}"`,
       status: 200,
     },
+    // the installer's write side (#707): each says which file and the fixed words, and exits 1
+    ...(['locate', 'state', 'set', 'remove'] as const).map((command): Reader => ({
+      name: `opencode-config.mjs ${command}`,
+      run: (f) => run(f, process.execPath, [OPENCODE_CLI, command, ...(command === 'locate' ? ['--home', f.home] : ['--file', opencodeFile(f)]),
+        ...(command === 'set' ? ['--node', '/n/node', '--entry', '/e/mcp-server.js'] : [])]),
+      says: (f, kind) => `${opencodeFile(f)} ${kind}`,
+      status: 1,
+    })),
+    ...([['(dry run)', []], ['--apply', ['--apply']], ['--apply --uninstall', ['--apply', '--uninstall']]] as const).map(([label, flags]): Reader => ({
+      name: `install-agents.sh ${label} --target opencode`,
+      run: (f) => installAgents(f, join(REPO, 'scripts', 'install-agents.sh'), [...flags, '--target', 'opencode']),
+      says: (f, kind) => `install-agents: opencode: ${opencodeFile(f)} ${kind}`,
+      status: 1,
+    })),
+    {
+      name: 'install-agents.sh --apply --target opencode, as Setup runs it from a runtime payload',
+      run: (f) => {
+        const payload = stageRuntime(join(scratchDir('secrets-payload-'), 'payload'), APP, { docs: true })
+        return installAgents(f, join(payload.dir, 'scripts', 'install-agents.sh'),
+          ['--apply', '--target', 'opencode', '--runtime-source', payload.dir, '--runtime-digest', payload.digest])
+      },
+      says: (f, kind) => `install-agents: opencode: ${opencodeFile(f)} ${kind}`,
+      status: 1,
+    },
   ]
 
   describe.each(OPENCODE_BROKEN)('a config that $name', (broken) => {
@@ -511,6 +536,18 @@ describe('opencode\'s config (#706)', () => {
       expect(out.text).not.toContain(HEAD)
       expect(out.text).not.toContain(NOT_JSON)
     })
+
+    // the installer edits it, so the comment holding the token is written back too: the file keeps it, the output has none
+    it.each([['(dry run)', []], ['--apply', ['--apply']], ['--apply --uninstall', ['--apply', '--uninstall']]] as const)(
+      'install-agents.sh %s --target opencode edits it, keeps the comment and never prints the token', (_label, flags) => {
+        const f = arrangeIn(arrange)
+
+        const out = installAgents(f, join(REPO, 'scripts', 'install-agents.sh'), [...flags, '--target', 'opencode'])
+
+        expect(out.status, out.text).toBe(0)
+        expect(out.text).not.toContain(HEAD)
+        expect(readFileSync(opencodeFile(f), 'utf8')).toContain(`/* ${SECRET} */`)
+      })
   })
 })
 

@@ -248,9 +248,10 @@ esac
     copilotConfig,
     tmp,
     env: {
-      // a CLAUDE_CONFIG_DIR exported by the test shell never reaches a fixture (#641)
-      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR')),
+      // a CLAUDE_CONFIG_DIR or an opencode config root exported by the test shell never reaches a fixture (#641, #714)
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !['CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR'].includes(name))),
       HOME: home,
+      XDG_CONFIG_HOME: join(home, '.config'),
       TMPDIR: tmp,
       PATH: `${fakebin}:/usr/bin:/bin`,
       TEST_NODE: process.execPath,

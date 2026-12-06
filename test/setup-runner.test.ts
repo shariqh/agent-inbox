@@ -301,7 +301,8 @@ n=0; while :; do sleep 1; n=$((n + 1)); [ "$n" -lt "\${FAKE_WAIT_LIMIT_S:-120}" 
       .toEqual(['agent-inbox:install-available', 'agent-inbox:install'])
 
     // status is READ in the viewer, from files: no process, no network, no lock
-    expect([...hosts.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])).toEqual(['node:fs', 'node:path'])
+    // plus the JSONC parser opencode's config is read with and the viewer's own opencode launcher rule (#708)
+    expect([...hosts.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])).toEqual(['node:fs', 'node:path', 'jsonc-parser', './runtime-inventory.js'])
     // and no HTTP route writes or runs setup
     expect(viewer).not.toMatch(/app\.(post|put|patch|delete)\('\/api\/(setup|version|agents)/)
   })

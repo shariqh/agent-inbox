@@ -27,7 +27,7 @@ const ON: View = { ...OFF, enabled: true, host: HOST, wanted: true, serve: { ok:
 const LAPTOP = { id: A, label: 'laptop', pairedAt: '2026-07-19T09:00:00.000Z' }
 const NONE_CHANGES = {
   unknown: false, missing: false, unreadable: false, switched: null, address: false, account: false, port: false,
-  added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0,
+  added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0, guestsAdded: [], guestsRemoved: [], guestsChanged: [],
 }
 
 let db: Database.Database | null = null
@@ -612,7 +612,7 @@ describe('Add a Mac', () => {
 describe('changed outside Agent Inbox', () => {
   const NONE = {
     unknown: false, missing: false, unreadable: false, switched: null, address: false, account: false, port: false,
-    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0,
+    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0, guestsAdded: [], guestsRemoved: [], guestsChanged: [],
   }
   const FLAGGED: View = {
     ...ON, flag: true, digest: D1, devices: [LAPTOP, { id: B, label: 'stranger', pairedAt: null }], changes: { ...NONE, added: ['stranger'] },
@@ -653,6 +653,32 @@ describe('changed outside Agent Inbox', () => {
       'Sharing was switched on.', 'The address changed.', 'The allowed Tailscale account changed.', 'The port changed.',
       'Mac added: desk.', 'Mac removed: old.', 'The key of laptop changed.',
       '2 paired Macs that can’t be read were added.', '1 paired Mac that can’t be read was removed.',
+    ])
+  })
+
+  // #701: a guest added or widened by hand is named with what it can now see
+  it('names a guest added, changed or removed, with its account and projects, and lists the guests now', async () => {
+    const lab = { id: B, label: 'lab', pairedAt: null, account: 'friend@example.com', projects: ['garden', 'kitchen'] }
+    bridge({
+      ...FLAGGED, devices: [LAPTOP], guests: [lab],
+      changes: {
+        ...NONE,
+        guestsAdded: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }],
+        guestsChanged: [{ label: 'shed', account: 'friend@example.com', projects: [] }],
+        guestsRemoved: [{ label: 'studio', account: 'owner@example.com', projects: ['garden'] }],
+      },
+    })
+    await draw()
+    expect(lines()).toEqual([
+      'The sharing settings were changed outside Agent Inbox.',
+      'Someone else’s Mac added: lab, for friend@example.com. It sees garden, kitchen.',
+      'Someone else’s Mac removed: studio, for owner@example.com.',
+      'Someone else’s Mac changed: shed, for friend@example.com. It sees nothing right now.',
+      'This is how the settings are now:',
+      `Sharing is on, at https://${HOST}.`,
+      'Paired Macs: laptop.',
+      'Someone else’s Mac: lab, for friend@example.com. It sees garden, kitchen.',
+      END,
     ])
   })
 

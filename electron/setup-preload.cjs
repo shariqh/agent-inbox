@@ -1178,7 +1178,16 @@ function remoteGuest(value) {
 
 const isRemoteLabels = (value) => Array.isArray(value) && value.length <= 16 && value.every(isRemoteLabel)
 
-// what changed outside the app: labels, booleans and counts only
+// #701: a guest named in a change; one it cannot read is left out, never the view
+function remoteGuestFacts(value) {
+  return (Array.isArray(value) ? value.slice(0, 64) : []).flatMap((fact) => {
+    if (!isPlainObject(fact) || !isRemoteLabel(fact.label) || !isRemoteName(fact.account) || !Array.isArray(fact.projects) || fact.projects.length > 256) return []
+    if (!fact.projects.every((name) => isRemoteName(name) && !name.startsWith('@'))) return []
+    return [{ label: fact.label, account: fact.account, projects: [...fact.projects] }]
+  })
+}
+
+// what changed outside the app: labels, booleans, counts and guests' grants only
 function remoteChanges(value) {
   if (!isPlainObject(value)) return null
   const flags = ['unknown', 'missing', 'unreadable', 'address', 'account', 'port']
@@ -1190,6 +1199,7 @@ function remoteChanges(value) {
   return {
     ...out, added: [...value.added], removed: [...value.removed], keyChanged: [...value.keyChanged],
     unreadableAdded: value.unreadableAdded, unreadableRemoved: value.unreadableRemoved,
+    guestsAdded: remoteGuestFacts(value.guestsAdded), guestsRemoved: remoteGuestFacts(value.guestsRemoved), guestsChanged: remoteGuestFacts(value.guestsChanged),
   }
 }
 

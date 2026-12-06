@@ -1821,7 +1821,7 @@ describe('review(): what changed, as facts with no values (review round 1, item 
   }
   const NONE: Record<string, unknown> = {
     unknown: false, missing: false, unreadable: false, switched: null, address: false, account: false, port: false,
-    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0,
+    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0, guestsAdded: [], guestsRemoved: [], guestsChanged: [],
   }
   async function edit(h: Awaited<ReturnType<typeof watched>>, value: unknown, mode?: number) {
     writeSetting(h.dir, value, mode)
@@ -2016,6 +2016,34 @@ describe('guests count as paired Macs (#701)', () => {
     await h.c.tick()
     expect(h.events.outside).toBe(1)
     expect((await h.c.state()).flag).toBe(true)
+  })
+
+  // the review box names what a guest can now reach, so Looks right is never pressed blind
+  it('names a guest added, changed or removed by hand, with its account and projects', async () => {
+    const h = await watchedWithGuest()
+    const step = async (change: (doc: { guests: Array<Record<string, unknown>> }) => void) => {
+      const doc = fileJson(h.file) as { guests: Array<Record<string, unknown>> }
+      change(doc)
+      writeFileSync(h.file, JSON.stringify(doc, null, 2), { mode: 0o600 })
+      await h.c.tick()
+      await h.c.tick()
+      const review = await h.c.review()
+      expect(review.flag).toBe(true)
+      expect(await h.c.acknowledge(review.digest)).toEqual({ ok: true })
+      const { guestsAdded, guestsRemoved, guestsChanged, added, removed, keyChanged } = review.changes!
+      return { guestsAdded, guestsRemoved, guestsChanged, added, removed, keyChanged }
+    }
+    const none = { guestsAdded: [], guestsRemoved: [], guestsChanged: [], added: [], removed: [], keyChanged: [] }
+    expect(await step((doc) => { doc.guests.push({ ...guest(C, ['kitchen']), label: 'shed', login: 'Friend@Example.com' }) }))
+      .toEqual({ ...none, guestsAdded: [{ label: 'shed', account: 'friend@example.com', projects: ['kitchen'] }] })
+    expect(await step((doc) => { (doc.guests[0]!.projects as string[]).push('kitchen') }))
+      .toEqual({ ...none, guestsChanged: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }] })
+    expect(await step((doc) => { doc.guests[1]!.login = 'other@example.com' }))
+      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'] }] })
+    expect(await step((doc) => { doc.guests[1]!.secretSha256 = 'e'.repeat(64) }))
+      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'] }] })
+    expect(await step((doc) => { doc.guests.splice(0, 1) }))
+      .toEqual({ ...none, guestsRemoved: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }] })
   })
 
   it('a guest added beside an expected pairing is still an outside change', async () => {

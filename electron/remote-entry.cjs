@@ -325,16 +325,26 @@ function labelsOf(doc) {
 // what a missing file is compared as: no setting and no device
 const NO_FILE = Object.freeze({ file: 'document', enabled: null, host: null, port: null, viewerPort: null, logins: null, devices: [] })
 
+/** #701: the guests a watched state lets in, by id, with the hash each pairs with. */
+function guestsIn(state) {
+  const raw = Array.isArray(state.guests) ? state.guests : []
+  const devices = (Array.isArray(state.devices) ? state.devices : []).filter(isObject)
+  return new Map(readableGuests({ guests: raw }, devices)
+    .map((guest) => [guest.id, { ...guest, secretSha256: raw.find((entry) => isObject(entry) && entry.id === guest.id).secretSha256 }]))
+}
+
+const guestFact = ({ label, login, projects }) => ({ label, account: login, projects: [...projects] })
+
 /**
  * What changed between the state the owner last accepted (`base`, with its labels) and the file as
- * read now, as facts with no values: no login, host, port or hash, only labels and counts (review
- * round 1, item 7). `unknown` when there is nothing to compare with: the change was found at the
+ * read now, as facts with no values: no owner's login, host, port or hash, only labels, counts, and
+ * a guest's account and projects (review round 1, item 7). `unknown` when there is nothing to compare with: the change was found at the
  * first look after a start, so it was made while the app was closed.
  */
 function changesOf(base, current) {
   const facts = {
     unknown: false, missing: false, unreadable: false, switched: null, address: false, account: false, port: false,
-    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0,
+    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0, guestsAdded: [], guestsRemoved: [], guestsChanged: [],
   }
   if (current.state === 'missing') return { ...facts, missing: true }
   if (current.state !== 'document') return { ...facts, unreadable: true }
@@ -359,6 +369,15 @@ function changesOf(base, current) {
   const dormant = entries(after.devices).length - now.size - (entries(before.devices).length - was.size)
   facts.unreadableAdded = Math.max(dormant, 0)
   facts.unreadableRemoved = Math.max(-dormant, 0)
+  // #701: a guest's account, projects or key, any of which changes what it reaches
+  const guestsWas = guestsIn(before)
+  const guestsNow = guestsIn(after)
+  for (const [id, guest] of guestsNow) {
+    const old = guestsWas.get(id)
+    if (!old) facts.guestsAdded.push(guestFact(guest))
+    else if (old.login !== guest.login || old.secretSha256 !== guest.secretSha256 || canonical(old.projects) !== canonical(guest.projects)) facts.guestsChanged.push(guestFact(guest))
+  }
+  for (const [id, guest] of guestsWas) if (!guestsNow.has(id)) facts.guestsRemoved.push(guestFact(guest))
   return facts
 }
 

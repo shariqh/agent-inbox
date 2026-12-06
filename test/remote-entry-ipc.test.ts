@@ -31,6 +31,8 @@ type Json = Record<string, unknown>
 const CHANGES = {
   unknown: false, missing: false, unreadable: false, switched: 'on', address: false, account: true, port: false,
   added: ['desk'], removed: [], keyChanged: ['laptop'], unreadableAdded: 0, unreadableRemoved: 1,
+  guestsAdded: [{ label: 'lab', account: 'friend@example.com', projects: ['garden'] }], guestsRemoved: [],
+  guestsChanged: [{ label: 'shed', account: 'friend@example.com', projects: [] }],
 }
 
 /** A controller stub whose every answer also carries what must never reach a page. */
@@ -1114,6 +1116,14 @@ describe('the agentInboxRemoteEntry bridge', () => {
       const { bridge } = loadPreload(() => ({ ...GOOD, devices: [{ ...GOOD.devices[0], pairedAt }] }))
       const answer = await bridge.get!()
       expect(answer, String(pairedAt)).toMatchObject({ available: true, devices: [{ id: A, label: 'laptop', pairedAt: null }] })
+    }
+  })
+
+  it('rebuilds a change\'s guest facts: one it cannot read is left out, never the view', async () => {
+    const good = CHANGES.guestsAdded[0]!
+    for (const bad of [{ ...good, account: 7 }, { ...good, projects: ['@mesh'] }, { ...good, label: 'x'.repeat(41) }, 'lab']) {
+      const { bridge } = loadPreload(() => ({ ...GOOD, changes: { ...CHANGES, guestsAdded: [bad, good] } }))
+      await expect(bridge.get!(), JSON.stringify(bad)).resolves.toEqual(GOOD)
     }
   })
 

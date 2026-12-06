@@ -101,8 +101,10 @@ const word = (value) => (typeof value === 'string' ? value : null)
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null)
 const LISTEN_ERRORS = new Set(['port_in_use', 'cannot_listen'])
 const labels = (value) => (Array.isArray(value) ? value.filter((label) => typeof label === 'string') : [])
+const guestFacts = (value) => (Array.isArray(value) ? value : []).flatMap((fact) => (isObject(fact) && typeof fact.label === 'string' && typeof fact.account === 'string'
+  && Array.isArray(fact.projects) && fact.projects.every((name) => typeof name === 'string') ? [{ label: fact.label, account: fact.account, projects: [...fact.projects] }] : []))
 
-/** review()'s facts, rebuilt: labels, booleans and counts only. */
+/** review()'s facts, rebuilt: labels, booleans, counts and guests' grants only. */
 function changesOf(value) {
   if (!isObject(value)) return null
   return {
@@ -111,6 +113,7 @@ function changesOf(value) {
     address: value.address === true, account: value.account === true, port: value.port === true,
     added: labels(value.added), removed: labels(value.removed), keyChanged: labels(value.keyChanged),
     unreadableAdded: count(value.unreadableAdded) ?? 0, unreadableRemoved: count(value.unreadableRemoved) ?? 0,
+    guestsAdded: guestFacts(value.guestsAdded), guestsRemoved: guestFacts(value.guestsRemoved), guestsChanged: guestFacts(value.guestsChanged),
   }
 }
 

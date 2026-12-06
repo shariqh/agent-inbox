@@ -122,7 +122,7 @@ export type StopReason = SelfReason | ServeReason | 'identity_changed' | 'not_wa
 
 export type ListenError = 'port_in_use' | 'cannot_listen'
 
-/** What changed since the owner last accepted the settings: facts with no values, only labels and counts (review round 1, item 7). */
+/** What changed since the owner last accepted the settings: facts with no values, only labels, counts and guests' grants (review round 1, item 7). */
 export interface RemoteChanges {
   /** nothing to compare with: the change was found at the first look after a start */
   unknown: boolean
@@ -138,6 +138,17 @@ export interface RemoteChanges {
   keyChanged: string[]
   unreadableAdded: number
   unreadableRemoved: number
+  /** #701: someone else's Mac, by its label, the account it pairs from and what it sees */
+  guestsAdded: GuestFact[]
+  guestsRemoved: GuestFact[]
+  /** its account, projects or key changed */
+  guestsChanged: GuestFact[]
+}
+
+export interface GuestFact {
+  label: string
+  account: string
+  projects: string[]
 }
 
 /** Why a resume is not done yet: fixed words, or `serve_not_ok:<ServeReason>`. `write_failed`: every check passed, the write did not land. */

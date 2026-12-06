@@ -298,9 +298,10 @@ export function renderRemoteSettings(host, {
       make('p', '', labels.length > 0 ? `Paired Macs: ${labels.join(', ')}.` : 'No paired Macs.'),
     )
     if (v.unreadableDevices > 0) box.append(make('p', '', `${unreadable(v.unreadableDevices)}.`))
+    for (const guest of v.guests) box.append(make('p', '', `Someone else’s Mac: ${guest.label}, for ${guest.account}. It sees ${sees(guest.projects)}.`))
   }
 
-  /** What changed, as facts with no values: labels and counts only (review round 1, item 7). */
+  /** What changed, as facts with no values: labels, counts and guests' grants only (review round 1, item 7). */
   function factLines(changes) {
     const facts = []
     if (changes.switched === 'on') facts.push('Sharing was switched on.')
@@ -314,6 +315,10 @@ export function renderRemoteSettings(host, {
     const was = (n) => (n === 1 ? 'was' : 'were')
     if (changes.unreadableAdded > 0) facts.push(`${plural(changes.unreadableAdded, 'paired Mac', 'paired Macs')} that can’t be read ${was(changes.unreadableAdded)} added.`)
     if (changes.unreadableRemoved > 0) facts.push(`${plural(changes.unreadableRemoved, 'paired Mac', 'paired Macs')} that can’t be read ${was(changes.unreadableRemoved)} removed.`)
+    // #701: someone else's Mac, with the account and what it can now see
+    for (const g of changes.guestsAdded) facts.push(`Someone else’s Mac added: ${g.label}, for ${g.account}. It sees ${sees(g.projects)}.`)
+    for (const g of changes.guestsRemoved) facts.push(`Someone else’s Mac removed: ${g.label}, for ${g.account}.`)
+    for (const g of changes.guestsChanged) facts.push(`Someone else’s Mac changed: ${g.label}, for ${g.account}. It sees ${sees(g.projects)}.`)
     return facts
   }
 

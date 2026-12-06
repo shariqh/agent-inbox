@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  archiveBoard, closeProject, getBoard, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
+  archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
   sendSessionMessage, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
@@ -243,5 +243,133 @@ describe('the store\'s scoped reads', () => {
     } finally {
       db.close()
     }
+  })
+})
+
+// Slice 3: what a guest may do in a shared project, each checked against the thing's project in the
+// write's own transaction. Anything it may not reach answers exactly as an unknown id does.
+describe('a guest\'s answers', () => {
+  let hub: Hub
+  const ids: Record<string, string> = {}
+  const rowOf = (project: string, title: string) => {
+    const board = getBoard(hub.db, project, title)!
+    return { board, row: board.rows.find((row) => row.status === 'blocked')! }
+  }
+  const unknownId = randomUUID()
+
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      for (const project of ['garden', 'kitchen']) {
+        ids[`${project} question`] = insertItem(db, { project, ...AGENT, kind: 'question', title: `${project} question` })
+        ids[`${project} hand-off`] = insertItem(db, { project, ...AGENT, kind: 'done', title: `${project} hand-off`, next_step: 'Review it' })
+        ids[`${project} note`] = insertItem(db, { project, ...AGENT, kind: 'note', title: `${project} note` })
+        upsertBoard(db, { project, ...AGENT, title: `${project} plan`, rows: [{ label: `${project} row`, status: 'blocked' }] })
+        upsertActivity(db, { session: `${project}-session`, project, ...AGENT, doing: 'work', receives_messages: true })
+      }
+      upsertBoard(db, { project: 'garden', ...AGENT, title: 'garden second plan', rows: [{ label: 'garden second row', status: 'blocked' }] })
+      ids['launch ask'] = insertItem(db, { project: '@sessions', ...AGENT, kind: 'question', title: 'launch ask' })
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  const reply = (id: string, extra: Record<string, unknown> = {}) => post(hub, `/api/items/${id}/reply`, { text: 'Use the blue one', ...extra })
+
+  it('answers an ask in garden, and answers a kitchen or `@` one exactly as an unknown id, writing nothing', async () => {
+    const unknown = await reply(unknownId)
+    expect(unknown.status).toBe(200)
+    for (const id of [ids['kitchen question']!, ids['launch ask']!]) {
+      expect(await reply(id)).toEqual(unknown)
+      expect(getItem(hub.db, id)!.reply).toBeNull()
+    }
+    const intent = { intent_client_id: 'lab-page', intent_sequence: 1, intent_action_id: 'a1' }
+    const unknownIntent = await reply(unknownId, intent)
+    expect(await reply(ids['kitchen question']!, intent)).toEqual(unknownIntent)
+    expect(getItem(hub.db, ids['kitchen question']!)!.reply).toBeNull()
+
+    const answered = await reply(ids['garden question']!)
+    expect(JSON.parse(answered.body)).toMatchObject({ ok: true, wrote: true })
+    expect(getItem(hub.db, ids['garden question']!)).toMatchObject({ reply: 'Use the blue one', reply_source: 'inbox' })
+  })
+
+  it('notes a garden card and acknowledges a garden hand-off; kitchen\'s answer as unknown ids', async () => {
+    for (const [action, id] of [['annotate', 'note'], ['acknowledge', 'hand-off']] as const) {
+      const body = action === 'annotate' ? { text: 'Seen' } : {}
+      const unknown = await post(hub, `/api/items/${unknownId}/${action}`, body)
+      expect(await post(hub, `/api/items/${ids[`kitchen ${id}`]}/${action}`, body)).toEqual(unknown)
+      expect(await post(hub, `/api/items/${ids['launch ask']}/${action}`, body)).toEqual(unknown)
+      expect(JSON.parse((await post(hub, `/api/items/${ids[`garden ${id}`]}/${action}`, body)).body)).toEqual({ ok: true })
+    }
+    expect(getItem(hub.db, ids['kitchen note']!)!.annotation).toBeNull()
+    expect(getItem(hub.db, ids['kitchen hand-off']!)!.status).toBe('open')
+    expect(getItem(hub.db, ids['garden note']!)!.annotation).toBe('Seen')
+    expect(getItem(hub.db, ids['garden hand-off']!)!.status).toBe('resolved')
+  })
+
+  it('answers a blocked row and marks "I\'ve done my part" only in garden, and only on the plan the path names', async () => {
+    for (const action of ['annotate', 'handled']) {
+      const garden = rowOf('garden', 'garden plan')
+      const kitchen = rowOf('kitchen', 'kitchen plan')
+      const second = rowOf('garden', 'garden second plan')
+      const body = (pins: { board: { revision: number }; row: { revision: number } }) =>
+        ({ ...(action === 'annotate' ? { text: 'Done on my side' } : {}), expected_revision: pins.row.revision, expected_board_version: pins.board.revision })
+      const unknown = await post(hub, `/api/boards/${garden.board.id}/rows/${unknownId}/${action}`, body(garden))
+      expect(unknown.status).toBe(200)
+      // a kitchen row, through its own plan or a garden one; a garden row through kitchen's plan or another garden plan
+      expect(await post(hub, `/api/boards/${kitchen.board.id}/rows/${kitchen.row.id}/${action}`, body(kitchen))).toEqual(unknown)
+      expect(await post(hub, `/api/boards/${garden.board.id}/rows/${kitchen.row.id}/${action}`, body(kitchen))).toEqual(unknown)
+      expect(await post(hub, `/api/boards/${kitchen.board.id}/rows/${garden.row.id}/${action}`, body(garden))).toEqual(unknown)
+      expect(await post(hub, `/api/boards/${second.board.id}/rows/${garden.row.id}/${action}`, body(garden))).toEqual(unknown)
+      expect(rowOf('kitchen', 'kitchen plan').row).toEqual(kitchen.row)
+      expect(rowOf('garden', 'garden plan').row).toEqual(garden.row)
+
+      expect(JSON.parse((await post(hub, `/api/boards/${garden.board.id}/rows/${garden.row.id}/${action}`, body(garden))).body)).toEqual({ ok: true })
+    }
+    const done = rowOf('garden', 'garden plan').row
+    expect([done.annotation, done.handled_at !== null]).toEqual(['Done on my side', true])
+    // the owner's own Macs still act on any row through any plan id, as before
+    const kitchen = rowOf('kitchen', 'kitchen plan')
+    const owners = await post(hub, `/api/boards/x/rows/${kitchen.row.id}/handled`, { expected_revision: kitchen.row.revision, expected_board_version: kitchen.board.revision }, 'owner')
+    expect(JSON.parse(owners.body)).toEqual({ ok: true })
+  })
+
+  it('refuses an item that moved out of garden after the guest saw it, as an unknown id', async () => {
+    const id = insertItem(hub.db, { project: 'garden', ...AGENT, kind: 'question', title: 'garden moving question' })
+    const seen = (await read(hub, '/api/items')).body
+    expect(seen).toContain('garden moving question')
+    hub.db.prepare(`UPDATE items SET project = 'kitchen' WHERE id = ?`).run(id)
+    expect(await reply(id)).toEqual(await reply(unknownId))
+    expect(getItem(hub.db, id)!.reply).toBeNull()
+    expect((await read(hub, '/api/items')).body).not.toContain('garden moving question')
+  })
+
+  it('refuses every action the design keeps from guests, writing nothing, and every message to a session', async () => {
+    const question = ids['garden question']!
+    const { board, row } = rowOf('garden', 'garden second plan')
+    const pins = { expected_revision: row.revision, expected_board_version: board.revision }
+    const refused: Array<[string, unknown]> = [
+      [`/api/items/${question}/resolve`, {}], [`/api/items/${question}/dismiss`, {}],
+      [`/api/items/${question}/snooze`, { until: '2026-12-31T00:00:00.000Z' }], [`/api/items/${question}/stop-waiting`, { until: null }],
+      [`/api/items/${question}/later`, { pinned: true }],
+      [`/api/boards/${board.id}/rows/${row.id}/snooze`, { until: '2026-12-31T00:00:00.000Z', ...pins }],
+      [`/api/boards/${board.id}/rows/${row.id}/stop-waiting`, { until: null, ...pins }],
+      [`/api/boards/${board.id}/rows/${row.id}/later`, { pinned: true, ...pins }],
+      [`/api/boards/${board.id}/archive`, { expected_version: board.revision }],
+      ['/api/projects/close', { project: 'garden' }],
+      ['/api/sessions/garden-session/messages', { id: randomUUID(), text: 'Please stop' }],
+      [`/api/messages/${randomUUID()}/withdraw`, { revision: 1 }],
+    ]
+    const before = { item: getItem(hub.db, question), row: rowOf('garden', 'garden second plan').row }
+    for (const [target, body] of refused) {
+      const response = await post(hub, target, body)
+      expect([response.status, response.body], target).toEqual([403, 'Forbidden'])
+    }
+    expect(getItem(hub.db, question)).toEqual(before.item)
+    expect(rowOf('garden', 'garden second plan').row).toEqual(before.row)
+    expect(getBoard(hub.db, 'garden', 'garden second plan')).toBeDefined()
+    expect((await read(hub, '/api/projects/closed', 'owner')).json).toEqual([])
+    expect(((await read(hub, '/api/messages', 'owner')).json as { open: unknown[] }).open).toEqual([])
   })
 })

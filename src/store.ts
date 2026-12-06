@@ -1837,6 +1837,22 @@ function scopeClause(column: string, scope: ProjectScope, param = '?'): string {
 }
 const scopeParam = (scope: ProjectScope): string[] => (scope === undefined ? [] : [JSON.stringify(scope)])
 
+/**
+ * A guest's write (#701): `act` runs only while what it acts on is in one of `projects`, an item, or a
+ * row of the plan the request names. The check and `act` share one IMMEDIATE transaction, so a thing
+ * that moved to another project since the guest saw it is never written. Null when it is not there,
+ * which the caller answers exactly as it answers an unknown id.
+ */
+export function whileInScope<T>(db: Database.Database, projects: readonly string[], target: { item: string } | { row: string; plan: string }, act: () => T): T | null {
+  return db.transaction((): T | null => {
+    const found = 'item' in target
+      ? db.prepare(`SELECT 1 FROM items WHERE id = ?${scopeClause('project', projects)}`).get(target.item, ...scopeParam(projects))
+      : db.prepare(`SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = ? AND b.id = ?${scopeClause('b.project', projects)}`)
+        .get(target.row, target.plan, ...scopeParam(projects))
+    return found === undefined ? null : act()
+  }).immediate()
+}
+
 export function listItems(db: Database.Database, opts: { status?: Status; projects?: ProjectScope } = {}): Item[] {
   const scoped = scopeClause('project', opts.projects)
   const rows = opts.status

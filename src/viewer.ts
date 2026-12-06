@@ -12,7 +12,7 @@ import {
   listBoards, listBoardsWithBlockedRows, archiveBoard, unarchiveBoard, annotateBoardRow, snoozeBoardRow,
   markRowHandled, clearRowHandled, listActivity, listActivitySpans, listSourceLinks, listSharedFiles, defaultDbPath,
   closeProject, reopenProject, closedProjects, readSnapshotState, listIssueEntities, listIssueSnapshots,
-  listSessionMessages, sendSessionMessage, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
+  listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
   forgetLaunch,
   answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
@@ -839,6 +839,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   const scope = opts.scope
   const salt = scope ? `${JSON.stringify(scope)}\n` : ''
   const snapshot = (name: SnapshotName, read: () => object) => conditionalSnapshot(db, name, read, salt)
+  // #701: a guest acts only on a thing in its projects, checked in the write's own transaction; null
+  // means it is not, answered as an unknown id. The owner's actions run as they always have.
+  const shared = <T>(target: { item: string } | { row: string; plan: string }, act: () => T): T | null =>
+    (scope ? whileInScope(db, scope, target, act) : act())
   // #617: which machine this hub is, read once when the viewer starts by the rule each session's
   // server uses at its own start (AGENT_INBOX_MACHINE, else the host name up to its first dot), so
   // the two agree until the environment changes; an older viewer sends none
@@ -1322,7 +1326,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // Issue #612: Acknowledge resolves an open hand-off and refuses anything else.
   // A refusal (an unknown id, a question, a milestone, a closed hand-off) is a
   // store-level 200 { ok: false, reason }, like the launch-ask and later routes.
-  app.post('/api/items/:id/acknowledge', (c) => c.json(acknowledgeHandoff(db, c.req.param('id'))))
+  app.post('/api/items/:id/acknowledge', (c) => c.json(shared({ item: c.req.param('id') }, () => acknowledgeHandoff(db, c.req.param('id')))
+    ?? { ok: false, reason: 'not_found' }))
 
   app.post('/api/items/:id/dismiss', (c) => {
     if (isLaunchAsk(db, c.req.param('id'))) return c.json({ ok: false, reason: 'launch_ask' })
@@ -1333,9 +1338,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   app.post('/api/items/:id/annotate', async (c) => {
     const body = await c.req.json<{ text?: unknown }>().catch(() => null)
     if (typeof body?.text !== 'string') return c.json({ ok: false, error: 'text must be a string' }, 400)
-    if (isLaunchAsk(db, c.req.param('id'))) return c.json({ ok: false, reason: 'launch_ask' })
-    const ok = annotateItem(db, c.req.param('id'), body.text)
-    return c.json({ ok })
+    const id = c.req.param('id')
+    const text = body.text
+    return c.json(shared({ item: id }, () => (isLaunchAsk(db, id) ? { ok: false, reason: 'launch_ask' } : { ok: annotateItem(db, id, text) }))
+      ?? { ok: false })
   })
 
   app.post('/api/items/:id/reply', async (c) => {
@@ -1389,16 +1395,16 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     // signed answer (the driver ignores any other), so this route refuses it, a
     // store-level refusal like any other (200), rather than record an answer
     // that nothing will act on.
-    if (isLaunchAsk(db, c.req.param('id'))) return c.json({ ok: false, reason: 'launch_ask' })
     // A refusal is ok:false (an already-picked-up reply cannot be silently
     // blanked out, src/store.ts). Issue #322 adds, additively, whether this
     // request wrote anything (an exact replay is answered from its record) and
     // the answer it left; a page that reads only `ok` sees what it always did.
     // Issue #321: a reply that expected another answer is refused with
     // reason 'answer_changed', still a 200.
-    const result = replyItem(
+    const id = c.req.param('id')
+    const result = shared({ item: id }, () => (isLaunchAsk(db, id) ? { ok: false, reason: 'launch_ask' } : replyItem(
       db,
-      c.req.param('id'),
+      id,
       text,
       context,
       parsedKind,
@@ -1406,8 +1412,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
         ? { clientId, sequence: intentSequence, actionId }
         : undefined,
       expected,
-    )
-    return c.json(result)
+    )))
+    return c.json(result ?? { ok: false, wrote: false, replayed: false, answer: null })
   })
 
   app.post('/api/items/:id/snooze', async (c) => {
@@ -1528,14 +1534,14 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     if (!Number.isInteger(expected_revision) || !Number.isInteger(expected_board_version)) {
       return c.json({ ok: false, error: 'expected_revision and expected_board_version required' }, 400)
     }
-    const ok = annotateBoardRow(
+    const ok = shared({ row: c.req.param('rowId'), plan: c.req.param('id') }, () => annotateBoardRow(
       db,
       c.req.param('rowId'),
       text,
       parsedKind,
       expected_revision,
       expected_board_version,
-    )
+    ))
     return c.json(ok ? { ok: true } : { ok: false, reason: 'version_mismatch' })
   })
 
@@ -1684,13 +1690,15 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
       return c.json({ ok: false, error: 'handled must be a boolean' }, 400)
     }
     const rowId = c.req.param('rowId')
-    const ok = body?.handled === false
+    const ok = shared({ row: rowId, plan: c.req.param('id') }, () => (body?.handled === false
       ? clearRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version)
-      : markRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version)
+      : markRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version)))
+    // #701: not in a guest's projects, or not on the plan it named: as an unknown row
+    if (ok === null) return c.json({ ok: false })
     if (ok) return c.json({ ok: true })
     const currentBoard = [
-      ...listBoards(db),
-      ...listBoards(db, { status: 'archived' }),
+      ...listBoards(db, { projects: scope }),
+      ...listBoards(db, { status: 'archived', projects: scope }),
     ].find((board) => board.rows.some((row) => row.id === rowId))
     const current = currentBoard?.rows.find((row) => row.id === rowId)
     return c.json(

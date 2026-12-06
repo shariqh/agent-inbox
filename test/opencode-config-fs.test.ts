@@ -12,6 +12,7 @@ const knobs = vi.hoisted(() => ({
   failChown: false,
   onFsync: null as null | (() => void),
   stagedModes: [] as number[],
+  failUnlink: false,
 }))
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -34,12 +35,16 @@ vi.mock('node:fs', async (importOriginal) => {
     if (knobs.failChown) throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
     real.fchownSync(fd, uid, gid)
   }
-  const mocked = { ...real, writeSync, fsyncSync, fchownSync }
+  const unlinkSync = (path: string): void => {
+    if (knobs.failUnlink && String(path).includes('.opencode-config.')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    real.unlinkSync(path)
+  }
+  const mocked = { ...real, writeSync, fsyncSync, fchownSync, unlinkSync }
   return { ...mocked, default: mocked }
 })
 
 afterEach(() => {
-  Object.assign(knobs, { shortWrite: false, failChown: false, onFsync: null, stagedModes: [] })
+  Object.assign(knobs, { shortWrite: false, failChown: false, onFsync: null, stagedModes: [], failUnlink: false })
   removeScratchDirs()
 })
 
@@ -132,5 +137,26 @@ describe('the config writer when the file system misbehaves (#714 review)', () =
     expect(readFileSync(path, 'utf8')).toBe(BEFORE)
     writeFileSync(snapshot, BEFORE)
     expect(setOpencodeServer(path, ENTRY, { snapshot })).toBe(true)
+  })
+})
+
+describe('a leftover temporary file after a successful publish (#715)', () => {
+  it('is a warning, not a failed publish, when the new file was linked in', () => {
+    const path = join(scratchDir('ai715-fs-'), 'opencode.json')
+    knobs.failUnlink = true
+    const warned = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    let written: boolean
+    let said: unknown[][]
+    try {
+      written = setOpencodeServer(path, ENTRY)
+      said = [...warned.mock.calls]
+    } finally {
+      warned.mockRestore()
+    }
+    expect(written).toBe(true)
+
+    expect(JSON.parse(readFileSync(path, 'utf8')).mcp.servers['agent-inbox']).toEqual(ENTRY)
+    const [leftover] = readdirSync(dirname(path)).filter((name) => name.startsWith('.opencode-config.'))
+    expect(said).toEqual([[`warning: ${path} was written, but ${join(dirname(path), leftover!)} could not be removed\n`]])
   })
 })

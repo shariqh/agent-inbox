@@ -647,7 +647,7 @@ describe('the poller runs in the viewer process only', () => {
   // the whole reachable graph of the stdio server, not just its two entry files.
   // Since #103 PR2 it includes the pure issue modules a titled board_get needs.
   const STDIO_GRAPH = [
-    'src/mcp.ts', 'src/mcp-server.ts', 'src/store.ts', 'src/scope.ts', 'src/infer.ts', 'src/group.ts',
+    'src/mcp.ts', 'src/mcp-server.ts', 'src/store.ts', 'src/scope.ts', 'src/infer.ts', 'src/host-session.ts', 'src/group.ts',
     'src/hook.ts', 'src/hook-cli.ts', 'src/shape.ts', 'src/watch.ts', 'src/watch-cli.ts', 'src/version.ts',
     'src/server-source.ts', 'src/channel.ts', 'src/issue-graph.ts', 'public/issue-key.js', 'public/source.js', 'public/esc.js',
     'public/reserved-projects.js', 'src/session-place.ts', 'public/place.js',

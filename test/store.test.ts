@@ -1729,6 +1729,42 @@ describe('live activity — where a session runs (#617)', () => {
   })
 })
 
+// ── #705: the host's own session id on a row for one session of a shared server ──
+describe('live activity — the host session (#705)', () => {
+  let db: Database.Database | undefined
+  afterEach(() => { db?.close(); db = undefined })
+  const base = { project: 'agent-inbox', stream: 'main', agent: 'opencode', doing: 'open', idle: true, claim: false }
+
+  it('migrates a legacy activity table: existing rows read no host_session, and a scoped write keeps it', () => {
+    const path = join(scratchDir('inbox-legacy-host-session-'), 'inbox.db')
+    const legacy = new Database(path)
+    const now = new Date().toISOString()
+    legacy.exec(`
+      CREATE TABLE activity (
+        session TEXT PRIMARY KEY, project TEXT NOT NULL, stream TEXT NOT NULL DEFAULT '', agent TEXT NOT NULL DEFAULT 'unknown',
+        doing TEXT NOT NULL, last_doing TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', children TEXT,
+        idle INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_call_at TEXT, ended_at TEXT
+      );
+    `)
+    legacy.prepare(`INSERT INTO activity (session, project, agent, doing, idle, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run('old', 'agent-inbox', 'claude-code', 'open', 1, now, now)
+    legacy.close()
+    db = openDb(path)
+    expect((db.prepare(`SELECT name FROM pragma_table_info('activity')`).pluck().all() as string[])).toContain('host_session')
+    expect(listActivity(db).find((r) => r.session === 'old')).not.toHaveProperty('host_session')
+
+    upsertActivity(db, { ...base, session: 'scoped', host_session: 'ses_A' })
+    expect(listActivity(db).find((r) => r.session === 'scoped')!.host_session).toBe('ses_A')
+    // a later write that does not name it keeps it, as the build fields are kept
+    upsertActivity(db, { ...base, session: 'scoped', doing: 'Working', idle: false, claim: true })
+    expect(listActivity(db).find((r) => r.session === 'scoped')).toMatchObject({ host_session: 'ses_A', doing: 'Working' })
+    // and opening the migrated hub again changes nothing
+    db.close()
+    db = openDb(path)
+    expect(listActivity(db).find((r) => r.session === 'scoped')!.host_session).toBe('ses_A')
+  })
+})
+
 // ── #306: the per-session call trace, 30 one-minute buckets on the activity row ──
 describe('live activity — the call trace (#306)', () => {
   let db: Database.Database

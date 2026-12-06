@@ -59,9 +59,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
+import type { EventEmitter } from 'node:events'
 import ts from 'typescript'
-import { livenessTick } from '../src/mcp.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { buildMcpServer, livenessTick } from '../src/mcp.js'
 import { openDb, upsertActivity, recordActivityCall, listActivity } from '../src/store.js'
+import { quietPlace } from './quiet-place.js'
 import { scratchDir } from './scratch.js'
 
 const START = Date.parse('2026-07-25T09:00:00.000Z')
@@ -197,6 +201,62 @@ describe('the liveness tick moves liveness and nothing else (#45)', () => {
   it('never throws, whatever the db does — presence must not take the server down', () => {
     db.close()
     expect(() => livenessTick(db, 's1')).not.toThrow()
+  })
+})
+
+// #705: an opencode server speaks for several sessions, each with its own presence row. The
+// 5-minute interval keeps every one of them listed, and still only through livenessTick.
+describe('the liveness interval ticks every session the server speaks for (#705)', () => {
+  const cleanups: Array<() => void> = []
+  afterEach(() => {
+    for (const fn of cleanups.splice(0)) fn()
+    vi.useRealTimers()
+  })
+
+  it('moves liveness for each opencode session row, and work for none', async () => {
+    const events: EventEmitter = process
+    for (const signal of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+      const before = events.listeners(signal)
+      cleanups.push(() => {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      })
+    }
+    vi.useFakeTimers({ toFake: ['setInterval', 'Date'] })
+    vi.setSystemTime(START)
+    const db = openDb(join(scratchDir('inbox-tick-sessions-'), 'inbox.db'))
+    cleanups.push(() => db.close())
+    const server = buildMcpServer(db, scratchDir('inbox-tick-cwd-'), { place: quietPlace })
+    const client = new Client({ name: 'opencode', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    cleanups.push(() => { void client.close() })
+    for (const id of ['ses_A', 'ses_B']) {
+      await client.callTool({ name: 'status', arguments: { doing: CLAIM }, _meta: { 'ai.opencode/sessionID': id } })
+    }
+    const rows = () => listActivity(db).filter((r) => r.host_session !== undefined)
+    expect(rows()).toHaveLength(2)
+
+    const later = START + 5 * 60_000
+    vi.advanceTimersByTime(5 * 60_000)
+    for (const row of rows()) {
+      expect(row.updated_at, row.host_session).toBe(new Date(later).toISOString())
+      expect(row.last_call_at, row.host_session).toBe(new Date(START).toISOString())
+    }
+  })
+
+  it('the interval loops over sessionIds() (every session ever served, evicted entries included) and calls only livenessTick for each', () => {
+    const intervals = callsTo(ast, 'setInterval')
+    expect(intervals).toHaveLength(1)
+    const callback = intervals[0]!.arguments[0]!
+    const called: string[] = []
+    walk(callback, (n) => { if (ts.isCallExpression(n)) called.push(n.expression.getText(ast)) })
+    expect(called.sort()).toEqual(['livenessTick', 'sessionIds'])
+    const loops: ts.ForOfStatement[] = []
+    walk(callback, (n) => { if (ts.isForOfStatement(n)) loops.push(n) })
+    expect(loops.map((loop) => loop.expression.getText(ast))).toEqual(['sessionIds()'])
   })
 })
 

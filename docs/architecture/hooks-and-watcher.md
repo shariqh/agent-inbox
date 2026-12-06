@@ -111,7 +111,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   the human snoozes or stops it, so the watcher bounds itself (at most 4 hours for an ask, a
   day for messages). The `on_completion` text is Copilot's minus the shell-id re-arm: a
   question's timeout says to run the same `shell_command` again. The message lease key stays
-  `copilot-messages:<session>`, because renaming it would orphan running leases. `wakeHost`
+  `copilot-messages:<session>`, because renaming it would orphan running leases. For opencode
+  (#705) `<session>` in the message contract and its lease is the opencode session's derived
+  UUID, not the process session's, so each opencode session holds its own watcher; the
+  process session of an opencode client (calls with no usable session id) gets none. `wakeHost`
   (`src/watch.ts`) is the one gate: `copilot`, `opencode` or none, used by `flag`,
   `board_upsert`, `board_row`, `board_advance`, `board_get({watch:true})`, `pending()` and
   `status({done:true})`; Claude Code and every other client get no contract. The viewer's
@@ -119,8 +122,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   asks for the same reason. Differences from Copilot: opencode runs every MCP server under
   one shared background service, so the watcher's completion reaches a session whose terminal
   is closed, and a presence row carries no tmux pane or desk for opencode (the pane the
-  server inherited is the service's, not the session's; a row the 2-second fallback wrote
-  before the handshake named the client has its pane cleared at registration). Every contract
+  server inherited is the service's, not the session's). A row the 2-second fallback wrote
+  before the handshake named the client cannot receive messages, and an opencode handshake ends
+  it (#705): presence is the opencode sessions', registered on their first calls. Every contract
   names the database by an absolute path: a relative `AGENT_INBOX_DB` means the server's
   folder, and the host runs the watcher in its own, so it would open another database (an
   absolute path is passed as it is, for both hosts). The server also records that it issued a

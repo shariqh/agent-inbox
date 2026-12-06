@@ -28,18 +28,19 @@
 // it parses it. A launcher whose command or cwd uses either cannot be placed
 // here, and neither value is ever looked at (opencodeLauncherPaths).
 //
-// The write side (#707): `locate` says which file opencode's own
-// `mcp add --global` would edit, `state` whether it holds an agent-inbox entry,
-// `set` and `remove` edit `mcp.servers.agent-inbox` with jsonc-parser's
-// modify/applyEdits, so comments and every other key stay as they were, and
-// write the file whole through a temporary file beside it (one rename, the mode
-// kept, a new file 0600). install-agents.sh runs them; its rollback is plain
-// cp/mv, so nothing here is needed to undo a change.
+// The write side (#707): `locate` says which global file to edit (opencode.json
+// or opencode.jsonc, never .opencode/, which opencode loads only when started
+// there), `state` whether it holds an agent-inbox entry,
+// `set` and `remove` edit `mcp.servers.agent-inbox` from jsonc-parser's syntax
+// tree, so comments and every other key stay as they were, and publish the file
+// whole through a temporary file beside it only if it is unchanged since it was
+// read (one rename, owner, group and mode kept, a new file 0600). install-agents.sh
+// runs them; its rollback is plain cp/mv, so nothing here is needed to undo a change.
 //
 // A file that cannot be read is named by its path and a fixed kind, never by
 // the parser's or the file system's own text (#337): the file can hold other
 // MCP servers' API tokens. Only the count of parse errors is looked at.
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, fchmodSync, fchownSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -275,27 +276,33 @@ function writeDirectory(home, env) {
   return join(home, '.config', 'opencode')
 }
 
-// {missing: true}, {problem}, or {text, mode}, for the config file at `file`.
+// {missing: true}, {problem}, or {text, stat}, for the config file at `file`. Only a
+// regular file of one link is edited: a symlink or a second hard link is refused.
 function inspect(file) {
   let stat
   try {
-    stat = statSync(file)
+    stat = lstatSync(file)
   } catch (err) {
-    if (err?.code !== 'ENOENT') return { problem: unreadable(err) }
-    try {
-      lstatSync(file)
-    } catch {
-      return { missing: true }
-    }
-    return { problem: 'is a symlink to something that is not there' }
+    return err?.code === 'ENOENT' ? { missing: true } : { problem: unreadable(err) }
   }
+  if (stat.isSymbolicLink()) return { problem: 'is a symlink; replace it with the file it points to, then run again' }
   if (!stat.isFile()) return { problem: 'is not a file' }
+  if (stat.nlink > 1) return { problem: 'has more than one hard link; make it a file of its own, then run again' }
   if (stat.size > MAX_BYTES) return { problem: 'is too large' }
   try {
-    return { text: readFileSync(file, 'utf8'), mode: stat.mode & 0o7777 }
+    return { text: readFileSync(file, 'utf8'), stat }
   } catch (err) {
     return { problem: unreadable(err) }
   }
+}
+
+// The first key along the managed path (mcp, servers, agent-inbox) that appears twice in its object, or null.
+function duplicateOnPath(text) {
+  const root = loadParser()?.parseTree(text.replace(/^\ufeff/, ''), [], { allowTrailingComma: true, allowEmptyContent: true })
+  const twice = (node, key) => node?.type === 'object' && node.children.filter((property) => property.children[0].value === key).length > 1
+  const mcp = root?.type === 'object' ? propertyOf(root, 'mcp')?.children[1] : undefined
+  const servers = mcp?.type === 'object' ? propertyOf(mcp, 'servers')?.children[1] : undefined
+  return [[root, 'mcp'], [mcp, 'servers'], [mcp, OPENCODE_SERVER], [servers, OPENCODE_SERVER]].find(([node, key]) => twice(node, key))?.[1] ?? null
 }
 
 // The JSONC value of `text`, which must be an object, or a Refusal about `file`.
@@ -303,6 +310,8 @@ function parseObject(file, text) {
   const parsed = parseJsonc(text)
   if (!parsed.ok) throw new Refusal(`${file} ${parsed.reason}`)
   if (!isPlainObject(parsed.value)) throw new Refusal(`${file} is not a JSON object`)
+  const twice = duplicateOnPath(text)
+  if (twice !== null) throw new Refusal(`${file} has "${twice}" more than once; remove the extra one, then run again`)
   return parsed.value
 }
 
@@ -321,28 +330,33 @@ function refuseLegacy(file) {
 }
 
 /**
- * The file install-agents.sh edits: the one file that defines the server, else
- * the first existing of opencode.json, opencode.jsonc, .opencode/opencode.json
- * and .opencode/opencode.jsonc in opencode's global directory (as `opencode
- * mcp add --global` picks), else opencode.json there. Refuses, in fixed words,
- * when a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR moves that directory
- * somewhere this cannot look, when a candidate cannot be read, when the server
- * is defined in more than one candidate, and for the older mcp.<name> layout.
+ * The file install-agents.sh edits: in opencode's global directory, the one of
+ * opencode.json and opencode.jsonc that defines the server, else the first that
+ * exists, else opencode.json there. opencode loads .opencode/ there only when it
+ * is started in that folder, so that is never written, and an entry in it is
+ * refused. Refuses, in fixed words, when a relative XDG_CONFIG_HOME or
+ * OPENCODE_CONFIG_DIR moves that directory somewhere this cannot look, when a
+ * candidate cannot be read, when the server is defined in both, and for the
+ * older mcp.<name> layout.
  */
 export function opencodeWriteTarget(home, env = process.env) {
   const [problem] = opencodeEnvProblems(env)
   if (problem !== undefined) throw new Refusal(`${problem.file} ${problem.reason}`)
   const directory = writeDirectory(home, env)
-  const candidates = [...namesIn(directory), ...namesIn(join(directory, NESTED_DIRECTORY))]
+  const nested = namesIn(join(directory, NESTED_DIRECTORY))
   const holders = []
   let first = null
-  for (const file of candidates) {
+  for (const file of [...namesIn(directory), ...nested]) {
     const seen = inspect(file)
     if (seen.missing) continue
     if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
-    first ??= file
     const defined = definition(parseObject(file, seen.text))
     if (defined.legacy) refuseLegacy(file)
+    if (nested.includes(file)) {
+      if (defined.current) throw new Refusal(`${file} defines ${OPENCODE_SERVER}, which opencode loads only when started in that folder; remove it there, then run again`)
+      continue
+    }
+    first ??= file
     if (defined.current) holders.push(file)
   }
   if (holders.length > 1) {
@@ -371,8 +385,14 @@ function expectedConfig(config, value) {
     return copy
   }
   delete copy.mcp.servers[OPENCODE_SERVER]
-  if (Object.keys(copy.mcp.servers).length === 0) delete copy.mcp.servers
-  if (Object.keys(copy.mcp).length === 0) delete copy.mcp
+  return pruned(copy)
+}
+
+// `config` without an empty mcp.servers, then an empty mcp: a removal keeps one that still holds a comment.
+function pruned(config) {
+  const copy = structuredClone(config)
+  if (isPlainObject(copy.mcp?.servers) && Object.keys(copy.mcp.servers).length === 0) delete copy.mcp.servers
+  if (isPlainObject(copy.mcp) && Object.keys(copy.mcp).length === 0) delete copy.mcp
   return copy
 }
 
@@ -437,8 +457,9 @@ function insertEdits(body, object, key, value, style) {
   const close = object.offset + object.length - 1
   if (last === undefined) {
     const inner = body.slice(object.offset + 1, close)
-    const place = inner.trim() === '' ? { offset: object.offset + 1, length: inner.length } : { offset: close, length: 0 }
-    return [{ ...place, content: `${style.eol}${child}${property}${style.eol}${base}` }]
+    // an object that holds only a comment keeps it where it is, the entry after it
+    if (inner.trim() !== '') return [{ offset: close, length: 0, content: `${style.eol}${child}${property}` }]
+    return [{ offset: object.offset + 1, length: inner.length, content: `${style.eol}${child}${property}${style.eol}${base}` }]
   }
   const end = valueEnd(last)
   const comma = commaAfter(body, end)
@@ -451,30 +472,17 @@ function insertEdits(body, object, key, value, style) {
   return [{ offset: afterLineComment(body, comma + 1), length: 0, content: `${style.eol}${child}${property},` }]
 }
 
-// The edits that remove `property` from `object`, with its comma, and the line it alone is on.
+// The edits that remove `property` from `object`: the property itself, from the line break before
+// it when it starts its line, and one comma on its own (its own after it, else the one before it).
+// Comments around it stay where they are.
 function removeEdits(body, object, property) {
   const at = object.children.indexOf(property)
-  const end = valueEnd(property)
-  const comma = commaAfter(body, end)
-  const own = comma >= 0 && !body.slice(end, comma).includes('\n')
-  const stop = afterLineComment(body, own ? comma + 1 : end)
-  const lineEnd = body.indexOf('\n', stop)
-  const rest = body.slice(stop, lineEnd < 0 ? body.length : lineEnd).trim()
-  const edits = []
-  const previous = !own && comma < 0 && at > 0 ? object.children[at - 1] : undefined
-  const previousComma = previous === undefined ? -1 : commaAfter(body, valueEnd(previous))
-  if (firstOnLine(body, property.offset) && rest === '' && (own || comma < 0)) {
-    if (previousComma >= 0) edits.push({ offset: previousComma, length: 1, content: '' })
-    const begin = lineStart(body, property.offset)
-    edits.push({ offset: begin, length: (lineEnd < 0 ? body.length : lineEnd + 1) - begin, content: '' })
-  } else if (own) {
-    let next = comma + 1
-    while (body[next] === ' ' || body[next] === '\t') next++
-    edits.push({ offset: property.offset, length: next - property.offset, content: '' })
-  } else {
-    const from = previousComma >= 0 ? previousComma : property.offset
-    edits.push({ offset: from, length: end - from, content: '' })
-  }
+  const begin = lineStart(body, property.offset)
+  const from = begin > 0 && firstOnLine(body, property.offset) ? begin - (body[begin - 2] === '\r' ? 2 : 1) : property.offset
+  const own = commaAfter(body, valueEnd(property))
+  const comma = own >= 0 ? own : at > 0 ? commaAfter(body, valueEnd(object.children[at - 1])) : -1
+  const edits = [{ offset: from, length: valueEnd(property) - from, content: '' }]
+  if (comma >= 0) edits.push({ offset: comma, length: 1, content: '' })
   return edits
 }
 
@@ -531,7 +539,7 @@ function editText(file, text, value, config) {
     }
   }
   const result = parseJsonc(body)
-  if (!result.ok || !isDeepStrictEqual(result.value, expectedConfig(config, value))) throw stuck()
+  if (!result.ok || !isDeepStrictEqual(value === undefined ? pruned(result.value) : result.value, expectedConfig(config, value))) throw stuck()
   return `${bom}${body}`
 }
 
@@ -543,32 +551,50 @@ function checkShape(file, config) {
   }
 }
 
-// One rename of a temporary file beside the real target (a symlinked config is followed and the link kept), the mode kept.
-function writeAtomic(file, text, mode) {
-  let real = file
-  try {
-    real = realpathSync(file)
-  } catch {
-    mkdirSync(dirname(file), { recursive: true })
-  }
-  const temp = join(dirname(real), `.opencode-config.${process.pid}.${Math.random().toString(36).slice(2, 10)}`)
+// Publishes `text` at `file`, read as `seen`: a temporary file beside it, staged 0600 and given the
+// original's owner, group and mode, renamed over it only if it is still exactly what was read, or
+// linked in where there was none and still is none. `record` gets a copy of what is published.
+function writeAtomic(file, text, seen, record) {
+  const fail = (why) => new Refusal(`${file} ${why}`)
+  mkdirSync(dirname(file), { recursive: true })
+  const temp = join(dirname(file), `.opencode-config.${process.pid}.${Math.random().toString(36).slice(2, 10)}`)
   let descriptor = null
   try {
-    descriptor = openSync(temp, 'wx', mode)
-    writeSync(descriptor, text)
+    descriptor = openSync(temp, 'wx', 0o600)
+    const bytes = Buffer.from(text)
+    for (let done = 0; done < bytes.length;) done += writeSync(descriptor, bytes, done, bytes.length - done)
+    if (seen.stat !== undefined) {
+      try {
+        fchownSync(descriptor, seen.stat.uid, seen.stat.gid)
+      } catch {
+        throw fail('could not be given its owner and group; nothing was changed')
+      }
+      fchmodSync(descriptor, seen.stat.mode & 0o7777)
+    }
     fsyncSync(descriptor)
     closeSync(descriptor)
     descriptor = null
-    chmodSync(temp, mode)
-    renameSync(temp, real)
-  } catch {
+    if (record !== undefined) writeFileSync(record, text)
+    if (seen.stat === undefined) {
+      try {
+        linkSync(temp, file)
+      } catch (err) {
+        throw err?.code === 'EEXIST' ? fail('changed while it was being edited; run again') : err
+      }
+      unlinkSync(temp)
+      return
+    }
+    const now = inspect(file)
+    if (now.text !== seen.text || now.stat.ino !== seen.stat.ino || now.stat.dev !== seen.stat.dev) throw fail('changed while it was being edited; run again')
+    renameSync(temp, file)
+  } catch (err) {
     if (descriptor !== null) closeSync(descriptor)
     try {
       unlinkSync(temp)
     } catch {
-      // nothing was staged
+      // nothing was staged, or it was published
     }
-    throw new Refusal(`${file} could not be written`)
+    throw err instanceof Refusal ? err : fail('could not be written')
   }
 }
 
@@ -577,7 +603,7 @@ function writeAtomic(file, text, mode) {
  * creating a plain file with `$schema` (mode 0600) when there is none. Returns
  * whether the file changed.
  */
-export function setOpencodeServer(file, value) {
+export function setOpencodeServer(file, value, record) {
   const seen = inspect(file)
   if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
   const created = seen.missing === true
@@ -588,12 +614,12 @@ export function setOpencodeServer(file, value) {
   checkShape(file, config)
   const next = editText(file, blank ? '{}\n' : text, value, config)
   if (!created && next === text) return false
-  writeAtomic(file, next, created ? 0o600 : seen.mode)
+  writeAtomic(file, next, seen, record)
   return true
 }
 
 /** Removes mcp.servers.agent-inbox from the config file at `file`, and the `servers` and `mcp` that leaves empty; never deletes the file. Returns whether it changed. */
-export function removeOpencodeServer(file) {
+export function removeOpencodeServer(file, record) {
   const seen = inspect(file)
   if (seen.missing) return false
   if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
@@ -601,18 +627,18 @@ export function removeOpencodeServer(file) {
   const defined = definition(config)
   if (defined.legacy) refuseLegacy(file)
   if (!defined.current) return false
-  writeAtomic(file, editText(file, seen.text, undefined, config), seen.mode)
+  writeAtomic(file, editText(file, seen.text, undefined, config), seen, record)
   return true
 }
 
 const STATE_PRESENT = 10
-const USAGE = 'usage: opencode-config.mjs <locate --home|state --file|set --file --node --entry|remove --file|show --node --entry>'
+const USAGE = 'usage: opencode-config.mjs <locate --home|state --file|set --file --node --entry [--record]|remove --file [--record]|show --node --entry>'
 
 function runCommand(argv, env) {
   const [command, ...rest] = argv
   let values
   try {
-    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' } } }).values
+    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, record: { type: 'string' } } }).values
   } catch {
     throw new TypeError(USAGE)
   }
@@ -627,10 +653,10 @@ function runCommand(argv, env) {
     case 'state':
       return opencodeServerState(need('file')) === 'present' ? STATE_PRESENT : 0
     case 'set':
-      setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')))
+      setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')), values.record)
       return 0
     case 'remove':
-      removeOpencodeServer(need('file'))
+      removeOpencodeServer(need('file'), values.record)
       return 0
     case 'show':
       process.stdout.write(`${JSON.stringify({ mcp: { servers: { [OPENCODE_SERVER]: opencodeEntry(need('node'), need('entry')) } } }, null, 2)}\n`)

@@ -2,7 +2,7 @@
 // opencode's config, the file it picks, and what it refuses. The installer's own
 // tests (install-agents.test.ts) cover it end to end; these pin the editing
 // itself, byte for byte, over the shapes a real config comes in.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -38,6 +38,9 @@ const SHAPES: Array<[string, string]> = [
   ['only mcp.timeout under mcp', '{\n  "mcp": {\n    "timeout": { "startup": 5 }\n  }\n}\n'],
   ['comments everywhere', '// top\n{\n  // about mcp\n  "mcp": {\n    "servers": {\n      // pw\n      "pw": { "type": "local" }, // p\n      /* last */\n    },\n  },\n  "z": 1, // end\n}\n'],
   ['no final newline', '{"model":"a","mcp":{"servers":{"pw":{"type":"local","command":["x","y"]}}}}'],
+  // review of #714: a comment after the last value, and an mcp.servers that holds only a comment
+  ['a comment after the last value', '{"model":"a" /* keep */}'],
+  ['servers that hold only a comment', '{"mcp":{"servers":{/* keep */}}}'],
 ]
 
 describe('setOpencodeServer and removeOpencodeServer', () => {
@@ -119,17 +122,21 @@ describe('setOpencodeServer and removeOpencodeServer', () => {
     expect(readdirSync(dirname(path))).toEqual(['opencode.json'])
   })
 
-  it('follows a symlink and keeps it', () => {
+  // review of #714: a link would be written through to a file this cannot vouch for, and a
+  // second hard link would be split from the copy opencode reads; both are refused, unchanged
+  it('refuses a symlinked config and one with a second hard link, changing neither', () => {
     const real = file('real.json')
     writeFileSync(real, '{}\n')
     const link = join(dirname(real), 'opencode.json')
     symlinkSync(real, link)
+    expect(() => setOpencodeServer(link, ENTRY)).toThrow(`${link} is a symlink; replace it with the file it points to, then run again`)
+    expect(() => opencodeServerState(link)).toThrow('is a symlink')
 
-    setOpencodeServer(link, ENTRY)
-
+    const hard = join(dirname(real), 'opencode.jsonc')
+    linkSync(real, hard)
+    expect(() => setOpencodeServer(hard, ENTRY)).toThrow(`${hard} has more than one hard link; make it a file of its own, then run again`)
+    expect(readFileSync(real, 'utf8')).toBe('{}\n')
     expect(lstatSync(link).isSymbolicLink()).toBe(true)
-    expect(JSON.parse(readFileSync(real, 'utf8')).mcp.servers['agent-inbox']).toEqual(ENTRY)
-    expect(readdirSync(dirname(real)).sort()).toEqual(['opencode.json', 'real.json'])
   })
 
   const REFUSED: Array<[string, string, string]> = [
@@ -138,6 +145,10 @@ describe('setOpencodeServer and removeOpencodeServer', () => {
     ['an mcp that is not an object', '{"mcp": []}', 'has an mcp that is not an object'],
     ['servers that are not an object', '{"mcp": {"servers": []}}', 'has an mcp.servers that is not an object'],
     ['the older layout', '{"mcp": {"agent-inbox": {"type": "local", "command": ["a", "b"]}}}', 'has agent-inbox in the older mcp.<name> layout'],
+    // review of #714: a key twice on the managed path, where the reader takes the last and the tree the first
+    ['two mcp keys', '{"mcp": {"servers": {"agent-inbox": {"type":"local","command":["/custom","x"]}}}, "mcp": {"servers": {}}}', 'has "mcp" more than once'],
+    ['two servers keys', '{"mcp": {"servers": {}, "servers": {"agent-inbox": {}}}}', 'has "servers" more than once'],
+    ['two agent-inbox keys', '{"mcp": {"servers": {"agent-inbox": {}, "agent-inbox": {}}}}', 'has "agent-inbox" more than once'],
   ]
   it.each(REFUSED)('refuses %s with fixed words, changes nothing and quotes nothing', (_name, text, words) => {
     const path = file()
@@ -163,7 +174,7 @@ describe('setOpencodeServer and removeOpencodeServer', () => {
     mkdirSync(join(dir, 'opencode.json'))
     expect(() => setOpencodeServer(join(dir, 'opencode.json'), ENTRY)).toThrow('is not a file')
     symlinkSync(join(dir, 'gone'), join(dir, 'opencode.jsonc'))
-    expect(() => setOpencodeServer(join(dir, 'opencode.jsonc'), ENTRY)).toThrow('is a symlink to something that is not there')
+    expect(() => setOpencodeServer(join(dir, 'opencode.jsonc'), ENTRY)).toThrow('is a symlink; replace it with the file it points to')
   })
 })
 
@@ -193,15 +204,27 @@ describe('opencodeWriteTarget', () => {
     }
   })
 
-  it('is the first existing of the four files, in opencode\'s order', () => {
+  // review of #714: opencode loads .opencode/ under its global folder only when started there,
+  // so the writer never targets it; an entry there is refused, never doubled
+  it('is the first existing of opencode.json and opencode.jsonc, never a file in .opencode/', () => {
     const h = home()
     const dir = join(h, '.config', 'opencode')
-    const names = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
-    for (const name of [...names].reverse()) {
-      mkdirSync(dirname(join(dir, name)), { recursive: true })
-      writeFileSync(join(dir, name), '{}\n')
-      expect(opencodeWriteTarget(h, {}).file).toBe(join(dir, name))
-    }
+    mkdirSync(join(dir, '.opencode'), { recursive: true })
+    writeFileSync(join(dir, '.opencode', 'opencode.json'), '{}\n')
+    writeFileSync(join(dir, '.opencode', 'opencode.jsonc'), '{}\n')
+    expect(opencodeWriteTarget(h, {}).file).toBe(join(dir, 'opencode.json'))
+    writeFileSync(join(dir, 'opencode.jsonc'), '{}\n')
+    expect(opencodeWriteTarget(h, {}).file).toBe(join(dir, 'opencode.jsonc'))
+    writeFileSync(join(dir, 'opencode.json'), '{}\n')
+    expect(opencodeWriteTarget(h, {}).file).toBe(join(dir, 'opencode.json'))
+  })
+
+  it('refuses an entry in .opencode/, naming the file', () => {
+    const h = home()
+    const nested = join(h, '.config', 'opencode', '.opencode', 'opencode.jsonc')
+    mkdirSync(dirname(nested), { recursive: true })
+    writeFileSync(nested, '{"mcp": {"servers": {"agent-inbox": {}}}}\n')
+    expect(() => opencodeWriteTarget(h, {})).toThrow(`${nested} defines agent-inbox, which opencode loads only when started in that folder; remove it there, then run again`)
   })
 
   it('is the file that has the entry, and refuses when two do or one cannot be read', () => {

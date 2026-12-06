@@ -4149,282 +4149,142 @@ describe('registering with OpenCode (#707)', () => {
     })
   })
 
-  // ── rollback ──────────────────────────────────────────────────────────────
-  // The registration comes before the instruction write, so each of these
-  // stops the run there and expects the config file exactly as it was.
-  describe('rollback', () => {
-    it('restores the exact file, mode included, when the instruction write fails', () => {
-      const f = fixture()
-      const file = opencodeFile(f)
-      seed(file, COMMENTED, 0o640)
-      useFakeMv(f)
-      f.env.FAIL_MV_TO = f.claudeFile
-      const claudeBefore = readFileSync(f.claudeFile, 'utf8')
-
-      const result = run(f, ['--apply', '--target', 'opencode'])
-
-      expect(result.code).toBe(1)
-      expect(result.err).toContain('opencode: restored exact MCP configuration after failed install\n')
-      expect(readFileSync(file, 'utf8')).toBe(COMMENTED)
-      expect(statSync(file).mode & 0o777).toBe(0o640)
-      expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
-      expect(opencodeLeftovers(f)).toEqual([])
-      expect(workDirs(f)).toEqual([])
-    })
-
-    it('removes the file this run created, and the folder it created, when the instruction write fails', () => {
-      const f = fixture()
-      installOpencode(f, 'command')
-      useFakeMv(f)
-      f.env.FAIL_MV_TO = f.claudeFile
-
-      const result = run(f, ['--apply', '--target', 'opencode'])
-
-      expect(result.code).toBe(1)
-      expect(result.err).toContain('opencode: removed the MCP configuration file this run created, after failed install\n')
-      expect(existsSync(opencodeDir(f))).toBe(false)
-      expect(workDirs(f)).toEqual([])
-    })
-
-    it('removes only the file when the folder was already there', () => {
-      const f = fixture()
-      installOpencode(f)
-      useFakeMv(f)
-      f.env.FAIL_MV_TO = f.claudeFile
-
-      const result = run(f, ['--apply', '--target', 'opencode'])
-
-      expect(result.code).toBe(1)
-      expect(readdirSync(opencodeDir(f))).toEqual([])
-    })
-
-    it('puts a removed entry back when a later step fails during uninstall', () => {
-      const f = fixture()
-      const file = opencodeFile(f)
-      seed(file, REAL_SHAPE)
-      expect(run(f, ['--apply', '--target', 'opencode']).code).toBe(0)
-      const registered = readFileSync(file, 'utf8')
-      useFakeMv(f)
-      f.env.FAIL_MV_TO = f.claudeFile
-
-      const result = run(f, ['--apply', '--uninstall', '--target', 'opencode'])
-
-      expect(result.code).toBe(1)
-      expect(readFileSync(file, 'utf8')).toBe(registered)
-    })
-
-    it('puts the file back when the meshctl shim fails after everything else', () => {
-      const f = fixture()
-      const file = opencodeFile(f)
-      seed(file, REAL_SHAPE)
-      writeFileSync(join(f.home, 'meshctl.js'), 'process.exit(0)\n')
-      mkdirSync(join(f.home, '.agent-inbox'), { recursive: true })
-      writeFileSync(join(f.home, '.agent-inbox', 'bin'), 'not a folder\n')
-      const claudeBefore = readFileSync(f.claudeFile, 'utf8')
-
-      const result = run(f, ['--apply', '--target', 'opencode'])
-
-      expect(result.code).toBe(1)
-      expect(result.err).toContain('could not update')
-      expect(readFileSync(file, 'utf8')).toBe(REAL_SHAPE)
-      expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
-    })
-
-    // Pauses the run after the instruction file is published, with OpenCode's
-    // entry already written, then signals it.
-    async function interrupted(f: Fixture, args: string[], interrupt: (installer: RunningInstaller) => Promise<void> | void): Promise<{ exit: Exit; stderr: string }> {
-      useFakeMv(f)
-      f.env.PAUSE_AFTER_MV = f.claudeFile
-      const installer = startInstaller(f, args)
-      try {
-        await waitFor(join(f.state, 'mv.paused'), 10_000)
-        expect(readFileSync(opencodeFile(f), 'utf8')).toContain('"agent-inbox"')
-        await interrupt(installer)
-        release(f)
-        return { exit: await installer.exited, stderr: installer.stderr() }
-      } finally {
-        stopInstaller(f, installer)
-      }
-    }
-
-    for (const signal of ['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGALRM', 'SIGTERM', 'SIGXCPU', 'SIGXFSZ'] as const) {
-      it(`restores the exact file on ${signal}, exiting 128 + its number`, async () => {
-        const f = fixture()
-        seed(opencodeFile(f), REAL_SHAPE, 0o600)
-        const claudeBefore = readFileSync(f.claudeFile, 'utf8')
-
-        const { exit } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-          process.kill(installer.child.pid!, signal)
-        })
-
-        expect(exit).toEqual({ code: 128 + constants.signals[signal], signal: null })
-        expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
-        expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
-        expect(opencodeLeftovers(f)).toEqual([])
-        expect(workDirs(f)).toEqual([])
-      })
-
-      it(`removes the file it created on ${signal}`, async () => {
-        const f = fixture()
-        installOpencode(f, 'command')
-
-        const { exit } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-          process.kill(installer.child.pid!, signal)
-        })
-
-        expect(exit).toEqual({ code: 128 + constants.signals[signal], signal: null })
-        expect(existsSync(opencodeDir(f))).toBe(false)
-        expect(workDirs(f)).toEqual([])
-      })
-    }
-
-    it('restores the exact file and the other hosts when the parent pipes close (SIGPIPE)', async () => {
-      const f = fixture()
-      installOpencode(f)
-      seed(opencodeFile(f), COMMENTED)
-
-      // all three hosts: the write after Claude's instructions, Copilot's "backed up" line, raises SIGPIPE
-      const { exit } = await interrupted(f, ['--apply'], (installer) => closeParentPipes(installer.child))
-
-      expect(exit).toEqual({ code: 141, signal: null })
-      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(COMMENTED)
-      expect(existsSync(join(f.state, 'claude'))).toBe(false)
-      expect(existsSync(join(f.state, 'copilot'))).toBe(false)
-      expect(workDirs(f)).toEqual([])
-    })
-
-    it('finishes the rollback when a cancel arrives after the pipes closed', async () => {
-      const f = fixture()
-      installOpencode(f, 'command')
-
-      const { exit } = await interrupted(f, ['--apply', '--target', 'opencode'], async (installer) => {
-        await closeParentPipes(installer.child)
-        process.kill(installer.child.pid!, 'SIGTERM')
-      })
-
-      expect(exit).toEqual({ code: 143, signal: null })
-      expect(existsSync(opencodeDir(f))).toBe(false)
-    })
-
-    it('keeps the snapshot, and says so, when the shell dies from a signal it does not trap', async () => {
-      const f = fixture()
-      seed(opencodeFile(f), REAL_SHAPE)
-
-      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-        process.kill(installer.child.pid!, 'SIGUSR1')
-      })
-
-      expect(exit).toEqual({ code: null, signal: 'SIGUSR1' })
-      const work = workDirs(f)
-      expect(work).toHaveLength(1)
-      const snapshot = join(work[0]!, 'opencode.mcp-config')
-      expect(readFileSync(snapshot, 'utf8')).toBe(REAL_SHAPE)
-      expect(readFileSync(join(work[0]!, 'opencode.mcp-config-path'), 'utf8')).toBe(`${opencodeFile(f)}\n`)
-      expect(stderr).toContain(`exited before restoring opencode MCP registration; recovery snapshot retained at ${snapshot}`)
-    })
-
-    it('says which file it could not remove when the shell dies after creating one', async () => {
-      const f = fixture()
-      installOpencode(f, 'command')
-
-      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-        process.kill(installer.child.pid!, 'SIGUSR1')
-      })
-
-      expect(exit).toEqual({ code: null, signal: 'SIGUSR1' })
-      expect(stderr).toContain(`exited before removing ${opencodeFile(f)}, the opencode MCP configuration file this run created`)
-    })
-
-    it('restores the file when a later host in the same run fails to register', () => {
-      const f = fixture()
-      const second = secondFolder(f)
-      seed(opencodeFile(f), REAL_SHAPE)
-      f.env.FAIL_ADD = 'claude@cfg'
-
-      const result = run(f, ['--apply', ...second.args()])
-
-      expect(result.code).toBe(1)
-      expect(result.err).toContain('opencode: restored exact MCP configuration after failed install\n')
-      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
-      expect(existsSync(join(f.state, 'claude'))).toBe(false)
-    })
-
-    // review of #714: someone edits the config while the run is paused, then the run is cancelled.
-    // The rollback must not put the old copy over their edit, or delete a file they changed.
-    it('leaves a config edited after this run wrote it alone, keeping the snapshot and saying where', async () => {
-      const f = fixture()
-      seed(opencodeFile(f), REAL_SHAPE)
-      let theirs = ''
-
-      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-        theirs = readFileSync(opencodeFile(f), 'utf8').replace('"default_agent": "build"', '"default_agent": "plan"')
-        writeFileSync(opencodeFile(f), theirs)
-        process.kill(installer.child.pid!, 'SIGTERM')
-      })
-
-      expect(exit).toEqual({ code: 143, signal: null })
-      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(theirs)
-      const work = workDirs(f)
-      expect(work).toHaveLength(1)
-      const snapshot = join(work[0]!, 'opencode.mcp-config')
-      expect(readFileSync(snapshot, 'utf8')).toBe(REAL_SHAPE)
-      expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone; its earlier copy is at ${snapshot}`)
-    })
-
-    it('leaves a config it created alone when someone edited it since', async () => {
-      const f = fixture()
-      installOpencode(f, 'command')
-      const theirs = '{"model": "theirs"}\n'
-
-      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-        writeFileSync(opencodeFile(f), theirs)
-        process.kill(installer.child.pid!, 'SIGTERM')
-      })
-
-      expect(exit).toEqual({ code: 143, signal: null })
-      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(theirs)
-      expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone; this run created it`)
-    })
-
-    // round 2 (#714 review): the same bytes in a new inode are someone else's file
-    it('leaves a config replaced by a same-bytes copy alone', async () => {
-      const f = fixture()
-      seed(opencodeFile(f), REAL_SHAPE)
-
-      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
-        const copy = `${opencodeFile(f)}.theirs`
-        writeFileSync(copy, readFileSync(opencodeFile(f)))
-        renameSync(copy, opencodeFile(f))
-        process.kill(installer.child.pid!, 'SIGTERM')
-      })
-
-      expect(exit).toEqual({ code: 143, signal: null })
-      expect(readFileSync(opencodeFile(f), 'utf8')).toContain('"agent-inbox"')
-      expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone`)
-    })
-
-    // round 2: a file another writer creates after the snapshot said "absent" is never merged, then deleted
-    it('refuses to merge into a config another writer created after the snapshot, and never deletes it', () => {
-      const f = fixture()
-      installOpencode(f)
-      const racer = join(f.home, 'racing-node')
-      writeFileSync(racer, `#!/bin/sh
-if [ "$2" = set ] && [ ! -e "$INSTALL_STATE/raced" ]; then : > "$INSTALL_STATE/raced"; printf '{"model": "theirs"}\\n' > "${opencodeFile(f)}"; fi
+  // ── the opencode step is the commit (#714) ────────────────────────────────
+  // It runs last, after the runtime, the other hosts, the instruction files and
+  // meshctl; its publish is the commit, so the installer never undoes the config.
+  // Anything that fails before it leaves the config as it was, and the helper
+  // never edits it; a refusal at that step rolls the other hosts back.
+  describe('the opencode step is the commit', () => {
+    // A Node 24 that logs each opencode-config.mjs command, then runs `hook` (shell) before it.
+    function loggingNode(f: Fixture, hook = ''): void {
+      const path = join(f.home, 'logging-node')
+      writeFileSync(path, `#!/bin/sh
+case "$1" in *opencode-config.mjs) echo "$2" >> "$INSTALL_STATE/helper.log"; ${hook} ;; esac
 exec "${process.execPath}" "$@"
 `)
-      chmodSync(racer, 0o755)
-      useFakeMv(f)
-      f.env.FAIL_MV_TO = f.claudeFile
-      f.env.AGENT_INBOX_NODE = racer
+      chmodSync(path, 0o755)
+      f.env.AGENT_INBOX_NODE = path
+    }
+    const helperCalls = (f: Fixture): string[] =>
+      existsSync(join(f.state, 'helper.log')) ? readFileSync(join(f.state, 'helper.log'), 'utf8').split('\n').filter(Boolean) : []
+    const backupsOf = (f: Fixture): string[] => readdirSync(opencodeDir(f)).filter((name) => name.includes('.bak.'))
+
+    function withConfig(): Fixture {
+      const f = fixture()
+      seed(opencodeFile(f), REAL_SHAPE)
+      loggingNode(f)
+      return f
+    }
+
+    const EARLIER: Array<[string, (f: Fixture) => void]> = [
+      ['a Claude registration', (f) => { f.env.FAIL_ADD = 'claude' }],
+      ['an instruction file move', (f) => { useFakeMv(f); f.env.FAIL_MV_TO = f.copilotFile }],
+      ['the meshctl shim', (f) => {
+        writeFileSync(join(f.home, 'meshctl.js'), 'process.exit(0)\n')
+        mkdirSync(join(f.home, '.agent-inbox'), { recursive: true })
+        writeFileSync(join(f.home, '.agent-inbox', 'bin'), 'not a folder\n')
+      }],
+    ]
+    it.each(EARLIER)('a failure in %s leaves the config byte-identical and never runs the edit', (_step, fail) => {
+      const f = withConfig()
+      fail(f)
+
+      const result = run(f, ['--apply'])
+
+      expect(result.code).toBe(1)
+      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
+      expect(helperCalls(f)).not.toContain('set')
+      expect(backupsOf(f)).toEqual([])
+      expect(existsSync(join(f.state, 'claude'))).toBe(false)
+      expect(existsSync(join(f.state, 'copilot'))).toBe(false)
+    })
+
+    it('a refusal at the opencode step rolls back Claude, Copilot and the instruction files, and leaves the config untouched', () => {
+      const f = withConfig()
+      loggingNode(f, 'if [ "$2" = set ]; then echo "refused by the test" >&2; exit 1; fi')
+      const instructions = [f.claudeFile, f.copilotFile].map((path) => readFileSync(path, 'utf8'))
+
+      const result = run(f, ['--apply'])
+
+      expect(result.code).toBe(1)
+      expect(result.err).toContain('install-agents: could not change the opencode MCP registration (refused by the test); rolling back the other hosts\n')
+      expect(result.err).toContain('claude: rolled back MCP registration from failed install\n')
+      expect([f.claudeFile, f.copilotFile].map((path) => readFileSync(path, 'utf8'))).toEqual(instructions)
+      expect(existsSync(join(f.state, 'claude'))).toBe(false)
+      expect(existsSync(join(f.state, 'copilot'))).toBe(false)
+      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
+      expect(backupsOf(f)).toEqual([])
+    })
+
+    it('refuses a config another writer created after the snapshot, and leaves it, rolling the rest back', () => {
+      const f = fixture()
+      installOpencode(f)
+      loggingNode(f, `if [ "$2" = set ]; then printf '{"model": "theirs"}\\n' > "${opencodeFile(f)}"; fi`)
 
       const result = run(f, ['--apply', '--target', 'opencode'])
 
       expect(result.code).toBe(1)
       expect(result.err).toContain(`${opencodeFile(f)} changed while it was being edited`)
       expect(readFileSync(opencodeFile(f), 'utf8')).toBe('{"model": "theirs"}\n')
+      expect(readFileSync(f.claudeFile, 'utf8')).toBe('# Claude personal rules\n\nKeep this.\n')
     })
 
-    // round 2: the new inode cannot carry an access control list, so a config with one is refused
+    for (const signal of ['SIGTERM', 'SIGHUP'] as const) {
+      it(`a ${signal} before the opencode step leaves the config untouched`, async () => {
+        const f = withConfig()
+        useFakeMv(f)
+        f.env.PAUSE_AFTER_MV = f.claudeFile
+        const installer = startInstaller(f, ['--apply'])
+        let exit: Exit
+        try {
+          await waitFor(join(f.state, 'mv.paused'), 10_000)
+          expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
+          process.kill(installer.child.pid!, signal)
+          release(f)
+          exit = await installer.exited
+        } finally {
+          stopInstaller(f, installer)
+        }
+
+        expect(exit).toEqual({ code: 128 + constants.signals[signal], signal: null })
+        expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
+        expect(helperCalls(f)).not.toContain('set')
+        expect(existsSync(join(f.state, 'claude'))).toBe(false)
+        expect(workDirs(f)).toEqual([])
+      })
+    }
+
+    it('uninstall removes the entry last, after the instruction blocks are gone', () => {
+      const f = withConfig()
+      expect(run(f, ['--apply']).code).toBe(0)
+      loggingNode(f, `if [ "$2" = remove ]; then grep -c 'agent-inbox:begin' "${f.claudeFile}" > "$INSTALL_STATE/blocks-at-remove"; fi`)
+
+      const result = run(f, ['--apply', '--uninstall'])
+
+      expect(result.code, result.err).toBe(0)
+      expect(readFileSync(join(f.state, 'blocks-at-remove'), 'utf8')).toBe('0\n')
+      expect(readJson(opencodeFile(f)).mcp!.servers).toEqual(OTHER_SERVERS)
+    })
+
+    it('keeps one dated copy beside a config it changed, which neither opencode nor the prune reads', async () => {
+      const f = withConfig()
+
+      const applied = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(applied.code, applied.err).toBe(0)
+      const [backup, ...more] = backupsOf(f)
+      expect(more).toEqual([])
+      expect(backup).toMatch(/^opencode\.json\.bak\.\d{14}\.\d+$/)
+      expect(readFileSync(join(opencodeDir(f), backup!), 'utf8')).toBe(REAL_SHAPE)
+      expect(applied.err).toContain(`backed up → ${join(opencodeDir(f), backup!)}\n`)
+      const { opencodeConfigFiles } = await import('../scripts/opencode-config.mjs')
+      expect(opencodeConfigFiles(f.home, f.env).filter((file) => file.includes('.bak.'))).toEqual([])
+      // an unchanged config gets no copy
+      expect(run(f, ['--apply', '--target', 'opencode']).code).toBe(0)
+      expect(backupsOf(f)).toHaveLength(1)
+    })
+
+    // the new inode cannot carry an access control list, so a config with one is refused
     it('refuses a config with an access control list, changing nothing', () => {
       const f = fixture()
       const file = opencodeFile(f)

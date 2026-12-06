@@ -3,10 +3,11 @@ exit: 0
 === stderr ===
 claude: removed existing agent-inbox MCP registration
 copilot: removed existing agent-inbox MCP registration
+backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 opencode: removed existing agent-inbox MCP registration
-backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
-backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
-backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+backed up → <HOME>/.config/opencode/opencode.json.bak.<TS>.<PID>
 Start a fresh agent session to load MCP and instruction changes.
 OpenCode applies MCP and instruction changes in running sessions on its own; it needs no restart.
 === host CLI log ===

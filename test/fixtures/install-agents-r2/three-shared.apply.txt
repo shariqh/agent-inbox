@@ -3,10 +3,10 @@ exit: 0
 === stderr ===
 claude: registered agent-inbox MCP with <NODE>
 copilot: registered agent-inbox MCP with <NODE>
+backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 opencode: registered agent-inbox MCP with <NODE>
-backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
-backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
-backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 meshctl: no shim: <HOME>/meshctl.js is missing (run npm run build first)
 Start a fresh agent session to load MCP and instruction changes.
 OpenCode applies MCP and instruction changes in running sessions on its own; it needs no restart.

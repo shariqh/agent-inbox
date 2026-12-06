@@ -633,7 +633,7 @@ registration_config_file() {
     claude) echo "$HOME/.claude.json" ;;
     copilot) echo "$HOME/.copilot/mcp-config.json" ;;
     claude-config-dir) echo "$SECOND_DIR/.claude.json" ;;
-    opencode) echo "$OPENCODE_FILE" ;;
+    opencode) echo "$WORK/opencode.snapshot" ;;
     *) unknown_target "$1" ;;
   esac
 }
@@ -732,54 +732,10 @@ restore_registration_config() {
   else
     destination="$config"
   fi
-  if [ "$target" = opencode ] && ! opencode_still_published "$destination"; then
-    # Not what this run wrote: as it was before means nothing to undo; anything else is someone's newer edit (2).
-    if [ -f "$WORK/$target.mcp-created" ]; then
-      [ ! -e "$destination" ] || return 2
-    else
-      cmp -s "$destination" "$WORK/$target.mcp-config" || return 2
-      return 0
-    fi
-  fi
-  if [ -f "$WORK/$target.mcp-created" ]; then
-    # A file this run created: put back its absence, and its folder if it too was new.
-    rm -f "$destination" || return 1
-    if [ -f "$WORK/$target.mcp-dir-created" ]; then rmdir "$(dirname "$destination")" 2>/dev/null || true; fi
-    return 0
-  fi
   restore="$(mktemp "$(dirname "$destination")/.agent-inbox-mcp.XXXXXX")" || return 1
-  if cp -p "$WORK/$target.mcp-config" "$restore"; then
-    # checked again with the copy staged, so nothing but the rename lies between the check and the move
-    if [ "$target" = opencode ] && ! opencode_still_published "$destination"; then rm -f "$restore"; return 2; fi
-    mv "$restore" "$destination" && return 0
-  fi
+  if cp -p "$WORK/$target.mcp-config" "$restore" && mv "$restore" "$destination"; then return 0; fi
   rm -f "$restore"
   return 1
-}
-
-# Is $1 still the regular file this run published: not a link, the published inode, the published bytes?
-opencode_still_published() {
-  [ -f "$1" ] && [ ! -L "$1" ] && [ -f "$WORK/opencode.published.ino" ] &&
-    [ "$(ls -di "$1" 2>/dev/null | awk '{print $1}')" = "$(< "$WORK/opencode.published.ino")" ] &&
-    cmp -s "$1" "$WORK/opencode.published"
-}
-
-# OpenCode's registration is an entry in a config file it shares with the rest
-# of the person's setup, so every change first copies the whole file, or notes
-# that there was none. The restore above is cp and mv, or removing a file this
-# run created: it runs no Node.
-capture_opencode_config() {
-  local destination="$OPENCODE_FILE"
-  printf '%s\n' "$destination" > "$WORK/opencode.mcp-config-path" || return 1
-  if [ -e "$destination" ]; then
-    cp -p "$destination" "$WORK/opencode.mcp-config" || {
-      echo "install-agents: could not snapshot $OPENCODE_FILE" >&2
-      return 1
-    }
-    return 0
-  fi
-  : > "$WORK/opencode.mcp-created" || return 1
-  if [ ! -d "$(dirname "$destination")" ]; then : > "$WORK/opencode.mcp-dir-created" || return 1; fi
 }
 
 # Runs opencode-config.mjs: its stdout is its answer, and anything it writes to
@@ -788,19 +744,29 @@ opencode_config() {
   "$OPENCODE_NODE" "$OPENCODE_HELPER" "$@"
 }
 
-# The registration step for OpenCode, with the transaction active; it prints its own refusal.
+# OpenCode's step is the last of the transaction (#714): its publish IS the commit, so the
+# installer never undoes this file. Everything is checked here, against the bytes the helper
+# will edit: a copy is taken (or the absence noted), the ACL and ownership are read for it, and
+# the helper refuses a file that no longer matches it. A refusal writes nothing to the config and
+# the caller rolls the other hosts back. OPENCODE_DONE is reported once the transaction is over.
+OPENCODE_DONE=""
 register_opencode() {
-  local code err state ownership expect
-  err="$(opencode_config state --file "$OPENCODE_FILE" 2>&1)"
-  code=$?
-  case "$code" in
-    0) state=absent ;;
-    10) state=present ;;
-    *)
-      echo "install-agents: could not determine whether opencode has an agent-inbox registration (${err:-the check failed}); refusing to change it" >&2
-      return 1
-      ;;
-  esac
+  local code err state=absent ownership expect=(--expect-absent)
+  if [ -e "$OPENCODE_FILE" ] || [ -L "$OPENCODE_FILE" ]; then
+    cp -p "$OPENCODE_FILE" "$WORK/opencode.snapshot" || { echo "install-agents: could not copy $OPENCODE_FILE" >&2; return 1; }
+    expect=(--expect "$WORK/opencode.snapshot")
+    err="$(opencode_config state --file "$WORK/opencode.snapshot" 2>&1)"
+    code=$?
+    case "$code" in
+      0) ;;
+      10) state=present ;;
+      *)
+        echo "install-agents: could not determine whether opencode has an agent-inbox registration (${err:-the check failed}); refusing to change it" >&2
+        return 1
+        ;;
+    esac
+  fi
+  opencode_refuse_acl || return 1
   if [ "$state" = present ]; then
     if [ "$RUNTIME_MODE" -eq 1 ]; then
       ownership="$(release_registration_status opencode)"
@@ -809,38 +775,28 @@ register_opencode() {
         return 1
       fi
     elif [ "$UNINSTALL" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
-      echo "opencode: agent-inbox MCP is already registered (use --force to replace it)" >&2
+      OPENCODE_DONE="opencode: agent-inbox MCP is already registered (use --force to replace it)"
       return 0
     fi
   elif [ "$UNINSTALL" -eq 1 ]; then
-    echo "opencode: no user-scoped agent-inbox MCP registration found" >&2
+    OPENCODE_DONE="opencode: no user-scoped agent-inbox MCP registration found"
     return 0
   fi
-  if ! capture_opencode_config; then
-    echo "install-agents: existing MCP registrations and instructions were not changed" >&2
-    return 1
-  fi
-  NEEDS_RESTORE="$NEEDS_RESTORE opencode"
-  # the helper refuses a file that is no longer what the snapshot recorded
-  if [ -f "$WORK/opencode.mcp-created" ]; then expect=(--expect-absent); else expect=(--expect "$WORK/opencode.mcp-config"); fi
   if [ "$UNINSTALL" -eq 1 ]; then
-    if ! err="$(opencode_config remove --file "$OPENCODE_FILE" --record "$WORK/opencode.published" "${expect[@]}" 2>&1)"; then
-      echo "install-agents: could not remove the opencode MCP registration (${err:-the edit failed}); instructions were not changed" >&2
-      return 1
-    fi
-    echo "opencode: removed existing agent-inbox MCP registration" >&2
-    return 0
+    OPENCODE_DONE="opencode: removed existing agent-inbox MCP registration"
+    err="$(opencode_config remove --file "$OPENCODE_FILE" "${expect[@]}" 2>&1)" && return 0
+  else
+    OPENCODE_DONE="opencode: registered agent-inbox MCP with $NODE"
+    [ "$state" = absent ] || OPENCODE_DONE="opencode: replaced existing agent-inbox MCP registration
+$OPENCODE_DONE"
+    err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" "${expect[@]}" 2>&1)" && return 0
   fi
-  if ! err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" --record "$WORK/opencode.published" "${expect[@]}" 2>&1)"; then
-    echo "install-agents: could not register the opencode MCP (${err:-the edit failed}); instructions were not changed" >&2
-    return 1
-  fi
-  if [ "$state" = present ]; then echo "opencode: replaced existing agent-inbox MCP registration" >&2; fi
-  echo "opencode: registered agent-inbox MCP with $NODE" >&2
+  echo "install-agents: could not change the opencode MCP registration (${err:-the edit failed}); rolling back the other hosts" >&2
+  return 1
 }
 
 rollback_mcp_changes() {
-  local target status reason restored
+  local target status reason
   for target in $NEWLY_ADDED; do
     mcp_commands "$target" remove || { ROLLBACK_INCOMPLETE=1; continue; }
     isolated -- "${MCP_CMD[@]}" >/dev/null 2>&1
@@ -860,22 +816,8 @@ rollback_mcp_changes() {
     fi
   done
   for target in $NEEDS_RESTORE; do
-    restore_registration_config "$target"
-    restored=$?
-    if [ "$restored" -eq 0 ]; then
-      if [ -f "$WORK/$target.mcp-created" ]; then
-        echo "$target: removed the MCP configuration file this run created, after failed install" >&2
-      else
-        echo "$target: restored exact MCP configuration after failed install" >&2
-      fi
-    elif [ "$restored" -eq 2 ]; then
-      ROLLBACK_INCOMPLETE=1
-      : > "$WORK/$target.preserve-mcp-snapshot"
-      if [ -f "$WORK/$target.mcp-created" ]; then reason="this run created it"; else reason="its earlier copy is at $WORK/$target.mcp-config"; fi
-      echo "install-agents: warning: $(< "$WORK/$target.mcp-config-path") changed after this run wrote it, so it was left alone; $reason" >&2
-    elif [ -f "$WORK/$target.mcp-created" ]; then
-      ROLLBACK_INCOMPLETE=1
-      echo "install-agents: warning: could not remove $(< "$WORK/$target.mcp-config-path"), the $target MCP configuration file this run created" >&2
+    if restore_registration_config "$target"; then
+      echo "$target: restored exact MCP configuration after failed install" >&2
     else
       ROLLBACK_INCOMPLETE=1
       : > "$WORK/$target.preserve-mcp-snapshot"
@@ -1288,8 +1230,19 @@ OPENCODE_FILE=""
 # nothing in it or beside it refuses (an unreadable or invalid file, the server
 # defined in two files, the older mcp.<name> layout, a relative XDG_CONFIG_HOME
 # or OPENCODE_CONFIG_DIR, a command that is not an absolute path).
+# An access control list would not survive the new file. macOS lists one under ls -le (its ls -l shows @,
+# not +, when the file also has extended attributes); GNU coreutils marks it with + after the mode. BusyBox ls shows neither.
+opencode_refuse_acl() {
+  local acl
+  acl="$(ls -lde "$OPENCODE_FILE" 2>/dev/null | sed -n 2p)"
+  case "$(ls -ld "$OPENCODE_FILE" 2>/dev/null)" in ??????????+*) acl=yes ;; esac
+  [ -n "$acl" ] || return 0
+  echo "install-agents: opencode: $OPENCODE_FILE has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again" >&2
+  return 1
+}
+
 preflight_opencode() {
-  local out code acl
+  local out code
   if [ -z "$OPENCODE_NODE" ] || [ ! -x "$OPENCODE_NODE" ]; then
     echo "install-agents: no Node binary found to edit the opencode config — set AGENT_INBOX_NODE" >&2
     return 1
@@ -1307,14 +1260,7 @@ preflight_opencode() {
     return 1
   }
   OPENCODE_FILE="$out"
-  # An access control list would not survive the new file. macOS lists one under ls -le (its ls -l shows @,
-  # not +, when the file also has extended attributes); GNU coreutils marks it with + after the mode. BusyBox ls shows neither.
-  acl="$(ls -lde "$OPENCODE_FILE" 2>/dev/null | sed -n 2p)"
-  case "$(ls -ld "$OPENCODE_FILE" 2>/dev/null)" in ??????????+*) acl=yes ;; esac
-  if [ -n "$acl" ]; then
-    echo "install-agents: opencode: $OPENCODE_FILE has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again" >&2
-    return 1
-  fi
+  opencode_refuse_acl || return 1
   out="$(opencode_config state --file "$OPENCODE_FILE" 2>&1)"
   code=$?
   case "$code" in
@@ -1395,12 +1341,7 @@ cleanup() {
       rm -f "$temp_path"
     fi
     rm -f "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
-      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.published" "$WORK/$target.published.ino"
-    if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-created" ]; then
-      echo "install-agents: warning: exited before removing $(< "$WORK/$target.mcp-config-path"), the $target MCP configuration file this run created" >&2
-      kept=1
-    fi
-    rm -f "$WORK/$target.mcp-created" "$WORK/$target.mcp-dir-created"
+      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot"
     if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-config" ]; then
       echo "install-agents: warning: exited before restoring $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
       kept=1
@@ -1811,10 +1752,8 @@ if [ "$RUNTIME_MODE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
 fi
 
 for target in "${TARGETS[@]}"; do
-  if [ "$target" = opencode ]; then
-    register_opencode || { rollback_transaction; exit 1; }
-    continue
-  fi
+  # opencode's registration is the transaction's last step, below
+  [ "$target" != opencode ] || continue
   if ! command -v "$(target_cli "$target")" >/dev/null 2>&1; then
     if [ -f "$WORK/$target.kept" ]; then
       echo "$target: CLI is unavailable; updating the managed instruction block only" >&2
@@ -1941,7 +1880,21 @@ if ! apply_meshctl; then
   exit 1
 fi
 
+# The opencode publish is the commit (#714): nothing runs between it and TRANSACTION_ACTIVE=0, so the one
+# window left is a signal in between, which rolls the other hosts back and leaves the entry; the next run repairs it.
+if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
+  rollback_transaction
+  exit 1
+fi
 TRANSACTION_ACTIVE=0
+if [ -n "$OPENCODE_DONE" ]; then
+  echo "$OPENCODE_DONE" >&2
+  # one dated copy for the person, beside the file, when this run changed it
+  if [ -f "$WORK/opencode.snapshot" ] && ! cmp -s "$OPENCODE_FILE" "$WORK/opencode.snapshot"; then
+    backup="$OPENCODE_FILE.bak.$(date +%Y%m%d%H%M%S).$$"
+    cp -p "$WORK/opencode.snapshot" "$backup" && echo "backed up → $backup" >&2
+  fi
+fi
 if [ "$RUNTIME_MODE" -eq 1 ]; then
   if [ "$UNINSTALL" -eq 1 ]; then prune_old_runtimes 1; else prune_old_runtimes 0; fi
 fi

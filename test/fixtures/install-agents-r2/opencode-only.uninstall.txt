@@ -1,8 +1,9 @@
 exit: 0
 === stdout ===
 === stderr ===
-opencode: removed existing agent-inbox MCP registration
 backed up → <HOME>/.config/opencode/AGENTS.md.bak.<TS>.<PID>
+opencode: removed existing agent-inbox MCP registration
+backed up → <HOME>/.config/opencode/opencode.jsonc.bak.<TS>.<PID>
 Start a fresh agent session to load MCP and instruction changes.
 OpenCode applies MCP and instruction changes in running sessions on its own; it needs no restart.
 === host CLI log ===

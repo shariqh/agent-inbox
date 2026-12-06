@@ -188,15 +188,25 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     --host opencode` calls `owned`; anything else is refused as for the other hosts. A checkout keeps an
     existing entry without `--force`; the hand-written bridge is such an entry, replaced by `--apply --force
     --target opencode` and removed by `--uninstall`.
-  - *Rollback.* Every applied change first copies the config file to `$WORK/opencode.mcp-config` (or marks it
-    absent, and its folder if that too is new) and joins `NEEDS_RESTORE`. The restore is `cp` and `mv`, or
-    removing the file this run created, so it runs no Node and needs no `isolated` step, and it covers every
-    trapped signal. Once it has published, the helper leaves a copy of what it published and its inode
-    (`$WORK/opencode.published`, `.ino`): the rollback undoes only a regular file (not a link) with that
-    inode and those bytes, checked again with the restore copy already staged beside it, treats one that still matches the snapshot as
-    nothing to undo, and leaves anything else alone, keeping the snapshot and naming the file and the
-    snapshot, so an edit made while the run was paused is never overwritten or deleted. On an abnormal exit
-    the snapshot is kept and named, as for the other hosts.
+  - *The commit, never undone* (#714 review). OpenCode's step runs LAST, after the runtime install, the
+    Claude and Copilot registrations, the instruction files and the meshctl shim have all succeeded, and
+    immediately before `TRANSACTION_ACTIVE=0`; uninstall removes the entry at the same point. Its publish is
+    the commit, so the installer never restores or deletes the opencode config: there is no snapshot-restore
+    path for it. Everything is checked at that point against the bytes the helper will edit: a copy goes to
+    `$WORK/opencode.snapshot` (or the absence is noted), the ACL check runs on the file, `state` and the
+    runtime-mode ownership check (`registration --host opencode`) read the copy, and the helper gets
+    `--expect <copy>` or `--expect-absent` and refuses a file that no longer matches. A refusal or failure
+    there has written nothing to the config, and `rollback_transaction` undoes the other hosts as before;
+    anything failing earlier never reaches the helper's edit. After the transaction ends, a config the run
+    changed gets one dated copy beside it, `opencode.json.bak.<time>.<pid>` (like the instruction backups);
+    opencode 2.4.5 loads only `opencode.json` and `opencode.jsonc` there (`names` in
+    `packages/core/src/config/discovery.ts`), and the prune reader lists only those names too.
+    **The one accepted residual** is a signal that lands in the few statements between the helper's publish
+    and `TRANSACTION_ACTIVE=0` (nothing else runs there; the success line is printed after): it rolls the
+    other hosts back and leaves the new opencode entry. That is harmless: the entry names this run's Node and
+    MCP server, the next install run (or Setup) repairs or replaces it, and an uninstall removes it. Apart from
+    that, the helper's recheck before its rename leaves a few system calls in which another writer's change
+    can still be lost; these are point-in-time checks, not a lock, because opencode has no lock to share.
   - *Presence and `all`.* OpenCode is present when `opencode` is on PATH or its config folder exists; its CLI
     is never run. `--target all` without it drops it before any work, prints `opencode: not installed (no
     opencode command and no ~/.config/opencode); skipped` and goes on (exit 0); `--target opencode` without

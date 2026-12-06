@@ -1,7 +1,7 @@
 // The config writer's last steps, with the file system made to misbehave (review of #714):
 // a write that stops short, an owner that cannot be kept, and an edit by someone else
 // between the read and the rename. node:fs is mocked for this file alone.
-import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { opencodeEntry, setOpencodeServer } from '../scripts/opencode-config.mjs'
@@ -101,28 +101,16 @@ describe('the config writer when the file system misbehaves (#714 review)', () =
     expect(readdirSync(dirname(path))).toEqual(['opencode.json'])
   })
 
-  // round 2 (#714 review): the same bytes winning the race must not look published to the rollback
-  it('records nothing as published when another file with the same bytes wins the race', () => {
+  // round 2 (#714 review): a file with the very same bytes that wins the race is still someone else's
+  it('refuses when another file with the same bytes wins the race to create it', () => {
     const probe = join(scratchDir('ai707-fs-'), 'opencode.json')
     setOpencodeServer(probe, ENTRY)
     const same = readFileSync(probe, 'utf8')
-    const dir = scratchDir('ai707-fs-')
-    const path = join(dir, 'opencode.json')
-    const record = join(scratchDir('ai707-fs-'), 'published')
+    const path = join(scratchDir('ai707-fs-'), 'opencode.json')
     knobs.onFsync = () => writeFileSync(path, same)
 
-    expect(() => setOpencodeServer(path, ENTRY, record)).toThrow('changed while it was being edited')
-    expect(existsSync(record)).toBe(false)
-  })
-
-  it('records what it published, and its inode, only after publishing', () => {
-    const path = seeded()
-    const record = join(scratchDir('ai707-fs-'), 'published')
-
-    setOpencodeServer(path, ENTRY, record)
-
-    expect(readFileSync(record, 'utf8')).toBe(readFileSync(path, 'utf8'))
-    expect(readFileSync(`${record}.ino`, 'utf8')).toBe(`${statSync(path, { bigint: true }).ino}\n`)
+    expect(() => setOpencodeServer(path, ENTRY)).toThrow('changed while it was being edited')
+    expect(readdirSync(dirname(path))).toEqual(['opencode.json'])
   })
 
   it('refuses, keeping the other mode, when the file is chmodded between the read and the rename', () => {
@@ -139,10 +127,10 @@ describe('the config writer when the file system misbehaves (#714 review)', () =
     const snapshot = join(scratchDir('ai707-fs-'), 'snapshot')
     writeFileSync(snapshot, '{"model": "older"}\n')
 
-    expect(() => setOpencodeServer(path, ENTRY, undefined, { snapshot })).toThrow(`${path} changed while it was being edited; run again`)
-    expect(() => setOpencodeServer(path, ENTRY, undefined, { absent: true })).toThrow(`${path} changed while it was being edited; run again`)
+    expect(() => setOpencodeServer(path, ENTRY, { snapshot })).toThrow(`${path} changed while it was being edited; run again`)
+    expect(() => setOpencodeServer(path, ENTRY, { absent: true })).toThrow(`${path} changed while it was being edited; run again`)
     expect(readFileSync(path, 'utf8')).toBe(BEFORE)
     writeFileSync(snapshot, BEFORE)
-    expect(setOpencodeServer(path, ENTRY, undefined, { snapshot })).toBe(true)
+    expect(setOpencodeServer(path, ENTRY, { snapshot })).toBe(true)
   })
 })

@@ -313,6 +313,8 @@ describe('pairing a guest', () => {
 
     const paired = await pairWith(hub, FRIEND, made.code)
     expect(paired.status).toBe(200)
+    // #701 slice 5: the answer says it is a guest pairing, which the guest's Mac needs before it keeps a shared-in hub
+    expect(JSON.parse(paired.body)).toMatchObject({ ok: true, guest: true })
     const { device: id, secret } = JSON.parse(paired.body) as { device: string; secret: string }
     const doc = JSON.parse(readFileSync(hub.file, 'utf8'))
     expect(doc.schema).toBe(1)
@@ -333,6 +335,7 @@ describe('pairing a guest', () => {
     expect([doc.devices, doc.guests.length]).toEqual([[], 1])
     const paired = await pairWith(hub, LOGIN, code)
     expect(paired.status).toBe(200)
+    expect(Object.keys(JSON.parse(paired.body)).sort()).toEqual(['device', 'ok', 'secret'])
     expect(JSON.parse(readFileSync(hub.file, 'utf8')).devices).toHaveLength(1)
   })
 

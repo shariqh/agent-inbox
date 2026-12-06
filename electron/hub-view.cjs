@@ -416,6 +416,23 @@ function createHubView(options) {
       // this partition's own hub only: during a replace, deviceHeaderFor already answers for the new one
       callback({ requestHeaders: sendHeaders(details, (url) => (hubHref(url, origin) === null ? null : connect.deviceHeaderFor(url))) })
     })
+    // #701 slice 5: a guest's hub tags each answer with its scope; a new tag means the owner changed
+    // what it shares, so the connection reads /api/version again now and the strip redraws
+    let scopeTag = null
+    ses.webRequest.onHeadersReceived((details, callback) => {
+      try {
+        const headers = hubHref(details.url, origin) === null ? null : details.responseHeaders
+        const name = headers ? Object.keys(headers).find((key) => key.toLowerCase() === 'x-agent-inbox-scope') : undefined
+        const tag = name === undefined ? null : String([headers[name]].flat()[0] ?? '')
+        if (tag !== null && tag !== scopeTag) {
+          if (scopeTag !== null) connect.kick().catch(() => {})
+          scopeTag = tag
+        }
+      } catch {
+        // the answer goes on whatever the tag says
+      }
+      callback({})
+    })
     ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
       callback(allowPermission(permission, details?.requestingUrl, origin, details?.isMainFrame))
     })

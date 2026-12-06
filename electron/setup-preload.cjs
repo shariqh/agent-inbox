@@ -682,6 +682,9 @@ function connectHub(value) {
     reason: wordOf(value.reason),
     // #617 PR 4b: the saved Open desk command, shown in Settings on this Mac
     deskCommand: shortTextOf(value.deskCommand, 512),
+    // #701: the projects a hub shares with this Mac as its guest; null for a full-access connection
+    scope: Array.isArray(value.scope) && value.scope.length <= 256
+      && value.scope.every((name) => shortTextOf(name, 254) !== null && !name.startsWith('@')) ? [...value.scope] : null,
   }
 }
 

@@ -16,7 +16,7 @@ const ID = '0123abcd'
 const ORIGIN = 'https://mbp.example.ts.net'
 
 type State = 'online' | 'retrying' | 'refused' | null
-interface Hub { id: string; label: string; origin: string; machine: string | null; state: State; reason: string | null }
+interface Hub { id: string; label: string; origin: string; machine: string | null; state: State; reason: string | null; scope?: string[] | null }
 interface View { available: boolean; keychain?: boolean; hub?: Hub | null; problem?: string | null; showing?: string | null }
 
 const hub = (state: State = 'online', reason: string | null = null, extra: Partial<Hub> = {}): Hub =>
@@ -452,5 +452,19 @@ describe('the strip in the app', () => {
     await settle()
     expect(api.show).toHaveBeenCalledWith(null)
     expect(strip()).toBeNull()
+  })
+})
+
+// #701 slice 5: a hub that shares some of its projects with this Mac says so in the strip
+describe('the strip for a hub that shares projects with this Mac', () => {
+  it.each([
+    [['garden'], 'Showing MBP’s Inbox: shared with you, garden'],
+    [['garden', 'kitchen'], 'Showing MBP’s Inbox: shared with you, 2 projects'],
+    [[], 'Showing MBP’s Inbox: nothing shared with you right now'],
+    [null, 'Showing MBP’s Inbox'],
+  ])('reads %j as %s', async (scope, title) => {
+    install(connectBridge(view(ID, hub('online', null, { scope }))))
+    await flush()
+    expect(strip()?.querySelector('.hub-strip-title')?.textContent).toBe(title)
   })
 })

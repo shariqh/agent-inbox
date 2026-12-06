@@ -323,10 +323,15 @@ class FakeSession {
     this.proxy = config
     this.log.push('setProxy done')
   }
+  received: ((details: unknown, callback: (response: unknown) => void) => void) | null = null
   webRequest = {
     onBeforeSendHeaders: (...args: unknown[]) => {
       this.log.push(`onBeforeSendHeaders/${args.length}`)
       this.beforeSend = args[args.length - 1] as never
+    },
+    onHeadersReceived: (...args: unknown[]) => {
+      this.log.push(`onHeadersReceived/${args.length}`)
+      this.received = args[args.length - 1] as never
     },
   }
   setPermissionRequestHandler(fn: never) { this.log.push('permission request'); this.request = fn }
@@ -2844,5 +2849,29 @@ describe('createHubView: land(id, hash)', () => {
     destroyed.hub.destroy()
     expect(destroyed.hub.land(ID, '#item/q-1')).toEqual({ ok: false })
     expect(destroyed.contents().scripts).toEqual([])
+  })
+})
+
+// #701 slice 5: a guest's hub tags every answer with its scope; a new tag means the owner changed what
+// it shares, so the connection reads /api/version again at once and the strip redraws
+describe('createHubView: a guest hub\'s scope tag', () => {
+  it('kicks the connection when the hub\'s scope tag changes, and only then, and passes every answer on unchanged', async () => {
+    const w = world()
+    w.connect.set(hubState('online'))
+    await settle()
+    const receive = (url: string, responseHeaders: Record<string, string[]>) => {
+      let answer: unknown
+      w.ses().received!({ url, responseHeaders, resourceType: 'xhr' }, (response) => { answer = response })
+      return answer
+    }
+    expect(receive(`${ORIGIN}/api/items`, { 'x-agent-inbox-scope': ['aaaa1111'] })).toEqual({})
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    receive(`${ORIGIN}/api/boards`, { 'X-Agent-Inbox-Scope': ['aaaa1111'] })
+    receive(`${ORIGIN}/api/items`, {})
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    receive(`${ORIGIN}/api/items`, { 'x-agent-inbox-scope': ['bbbb2222'] })
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+    receive('https://elsewhere.example.ts.net/api/items', { 'x-agent-inbox-scope': ['cccc3333'] })
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
   })
 })

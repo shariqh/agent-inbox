@@ -900,7 +900,8 @@ const meshSetup = installMeshSetup({
 // Find, Refresh and Show all, never the poll's. Find's frame draws them (renderFind).
 const chatsView = installChatsView({
   doc: document,
-  fetch: (url) => fetch(url),
+  // #701: a hub's guest has no chats there to read
+  fetch: (url) => (guestHub() ? Promise.resolve(new Response('[]', { headers: { 'content-type': 'application/json' } })) : fetch(url)),
   now: () => Date.now(),
   // #586 PR 3: Resume in Terminal, only where the desktop app's preload exposes it
   resume: () => window.agentInboxChats ?? null,
@@ -1063,6 +1064,7 @@ async function load() {
   const boots = []
   const marked = (response) => {
     boots.push(response.headers.get('x-inbox-boot'))
+    noteScopeTag(response)
     return response
   }
   // Decided from the previous frame, before any read starts: a passive poll reads
@@ -1611,6 +1613,14 @@ function pressTypedSend(scope, typed, send) {
 // tick, not after the reload that follows. PRESS_FAILED, the page's own reason, is tied to the
 // ask's state (review F1); a sentence of the handler's own stands as it always has. `token` is the
 // press the refused write was made for (review P3); a refusal of any other write ends no press.
+/** #701: whether item `id`'s project left this guest's list, read again from the hub. */
+async function unsharedNow(id) {
+  const project = freshItem(id)?.project
+  if (!guestHub() || typeof project !== 'string') return false
+  await refreshLiveVersion()
+  return guestHub() && !liveVersion.scope.projects.includes(project)
+}
+
 function showRefusal(scope, msg, token = pressAskStates.get(scope)?.token) {
   const live = pressAskStates.get(scope)
   const mine = live && token != null && live.token === token ? live : null
@@ -7544,6 +7554,18 @@ function initGear() {
 // opens and after a Setup install, so the advice follows an install made since. It
 // stays null when the viewer cannot say, and then no hint renders.
 let liveVersion = null
+// #701 slice 5: this page is a hub's, shown on a guest's Mac: it lists the projects it shares here
+const guestHub = () => Array.isArray(liveVersion?.scope?.projects)
+// ...and every answer names that list in a tag; a new tag means the owner changed it
+let scopeTag = null
+function noteScopeTag(response) {
+  const tag = response?.headers?.get?.('x-agent-inbox-scope') ?? null
+  if (tag === null || tag === scopeTag) return
+  const changed = scopeTag !== null
+  scopeTag = tag
+  if (changed) refreshLiveVersion().then(() => forceRender(), () => {})
+}
+const NO_LONGER_SHARED = 'This project is no longer shared with you'
 
 function refreshLiveVersion() {
   return fetch('/api/version')
@@ -9300,8 +9322,10 @@ function setFindStatus(text) {
 }
 
 function syncFindControls() {
+  if (guestHub() && findChip === 'chats') findChip = 'all'
   for (const chip of document.querySelectorAll('#find [data-find-chip]')) {
     chip.setAttribute('aria-pressed', String(chip.dataset.findChip === findChip))
+    if (chip.dataset.findChip === 'chats') chip.hidden = guestHub()
   }
   const input = findField()
   if (input && input.value !== findQuery && document.activeElement !== input) input.value = findQuery
@@ -9767,7 +9791,7 @@ function setFindQueryText(text) {
 }
 
 function setFindChip(chip) {
-  if (!FIND_CHIPS.includes(chip) || chip === findChip) return
+  if (!FIND_CHIPS.includes(chip) || chip === findChip || (chip === 'chats' && guestHub())) return
   findChip = chip
   findActiveKey = null
   shown.find = FIND_PAGE
@@ -11993,6 +12017,19 @@ async function submitItemReply(
     retireItemDraftSubmission(id, submittedGeneration, intent)
     showRefusal(id, LAUNCH_ASK_REFUSED)
     resumeRender()
+    return
+  }
+  // #701 slice 5: a guest's answer on a project the owner stopped sharing meanwhile. The hub answers
+  // it as an unknown id; the page reads what is shared now, keeps the text and says why.
+  if (res.ok === false && !res.answer && await unsharedNow(id)) {
+    retireItemDraftSubmission(id, submittedGeneration, intent)
+    preserveItemDraftRecovery(id, {
+      key: recoveryKey, title: recoveryTitle, text, context, kind, reason: NO_LONGER_SHARED,
+      expectedOwner: recoveryKey ? submittedRecoveryOwner : null, generation: submittedGeneration,
+    })
+    requestDraftRecovery()
+    showWriteError(id, `${NO_LONGER_SHARED}.`)
+    await reloadAndPaint()
     return
   }
   // #321: refused only because the answer that stands is exactly this response

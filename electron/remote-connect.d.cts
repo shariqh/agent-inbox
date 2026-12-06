@@ -40,7 +40,7 @@ export type ConnectReason =
 export type ConnectionState = 'online' | 'retrying' | 'refused'
 export type Connection =
   | { mode: 'local' }
-  | { mode: 'hub'; id: string; label: string; state: ConnectionState; reason: string | null; version: string | null }
+  | { mode: 'hub'; id: string; label: string; state: ConnectionState; reason: string | null; version: string | null; scope?: string[] }
 
 export type ConnectAnswer =
   /** `replacedHub`: a hub was replaced, and this Mac stays paired on it until the device is removed there. */
@@ -70,6 +70,8 @@ export interface ConnectView {
     id: string; label: string; origin: string; machine: string | null; state: ConnectionState | null; reason: string | null
     /** #617 PR 4b: the valid stored Open desk command, or null. This Mac's own Settings shows it; it never goes to the hub. */
     deskCommand: string | null
+    /** #701: the projects a hub shares with this Mac as its guest, from its last online answer; null for a full-access connection. */
+    scope: string[] | null
   } | null
   problem: StoreProblem | null
 }

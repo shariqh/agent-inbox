@@ -470,7 +470,7 @@ describe('setup-preload.cjs: agentInboxDesk on This Mac', () => {
 
 const VIEW = {
   available: true, keychain: true, problem: null, showing: '0123abcd',
-  hub: { id: '0123abcd', label: 'studio', origin: 'https://hub.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: 'ssh -t studio {attach}' },
+  hub: { id: '0123abcd', label: 'studio', origin: 'https://hub.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: 'ssh -t studio {attach}', scope: null },
 }
 
 describe('setup-preload.cjs: agentInboxConnect', () => {
@@ -705,6 +705,15 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     for (const deskCommand of [7, '', 'x'.repeat(513), null]) {
       const got = await load(() => ({ ...VIEW, hub: { ...VIEW.hub, deskCommand } })).connect.view!() as { hub: { deskCommand: unknown } }
       expect(got.hub.deskCommand).toBeNull()
+    }
+  })
+
+  it('passes a guest hub\'s projects (#701), and reads any other scope as none', async () => {
+    const scopeOf = async (scope: unknown) => ((await load(() => ({ ...VIEW, hub: { ...VIEW.hub, scope } })).connect.view!()) as { hub: { scope: unknown } }).hub.scope
+    expect(await scopeOf(['garden', 'kitchen'])).toEqual(['garden', 'kitchen'])
+    expect(await scopeOf([])).toEqual([])
+    for (const bad of ['garden', [7], ['@sessions'], [''], ['x'.repeat(255)], Array(257).fill('a'), { projects: ['garden'] }, null, undefined]) {
+      expect(await scopeOf(bad), JSON.stringify(bad)).toBeNull()
     }
   })
 

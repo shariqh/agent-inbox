@@ -287,7 +287,8 @@ export function createPairing<S>(opts: {
     paired.push({ device: id, codeId })
     if (paired.length > PAIRED_SHOWN) paired.splice(0, paired.length - PAIRED_SHOWN)
     // the secret exists in this one response and nowhere else
-    return c.json({ ok: true, device: id, secret }, 200)
+    // #701 slice 5: a guest pairing says so, or the guest's Mac keeps nothing from a shared-in hub
+    return c.json(pending.guest ? { ok: true, device: id, secret, guest: true } : { ok: true, device: id, secret }, 200)
   }
 
   return {

@@ -844,6 +844,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // #701: a guest's projects (undefined for the owner), and what its tags hash beside the bytes
   const scope = opts.scope
   const salt = scope ? `${JSON.stringify(scope)}\n` : ''
+  const scopeTag = scope ? createHash('sha256').update(JSON.stringify(scope)).digest('hex').slice(0, 8) : null
   const snapshot = (name: SnapshotName, read: () => object) => conditionalSnapshot(db, name, read, salt)
   // #701: a guest acts only on a thing in its projects, checked in the write's own transaction; null
   // means it is not, answered as an unknown id. The owner's actions run as they always have.
@@ -1021,6 +1022,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   app.use('*', async (c, next) => {
     await next()
     c.res.headers.set('x-inbox-boot', boot)
+    // #701 slice 5: a guest's every answer names its list in a short tag, so the guest's Mac sees
+    // the owner's Change projects on its next request and reads /api/version again
+    if (scopeTag) c.res.headers.set('x-agent-inbox-scope', scopeTag)
   })
 
   const allItems = snapshot('items', () => {

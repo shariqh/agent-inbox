@@ -206,6 +206,37 @@ function outwardPeers(found) {
   return !found.ok && found.reason === NO_PEER ? { ok: false, reason: 'not_found' } : found
 }
 
+/**
+ * #701: a hub shared INTO this tailnet from another account, for a guest pairing only (`login`: the
+ * hub's login a stored guest pairing was bound to; undefined while pairing). From Tailscale's source
+ * (tailscale/tailscale, main, read 2026-12-06): ipn/ipnlocal/local.go sets a peer's `DNSName` from
+ * the node's Name, its FQDN (tailcfg/tailcfg.go), which for a shared-in node is its name in the
+ * sharer's tailnet (ComputedName: "FQDN ... for shared-in nodes"), so outside this tailnet's suffix;
+ * its `UserID` is the node's user, described in the `User` map (ipn/ipnstate/ipnstate.go); a
+ * `ShareeNode` is a node shared OUT to us, never a hub. Not yet seen on two real Macs. The checks:
+ * this node as readPeers checks it, a `.ts.net` host outside this tailnet, exactly one peer of that
+ * name, untagged, not a ShareeNode, with a person's user that is not this node's (and is `login`
+ * when given), and a stable ID: `{ ok, node, login }`.
+ */
+function readSharedPeer(text, host, login) {
+  const read = readPeers(text, host)
+  if (read.ok || read.reason !== 'not_in_tailnet') return login === undefined ? read : { ok: false, reason: read.ok ? 'not_in_tailnet' : read.reason }
+  const status = JSON.parse(text, (key, raw, context) => (key === 'UserID' ? userIdText(raw, context) : raw))
+  const no = (reason) => ({ ok: false, reason })
+  if (typeof host !== 'string' || inTailnet(host, suffixOf(status)) || !SUFFIX.test(host.slice(host.indexOf('.') + 1))) return no('not_in_tailnet')
+  const named = (isObject(status.Peer) ? Object.values(status.Peer) : []).filter((peer) => isObject(peer) && dnsName(peer) === host)
+  if (named.length === 0) return no(NO_PEER)
+  if (named.length > 1) return no('duplicate_name')
+  const peer = named[0]
+  if (!untagged(peer.Tags)) return no('tagged_device')
+  const user = isObject(status.User) && peer.UserID !== undefined && Object.hasOwn(status.User, peer.UserID) ? status.User[peer.UserID] : null
+  const owner = isObject(user) && typeof user.LoginName === 'string' ? user.LoginName.toLowerCase() : PLACEHOLDER_LOGIN
+  if (peer.ShareeNode === true || peer.UserID === status.Self.UserID || owner === PLACEHOLDER_LOGIN) return no('not_in_tailnet')
+  if (login !== undefined && owner !== login) return no('not_your_device')
+  if (typeof peer.ID !== 'string' || !NODE_ID.test(peer.ID)) return no('not_found')
+  return { ok: true, node: peer.ID, login: owner }
+}
+
 /** parsePeers, with NO_PEER kept apart from the other `not_found` cases. */
 function readPeers(text, host) {
   const no = (reason) => ({ ok: false, reason })
@@ -367,6 +398,8 @@ function activeOf(doc) {
     deskCommand: validDeskCommand(entry.deskCommand) ? entry.deskCommand : null,
     // #635: this hub's Inbox was the one the person had on top; only exactly `true` says so
     shown: entry.shown === true,
+    // #701: a guest pairing with a hub shared in from another account, bound to that hub's login
+    guest: isObject(entry.guest) && typeof entry.guest.login === 'string' && entry.guest.login.length <= 254 ? entry.guest.login : null,
   }
 }
 
@@ -407,6 +440,7 @@ module.exports = {
   parsePeers,
   readJson,
   readPeers,
+  readSharedPeer,
   suffixFrom,
   validDeskCommand,
   validEntry,

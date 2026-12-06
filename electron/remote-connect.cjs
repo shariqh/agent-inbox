@@ -27,7 +27,7 @@ const { createLockedFile, resolveFilePath } = require('./update-preferences.cjs'
 const { isObject, runTailscale, validHost } = require('./remote-tailscale.cjs')
 const {
   DEVICE_ID, HUB_ID, NO_PEER, PLACE, SECRET, activeOf, certificateFailure, deviceLabelFor, discard, hubHref, hubLabelFor, inTailnet, isDeviceLabel, isRedirect,
-  keychainReady, marked, normaliseCode, outwardPeers, parseHubOrigin, parsePeers, readJson, readPeers, suffixFrom, validDeskCommand, versionText, writeBase,
+  keychainReady, marked, normaliseCode, outwardPeers, parseHubOrigin, parsePeers, readJson, readPeers, readSharedPeer, suffixFrom, validDeskCommand, versionText, writeBase,
 } = require('./remote-connect-rules.cjs')
 
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants
@@ -267,7 +267,7 @@ function createRemoteConnect(options = {}) {
       && hub.device === entry.device && hub.blob === entry.secret
     if (!same) {
       newState()
-      hub = { id: entry.id, origin: entry.origin, host: entry.origin.slice('https://'.length), label: entry.label, node: entry.node, machine: entry.machine, device: entry.device, blob: entry.secret }
+      hub = { id: entry.id, origin: entry.origin, host: entry.origin.slice('https://'.length), label: entry.label, node: entry.node, machine: entry.machine, device: entry.device, blob: entry.secret, guest: entry.guest }
       lastOnlineVersion = null
       setConnection(hubConnection('retrying', 'connecting'))
     } else {
@@ -277,17 +277,21 @@ function createRemoteConnect(options = {}) {
     return hub
   }
 
-  /** The peer list's answer for `host`, NO_PEER kept apart (the connection check reads it). */
-  async function lookUp(host) {
+  /**
+   * The peer list's answer for `host`, NO_PEER kept apart (the connection check reads it). #701:
+   * `guest` is a stored guest pairing's hub login, checked as shared in only; `'pairing'` also lets a
+   * hub shared in from another account through, for the hub to pair as its guest or refuse.
+   */
+  async function lookUp(host, guest = null) {
     if (!validHost(host)) return { ok: false, reason: 'not_in_tailnet' }
     const run = await runTailscale('peers', deps)
     if (!run.ok) return { ok: false, reason: run.reason }
-    return readPeers(run.text, host)
+    return guest === null ? readPeers(run.text, host) : readSharedPeer(run.text, host, guest === 'pairing' ? undefined : guest)
   }
 
   /** The peer list's answer for `host`, as pairing and every other caller read it: parsePeers's words. */
-  async function findHub(host) {
-    return outwardPeers(await lookUp(host))
+  async function findHub(host, guest = null) {
+    return outwardPeers(await lookUp(host, guest))
   }
 
   /** The stored secret, decrypted: `{ ok, secret }`, or why not. */
@@ -312,7 +316,7 @@ function createRemoteConnect(options = {}) {
    */
   async function verify(snapshot, at) {
     const mark = checks
-    const found = await lookUp(snapshot.host)
+    const found = await lookUp(snapshot.host, snapshot.guest)
     // a kick, a stop, a forget or a failed probe since the read began: its answer may be old
     if (at !== epoch || mark !== checks) return { stale: true }
     if (!found.ok && found.reason === NO_PEER) {
@@ -413,7 +417,10 @@ function createRemoteConnect(options = {}) {
     if (body === TIMED_OUT) return { state: 'unreachable', reason: 'unreachable' }
     if (!isObject(body) || !versionText(body.current)) return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
     const machine = typeof body.machine === 'string' && PLACE.test(body.machine) ? body.machine : null
-    return { state: 'online', reason: null, version: body.current, machine }
+    // #701: the projects a hub shares with this Mac as its guest; none for a full-access pairing
+    const listed = isObject(body.scope) && Array.isArray(body.scope.projects) ? body.scope.projects : null
+    const scope = listed && listed.length <= 256 && listed.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? [...listed] : null
+    return { state: 'online', reason: null, version: body.current, machine, scope }
   }
 
   /**
@@ -428,7 +435,7 @@ function createRemoteConnect(options = {}) {
       dueAt = t + ONLINE_EVERY_MS
       const changed = lastOnlineVersion !== null && outcome.version !== lastOnlineVersion
       lastOnlineVersion = outcome.version
-      setConnection(hubConnection('online', null))
+      setConnection({ ...hubConnection('online', null), ...(outcome.scope ? { scope: outcome.scope } : {}) })
       if (changed) call(options.onReload)
     } else if (outcome.state === 'refused') {
       distrust()
@@ -515,7 +522,7 @@ function createRemoteConnect(options = {}) {
     const body = await readJson(response, PAIR_BODY_MAX)
     if (!isObject(body) || body.ok !== true || typeof body.device !== 'string' || !DEVICE_ID.test(body.device)
       || typeof body.secret !== 'string' || !SECRET.test(body.secret)) return no('not_agent_inbox')
-    return { ok: true, device: body.device, secret: body.secret }
+    return { ok: true, device: body.device, secret: body.secret, guest: body.guest === true }
   }
 
   function thisMacLabel() {
@@ -541,17 +548,22 @@ function createRemoteConnect(options = {}) {
       // the file is checked before the code is spent, and again under the lock
       const before = writeBase(await readStore(), replace)
       if (before.refuse) return no(before.refuse)
-      const found = await findHub(parsed.host)
+      const found = await findHub(parsed.host, 'pairing')
       if (!found.ok) return no(found.reason)
       const paired = await pair(parsed.origin, code, thisMacLabel())
       if (!paired.ok) return paired
+      // #701: a hub shared in from another account is kept only when it paired this Mac as its guest
+      if (found.login !== undefined && !paired.guest) return no('not_your_device', { pairedOnHub: true })
       let blob
       try {
         blob = Buffer.from(safeStorage.encryptString(paired.secret)).toString('base64')
       } catch {
         return no('no_keychain', { pairedOnHub: true })
       }
-      const entry = { origin: parsed.origin, label: hubLabelFor(null, parsed.host), node: found.node, machine: null, device: paired.device, secret: blob }
+      const entry = {
+        origin: parsed.origin, label: hubLabelFor(null, parsed.host), node: found.node, machine: null, device: paired.device, secret: blob,
+        ...(found.login !== undefined ? { guest: { login: found.login } } : {}),
+      }
       let id
       let replacedHub = false
       try {
@@ -575,7 +587,7 @@ function createRemoteConnect(options = {}) {
       // a new connection state: the node was found just now, so the probe may go at once
       newState()
       failures = 0
-      hub = { id, origin: entry.origin, host: parsed.host, label: entry.label, node: entry.node, machine: null, device: entry.device, blob }
+      hub = { id, origin: entry.origin, host: parsed.host, label: entry.label, node: entry.node, machine: null, device: entry.device, blob, guest: entry.guest?.login ?? null }
       lastOnlineVersion = null
       const replaced = replacedHub ? { replacedHub: true } : {}
       if (stopped) {
@@ -654,6 +666,8 @@ function createRemoteConnect(options = {}) {
         id: entry.id, label: entry.label, origin: entry.origin, machine: entry.machine, state: live ? live.state : null, reason: live ? live.reason : null,
         // #617 PR 4b: the valid stored Open desk command, for this Mac's own Settings only
         deskCommand: entry.deskCommand,
+        // #701: what a hub shares with this Mac as its guest, from its last online answer; null for a full-access pairing
+        scope: live && Array.isArray(live.scope) ? [...live.scope] : null,
       },
       // the file still holds a forgotten hub and its encrypted secret, which a restart would use
       problem: unsaved.size > 0 ? 'forget_not_saved' : read.state === 'problem' ? read.problem : null,

@@ -183,8 +183,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     (`-ef`), and runtime mode by flags or by a self-detected manifest (the prune gate reads
     only `$HOME` host configs).
   - *Preflight* (dry run too, before `$WORK` and any CLI call): a `CLAUDE.md` that is the
-    same file as a personal instruction file (Claude's, Copilot's or the one OpenCode reads),
-  selected or not; the usual dangling-link
+    same file as a personal instruction file (Claude's, Copilot's or, when OpenCode is
+  present, the one it reads), selected or not, naming the host or hosts; the usual dangling-link
     and marker rules; with `--project`, an entry whose text lacks `--project` (a stale
     `dist/`); and, with `--project` and without `--force` or `--uninstall`, the
     registration check. One `"$JSON_NODE" -e` step reads `<dir>/.claude.json`, prints
@@ -272,12 +272,22 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   only adds `docs/instructions/opencode.md` to a block a claude or copilot target writes,
   and only when it is installed: the `opencode` command is on PATH or its config folder
   (`$XDG_CONFIG_HOME/opencode` when that is set and absolute, else `~/.config/opencode`)
-  exists. It reads that folder's `AGENTS.md`, and only when that is missing
+  exists. A relative `XDG_CONFIG_HOME` is the installer's own policy: it then looks in
+  `~/.config/opencode`, while OpenCode itself would use the relative value. It reads that folder's `AGENTS.md`, and only when that is missing
   `~/.claude/CLAUDE.md` (https://opencode.ai/docs/instructions), so on a machine without
   a global `AGENTS.md` the Claude block gains the OpenCode appendix. `opencode_instruction_file`
   never names `AGENTS.md` while `~/.claude/CLAUDE.md` exists or a claude target of the same
   run creates it, because creating it would turn that fallback off. The installer cannot
   see `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, which lives in OpenCode's service environment.
+  Preflight (`preflight_personal_files`, dry run too, before `$WORK` and any CLI call)
+  refuses three layouts with one stderr line: an OpenCode `AGENTS.md` that is a dangling
+  link (even to a file this run would create, since which file OpenCode reads would then
+  change between runs), one that is not a regular file or cannot be read (OpenCode skips it
+  and falls back to `CLAUDE.md`, so neither file would carry the contract; the line names the
+  path, never content), and two personal instruction files that are hard links to one file
+  (`-ef` but different real paths): the atomic rename replaces one directory entry, which
+  would split them and leave the other without a block. The hard-link refusal holds for
+  Claude and Copilot without OpenCode too.
   An uninstall with `--target all` removes the block. A one-host uninstall instead
   re-renders it for the readers that remain and are still installed (`claude` or `copilot`
   on PATH, OpenCode present), says so on stderr, and removes it only when none remains; it

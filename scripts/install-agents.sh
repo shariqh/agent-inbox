@@ -256,7 +256,7 @@ opencode_present() {
 opencode_instruction_file() {
   local agents
   agents="$(opencode_config_dir)/AGENTS.md"
-  if [ -e "$agents" ]; then
+  if [ -e "$agents" ] || [ -L "$agents" ]; then
     echo "$agents"
   elif [ -e "$HOME/.claude/CLAUDE.md" ] || [ -L "$HOME/.claude/CLAUDE.md" ] || [[ " ${TARGETS[*]} " == *" claude "* ]]; then
     echo "$HOME/.claude/CLAUDE.md"
@@ -329,16 +329,64 @@ instruction_appendix() {
 
 # The second folder's instruction file may not be a personal one (#641): two
 # targets cannot share one managed block. Every personal file counts, even
-# when it is not selected.
+# when it is not selected. Prints the hosts whose file it is.
 second_shares_personal_file() {
-  local second personal target
+  local second personal target hosts=""
   second="$(instruction_write_file claude-config-dir 2>/dev/null)" || return 1
   for target in claude copilot opencode; do
+    if [ "$target" = opencode ]; then opencode_present || continue; fi
     personal="$(instruction_write_file "$target" 2>/dev/null)" || continue
-    [ "$second" = "$personal" ] && return 0
-    [ -e "$second" ] && [ -e "$personal" ] && [ "$second" -ef "$personal" ] && return 0
+    same_instruction_file "$second" "$personal" || continue
+    hosts="${hosts:+$hosts and }$(host_label "$target")"
   done
-  return 1
+  [ -n "$hosts" ] || return 1
+  echo "$hosts"
+}
+
+host_label() {
+  case "$1" in
+    claude) echo "Claude Code" ;;
+    copilot) echo "Copilot CLI" ;;
+    opencode) echo "OpenCode" ;;
+    *) unknown_target "$1" ;;
+  esac
+}
+
+# Preflight for the files the personal hosts read (#703), before any change:
+# OpenCode's AGENTS.md must be a readable file, since OpenCode silently falls
+# back to ~/.claude/CLAUDE.md when it cannot read it, and no two of the files
+# may be hard links to one file, since the atomic rename would split them and
+# leave one without a block.
+preflight_personal_files() {
+  local agents hosts=(claude copilot) i j a b real_a real_b
+  if opencode_present; then
+    agents="$(opencode_config_dir)/AGENTS.md"
+    if [ -e "$agents" ] || [ -L "$agents" ]; then
+      instruction_write_file opencode >/dev/null || return 1
+      if [ ! -f "$agents" ]; then
+        echo "install-agents: $agents is not a regular file — refusing to guess what OpenCode reads" >&2
+        return 1
+      fi
+      if [ ! -r "$agents" ]; then
+        echo "install-agents: $agents is unreadable — OpenCode would skip it; make it readable or remove it, then run again" >&2
+        return 1
+      fi
+    fi
+    hosts+=(opencode)
+  fi
+  for ((i = 0; i < ${#hosts[@]}; i++)); do
+    a="$(instruction_write_file "${hosts[i]}" 2>/dev/null)" || continue
+    [ -f "$a" ] || continue
+    for ((j = i + 1; j < ${#hosts[@]}; j++)); do
+      b="$(instruction_write_file "${hosts[j]}" 2>/dev/null)" || continue
+      [ -f "$b" ] && [ "$a" -ef "$b" ] || continue
+      real_a="$(realpath "$a" 2>/dev/null)" || real_a="$a"
+      real_b="$(realpath "$b" 2>/dev/null)" || real_b="$b"
+      [ "$real_a" != "$real_b" ] || continue
+      echo "install-agents: $(instruction_file "${hosts[i]}") and $(instruction_file "${hosts[j]}") are hard links to one file — replace one with a symlink to the other, then run again" >&2
+      return 1
+    done
+  done
 }
 
 marker_count() {
@@ -1084,11 +1132,13 @@ for target in "${TARGETS[@]}"; do
   fi
 done
 
+preflight_personal_files || exit 1
+
 # The second Claude Code config folder's own checks (#641), in the dry run
 # too, before any work folder and before any `claude` call.
 if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
-  if second_shares_personal_file; then
-    echo "install-agents: $SECOND_DIR/CLAUDE.md is the same file as a personal Claude Code or Copilot instruction file; two targets cannot share one managed block" >&2
+  if second_hosts="$(second_shares_personal_file)"; then
+    echo "install-agents: $SECOND_DIR/CLAUDE.md is the same file as the personal instruction file of $second_hosts; two targets cannot share one managed block" >&2
     exit 1
   fi
   if [ "$PROJECT_GIVEN" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then

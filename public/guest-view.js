@@ -11,8 +11,8 @@ export const GUEST_HIDDEN = [
   '[data-press-control="pin"]', '[data-press-control^="snooze:"]', '[data-ask-action="snooze"]', '[data-ask-action="pin"]',
   // a menu holding nothing but those
   '.disposition-menu[data-dispositions="set-aside"]',
-  // the line's ✕ and one-tap star, and a set-aside ask's way back
-  '.nrow-dismiss', '.star-btn', '.nrow-wake',
+  // the line's ✕ and a set-aside ask's way back (the one-tap star is an answer, and stays)
+  '.nrow-dismiss', '.nrow-wake',
   // taking back "I've done my part"
   '.handled-btn.undo-btn',
   // closing and reopening a project, archiving a plan and bringing one back

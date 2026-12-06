@@ -4,9 +4,9 @@
 // sends no write or read the hub refuses. The real scoped viewer serves the page, as the remote
 // entry builds one per guest. Each control is first found drawn, then found hidden. Values are
 // synthetic: garden and kitchen, someone's made-up files.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { archiveBoard, insertItem, listBoards, markRowHandled, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { archiveBoard, getItem, insertItem, listBoards, markRowHandled, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { bootApp, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
@@ -76,7 +76,7 @@ function seed(d: Database.Database) {
 }
 
 describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
-  it('hides Resolve, Dismiss, the star, the ✕, snooze, pin and file links on an ask, and keeps every way to answer', async () => {
+  it('hides Resolve, Dismiss, the ✕, snooze, pin and file links on an ask, and keeps every way to answer, the star too', async () => {
     db = freshDb()
     const { question } = seed(db)
     await boot(db, ['garden'])
@@ -96,7 +96,7 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} is hidden`).toBe(true)
     }
-    expect(styledAway(star as Element)).toBe(true)
+    expect(styledAway(star as Element)).toBe(false)
     expect(styledAway(cross as Element)).toBe(true)
     for (const selector of ['.opt-pill', '.reply-input', '[data-press-control="send"]', '[data-note-item]',
       '[data-press-control="clarify"]', '[data-press-control="decline"]']) {
@@ -104,6 +104,20 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} stays`).toBe(false)
     }
+  })
+
+  it('lets the star answer with the recommended option: the hub takes that reply from a guest', async () => {
+    db = freshDb()
+    const { question } = seed(db)
+    const requests = await boot(db, ['garden'])
+    const star = row(question)?.querySelector('.star-btn')
+    expect(star).toBeTruthy()
+    expect(styledAway(star as Element)).toBe(false)
+    click(star)
+    await vi.advanceTimersByTimeAsync(5000)
+    await settle()
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url)).toEqual([`/api/items/${question}/reply`])
+    expect(getItem(db, question)?.reply).toBe('Front bed')
   })
 
   it('hides a hand-off\'s Acknowledge and its set-aside menu, a snoozed ask\'s wake, and the rail\'s Archive', async () => {

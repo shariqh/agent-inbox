@@ -2687,6 +2687,51 @@ describe('a hub shared in from another account (#701)', () => {
     expect((await h.connect.view()).hub?.scope ?? null).toBeNull()
   })
 
+  // Tailscale's `Status.MagicDNSSuffix` is deprecated for `CurrentTailnet.MagicDNSSuffix` (ipn/ipnstate/ipnstate.go)
+  describe('the tailnet suffix, which proves a hub is outside this tailnet', () => {
+    const { readPeers, readSharedPeer } = remoteConnectRules
+    // a coworker's node in THIS multi-user tailnet: another person's, untagged, under this tailnet's name
+    const COWORKER = { hub: { UserID: OTHER_USER } }
+
+    it.each([
+      ['no suffix at all', { MagicDNSSuffix: undefined }],
+      ['empty suffixes', { MagicDNSSuffix: '', CurrentTailnet: { Name: 'example', MagicDNSSuffix: '' } }],
+      ['a suffix that is not a tailnet\'s', { MagicDNSSuffix: 'example.com' }],
+      ['CurrentTailnet with no suffix', { MagicDNSSuffix: undefined, CurrentTailnet: { Name: 'example' } }],
+      ['CurrentTailnet that is not an object', { MagicDNSSuffix: undefined, CurrentTailnet: 'example.ts.net' }],
+      ['two suffixes that disagree', { MagicDNSSuffix: SUFFIX, CurrentTailnet: { MagicDNSSuffix: 'other.ts.net' } }],
+    ])('with %s, refuses a coworker\'s node as shared in', (_label, top) => {
+      const text = peersText({ ...COWORKER, top })
+      expect(readSharedPeer(text, HOST)).toEqual({ ok: false, reason: 'not_in_tailnet' })
+      expect(readSharedPeer(text, HOST, 'friend@example.com')).toEqual({ ok: false, reason: 'not_in_tailnet' })
+      expect(readPeers(text, HOST)).toEqual({ ok: false, reason: 'not_in_tailnet' })
+    })
+
+    it('reads the suffix from CurrentTailnet when the top-level one is gone', () => {
+      const only = { MagicDNSSuffix: undefined, CurrentTailnet: { Name: 'example', MagicDNSSuffix: SUFFIX, MagicDNSEnabled: true } }
+      expect(parsePeers(peersText({ top: only }), HOST)).toEqual({ ok: true, node: NODE })
+      expect(readSharedPeer(peersText({ ...COWORKER, top: only }), HOST)).toEqual({ ok: false, reason: 'not_your_device' })
+      // and a hub shared in from outside it still pairs
+      const guestOnly = { ...SHARED_IN, top: { MagicDNSSuffix: undefined, CurrentTailnet: { Name: 'guest', MagicDNSSuffix: GUEST_SUFFIX } } }
+      expect(readSharedPeer(peersText(guestOnly), HOST)).toEqual({ ok: true, node: NODE, login: 'owner@example.com' })
+    })
+
+    it('with both suffixes the same, reads as before', () => {
+      const both = { CurrentTailnet: { Name: 'example', MagicDNSSuffix: SUFFIX } }
+      expect(parsePeers(peersText({ top: both }), HOST)).toEqual({ ok: true, node: NODE })
+      expect(readSharedPeer(peersText({ ...COWORKER, top: both }), HOST)).toEqual({ ok: false, reason: 'not_your_device' })
+      expect(readSharedPeer(peersText({ ...SHARED_IN, top: { ...SHARED_IN.top, CurrentTailnet: { MagicDNSSuffix: GUEST_SUFFIX } } }), HOST))
+        .toEqual({ ok: true, node: NODE, login: 'owner@example.com' })
+    })
+
+    it('a coworker in this tailnet is never shared in, whichever field names the suffix', () => {
+      for (const top of [{}, { MagicDNSSuffix: undefined, CurrentTailnet: { MagicDNSSuffix: SUFFIX } }]) {
+        expect(readSharedPeer(peersText({ ...COWORKER, top }), HOST), JSON.stringify(top)).toEqual({ ok: false, reason: 'not_your_device' })
+        expect(readSharedPeer(peersText({ ...COWORKER, top }), HOST, 'friend@example.com'), JSON.stringify(top)).toEqual({ ok: false, reason: 'not_your_device' })
+      }
+    })
+  })
+
   it('an emptied scope reads as an empty list, and a scope it cannot read as none', async () => {
     for (const [projects, scope] of [[[], []], [['@mesh'], null], ['garden', null]] as const) {
       const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: versionGuest(projects) }) })

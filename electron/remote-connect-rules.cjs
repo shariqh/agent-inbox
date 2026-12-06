@@ -161,6 +161,20 @@ function suffixFrom(json) {
   return suffixOf(isObject(status) ? status : undefined)
 }
 
+/**
+ * This tailnet's MagicDNS suffix for reading peers, or undefined when none is known: never a guess.
+ * Tailscale's ipn/ipnstate/ipnstate.go keeps it in `CurrentTailnet.MagicDNSSuffix` and marks the
+ * top-level `MagicDNSSuffix` deprecated for it. Either may be missing or empty; both, when given,
+ * must agree, and each must pass SUFFIX.
+ */
+function tailnetSuffix(status) {
+  if (status?.BackendState !== 'Running') return undefined
+  const current = isObject(status.CurrentTailnet) ? status.CurrentTailnet.MagicDNSSuffix : undefined
+  const given = [current, status.MagicDNSSuffix].filter((value) => value !== undefined && value !== null && value !== '')
+  if (given.length === 0 || !given.every((value) => typeof value === 'string' && SUFFIX.test(value) && value === given[0])) return undefined
+  return given[0]
+}
+
 /** A host is in the tailnet when it is one label in front of the suffix (inTailnet in src/mesh-config.ts). */
 function inTailnet(host, suffix) {
   return suffix !== undefined && host.slice(host.indexOf('.') + 1) === suffix
@@ -223,7 +237,9 @@ function readSharedPeer(text, host, login) {
   if (read.ok || read.reason !== 'not_in_tailnet') return login === undefined ? read : { ok: false, reason: read.ok ? 'not_in_tailnet' : read.reason }
   const status = JSON.parse(text, (key, raw, context) => (key === 'UserID' ? userIdText(raw, context) : raw))
   const no = (reason) => ({ ok: false, reason })
-  if (typeof host !== 'string' || inTailnet(host, suffixOf(status)) || !SUFFIX.test(host.slice(host.indexOf('.') + 1))) return no('not_in_tailnet')
+  // only a known suffix proves the hub is outside this tailnet; without one, a coworker's node here would pass
+  const suffix = tailnetSuffix(status)
+  if (suffix === undefined || typeof host !== 'string' || inTailnet(host, suffix) || !SUFFIX.test(host.slice(host.indexOf('.') + 1))) return no('not_in_tailnet')
   const named = (isObject(status.Peer) ? Object.values(status.Peer) : []).filter((peer) => isObject(peer) && dnsName(peer) === host)
   if (named.length === 0) return no(NO_PEER)
   if (named.length > 1) return no('duplicate_name')
@@ -252,7 +268,7 @@ function readPeers(text, host) {
   if (!isObject(self) || !untagged(self.Tags) || self.UserID === undefined) return no('tagged_self')
   const user = isObject(status.User) && Object.hasOwn(status.User, self.UserID) ? status.User[self.UserID] : null
   if (!isObject(user) || typeof user.LoginName !== 'string' || user.LoginName.toLowerCase() === PLACEHOLDER_LOGIN) return no('tagged_self')
-  if (typeof host !== 'string' || !inTailnet(host, suffixOf(status))) return no('not_in_tailnet')
+  if (typeof host !== 'string' || !inTailnet(host, tailnetSuffix(status))) return no('not_in_tailnet')
   const peers = isObject(status.Peer) ? Object.values(status.Peer) : []
   const named = peers.filter((peer) => isObject(peer) && dnsName(peer) === host)
   // PR 3b: this node's own name is the hub when the app runs on the hub itself. A node is never in

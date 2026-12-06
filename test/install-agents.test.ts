@@ -2249,7 +2249,7 @@ function normalizeTranscript(f: Fixture, text: string): string {
   for (const [from, to] of [[stableNode, '<NODE>'], [node, '<NODE>'], [realDir(f.home), '<HOME>'], [f.home, '<HOME>'], [REPO, '<REPO>']] as const) {
     out = out.split(from).join(to)
   }
-  return out.replace(/\.bak\.\d{14}\.\d+(\.\d+)?/g, '.bak.<TS>.<PID>')
+  return out.replace(/\.bak\.\d{14}\.[A-Za-z0-9]+(\.\d+)?/g, '.bak.<TS>.<PID>')
 }
 
 function describeFile(path: string): string {
@@ -4328,7 +4328,7 @@ exec "${process.execPath}" "$@"
       expect(applied.code, applied.err).toBe(0)
       const [backup, ...more] = backupsOf(f)
       expect(more).toEqual([])
-      expect(backup).toMatch(/^opencode\.json\.bak\.\d{14}\.\d+$/)
+      expect(backup).toMatch(/^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/)
       expect(readFileSync(join(opencodeDir(f), backup!), 'utf8')).toBe(REAL_SHAPE)
       expect(applied.err).toContain(`backed up → ${join(opencodeDir(f), backup!)}\n`)
       const { opencodeConfigFiles } = await import('../scripts/opencode-config.mjs')
@@ -4358,6 +4358,285 @@ exec "${process.execPath}" "$@"
         expect(unlocked(f)).toEqual(before)
       }
     })
+  })
+})
+
+// ── #715: the installer follow-ups for OpenCode ──────────────────────────────
+describe('the OpenCode installer follow-ups (#715)', () => {
+  function pinned(): Fixture {
+    const f = fixture()
+    return withEnv(f, { AGENT_INBOX_DB: join(f.home, 'ai715.db'), OPENCODE_CONFIG_DIR: '' })
+  }
+
+  it('leaves no empty OpenCode folder behind when the move into AGENTS.md fails', () => {
+    const f = pinned()
+    installOpencode(f, 'command')
+    rmSync(f.claudeFile)
+    useFakeMv(f)
+    f.env.FAIL_MV_TO = join(opencodeDir(f), 'AGENTS.md')
+
+    const result = run(f, ['--apply', '--target', 'opencode'])
+
+    expect(result.code).toBe(1)
+    expect(result.err).toContain(`install-agents: could not replace ${join(opencodeDir(f), 'AGENTS.md')}`)
+    expect(existsSync(opencodeDir(f))).toBe(false)
+    expect(existsSync(join(f.home, '.config'))).toBe(false)
+  })
+
+  describe('an unresolved {env:} or {file:} launcher', () => {
+    const entryWith = (command: string[]) => `${JSON.stringify({ mcp: { servers: { ...OTHER_SERVERS, 'agent-inbox': { type: 'local', command, codemode: false } } } }, null, 2)}\n`
+    const REFUSAL = (file: string) => `${file} has an agent-inbox entry that starts its command through an {env:} or {file:} variable, which cannot be resolved, so it cannot be told from another server's; remove it by hand, then run again`
+
+    it('is never removed by a checkout uninstall, which refuses with --target opencode and skips under all', () => {
+      const f = pinned()
+      const file = opencodeFile(f)
+      const text = entryWith(['{env:NODE_BIN}', join(REPO, 'dist', 'mcp-server.js')])
+      seed(file, text)
+
+      const only = run(f, ['--apply', '--uninstall', '--target', 'opencode'])
+      expect(only.code).toBe(1)
+      expect(only.err).toBe(`install-agents: opencode: ${REFUSAL(file)}\n`)
+      expect(only.err).not.toContain('NODE_BIN')
+
+      const all = run(f, ['--apply', '--uninstall'])
+      expect(all.code, all.err).toBe(0)
+      expect(count(all.err, `opencode: ${REFUSAL(file)}; skipped\n`)).toBe(1)
+      expect(readFileSync(file, 'utf8')).toBe(text)
+    })
+
+    it('is still replaced by --force, and kept without it', () => {
+      const f = pinned()
+      const file = opencodeFile(f)
+      seed(file, entryWith(['{env:NODE_BIN}', join(REPO, 'dist', 'mcp-server.js')]))
+
+      const forced = run(f, ['--apply', '--force', '--target', 'opencode'])
+
+      expect(forced.code, forced.err).toBe(0)
+      expect(readJson(file).mcp!.servers).toEqual({ ...OTHER_SERVERS, 'agent-inbox': entryFor(f) })
+    })
+
+    for (const [name, path] of [['{env:}', '{env:HOME}/mcp-server.js'], ['{file:}', '{file:/etc/passwd}/mcp-server.js']] as const) {
+      it(`refuses a new absolute MCP server path containing ${name}, without echoing it`, () => {
+        const f = pinned()
+        installOpencode(f)
+        const entry = join(f.home, path)
+        seed(entry, 'process.exit(0)\n')
+        f.env.AGENT_INBOX_MCP_ENTRY = entry
+        const REASON = 'opencode: the Node or MCP server path contains an {env:} or {file:} variable, which opencode would substitute; use a path without one'
+
+        const only = run(f, ['--apply', '--target', 'opencode'])
+        expect(only.code).toBe(1)
+        expect(only.err).toBe(`install-agents: ${REASON}\n`)
+        expect(existsSync(opencodeFile(f))).toBe(false)
+
+        const all = run(f, ['--apply'])
+        expect(all.code, all.err).toBe(0)
+        expect(count(all.err, `opencode: ${REASON.slice('opencode: '.length)}; skipped\n`)).toBe(1)
+        expect(existsSync(opencodeFile(f))).toBe(false)
+      })
+    }
+  })
+
+  it('makes the dated copy of the config readable by its owner only, whatever the config\'s own mode', () => {
+    const f = pinned()
+    seed(opencodeFile(f), REAL_SHAPE, 0o644)
+
+    const result = run(f, ['--apply', '--target', 'opencode'])
+
+    expect(result.code, result.err).toBe(0)
+    const [backup] = readdirSync(opencodeDir(f)).filter((name) => name.includes('.bak.'))
+    expect(statSync(join(opencodeDir(f), backup!)).mode & 0o777).toBe(0o600)
+    expect(statSync(opencodeFile(f)).mode & 0o777).toBe(0o644)
+  })
+
+  describe('the dated copy of the config (rounds 1 and 2 of the #720 review)', () => {
+    const backups = (f: Fixture): string[] => readdirSync(opencodeDir(f)).filter((name) => name.includes('.bak.'))
+    const realMktemp = '/usr/bin/mktemp'
+
+    // mktemp makes a new regular file at 0600 under a name nobody holds, so nothing at a predictable name matters
+    it('is a fresh file at 0600 from the moment it exists, whatever sits at a name the installer might guess', () => {
+      const f = pinned()
+      const dir = opencodeDir(f)
+      seed(opencodeFile(f), REAL_SHAPE, 0o644)
+      writeFileSync(join(f.fakebin, 'mktemp'), `#!/bin/sh
+out="$(${realMktemp} "$@")" || exit
+case "$out" in *.bak.*) ls -ld "$out" > "$INSTALL_STATE/bak-at-creation" ;; esac
+echo "$out"
+`)
+      chmodSync(join(f.fakebin, 'mktemp'), 0o755)
+      // a pipe, which no reader opens, at every name the old scheme could pick
+      writeFileSync(join(f.fakebin, 'date'), `#!/bin/sh
+case "$1" in +%Y%m%d%H%M%S) ;; *) exec /bin/date "$@" ;; esac
+stamp=20260101000000
+for p in "$PPID" "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; do [ -n "$p" ] && /usr/bin/mkfifo "${dir}/opencode.json.bak.$stamp.$p" 2>/dev/null; done
+echo $stamp
+`)
+      chmodSync(join(f.fakebin, 'date'), 0o755)
+
+      const result = spawnSync('bash', [SCRIPT, '--apply', '--target', 'opencode'], { encoding: 'utf8', env: f.env, timeout: 60_000 })
+
+      expect(result.status, result.stderr).toBe(0)
+      const names = backups(f)
+      const fifos = names.filter((name) => lstatSync(join(dir, name)).isFIFO())
+      const regular = names.filter((name) => lstatSync(join(dir, name)).isFile())
+      expect(fifos.length).toBeGreaterThanOrEqual(1)
+      expect(regular).toHaveLength(1)
+      expect(regular[0]).toMatch(/^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/)
+      expect(readFileSync(join(dir, regular[0]!), 'utf8')).toBe(REAL_SHAPE)
+      expect(statSync(join(dir, regular[0]!)).mode & 0o777).toBe(0o600)
+      expect(readFileSync(join(f.state, 'bak-at-creation'), 'utf8')).toMatch(/^-rw-------[@.]? /)
+      expect(result.stderr).toContain(`backed up → ${join(dir, regular[0]!)}\n`)
+    })
+
+    it('is skipped with a warning when no private file can be made, and the run still succeeds', () => {
+      const f = pinned()
+      seed(opencodeFile(f), REAL_SHAPE, 0o644)
+      writeFileSync(join(f.fakebin, 'mktemp'), `#!/bin/sh\ncase "$*" in *.bak.*) exit 1 ;; esac\nexec ${realMktemp} "$@"\n`)
+      chmodSync(join(f.fakebin, 'mktemp'), 0o755)
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code, result.err).toBe(0)
+      expect(result.err).toContain('install-agents: warning: could not make a private copy of the opencode config; no backup was written\n')
+      expect(readJson(opencodeFile(f)).mcp!.servers!['agent-inbox']).toEqual(entryFor(f))
+      expect(backups(f)).toEqual([])
+    })
+  })
+
+  it('prints a warning from the helper only after the commit, so a closed pipe cannot roll a published config back', async () => {
+    const f = pinned()
+    installOpencode(f)
+    const node = join(f.home, 'warning-node')
+    writeFileSync(node, `#!/bin/sh
+case "$1" in *opencode-config.mjs) if [ "$2" = set ]; then
+  touch "$INSTALL_STATE/set.paused"
+  while [ ! -f "$INSTALL_STATE/mv.release" ]; do sleep 0.05; ${boundedWait(20)}; done
+  "${process.execPath}" "$@" || exit
+  echo "warning: test leftover" >&2
+  exit 0
+fi ;; esac
+exec "${process.execPath}" "$@"
+`)
+    chmodSync(node, 0o755)
+    f.env.AGENT_INBOX_NODE = node
+    const installer = startInstaller(f, ['--apply'])
+    let exit: Exit
+    try {
+      await waitFor(join(f.state, 'set.paused'), 20_000)
+      await closeParentPipes(installer.child)
+      release(f)
+      exit = await installer.exited
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(exit).toEqual({ code: 141, signal: null })
+    expect(readJson(opencodeFile(f)).mcp!.servers).toHaveProperty('agent-inbox')
+    expect(managedBlock(readFileSync(f.claudeFile, 'utf8'))).toContain('agent-inbox')
+    expect(readFileSync(f.copilotFile, 'utf8')).toContain(BEGIN)
+    expect(existsSync(join(f.state, 'claude'))).toBe(true)
+  }, SIGNAL_ROLLBACK_TIMEOUT_MS)
+
+  describe('folders this run creates (round 1 of the #720 review)', () => {
+    function failingMove(f: Fixture): string {
+      installOpencode(f, 'command')
+      rmSync(f.claudeFile)
+      useFakeMv(f)
+      const agents = join(f.env.XDG_CONFIG_HOME!, 'opencode', 'AGENTS.md')
+      f.env.FAIL_MV_TO = agents
+      return agents
+    }
+
+    it('takes back no folder that another process created first', () => {
+      const f = pinned()
+      failingMove(f)
+      const raced = join(opencodeDir(f))
+      writeFileSync(join(f.fakebin, 'mkdir'), `#!/bin/sh
+for arg in "$@"; do last="$arg"; done
+if [ "$last" = "\${RACE_DIR:-}" ] && [ ! -d "$last" ]; then /bin/mkdir "$last"; exit 1; fi
+exec /bin/mkdir "$@"
+`)
+      chmodSync(join(f.fakebin, 'mkdir'), 0o755)
+      f.env.RACE_DIR = raced
+
+      run(f, ['--apply', '--target', 'opencode'])
+
+      expect(existsSync(raced)).toBe(true)
+      expect(existsSync(join(f.home, '.config'))).toBe(true)
+    })
+
+    it('never treats a line break in a folder name as two folders', () => {
+      const f = pinned()
+      const bystander = join(f.home, 'a')
+      mkdirSync(bystander)
+      const xdg = `${bystander}\nb`
+      f.env.XDG_CONFIG_HOME = xdg
+      installOpencode(f, 'command')
+      rmSync(f.claudeFile)
+      useFakeMv(f)
+      f.env.FAIL_MV_TO = join(xdg, 'opencode', 'AGENTS.md')
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code).toBe(1)
+      expect(existsSync(bystander)).toBe(true)
+      expect(existsSync(xdg)).toBe(false)
+    })
+  })
+
+  it('does not print a {file:} MCP server path that does not exist', () => {
+    const f = pinned()
+    installOpencode(f)
+    f.env.AGENT_INBOX_MCP_ENTRY = join(f.home, '{file:/secret/token}', 'nowhere.js')
+
+    for (const args of [[], ['--apply', '--target', 'opencode']]) {
+      const result = run(f, args)
+
+      expect(result.code).toBe(1)
+      expect(result.err).not.toContain('{file:')
+      expect(result.err).not.toContain('/secret/token')
+      expect(result.err).toContain('is missing — run')
+    }
+  })
+
+  // the ACL is read last, just before the helper edits: a config that gains one while the installer works is caught
+  // there, and a run that will not call the helper does not look
+  it('checks for an access control list just before the edit, not before the entry is judged', () => {
+    const f = pinned()
+    const file = opencodeFile(f)
+    seed(file, REAL_SHAPE)
+    const user = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim()
+    const setAcl = process.platform === 'darwin' ? ['/bin/chmod', '+a', `user:${user} allow read`] : ['setfacl', '-m', `u:${user}:r`]
+    const probe = join(f.tmp, 'ai715-acl-probe')
+    writeFileSync(probe, '')
+    if (spawnSync(setAcl[0]!, [...setAcl.slice(1), probe]).status !== 0) return // no way to set an ACL on this runner
+    writeFileSync(join(f.fakebin, 'ls'), `#!/bin/sh
+if [ "$1" = -lde ]; then
+  n=$(cat "$INSTALL_STATE/ls.count" 2>/dev/null || echo 0)
+  echo $((n + 1)) > "$INSTALL_STATE/ls.count"
+  if [ "$n" = 1 ]; then ${setAcl.map((word) => `'${word}'`).join(' ')} "$2"; fi
+fi
+exec /bin/ls "$@"
+`)
+    chmodSync(join(f.fakebin, 'ls'), 0o755)
+    const checks = (): number => Number(readFileSync(join(f.state, 'ls.count'), 'utf8'))
+    const entry = readJson(file)
+    entry.mcp!.servers!['agent-inbox'] = entryFor(f)
+    seed(file, `${JSON.stringify(entry, null, 2)}\n`)
+
+    // already registered: the helper is never called, so the second look does not happen
+    const kept = run(f, ['--apply', '--target', 'opencode'])
+    expect(kept.code, kept.err).toBe(0)
+    expect(kept.err).toContain('opencode: agent-inbox MCP is already registered (use --force to replace it)')
+    expect(checks()).toBe(1)
+
+    // replacing it: the look just before the edit finds the ACL, and nothing is written
+    const before = readFileSync(file, 'utf8')
+    writeFileSync(join(f.state, 'ls.count'), '0\n')
+    const forced = run(f, ['--apply', '--force', '--target', 'opencode'])
+    expect(forced.code).toBe(1)
+    expect(forced.err).toContain(`install-agents: opencode: ${file} has an access control list, which rewriting it would drop`)
+    expect(readFileSync(file, 'utf8')).toBe(before)
   })
 })
 

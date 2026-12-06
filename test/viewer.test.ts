@@ -60,6 +60,11 @@ describe('viewer api', () => {
     expect(body.agentInstallCommand).toContain('npm run install:agents -- --apply')
     expect(body.claudeInstallCommand).toContain('--target claude')
     expect(body.copilotInstallCommand).toContain('--target copilot')
+    expect(body.opencodeInstallCommand).toContain('--target opencode')
+    // the entry opencode's installer writes, for the person who edits opencode.json by hand (#708)
+    expect(JSON.parse(body.opencodeConfig)).toEqual({
+      mcp: { servers: { 'agent-inbox': { type: 'local', command: [expect.any(String), expect.stringContaining('mcp-server.js')], codemode: false, protocol: 'legacy' } } },
+    })
     expect(body.snippet).toContain('flag')          // the reporting snippet text
     expect(body.snippet).toContain('board_upsert')
     // the Setup pane serves docs/reporting-snippet.md verbatim, so the shipped
@@ -281,6 +286,13 @@ describe('viewer api', () => {
       const installed = release.install()
       expect((await agents()).hooksCommand)
         .toBe(`bash '${join(installed, 'scripts', 'install-hooks.sh')}' --apply`)
+
+      // the manual way, once the runtime is installed: opencode's entry names that runtime's Node and server (#708)
+      const setup = await (await app.request('/api/setup')).json()
+      expect(setup.opencodeInstallCommand).toContain('--target opencode')
+      expect(setup.opencodeInstallCommand).toContain('--runtime-source')
+      expect(JSON.parse(setup.opencodeConfig).mcp.servers['agent-inbox'].command)
+        .toEqual([join(installed, 'bin', 'node'), join(installed, 'dist', 'mcp-server.js')])
 
       // a release whose payload Setup cannot install offers no update
       const noPayload = releaseRuntime('2.0.0', { hostPayload: false })

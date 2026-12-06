@@ -2,11 +2,12 @@
 // (issue #706): which files, JSONC, and the registration check the installer's
 // ownership gate asks (`runtime-config.mjs registration --host opencode`).
 // What each file does to the prune gate is in runtime-uses.ts's shared cases.
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { isOpencodeConfigFile, opencodeConfigFiles, opencodeEnvProblems, opencodeLauncherPaths, opencodeSystemDirectory, parseJsonc } from '../scripts/opencode-config.mjs'
+import { isOpencodeConfigFile, opencodeConfigFiles, opencodeConfigSources, opencodeEnvProblems, opencodeLauncherPaths, opencodeSystemDirectory, parseJsonc } from '../scripts/opencode-config.mjs'
 import { hooksHome, installRuntime } from './hooks-runtime.js'
 import { commentedOpencode, opencodeServers } from './runtime-uses.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -51,6 +52,25 @@ describe('opencode\'s config files', () => {
     expect(files).toEqual(expect.arrayContaining([...json(join(root, 'project', 'prj_a')), ...json(join(root, 'project', 'prj_b'))]))
   })
 
+  it('name each folder that cannot be told about, by path and fixed kind, and nothing that is simply not there', () => {
+    const real = scratchDir('opencode-home-')
+    expect(opencodeConfigSources(real, {}, 'linux').problems).toEqual([])
+    const root = join(real, '.config', 'opencode')
+    mkdirSync(join(root, 'project', 'prj_a'), { recursive: true })
+    writeFileSync(join(root, '.opencode'), 'not a folder')
+    expect(opencodeConfigSources(real, {}, 'linux').problems).toEqual([{ file: join(root, '.opencode'), reason: 'is not a folder' }])
+    if (process.getuid?.() !== 0) {
+      chmodSync(join(root, 'project'), 0o111)
+      try {
+        const sources = opencodeConfigSources(real, {}, 'linux')
+        expect(sources.problems).toContainEqual({ file: join(root, 'project'), reason: 'is unreadable (EACCES)' })
+        expect(sources.files.some((file) => file.includes('prj_a'))).toBe(false)
+      } finally {
+        chmodSync(join(root, 'project'), 0o755)
+      }
+    }
+  })
+
   it('leave out an empty variable, which opencode takes as unset', () => {
     expect(opencodeConfigFiles('/Users/me', { XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '' }, 'linux')).toHaveLength(6)
     expect(opencodeEnvProblems({ XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '' })).toEqual([])
@@ -69,6 +89,26 @@ describe('opencode\'s config files', () => {
     expect(isOpencodeConfigFile('/x/opencode.json')).toBe(true)
     expect(isOpencodeConfigFile('/x/opencode.json.bak')).toBe(false)
     expect(isOpencodeConfigFile('/x/mcp-config.json')).toBe(false)
+  })
+})
+
+// a runtime folder that is there but cannot be stat'ed could be what a symlinked launcher leads into
+describe.skipIf(process.getuid?.() === 0)('scanRuntimeReferences over a runtime root that cannot be searched (#706)', () => {
+  it('is unknown, naming the folder, rather than missing the identity of the runtime', async () => {
+    const config = (await import(pathToFileURL(CONFIG_CLI).href)) as {
+      scanRuntimeReferences(o: { runtimeRoot: string; runtimeIds: string[]; files: string[] }): { unknown: Array<{ file: string; reason: string }>; uses: Map<string, unknown> }
+    }
+    const root = scratchDir('opencode-root-')
+    mkdirSync(join(root, 'rt-1'))
+    chmodSync(root, 0o444)
+    try {
+      const scan = config.scanRuntimeReferences({ runtimeRoot: root, runtimeIds: ['rt-1'], files: [] })
+      expect(scan.unknown).toEqual([{ file: join(root, 'rt-1'), reason: 'is unreadable (EACCES)' }])
+    } finally {
+      chmodSync(root, 0o755)
+    }
+    // a runtime that is simply not there is nothing to be told apart
+    expect(config.scanRuntimeReferences({ runtimeRoot: root, runtimeIds: ['rt-2'], files: [] }).unknown).toEqual([])
   })
 })
 

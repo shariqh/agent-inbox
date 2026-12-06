@@ -4,6 +4,7 @@ type Env = Record<string, string | undefined>
 export function opencodeSystemDirectory(platform?: NodeJS.Platform, env?: Env): string
 export function opencodeEnvProblems(env?: Env): Array<{ file: string; reason: string }>
 export function opencodeGlobalDirectories(home: string, env?: Env): string[]
+export function opencodeConfigSources(home: string, env?: Env, platform?: NodeJS.Platform): { files: string[]; problems: Array<{ file: string; reason: string }> }
 export function opencodeConfigFiles(home: string, env?: Env, platform?: NodeJS.Platform): string[]
 export function isOpencodeConfigFile(path: string): boolean
 export function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string }

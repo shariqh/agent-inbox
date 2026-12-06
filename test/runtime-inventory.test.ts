@@ -222,6 +222,23 @@ describe('readRuntimes agrees with the prune gate (#294)', () => {
     expect(viewerAnswer(plain)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'unused' }] })
   })
 
+  it.skipIf(process.getuid?.() === 0)('opencode\'s project folder that cannot be listed, with a config in it that uses the runtime', () => {
+    const h = hooksHome()
+    const old = installRuntime(h, OLD)
+    const folder = join(h.home, '.config', 'opencode', 'project')
+    writeJson(join(folder, 'prj_abc123', 'opencode.json'), opencodeServers([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    chmodSync(folder, 0o111)
+    try {
+      agree(h)
+      expect(viewerAnswer(h)).toEqual({ state: 'unknown', why: `${folder.replace(h.home, '~')} is unreadable (EACCES)` })
+      expect(read(h).entries.map((e) => e.status)).toEqual(['unchecked'])
+    } finally {
+      chmodSync(folder, 0o755)
+    }
+    agree(h)
+    expect(viewerAnswer(h)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'used', usedBy: ['OpenCode'] }] })
+  })
+
   // opencode resolves a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR from its own working directory: nothing can be offered
   it('a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR, and an absolute OPENCODE_CONFIG_DIR', () => {
     const plain = hooksHome()

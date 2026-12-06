@@ -31,9 +31,9 @@
 // A file that cannot be read is named by its path and a fixed kind, never by
 // the parser's or the file system's own text (#337): the file can hold other
 // MCP servers' API tokens. Only the count of parse errors is looked at.
-import { readdirSync } from 'node:fs'
+import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
 export const OPENCODE_CONFIG_NAMES = ['opencode.json', 'opencode.jsonc']
 const NESTED_DIRECTORY = '.opencode'
@@ -71,27 +71,94 @@ export function opencodeGlobalDirectories(home, env = process.env) {
 
 const namesIn = (directory) => OPENCODE_CONFIG_NAMES.map((name) => join(directory, name))
 
+// A failed read in fixed words: its error code and nothing else (#337).
+function unreadable(err) {
+  const code = err?.code
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? `is unreadable (${code})` : 'is unreadable'
+}
+
+// The deepest entry on `path`'s way down that is a symlink whose target is gone, or null.
+function danglingLink(path) {
+  let current = path
+  for (;;) {
+    let entry
+    try {
+      entry = lstatSync(current)
+    } catch {
+      const parent = dirname(current)
+      if (parent === current) return null
+      current = parent
+      continue
+    }
+    if (!entry.isSymbolicLink()) return null
+    try {
+      statSync(current)
+      return null
+    } catch {
+      return current
+    }
+  }
+}
+
+// Why `directory` cannot be told about, in fixed words; null for a folder, or for one that is simply not there.
+function directoryProblem(directory) {
+  try {
+    return statSync(directory).isDirectory() ? null : 'is not a folder'
+  } catch (err) {
+    if (err?.code !== 'ENOENT') return unreadable(err)
+    const link = danglingLink(directory)
+    return link === null ? null : `cannot be read: ${link} is a symlink to something that is not there`
+  }
+}
+
+// The folder names in `directory`, or why that cannot be told; a folder that is not there has none.
+function listProblem(directory) {
+  try {
+    return { names: readdirSync(directory).sort() }
+  } catch (err) {
+    if (err?.code !== 'ENOENT') return { problem: unreadable(err) }
+    const link = danglingLink(directory)
+    return link === null ? { names: [] } : { problem: `cannot be read: ${link} is a symlink to something that is not there` }
+  }
+}
+
 /**
  * Every file opencode's global and system config can load, under `home` and in
- * `env`. Each global directory is read, though opencode uses one: the process
- * that asks and opencode can see different environments, and reading more only
+ * `env`, and `problems`: each {file, reason} for a global folder opencode could
+ * load config from that cannot be told about. Only a folder that is not there
+ * is nothing; any other failure to stat or list one (EACCES, ENOTDIR, ELOOP, a
+ * link to nothing) is a problem, because the config opencode finds there could
+ * be the one that uses a runtime. A project folder that cannot be listed is
+ * one such: opencode opens a project's folder by its id, which this cannot know.
+ *
+ * Each global directory is read, though opencode uses one: the process that
+ * asks and opencode can see different environments, and reading more only
  * keeps more. Project folders under a global directory (an experimental
  * overlay) are listed as they are on disk.
  */
-export function opencodeConfigFiles(home, env = process.env, platform = process.platform) {
+export function opencodeConfigSources(home, env = process.env, platform = process.platform) {
   const files = []
+  const problems = []
   for (const root of opencodeGlobalDirectories(home, env)) {
     files.push(...namesIn(root), ...namesIn(join(root, NESTED_DIRECTORY)))
-    let projects = []
-    try {
-      projects = readdirSync(join(root, 'project')).sort()
-    } catch {
-      // no overlay folders, or none that can be listed: nothing to name
+    const folders = [root, join(root, NESTED_DIRECTORY)]
+    const broken = folders.map((folder) => ({ file: folder, reason: directoryProblem(folder) })).filter((one) => one.reason !== null)
+    problems.push(...broken)
+    if (broken.some((one) => one.file === root)) continue
+    const projects = listProblem(join(root, 'project'))
+    if ('problem' in projects) {
+      problems.push({ file: join(root, 'project'), reason: projects.problem })
+      continue
     }
-    for (const project of projects) files.push(...namesIn(join(root, 'project', project)))
+    for (const project of projects.names) files.push(...namesIn(join(root, 'project', project)))
   }
   files.push(...namesIn(opencodeSystemDirectory(platform, env)))
-  return [...new Set(files)]
+  return { files: [...new Set(files)], problems }
+}
+
+/** Every file opencode's global and system config can load (opencodeConfigSources). */
+export function opencodeConfigFiles(home, env = process.env, platform = process.platform) {
+  return opencodeConfigSources(home, env, platform).files
 }
 
 /** Is `path` named like one of opencode's config files? */

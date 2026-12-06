@@ -60,7 +60,7 @@ import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { DEFAULT_MANIFEST_FILE, isMainModule, readManifestFile, verifyPayload } from './runtime-payload.mjs'
-import { NOT_VALID_JSON, isOpencodeConfigFile, opencodeConfigFiles, opencodeEnvProblems, opencodeLauncherPaths, parseJsonc } from './opencode-config.mjs'
+import { NOT_VALID_JSON, isOpencodeConfigFile, opencodeConfigFiles, opencodeConfigSources, opencodeEnvProblems, opencodeLauncherPaths, parseJsonc } from './opencode-config.mjs'
 import { PINS_DIR, pinLabel, processIdentities, runtimePins, sweepStalePins } from './runtime-pins.mjs'
 
 /** Resolve a path to its real, canonical filesystem identity, or null if it cannot be resolved (missing, unreadable, a loop). */
@@ -420,9 +420,9 @@ function stringValues(value) {
   return out
 }
 
-/** Is `value` a launcher's command: a string, or opencode's non-empty array of strings? */
+/** Is `value` a launcher's command: a string, or opencode's array holding strings (one with another kind of item is no command opencode runs, but its strings still count)? */
 function isCommand(value) {
-  return typeof value === 'string' || (Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string'))
+  return typeof value === 'string' || (Array.isArray(value) && value.some((item) => typeof item === 'string'))
 }
 
 /** Every launcher in a parsed config: any object whose `command` is a string or an array of strings, wherever it sits. */
@@ -490,8 +490,18 @@ export function scanRuntimeReferences({ runtimeRoot, runtimeIds, files, home = n
   const uses = new Map()
   const unknown = []
   const checked = []
-  // a place opencode's own environment moves its config to that this cannot look in
-  for (const { file, reason } of env === null ? [] : opencodeEnvProblems(env)) {
+  // a runtime folder (or the root) that is there but cannot be told apart by identity could be what a symlinked launcher leads into
+  for (const path of [runtimeRoot, ...runtimeIds.map((id) => join(runtimeRoot, id))]) {
+    const code = statError(path)
+    if (code !== null && !isAbsence(code)) {
+      const reason = unreadable({ code })
+      unknown.push({ file: path, reason })
+      checked.push({ file: path, status: 'unknown', reason })
+    }
+  }
+  // a place opencode's own environment moves its config to that this cannot look in, and a folder of its config that cannot be listed
+  const moved = env === null ? [] : [...opencodeEnvProblems(env), ...(home === null ? [] : opencodeConfigSources(home, env).problems)]
+  for (const { file, reason } of moved) {
     unknown.push({ file, reason })
     checked.push({ file, status: 'unknown', reason })
   }

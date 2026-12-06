@@ -147,6 +147,16 @@ export const USE_SHAPES: Array<[string, UseShape]> = [
       value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/env', 'dist/mcp-server.js'], cwd: launch } } } },
     }
   }],
+  // opencode runs no such command, but its strings still lead somewhere: reading more only keeps more
+  ['an opencode command array that also holds a number', (dir, home) => {
+    mkdirSync(join(home, 'aliases'))
+    symlinkSync(join(dir, 'bin', 'node'), join(home, 'aliases', 'inbox-node'))
+    return {
+      file: configFiles(home).opencode,
+      label: 'OpenCode',
+      value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: [join(home, 'aliases', 'inbox-node'), '/opt/x/server.js', 5] } } } },
+    }
+  }],
   ['an opencode registration in the older mcp.<name> layout', (dir, home) => ({
     file: configFiles(home).opencode,
     label: 'OpenCode',
@@ -305,6 +315,32 @@ export const UNREADABLE_CONFIGS: Array<[string, (home: string) => string, string
     writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['bin/node', '/opt/x/server.js'] } } } })
     return configFiles(home).opencode
   }, 'starts its command by a relative path and has no absolute cwd'],
+  // a project folder opencode can open by id but this cannot list could hold the config that uses a runtime (#706)
+  ...(process.getuid?.() === 0 ? [] : [[
+    'has an opencode project folder that cannot be listed',
+    (home: string) => {
+      const folder = join(home, '.config', 'opencode', 'project')
+      writeJson(join(folder, 'prj_abc123', 'opencode.json'), opencodeServers(['/opt/gone/bin/node', '/opt/gone/dist/mcp-server.js']))
+      chmodSync(folder, 0o111)
+      return folder
+    },
+    'is unreadable (EACCES)',
+  ] as [string, (home: string) => string, string]]),
+  ['has an opencode folder that is a file', (home) => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true })
+    writeFileSync(join(home, '.config', 'opencode', '.opencode'), 'not a folder')
+    return join(home, '.config', 'opencode', '.opencode')
+  }, 'is not a folder'],
+  ['has an opencode project folder that is a file', (home) => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true })
+    writeFileSync(join(home, '.config', 'opencode', 'project'), 'not a folder')
+    return join(home, '.config', 'opencode', 'project')
+  }, 'is unreadable (ENOTDIR)'],
+  ['has an opencode project folder that is a link to nothing', (home) => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true })
+    symlinkSync(join(home, 'unmounted', 'project'), join(home, '.config', 'opencode', 'project'))
+    return join(home, '.config', 'opencode', 'project')
+  }, 'is a symlink to something that is not there'],
   ['is a directory', (home) => {
     mkdirSync(configFiles(home).settings, { recursive: true })
     return configFiles(home).settings

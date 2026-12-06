@@ -44,6 +44,7 @@ import {
   USE_SHAPES,
   writeUse,
   commentedOpencode,
+  opencodeServers,
   opencodeXdgFiles,
   writeJson,
   writePrivate,
@@ -215,6 +216,32 @@ describe('what counts as using a runtime (#294)', () => {
     expect(references(withXdg, old.runtimeId).status).toBe('referenced')
     // not named by this environment: only ~/.config is read
     expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'unused' })
+  })
+
+  // opencode opens a project's folder by its id, so a project folder that is searchable but cannot be listed
+  // may hold the config that uses a runtime: nothing is removed, and the folder is named, never its contents
+  it.skipIf(process.getuid?.() === 0)('removes nothing when opencode\'s project folder cannot be listed, though a config in it uses the runtime', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const folder = join(f.h.home, '.config', 'opencode', 'project')
+    writeJson(join(folder, 'prj_abc123', 'opencode.json'), opencodeServers([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    chmodSync(folder, 0o111)
+    try {
+      const verdicts = unused(f)
+      expect(verdicts).toMatchObject({ status: 'unknown', runtimes: [] })
+      expect(verdicts.reason).toContain(`${folder} is unreadable (EACCES)`)
+      expect(references(f, old.runtimeId).status).toBe('unknown')
+      const applied = prune(f, ['--apply'])
+      expect(applied.status).toBe(1)
+      expect(applied.stderr).toContain(`${folder} is unreadable (EACCES)`)
+      expect(applied.stderr).toContain('Nothing was removed')
+      expect(runtimes(f.h)).toEqual([old.runtimeId])
+      expect(prune(f).stdout).not.toContain('Would remove')
+    } finally {
+      chmodSync(folder, 0o755)
+    }
+    // listable again, the config is read and keeps the runtime
+    expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: ['OpenCode'] })
   })
 
   // opencode takes OPENCODE_CONFIG_DIR as its whole global folder, and resolves a relative one

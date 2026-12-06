@@ -115,24 +115,50 @@ function opencodeSystemDirectory(env: NodeJS.ProcessEnv): string {
   return '/etc/opencode'
 }
 
-function opencodeConfigFiles(home: string, env: NodeJS.ProcessEnv): string[] {
+// a folder that cannot be told about, in fixed words: null for a folder, or for one that is simply not there
+function directoryProblem(directory: string, home: string): string | null {
+  try {
+    return statSync(directory).isDirectory() ? null : 'is not a folder'
+  } catch (err) {
+    if (errorCode(err) !== 'ENOENT') return unreadable(err)
+    const link = danglingLink(directory)
+    return link === null ? null : `cannot be read: ${shown(link, home)} is a symlink to something that is not there`
+  }
+}
+
+// opencodeConfigSources in scripts/opencode-config.mjs: the files, and each folder of opencode's global config that cannot be told about
+function opencodeConfigSources(home: string, env: NodeJS.ProcessEnv): { files: string[]; problems: Array<{ file: string; reason: string }> } {
   const roots = [join(home, '.config', 'opencode')]
   if (isSet(env['XDG_CONFIG_HOME']) && isAbsolute(env['XDG_CONFIG_HOME'])) roots.push(join(env['XDG_CONFIG_HOME'], 'opencode'))
   if (isSet(env['OPENCODE_CONFIG_DIR']) && isAbsolute(env['OPENCODE_CONFIG_DIR'])) roots.push(env['OPENCODE_CONFIG_DIR'])
   const namesIn = (directory: string) => OPENCODE_CONFIG_NAMES.map((name) => join(directory, name))
   const files: string[] = []
+  const problems: Array<{ file: string; reason: string }> = []
   for (const root of new Set(roots)) {
     files.push(...namesIn(root), ...namesIn(join(root, '.opencode')))
-    let projects: string[] = []
+    const broken = [root, join(root, '.opencode')].flatMap((folder) => {
+      const reason = directoryProblem(folder, home)
+      return reason === null ? [] : [{ file: folder, reason }]
+    })
+    problems.push(...broken)
+    if (broken.some((one) => one.file === root)) continue
+    const projectFolder = join(root, 'project')
+    let projects: string[]
     try {
-      projects = readdirSync(join(root, 'project')).sort()
-    } catch {
-      // no overlay folders, or none that can be listed
+      projects = readdirSync(projectFolder).sort()
+    } catch (err) {
+      if (errorCode(err) !== 'ENOENT') {
+        problems.push({ file: projectFolder, reason: unreadable(err) })
+        continue
+      }
+      const link = danglingLink(projectFolder)
+      if (link !== null) problems.push({ file: projectFolder, reason: `cannot be read: ${shown(link, home)} is a symlink to something that is not there` })
+      continue
     }
-    for (const project of projects) files.push(...namesIn(join(root, 'project', project)))
+    for (const project of projects) files.push(...namesIn(join(projectFolder, project)))
   }
   files.push(...namesIn(opencodeSystemDirectory(env)))
-  return [...new Set(files)]
+  return { files: [...new Set(files)], problems }
 }
 
 const VARIABLE = /\{(?:env|file):/
@@ -166,7 +192,7 @@ export function referenceFiles(home: string, env: NodeJS.ProcessEnv = process.en
     join(home, '.copilot', 'mcp-config.json'),
     join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
     join(home, '.config', 'Claude', 'claude_desktop_config.json'),
-    ...opencodeConfigFiles(home, env),
+    ...opencodeConfigSources(home, env).files,
   ]
 }
 
@@ -337,9 +363,9 @@ function stringValues(value: unknown): string[] {
   return out
 }
 
-// a launcher's command: a string, or opencode's non-empty array of strings
+// a launcher's command: a string, or opencode's array holding strings
 function isCommand(value: unknown): boolean {
-  return typeof value === 'string' || (Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string'))
+  return typeof value === 'string' || (Array.isArray(value) && value.some((item) => typeof item === 'string'))
 }
 
 function findLaunchers(value: unknown): Array<Record<string, unknown>> {
@@ -462,8 +488,13 @@ function namedUses(texts: string[], { runtimes, home }: Scan, use: (id: string) 
 function scanUses(home: string, runtimeRoot: string, ids: string[], meshDirs: string[], env: NodeJS.ProcessEnv): { uses: Map<string, Set<string>> } | { unreadable: string; reason: string } {
   const scan: Scan = { runtimes: ids.map((id) => ({ id, identity: identityOf(join(runtimeRoot, id)) })), rootIdentity: identityOf(runtimeRoot), home, budget: { paths: 0 } }
   const uses = new Map<string, Set<string>>()
+  // a runtime folder (or the root) that is there but cannot be told apart by identity could be what a symlinked launcher leads into
+  for (const path of [runtimeRoot, ...ids.map((id) => join(runtimeRoot, id))]) {
+    const code = statError(path)
+    if (code !== null && !isAbsence(code)) return { unreadable: path, reason: unreadable({ code }) }
+  }
   const tooMany = `names more than ${MAX_LAUNCHER_PATHS} paths in its launchers, too many to check`
-  const [moved] = opencodeEnvProblems(env)
+  const [moved] = [...opencodeEnvProblems(env), ...opencodeConfigSources(home, env).problems]
   if (moved) return { unreadable: moved.file, reason: moved.reason }
   for (const file of referenceFiles(home, env)) {
     const config = readConfig(file, home)

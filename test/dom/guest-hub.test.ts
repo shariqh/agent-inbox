@@ -12,7 +12,11 @@ import { scratchDir } from '../scratch.js'
 useDomTest()
 
 let db: Database.Database | null = null
-afterEach(() => { db?.close(); db = null })
+afterEach(() => {
+  db?.close()
+  db = null
+  Reflect.deleteProperty(window, 'agentInboxDesk')
+})
 
 const AGENT = { stream: '', agent: 'claude-code' }
 
@@ -21,13 +25,20 @@ async function bootGuest(d: Database.Database, first: string[]) {
   const home = scratchDir('guest-hub-home-')
   let viewer = createViewer(d, { agentHome: home, scope: first })
   const urls: string[] = []
+  // while this Mac's main checks the hub again it sends no device header, and the hub refuses
+  let withheld = false
   await bootApp(d, {
     interceptFetch: async (input, init) => {
       urls.push(String(input))
+      if (withheld && String(input) === '/api/version') return new Response('Forbidden', { status: 403 })
       return await viewer.request(String(input), init)
     },
   })
-  return { urls, share(projects: string[]) { viewer = createViewer(d, { agentHome: home, scope: projects }) } }
+  return {
+    urls,
+    share(projects: string[]) { viewer = createViewer(d, { agentHome: home, scope: projects }) },
+    withhold(on: boolean) { withheld = on },
+  }
 }
 
 describe('a hub that shares some projects with this Mac (#701)', () => {
@@ -55,6 +66,45 @@ describe('a hub that shares some projects with this Mac (#701)', () => {
     await pollTick()
     await settle()
     expect(versions()).toBe(before + 1)
+  })
+
+  // a new scope tag makes this Mac's main check the hub again, and until it passes the hub refuses
+  // the page's /api/version: the page stays a guest's, and reads the new list once it is online
+  it('stays a guest\'s page while the connection is checked again, and reads the new list once it is online', async () => {
+    db = freshDb()
+    insertItem(db, { project: 'garden', ...AGENT, kind: 'question', title: 'Which bed first?' })
+    const desk: { changed: ((answer: unknown) => void) | null } = { changed: null }
+    const online = { mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }
+    Object.defineProperty(window, 'agentInboxDesk', {
+      configurable: true,
+      value: {
+        available: async () => ({ open: false }), connection: async () => ({ ...online }), retry: async () => ({ ok: false }),
+        onConnection: (callback: (answer: unknown) => void) => { desk.changed = callback; return () => {} },
+      },
+    })
+    const guest = await bootGuest(db, ['garden', 'kitchen'])
+    await pollTick()
+    await settle()
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+    const versions = () => guest.urls.filter((url) => url === '/api/version').length
+
+    guest.withhold(true)
+    guest.share(['garden'])
+    await pollTick()
+    await settle()
+    const refused = versions()
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+
+    guest.withhold(false)
+    desk.changed!({ ...online })
+    await settle()
+    await settle()
+    expect(versions()).toBe(refused + 1)
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+    // read once: another online answer reads nothing more
+    desk.changed!({ ...online })
+    await settle()
+    expect(versions()).toBe(refused + 1)
   })
 
   it('keeps an answer sent on a project the owner stopped sharing, and says why', async () => {

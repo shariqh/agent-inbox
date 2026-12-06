@@ -7,4 +7,5 @@ export interface HubMode {
   name(): string
   renderSettingsNote(host: Element): HTMLElement
 }
-export function installHubMode(opts?: { desk?: () => DeskBridge | null | undefined; documentRef?: Document }): HubMode
+/** `onOnline`: called on each hub answer that says the connection is online (#701: the page reads its scope again). */
+export function installHubMode(opts?: { desk?: () => DeskBridge | null | undefined; documentRef?: Document; onOnline?: () => void }): HubMode

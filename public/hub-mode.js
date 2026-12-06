@@ -18,7 +18,7 @@
 
 const OTHER_MAC = 'the other Mac'
 
-export function installHubMode({ desk = () => globalThis.agentInboxDesk, documentRef = globalThis.document } = {}) {
+export function installHubMode({ desk = () => globalThis.agentInboxDesk, documentRef = globalThis.document, onOnline = () => {} } = {}) {
   const bridge = desk()
   const present = Boolean(bridge) && typeof bridge.connection === 'function'
   // 'local' with no bridge; 'pending' until a present bridge answers; then 'local' or 'hub'
@@ -68,6 +68,13 @@ export function installHubMode({ desk = () => globalThis.agentInboxDesk, documen
     label = answer !== null && typeof answer === 'object' && typeof answer.label === 'string' ? answer.label : ''
     state = answer !== null && typeof answer === 'object' && typeof answer.state === 'string' ? answer.state : null
     paint()
+    if (state === 'online') {
+      try {
+        onOnline()
+      } catch {
+        // the page's own error
+      }
+    }
   }
 
   let ready = Promise.resolve()

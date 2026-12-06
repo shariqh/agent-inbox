@@ -7571,21 +7571,35 @@ const guestHub = () => Array.isArray(liveVersion?.scope?.projects)
 const sharedFilesReadable = () => !guestHub() && (versionSettled || hubMode.local())
 // ...and every answer names that list in a tag; a new tag means the owner changed it
 let scopeTag = null
+// a new tag makes this Mac check the hub again, and the hub refuses /api/version until that passes,
+// so the new list is read again once the connection says it is online
+let scopeReadPending = false
 function noteScopeTag(response) {
   const tag = response?.headers?.get?.('x-agent-inbox-scope') ?? null
   if (tag === null || tag === scopeTag) return
   const changed = scopeTag !== null
   scopeTag = tag
-  if (changed) refreshLiveVersion().then(() => forceRender(), () => {})
+  if (!changed) return
+  scopeReadPending = true
+  refreshLiveVersion().then(() => forceRender(), () => {})
+}
+function rereadScope() {
+  if (!scopeReadPending) return
+  // after any read still in flight, which may be the refused one
+  versionRead.then(() => (scopeReadPending ? refreshLiveVersion() : null)).then(() => forceRender(), () => {})
 }
 const NO_LONGER_SHARED = 'This project is no longer shared with you'
 
+let versionRead = Promise.resolve()
 function refreshLiveVersion() {
-  return fetch('/api/version')
-    .then((r) => (r.ok ? r.json() : null))
+  const read = fetch('/api/version')
+    .then((r) => (r.status === 200 ? r.json() : null))
     .then((body) => {
-      liveVersion = body && typeof body === 'object' ? body : null
-      if (liveVersion?.mesh) meshOff = false
+      // only an answer replaces what is known: a refusal must not turn a guest's page into the owner's
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return
+      liveVersion = body
+      scopeReadPending = false
+      if (liveVersion.mesh) meshOff = false
       setGuestView(guestHub())
     })
     .catch(() => {})
@@ -7598,6 +7612,8 @@ function refreshLiveVersion() {
       paintAgentCards()
       applyAgentCardsLink()
     })
+  versionRead = read
+  return read
 }
 
 // ── messages to a running session (#411, design §5) ─────────────────────────
@@ -14372,7 +14388,7 @@ async function renderSetup() {
 // ── #617 PR 3c: another Mac's Inbox ────────────────────────────────────────
 // The page the hub serves runs in the connecting Mac's hub view too; there it is in hub mode
 // (public/hub-mode.js) and calls no route the hub's remote entry refuses. Made before renderSetup.
-const hubMode = installHubMode()
+const hubMode = installHubMode({ onOnline: rereadScope })
 // Settings slice 2: on the page another Mac shows, Settings are This Mac's (showPanel)
 const thisMacSettings = createThisMacSettings({ local: () => hubMode.local() })
 // This Mac's own page draws whose Inbox is on screen while another Mac's is shown over it.

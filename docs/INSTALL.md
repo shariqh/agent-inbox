@@ -338,13 +338,25 @@ changes, and owns only content between `<!-- agent-inbox:begin -->` /
 `<!-- agent-inbox:end -->`.
 
 ```sh
-npm run install:agents                              # dry run for both hosts
-npm run install:agents -- --apply                   # Claude + Copilot
+npm run install:agents                              # dry run for every host
+npm run install:agents -- --apply                   # Claude + Copilot (+ OpenCode when installed)
 npm run install:agents -- --apply --target claude   # Claude only
 npm run install:agents -- --apply --target copilot  # Copilot only
+npm run install:agents -- --apply --target opencode # OpenCode only
 npm run install:agents -- --apply --force           # replace existing MCP entries
 npm run install:agents -- --apply --uninstall       # remove managed entries/blocks
 ```
+
+OpenCode needs no command-line tool: the installer merges its entry into OpenCode's global
+`opencode.json` or `opencode.jsonc`. With the default `--target all`, OpenCode never stops
+the other hosts. When it is not installed, or when its part would be refused (for example a
+symlinked `opencode.json`, an `agent-inbox` entry that a release runtime does not own, or an
+`AGENTS.md` that is a broken link), the installer prints one line, `opencode: <the reason>;
+skipped`, changes nothing of OpenCode's, and sets up Claude and Copilot as usual; the dry
+run prints the same line. `--target opencode` stops with the reason instead (exit 1), and
+`--target claude` or `--target copilot` never looks at OpenCode's files. The dry run names
+what `--apply` would do with OpenCode's entry: merged, kept (already registered; `--force`
+replaces it), replaced, or removed.
 
 MCP registration cannot itself inject instructions into a host: `mcp add` stores a
 transport command and arguments, while global prompts belong to each host. The installer

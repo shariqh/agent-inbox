@@ -8,7 +8,7 @@
 # Every host that reads one real instruction file (Claude, Copilot, OpenCode)
 # shares one managed block: the snippet once, then each reader's appendix.
 # OpenCode needs no CLI: its entry is merged into its global opencode.json or
-# opencode.jsonc (comments kept). --target all skips it when it is not installed.
+# opencode.jsonc (comments kept). --target all skips it (one line) when absent or refused.
 # --apply also writes ~/.agent-inbox/bin/meshctl, which runs this install's
 # meshctl (#540); it never edits a shell profile, and prints the PATH line.
 # --claude-config-dir <dir> also sets up the Claude Code account whose config
@@ -362,34 +362,19 @@ host_label() {
 }
 
 # Preflight for the files the personal hosts read (#703), before any change:
-# OpenCode's AGENTS.md must be a readable file, since OpenCode silently falls
-# back to ~/.claude/CLAUDE.md when it cannot read it, and no two of the files
-# may be hard links to one file, since the atomic rename would split them and
-# leave one without a block.
+# no two of the Claude and Copilot files may be hard links to one file, since
+# the atomic rename would split them and leave one without a block. OpenCode's
+# own file is checked with the rest of OpenCode's part, in check_opencode, and
+# only when OpenCode is a target (review of #714).
 preflight_personal_files() {
-  local agents hosts=(claude copilot) i j a b real_a real_b
+  local hosts=(claude copilot) i j a b real_a real_b
   if opencode_present; then
-    agents="$(opencode_config_dir)/AGENTS.md"
-    if [ -e "$agents" ] || [ -L "$agents" ]; then
-      instruction_write_file opencode >/dev/null || return 1
-      if [ ! -f "$agents" ]; then
-        echo "install-agents: $agents is not a regular file — refusing to guess what OpenCode reads" >&2
-        return 1
-      fi
-      if [ ! -r "$agents" ]; then
-        echo "install-agents: $agents is unreadable — OpenCode would skip it; make it readable or remove it, then run again" >&2
-        return 1
-      fi
-    fi
-    hosts+=(opencode)
     # (#714) an instruction file that is one of opencode's config files would get Markdown written into it
     for i in "${hosts[@]}" ${SECOND_DIR:+claude-config-dir}; do
       a="$(instruction_write_file "$i" 2>/dev/null)" || continue
-      for b in "$(opencode_config_dir)"/{,.opencode/}opencode.json{,c}; do
-        [ -e "$a" ] && [ -e "$b" ] && [ "$a" -ef "$b" ] || continue
-        echo "install-agents: $(instruction_file "$i") is the same file as the opencode config $b; point one of them elsewhere, then run again" >&2
-        return 1
-      done
+      opencode_config_twin "$a" || continue
+      echo "install-agents: $(instruction_file "$i") is the same file as the opencode config $OPENCODE_TWIN; point one of them elsewhere, then run again" >&2
+      return 1
     done
   fi
   for ((i = 0; i < ${#hosts[@]}; i++)); do
@@ -405,6 +390,18 @@ preflight_personal_files() {
       return 1
     done
   done
+}
+
+# Whether the file is one of opencode's config files; OPENCODE_TWIN names it.
+OPENCODE_TWIN=""
+opencode_config_twin() {
+  local b
+  for b in "$(opencode_config_dir)"/{,.opencode/}opencode.json{,c}; do
+    [ -e "$1" ] && [ -e "$b" ] && [ "$1" -ef "$b" ] || continue
+    OPENCODE_TWIN="$b"
+    return 0
+  done
+  return 1
 }
 
 marker_count() {
@@ -679,8 +676,8 @@ user_registration_state() {
 }
 
 release_registration_status() {
-  local target="$1" config output host_args=()
-  config="$(registration_config_file "$target")"
+  local target="$1" config="${2:-}" output host_args=()
+  [ -n "$config" ] || config="$(registration_config_file "$target")"
   [ "$target" != opencode ] || host_args=(--host opencode)
   output="$("$SOURCE_NODE" "$CONFIG_HELPER" registration \
     --file "$config" --runtime-root "$RUNTIME_ROOT" --server agent-inbox ${host_args[@]+"${host_args[@]}"} 2>/dev/null)" || {
@@ -766,7 +763,7 @@ register_opencode() {
         ;;
     esac
   fi
-  opencode_refuse_acl || return 1
+  opencode_refuse_acl || { echo "install-agents: $OPENCODE_REFUSAL" >&2; return 1; }
   if [ "$state" = present ]; then
     if [ "$RUNTIME_MODE" -eq 1 ]; then
       ownership="$(release_registration_status opencode)"
@@ -1205,13 +1202,16 @@ meshctl_path_hint() {
 # for it by name refuses. The claude and copilot refusals below are unchanged:
 # those hosts need their CLI to register, OpenCode does not, and a hard stop
 # would fail the default run on every machine without OpenCode.
-if [ "$TARGET" = all ] && ! opencode_present; then
-  echo "opencode: not installed (no opencode command and no ~/.config/opencode); skipped" >&2
-  remaining_targets=()
+drop_opencode_target() {
+  local target remaining_targets=()
   for target in "${TARGETS[@]}"; do
     [ "$target" = opencode ] || remaining_targets+=("$target")
   done
   TARGETS=("${remaining_targets[@]}")
+}
+if [ "$TARGET" = all ] && ! opencode_present; then
+  echo "opencode: not installed (no opencode command and no ~/.config/opencode); skipped" >&2
+  drop_opencode_target
 elif [ "$TARGET" = opencode ] && ! opencode_present; then
   echo "install-agents: opencode is not installed; choose a different --target" >&2
   exit 1
@@ -1225,11 +1225,16 @@ else
   OPENCODE_HELPER="$SCRIPT_DIR/opencode-config.mjs"
 fi
 OPENCODE_FILE=""
+# What check_opencode found: whether the config holds an agent-inbox entry
+# (absent or present), and, when it refuses, why, in words that follow
+# "install-agents: " (--target opencode) or "opencode: " (--target all).
+OPENCODE_STATE=absent
+OPENCODE_REFUSAL=""
+refuse_opencode() {
+  OPENCODE_REFUSAL="$1"
+  return 1
+}
 
-# Before any change, in the dry run too: which config file is the one, and that
-# nothing in it or beside it refuses (an unreadable or invalid file, the server
-# defined in two files, the older mcp.<name> layout, a relative XDG_CONFIG_HOME
-# or OPENCODE_CONFIG_DIR, a command that is not an absolute path).
 # An access control list would not survive the new file. macOS lists one under ls -le (its ls -l shows @,
 # not +, when the file also has extended attributes); GNU coreutils marks it with + after the mode. BusyBox ls shows neither.
 opencode_refuse_acl() {
@@ -1237,26 +1242,62 @@ opencode_refuse_acl() {
   acl="$(ls -lde "$OPENCODE_FILE" 2>/dev/null | sed -n 2p)"
   case "$(ls -ld "$OPENCODE_FILE" 2>/dev/null)" in ??????????+*) acl=yes ;; esac
   [ -n "$acl" ] || return 0
-  echo "install-agents: opencode: $OPENCODE_FILE has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again" >&2
-  return 1
+  refuse_opencode "opencode: $OPENCODE_FILE has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again"
 }
 
-preflight_opencode() {
-  local out code
+# Before any change, in the dry run too, every reason OpenCode's part of this
+# run would refuse (review of #714), so that --target all can skip OpenCode
+# instead of failing the other hosts:
+# - the instruction file OpenCode reads: a dangling link, an AGENTS.md that is
+#   not a readable regular file (OpenCode silently falls back to
+#   ~/.claude/CLAUDE.md when it cannot read it), unmatched markers, a file that
+#   is one of its config files, or a hard link to the Claude or Copilot file;
+# - its config: which file is the one, and that nothing in it or beside it
+#   refuses (an unreadable or invalid file, the server defined in two files,
+#   the older mcp.<name> layout, a relative XDG_CONFIG_HOME or
+#   OPENCODE_CONFIG_DIR, a command that is not an absolute path, an ACL);
+# - in runtime mode, an entry that no release runtime owns.
+# register_opencode checks the config again, against the bytes it edits.
+check_opencode() {
+  local agents file host other real_a real_b out code ownership
+  agents="$(opencode_config_dir)/AGENTS.md"
+  file="$(instruction_write_file opencode 2>/dev/null)" || {
+    out="$(instruction_write_file opencode 2>&1 >/dev/null)"
+    refuse_opencode "${out#install-agents: }"
+    return 1
+  }
+  if [ -e "$agents" ] || [ -L "$agents" ]; then
+    [ -f "$agents" ] || refuse_opencode "$agents is not a regular file — refusing to guess what OpenCode reads" || return 1
+    [ -r "$agents" ] || refuse_opencode "$agents is unreadable — OpenCode would skip it; make it readable or remove it, then run again" || return 1
+  fi
+  out="$(preflight_markers "$file" 2>&1)" || refuse_opencode "${out#install-agents: }" || return 1
+  if opencode_config_twin "$file"; then
+    refuse_opencode "$(instruction_file opencode) is the same file as the opencode config $OPENCODE_TWIN; point one of them elsewhere, then run again"
+    return 1
+  fi
+  if [ -f "$file" ]; then
+    for host in claude copilot; do
+      other="$(instruction_write_file "$host" 2>/dev/null)" || continue
+      [ -f "$other" ] && [ "$other" -ef "$file" ] || continue
+      real_a="$(realpath "$other" 2>/dev/null)" || real_a="$other"
+      real_b="$(realpath "$file" 2>/dev/null)" || real_b="$file"
+      [ "$real_a" != "$real_b" ] || continue
+      refuse_opencode "$(instruction_file "$host") and $(instruction_file opencode) are hard links to one file — replace one with a symlink to the other, then run again"
+      return 1
+    done
+  fi
+
   if [ -z "$OPENCODE_NODE" ] || [ ! -x "$OPENCODE_NODE" ]; then
-    echo "install-agents: no Node binary found to edit the opencode config — set AGENT_INBOX_NODE" >&2
+    refuse_opencode "no Node binary found to edit the opencode config — set AGENT_INBOX_NODE"
     return 1
   fi
-  if [ ! -f "$OPENCODE_HELPER" ]; then
-    echo "install-agents: opencode config helper is missing: $OPENCODE_HELPER" >&2
-    return 1
-  fi
+  [ -f "$OPENCODE_HELPER" ] || refuse_opencode "opencode config helper is missing: $OPENCODE_HELPER" || return 1
   if [ "$UNINSTALL" -eq 0 ]; then
-    case "$NODE" in /*) ;; *) echo "install-agents: opencode needs an absolute Node path; '$NODE' is not one" >&2; return 1 ;; esac
-    case "$ENTRY" in /*) ;; *) echo "install-agents: opencode needs an absolute path to the MCP server; '$ENTRY' is not one" >&2; return 1 ;; esac
+    case "$NODE" in /*) ;; *) refuse_opencode "opencode needs an absolute Node path; '$NODE' is not one"; return 1 ;; esac
+    case "$ENTRY" in /*) ;; *) refuse_opencode "opencode needs an absolute path to the MCP server; '$ENTRY' is not one"; return 1 ;; esac
   fi
   out="$(opencode_config locate --home "$HOME" 2>&1)" || {
-    echo "install-agents: opencode: ${out:-the config could not be read}" >&2
+    refuse_opencode "opencode: ${out:-the config could not be read}"
     return 1
   }
   OPENCODE_FILE="$out"
@@ -1264,22 +1305,31 @@ preflight_opencode() {
   out="$(opencode_config state --file "$OPENCODE_FILE" 2>&1)"
   code=$?
   case "$code" in
-    0 | 10) ;;
-    *)
-      echo "install-agents: opencode: ${out:-the config could not be read}" >&2
-      return 1
-      ;;
+    0) OPENCODE_STATE=absent ;;
+    10) OPENCODE_STATE=present ;;
+    *) refuse_opencode "opencode: ${out:-the config could not be read}"; return 1 ;;
   esac
+  if [ "$OPENCODE_STATE" = present ] && [ "$RUNTIME_MODE" -eq 1 ]; then
+    ownership="$(release_registration_status opencode "$OPENCODE_FILE")"
+    [ "$ownership" = owned ] || refuse_opencode "refusing to replace or remove the opencode registration because it is $ownership, not an exact manifest-owned release runtime" || return 1
+  fi
 }
 
 for target in "${TARGETS[@]}"; do
-  file="$(instruction_write_file "$target")" || exit 1
-  preflight_markers "$file" || exit 1
   if [ "$target" = opencode ]; then
     # OpenCode needs no CLI: its registration is an edit of its config file.
-    preflight_opencode || exit 1
+    # --target all goes on without it; asking for it by name refuses.
+    check_opencode && continue
+    if [ "$TARGET" != all ]; then
+      echo "install-agents: $OPENCODE_REFUSAL" >&2
+      exit 1
+    fi
+    echo "opencode: ${OPENCODE_REFUSAL#opencode: }; skipped" >&2
+    drop_opencode_target
     continue
   fi
+  file="$(instruction_write_file "$target")" || exit 1
+  preflight_markers "$file" || exit 1
   cli="$(target_cli "$target")" || exit 1
   if [ "$APPLY" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] && ! command -v "$cli" >/dev/null 2>&1; then
     echo "install-agents: '$cli' CLI is not installed; choose a different --target" >&2
@@ -1633,11 +1683,20 @@ for target in "${TARGETS[@]}"; do
 
   if [ "$APPLY" -eq 0 ]; then
     if [ "$target" = opencode ]; then
-      if [ "$UNINSTALL" -eq 1 ]; then
+      # as register_opencode decides; a refusal never reaches here
+      if [ "$UNINSTALL" -eq 1 ] && [ "$OPENCODE_STATE" = absent ]; then
+        echo "── opencode: no agent-inbox MCP entry in $OPENCODE_FILE; nothing to remove ──"
+      elif [ "$UNINSTALL" -eq 1 ]; then
         echo "── opencode MCP entry removed from $OPENCODE_FILE ──"
         echo '  mcp.servers.agent-inbox'
+      elif [ "$OPENCODE_STATE" = present ] && [ "$RUNTIME_MODE" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
+        echo "── opencode MCP entry kept in $OPENCODE_FILE: agent-inbox is already registered (use --force to replace it) ──"
       else
-        echo "── opencode MCP entry merged into $OPENCODE_FILE ──"
+        if [ "$OPENCODE_STATE" = present ]; then
+          echo "── opencode MCP entry replaced in $OPENCODE_FILE ──"
+        else
+          echo "── opencode MCP entry merged into $OPENCODE_FILE ──"
+        fi
         opencode_config show --node "$NODE" --entry "$ENTRY" || {
           echo "install-agents: could not display the opencode MCP entry" >&2
           exit 1

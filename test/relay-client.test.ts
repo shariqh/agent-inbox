@@ -4,6 +4,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
+import { setTimeout as realSleep } from 'node:timers/promises'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -220,18 +221,28 @@ function socketFactory({ silent = false } = {}) {
   return { sockets, make }
 }
 
-function harness(over: { settings?: { address: string | null; enabled: boolean }; ops?: unknown; openOps?: () => unknown; random?: () => number; silent?: boolean; loopback?: boolean } = {}) {
+/**
+ * `slowKeyMs`: every file step of making or reading the key takes that long in real time (not the fake
+ * clock), as on a busy CI runner; `platform`: the platform the key store checks, as on a Linux runner.
+ */
+function harness(over: {
+  settings?: { address: string | null; enabled: boolean }; ops?: unknown; openOps?: () => unknown; random?: () => number; silent?: boolean; loopback?: boolean
+  slowKeyMs?: number; platform?: string
+} = {}) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   vi.setSystemTime(new Date('2026-12-04T12:00:00.000Z'))
   const dir = scratchDir('relay-client-')
   // every call on safeStorage, and on keys.available(), is counted: the Keychain is touched only when the relay is on
   const storageCalls: string[] = []
-  const storage = fakeSafeStorage()
+  const storage = over.platform === 'linux' ? { ...fakeSafeStorage(), getSelectedStorageBackend: () => 'gnome_libsecret' } : fakeSafeStorage()
   const counted = Object.fromEntries(Object.entries(storage).map(([name, fn]) => [name, (...args: unknown[]) => {
     storageCalls.push(name)
     return (fn as (...a: unknown[]) => unknown)(...args)
   }])) as unknown as ReturnType<typeof fakeSafeStorage>
-  const realKeys = createRelayKeys({ safeStorage: counted, filePath: join(dir, 'relay-key') })
+  const slow = over.slowKeyMs
+  const fsImpl = slow === undefined ? fsPromises : Object.fromEntries(Object.entries(fsPromises).map(([name, fn]) => [name,
+    typeof fn === 'function' ? async (...args: unknown[]) => { await realSleep(slow); return (fn as (...a: unknown[]) => unknown)(...args) } : fn]))
+  const realKeys = createRelayKeys({ safeStorage: counted, filePath: join(dir, 'relay-key'), fsImpl, ...(over.platform ? { platform: over.platform } : {}) })
   const availableCalls: number[] = []
   const keys = { ...realKeys, available: () => { availableCalls.push(1); return realKeys.available() } }
   let stored = over.settings ?? { address: ADDRESS, enabled: true }
@@ -258,6 +269,20 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
 /** Lets the client's own awaits (settings, keys, signing) run. */
 const settle = async () => {
   for (let i = 0; i < 20; i += 1) await vi.advanceTimersByTimeAsync(0)
+}
+
+/**
+ * Waits for `done()` itself, for work that takes real time (the key's file steps), never for a fixed
+ * number of turns: the fake clock's due work runs, then a real pause lets file I/O finish. Gives up
+ * after `ms` of real time, naming what it waited for.
+ */
+async function until(done: () => boolean, what: string, ms = 10_000) {
+  const end = performance.now() + ms
+  while (!done()) {
+    if (performance.now() > end) throw new Error(`until(): ${what} did not happen within ${ms} ms`)
+    await vi.advanceTimersByTimeAsync(0)
+    await realSleep(5)
+  }
 }
 
 async function online(h: ReturnType<typeof harness>, connections: unknown[] = [{ id: CONN_A, label: 'Claude', keys: 1 }]) {
@@ -296,10 +321,12 @@ describe('the Keychain is touched only when the relay is on (a launch with it of
   })
 
   it('Turn on makes the key; after Turn off the key loaded this run is still shown, with no new safeStorage call', async () => {
-    const h = harness({ settings: { address: null, enabled: false } })
+    // a busy Linux runner: making the key takes real time, after Turn on has answered
+    const h = harness({ settings: { address: null, enabled: false }, slowKeyMs: 150, platform: 'linux' })
     await h.client.start()
     expect(await h.client.turnOn(ADDRESS)).toEqual({ ok: true })
-    await settle()
+    // the key is made in the background after Turn on answers: wait for it, and for the connect it starts
+    await until(() => h.keys.peek() !== null && h.sockets.length === 1, 'the key made and the socket opened')
     expect(h.storageCalls).toContain('encryptString')
     expect(h.availableCalls.length).toBeGreaterThan(0)
     expect(await h.client.turnOff()).toEqual({ ok: true })

@@ -126,6 +126,7 @@ function stagePayloadDir(
     if (opts.omitFile !== 'scripts/install-agents.sh') writeFileSync(join(dir, 'scripts', 'install-agents.sh'), installerScript)
     if (opts.omitFile !== 'scripts/runtime-payload.mjs') writeFileSync(join(dir, 'scripts', 'runtime-payload.mjs'), '// verifier helper\n')
     if (opts.omitFile !== 'scripts/runtime-config.mjs') writeFileSync(join(dir, 'scripts', 'runtime-config.mjs'), '// config helper\n')
+    if (opts.omitFile !== 'scripts/opencode-config.mjs') writeFileSync(join(dir, 'scripts', 'opencode-config.mjs'), '// opencode config helper\n')
     if (opts.omitFile !== 'scripts/runtime-pins.mjs') writeFileSync(join(dir, 'scripts', 'runtime-pins.mjs'), '// pins helper\n')
     if (opts.omitFile !== 'scripts/setup-filesystem.cjs') writeFileSync(join(dir, 'scripts', 'setup-filesystem.cjs'), '// filesystem adapter\n')
     if (opts.omitFile !== 'scripts/setup-lock.sh') writeFileSync(join(dir, 'scripts', 'setup-lock.sh'), '# shared setup lock\n')
@@ -1066,6 +1067,7 @@ describe('selectRuntimePayload (issue #74)', () => {
     ['missing installer', { omitFile: 'scripts/install-agents.sh' }],
     ['missing runtime verifier', { omitFile: 'scripts/runtime-payload.mjs' }],
     ['missing config helper', { omitFile: 'scripts/runtime-config.mjs' }],
+    ['missing opencode config helper', { omitFile: 'scripts/opencode-config.mjs' }],
     ['missing pins helper', { omitFile: 'scripts/runtime-pins.mjs' }],
     ['missing filesystem adapter', { omitFile: 'scripts/setup-filesystem.cjs' }],
     ['missing setup lock helper', { omitFile: 'scripts/setup-lock.sh' }],

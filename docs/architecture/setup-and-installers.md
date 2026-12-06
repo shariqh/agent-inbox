@@ -213,6 +213,21 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     it exits 1. The claude and copilot refusals for a missing CLI are unchanged: those hosts need their CLI to
     register, OpenCode does not, and a hard stop would fail the default run on every machine without it.
     The last message says OpenCode applies MCP and instruction changes in running sessions on its own.
+  - *A refusal skips OpenCode under `all`* (review of #714). `check_opencode` runs in the preflight loop,
+    dry run too, before `$WORK`: the file OpenCode reads (a dangling link, an `AGENTS.md` that is not a
+    readable regular file, unmatched markers, the same file as a config, a hard link to the Claude or Copilot
+    file), every config refusal above, and in runtime mode an entry `registration --host opencode` does not
+    call `owned`. It records the reason instead of printing it. Under `--target all` the installer prints one
+    line, `opencode: <the reason>; skipped`, drops opencode from `TARGETS` as when it is not installed, and
+    Claude and Copilot run exactly as they would without OpenCode: nothing of OpenCode's is written, and
+    nothing is rolled back because of it. `--target opencode` prints `install-agents: <the reason>` and exits
+    1, in the dry run too. A run that does not select opencode (`--target claude`, `copilot`,
+    `claude-config-dir`) never checks OpenCode's files; it still refuses when its own instruction file is
+    one of OpenCode's config files, since its write would put Markdown there. The commit-time checks in
+    `register_opencode` are unchanged, so a config that changes between the preflight and the commit still
+    rolls the other hosts back. The dry run's header says what `--apply` would do with the entry: `merged
+    into` (none yet), `kept in` (a checkout run without `--force`), `replaced in` (with `--force`, or a
+    runtime-owned entry), `removed from`, or, for an uninstall without one, `nothing to remove`.
 - **A second Claude Code config folder is one more target key** *(#641)*.
   `--claude-config-dir <dir>` appends the key `claude-config-dir` to `TARGETS`, after the
   personal keys, and `--target claude-config-dir` selects it alone; nothing detects it from
@@ -347,8 +362,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   never names `AGENTS.md` while `~/.claude/CLAUDE.md` exists or a claude target of the same
   run creates it, because creating it would turn that fallback off. The installer cannot
   see `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, which lives in OpenCode's service environment.
-  Preflight (`preflight_personal_files`, dry run too, before `$WORK` and any CLI call)
-  refuses three layouts with one stderr line: an OpenCode `AGENTS.md` that is a dangling
+  Preflight (`check_opencode` for OpenCode's file, only when opencode is a target, and
+  `preflight_personal_files`; dry run too, before `$WORK` and any CLI call)
+  refuses three layouts with one stderr line (under `--target all`, OpenCode's become its
+  skip line, above): an OpenCode `AGENTS.md` that is a dangling
   link (even to a file this run would create, since which file OpenCode reads would then
   change between runs), one that is not a regular file or cannot be read (OpenCode skips it
   and falls back to `CLAUDE.md`, so neither file would carry the contract; the line names the

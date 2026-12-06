@@ -51,13 +51,17 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   heartbeat, messages, requests, `items.session`, `boards.session`, `register` scope and message
   watcher lease. The row carries the opencode id as `activity.host_session` (nullable, written
   only on such rows, kept on omission, served by `listActivity` only while set). Every such row
-  records the same `host_pid`/`server_pid`; the liveness interval ticks each registered session
+  records the same `host_pid`/`server_pid`; the liveness interval ticks every session the server has served
   (still only `livenessTick`), and the process's exit ends each one. A call without a usable id
   uses the process session. For an opencode client that row registers on its first use, not at
   the handshake (it would be a card for the directory, not a session), and a row the 2-second
-  fallback wrote before the handshake named the client is ended. One server keeps at most 256
-  opencode sessions apart; later ones share the process session. A Claude Code or Copilot client
-  that sent the key is ignored. The context ledger and the Claude channel push stay per process.
+  fallback wrote before the handshake named the client is ended; that row, written before the
+  client is known, never carries `receives_messages`, so no message is accepted for it. The
+  opencode process session never receives either (every call without an id shares it): no
+  messages, no watcher, and `request` answers `no_session`. A valid id never falls back: one
+  server keeps at most 256 opencode sessions' scope objects in memory, least recently used out,
+  and an evicted session keeps its derived id, its ticked row and its `register` overrides
+  (replayed when it returns). A Claude Code or Copilot client that sent the key is ignored. The context ledger and the Claude channel push stay per process.
 - `receives_messages` and `push_wake` (#411) are capability flags carried by the
   same presence writes, kept on omission and served only as `true`.
   `push_wake` says a message is pushed into the session at once: its Claude

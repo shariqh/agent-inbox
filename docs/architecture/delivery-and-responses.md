@@ -108,8 +108,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `receives_messages`, and an exact replay of an id always succeeds.
   For an opencode client, "session" is the opencode session the call names in
   `_meta["ai.opencode/sessionID"]` (#705, `activity-and-live.md`), so sibling opencode
-  sessions on one server never see or ack each other's messages or requests, and each
-  holds its own message-watcher lease; a call without a usable id is the process session.
+  sessions on one server never see or ack each other's session messages or requests, and
+  each holds its own message-watcher lease. Items, questions and plans stay project-wide on
+  purpose: `pending()` returns every open question of the project to every session, as for
+  any two sessions in one project. A call without a usable id is the process session, which
+  for opencode receives no messages, gets no watcher and opens no request (`no_session`).
+  A row the 2-second fallback writes before the handshake names the client cannot receive.
   A Claude Code session launched with the channel flag is also pushed a notice per
   message (`mcp-server.md`); it is only a wake, never the delivery.
 

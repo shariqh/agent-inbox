@@ -145,9 +145,17 @@ export interface PairedDevice {
   codeId: string
 }
 
+/** #701: what a guest code grants: the one Tailscale login that may pair with it, and the projects the guest sees. */
+export interface GuestGrant {
+  login: string
+  projects: string[]
+}
+
 export interface Pairing {
-  /** A new code, voiding any older one: `{ code: "7K3QX-9M2PD", codeId, expiresAt }`. */
-  makeCode(): MadeCode
+  /** A new code, voiding any older one: `{ code: "7K3QX-9M2PD", codeId, expiresAt }`. With a grant (#701), a guest code. */
+  makeCode(guest?: GuestGrant | null): MadeCode
+  /** #701: the login the pending code was made for, when it is a guest code */
+  guestLogin(): string | null
   /** Voids the code (the entry turned off, or remote.json changed). */
   voidCode(): void
   codePending(): boolean
@@ -168,11 +176,14 @@ export function createPairing<S>(opts: {
   maxBytes: number
   now: () => number
   read: (file: string) => PairingRead<S>
-  stillOn: (setting: S, incoming: IncomingMessage | undefined) => boolean
+  stillOn: (setting: S, incoming: IncomingMessage | undefined, guest: GuestGrant | null) => boolean
+  /** #701: whether this request's login may use a code with this grant (null: an owner's code); without it, no guest code fits */
+  fits?: (guest: GuestGrant | null, incoming: IncomingMessage | undefined) => boolean
   refused: () => void
 }): Pairing {
   const lock = createLockedFile(opts.file, fsPromises)
-  let code: { digest: Buffer; madeAt: number; wrong: number; id: string } | null = null
+  const fits = opts.fits ?? ((guest: GuestGrant | null) => guest === null)
+  let code: { digest: Buffer; madeAt: number; wrong: number; id: string; guest: GuestGrant | null } | null = null
   const admitted: number[] = []
   const paired: PairedDevice[] = []
 
@@ -194,19 +205,27 @@ export function createPairing<S>(opts: {
     return true
   }
 
-  /** Adds the device under the lock, to the file as it is now; the id, or null when the file may not be written. */
-  async function addDevice(label: string, secretSha256: string, incoming: IncomingMessage | undefined): Promise<string | null> {
+  /**
+   * Adds the device under the lock, to the file as it is now; the id, or null when the file may not be
+   * written. #701: a guest goes to `guests`, with its login and projects, never to `devices`.
+   */
+  async function addDevice(label: string, secretSha256: string, incoming: IncomingMessage | undefined, guest: GuestGrant | null): Promise<string | null> {
     return lock.mutate(async () => {
       const current = opts.read(opts.file)
-      if (!current.ok || !opts.stillOn(current.setting, incoming)) return null
-      const listed = current.doc['devices'] === undefined ? [] : current.doc['devices']
-      if (!Array.isArray(listed) || listed.length >= MAX_DEVICES) return null
-      const taken = new Set(listed.map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>)['id'] : undefined)))
+      if (!current.ok || !opts.stillOn(current.setting, incoming, guest)) return null
+      const listOf = (key: string): unknown => (current.doc[key] === undefined ? [] : current.doc[key])
+      const key = guest ? 'guests' : 'devices'
+      const listed = listOf(key)
+      if (!Array.isArray(listed) || (!guest && listed.length >= MAX_DEVICES)) return null
+      // an id is unique across devices and guests
+      const taken = new Set([listOf('devices'), listOf('guests')].flatMap((list) => (Array.isArray(list) ? list : []))
+        .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>)['id'] : undefined)))
       let id: string
       do id = crypto.randomBytes(8).toString('hex')
       while (taken.has(id))
+      const pairedAt = new Date(opts.now()).toISOString()
       // every other field, at the top level and in each device, is written back as it was read
-      current.doc['devices'] = [...listed, { id, label, secretSha256, pairedAt: new Date(opts.now()).toISOString() }]
+      current.doc[key] = [...listed, guest ? { id, label, secretSha256, login: guest.login, projects: guest.projects, pairedAt } : { id, label, secretSha256, pairedAt }]
       // never a file the reader would refuse for its size, which would turn the entry off
       if (Buffer.byteLength(`${JSON.stringify(current.doc, null, 2)}\n`) > opts.maxBytes) return null
       await lock.atomicWrite(current.doc)
@@ -230,7 +249,8 @@ export function createPairing<S>(opts: {
     // From here to the void there is no await, so two requests cannot both match.
     const pending = live()
     if (!pending) return refuse()
-    const matched = request.code !== null && crypto.timingSafeEqual(sha256(request.code), pending.digest)
+    // #701: a code the request's login may not use is a wrong try, so the wrong account cannot spend it
+    const matched = request.code !== null && crypto.timingSafeEqual(sha256(request.code), pending.digest) && fits(pending.guest, incoming)
     if (!matched) {
       pending.wrong += 1
       if (pending.wrong >= CODE_TRIES) code = null
@@ -243,7 +263,7 @@ export function createPairing<S>(opts: {
     const secret = crypto.randomBytes(32).toString('base64url')
     let id: string | null
     try {
-      id = await addDevice(request.label, crypto.createHash('sha256').update(secret, 'ascii').digest('hex'), incoming)
+      id = await addDevice(request.label, crypto.createHash('sha256').update(secret, 'ascii').digest('hex'), incoming, pending.guest)
     } catch (error) {
       const name = (error as NodeJS.ErrnoException | undefined)?.code
       console.error(`agent-inbox remote entry: pairing could not write remote.json (${typeof name === 'string' && /^[A-Z0-9_]{1,32}$/.test(name) ? name : 'error'})`)
@@ -257,16 +277,17 @@ export function createPairing<S>(opts: {
   }
 
   return {
-    makeCode() {
+    makeCode(guest = null) {
       const plain = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[crypto.randomInt(32)]!).join('')
       const madeAt = opts.now()
       const codeId = crypto.randomBytes(8).toString('hex')
-      code = { digest: sha256(plain), madeAt, wrong: 0, id: codeId }
+      code = { digest: sha256(plain), madeAt, wrong: 0, id: codeId, guest }
       return { code: `${plain.slice(0, 5)}-${plain.slice(5)}`, codeId, expiresAt: new Date(madeAt + CODE_TTL_MS).toISOString() }
     },
     voidCode() {
       code = null
     },
+    guestLogin: () => live()?.guest?.login ?? null,
     codePending: () => live() !== null,
     paired: () => paired.map((entry) => ({ ...entry })),
     handler: async (c) => {

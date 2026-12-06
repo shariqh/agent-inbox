@@ -1823,10 +1823,41 @@ export function pinItem(db: Database.Database, id: string, pinned: boolean): boo
   return info.changes > 0
 }
 
-export function listItems(db: Database.Database, opts: { status?: Status } = {}): Item[] {
+// ── #701: a guest's projects ────────────────────────────────────────────────
+//
+// A paired Mac the owner shares some projects with (a guest, src/viewer-remote.ts) reads through the
+// same queries with its list. Undefined is the owner's: every project, and the SQL unchanged. A list
+// adds a clause to the query itself, so every limit, count and "more" counts only what it lets
+// through, and it never lets a reserved `@` project through, whatever the list names.
+export type ProjectScope = readonly string[] | undefined
+
+/** ` AND <column> IN (the list)`, or '' for the owner; its one parameter is scopeParam's. */
+function scopeClause(column: string, scope: ProjectScope, param = '?'): string {
+  return scope === undefined ? '' : ` AND ${column} IN (SELECT value FROM json_each(${param})) AND substr(${column}, 1, 1) <> '@'`
+}
+const scopeParam = (scope: ProjectScope): string[] => (scope === undefined ? [] : [JSON.stringify(scope)])
+
+/**
+ * A guest's write (#701): `act` runs only while what it acts on is in one of `projects`, an item, or a
+ * row of the plan the request names. The check and `act` share one IMMEDIATE transaction, so a thing
+ * that moved to another project since the guest saw it is never written. Null when it is not there,
+ * which the caller answers exactly as it answers an unknown id.
+ */
+export function whileInScope<T>(db: Database.Database, projects: readonly string[], target: { item: string } | { row: string; plan: string }, act: () => T): T | null {
+  return db.transaction((): T | null => {
+    const found = 'item' in target
+      ? db.prepare(`SELECT 1 FROM items WHERE id = ?${scopeClause('project', projects)}`).get(target.item, ...scopeParam(projects))
+      : db.prepare(`SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = ? AND b.id = ?${scopeClause('b.project', projects)}`)
+        .get(target.row, target.plan, ...scopeParam(projects))
+    return found === undefined ? null : act()
+  }).immediate()
+}
+
+export function listItems(db: Database.Database, opts: { status?: Status; projects?: ProjectScope } = {}): Item[] {
+  const scoped = scopeClause('project', opts.projects)
   const rows = opts.status
-    ? db.prepare(`SELECT * FROM items WHERE status = ? ORDER BY created_at DESC`).all(opts.status)
-    : db.prepare(`SELECT * FROM items ORDER BY created_at DESC`).all()
+    ? db.prepare(`SELECT * FROM items WHERE status = ?${scoped} ORDER BY created_at DESC`).all(opts.status, ...scopeParam(opts.projects))
+    : db.prepare(`SELECT * FROM items${scoped ? ` WHERE 1${scoped}` : ''} ORDER BY created_at DESC`).all(...scopeParam(opts.projects))
   return (rows as Array<Omit<Item, 'options'> & { options: string | null }>).map(parseItem)
 }
 
@@ -1836,9 +1867,9 @@ export function listItems(db: Database.Database, opts: { status?: Status } = {})
 // same-millisecond ties by descending rowid; this filtered read sorts in a temp
 // b-tree instead, so it names that tiebreaker and keeps the watcher's results
 // identical to the full read's (test/reply-watch.test.ts).
-export function listOpenAsks(db: Database.Database): Item[] {
-  const rows = db.prepare(`SELECT * FROM items WHERE status = 'open' AND (kind = 'question' OR (kind = 'done' AND handoff = 1))
-    ORDER BY created_at DESC, rowid DESC`).all()
+export function listOpenAsks(db: Database.Database, projects?: ProjectScope): Item[] {
+  const rows = db.prepare(`SELECT * FROM items WHERE status = 'open' AND (kind = 'question' OR (kind = 'done' AND handoff = 1))${scopeClause('project', projects)}
+    ORDER BY created_at DESC, rowid DESC`).all(...scopeParam(projects))
   return (rows as StoredItem[]).map(parseItem)
 }
 
@@ -1891,14 +1922,14 @@ const OUTCOME_STAMP = `COALESCE(outcome_at, reply_seen_at, annotation_seen_at, r
 // any tied with the last), which a page always carries so the Dashboard's
 // default lens never depends on omitted history, however many closures without
 // an outcome (Inbox resolve/dismiss, hook sweeps) have taken the recent slots.
-export function listItemsPage(db: Database.Database, closedLimit: number, outcomeLimit = 0): ItemsPage {
+export function listItemsPage(db: Database.Database, closedLimit: number, outcomeLimit = 0, projects?: ProjectScope): ItemsPage {
   // Read-only, so a deferred transaction suffices: it pins one snapshot across
   // every statement, so the summary and the page can never disagree.
   return db.transaction((): ItemsPage => {
     const ranked = db.prepare(`SELECT rowid AS seq, id, project, agent, created_at,
         outcome <> '' AS has_outcome, ${CLOSED_TOUCHED_AT} AS touched_at, ${OUTCOME_STAMP} AS stamp_at
-      FROM items WHERE status <> 'open'
-      ORDER BY touched_at DESC, rowid DESC`).all() as Array<{
+      FROM items WHERE status <> 'open'${scopeClause('project', projects)}
+      ORDER BY touched_at DESC, rowid DESC`).all(...scopeParam(projects)) as Array<{
       seq: number
       id: string
       project: string
@@ -1910,7 +1941,7 @@ export function listItemsPage(db: Database.Database, closedLimit: number, outcom
     }>
     const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
     const kept = new Set(ranked.slice(0, Math.max(0, closedLimit)).map((row) => row.id))
-    const closed = new Set(closedProjects(db))
+    const closed = new Set(closedProjects(db, projects))
     const outcomes = ranked.filter((row) => row.has_outcome && !closed.has(row.project))
       .sort((a, b) => byName(b.stamp_at, a.stamp_at) || byName(b.created_at, a.created_at) || b.seq - a.seq)
     const edge = outcomes[Math.max(0, outcomeLimit) - 1]?.stamp_at
@@ -1933,8 +1964,8 @@ export function listItemsPage(db: Database.Database, closedLimit: number, outcom
     // The same created_at-then-rowid order listItems walks, so a page is an
     // order-preserving subset of the complete list.
     const rows = db.prepare(`SELECT * FROM items
-      WHERE status = 'open' OR id IN (SELECT value FROM json_each(?))
-      ORDER BY created_at DESC, rowid DESC`).all(JSON.stringify([...kept]))
+      WHERE (status = 'open'${scopeClause('project', projects)}) OR id IN (SELECT value FROM json_each(?))
+      ORDER BY created_at DESC, rowid DESC`).all(...scopeParam(projects), JSON.stringify([...kept]))
     return {
       items: (rows as StoredItem[]).map(parseItem),
       history: {
@@ -3430,9 +3461,10 @@ export function computeProgress(rows: BoardRow[]): Progress {
   return { ...counts, total, countable, fraction }
 }
 
-export function listBoards(db: Database.Database, opts: { status?: 'active' | 'archived' } = {}): BoardWithRows[] {
+export function listBoards(db: Database.Database, opts: { status?: 'active' | 'archived'; projects?: ProjectScope } = {}): BoardWithRows[] {
   const status = opts.status ?? 'active'
-  const boards = db.prepare(`SELECT * FROM boards WHERE status = ? ORDER BY updated_at DESC`).all(status) as Board[]
+  const boards = db.prepare(`SELECT * FROM boards WHERE status = ?${scopeClause('project', opts.projects)} ORDER BY updated_at DESC`)
+    .all(status, ...scopeParam(opts.projects)) as Board[]
   const rowStmt = db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows WHERE board_id = ? ORDER BY position ASC`)
   return boards.map((b) => {
     const rows = withUnseen(rowStmt.all(b.id) as BoardRowRecord[])
@@ -3446,10 +3478,10 @@ export function listBoards(db: Database.Database, opts: { status?: 'active' | 'a
 // so the poll need not read every archived plan for it. Ids that name no
 // archived plan are left out. Read-only, so a deferred transaction suffices: it
 // pins one snapshot, so a plan's fields, rows and progress always agree.
-export function listArchivedPlans(db: Database.Database, ids: readonly string[]): BoardWithRows[] {
+export function listArchivedPlans(db: Database.Database, ids: readonly string[], projects?: ProjectScope): BoardWithRows[] {
   return db.transaction((): BoardWithRows[] => {
     const boards = db.prepare(`SELECT * FROM boards WHERE status = 'archived'
-      AND id IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC`).all(JSON.stringify(ids)) as Board[]
+      AND id IN (SELECT value FROM json_each(?))${scopeClause('project', projects)} ORDER BY updated_at DESC`).all(JSON.stringify(ids), ...scopeParam(projects)) as Board[]
     const rowStmt = db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows WHERE board_id = ? ORDER BY position ASC`)
     return boards.map((b) => {
       const rows = withUnseen(rowStmt.all(b.id) as BoardRowRecord[])
@@ -3466,8 +3498,9 @@ export function listArchivedPlans(db: Database.Database, ids: readonly string[])
 // results from either). It runs listBoards' plan statement, so ties keep its
 // order, and never parses or serializes another row, which the default
 // representation would cost in Electron main after every write.
-export function listBoardsWithBlockedRows(db: Database.Database): BoardWithRows[] {
-  const boards = db.prepare(`SELECT * FROM boards WHERE status = ? ORDER BY updated_at DESC`).all('active') as Board[]
+export function listBoardsWithBlockedRows(db: Database.Database, projects?: ProjectScope): BoardWithRows[] {
+  const boards = db.prepare(`SELECT * FROM boards WHERE status = ?${scopeClause('project', projects)} ORDER BY updated_at DESC`)
+    .all('active', ...scopeParam(projects)) as Board[]
   const rowStmt = db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows
     WHERE board_id = ? AND status = 'blocked' ORDER BY position ASC`)
   const statusStmt = db.prepare(`SELECT status FROM board_rows WHERE board_id = ?`)
@@ -3547,16 +3580,17 @@ function rowIdentity(row: ArchivedRowBrief): ArchivedRowBrief {
   return { id, label, status, issue_repo, issue_number, created_at, updated_at }
 }
 
-export function listArchivedSummary(db: Database.Database, outcomeLimit: number): ArchivedSummary {
+export function listArchivedSummary(db: Database.Database, outcomeLimit: number, projects?: ProjectScope): ArchivedSummary {
   // Read-only, so a deferred transaction suffices: it pins one snapshot across
   // every statement, so a plan's rows, progress and omissions always agree.
   return db.transaction((): ArchivedSummary => {
     // listBoards' plan statement, so ties keep its order
-    const boards = db.prepare(`SELECT * FROM boards WHERE status = ? ORDER BY updated_at DESC`).all('archived') as Board[]
+    const boards = db.prepare(`SELECT * FROM boards WHERE status = ?${scopeClause('project', projects)} ORDER BY updated_at DESC`)
+      .all('archived', ...scopeParam(projects)) as Board[]
     const rows = db.prepare(`SELECT r.board_id AS board_id, r.id AS id, r.status AS status, b.project AS project,
         r.issue_number IS NOT NULL AS linked, r.outcome <> '' AS has_outcome, ${ROW_OUTCOME_STAMP} AS stamp_at
       FROM board_rows r JOIN boards b ON b.id = r.board_id
-      WHERE b.status = 'archived'`).all() as Array<{
+      WHERE b.status = 'archived'${scopeClause('b.project', projects)}`).all(...scopeParam(projects)) as Array<{
       board_id: string
       id: string
       status: RowStatus
@@ -3992,7 +4026,7 @@ function countCall(minute: number | null, text: string | null, now: number): { m
 // claim every 5 minutes (refreshHookWatch), so a live one stays inside this.
 const WAKE_LEASE_MS = 30 * 60000
 
-export function listActivity(db: Database.Database, opts: { staleMinutes?: number } = {}): Activity[] {
+export function listActivity(db: Database.Database, opts: { staleMinutes?: number; projects?: ProjectScope } = {}): Activity[] {
   const now = Date.now()
   const cutoff = new Date(now - (opts.staleMinutes ?? PRESENCE_STALE_MINUTES) * 60000).toISOString()
   const cold = claimCutoff(now)
@@ -4016,8 +4050,8 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
                 ON d.claim_key = 'driven:' || a.session AND d.claimed_at >= ?
               LEFT JOIN hook_watch_claims t
                 ON d.claim_key IS NOT NULL AND t.claim_key = 'driver-turn:' || substr(d.token, 1, 36)
-              WHERE a.ended_at IS NULL AND a.updated_at >= ?`)
-    .all(new Date(now - WAKE_LEASE_MS).toISOString(), freshLeaseCutoff(now), freshLeaseCutoff(now), cutoff) as Array<Omit<Activity, 'children' | 'idle' | 'receives_messages' | 'push_wake' | 'wakes' | 'driven' | 'driven_launch' | 'driven_turn' | 'host_turn_at' | 'host_idle_at' | 'host_tool_at' | 'machine' | 'desk' | 'pane' | 'remote_session' | 'host_session'> & {
+              WHERE a.ended_at IS NULL AND a.updated_at >= ?${scopeClause('a.project', opts.projects)}`)
+    .all(new Date(now - WAKE_LEASE_MS).toISOString(), freshLeaseCutoff(now), freshLeaseCutoff(now), cutoff, ...scopeParam(opts.projects)) as Array<Omit<Activity, 'children' | 'idle' | 'receives_messages' | 'push_wake' | 'wakes' | 'driven' | 'driven_launch' | 'driven_turn' | 'host_turn_at' | 'host_idle_at' | 'host_tool_at' | 'machine' | 'desk' | 'pane' | 'remote_session' | 'host_session'> & {
       children: string | null; idle: number; call_minute: number | null; call_counts: string | null; receives_messages: number | null; push_wake: number | null
       host_turn_at: string | null; host_idle_at: string | null; host_tool_at: string | null
       machine: string | null; desk: string | null; pane: string | null; remote_session: string | null; host_session: string | null
@@ -5260,12 +5294,13 @@ export function withdrawSessionMessage(db: Database.Database, id: string, revisi
 
 // GET /api/messages: every open message, oldest first, and the newest closed
 // ones. Built from the database alone, so a store token validates it.
-export function listSessionMessages(db: Database.Database): { open: SessionMessage[]; closed: SessionMessage[] } {
+export function listSessionMessages(db: Database.Database, projects?: ProjectScope): { open: SessionMessage[]; closed: SessionMessage[] } {
+  const scoped = scopeClause('project', projects)
   return {
-    open: db.prepare(`SELECT * FROM session_messages WHERE status = 'open' ORDER BY created_at ASC, id ASC`)
-      .all() as SessionMessage[],
-    closed: db.prepare(`SELECT * FROM session_messages WHERE status <> 'open' ORDER BY closed_at DESC, id DESC LIMIT ?`)
-      .all(RECENT_CLOSED_MESSAGES) as SessionMessage[],
+    open: db.prepare(`SELECT * FROM session_messages WHERE status = 'open'${scoped} ORDER BY created_at ASC, id ASC`)
+      .all(...scopeParam(projects)) as SessionMessage[],
+    closed: db.prepare(`SELECT * FROM session_messages WHERE status <> 'open'${scoped} ORDER BY closed_at DESC, id DESC LIMIT ?`)
+      .all(...scopeParam(projects), RECENT_CLOSED_MESSAGES) as SessionMessage[],
   }
 }
 
@@ -6013,17 +6048,18 @@ function pruneActivitySpans(db: Database.Database, opts: { nowMs?: number } = {}
 // the tie order the old full scan produced, whatever plan the index allows.
 export function listActivitySpans(
   db: Database.Database,
-  opts: { project?: string; sinceMs?: number } = {},
+  opts: { project?: string; sinceMs?: number; projects?: ProjectScope } = {},
 ): ActivitySpan[] {
   const nowMs = Date.now()
   const cold = claimCutoff(nowMs)
   const select = `SELECT id, session, project, stream, agent, doing, started_at, last_active_at, ended_at
          FROM activity_spans
-        WHERE (@project IS NULL OR project = @project)`
+        WHERE (@project IS NULL OR project = @project)${scopeClause('project', opts.projects, '@projects')}`
   const project = opts.project ?? null
+  const scoped = opts.projects === undefined ? {} : { projects: JSON.stringify(opts.projects) }
   let rows: Array<Omit<ActivitySpan, 'effective_ended_at'>>
   if (opts.sinceMs === undefined) {
-    rows = db.prepare(`${select} ORDER BY started_at ASC, id ASC`).all({ project }) as typeof rows
+    rows = db.prepare(`${select} ORDER BY started_at ASC, id ASC`).all({ project, ...scoped }) as typeof rows
   } else {
     const sinceDate = new Date(opts.sinceMs)
     const since = sinceDate.toISOString()
@@ -6035,7 +6071,7 @@ export function listActivitySpans(
                OR (ended_at IS NULL AND (last_active_at >= @cold OR last_active_at >= @staleSince)))
         ORDER BY started_at ASC, id ASC`,
       )
-      .all({ project, since, cold, staleSince }) as typeof rows
+      .all({ project, since, cold, staleSince, ...scoped }) as typeof rows
   }
   return rows.map((r): ActivitySpan => {
     const stillOpenButStale = r.ended_at === null && r.last_active_at < cold
@@ -6253,8 +6289,14 @@ export function recordLinkFailure(
   ).run({ repo: f.repo, branch: f.branch, head_repo: f.head_repo ?? f.repo, error: f.error, now: new Date().toISOString() })
 }
 
-export function listSourceLinks(db: Database.Database): SourceLink[] {
-  const rows = db.prepare(`SELECT * FROM source_links_by_head ORDER BY repo ASC, branch ASC, head_repo ASC`).all() as Array<
+// #701: with a guest's projects, only the branches their items and plans record, matched as
+// listLinkTargets matches a branch to its cache row (two projects on one branch share its chip)
+export function listSourceLinks(db: Database.Database, projects?: ProjectScope): SourceLink[] {
+  const recorded = (table: string) => `EXISTS (SELECT 1 FROM ${table} e WHERE e.repo = s.repo AND e.stream = s.branch
+    AND COALESCE(NULLIF(e.head_repo, ''), e.repo) = s.head_repo${scopeClause('e.project', projects)})`
+  const shared = projects === undefined ? '' : ` WHERE ${recorded('items')} OR ${recorded('boards')}`
+  const rows = db.prepare(`SELECT * FROM source_links_by_head s${shared} ORDER BY repo ASC, branch ASC, head_repo ASC`)
+    .all(...scopeParam(projects), ...scopeParam(projects)) as Array<
     Omit<SourceLink, 'pr_draft'> & { pr_draft: number | null }
   >
   const active = rows.some((r) => r.preview_url)
@@ -6692,26 +6734,26 @@ export function listIssueSnapshots(db: Database.Database): IssueSnapshotRow[] {
 // What can link an issue: open items, active and archived plans, and the rows
 // of those plans that carry an explicit link (PR2). Closed items are History
 // and keep their plain chip.
-export function listIssueEntities(db: Database.Database): IssueEntity[] {
+export function listIssueEntities(db: Database.Database, projects?: ProjectScope): IssueEntity[] {
   const rows = db.prepare(
     `SELECT 'item' AS kind, id, project, 0 AS archived, repo, stream, head_repo, issue_ref,
             NULL AS issue_pin_repo, NULL AS issue_pin_number, NULL AS issue_repo, NULL AS issue_number,
             COALESCE(updated_at, created_at) AS updated_at
-       FROM items WHERE status = 'open'
+       FROM items WHERE status = 'open'${scopeClause('project', projects)}
      UNION ALL
      SELECT 'plan' AS kind, id, project, status = 'archived' AS archived, repo, stream, head_repo, issue_ref,
             issue_pin_repo, issue_pin_number, NULL AS issue_repo, NULL AS issue_number,
             updated_at
-       FROM boards WHERE status IN ('active', 'archived')
+       FROM boards WHERE status IN ('active', 'archived')${scopeClause('project', projects)}
      UNION ALL
      SELECT 'row' AS kind, r.id, b.project, b.status = 'archived' AS archived, NULL AS repo, '' AS stream,
             NULL AS head_repo, NULL AS issue_ref, NULL AS issue_pin_repo, NULL AS issue_pin_number,
             r.issue_repo, r.issue_number, r.updated_at
        FROM board_rows r JOIN boards b ON b.id = r.board_id
-      WHERE b.status IN ('active', 'archived') AND r.issue_number IS NOT NULL
+      WHERE b.status IN ('active', 'archived') AND r.issue_number IS NOT NULL${scopeClause('b.project', projects)}
      ORDER BY kind, id`,
-  ).all() as Array<Omit<IssueEntity, 'archived' | 'project_closed'> & { archived: number }>
-  const closed = new Set(closedProjects(db))
+  ).all(...scopeParam(projects), ...scopeParam(projects), ...scopeParam(projects)) as Array<Omit<IssueEntity, 'archived' | 'project_closed'> & { archived: number }>
+  const closed = new Set(closedProjects(db, projects))
   return rows.map((r) => ({ ...r, archived: r.archived === 1, project_closed: closed.has(r.project) }))
 }
 
@@ -6890,15 +6932,15 @@ export function listClosedProjects(db: Database.Database): ClosedProject[] {
 //
 // A reserved project (#412) is never closed, even when an older viewer sharing
 // the hub wrote the row: closing `@sessions` would mute every driver's approvals.
-export function closedProjects(db: Database.Database): string[] {
+export function closedProjects(db: Database.Database, projects?: ProjectScope): string[] {
   const rows = db
     .prepare(
       `SELECT p.project FROM projects p
         WHERE NOT EXISTS (SELECT 1 FROM items  i WHERE i.project = p.project AND i.created_at > p.closed_at)
-          AND NOT EXISTS (SELECT 1 FROM boards b WHERE b.project = p.project AND b.created_at > p.closed_at)
+          AND NOT EXISTS (SELECT 1 FROM boards b WHERE b.project = p.project AND b.created_at > p.closed_at)${scopeClause('p.project', projects)}
         ORDER BY p.project`,
     )
-    .all() as { project: string }[]
+    .all(...scopeParam(projects)) as { project: string }[]
   return rows.map((r) => r.project).filter((project) => !isReservedProject(project))
 }
 

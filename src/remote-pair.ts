@@ -41,6 +41,8 @@ const PAIR_LIMIT = 10
 const PAIR_WINDOW_MS = 60_000
 const BODY_MAX = 1024
 const MAX_DEVICES = 16
+/** #701: the most guests remote.json holds; the reader keeps no more, and Settings lists no more */
+export const MAX_GUESTS = 64
 const PAIRED_SHOWN = 16
 const LABEL_MAX = 40
 // A label is read by a person (Settings, a notification), so besides control characters (Cc) it
@@ -151,6 +153,18 @@ export interface GuestGrant {
   projects: string[]
 }
 
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+const plainText = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && Array.from(value).length >= 1 && Array.from(value).length <= max && !CONTROL.test(value)
+/** #701: a project a guest may be given: any name the hub could hold, never a reserved `@` one. */
+const isGuestProject = (value: unknown): value is string => plainText(value, 254) && !value.startsWith('@')
+
+/** #701: a guest's grant as remote.json's reader keeps it, or null: a login, and projects by isGuestProject, sorted and once each. */
+export function guestGrant(login: unknown, projects: unknown): GuestGrant | null {
+  if (!plainText(login, 254) || !Array.isArray(projects) || !projects.every(isGuestProject)) return null
+  return { login: login.toLowerCase(), projects: [...new Set(projects)].sort() }
+}
+
 export interface Pairing {
   /** A new code, voiding any older one: `{ code: "7K3QX-9M2PD", codeId, expiresAt }`. With a grant (#701), a guest code. */
   makeCode(guest?: GuestGrant | null): MadeCode
@@ -216,7 +230,7 @@ export function createPairing<S>(opts: {
       const listOf = (key: string): unknown => (current.doc[key] === undefined ? [] : current.doc[key])
       const key = guest ? 'guests' : 'devices'
       const listed = listOf(key)
-      if (!Array.isArray(listed) || (!guest && listed.length >= MAX_DEVICES)) return null
+      if (!Array.isArray(listed) || listed.length >= (guest ? MAX_GUESTS : MAX_DEVICES)) return null
       // an id is unique across devices and guests
       const taken = new Set([listOf('devices'), listOf('guests')].flatMap((list) => (Array.isArray(list) ? list : []))
         .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>)['id'] : undefined)))
@@ -311,12 +325,25 @@ export function createPairing<S>(opts: {
  * So the answer carries `codeId`, which only the caller learns: the app tells its own code's pairing
  * from another's by it. The loopback entry's own rules apply first, so the request also needs the
  * loopback `Origin`. 409 `{ error: "remote_entry_off" }` while the remote entry is not on and
- * listening, so no code is made for a listener that is not there.
+ * listening, so no code is made for a listener that is not there. #701: with a `guest` body, a
+ * guest code; 400 `{ error: "bad_guest" }` for a body the reader would not keep as a grant.
  */
-export function remoteCodeRoute(entry: { makeCode(): MadeCode | null }, ownerToken: string): Handler {
-  return (c) => {
+export function remoteCodeRoute(entry: { makeCode(guest?: GuestGrant): MadeCode | null }, ownerToken: string): Handler {
+  return async (c) => {
     if (!ownerTokenMatches(c.req.header('x-agent-inbox-owner'), ownerToken)) return c.text('Forbidden', 403)
-    const made = entry.makeCode()
+    // #701: a body `{ guest: { login, projects } }` asks for a guest code (Settings → Macs, Add someone else's Mac)
+    const text = await c.req.text()
+    let guest: GuestGrant | null = null
+    if (text !== '') {
+      try {
+        const body = JSON.parse(text) as { guest?: { login?: unknown; projects?: unknown } }
+        guest = guestGrant(body?.guest?.login, body?.guest?.projects)
+      } catch {
+        guest = null
+      }
+      if (guest === null) return c.json({ error: 'bad_guest' }, 400, { 'Cache-Control': 'no-store' })
+    }
+    const made = guest ? entry.makeCode(guest) : entry.makeCode()
     if (!made) return c.json({ error: 'remote_entry_off' }, 409, { 'Cache-Control': 'no-store' })
     return c.json(made, 200, { 'Cache-Control': 'no-store' })
   }

@@ -163,5 +163,7 @@ describe('every reason word has words', () => {
     const sentences = new Set([...TESTS, 'failed'].map((reason) => words.testWords({ ok: false, reason, rose: null }, 'h.example.ts.net', 4320)))
     expect(sentences.size).toBe(TESTS.length + 1)
     for (const reason of [...CODES, 'something_new']) expect(isSentence(words.codeWords(reason)), reason).toBe(true)
+    // #701: the hub takes at most 64 guests
+    expect(words.codeWords('too_many_guests')).toBe('This Inbox is already shared with 64 other people’s Macs. Remove one before you add another.')
   })
 })

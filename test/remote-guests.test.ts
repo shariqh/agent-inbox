@@ -153,6 +153,16 @@ describe('remote.json: guests', () => {
     }
   })
 
+  it('keeps the first 64 guests it can read, and no more', () => {
+    const dir = scratchDir('remote-guests-')
+    const many = Array.from({ length: 66 }, (_, i) => guest(lab, (0x1000 + i).toString(16).padStart(16, '0')))
+    // one it cannot read does not count toward the 64
+    many[3] = { ...many[3]!, projects: ['@mesh'] }
+    const file = writeSetting(dir, setting(4320, [], { guests: many }))
+    const read = readRemoteSetting(file) as { ok: true; setting: RemoteSetting }
+    expect(read.setting.guests.map((g) => g.id)).toEqual(many.filter((_, i) => i !== 3).slice(0, 64).map((g) => g.id))
+  })
+
   it('never reads a guest as a device, even one with every device field', () => {
     const dir = scratchDir('remote-guests-')
     const file = writeSetting(dir, setting(4320, [], { guests: [guest(lab, '2222222222222222')] }))
@@ -335,6 +345,48 @@ describe('pairing a guest', () => {
     // a newer code voids it, and with it the guest's way through step 3
     await ownerCode(hub)
     await expectRefused(hub, 'login', () => pairWith(hub, FRIEND, made.code))
+  })
+
+  it('refuses a guest with 64 guests in the file, and the code stays void', async () => {
+    const many = Array.from({ length: 64 }, (_, i) => guest(shed, (0x1000 + i).toString(16).padStart(16, '0'), OTHER))
+    const hub = await startHub({ devices: [], extra: { guests: many } })
+    const before = readFileSync(hub.file, 'utf8')
+    const made = hub.entry.makeCode({ login: FRIEND, projects: ['garden'] })!
+    await expectRefused(hub, 'pair', () => pairWith(hub, FRIEND, made.code))
+    expect(readFileSync(hub.file, 'utf8')).toBe(before)
+    expect(hub.entry.status().codePending).toBe(false)
+  })
+
+  it('still pairs a guest with 63 in the file', async () => {
+    const many = Array.from({ length: 63 }, (_, i) => guest(shed, (0x1000 + i).toString(16).padStart(16, '0'), OTHER))
+    const hub = await startHub({ devices: [], extra: { guests: many } })
+    const made = hub.entry.makeCode({ login: FRIEND, projects: ['garden'] })!
+    expect((await pairWith(hub, FRIEND, made.code)).status).toBe(200)
+    expect(JSON.parse(readFileSync(hub.file, 'utf8')).guests).toHaveLength(64)
+  })
+
+  // #701 slice 4: Settings → Macs asks main, and main asks this route, for a guest code
+  it('the loopback code route makes a guest code from a `guest` body, and an owner\'s code from none', async () => {
+    const hub = await startHub({ devices: [] })
+    const post = (body?: string) => fetch(`http://127.0.0.1:${hub.localPort}/api/remote-entry/code`, {
+      method: 'POST',
+      headers: { Origin: `http://127.0.0.1:${hub.localPort}`, 'X-Agent-Inbox-Owner': OWNER_TOKEN, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      ...(body === undefined ? {} : { body }),
+    })
+    const made = await post(JSON.stringify({ guest: { login: FRIEND, projects: ['garden'] } }))
+    expect(made.status).toBe(200)
+    const { code } = (await made.json()) as { code: string }
+    // a guest code: the owner's login cannot use it, the guest's can
+    await expectRefused(hub, 'pair', () => pairWith(hub, LOGIN, code))
+    expect((await pairWith(hub, FRIEND, code)).status).toBe(200)
+    expect(JSON.parse(readFileSync(hub.file, 'utf8')).guests).toHaveLength(1)
+    for (const bad of ['not json', '{"guest":{"login":"friend@example.com"}}', '{"guest":{"login":"friend@example.com","projects":["@mesh"]}}', '{"guest":"x"}']) {
+      const refused = await post(bad)
+      expect(refused.status, bad).toBe(400)
+      expect(await refused.json()).toEqual({ error: 'bad_guest' })
+    }
+    expect(hub.entry.status().codePending).toBe(false)
+    expect((await post()).status).toBe(200)
   })
 
   it.each([

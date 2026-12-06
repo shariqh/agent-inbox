@@ -10,13 +10,15 @@ export interface RemoteEntryBridge {
   test(): Promise<unknown>
   addDevice(): Promise<unknown>
   setOpenAtLogin(on: boolean): Promise<unknown>
+  addGuest(account: string, projects: string[]): Promise<unknown>
+  setGuestProjects(id: string, projects: string[]): Promise<unknown>
   onChange(callback: (() => void) | null): boolean
 }
 
 /** Settings → Other devices; null, with nothing drawn, without the desktop bridge. */
 export function renderRemoteSettings(
   host: Element,
-  opts?: { bridge?: () => RemoteEntryBridge | null | undefined; documentRef?: Document },
+  opts?: { bridge?: () => RemoteEntryBridge | null | undefined; documentRef?: Document; projects?: () => string[] },
 ): HTMLElement | null
 
 /** Asks main for the section again (Settings opening); null when nothing is shown. */

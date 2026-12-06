@@ -37,9 +37,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 - A registration can fix its project (#641): `mcp-server.js --project <name>`. Every
   session it serves then reports under `<name>`, whatever its folder. It keeps one
   account's sessions in one project; it is not an access boundary. Details below.
-- A Copilot client's `pending()` with no message to hand over, and its
-  `status({done:true})`, return `message_watch` (#477) unless one already runs for this
-  session; no other host gets it. Details in `hooks-and-watcher.md`.
+- A Copilot or opencode client's `pending()` with no message to hand over, and its
+  `status({done:true})`, return `message_watch` (#477, #704) unless one already runs for this
+  session; no other host gets it. The same two hosts get the `watch`/`watches` contracts of
+  `flag`, the board writes and `board_get({watch:true})`, in the shape each host runs
+  (opencode: `{shell_command, background: true, on_completion}`). Details in
+  `hooks-and-watcher.md`.
 - `request` (#612) tracks the work the human asked this session to do. Its `action` is `file`,
   `open`, `update` or `close`; it takes no session, project or stream argument, and every write
   is scoped to this server's own session, so another session's request reads `not_found`. It

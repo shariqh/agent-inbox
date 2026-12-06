@@ -172,5 +172,7 @@ export function rowStarOption(model: RowModel, item: RowItem): RowOption | null
 export function stagedLabel(staged: { label: string }): string
 export function undoRefusal(item: RowItem, nowMs: number): string | null
 export function handledUndoRefusal(row: RowRow, nowMs: number): string | null
+/** Whether this agent's session runs the answer watcher a stop talks about (Copilot CLI, opencode). */
+export function runsAnswerWatcher(agent: string | null | undefined): boolean
 export function rowPickup(row: RowRow): { pickedUp: boolean; pickedUpAt: string | null; pickedUpBy: string }
 export function repliedEntries(items: RowItem[], nowMs: number, liveSessionIds: Set<string>): Entry[]

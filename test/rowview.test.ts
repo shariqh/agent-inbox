@@ -305,6 +305,13 @@ describe('reason chips for deferred asks (#247)', () => {
     expect(rowModel({ kind: 'item', item: item(), liveness: 'waiting' })).toMatchObject({ later: null, pinnedAt: null })
   })
 
+  it('carries an opencode quiet deferral too, and none for any other asker (#704)', () => {
+    const quiet = new Date(T0 + 3 * HOUR).toISOString()
+    const stop = { snoozed_until: quiet, watch_stopped_at: new Date(T0).toISOString(), watch_stopped_until: quiet }
+    expect(later('snoozed', { ...stop, action_agent: 'opencode' })).toMatchObject({ later: 'snoozed', quietUntil: quiet })
+    expect(later('snoozed', { ...stop, action_agent: 'claude-code' })).toMatchObject({ later: 'snoozed', quietUntil: null })
+  })
+
   it('says how long ago a pinned ask was set aside', () => {
     const pinned = later('pinned', { pinned_at: new Date(T0 - 2 * 24 * HOUR).toISOString() })
     expect(urgencyChip(pinned, T0)).toEqual({ text: 'Pinned 2d ago', tone: 'muted' })

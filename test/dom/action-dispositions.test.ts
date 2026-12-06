@@ -399,6 +399,38 @@ describe('the human stops an agent from waiting (#217)', () => {
     expect(stopNote(id)).toBeNull()
   })
 
+  it('draws the stop control and notes for an opencode ask, which runs the same watcher (#704)', async () => {
+    const d = open()
+    const OPENCODE = { ...AGENT, agent: 'opencode' } as const
+    const id = insertItem(d, {
+      ...OPENCODE, kind: 'question', title: 'Approve the release?', detail: 'The build is ready.',
+      next_step: 'Approve or hold the release.', action_owner: 'approval', impact: 'Ships 1.4.',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }],
+    })
+    upsertBoard(d, { ...OPENCODE, title: 'Release', rows: [ask('Install')] })
+    const board = getBoard(d, 'alpha', 'Release')!
+    const rowId = board.rows[0]!.id
+    expect(getItem(d, id)!.action_agent).toBe('opencode')
+    await bootApp(d)
+
+    click(row(id))
+    await settle()
+    expect(waitMenu(id)).not.toBeNull()
+    click(buttonLabelled('Stop waiting', row(id)!))
+    await settle()
+    expect(getItem(d, id)).toMatchObject({ watch_stopped_at: expect.any(String), watch_stopped_until: null })
+    expect(stopNote(id)).toBe('Agent stopped waiting moments ago · message it after you answer')
+
+    click(row(rowId))
+    await settle()
+    expect(waitMenu(rowId)).not.toBeNull()
+    const clicked = Date.now()
+    click(buttonLabelled('Back in ~1 h', row(rowId)!))
+    await settle()
+    expect(Date.parse(getBoard(d, 'alpha', 'Release')!.rows[0]!.watch_stopped_until!)).toBeGreaterThanOrEqual(clicked + 60 * 60_000)
+    expect(stopNote(rowId)).toBe('Agent waits quietly · 1h left · answering still wakes it')
+  })
+
   it('draws no stop control for an agent that runs no answer watcher', async () => {
     const d = open()
     const id = insertItem(d, {

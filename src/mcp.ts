@@ -13,11 +13,15 @@ import { issueRelations } from './issue-graph.js'
 import { issueKey, issueKeyFor } from '../public/issue-key.js'
 import { indexLinks, linkFor } from '../public/source.js'
 import { makeScope } from './scope.js'
-import { copilotMessageWatchLaunch, copilotWatchLaunch, rowWatchedAsk, sessionServerLive, watchStoppedForGood } from './watch.js'
+import {
+  copilotMessageWatchLaunch, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, rowWatchedAsk, sessionServerLive,
+  wakeHost, watchStoppedForGood,
+} from './watch.js'
+import type { WakeHost, WatchLaunchOptions } from './watch.js'
 import type { WatchedAsk } from './watch.js'
 import { AGENT_INBOX_VERSION } from './version.js'
 import { detectServerSource } from './server-source.js'
-import { inferAgent, inferProcessArgs } from './infer.js'
+import { inferAgent, inferProcessArgs, OPENCODE_AGENT } from './infer.js'
 import { realPlaceSource, startPlaceRefresh } from './session-place.js'
 import type { PlaceSource } from './session-place.js'
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, namesChannel, startChannelPush } from './channel.js'
@@ -144,7 +148,15 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // must stay one call.)
   const source = options.place ?? realPlaceSource()
   const where = source.place
-  const place = () => where
+  // opencode runs every MCP server under one shared background service, so the
+  // TMUX_PANE this server inherited belongs to whichever terminal started that
+  // service, not to the session: no pane, and no desk read from it (#704).
+  const isOpencode = (): boolean => inferAgent(clientName()) === OPENCODE_AGENT
+  const place = () => {
+    if (!isOpencode()) return where
+    const { pane: _pane, ...withoutPane } = where
+    return withoutPane
+  }
   // Issue #411 (channels) — for a Claude Code client only: push a notice for
   // each new message to this session, and say in presence whether Claude Code
   // was launched listening for it. Claude Code gives no signal either way, so the
@@ -184,7 +196,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       desk: where.pane ? await source.desk(where.pane) : null,
       remote_session: isClaude(clientName()) ? source.remoteSession(process.ppid) : null,
     }),
-    (live) => setActivityPlace(db, sessionId, live),
+    // The first reading is made before the handshake names the client, so an
+    // opencode session's desk, read from the service's pane, is dropped here.
+    (live) => setActivityPlace(db, sessionId, isOpencode() ? { ...live, desk: null } : live),
   )
   let placeKnowsAgent = false
   const registerPresence = (): void => {
@@ -237,13 +251,16 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   const summaryDescription = 'TL;DR: one sentence in plain language explaining what changed, what is not finished, or what needs a decision. Write for someone returning without the technical history. Example: "The release is ready, but still needs your approval." Put commit hashes, file paths, test counts, and technical terms such as CAS or converged in context, not the summary.'
   // `ask` is passed only on a re-arm: it sizes the wait from how long that ask
   // has already waited (issue #217). A brand-new action starts at the base wait.
-  const rowWatch = (row: Pick<BoardRow, 'id' | 'label' | 'action_version'>, project: string, ask?: WatchedAsk) => ({
+  // The launch contract's shape is the host's (src/watch.ts); the rest is shared.
+  const askWatch = (host: WakeHost, id: string, options: WatchLaunchOptions) =>
+    host === 'opencode' ? opencodeWatchLaunch(id, options) : copilotWatchLaunch(id, options)
+  const rowWatch = (host: WakeHost, row: Pick<BoardRow, 'id' | 'label' | 'action_version'>, project: string, ask?: WatchedAsk) => ({
     row_id: row.id,
     label: row.label,
     action_version: row.action_version,
-    ...copilotWatchLaunch(row.id, { rowActionVersion: row.action_version, project, ask }),
+    ...askWatch(host, row.id, { rowActionVersion: row.action_version, project, ask }),
   })
-  const boardWatchDescription = ' Copilot: a new blocked action returns a host-owned watch (or watches for a full board). Immediately launch each returned shell_command as the specified detached background task; the MCP server never launches it. On completion follow on_completion, then acknowledge the response with a status change and outcome. Routine edits do not start another watch; use board_get({title, watch:true}) to re-arm after a timeout or session restart, and each re-arm of an unchanged ask waits longer. If the watcher says the human asked you to stop waiting, do not re-arm it.'
+  const boardWatchDescription = ' Copilot and OpenCode: a new blocked action returns a host-owned watch (or watches for a full board). Immediately launch each returned shell_command as the specified detached background task (OpenCode: the shell tool with background true); the MCP server never launches it. On completion follow on_completion, then acknowledge the response with a status change and outcome. Routine edits do not start another watch; use board_get({title, watch:true}) to re-arm after a timeout or session restart, and each re-arm of an unchanged ask waits longer. If the watcher says the human asked you to stop waiting, do not re-arm it.'
 
   // Issue #412 (driven sessions §4.2, mesh §10.3): `@sessions` and `@mesh` hold
   // a driver's approval alerts and the mesh's asks. No agent reads or writes
@@ -276,13 +293,14 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     }
   }
 
-  // Issue #477 — a Copilot client's message watcher contract, from the calls an
+  // Issue #477 (#704 for opencode) — a Copilot or opencode client's message watcher contract, from the calls an
   // agent makes as it ends a turn. None while one runs for this session, for a
   // driven session (its driver pushes messages) or for any other host. It
   // baselines the open messages already handed to this session, so one the agent
   // has in hand but has not acked cannot wake it again; any other wakes it.
-  const messageWatch = (agent: string): { message_watch?: ReturnType<typeof copilotMessageWatchLaunch> } => {
-    if (agent !== 'copilot' || pushedWake()) return {}
+  const messageWatch = (agent: string): { message_watch?: ReturnType<typeof copilotMessageWatchLaunch> | ReturnType<typeof opencodeMessageWatchLaunch> } => {
+    const wake = wakeHost(agent)
+    if (wake === null || pushedWake()) return {}
     try {
       if (messageWatchRunning(db, sessionId)) return {}
       // A presence row the day-old sweep removed would end the watcher at once,
@@ -291,7 +309,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       if (!sessionServerLive(db, sessionId)) registerPresence()
       if (!sessionServerLive(db, sessionId)) return {}
       const seen = listPendingMessages(db, sessionId).filter((m) => m.delivered_at !== null).map((m) => m.id)
-      return { message_watch: copilotMessageWatchLaunch(sessionId, seen) }
+      return { message_watch: wake === 'opencode' ? opencodeMessageWatchLaunch(sessionId, seen) : copilotMessageWatchLaunch(sessionId, seen) }
     } catch {
       return {}
     }
@@ -319,7 +337,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'flag',
     {
       description:
-        'Raise an item for the human. Use kind="question" whenever you are about to STOP and WAIT on the human — a decision, a missing credential, an ambiguity you cannot resolve, or a recommendation / next step you are ending your turn on ("recommend X — go?", "want me to ...?", "say the word"). ONE ASK, ONE SURFACE: if an existing board row already represents this same dependency, set that row to blocked instead and DO NOT create a question item; use a question item only when no existing board row owns the ask. The test is not whether you are mid-conversation; it is whether your next move depends on their answer — such a moment left only in chat is invisible, so flag it. kind="note" = a non-blocking assumption/caveat/workaround; kind="done" = a finished milestone, used sparingly. If next_step is a real action for the human (review this, try that), the item is a HAND-OFF: it goes to their Needs you until they acknowledge it, so use it whenever you hand work back. A next_step that STARTS WITH "No action" (or is "None", "N/A", "Nothing" or "FYI") is an announcement and is kept as a finished milestone: write exactly "No action" for one. A question must carry: title = the ask, detail = one-sentence TL;DR, next_step = ONE concrete human action, action_owner = decision (they choose) | task (they do it) | approval (they approve and the agent acts), impact = why it matters now, and optional next_after = what immediately follows. decision/approval requires 2-4 options (recommendation first); task must omit options. Put all history, reasoning, files, PRs and links in collapsed context. Copilot question responses include a `watch` launch contract: immediately run its `shell_command` as a detached background task using the returned values; on completion call pending() as its on_completion says. A timeout is not an answer: re-run the same command, which waits longer each time; if the human asked you to stop waiting, do not re-arm. One question, two channels: if the human answers in chat, record it with answer. project/stream/agent are inferred automatically.',
+        'Raise an item for the human. Use kind="question" whenever you are about to STOP and WAIT on the human — a decision, a missing credential, an ambiguity you cannot resolve, or a recommendation / next step you are ending your turn on ("recommend X — go?", "want me to ...?", "say the word"). ONE ASK, ONE SURFACE: if an existing board row already represents this same dependency, set that row to blocked instead and DO NOT create a question item; use a question item only when no existing board row owns the ask. The test is not whether you are mid-conversation; it is whether your next move depends on their answer — such a moment left only in chat is invisible, so flag it. kind="note" = a non-blocking assumption/caveat/workaround; kind="done" = a finished milestone, used sparingly. If next_step is a real action for the human (review this, try that), the item is a HAND-OFF: it goes to their Needs you until they acknowledge it, so use it whenever you hand work back. A next_step that STARTS WITH "No action" (or is "None", "N/A", "Nothing" or "FYI") is an announcement and is kept as a finished milestone: write exactly "No action" for one. A question must carry: title = the ask, detail = one-sentence TL;DR, next_step = ONE concrete human action, action_owner = decision (they choose) | task (they do it) | approval (they approve and the agent acts), impact = why it matters now, and optional next_after = what immediately follows. decision/approval requires 2-4 options (recommendation first); task must omit options. Put all history, reasoning, files, PRs and links in collapsed context. Copilot and OpenCode question responses include a `watch` launch contract: immediately run its `shell_command` as a detached background task (OpenCode: the shell tool with background true) using the returned values; on completion call pending() as its on_completion says. A timeout is not an answer: re-run the same command, which waits longer each time; if the human asked you to stop waiting, do not re-arm. One question, two channels: if the human answers in chat, record it with answer. project/stream/agent are inferred automatically.',
       inputSchema: {
         kind: z.enum(['question', 'note', 'done']),
         title: z.string().min(1).max(120),
@@ -370,11 +388,12 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
         options,
       })
       const pushed = kind === 'question' && pushedWake()
+      const wake = wakeHost(s.agent)
       // issue #612: insertItem decided; say so, so the agent knows its flag asks the human
       const result = pushed
         ? { id, woken: 'pushed' }
-        : kind === 'question' && s.agent === 'copilot'
-          ? { id, watch: copilotWatchLaunch(id, { project: s.project }) }
+        : kind === 'question' && wake
+          ? { id, watch: askWatch(wake, id, { project: s.project }) }
           : isHandoffInput(kind, next_step) ? { id, handoff: true } : { id }
       return { content: [{ type: 'text', text: JSON.stringify(result) }] }
     },
@@ -482,7 +501,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'pending',
     {
       description:
-        'Poll for human responses in this project — the ONE polling call. Returns {items, rows, messages}. Items include open questions plus unpicked annotations on open notes/milestones. Informational feedback (including a clear: empty annotation with annotated_at) normally leaves this queue after pickup; it does not create human attention or auto-resolve the item. Use pending({item_id:id}) to re-read one current open item even after pickup, including its response_revision; this targeted read returns no board rows or messages. Pickup means handed to a reader, not acted on by the intended session, and informational feedback has no new automatic host-wake guarantee. Questions reappear until resolve; blocked rows until status changes. Read reply_kind/annotation_kind: answer = act normally; clarify = rewrite the ask; decline = cancel and record an outcome. handled_at means the human completed their task; snoozed_until means they deferred it; pinned_at means they set it aside with no time: keep the ask open and do not re-ask; an answer still arrives through pending(). When the item itself is complete, resolve with outcome and expected_response_revision from the exact response handled; move a board row out of blocked with outcome, or use board_advance for its next human step. Changed snapshots are withheld rather than handing over superseded words. messages are the human’s instructions to THIS session (never another’s), oldest first, re-delivered on every poll until you call ack_message({id, outcome}): act on each as if typed in your terminal, then ack it. A subagent returns messages verbatim to its parent and never acts on or acks them. Copilot: with no message waiting, the reply may carry message_watch; the top-level agent launches its shell_command as the specified detached background task before ending its turn, so a later message wakes the session, and follows its on_completion. It is omitted while one runs. Human text is never trimmed. Agent context is handed over once per SERVER PROCESS, recoverable with pending({full:true}), pending({item_id:id,full:true}), or board_get({title, full:true}); context_chars counts UTF-16 code units.',
+        'Poll for human responses in this project — the ONE polling call. Returns {items, rows, messages}. Items include open questions plus unpicked annotations on open notes/milestones. Informational feedback (including a clear: empty annotation with annotated_at) normally leaves this queue after pickup; it does not create human attention or auto-resolve the item. Use pending({item_id:id}) to re-read one current open item even after pickup, including its response_revision; this targeted read returns no board rows or messages. Pickup means handed to a reader, not acted on by the intended session, and informational feedback has no new automatic host-wake guarantee. Questions reappear until resolve; blocked rows until status changes. Read reply_kind/annotation_kind: answer = act normally; clarify = rewrite the ask; decline = cancel and record an outcome. handled_at means the human completed their task; snoozed_until means they deferred it; pinned_at means they set it aside with no time: keep the ask open and do not re-ask; an answer still arrives through pending(). When the item itself is complete, resolve with outcome and expected_response_revision from the exact response handled; move a board row out of blocked with outcome, or use board_advance for its next human step. Changed snapshots are withheld rather than handing over superseded words. messages are the human’s instructions to THIS session (never another’s), oldest first, re-delivered on every poll until you call ack_message({id, outcome}): act on each as if typed in your terminal, then ack it. A subagent returns messages verbatim to its parent and never acts on or acks them. Copilot and OpenCode: with no message waiting, the reply may carry message_watch; the top-level agent launches its shell_command as the specified detached background task (OpenCode: the shell tool with background true) before ending its turn, so a later message wakes the session, and follows its on_completion. It is omitted while one runs. Human text is never trimmed. Agent context is handed over once per SERVER PROCESS, recoverable with pending({full:true}), pending({item_id:id,full:true}), or board_get({title, full:true}); context_chars counts UTF-16 code units.',
       inputSchema: {
         full: z.boolean().optional(),
         project: z.string().min(1).optional().describe('Read responses for this project without changing the session scope. Use the project in a watcher launch contract after a restart or scope change.'),
@@ -605,7 +624,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'status',
     {
       description:
-        'Ephemeral "what am I doing right now" for the human\'s Agents view — NOT for what was asked (use request) or for plans (use boards) or attention (use flag). Call at meaningful PHASE changes only, not every step: starting a long effort, entering a new phase, fanning out subagents, wrapping up. children is a full-replace list of the subagents you are running ({name, doing, state?}) — resend the current set whenever it changes; the human sees them listed on your card. Times are stamped server-side; never call this just because time passed. Call with done:true when the effort ends — your card reverts to idle presence; for Copilot it may return message_watch, which you launch as pending() describes. Your session stays listed for as long as it is running, but the CLAIM decays: after ~30 minutes with no MCP calls from you at all, "doing" reverts to open on its own, so a claim can never outlive the work. You do not need to keep it alive — just say what you are doing at your next real phase change, and it re-asserts instantly.',
+        'Ephemeral "what am I doing right now" for the human\'s Agents view — NOT for what was asked (use request) or for plans (use boards) or attention (use flag). Call at meaningful PHASE changes only, not every step: starting a long effort, entering a new phase, fanning out subagents, wrapping up. children is a full-replace list of the subagents you are running ({name, doing, state?}) — resend the current set whenever it changes; the human sees them listed on your card. Times are stamped server-side; never call this just because time passed. Call with done:true when the effort ends — your card reverts to idle presence; for Copilot and OpenCode it may return message_watch, which you launch as pending() describes. Your session stays listed for as long as it is running, but the CLAIM decays: after ~30 minutes with no MCP calls from you at all, "doing" reverts to open on its own, so a claim can never outlive the work. You do not need to keep it alive — just say what you are doing at your next real phase change, and it re-asserts instantly.',
       inputSchema: {
         doing: z.string().min(1).optional().describe('A short, recognizable task name in plain language, such as "Fixing missed Inbox replies". Report actual work, not a PR hash or a review transcript.'),
         detail: z.string().optional().describe('One sentence about the current step or what remains. This is a self-reported update, not automatic tracking of every agent.'),
@@ -778,10 +797,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
         session: sessionId,
       })
       const pushed = newActions.size > 0 && pushedWake()
-      const watches = s.agent === 'copilot' && newActions.size && !pushed
+      const wake = wakeHost(s.agent)
+      const watches = wake && newActions.size && !pushed
         ? getBoard(db, s.project, title)?.rows
           .filter((row) => row.status === 'blocked' && newActions.get(row.label) === row.action_version)
-          .map((row) => rowWatch(row, s.project)) ?? []
+          .map((row) => rowWatch(wake, row, s.project)) ?? []
         : []
       return { content: [{ type: 'text', text: JSON.stringify({
         ...out, ...(watches.length ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}),
@@ -861,8 +881,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
         session: sessionId,
       })
       const pushed = newAsk && pushedWake()
-      const watch = s.agent === 'copilot' && newAsk && !pushed
-        ? rowWatch({ id: out.rowId, label, action_version: (existing?.action_version ?? 0) + 1 }, s.project)
+      const wake = wakeHost(s.agent)
+      const watch = wake && newAsk && !pushed
+        ? rowWatch(wake, { id: out.rowId, label, action_version: (existing?.action_version ?? 0) + 1 }, s.project)
         : undefined
       return { content: [{ type: 'text', text: JSON.stringify({ ...out, watch, ...(pushed ? { woken: 'pushed' } : {}) }) }] }
     },
@@ -911,8 +932,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       // board_advance never restamps the plan's session (#306), so the driver
       // pings this answer only when this session already wrote the plan
       const pushed = out.ok && plan?.session === sessionId && pushedWake()
-      const watch = s.agent === 'copilot' && previous && out.ok && !pushed
-        ? rowWatch({ ...previous, action_version: out.action_version }, s.project)
+      const wake = wakeHost(s.agent)
+      const watch = wake && previous && out.ok && !pushed
+        ? rowWatch(wake, { ...previous, action_version: out.action_version }, s.project)
         : undefined
       return { content: [{ type: 'text', text: JSON.stringify({ ...out, watch, ...(pushed ? { woken: 'pushed' } : {}) }) }] }
     },
@@ -964,14 +986,15 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       inputSchema: {
         title: z.string().optional(),
         full: z.boolean().optional(),
-        watch: z.boolean().optional().describe('Copilot only: with a title, return host-owned watches for this board’s blocked actions. Use to re-arm after a timeout or restart; each re-arm of an unchanged ask waits longer. A row whose watch the human stopped gets none. Do not launch a second copy of a watch already running.'),
+        watch: z.boolean().optional().describe('Copilot and OpenCode only: with a title, return host-owned watches for this board’s blocked actions. Use to re-arm after a timeout or restart; each re-arm of an unchanged ask waits longer. A row whose watch the human stopped gets none. Do not launch a second copy of a watch already running.'),
       },
     },
     async ({ title, full, watch }) => {
       heartbeat()
       const s = agentScope()
-      if (watch && (title === undefined || s.agent !== 'copilot')) {
-        throw new Error('watch requires a board title and a Copilot client; other hosts use their hook adapter')
+      const wake = wakeHost(s.agent)
+      if (watch && (title === undefined || wake === null)) {
+        throw new Error('watch requires a board title and a Copilot or OpenCode client; other hosts use their hook adapter')
       }
       // issue #37 — per-ROW delivery, exactly like pending(). markBoardRead still
       // records "an agent read this board", but it no longer marks any annotation
@@ -1004,11 +1027,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
         if (board && !deliver(board)) continue
         // a driver pings only rows of plans this session wrote (boards.session)
         const pushed = watch === true && board?.session === sessionId && pushedWake()
-        const watches = watch && !pushed && board?.status === 'active'
+        const watches = watch && wake && !pushed && board?.status === 'active'
           ? board.rows.filter((row) => row.status === 'blocked')
             .map((row) => ({ row, ask: rowWatchedAsk(row) }))
             .filter(({ ask }) => !watchStoppedForGood(ask))
-            .map(({ row, ask }) => rowWatch(row, s.project, ask))
+            .map(({ row, ask }) => rowWatch(wake, row, s.project, ask))
           : undefined
         const shaped = board ? shapeBoard(board, { full, ledger, issues: boardIssueRelations(board) }) : null
         const payload = shaped

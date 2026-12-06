@@ -144,6 +144,12 @@ describe('sessionBuild', () => {
     expect(hint(split, 'runtime', 'copilot')).toBe(UPDATE)
   })
 
+  it('an opencode session follows its own registration, and says nothing while the viewer reports none (#704)', () => {
+    expect(hint(RELEASE_READY, 'runtime', 'opencode')).toBe(NONE)
+    const registered = { ...RELEASE_READY, hosts: { ...ON_CURRENT, opencode: { kind: 'runtime', version: '1.3.0' } } }
+    expect(hint(registered, 'runtime', 'opencode')).toBe(RESTART)
+  })
+
   it('a runtime session whose host still runs an older Setup runtime: update agents from Setup first', () => {
     for (const runtimeInstalled of [true, false]) {
       expect(hint(withClaude({ kind: 'runtime', version: '1.2.8' }, { ...RELEASE_READY, runtimeInstalled }), 'runtime'), String(runtimeInstalled))

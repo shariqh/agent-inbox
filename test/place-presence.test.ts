@@ -61,7 +61,7 @@ describe('the server writes its place through the readers it is given', () => {
     await server.connect(serverTransport)
     await client.connect(clientTransport)
     cleanups.push(() => { void client.close() })
-    return { db }
+    return { db, client }
   }
 
   it('writes a desk read before its row existed once the session registers (a non-Claude session in tmux)', async () => {
@@ -76,6 +76,19 @@ describe('the server writes its place through the readers it is given', () => {
     // the Remote Control id is read for a Claude Code host only
     expect(remoteSession).not.toHaveBeenCalled()
     expect(Object.keys(row)).not.toContain('remote_session')
+  })
+
+  it('writes no pane and no desk for an opencode client: the pane belongs to the shared service, not the session (#704)', async () => {
+    const desk = vi.fn(async () => 'service-desk')
+    const { db, client } = await connect('opencode', { place: { machine: 'testbox', pane: '%9' }, desk, remoteSession: () => 'session_abc' })
+    const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the presence row')
+    // the reading made before the handshake, and the next one, are both dropped for this client
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await client.callTool({ name: 'status', arguments: { doing: 'Working' } })
+    const now = listActivity(db).find((r) => r.agent === 'opencode')!
+    expect(row.machine).toBe('testbox')
+    expect(now).toMatchObject({ doing: 'Working', machine: 'testbox' })
+    for (const key of ['pane', 'desk', 'remote_session']) expect(Object.keys(now)).not.toContain(key)
   })
 
   it('reads the Remote Control id of its host process for a Claude Code client', async () => {

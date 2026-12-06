@@ -156,11 +156,16 @@ export function rowPickup(row) {
   return { pickedUp: true, pickedUpAt: latest.at, pickedUpBy: latest.by }
 }
 
+// The hosts whose sessions run the #217 answer watcher a stop or a quiet deferral
+// talks about: Copilot CLI's detached shell and opencode's background shell (#704).
+// Claude Code waits through its hooks, which ignore a stop.
+export const runsAnswerWatcher = (agent) => agent === 'copilot' || agent === 'opencode'
+
 // Issue #247: why a deferred ask is out of the queue, for its reason chip. Only
-// a Copilot asker runs the #217 watcher a quiet deferral talks about, so any
-// other asker's stored deferral claims nothing (waitStopEl's rule).
+// a Copilot or opencode asker runs the #217 watcher a quiet deferral talks about,
+// so any other asker's stored deferral claims nothing (waitStopEl's rule).
 function deferral(entry, entity) {
-  const quiet = entity.action_agent === 'copilot' && entity.watch_stopped_at && entity.watch_stopped_until
+  const quiet = runsAnswerWatcher(entity.action_agent) && entity.watch_stopped_at && entity.watch_stopped_until
   return {
     later: entry.later ?? null,
     pinnedAt: entity.pinned_at ?? null,

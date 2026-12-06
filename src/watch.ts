@@ -276,14 +276,25 @@ export function copilotMessageWatchLaunch(session: string, seen: readonly string
   }
 }
 
-export function copilotWatchLaunch(id: string, options: WatchLaunchOptions = {}) {
+// What an ask-watch contract names, whichever host it is for: the watcher's
+// arguments, the pending() call its on_completion tells the agent to make, and
+// the sentence about the human's stop (exit 3).
+function askTarget(id: string, options: WatchLaunchOptions) {
   const version = options.rowActionVersion
   if (version !== undefined && (!Number.isSafeInteger(version) || version < 1)) {
     throw new Error('rowActionVersion must be a positive safe integer')
   }
-  const targetArgs = version === undefined ? [id] : ['--row', id, String(version)]
   const pending = options.project === undefined ? 'pending()' : `pending({project:${JSON.stringify(options.project)}})`
-  const stopped = `Exit ${WATCH_STOPPED_EXIT} means the human asked you to stop waiting: do not re-arm; their answer still arrives through ${pending} or chat.`
+  return {
+    version,
+    targetArgs: version === undefined ? [id] : ['--row', id, String(version)],
+    pending,
+    stopped: `Exit ${WATCH_STOPPED_EXIT} means the human asked you to stop waiting: do not re-arm; their answer still arrives through ${pending} or chat.`,
+  }
+}
+
+export function copilotWatchLaunch(id: string, options: WatchLaunchOptions = {}) {
+  const { version, targetArgs, pending, stopped } = askTarget(id, options)
 
   return {
     shell_command: watchCommand((dbPath) => [...targetArgs, dbPath], options),
@@ -297,4 +308,44 @@ export function copilotWatchLaunch(id: string, options: WatchLaunchOptions = {})
       ? `Call ${pending} immediately, act on the reply, then resolve the question. A timeout (exit 124) is not an answer: if still waiting, launch this same shell_command again under a new shell_id (this one plus -2, then -3, …); it waits longer each time. ${stopped}`
       : `Call ${pending} immediately, act on the response, then change the row status and record an outcome. Use the row's project for board updates. A timeout (exit 124) is not an answer: if still waiting, re-arm with board_get({title, watch:true}); it waits longer each time. ${stopped}`,
   }
+}
+
+// Issue #704 — opencode's shell tool takes `background: true`: the call returns
+// at once and, when the command exits, opencode resumes the session with its
+// result, even an idle one. So its contract is the same watcher command with
+// none of Copilot's launch fields: no shell_id (opencode has no such rule), no
+// mode or detach, and no timeout_seconds, because a timeout the agent passed
+// would have opencode kill a watcher the server cannot size (a snooze or the
+// human's "back in a while" lengthens it). The watcher bounds itself exactly as
+// it does for Copilot (#217), and its exit codes are the same.
+export function opencodeWatchLaunch(id: string, options: WatchLaunchOptions = {}) {
+  const { version, targetArgs, pending, stopped } = askTarget(id, options)
+
+  return {
+    shell_command: watchCommand((dbPath) => [...targetArgs, dbPath], options),
+    background: true as const,
+    on_completion: version === undefined
+      ? `Call ${pending} immediately, act on the reply, then resolve the question. A timeout (exit 124) is not an answer: if still waiting, run this same shell_command again with background: true; it waits longer each time. ${stopped}`
+      : `Call ${pending} immediately, act on the response, then change the row status and record an outcome. Use the row's project for board updates. A timeout (exit 124) is not an answer: if still waiting, re-arm with board_get({title, watch:true}); it waits longer each time. ${stopped}`,
+  }
+}
+
+// The message watcher's contract for opencode. The lease key stays
+// `copilot-messages:<session>` (store.ts): renaming it would orphan the leases
+// of watchers already running.
+export function opencodeMessageWatchLaunch(session: string, seen: readonly string[], options: WatchLaunchOptions = {}) {
+  return {
+    shell_command: watchCommand((dbPath) => ['--messages', session, dbPath, ...seen], options),
+    background: true as const,
+    on_completion: `Exit 0: the human sent this session a message. Call pending() immediately, act on each message, ack_message it, then run the message_watch your next pending() or status({done:true}) returns, with background: true. A timeout (exit 124, after a day) is not a message: call pending() and run the message_watch it returns. Exit 3: another copy is already running; do not re-run this command. Exit ${MESSAGE_WATCH_ENDED_EXIT}: this session's Agent Inbox server ended; call pending() once and run any message_watch it returns.`,
+  }
+}
+
+// The hosts whose idle session wakes only when a background shell they started
+// finishes, and so are handed a watcher's launch contract. Claude Code has its
+// hooks; every other client gets none.
+export type WakeHost = 'copilot' | 'opencode'
+
+export function wakeHost(agent: string): WakeHost | null {
+  return agent === 'copilot' || agent === 'opencode' ? agent : null
 }

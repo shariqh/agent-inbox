@@ -286,7 +286,7 @@ describe('sessionCards: asks', () => {
     })
     expect(laneCounts(cards)).toEqual({ working: 2, quiet: 2 })
     expect(laneCounts([])).toEqual({ working: 0, quiet: 0 })
-    expect([hostLabel('copilot'), hostLabel('claude-code'), hostLabel('codex')]).toEqual(['Copilot', 'Claude Code', 'codex'])
+    expect([hostLabel('copilot'), hostLabel('claude-code'), hostLabel('opencode'), hostLabel('codex')]).toEqual(['Copilot', 'Claude Code', 'OpenCode', 'codex'])
   })
 })
 

@@ -14272,6 +14272,8 @@ async function activeHub() {
   try {
     const answer = await api.view()
     const hub = answer?.available === true ? answer.hub : null
+    // #701: a hub this Mac is a guest of shares projects, not its own settings
+    if (Array.isArray(hub?.scope)) return null
     return typeof hub?.id === 'string' && typeof hub.label === 'string' ? { id: hub.id, label: hub.label } : null
   } catch {
     return null

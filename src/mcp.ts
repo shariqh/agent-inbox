@@ -357,6 +357,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   const refuseReservedItem = (id: string): void => {
     const item = getItem(db, id)
     if (item) refuseReserved(item.project)
+    // a relay connection's ask belongs to that connection alone (docs/relay.md), wherever it is filed
+    if (item?.relay_conn) throw new Error('this item belongs to a relay connection; agents cannot answer or close it')
   }
   // Issue #412 (§5.3) — a session an Agent Inbox driver runs gets each answer
   // and message pushed as a new turn, so it is told so in the response and is

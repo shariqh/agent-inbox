@@ -62,7 +62,7 @@ const LINK_MAX = 2048
 const FAILURES_MAX = 32
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/
 // the hub's own reserved projects (public/reserved-projects.js), compared in a test
-const RESERVED_PROJECTS = Object.freeze(['@sessions', '@mesh'])
+const RESERVED_PROJECTS = Object.freeze(['@sessions', '@mesh', '@relay'])
 const STATES = new Set(['unavailable', 'unreadable', 'disconnected', 'waiting', 'connected', 'needs_reconnect'])
 // the words public/shared-settings.js draws a sentence for (its PROBLEMS), compared in a test
 const PAGE_WORDS = Object.freeze([

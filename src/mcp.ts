@@ -115,16 +115,32 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // session (src/host-session.ts) gets that session's own id, scope (so register is
   // per session), presence row, messages, requests and message watcher. Every
   // other call, and every call from any other client, is the process session.
+  type ScopePatch = { project?: string; stream?: string; repo?: string; issue?: number }
   interface CallSession {
     id: string
     scope: ReturnType<typeof makeScope>
     host_session?: string
     registered: boolean
+    /** what register changed in this session's scope, kept if its entry is evicted */
+    overrides?: ScopePatch
   }
   const processSession: CallSession = { id: sessionId, scope: newScope(), registered: false }
-  const hostSessions = makeHostSessions<CallSession>(sessionId, (id, hostSession) => ({ id, scope: newScope(), host_session: hostSession, registered: false }))
+  // An entry evicted from memory (least recently used, past 256) loses only its scope
+  // object and its registered mark: its id is derived, its row is still ticked below,
+  // and its register overrides are kept here and replayed when it returns.
+  const keptOverrides = new Map<string, ScopePatch>()
+  const hostSessions = makeHostSessions<CallSession>(sessionId, (id, hostSession) => {
+    const entry: CallSession = { id, scope: newScope(), host_session: hostSession, registered: false }
+    const kept = keptOverrides.get(hostSession)
+    if (kept !== undefined) {
+      entry.scope.override(kept)
+      entry.overrides = kept
+      keptOverrides.delete(hostSession)
+    }
+    return entry
+  }, { evicted: (entry, hostSession) => { if (entry.overrides !== undefined) keptOverrides.set(hostSession, entry.overrides) } })
   let processUsed = false
-  const allSessions = (): CallSession[] => [processSession, ...hostSessions.all()]
+  const sessionIds = (): string[] => [sessionId, ...hostSessions.ids()]
   const hostOf = (me: CallSession): { host_session?: string } => me.host_session === undefined ? {} : { host_session: me.host_session }
   // #641 — what register and whoami add to the scope when the project is fixed.
   // Without a fixed project their output is the scope alone, as before.
@@ -153,7 +169,13 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // restart and what would update each one. That rides on this existing write
   // and never counts as activity.
   // Issue #411 — and that it delivers session messages, which a send requires.
-  const build = { server_version: AGENT_INBOX_VERSION, server_source: detectServerSource(import.meta.url), receives_messages: true }
+  const build = { server_version: AGENT_INBOX_VERSION, server_source: detectServerSource(import.meta.url) }
+  // #705 review: only a session that is surely one session's may receive. Not the row the
+  // 2-second fallback writes before the handshake names the client (an opencode client
+  // ends it, so mail sent to it would be stranded), and not an opencode client's process
+  // session, which every call without a usable session id shares.
+  const mailbox = (me: CallSession): boolean => me !== processSession || !isOpencode()
+  const receives = (me: CallSession) => ({ receives_messages: clientName() !== undefined && mailbox(me) })
   // Issue #253 — and which process started this server. Claude Code starts a
   // stdio server and its hooks directly, so a hook finds the servers of its own
   // session by its parent pid; the server's own pid lets it check they still run.
@@ -222,7 +244,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   const registerPresence = (me: CallSession = processSession): void => {
     try {
       const s = me.scope.get(clientName())
-      upsertActivity(db, { session: me.id, project: s.project, stream: s.stream, agent: s.agent, doing: 'open', idle: true, claim: false, ...build, ...host(), ...place(), ...hostOf(me) })
+      upsertActivity(db, { session: me.id, project: s.project, stream: s.stream, agent: s.agent, doing: 'open', idle: true, claim: false, ...build, ...receives(me), ...host(), ...place(), ...hostOf(me) })
       me.registered = true
       // A row written before the handshake named the client (the 2-second fallback) holds the
       // pane the server inherited, and the upsert keeps a pane it is not given: clear it.
@@ -252,7 +274,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // process session).
   const callSession = (extra: { _meta?: unknown }): CallSession => {
     const hostSession = hostSessionOf(inferAgent(clientName()), extra._meta)
-    const me = (hostSession === null ? null : hostSessions.get(hostSession)) ?? processSession
+    const me = hostSession === null ? processSession : hostSessions.get(hostSession)
     if (me === processSession) processUsed = true
     if (!me.registered && (me !== processSession || isOpencode())) registerPresence(me)
     return me
@@ -272,11 +294,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // of listActivity's 15-minute window) while letting its `doing` claim go cold.
   // One call per session, and it must stay that one call — see livenessTick above.
   setInterval(() => {
-    for (const each of allSessions()) livenessTick(db, each.id)
+    for (const each of sessionIds()) livenessTick(db, each)
   }, 5 * 60000).unref()
   process.on('exit', () => {
-    for (const each of allSessions()) {
-      try { endActivity(db, each.id) } catch { /* ignore */ }
+    for (const each of sessionIds()) {
+      try { endActivity(db, each) } catch { /* ignore */ }
     }
   })
   // Every handled signal exits through the one 'exit' handler above. SIGHUP is how
@@ -357,7 +379,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // #705: per call session, so each opencode session holds its own lease.
   const messageWatch = (agent: string, me: CallSession): { message_watch?: ReturnType<typeof copilotMessageWatchLaunch> | ReturnType<typeof opencodeMessageWatchLaunch> } => {
     const wake = wakeHost(agent)
-    if (wake === null || pushedWake(me)) return {}
+    if (wake === null || !mailbox(me) || pushedWake(me)) return {}
     try {
       if (messageWatchRunning(db, me.id)) return {}
       // A presence row the day-old sweep removed would end the watcher at once,
@@ -492,7 +514,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async ({ id, outcome }, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const result = ackMessage(db, { id, session: me.id, outcome })
+      const result = mailbox(me) ? ackMessage(db, { id, session: me.id, outcome }) : { ok: false as const, reason: 'not_found' as const }
       const reply = result.ok ? { ok: true } : result
       return { content: [{ type: 'text', text: JSON.stringify(reply) }] }
     },
@@ -525,6 +547,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       const me = callSession(extra)
       heartbeat(me)
       const s = agentScope(me)
+      // #705 review: every opencode call without a session id shares this session
+      if (!mailbox(me)) return { content: [{ type: 'text', text: JSON.stringify({ ok: false, reason: 'no_session' }) }] }
       const need = (what: string, value: string | undefined): string => {
         if (value === undefined || value === '') throw new Error(`request ${action} needs ${what}`)
         return value
@@ -626,7 +650,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       // withdrawn in between is dropped. A targeted read carries none, as it
       // carries no rows. Re-delivered until ack_message; never trimmed.
       let messages: Array<{ id: string; text: string; sent_at: string; delivered_at: string | null; project: string }> = []
-      if (item_id === undefined) {
+      if (item_id === undefined && mailbox(me)) {
         const handed = new Set(listPendingMessages(db, me.id)
           .filter((m) => markMessageDelivered(db, m.id, me.id, s.agent)).map((m) => m.id))
         messages = listPendingMessages(db, me.id).filter((m) => handed.has(m.id))
@@ -635,7 +659,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       // issue #612 — this server's session's unfiled and open requests (on every poll, until
       // filed or closed) and the reviews the human acknowledged (handed over once). The
       // session is never an argument, and a targeted read carries neither key.
-      const requestKeys = item_id === undefined ? (() => {
+      const requestKeys = item_id === undefined && !mailbox(me) ? { requests: [], requests_acknowledged: [] } : item_id === undefined ? (() => {
         const page = listSessionRequests(db, me.id)
         return { requests: page.requests, ...(page.more > 0 ? { requests_more: page.more } : {}), requests_acknowledged: markAcksDelivered(db, me.id) }
       })() : {}
@@ -703,11 +727,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       // row while the machine slept, the next status call recreates it whole.
       if (done) {
         // the effort is over but the session lives on — revert to open presence
-        upsertActivity(db, { session: me.id, project: s.project, stream: s.stream, agent: s.agent, doing: 'open', idle: true, children: [], ...build, ...host(), ...place(), ...hostOf(me) })
+        upsertActivity(db, { session: me.id, project: s.project, stream: s.stream, agent: s.agent, doing: 'open', idle: true, children: [], ...build, ...receives(me), ...host(), ...place(), ...hostOf(me) })
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, ...messageWatch(s.agent, me) }) }] }
       }
       if (!doing) throw new Error('doing is required unless done: true')
-      upsertActivity(db, { session: me.id, project: s.project, stream: s.stream, agent: s.agent, doing, detail, children, ...build, ...host(), ...place(), ...hostOf(me) })
+      upsertActivity(db, { session: me.id, project: s.project, stream: s.stream, agent: s.agent, doing, detail, children, ...build, ...receives(me), ...host(), ...place(), ...hostOf(me) })
       return { content: [{ type: 'text', text: JSON.stringify({ ok: true }) }] }
     },
   )
@@ -729,6 +753,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       heartbeat(me)
       if (project !== undefined) refuseReserved(project)
       me.scope.override({ project, stream, repo, issue })
+      const patch = Object.fromEntries(Object.entries({ project, stream, repo, issue }).filter(([, value]) => value !== undefined)) as ScopePatch
+      me.overrides = { ...me.overrides, ...patch }
       registerPresence(me)
       return { content: [{ type: 'text', text: scopeReport(me) }] }
     },

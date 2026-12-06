@@ -12,7 +12,7 @@ import { OPENCODE_AGENT } from './infer.js'
 /** The `_meta` key opencode sends on `tools/call`. */
 export const OPENCODE_SESSION_META = 'ai.opencode/sessionID'
 
-/** How many opencode sessions one server keeps apart; later ones share the process session. */
+/** How many opencode sessions' in-memory entries one server keeps; the least recently used is evicted and rebuilt if it returns. */
 export const HOST_SESSION_CAP = 256
 
 // Opaque to us (opencode's own ids are `ses_` and 26 characters, but its docs
@@ -46,25 +46,43 @@ export function derivedSessionId(processSession: string, hostSession: string): s
 }
 
 /**
- * A per-server map from opencode session id to its entry, built by `create` on
- * first use. At most `cap` entries, never evicted while the server runs: past
- * the cap, `get` returns null and the caller uses the process session.
+ * A per-server map from opencode session id to its in-memory entry, built by
+ * `create` on first use and kept for at most `cap` sessions, least recently used
+ * first out. A valid id never falls back to the process session (#705 review):
+ * the id is derived, so a session that returns after its entry was evicted gets
+ * the same Agent Inbox session, mailbox and lease back from a fresh entry.
+ * `evicted` is told of each entry dropped, so the caller can keep what the entry
+ * alone held. `ids` lists every session id this map ever handed out, evicted or
+ * not, oldest first: 36 characters each, for the liveness tick and the exit.
  */
 export function makeHostSessions<T>(
   processSession: string,
   create: (id: string, hostSession: string) => T,
-  cap: number = HOST_SESSION_CAP,
-): { get(hostSession: string): T | null; all(): T[] } {
+  options: { cap?: number; evicted?: (entry: T, hostSession: string) => void } = {},
+): { get(hostSession: string): T; ids(): string[] } {
+  const cap = Math.max(1, options.cap ?? HOST_SESSION_CAP)
   const entries = new Map<string, T>()
+  const handedOut = new Set<string>()
   return {
     get(hostSession) {
       const known = entries.get(hostSession)
-      if (known !== undefined) return known
-      if (entries.size >= cap) return null
-      const entry = create(derivedSessionId(processSession, hostSession), hostSession)
+      if (known !== undefined) {
+        // most recently used last: a Map iterates in insertion order
+        entries.delete(hostSession)
+        entries.set(hostSession, known)
+        return known
+      }
+      if (entries.size >= cap) {
+        const [oldest, entry] = entries.entries().next().value as [string, T]
+        entries.delete(oldest)
+        options.evicted?.(entry, oldest)
+      }
+      const id = derivedSessionId(processSession, hostSession)
+      const entry = create(id, hostSession)
       entries.set(hostSession, entry)
+      handedOut.add(id)
       return entry
     },
-    all: () => [...entries.values()],
+    ids: () => [...handedOut],
   }
 }

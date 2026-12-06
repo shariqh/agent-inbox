@@ -165,19 +165,63 @@ describe('one Agent Inbox session per opencode session (#705)', () => {
     expect(listActivity(db)).toHaveLength(2)
   }, 20000)
 
-  it('falls back to the process session past 256 opencode sessions', async () => {
+  // #705 review: every opencode call without a usable id shares the process session,
+  // so it must never be a private mailbox: no message is accepted for it or handed
+  // out by it, it gets no message watcher, and it opens no request another call sees.
+  it('never makes the opencode process session a message target or request owner', async () => {
     const { db, call } = await connect('opencode')
-    for (let n = 0; n < 256; n++) await call('whoami', {}, `ses_${n}`)
-    expect(listActivity(db).filter((r) => r.host_session !== undefined)).toHaveLength(256)
-    await call('status', { doing: 'one too many' }, 'ses_256')
-    const rows = listActivity(db)
-    expect(rows).toHaveLength(257)
-    expect(rows.filter((r) => r.host_session !== undefined)).toHaveLength(256)
-    expect(rows.find((r) => r.host_session === undefined)).toMatchObject({ doing: 'one too many' })
-    // a session already known keeps its own row
-    await call('status', { doing: 'still mine' }, 'ses_7')
-    expect(rowOf(db, 'ses_7')!.doing).toBe('still mine')
-  }, 60000)
+    await call('whoami')
+    const processRow = await waitUntil(() => listActivity(db)[0], 'the process row')
+    expect(processRow).not.toHaveProperty('receives_messages')
+    expect(sendSessionMessage(db, { id: '00000000-0000-4000-8000-0000000705b1', session: processRow.session, text: 'Anyone?' }))
+      .toEqual({ ok: false, reason: 'session_cannot_receive' })
+    const polled = await call('pending')
+    expect(polled.messages).toEqual([])
+    expect(polled).not.toHaveProperty('message_watch')
+    expect(await call('status', { done: true })).not.toHaveProperty('message_watch')
+    expect(await call('ack_message', { id: '00000000-0000-4000-8000-0000000705b1', outcome: 'Done.' })).toEqual({ ok: false, reason: 'not_found' })
+    expect(await call('request', { action: 'open', title: 'Shared work' })).toMatchObject({ ok: false, reason: 'no_session' })
+    expect(polled.requests).toEqual([])
+  })
+
+  // #705 review: past 256 sessions a valid id used to fall back to the process session,
+  // so sessions 257 and 258 shared one mailbox. Now no valid id falls back: the oldest
+  // entry is evicted from memory, and a returning session gets its own id back.
+  it('keeps every valid opencode session apart past 256, and gives an evicted one its session and register scope back', async () => {
+    const { db, call } = await connect('opencode')
+    await call('register', { project: 'ai705-kept', stream: 'feat/kept' }, 'ses_0')
+    const first = rowOf(db, 'ses_0')!.session
+    for (let n = 1; n < 258; n++) await call('whoami', {}, `ses_${n}`)
+    // the human messages the card session 257 shows (found by its claim, whichever row that is)
+    await call('status', { doing: 'I am 257' }, 'ses_256')
+    const card257 = listActivity(db).find((r) => r.doing === 'I am 257')!
+    const id = '00000000-0000-4000-8000-0000000705c1'
+    expect(sendSessionMessage(db, { id, session: card257.session, text: 'For 257 only.' }).ok).toBe(true)
+    expect((await call('pending', {}, 'ses_257')).messages, 'session 258 must not read 257\'s message').toEqual([])
+    expect(await call('ack_message', { id, outcome: 'Taken.' }, 'ses_257')).toEqual({ ok: false, reason: 'not_found' })
+    // sessions 257 and 258 have cards of their own, and nothing landed on a process row
+    const mine = rowOf(db, 'ses_256')
+    const theirs = rowOf(db, 'ses_257')
+    expect(mine, 'session 257 has its own card').toBeDefined()
+    expect(theirs, 'session 258 has its own card').toBeDefined()
+    expect(mine!.session).toBe(card257.session)
+    expect(mine!.session).not.toBe(theirs!.session)
+    expect(listActivity(db).filter((r) => r.host_session === undefined)).toEqual([])
+    const opened = await call('request', { action: 'open', title: 'Only 257 sees this' }, 'ses_256')
+    expect((await call('pending', {}, 'ses_257')).requests).toEqual([])
+    expect((await call('pending', {}, 'ses_256')).messages.map((m: { id: string }) => m.id)).toEqual([id])
+    expect((await call('pending', {}, 'ses_256')).requests.map((r: { id: string }) => r.id)).toEqual([opened.request.id])
+    // the two hold different message-watch leases
+    const watchMine = (await call('status', { done: true }, 'ses_256')).message_watch
+    const watchTheirs = (await call('status', { done: true }, 'ses_257')).message_watch
+    expect(watchMine.shell_command).toContain(`'--messages' '${mine!.session}'`)
+    expect(watchTheirs.shell_command).toContain(`'--messages' '${theirs!.session}'`)
+
+    // ses_0 was the least recently used: it comes back as the same session, with its register scope
+    expect(await call('whoami', {}, 'ses_0')).toMatchObject({ project: 'ai705-kept', stream: 'feat/kept' })
+    expect(rowOf(db, 'ses_0')!.session).toBe(first)
+    expect(listActivity(db).filter((r) => r.host_session === 'ses_0')).toHaveLength(1)
+  }, 90000)
 
   it.each(['claude-code', 'copilot'])('ignores the key from a %s client: one process session, as before', async (name) => {
     const { db, call } = await connect(name)

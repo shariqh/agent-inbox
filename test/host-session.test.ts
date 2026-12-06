@@ -58,35 +58,49 @@ describe('derivedSessionId', () => {
 })
 
 describe('makeHostSessions', () => {
+  type Entry = { id: string; hostSession: string; n: number }
   const build = (cap?: number) => {
     let made = 0
-    const map = makeHostSessions(PROCESS, (id, hostSession) => ({ id, hostSession, n: ++made }), cap)
-    return { map, made: () => made }
+    const evicted: string[] = []
+    const map = makeHostSessions<Entry>(PROCESS, (id, hostSession) => ({ id, hostSession, n: ++made }), {
+      ...(cap === undefined ? {} : { cap }),
+      evicted: (entry, hostSession) => { expect(entry.hostSession).toBe(hostSession); evicted.push(hostSession) },
+    })
+    return { map, made: () => made, evicted }
   }
 
   it('creates one entry per opencode session, on first use, with its derived id', () => {
     const { map, made } = build()
-    const a = map.get('ses_A')!
+    const a = map.get('ses_A')
     expect(a).toEqual({ id: derivedSessionId(PROCESS, 'ses_A'), hostSession: 'ses_A', n: 1 })
     expect(map.get('ses_A')).toBe(a)
-    expect(map.get('ses_B')!.n).toBe(2)
+    expect(map.get('ses_B').n).toBe(2)
     expect(made()).toBe(2)
-    expect(map.all().map((e) => e.hostSession)).toEqual(['ses_A', 'ses_B'])
+    expect(map.ids()).toEqual([derivedSessionId(PROCESS, 'ses_A'), derivedSessionId(PROCESS, 'ses_B')])
   })
 
-  it('holds 256 sessions by default and returns null past that, never evicting one', () => {
-    const { map } = build()
-    for (let n = 0; n < 256; n++) expect(map.get(`ses_${n}`)).not.toBeNull()
-    expect(map.get('ses_256')).toBeNull()
-    expect(map.get('ses_0')!.n).toBe(1)
-    expect(map.all()).toHaveLength(256)
+  it('never falls back past 256: it evicts the least recently used entry, and a returning session gets its id back', () => {
+    const { map, evicted } = build()
+    for (let n = 0; n < 256; n++) map.get(`ses_${n}`)
+    map.get('ses_0') // used again: ses_1 is now the oldest
+    const extra = map.get('ses_256')
+    expect(extra.id).toBe(derivedSessionId(PROCESS, 'ses_256'))
+    expect(evicted).toEqual(['ses_1'])
+    const back = map.get('ses_1')
+    expect(back.id).toBe(derivedSessionId(PROCESS, 'ses_1'))
+    expect(back.n).toBe(258)
+    expect(evicted).toEqual(['ses_1', 'ses_2'])
+    // every id handed out stays listed, evicted or not, once each
+    expect(map.ids()).toHaveLength(257)
+    expect(new Set(map.ids()).size).toBe(257)
   })
 
   it('honours a smaller cap', () => {
-    const { map } = build(2)
+    const { map, evicted } = build(2)
     map.get('a')
     map.get('b')
-    expect(map.get('c')).toBeNull()
-    expect(map.get('a')).not.toBeNull()
+    expect(map.get('c').hostSession).toBe('c')
+    expect(evicted).toEqual(['a'])
+    expect(map.get('b').n).toBe(2)
   })
 })

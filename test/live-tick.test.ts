@@ -247,16 +247,16 @@ describe('the liveness interval ticks every session the server speaks for (#705)
     }
   })
 
-  it('the interval loops over allSessions() and calls only livenessTick for each', () => {
+  it('the interval loops over sessionIds() (every session ever served, evicted entries included) and calls only livenessTick for each', () => {
     const intervals = callsTo(ast, 'setInterval')
     expect(intervals).toHaveLength(1)
     const callback = intervals[0]!.arguments[0]!
     const called: string[] = []
     walk(callback, (n) => { if (ts.isCallExpression(n)) called.push(n.expression.getText(ast)) })
-    expect(called.sort()).toEqual(['allSessions', 'livenessTick'])
+    expect(called.sort()).toEqual(['livenessTick', 'sessionIds'])
     const loops: ts.ForOfStatement[] = []
     walk(callback, (n) => { if (ts.isForOfStatement(n)) loops.push(n) })
-    expect(loops.map((loop) => loop.expression.getText(ast))).toEqual(['allSessions()'])
+    expect(loops.map((loop) => loop.expression.getText(ast))).toEqual(['sessionIds()'])
   })
 })
 

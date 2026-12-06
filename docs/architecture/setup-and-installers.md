@@ -655,6 +655,8 @@ These landed after v1 and still hold invariants; the release history itself is i
   read-only: no process, network, lock or write) reads it from the files the installer manages and keeps
   only `mcpServers['agent-inbox']` from `~/.claude.json` and `~/.copilot/mcp-config.json`, plus the
   agent-inbox-shaped hook entries (`{command, args:[entry, subcommand]}`) in `~/.claude/settings.json`.
+  *(#708)* OpenCode is the third host: it keeps only `mcp.servers['agent-inbox']` from the file the
+  installer would edit (below).
   Every other server, env value and secret is parsed in memory and dropped: never returned, logged or
   cached. It never asks the host CLIs (`claude mcp get` health-checks a server by starting it). Kinds are
   `none`, `runtime` (Setup's: runtime id + manifest version), `checkout` (`dist/` beside a `package.json`
@@ -668,10 +670,10 @@ These landed after v1 and still hold invariants; the release history itself is i
   check would hide exactly the older runtimes an update must move. `test/agent-hosts.test.ts` runs the
   installer's helper over the same files and pins agreement (`owned` ⇔ `runtime`, `absent` ⇔ `none`), so
   Setup never offers to update a registration the installer would refuse. The viewer caches the result
-  on the three files' link and target stamps plus the runtime root listing (every install changes one)
+  on the host config files' (opencode's included) link and target stamps plus the runtime root listing (every install changes one)
   with the same 10-minute backstop, hashes each registered runtime once per directory/manifest stamp, and
   reuses the release lookup's stricter verification for the current runtime. `/api/version` adds
-  `hosts:{claude,copilot}` as `{kind, version?}` only — no path, id or config — and `updatable`, the one
+  `hosts:{claude,copilot,opencode}` as `{kind, version?}` only — no path, id or config — and `updatable`, the one
   rule (`canUpdateAgents`) Setup's action and the session cards' "update agents" advice share: a release whose own
   runtime payload verifies here, installed or not. `/api/setup` adds `agents`:
   each host and Claude's hooks (a checkout's path included; the owner already sees paths there),
@@ -743,6 +745,45 @@ These landed after v1 and still hold invariants; the release history itself is i
   like "claude" into `claude-code`, so a Claude Desktop session is advised by Claude Code's registration;
   only user-scope registrations are read, not a project or local one that shadows it; and a checkout's
   version is not read, so its sessions keep the checkout advice.
+- **OpenCode's registration in the panel** *(#708)*. `readAgentHosts` reads it by the rule the installer
+  writes it with (`opencodeWriteTarget` in `scripts/opencode-config.mjs`; `src/agent-hosts.ts` mirrors it
+  because the viewer ships without `scripts/`) and classifies it as `registration --host opencode` does:
+  the folder is `$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`
+  (`opencodeDirectory`; an empty variable is unset), the files are `opencode.json` and `opencode.jsonc`
+  read as JSONC (comments and trailing commas, as `src/runtime-inventory.ts` already reads them), the
+  entry is `mcp.servers['agent-inbox'] = {type: "local", command: [node, entry, ...]}` and the kinds are
+  the same five. The bridge, a `command` that names a source checkout's `dist/mcp-server.js`, is
+  `checkout`; `test/agent-hosts.test.ts` holds the viewer to the helper (`owned` ⇔ `runtime`, `absent` ⇔
+  `none`, `custom` ⇔ `checkout` or `other`, `unknown`/`split` ⇔ `unknown`). Two things are added to the
+  registration, only for OpenCode, and both are closed words, never a path, value or parser message: `installed: false`
+  on a `none` when its folder is not there (the viewer cannot run `command -v opencode`, so the folder is the
+  test; the installer's `--target all` also counts the command on `PATH`), and `reason` on an `unknown` for
+  each thing the installer refuses (`folder` a relative `XDG_CONFIG_HOME` or `OPENCODE_CONFIG_DIR`,
+  `unreadable`, `invalid`, `not-object`, `two-files`, `nested`, `old-layout`, `shape`, `command`).
+  `/api/version` carries only `hosts.opencode: {kind, version?}`; `/api/setup` adds `agents.opencode`, an
+  `opencodeInstallCommand` (`… --target opencode`) and `opencodeConfig`, the entry as the installer writes
+  it, for a person editing the file by hand. The panel's OpenCode line says `not installed`, `not set up`,
+  `✓`, a version and which way it differs, `source checkout`, `custom command` or `can’t be checked:` and the
+  closed words for the reason (`OPENCODE_REASONS` in `public/agents.js`; a word it does not know is shown as
+  plain `can’t be checked`). OpenCode is the third agent step of Update agents / Match agents, after
+  `claude` and `copilot` and before the hooks; Set up agents runs it only when the viewer says it is installed, so a
+  machine without OpenCode never gets a step that could only refuse. Electron accepts `opencode` as its sixth
+  fixed target (`electron/setup-runner.cjs` and `electron/setup-process.cjs`); `setup-process.cjs` builds
+  exactly `/bin/bash install-agents.sh --apply --target opencode [--runtime-source … --runtime-digest …]`,
+  with no `--force` or `--uninstall`, and no IPC channel, preload method or HTTP route was added. OpenCode
+  watches its config and reloads a changed MCP server itself (`packages/core/src/mcp/index.ts`, v2.4.5), so
+  the panel advises no restart and names no resume command for it: "OpenCode applies the change in running
+  sessions on its own, so none needs a restart." `scripts/opencode-config.mjs` is a required file of a
+  runtime payload (`REQUIRED_FILES`), because `runtime-config.mjs` imports it.
+- **A runtimes folder it cannot read is an incomplete list** *(#708, from the review of #712)*.
+  `readRuntimes` answers `{state: 'ok', entries: []}` only for a runtime root that is not there. A root that
+  cannot be listed (`EACCES`, a file, a link to nothing) or a folder in it that cannot be looked at gives
+  `incomplete: {file, reason, count}` (the first path, under `~/` in the home folder; `reason` in fixed words,
+  the error code and nothing else; how many), and the Old runtimes block says "Setup couldn't read all of the
+  runtimes folder, so this list may be missing some." with that path beside whatever else it says, button or
+  not. Nothing is offered for what was not read, and the prune still decides for itself under the setup
+  lock. `scripts/runtime-config.mjs`'s `unused` still skips a child it cannot stat, which is safe for the
+  same reason and left as it is.
 
 ## Runtime pins (#412)
 

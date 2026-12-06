@@ -68,6 +68,7 @@ const { createPacedPoll } = require('./poll-pace.cjs')
 const { VAULT_KEY, createSharedHandOver } = require('./shared-vault.cjs')
 const { appClient } = require('./google-client.cjs')
 const { createSignIn, startTestDoor, testOriginFor } = require('./sign-in.cjs')
+const { createPressGate, createRelayClient, createRelayKeys, createRelaySettings, registerRelayIpc, CHANNELS: RELAY_CHANNELS } = require('./relay-client.cjs')
 
 // Windows (#87): the per-user MSI's Start-menu shortcut carries this app's
 // AppUserModelID and toast activator CLSID; claim them before any window or
@@ -999,6 +1000,63 @@ registerHubIpc({
   },
 })
 
+// ── remote access through a relay (docs/relay.md) ──────────────────────────
+// One client per run, made for the viewer this app started and owns (startRelay). It runs the store's
+// three relay operations itself, on its own connection to the hub (src/relay-ops.ts, required from
+// dist/ only when first needed: it loads where the viewer runs in this process, as in a packaged app).
+// No HTTP route reaches any of it. The relay key lives in safeStorage. This Mac's own Settings page
+// reaches the client through five owned channels; turning on, creating a connector key and removing a
+// connection also need a fresh press in that window (relayPress, fed by the window's input events).
+let relayClient = null
+const relayPress = createPressGate()
+
+function relayPressFrom(event) {
+  const win = linkWindow
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed() || event?.sender !== win.webContents) return false
+  return relayPress.take(win.webContents.isFocused())
+}
+
+// a message with nothing in it, to this Mac's own page only: it asks the relay's view again
+function relayChanged() {
+  if (!linkWindow || linkWindow.isDestroyed() || linkWindow.webContents.isDestroyed()) return
+  if (fileLinkWebContentsId === linkWindow.webContents.id) linkWindow.webContents.send(RELAY_CHANNELS.changed)
+}
+
+function openRelayOps() {
+  try {
+    const { createRelayOps } = require('../dist/relay-ops.js')
+    return createRelayOps(launchHubPath())
+  } catch {
+    return null
+  }
+}
+
+registerRelayIpc({
+  ipcMain,
+  settled: () => installBinding?.settled() ?? Promise.resolve(),
+  isOwned: (event) => linkSender(event) && linkFilesPermitted(event),
+  takePress: (event) => relayPressFrom(event),
+  relay: () => relayClient,
+})
+
+function startRelay() {
+  if (!viewerOwned || relayClient !== null) return
+  relayClient = createRelayClient({
+    keys: createRelayKeys({ safeStorage, filePath: path.join(app.getPath('userData'), 'relay-key') }),
+    settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json'), allowLoopback: !app.isPackaged }),
+    openOps: openRelayOps,
+    // Node's WebSocket (undici) takes the upgrade request's headers in its second argument
+    socket: (url, init) => new WebSocket(url, init),
+    version: app.getVersion(),
+    // a relay on this Mac's loopback (one under test) only in an unpackaged build
+    allowLoopback: !app.isPackaged,
+    onChange: relayChanged,
+    log: (line) => console.log(`[agent-inbox] ${line}`),
+  })
+  relayClient.start().catch(() => {})
+}
+// ── end of remote access through a relay ───────────────────────────────────
+
 // #617 PR 4b: the only way an Open desk command is stored. The exact command, filled for an example
 // desk and naming the hub, in a native dialog on the app's window; true only when the owner pressed Save (Cancel is the
 // default and the Escape answer).
@@ -1457,6 +1515,8 @@ function createWindow() {
   syncThemeChrome(win)
   // Keep our title; the page's <title> would otherwise overwrite it.
   win.on('page-title-updated', (e) => e.preventDefault())
+  // the relay's fresh press: a key press or click in this window (relayPressFrom)
+  win.webContents.on('input-event', (_event, input) => relayPress.record(input))
 
   // Any target=_blank / window.open goes to the system browser, never a new
   // Electron window, and only when it is http(s) (#300): agent text can carry
@@ -1827,6 +1887,8 @@ app.whenReady().then(async () => {
   startRemoteEntry()
   // #617 PR 3b: another Mac's Inbox, when one is connected (macOS only)
   startRemoteConnect(win)
+  // remote access through a relay, when it is on (the owned viewer only)
+  startRelay()
   // #645: copies of a hub's files are swept soon after start and hourly (macOS only), whether or not a
   // hub is connected: nothing here reads the connection, calls safeStorage or creates the folder
   scheduleCopySweep({ platform: process.platform, dir: path.join(path.dirname(launchHubPath()), 'hub-files') })
@@ -1858,6 +1920,8 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   // #617 PR 3b: nothing more is probed or sent to a hub, and the device secret leaves memory
   remoteConnect?.stop()
+  // the relay's socket closes, and nothing reconnects
+  relayClient?.stop()
   // the shared location's sign-in, if one waits
   signIn.closeAll()
   const running = beginAppQuit()

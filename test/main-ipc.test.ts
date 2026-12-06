@@ -134,6 +134,12 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // Settings slice 2: this Mac's six view preferences, set by the owned local page and read by the hub's own page
   'agent-inbox:connect-view-preferences': { allows: 'local page only', args: [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }] },
   'agent-inbox:desk-preferences': { allows: 'hub view', args: [] },
+  // remote access through a relay (electron/relay-client.cjs): this Mac's own Settings only
+  'agent-inbox:relay-view': { allows: 'local page only', args: [] },
+  'agent-inbox:relay-turn-on': { allows: 'local page only', args: ['https://relay.example.com'] },
+  'agent-inbox:relay-turn-off': { allows: 'local page only', args: [] },
+  'agent-inbox:relay-create-key': { allows: 'local page only', args: ['Claude'] },
+  'agent-inbox:relay-remove': { allows: 'local page only', args: [`c_${'a'.repeat(32)}`] },
 }
 // the one channel registered with ipcMain.on: the hub view's preload asks it synchronously as the hub's page loads
 const SYNC_CHANNELS = ['agent-inbox:desk-preferences-seed']
@@ -209,7 +215,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
 describe('electron/main.cjs: every IPC channel, and the hub view', () => {
   let main: ReturnType<typeof loadMain>
   let urlBase: string
-  const local = { id: 7, isDestroyed: () => false, send: () => {} }
+  const local = { id: 7, isDestroyed: () => false, send: () => {}, isFocused: () => true }
   const hubContents = { id: 8, isDestroyed: () => false }
   const stranger = { id: 99, isDestroyed: () => false }
   const shown: unknown[] = []
@@ -250,6 +256,7 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
         // no gesture in this harness: an open from the hub's page stops at the gesture check
         takeGesture: () => null,
       },
+      relay: recorder('relayClient', main.calls, { available: true, enabled: false }),
     }
     ;(globalThis as Record<string, unknown>).__mainIpcHarness = harness
     // the window's grants as createWindow and the install binding set them for the owned viewer
@@ -259,7 +266,7 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
       fileLinkWebContentsId = 7; setupInstallWebContentsId = 7; updateInstallWebContentsId = 7; launchWebContentsId = 7; meshWebContentsId = 7
       viewerOwned = true; setupInstallEnabled = true; launchEnabled = true
       installBinding = h.installBinding; updateController = h.update; launchController = h.launch; chatResume = h.chat
-      linkSettings = h.links; remoteConnect = h.connect; hubView = h.hub
+      linkSettings = h.links; remoteConnect = h.connect; hubView = h.hub; relayClient = h.relay
     }`)
   })
 
@@ -289,15 +296,15 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(registered).toEqual(Object.keys(CHANNELS).sort())
   })
 
-  it('names in main.cjs only channels it registers at its top level, through one of five register functions or a literal', () => {
+  it('names in main.cjs only channels it registers at its top level, through one of six register functions or a literal', () => {
     const source = read('electron/main.cjs')
     // every use of ipcMain: the require, ipcMain.handle with a literal or handleLinkSettings' parameter, or a register call
     const uses = [...source.matchAll(/\bipcMain\b[^\n]*/g)].map((m) => m[0])
     for (const use of uses) {
       expect(use, use).toMatch(/^ipcMain(, Menu,|\.handle\('agent-inbox:[a-z-]+', |\.handle\(channel, async \(event, \.\.\.args\) => \{$|,$)/)
     }
-    expect([...source.matchAll(/^(register\w+)\(\{\n {2}ipcMain,$/gm)].map((m) => m[1])).toEqual(['registerLaunchIpc', 'registerChatResumeIpc', 'registerMeshIpc', 'registerRemoteEntryIpc', 'registerHubIpc'])
-    expect(source.match(/\bipcMain,\n/g)).toHaveLength(5)
+    expect([...source.matchAll(/^(register\w+)\(\{\n {2}ipcMain,$/gm)].map((m) => m[1])).toEqual(['registerLaunchIpc', 'registerChatResumeIpc', 'registerMeshIpc', 'registerRemoteEntryIpc', 'registerHubIpc', 'registerRelayIpc'])
+    expect(source.match(/\bipcMain,\n/g)).toHaveLength(6)
     // no channel is registered later, inside a function that runs after start-up
     const literals = [...source.matchAll(/ipcMain\.handle\('([a-z:-]+)'/g), ...source.matchAll(/handleLinkSettings\('([a-z:-]+)'/g)].map((m) => m[1])
     for (const channel of literals) expect(main.handlers.has(channel!), channel).toBe(true)
@@ -341,6 +348,8 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     ['agent-inbox:remote-entry', []],
     ['agent-inbox:shared-gate', []],
     ['agent-inbox:connect-view-preferences', [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }]],
+    ['agent-inbox:relay-view', []],
+    ['agent-inbox:relay-turn-off', []],
   ])('%s does answer the owned local page, so the comparison above is meaningful', async (channel, args) => {
     const handler = main.handlers.get(channel)!
     const e = events()
@@ -348,6 +357,24 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     const asLocal = await handler(e.local, ...args)
     expect(asLocal).not.toEqual(asStranger)
     expect(await handler(e.localSubFrame, ...args)).toEqual(asStranger)
+  })
+
+  it('the relay’s turn-on, create-key and remove need a fresh press in the window: one press, one call', async () => {
+    const e = events()
+    const create = main.handlers.get('agent-inbox:relay-create-key')!
+    main.calls.length = 0
+    expect(await create(e.local, 'Claude')).toEqual({ ok: false, reason: 'no_press' })
+    // a hover is not a press
+    main.evaluate(`relayPress.record({ type: 'mouseMove' })`)
+    expect(await create(e.local, 'Claude')).toEqual({ ok: false, reason: 'no_press' })
+    main.evaluate(`relayPress.record({ type: 'mouseDown' })`)
+    expect(await create(e.local, 'Claude')).toEqual({ available: true, enabled: false })
+    expect(await create(e.local, 'Claude')).toEqual({ ok: false, reason: 'no_press' })
+    // a press is not spent by another window's call
+    main.evaluate(`relayPress.record({ type: 'keyDown' })`)
+    expect(await create(e.stranger, 'Claude')).toEqual({ available: false })
+    expect(await main.handlers.get('agent-inbox:relay-remove')!(e.local, `c_${'a'.repeat(32)}`)).toEqual({ available: true, enabled: false })
+    expect(main.calls).toEqual(['relayClient.createKey', 'relayClient.removeConnection'])
   })
 
   it('agentInboxConnect answers a reused viewer (the window’s page with no file-link grant) { available: false } on every channel', async () => {
@@ -937,6 +964,46 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     // nothing else in main shows a hub: every path is hubView.show(id), behind mayShow
     // (#617 PR 4a: the hub watch's notification click and the lost-hub notice's click are two more, by id)
     expect([...main.matchAll(/hubView\?\.show\(([^)]*)\)/g)].map((m) => m[1]).filter((arg) => arg !== 'null')).toEqual(['id', 'id', 'id, true'])
+  })
+})
+
+// remote access through a relay (docs/relay.md)
+describe('electron/main.cjs wires the relay client (source)', () => {
+  const main = read('electron/main.cjs')
+
+  it('requires the client and the store operations by destructuring, the operations lazily from dist/', () => {
+    expect(main).toContain("const { createPressGate, createRelayClient, createRelayKeys, createRelaySettings, registerRelayIpc, CHANNELS: RELAY_CHANNELS } = require('./relay-client.cjs')")
+    const open = main.slice(main.indexOf('function openRelayOps() {'), main.indexOf('\n}\n', main.indexOf('function openRelayOps() {')))
+    expect(open).toContain("const { createRelayOps } = require('../dist/relay-ops.js')")
+    expect(open).toContain('return createRelayOps(launchHubPath())')
+    expect(main.match(/createRelayClient\(/g)).toHaveLength(1)
+  })
+
+  it('answers only this Mac’s own page, and takes a press only from the window it came from, while that window is focused', () => {
+    expect(main).toContain('isOwned: (event) => linkSender(event) && linkFilesPermitted(event),\n  takePress: (event) => relayPressFrom(event),')
+    const take = main.slice(main.indexOf('function relayPressFrom(event) {'), main.indexOf('\n}\n', main.indexOf('function relayPressFrom(event) {')))
+    expect(take).toContain('event?.sender !== win.webContents) return false')
+    expect(take).toContain('win.webContents.isFocused()')
+    expect(take).toContain('relayPress.take(')
+    const create = main.slice(main.indexOf('function createWindow() {'), main.indexOf('\n}\n', main.indexOf('function createWindow() {')))
+    expect(create).toContain("win.webContents.on('input-event', (_event, input) => relayPress.record(input))")
+  })
+
+  it('keeps the key in safeStorage under userData, starts only for the owned viewer, and stops before quitting', () => {
+    const start = main.slice(main.indexOf('function startRelay() {'), main.indexOf('\n}\n', main.indexOf('function startRelay() {')))
+    expect(start).toContain('if (!viewerOwned || relayClient !== null) return')
+    expect(start).toContain("keys: createRelayKeys({ safeStorage, filePath: path.join(app.getPath('userData'), 'relay-key') }),")
+    expect(start).toContain('socket: (url, init) => new WebSocket(url, init),')
+    // a loopback relay (one under test) only in an unpackaged build
+    expect(start).toContain("settings: createRelaySettings({ filePath: path.join(app.getPath('userData'), 'relay-settings.json'), allowLoopback: !app.isPackaged }),")
+    expect(start).toContain('allowLoopback: !app.isPackaged,')
+    expect(main).toContain('  startRelay()\n')
+    const beforeQuit = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf("app.on('will-quit'"))
+    expect(beforeQuit).toContain('relayClient?.stop()')
+    // a change reaches this Mac's own page only, with nothing in it
+    const changed = main.slice(main.indexOf('function relayChanged() {'), main.indexOf('\n}\n', main.indexOf('function relayChanged() {')))
+    expect(changed).toContain('fileLinkWebContentsId === linkWindow.webContents.id')
+    expect(changed).toContain('linkWindow.webContents.send(RELAY_CHANNELS.changed)')
   })
 })
 

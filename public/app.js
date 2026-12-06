@@ -61,6 +61,8 @@ import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
 import { installHubMode } from '/hub-mode.js'
 import { refreshConnectSettings, renderConnectSettings } from '/connect-settings.js'
+// Settings → Macs: remote access through a relay (docs/relay.md), this Mac's own page only
+import { refreshRelaySettings, renderRelaySettings } from '/relay-settings.js'
 import { installHubStrip } from '/hub-strip.js'
 // Settings slice 2: one Settings and one set of view preferences on a Mac that shows another Mac's Inbox
 import { createThisMacSettings } from '/this-mac-settings.js'
@@ -7448,6 +7450,7 @@ function showPanel(id, { here = false } = {}) {
     refreshLaunchSettings()
     refreshRemoteSettings()
     refreshConnectSettings()
+    refreshRelaySettings()
     refreshSharedSettings()
   }
 }
@@ -14279,6 +14282,7 @@ async function renderSetup() {
   // #617 PR 2d and 3c: sharing this Inbox, then using another Mac's; drawn only in the desktop app
   renderRemoteSettings(pane('macs'))
   renderConnectSettings(pane('macs'))
+  renderRelaySettings(pane('macs'))
   // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
   const agentsHost = document.createElement('div')
   const runtimesHost = document.createElement('div')

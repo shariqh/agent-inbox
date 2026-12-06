@@ -2725,6 +2725,37 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 
    .rail-filter stays inside the menu whenever >12 projects means it is
    rendered (RAIL_FILTER_THRESHOLD, rail.js). */
+/* Settings → Macs → Remote access through a relay (public/relay-settings.js). Each element that sets its
+   own display has its [hidden] guard in the first rule. */
+.relay-settings [hidden] { display: none; }
+#connect-settings + #relay-settings, #remote-settings + #relay-settings { margin-top: var(--sp-4); }
+.relay-settings h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
+.relay-settings h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); }
+.relay-settings p { margin: var(--sp-1) 0; }
+.relay-settings button {
+  padding: 5px 10px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+.relay-settings button.connect-primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+.relay-settings button.connect-danger { border-color: var(--app-danger); color: var(--app-danger); }
+.relay-settings button:disabled, .relay-settings input:disabled { opacity: .55; cursor: default; }
+.rs-on, .rs-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-3); }
+.rs-where, .rs-state, .rs-said { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.rs-said { color: var(--app-text-soft); }
+.rs-name { color: var(--app-text-soft); font-size: var(--fs-meta); }
+.rs-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-meta); overflow-wrap: anywhere; user-select: all; }
+.rs-connections { margin: 0; padding: 0; list-style: none; }
+.rs-connection { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.rs-connection-label { font-weight: 650; overflow-wrap: anywhere; }
+.rs-connection-keys { color: var(--app-text-soft); font-size: var(--fs-meta); }
+.rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-elevated); }
+
 @media (max-width: 1279px) {
   /* Settings: the list of groups becomes a row of buttons above the group */
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-height: 0; }

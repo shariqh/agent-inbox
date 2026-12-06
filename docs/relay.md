@@ -16,8 +16,11 @@ another Mac's Inbox page):
 1. Type the relay's address (`https://relay.example.com`) and press **Turn on**. The address must
    be https; only a build run from a checkout also takes `http://127.0.0.1:<port>` or
    `http://localhost:<port>`, for a relay under test on the same Mac.
-2. Give the relay's owner **This Inbox's key** (Copy is beside it). The relay adds it to its list;
-   until then the block says the relay hasn't added this Inbox yet, and the Inbox asks again later.
+2. Give the relay's owner **This Inbox's key** (Copy is beside it). The key is made the first time
+   you press Turn on, so the row appears only once the relay is on, or after it was turned on since
+   Agent Inbox started; with the relay off and not turned on since, there is no key row. The relay
+   adds the key to its list; until then the block says the relay hasn't added this Inbox yet, and the
+   Inbox asks again later.
 3. Once it says **Connected.**, type a label (Claude by default) and press **Create connector key**.
    The key (`irk_…`) is shown once, with Copy and the address to use, `https://relay.example.com/mcp`.
    Paste both into the assistant's connector. Press **Done** and the key is gone from the page.
@@ -31,7 +34,9 @@ it on again.
 
 - **The relay key.** An Ed25519 key pair made by the app. Its private half is kept only as Electron
   `safeStorage`'s encryption of it (the Keychain on macOS), in the app's data folder; there is no
-  plain-text copy. Where `safeStorage` cannot encrypt, the feature says so and stays off. Each
+  plain-text copy. Where `safeStorage` cannot encrypt, the feature says so and stays off. Agent Inbox
+  touches `safeStorage` for the relay only while it is on or when you press Turn on: a launch with
+  the relay off, and the Settings block, never reach the Keychain. Each
   connection signs a fresh challenge together with the relay's own address, so there is no bearer
   token to steal and no signature another relay could reuse.
 - **Connector keys.** Made by the app, shown once, never stored by the Inbox. Only their SHA-256

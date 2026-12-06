@@ -132,7 +132,7 @@ function createRelayKeys({ safeStorage, filePath, platform = process.platform, f
 
   async function load(attempt = 0) {
     if (loaded) return loaded
-    if (!encryptionAvailable(safeStorage, platform)) throw new Error('safeStorage cannot encrypt here')
+    if (!encryptionAvailable(safeStorage, platform)) throw Object.assign(new Error('safeStorage cannot encrypt here'), { code: 'no_keychain' })
     // only a regular file is ever read: a link (dangling or not), a folder or anything else is refused
     let info = null
     try {
@@ -190,6 +190,8 @@ function createRelayKeys({ safeStorage, filePath, platform = process.platform, f
 
   return Object.freeze({
     available: () => encryptionAvailable(safeStorage, platform),
+    /** The public key if it was already loaded in this run, else null: never touches safeStorage or the file. */
+    peek: () => loaded?.publicKey ?? null,
     publicKey: async () => (await key()).publicKey,
     sign: async (text) => sign(null, Buffer.from(text, 'utf8'), (await key()).privateKey).toString('base64url'),
   })
@@ -293,6 +295,8 @@ function createRelayClient(options) {
   let state = 'off'
   let status = ''
   let connections = []
+  // safeStorage could not keep the key when the relay, on, last tried to connect; Turn off or on clears it
+  let keychainMissing = false
   // the relay has added this Inbox, in this run: Settings stops offering the key to give its owner
   let added = false
   let socket = null
@@ -390,22 +394,26 @@ function createRelayClient(options) {
       setState('off')
       return
     }
-    if (!keys.available()) {
-      setState('off')
-      return
-    }
     if (storeOps() === null) {
       setState('off')
       return
     }
+    // the relay is on: the key is read (or made) through safeStorage only now
     let publicKey
     try {
       publicKey = await keys.publicKey()
-    } catch {
+    } catch (error) {
+      if (error?.code === 'no_keychain') {
+        keychainMissing = true
+        log('no keychain')
+        setState('off')
+        return
+      }
       log('key unreadable')
       setState('key_unreadable')
       return
     }
+    keychainMissing = false
     if (stopped || !current.enabled || socket !== null) return
     const origin = new URL(current.address).origin
     const url = new URL('/connect', origin)
@@ -621,7 +629,8 @@ function createRelayClient(options) {
   function viewNow() {
     // whether it is on, and where, even then: the page keeps Turn off for settings that say on
     const settled = { enabled: current.enabled, address: current.address }
-    if (!keys.available()) return { available: false, reason: 'no_keychain', ...settled }
+    // known only from a turn on or a connect: a view never asks safeStorage
+    if (keychainMissing) return { available: false, reason: 'no_keychain', ...settled }
     if (storeOps() === null) return { available: false, reason: 'store', ...settled }
     return {
       available: true,
@@ -659,20 +668,30 @@ function createRelayClient(options) {
         // closing at quit
       }
     },
+    /**
+     * The block's view. With the relay off it never touches safeStorage: the key is the one already
+     * loaded in this run, or null (so a launch with the relay off never reaches the Keychain).
+     */
     async view() {
       const view = viewNow()
       if (view.available !== true) return view
-      try {
-        view.key = await keys.publicKey()
-      } catch {
-        view.key = null
+      view.key = keys.peek()
+      if (view.key === null && current.enabled) {
+        try {
+          view.key = await keys.publicKey()
+        } catch {
+          view.key = null
+        }
       }
       return view
     },
     async turnOn(given) {
       const address = relayAddress(given, { loopback })
       if (address === null) return { ok: false, reason: 'bad_address' }
+      // the one place that asks whether safeStorage can keep the key: a press on Turn on
+      // refused here, the block keeps Turn on and says why, so the person can unlock and press again
       if (!keys.available()) return { ok: false, reason: 'no_keychain' }
+      keychainMissing = false
       if (storeOps() === null) return { ok: false, reason: 'store' }
       const next = { address, enabled: true }
       if (!(await settings.write(next))) return { ok: false, reason: 'not_saved' }
@@ -687,6 +706,7 @@ function createRelayClient(options) {
       return { ok: true }
     },
     async turnOff() {
+      keychainMissing = false
       const next = { address: current.address, enabled: false }
       const saved = await settings.write(next)
       current = next

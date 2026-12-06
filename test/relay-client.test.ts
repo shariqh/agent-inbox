@@ -224,7 +224,16 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   vi.setSystemTime(new Date('2026-12-04T12:00:00.000Z'))
   const dir = scratchDir('relay-client-')
-  const keys = createRelayKeys({ safeStorage: fakeSafeStorage(), filePath: join(dir, 'relay-key') })
+  // every call on safeStorage, and on keys.available(), is counted: the Keychain is touched only when the relay is on
+  const storageCalls: string[] = []
+  const storage = fakeSafeStorage()
+  const counted = Object.fromEntries(Object.entries(storage).map(([name, fn]) => [name, (...args: unknown[]) => {
+    storageCalls.push(name)
+    return (fn as (...a: unknown[]) => unknown)(...args)
+  }])) as unknown as ReturnType<typeof fakeSafeStorage>
+  const realKeys = createRelayKeys({ safeStorage: counted, filePath: join(dir, 'relay-key') })
+  const availableCalls: number[] = []
+  const keys = { ...realKeys, available: () => { availableCalls.push(1); return realKeys.available() } }
   let stored = over.settings ?? { address: ADDRESS, enabled: true }
   const writes: Array<{ address: string | null; enabled: boolean }> = []
   const settings = {
@@ -243,7 +252,7 @@ function harness(over: { settings?: { address: string | null; enabled: boolean }
     keys, settings, openOps: (over.openOps ?? (() => ops)) as never, socket: make, version: '3.5.0', allowLoopback: over.loopback ?? true,
     random: over.random ?? (() => 1), onChange: () => changes.push(1), log: (line: string) => logged.push(line),
   })
-  return { client, keys, sockets, calls, contexts, writes, changes, logged, stored: () => stored, dir }
+  return { client, keys, sockets, calls, contexts, writes, changes, logged, stored: () => stored, dir, storageCalls, availableCalls }
 }
 
 /** Lets the client's own awaits (settings, keys, signing) run. */
@@ -262,6 +271,80 @@ async function online(h: ReturnType<typeof harness>, connections: unknown[] = [{
   await settle()
   return socket
 }
+
+describe('the Keychain is touched only when the relay is on (a launch with it off never is)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('start(), view() and the Settings block with the relay off call nothing on safeStorage, and no key is shown', async () => {
+    const h = harness({ settings: { address: null, enabled: false } })
+    await h.client.start()
+    await settle()
+    for (let n = 0; n < 3; n += 1) expect(await h.client.view()).toMatchObject({ available: true, enabled: false, state: 'off', key: null })
+    expect(h.storageCalls).toEqual([])
+    expect(h.availableCalls).toEqual([])
+    expect(h.sockets).toHaveLength(0)
+  })
+
+  it('also when the settings say off at a saved address', async () => {
+    const h = harness({ settings: { address: ADDRESS, enabled: false } })
+    await h.client.start()
+    await h.client.view()
+    await h.client.turnOff()
+    await h.client.view()
+    expect(h.storageCalls).toEqual([])
+    expect(h.availableCalls).toEqual([])
+  })
+
+  it('Turn on makes the key; after Turn off the key loaded this run is still shown, with no new safeStorage call', async () => {
+    const h = harness({ settings: { address: null, enabled: false } })
+    await h.client.start()
+    expect(await h.client.turnOn(ADDRESS)).toEqual({ ok: true })
+    await settle()
+    expect(h.storageCalls).toContain('encryptString')
+    expect(h.availableCalls.length).toBeGreaterThan(0)
+    expect(await h.client.turnOff()).toEqual({ ok: true })
+    const before = { storage: h.storageCalls.length, available: h.availableCalls.length }
+    const key = await h.keys.publicKey()
+    expect(await h.client.view()).toMatchObject({ state: 'off', key })
+    expect(h.storageCalls.length).toBe(before.storage)
+    expect(h.availableCalls.length).toBe(before.available)
+  })
+
+  it('keys.available() is asked only by Turn on: never by start, connect or view with the relay on', async () => {
+    const h = harness()
+    await online(h)
+    await h.client.view()
+    expect(h.availableCalls).toEqual([])
+    // the relay is on: the key is read (safeStorage) to connect and to show it
+    expect(h.storageCalls.length).toBeGreaterThan(0)
+  })
+
+  it('stop() returns at once and leaves no timer or socket to keep the process alive', async () => {
+    const h = harness()
+    const socket = await online(h)
+    const made = h.client.createKey('Claude')
+    await settle()
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    expect(h.client.stop()).toBeUndefined()
+    expect(socket.closed).toEqual({ code: 1000 })
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await made).toEqual({ ok: false, reason: 'offline' })
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(h.sockets).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stop() while waiting to retry clears that wait too', async () => {
+    const h = harness()
+    await h.client.start()
+    await settle()
+    h.sockets[0]!.drop(1006)
+    await settle()
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    h.client.stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
 
 describe('the client against a fake relay', () => {
   afterEach(() => vi.useRealTimers())
@@ -754,6 +837,10 @@ describe('the client against a fake relay', () => {
     expect(sockets).toHaveLength(0)
     expect(await client.view()).toEqual({ available: false, reason: 'no_keychain', enabled: true, address: ADDRESS })
     expect(await client.turnOn(ADDRESS)).toEqual({ ok: false, reason: 'no_keychain' })
+    // Turn off clears it, and a refused Turn on leaves the block able to try again
+    expect(await client.turnOff()).toMatchObject({ ok: true })
+    expect(await client.turnOn(ADDRESS)).toEqual({ ok: false, reason: 'no_keychain' })
+    expect(await client.view()).toMatchObject({ available: true, enabled: false, key: null })
   })
 
   it('a packaged build refuses a loopback address to turn on, and does not connect to one it finds saved', async () => {

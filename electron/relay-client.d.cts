@@ -16,6 +16,8 @@ export function relayAddress(value: unknown, options?: { loopback?: boolean }): 
 
 export interface RelayKeys {
   available(): boolean
+  /** The public key if already loaded in this run, else null; never touches safeStorage. */
+  peek(): string | null
   /** The raw 32-byte Ed25519 public key, base64url; makes the pair on first use. */
   publicKey(): Promise<string>
   /** An Ed25519 signature over the UTF-8 bytes of `text`, base64url. */

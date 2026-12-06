@@ -61,7 +61,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 - **One process per CLI (stdio), one shared file.** A server is spawned per *client process*, not
   per agent session — a subagent's calls are served by its parent CLI's long-lived server
   (measured: servers observed running 4+ days), so a fan-out shares one process, one `sessionId`
-  and one in-memory ledger. All instances write to the same `~/.agent-inbox/inbox.db`. Concurrency
+  and one in-memory ledger. For opencode (#705) the process and the context ledger are shared the
+  same way (one server per open directory), but the presence id is not: a call that names its
+  opencode session in `_meta["ai.opencode/sessionID"]` gets that session's derived id, presence,
+  messages, requests and watcher lease (`activity-and-live.md`). All instances write to the same `~/.agent-inbox/inbox.db`. Concurrency
   is handled by **WAL + `busy_timeout=5000`** set in `openDb` — keep both. Writes are single tiny
   inserts; this is WAL's happy path. `busy_timeout` never applies when a deferred transaction's
   read snapshot is promoted to the writer — that fails at once with `SQLITE_BUSY` or

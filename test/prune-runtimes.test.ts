@@ -215,9 +215,35 @@ describe('what counts as using a runtime (#294)', () => {
     expect(references(withXdg, old.runtimeId).status).toBe('referenced')
     // not named by this environment: only ~/.config is read
     expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'unused' })
-    // a relative XDG_CONFIG_HOME is no folder opencode reads
-    const relative: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: 'relative/config' } } }
-    expect(verdictOf(relative, old.runtimeId)).toMatchObject({ verdict: 'unused' })
+  })
+
+  // opencode takes OPENCODE_CONFIG_DIR as its whole global folder, and resolves a relative one
+  // (or a relative XDG_CONFIG_HOME) from its own working directory, which this cannot know: nothing is removed.
+  it('reads an absolute OPENCODE_CONFIG_DIR, and keeps everything for a relative one', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const dir = join(scratchDir('opencode-dir-'), 'cfg')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'opencode.jsonc'), commentedOpencode([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    const withDir: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, OPENCODE_CONFIG_DIR: dir } } }
+    expect(verdictOf(withDir, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: ['OpenCode'] })
+    expect(references(withDir, old.runtimeId).status).toBe('referenced')
+
+    for (const name of ['OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME']) {
+      const relative: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, [name]: 'relative/config' } } }
+      const verdicts = unused(relative)
+      expect(verdicts.status).toBe('unknown')
+      expect(verdicts.reason).toContain(`${name} is not an absolute path`)
+      expect(verdicts.reason).not.toContain('relative/config')
+      expect(references(relative, old.runtimeId).status).toBe('unknown')
+      const applied = prune(relative, ['--apply'])
+      expect(applied.status).toBe(1)
+      expect(applied.stderr).toContain(`${name} is not an absolute path`)
+      expect(runtimes(f.h)).toEqual([old.runtimeId])
+    }
+    // an empty variable is unset
+    const empty: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '' } } }
+    expect(verdictOf(empty, old.runtimeId)).toMatchObject({ verdict: 'unused' })
   })
 
   it('removes nothing when opencode\'s config under XDG_CONFIG_HOME is broken, and names it', () => {

@@ -31,6 +31,11 @@ export const opencodeXdgFiles = (xdg: string) => ({
   jsonc: join(xdg, 'opencode', 'opencode.jsonc'),
 })
 
+/** Writes `value` as opencode.json under `home`. */
+export function writeOpencode(home: string, value: unknown): void {
+  writeJson(join(home, '.config', 'opencode', 'opencode.json'), value)
+}
+
 /** opencode's registration of Agent Inbox, as Setup writes it: `command` is one array of strings. */
 export const opencodeServers = (command: string[]) => ({ mcp: { servers: { 'agent-inbox': { type: 'local', command, codemode: false } } } })
 
@@ -120,6 +125,43 @@ export const USE_SHAPES: Array<[string, UseShape]> = [
   ['an opencode registration in a commented opencode.json', (dir, home) => ({
     file: configFiles(home).opencode, label: 'OpenCode', text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
   })],
+  // opencode starts a relative command from its cwd (#706): a symlink there that leads into the runtime
+  ['an opencode registration with relative argv, run from an absolute cwd', (dir, home) => {
+    const launch = join(home, 'launch')
+    mkdirSync(launch)
+    symlinkSync(join(dir, 'bin', 'node'), join(launch, 'run-node'))
+    symlinkSync(join(dir, 'dist', 'mcp-server.js'), join(launch, 'bridge.js'))
+    return {
+      file: configFiles(home).opencode,
+      label: 'OpenCode',
+      value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['./run-node', './bridge.js'], cwd: launch } } } },
+    }
+  }],
+  ['an opencode registration with bare argv, run from an absolute cwd', (dir, home) => {
+    const launch = join(home, 'launch')
+    mkdirSync(launch)
+    symlinkSync(join(dir, 'dist'), join(launch, 'dist'))
+    return {
+      file: configFiles(home).opencode,
+      label: 'OpenCode',
+      value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/env', 'dist/mcp-server.js'], cwd: launch } } } },
+    }
+  }],
+  ['an opencode registration in the older mcp.<name> layout', (dir, home) => ({
+    file: configFiles(home).opencode,
+    label: 'OpenCode',
+    value: { mcp: { 'agent-inbox': { type: 'local', command: [join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')] } } },
+  })],
+  ['an opencode registration in a global .opencode folder', (dir, home) => ({
+    file: join(home, '.config', 'opencode', '.opencode', 'opencode.jsonc'),
+    label: 'OpenCode',
+    text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode registration in a per-project overlay folder', (dir, home) => ({
+    file: join(home, '.config', 'opencode', 'project', 'prj_abc123', 'opencode.json'),
+    label: 'OpenCode',
+    value: opencodeServers([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
   ['an opencode command array beside other servers', (dir, home) => ({
     file: configFiles(home).opencode,
     label: 'OpenCode',
@@ -201,7 +243,19 @@ export function notUses(dir: string, home: string): Array<{ file: string; value:
   return [
     { file: configFiles(home).copilot, value: { mcpServers: { gone: launcher(join(home, 'deleted-root', id)), home: { command: `~/deleted-root/${id}/bin/node` } } } },
     { file: configFiles(home).claude, value: { projects: { [dir]: { allowedTools: [] } }, notes: [`${dir}.tar.gz`, `${id}-backup`, `x${id}`] } },
-    { file: configFiles(home).opencode, value: opencodeServers([join(home, 'deleted-root', id, 'bin', 'node'), join(home, 'deleted-root', id, 'dist', 'mcp-server.js')]) },
+    {
+      file: configFiles(home).opencode,
+      value: {
+        mcp: {
+          servers: {
+            'agent-inbox': { type: 'local', command: [join(home, 'deleted-root', id, 'bin', 'node'), join(home, 'deleted-root', id, 'dist', 'mcp-server.js')] },
+            // a variable in an environment value, a package name with a slash, and a command found on PATH are placed without trouble
+            everything: { type: 'local', command: ['npx', '-y', '@modelcontextprotocol/server-everything'], environment: { API_KEY: '{env:API_KEY}', NOTES: '{file:~/notes.txt}' } },
+            remote: { type: 'remote', url: 'https://mcp.example.test/mcp', headers: { Authorization: 'Bearer {env:TOKEN}' } },
+          },
+        },
+      },
+    },
   ]
 }
 
@@ -226,6 +280,31 @@ export const UNREADABLE_CONFIGS: Array<[string, (home: string) => string, string
     writeFileSync(configFiles(home).opencodeJsonc, '{"mcp": {"servers": {}}, /* s3cret-value')
     return configFiles(home).opencodeJsonc
   }, 'is not valid JSON'],
+  // opencode replaces {env:NAME} and {file:path} in a config's text: what a command made of one starts cannot be told (#706)
+  ['has a launcher whose command uses an {env:} variable', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['{env:INBOX_NODE}', '/opt/x/server.js'], environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command through an {env:} or {file:} variable'],
+  ['has a launcher whose command uses a {file:} variable', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/env', '{file:~/.config/inbox/entry.txt}'], environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command through an {env:} or {file:} variable'],
+  ['has a launcher whose cwd uses an {env:} variable', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/node', '/opt/x/server.js'], cwd: '{env:INBOX_HOME}', environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command through an {env:} or {file:} variable'],
+  ['has a launcher with relative argv and no cwd', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['./run-node', './bridge.js'], environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command by a relative path and has no absolute cwd'],
+  ['has a launcher with relative argv and a relative cwd', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['bin/node', 'dist/mcp-server.js'], cwd: '.', environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command by a relative path and has no absolute cwd'],
+  ['has a launcher with a relative executable and no cwd', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['bin/node', '/opt/x/server.js'] } } } })
+    return configFiles(home).opencode
+  }, 'starts its command by a relative path and has no absolute cwd'],
   ['is a directory', (home) => {
     mkdirSync(configFiles(home).settings, { recursive: true })
     return configFiles(home).settings

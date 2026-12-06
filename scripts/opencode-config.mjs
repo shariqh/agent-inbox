@@ -12,28 +12,86 @@
 // src/runtime-inventory.ts mirrors this rule for the viewer, which ships
 // without scripts/; test/runtime-inventory.test.ts holds the two to agreement.
 //
+// Which files opencode loads (v2.4.5, packages/util/src/global.ts and
+// packages/core/src/config/discovery.ts): a global directory that is
+// $OPENCODE_CONFIG_DIR if set, else $XDG_CONFIG_HOME/opencode, else
+// ~/.config/opencode (an empty variable is unset); in it opencode.json and
+// opencode.jsonc, the same two in its .opencode folder, and, behind an
+// experimental flag, <dir>/project/<id>/ for each project. A system directory
+// (/Library/Application Support/opencode, /etc/opencode, %ProgramData%\opencode)
+// holds managed copies of the two. All of them are read here. opencode does
+// not need an absolute XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR, and resolves a
+// relative one from its own working directory, so a relative one is a place
+// this cannot look: opencodeEnvProblems names it, and the prune keeps everything.
+//
+// opencode also replaces {env:NAME} and {file:path} in a config's text before
+// it parses it. A launcher whose command or cwd uses either cannot be placed
+// here, and neither value is ever looked at (opencodeLauncherPaths).
+//
 // A file that cannot be read is named by its path and a fixed kind, never by
 // the parser's or the file system's own text (#337): the file can hold other
 // MCP servers' API tokens. Only the count of parse errors is looked at.
+import { readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 
 export const OPENCODE_CONFIG_NAMES = ['opencode.json', 'opencode.jsonc']
+const NESTED_DIRECTORY = '.opencode'
 
 export const NOT_VALID_JSON = 'is not valid JSON'
 const PARSER_MISSING = 'cannot be read: jsonc-parser is not installed'
 
+const isSet = (value) => typeof value === 'string' && value !== ''
+
+/** opencode's system (managed) configuration directory on `platform`. */
+export function opencodeSystemDirectory(platform = process.platform, env = process.env) {
+  if (platform === 'darwin') return '/Library/Application Support/opencode'
+  if (platform === 'win32') return join(env.ProgramData || 'C:\\ProgramData', 'opencode')
+  return '/etc/opencode'
+}
+
 /**
- * opencode's config files, under `home` and under an absolute
- * `XDG_CONFIG_HOME` in `env`. Both roots are read because the process that
- * asks and opencode can see different environments; reading more only keeps
- * more.
+ * The environment variables that move opencode's global directory, as
+ * `{file, reason}` for each one set to a path that is not absolute. Only the
+ * name is given, never the value.
  */
-export function opencodeConfigFiles(home, env = process.env) {
+export function opencodeEnvProblems(env = process.env) {
+  return ['XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR']
+    .filter((name) => isSet(env[name]) && !isAbsolute(env[name]))
+    .map((name) => ({ file: name, reason: 'is not an absolute path, which opencode resolves from its own working directory' }))
+}
+
+/** The global directories opencode may use: ~/.config/opencode, and the absolute ones the environment names. */
+export function opencodeGlobalDirectories(home, env = process.env) {
   const roots = [join(home, '.config', 'opencode')]
-  const xdg = env.XDG_CONFIG_HOME
-  if (typeof xdg === 'string' && isAbsolute(xdg)) roots.push(join(xdg, 'opencode'))
-  return [...new Set(roots)].flatMap((root) => OPENCODE_CONFIG_NAMES.map((name) => join(root, name)))
+  if (isSet(env.XDG_CONFIG_HOME) && isAbsolute(env.XDG_CONFIG_HOME)) roots.push(join(env.XDG_CONFIG_HOME, 'opencode'))
+  if (isSet(env.OPENCODE_CONFIG_DIR) && isAbsolute(env.OPENCODE_CONFIG_DIR)) roots.push(env.OPENCODE_CONFIG_DIR)
+  return [...new Set(roots)]
+}
+
+const namesIn = (directory) => OPENCODE_CONFIG_NAMES.map((name) => join(directory, name))
+
+/**
+ * Every file opencode's global and system config can load, under `home` and in
+ * `env`. Each global directory is read, though opencode uses one: the process
+ * that asks and opencode can see different environments, and reading more only
+ * keeps more. Project folders under a global directory (an experimental
+ * overlay) are listed as they are on disk.
+ */
+export function opencodeConfigFiles(home, env = process.env, platform = process.platform) {
+  const files = []
+  for (const root of opencodeGlobalDirectories(home, env)) {
+    files.push(...namesIn(root), ...namesIn(join(root, NESTED_DIRECTORY)))
+    let projects = []
+    try {
+      projects = readdirSync(join(root, 'project')).sort()
+    } catch {
+      // no overlay folders, or none that can be listed: nothing to name
+    }
+    for (const project of projects) files.push(...namesIn(join(root, 'project', project)))
+  }
+  files.push(...namesIn(opencodeSystemDirectory(platform, env)))
+  return [...new Set(files)]
 }
 
 /** Is `path` named like one of opencode's config files? */
@@ -74,4 +132,39 @@ export function parseJsonc(raw) {
   })
   if (errors.length > 0) return { ok: false, reason: NOT_VALID_JSON }
   return { ok: true, value: value === undefined ? {} : value }
+}
+
+// ── launchers ───────────────────────────────────────────────────────────
+// What a launcher names beyond its strings. opencode's `command` is the
+// executable and its arguments in one array, and its `cwd` is where it runs
+// (relative to the workspace, which this cannot know).
+
+const VARIABLE = /\{(?:env|file):/
+
+/** Is `item` written as a relative path: `./x`, `../x`, `.`, `..`, or (an executable) any name with a slash? */
+function relativePath(item, executable) {
+  if (isAbsolute(item) || item.startsWith('~/')) return false
+  return /^\.\.?(?:\/|$)/.test(item) || (executable && item.includes('/'))
+}
+
+/**
+ * Beyond its own strings, the absolute paths a launcher's `command` and `cwd`
+ * lead to: `{paths}`, each argument not absolute resolved against an absolute
+ * `cwd`. Or `{problem}` in fixed words, when that cannot be done: a string
+ * with an {env:} or {file:} variable, or a relative path with no absolute cwd
+ * to resolve it against. Neither a variable's value nor the file it names is
+ * ever read.
+ */
+export function opencodeLauncherPaths(launcher) {
+  const command = Array.isArray(launcher.command) ? launcher.command : [launcher.command]
+  const items = command.filter((item) => typeof item === 'string')
+  const cwd = typeof launcher.cwd === 'string' ? launcher.cwd : null
+  if ([...items, ...(cwd === null ? [] : [cwd])].some((text) => VARIABLE.test(text))) {
+    return { problem: 'starts its command through an {env:} or {file:} variable, which cannot be resolved' }
+  }
+  if (cwd !== null && isAbsolute(cwd)) return { paths: items.filter((item) => !isAbsolute(item)).map((item) => resolve(cwd, item)) }
+  if (items.some((item, at) => relativePath(item, at === 0))) {
+    return { problem: 'starts its command by a relative path and has no absolute cwd to place it' }
+  }
+  return { paths: [] }
 }

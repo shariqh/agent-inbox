@@ -96,15 +96,65 @@ const LABELS = new Map([
   ['opencode.jsonc', 'OpenCode'],
 ])
 const OPENCODE_CONFIG_NAMES = ['opencode.json', 'opencode.jsonc']
+const isSet = (value: string | undefined): value is string => typeof value === 'string' && value !== ''
 
-// opencode's config files, under `home` and under an absolute XDG_CONFIG_HOME:
-// scripts/opencode-config.mjs opencodeConfigFiles. Both roots are read because
-// this process and opencode can see different environments; reading more only keeps more.
+// What follows mirrors scripts/opencode-config.mjs, which says where each rule
+// comes from (opencode v2.4.5): the files its global and system config load, and
+// what a launcher's command and cwd can and cannot be resolved to.
+
+// an environment variable that moves opencode's global directory to a path that is not absolute, which opencode resolves from its own working directory
+function opencodeEnvProblems(env: NodeJS.ProcessEnv): Array<{ file: string; reason: string }> {
+  return ['XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR']
+    .filter((name) => isSet(env[name]) && !isAbsolute(env[name]!))
+    .map((name) => ({ file: name, reason: 'is not an absolute path, which opencode resolves from its own working directory' }))
+}
+
+function opencodeSystemDirectory(env: NodeJS.ProcessEnv): string {
+  if (process.platform === 'darwin') return '/Library/Application Support/opencode'
+  if (process.platform === 'win32') return join(env['ProgramData'] || 'C:\\ProgramData', 'opencode')
+  return '/etc/opencode'
+}
+
 function opencodeConfigFiles(home: string, env: NodeJS.ProcessEnv): string[] {
   const roots = [join(home, '.config', 'opencode')]
-  const xdg = env['XDG_CONFIG_HOME']
-  if (typeof xdg === 'string' && isAbsolute(xdg)) roots.push(join(xdg, 'opencode'))
-  return [...new Set(roots)].flatMap((root) => OPENCODE_CONFIG_NAMES.map((name) => join(root, name)))
+  if (isSet(env['XDG_CONFIG_HOME']) && isAbsolute(env['XDG_CONFIG_HOME'])) roots.push(join(env['XDG_CONFIG_HOME'], 'opencode'))
+  if (isSet(env['OPENCODE_CONFIG_DIR']) && isAbsolute(env['OPENCODE_CONFIG_DIR'])) roots.push(env['OPENCODE_CONFIG_DIR'])
+  const namesIn = (directory: string) => OPENCODE_CONFIG_NAMES.map((name) => join(directory, name))
+  const files: string[] = []
+  for (const root of new Set(roots)) {
+    files.push(...namesIn(root), ...namesIn(join(root, '.opencode')))
+    let projects: string[] = []
+    try {
+      projects = readdirSync(join(root, 'project')).sort()
+    } catch {
+      // no overlay folders, or none that can be listed
+    }
+    for (const project of projects) files.push(...namesIn(join(root, 'project', project)))
+  }
+  files.push(...namesIn(opencodeSystemDirectory(env)))
+  return [...new Set(files)]
+}
+
+const VARIABLE = /\{(?:env|file):/
+
+function relativePath(item: string, executable: boolean): boolean {
+  if (isAbsolute(item) || item.startsWith('~/')) return false
+  return /^\.\.?(?:\/|$)/.test(item) || (executable && item.includes('/'))
+}
+
+// beyond a launcher's own strings, the absolute paths its command leads to from an absolute cwd; or why that cannot be told
+function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string } {
+  const command = Array.isArray(launcher['command']) ? launcher['command'] : [launcher['command']]
+  const items = command.filter((item): item is string => typeof item === 'string')
+  const cwd = typeof launcher['cwd'] === 'string' ? launcher['cwd'] : null
+  if ([...items, ...(cwd === null ? [] : [cwd])].some((text) => VARIABLE.test(text))) {
+    return { problem: 'starts its command through an {env:} or {file:} variable, which cannot be resolved' }
+  }
+  if (cwd !== null && isAbsolute(cwd)) return { paths: items.filter((item) => !isAbsolute(item)).map((item) => resolve(cwd, item)) }
+  if (items.some((item, at) => relativePath(item, at === 0))) {
+    return { problem: 'starts its command by a relative path and has no absolute cwd to place it' }
+  }
+  return { paths: [] }
 }
 
 /** The host config files whose launchers can use a runtime, under `home`: runtime-config.mjs referenceFiles. */
@@ -413,14 +463,20 @@ function scanUses(home: string, runtimeRoot: string, ids: string[], meshDirs: st
   const scan: Scan = { runtimes: ids.map((id) => ({ id, identity: identityOf(join(runtimeRoot, id)) })), rootIdentity: identityOf(runtimeRoot), home, budget: { paths: 0 } }
   const uses = new Map<string, Set<string>>()
   const tooMany = `names more than ${MAX_LAUNCHER_PATHS} paths in its launchers, too many to check`
+  const [moved] = opencodeEnvProblems(env)
+  if (moved) return { unreadable: moved.file, reason: moved.reason }
   for (const file of referenceFiles(home, env)) {
     const config = readConfig(file, home)
     if (config.state === 'missing') continue
     if (config.state === 'unknown') return { unreadable: file, reason: config.reason }
     const label = LABELS.get(basename(file)) ?? file
     const use = (id: string) => uses.set(id, (uses.get(id) ?? new Set()).add(label))
+    const launchers = findLaunchers(config.value)
+    // opencode's launchers may name their command through a variable, or a relative path from a cwd (#706)
+    const placed = OPENCODE_CONFIG_NAMES.includes(basename(file)) ? launchers.map(opencodeLauncherPaths) : launchers.map(() => ({ paths: [] as string[] }))
+    for (const one of placed) if ('problem' in one) return { unreadable: file, reason: one.problem }
     // (b) a launcher path that leads into a runtime, by identity
-    if (!findLaunchers(config.value).every((launcher) => launcherUses(stringValues(launcher), scan, use))) return { unreadable: file, reason: tooMany }
+    if (!launchers.every((launcher, at) => launcherUses([...stringValues(launcher), ...((placed[at] as { paths: string[] }).paths)], scan, use))) return { unreadable: file, reason: tooMany }
     // (a) the id as a whole name, anywhere in the config
     namedUses(stringValues(config.value), scan, use)
   }

@@ -19,6 +19,7 @@ import { openDb } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { hooksHome, installRuntime, stageRuntime } from './hooks-runtime.js'
 import type { HooksHome, StagedRuntime } from './hooks-runtime.js'
+import { opencodeServers } from './runtime-uses.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -439,6 +440,29 @@ describe('opencode\'s config (#706)', () => {
       expect(out.text).toContain(reader.says(f, broken.kind))
       expect(out.status, out.text).toBe(reader.status)
       expect(out.text).not.toContain(HEAD)
+    })
+  })
+
+  // the selected server's own argv can hold a credential too (`env API_KEY=… node entry`), and a
+  // variable's value is never looked at: none of it reaches an answer
+  describe('a valid opencode.json whose selected server\'s command holds the token', () => {
+    const SELECTED: Array<[string, (f: Fixture) => unknown]> = [
+      ['an env wrapper around the runtime\'s node', (f) => opencodeServers(['/usr/bin/env', `API_KEY=${SECRET}`, join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js')])],
+      ['an argument that is a credential', (f) => opencodeServers([join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js'), `--token=${SECRET}`])],
+      ['a command through an {env:} variable', () => opencodeServers(['{env:INBOX_NODE}', `--token=${SECRET}`])],
+      ['relative argv with no cwd', () => opencodeServers(['./run-node', `--token=${SECRET}`])],
+    ]
+
+    it.each(SELECTED)('%s: every reader that sees the selected server names no argument', async (_label, build) => {
+      const f = fixture(() => {}, () => [])
+      mkdirSync(join(f.home, '.config', 'opencode'), { recursive: true })
+      writeFileSync(join(f.home, '.config', 'opencode', 'opencode.json'), JSON.stringify(build(f)))
+
+      for (const reader of OPENCODE_READERS) {
+        const out = await reader.run(f)
+        expect(out.text, reader.name).not.toContain(HEAD)
+        expect(out.text, reader.name).not.toContain('INBOX_NODE')
+      }
     })
   })
 

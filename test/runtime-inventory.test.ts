@@ -35,6 +35,7 @@ import {
   USE_SHAPES,
   writeUse,
   commentedOpencode,
+  opencodeServers,
   opencodeXdgFiles,
   writeJson,
   writePinFile,
@@ -219,9 +220,27 @@ describe('readRuntimes agrees with the prune gate (#294)', () => {
     expect(viewerAnswer(h)).toEqual({ state: 'ok', runtimes: [{ runtimeId: old.runtimeId, verdict: 'used', usedBy: ['OpenCode'] }] })
     agree(plain)
     expect(viewerAnswer(plain)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'unused' }] })
-    const relative = { ...plain, env: { ...plain.env, XDG_CONFIG_HOME: 'relative/config' } }
-    agree(relative)
-    expect(viewerAnswer(relative)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'unused' }] })
+  })
+
+  // opencode resolves a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR from its own working directory: nothing can be offered
+  it('a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR, and an absolute OPENCODE_CONFIG_DIR', () => {
+    const plain = hooksHome()
+    const old = installRuntime(plain, OLD)
+    for (const name of ['XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR']) {
+      const relative = { ...plain, env: { ...plain.env, [name]: 'relative/config' } }
+      agree(relative)
+      expect(viewerAnswer(relative)).toEqual({ state: 'unknown', why: `${name} is not an absolute path, which opencode resolves from its own working directory` })
+      expect(JSON.stringify(read(relative))).not.toContain('relative/config')
+    }
+    const dir = join(scratchDir('opencode-dir-'), 'cfg')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'opencode.json'), JSON.stringify(opencodeServers([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')])))
+    const withDir = { ...plain, env: { ...plain.env, OPENCODE_CONFIG_DIR: dir } }
+    agree(withDir)
+    expect(viewerAnswer(withDir)).toEqual({ state: 'ok', runtimes: [{ runtimeId: old.runtimeId, verdict: 'used', usedBy: ['OpenCode'] }] })
+    const empty = { ...plain, env: { ...plain.env, XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '' } }
+    agree(empty)
+    expect(viewerAnswer(empty)).toMatchObject({ state: 'ok', runtimes: [{ verdict: 'unused' }] })
   })
 
   it('a broken opencode config under XDG_CONFIG_HOME', () => {

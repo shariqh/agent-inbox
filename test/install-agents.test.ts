@@ -3806,7 +3806,7 @@ describe('registering with OpenCode (#707)', () => {
   })
 
   describe('which file', () => {
-    it('picks the first existing of opencode.json, opencode.jsonc, .opencode/opencode.json, .opencode/opencode.jsonc', () => {
+    it('picks the first existing of opencode.json and opencode.jsonc, and never a file in .opencode/', () => {
       const names = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
       for (let first = 0; first < names.length; first++) {
         const f = fixture()
@@ -3815,12 +3815,28 @@ describe('registering with OpenCode (#707)', () => {
         const result = run(f, ['--apply', '--target', 'opencode'])
 
         expect(result.code, `${names[first]}: ${result.err}`).toBe(0)
+        // with only .opencode/ files there, a new opencode.json is the one opencode loads globally
+        const written = first < 2 ? first : 0
         names.forEach((name, at) => {
           const file = opencodeFile(f, name)
           const has = existsSync(file) && 'agent-inbox' in (readJson(file).mcp?.servers ?? {})
-          expect(has, `${names[first]} then ${name}`).toBe(at === first)
+          expect(has, `${names[first]} then ${name}`).toBe(at === written)
         })
+        if (first >= 2) expect(readJson(opencodeFile(f)).mcp!.servers).toEqual({ 'agent-inbox': entryFor(f) })
       }
+    })
+
+    it('refuses an entry in .opencode/ instead of adding a second one', () => {
+      const f = fixture()
+      const nested = opencodeFile(f, '.opencode/opencode.json')
+      seed(nested, `${JSON.stringify({ mcp: { servers: { 'agent-inbox': bridgeEntry() } } })}\n`)
+      const before = unlocked(f)
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code).toBe(1)
+      expect(result.err).toBe(`install-agents: opencode: ${nested} defines agent-inbox, which opencode loads only when started in that folder; remove it there, then run again\n`)
+      expect(unlocked(f)).toEqual(before)
     })
 
     it('edits the one file that already has the entry, not a first file beside it', () => {
@@ -3874,21 +3890,41 @@ describe('registering with OpenCode (#707)', () => {
       }
     }
 
-    it('follows a symlinked config and keeps the link', () => {
+    // review of #714: a symlinked config is refused in the dry run too, and nothing changes
+    it('refuses a symlinked config, naming it, and changes nothing', () => {
       const f = fixture()
       const real = join(f.home, 'dotfiles', 'opencode.json')
       seed(real, REAL_SHAPE)
       mkdirSync(opencodeDir(f), { recursive: true })
       symlinkSync(real, opencodeFile(f))
+      const before = unlocked(f)
 
-      const result = run(f, ['--apply', '--target', 'opencode'])
+      for (const args of [[], ['--apply']]) {
+        const result = run(f, [...args, '--target', 'opencode'])
 
-      expect(result.code, result.err).toBe(0)
-      expect(lstatSync(opencodeFile(f)).isSymbolicLink()).toBe(true)
-      expect(readJson(real).mcp!.servers!['agent-inbox']).toEqual(entryFor(f))
-      expect(readdirSync(dirname(real))).toEqual(['opencode.json'])
-      expect(opencodeLeftovers(f)).toEqual([])
+        expect(result.code).toBe(1)
+        expect(result.err).toBe(`install-agents: opencode: ${opencodeFile(f)} is a symlink; replace it with the file it points to, then run again\n`)
+        expect(unlocked(f)).toEqual(before)
+      }
     })
+
+    // review of #714: an instruction file that IS a config file would get Markdown written into it
+    for (const args of [[], ['--apply']]) {
+      it(`refuses an AGENTS.md that is the same file as an opencode config (${args.join(' ') || 'dry run'}), printing none of it`, () => {
+        const f = fixture()
+        const file = opencodeFile(f)
+        seed(file, REAL_SHAPE.replace('@playwright/mcp', 'sk-TEST-LEAK-1234567890'))
+        symlinkSync(file, join(opencodeDir(f), 'AGENTS.md'))
+        const before = unlocked(f)
+
+        const result = run(f, [...args, '--target', 'opencode'])
+
+        expect(result.code).toBe(1)
+        expect(result.err).toBe(`install-agents: ${join(opencodeDir(f), 'AGENTS.md')} is the same file as the opencode config ${file}; point one of them elsewhere, then run again\n`)
+        expect(result.out).toBe('')
+        expect(unlocked(f)).toEqual(before)
+      })
+    }
   })
 
   describe('the hand-written bridge', () => {
@@ -4311,6 +4347,43 @@ describe('registering with OpenCode (#707)', () => {
       expect(result.err).toContain('opencode: restored exact MCP configuration after failed install\n')
       expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
       expect(existsSync(join(f.state, 'claude'))).toBe(false)
+    })
+
+    // review of #714: someone edits the config while the run is paused, then the run is cancelled.
+    // The rollback must not put the old copy over their edit, or delete a file they changed.
+    it('leaves a config edited after this run wrote it alone, keeping the snapshot and saying where', async () => {
+      const f = fixture()
+      seed(opencodeFile(f), REAL_SHAPE)
+      let theirs = ''
+
+      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
+        theirs = readFileSync(opencodeFile(f), 'utf8').replace('"default_agent": "build"', '"default_agent": "plan"')
+        writeFileSync(opencodeFile(f), theirs)
+        process.kill(installer.child.pid!, 'SIGTERM')
+      })
+
+      expect(exit).toEqual({ code: 143, signal: null })
+      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(theirs)
+      const work = workDirs(f)
+      expect(work).toHaveLength(1)
+      const snapshot = join(work[0]!, 'opencode.mcp-config')
+      expect(readFileSync(snapshot, 'utf8')).toBe(REAL_SHAPE)
+      expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone; its earlier copy is at ${snapshot}`)
+    })
+
+    it('leaves a config it created alone when someone edited it since', async () => {
+      const f = fixture()
+      installOpencode(f, 'command')
+      const theirs = '{"model": "theirs"}\n'
+
+      const { exit, stderr } = await interrupted(f, ['--apply', '--target', 'opencode'], (installer) => {
+        writeFileSync(opencodeFile(f), theirs)
+        process.kill(installer.child.pid!, 'SIGTERM')
+      })
+
+      expect(exit).toEqual({ code: 143, signal: null })
+      expect(readFileSync(opencodeFile(f), 'utf8')).toBe(theirs)
+      expect(stderr).toContain(`install-agents: warning: ${opencodeFile(f)} changed after this run wrote it, so it was left alone; this run created it`)
     })
   })
 })

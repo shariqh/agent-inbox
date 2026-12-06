@@ -382,6 +382,15 @@ preflight_personal_files() {
       fi
     fi
     hosts+=(opencode)
+    # (#714) an instruction file that is one of opencode's config files would get Markdown written into it
+    for i in "${hosts[@]}" ${SECOND_DIR:+claude-config-dir}; do
+      a="$(instruction_write_file "$i" 2>/dev/null)" || continue
+      for b in "$(opencode_config_dir)"/{,.opencode/}opencode.json{,c}; do
+        [ -e "$a" ] && [ -e "$b" ] && [ "$a" -ef "$b" ] || continue
+        echo "install-agents: $(instruction_file "$i") is the same file as the opencode config $b; point one of them elsewhere, then run again" >&2
+        return 1
+      done
+    done
   fi
   for ((i = 0; i < ${#hosts[@]}; i++)); do
     a="$(instruction_write_file "${hosts[i]}" 2>/dev/null)" || continue
@@ -723,6 +732,15 @@ restore_registration_config() {
   else
     destination="$config"
   fi
+  if [ "$target" = opencode ] && ! cmp -s "$destination" "$WORK/$target.published"; then
+    # Not what this run wrote: as it was before means nothing to undo; anything else is someone's newer edit (2).
+    if [ -f "$WORK/$target.mcp-created" ]; then
+      [ ! -e "$destination" ] || return 2
+    else
+      cmp -s "$destination" "$WORK/$target.mcp-config" || return 2
+      return 0
+    fi
+  fi
   if [ -f "$WORK/$target.mcp-created" ]; then
     # A file this run created: put back its absence, and its folder if it too was new.
     rm -f "$destination" || return 1
@@ -740,12 +758,7 @@ restore_registration_config() {
 # that there was none. The restore above is cp and mv, or removing a file this
 # run created: it runs no Node.
 capture_opencode_config() {
-  local destination
-  if [ -L "$OPENCODE_FILE" ]; then
-    destination="$(realpath "$OPENCODE_FILE" 2>/dev/null)" || return 1
-  else
-    destination="$OPENCODE_FILE"
-  fi
+  local destination="$OPENCODE_FILE"
   printf '%s\n' "$destination" > "$WORK/opencode.mcp-config-path" || return 1
   if [ -e "$destination" ]; then
     cp -p "$destination" "$WORK/opencode.mcp-config" || {
@@ -798,14 +811,14 @@ register_opencode() {
   fi
   NEEDS_RESTORE="$NEEDS_RESTORE opencode"
   if [ "$UNINSTALL" -eq 1 ]; then
-    if ! err="$(opencode_config remove --file "$OPENCODE_FILE" 2>&1)"; then
+    if ! err="$(opencode_config remove --file "$OPENCODE_FILE" --record "$WORK/opencode.published" 2>&1)"; then
       echo "install-agents: could not remove the opencode MCP registration (${err:-the edit failed}); instructions were not changed" >&2
       return 1
     fi
     echo "opencode: removed existing agent-inbox MCP registration" >&2
     return 0
   fi
-  if ! err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" 2>&1)"; then
+  if ! err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" --record "$WORK/opencode.published" 2>&1)"; then
     echo "install-agents: could not register the opencode MCP (${err:-the edit failed}); instructions were not changed" >&2
     return 1
   fi
@@ -814,7 +827,7 @@ register_opencode() {
 }
 
 rollback_mcp_changes() {
-  local target status reason
+  local target status reason restored
   for target in $NEWLY_ADDED; do
     mcp_commands "$target" remove || { ROLLBACK_INCOMPLETE=1; continue; }
     isolated -- "${MCP_CMD[@]}" >/dev/null 2>&1
@@ -834,12 +847,19 @@ rollback_mcp_changes() {
     fi
   done
   for target in $NEEDS_RESTORE; do
-    if restore_registration_config "$target"; then
+    restore_registration_config "$target"
+    restored=$?
+    if [ "$restored" -eq 0 ]; then
       if [ -f "$WORK/$target.mcp-created" ]; then
         echo "$target: removed the MCP configuration file this run created, after failed install" >&2
       else
         echo "$target: restored exact MCP configuration after failed install" >&2
       fi
+    elif [ "$restored" -eq 2 ]; then
+      ROLLBACK_INCOMPLETE=1
+      : > "$WORK/$target.preserve-mcp-snapshot"
+      if [ -f "$WORK/$target.mcp-created" ]; then reason="this run created it"; else reason="its earlier copy is at $WORK/$target.mcp-config"; fi
+      echo "install-agents: warning: $(< "$WORK/$target.mcp-config-path") changed after this run wrote it, so it was left alone; $reason" >&2
     elif [ -f "$WORK/$target.mcp-created" ]; then
       ROLLBACK_INCOMPLETE=1
       echo "install-agents: warning: could not remove $(< "$WORK/$target.mcp-config-path"), the $target MCP configuration file this run created" >&2
@@ -1354,7 +1374,7 @@ cleanup() {
       rm -f "$temp_path"
     fi
     rm -f "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
-      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied"
+      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.published"
     if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-created" ]; then
       echo "install-agents: warning: exited before removing $(< "$WORK/$target.mcp-config-path"), the $target MCP configuration file this run created" >&2
       kept=1

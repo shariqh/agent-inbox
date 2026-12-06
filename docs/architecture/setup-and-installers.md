@@ -158,21 +158,30 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and `protocol: "legacy"` skips the 2026-07-28 probe, which would start a second copy of the server for
   every folder. An edited `command` reconnects the server: `packages/core/src/mcp/index.ts` reloads on a
   config change and replaces every server whose config is no longer deeply equal.
-  - *Which file.* The writer picks it as the reader (`opencodeConfigFiles`) lists them: in opencode's
-    global directory (`$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else
-    `~/.config/opencode`; an empty variable is unset) the one file that already defines the server, else
-    the first existing of `opencode.json`, `opencode.jsonc`, `.opencode/opencode.json`,
-    `.opencode/opencode.jsonc` (what `opencode mcp add --global` picks), else a new `opencode.json` with
-    `$schema`, mode 0600. It refuses, in the dry run too and before any change, a variable that is set but
-    relative (opencode resolves it from its own working directory, which this cannot see), a candidate that
-    cannot be read or parsed, the server defined in more than one candidate, and an entry in the older
-    `mcp.<name>` layout, which opencode reads as the same server (it is never added beside).
+  - *Which file.* In opencode's global directory (`$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`,
+    else `~/.config/opencode`; an empty variable is unset): the one of `opencode.json` and `opencode.jsonc`
+    that already defines the server, else the first that exists, else a new `opencode.json` with `$schema`,
+    mode 0600. opencode 2.4.5 loads `.opencode/opencode.json(c)` there only when it is started in that
+    folder, so the writer never targets them (#714 review); an entry in one is refused with the remedy to
+    remove it there, never doubled. The reader (prune safety, #706) still reads both. It refuses, in the dry
+    run too and before any change, a variable that is set but relative (opencode resolves it from its own
+    working directory, which this cannot see), a candidate that cannot be read or parsed, the server defined
+    in both files, an entry in the older `mcp.<name>` layout, which opencode reads as the same server (it is
+    never added beside), and a key that appears twice along `mcp`, `servers`, `agent-inbox` (the reader
+    takes the last one, an edit could reach the first). Only a regular file of one link is edited: a
+    symlinked config, or one with a second hard link, is refused with the remedy, as is any instruction file
+    (`AGENTS.md`, `CLAUDE.md`, the Copilot file) that is the same file (`-ef`) as one of the four
+    config names, so Markdown is never written into a config.
   - *How it is edited.* The edit is built from jsonc-parser's syntax tree so that one insertion, replacement or
     removal touches the entry and the comma beside it and no other byte (`modify()` itself reflows a
-    neighbour that shares its line); the result is parsed and compared with the expected value before a
-    temporary file beside the target (a symlink is followed and kept) is renamed over it, with the mode kept.
-    `remove` drops the `servers` and `mcp` it leaves empty and never the file. Every message is fixed words
-    and a path, never a byte of a file (#337).
+    neighbour that shares its line). A removal takes the property (from the line break before it when it
+    starts its line) and one comma on its own, so comments beside it stay; `servers` and `mcp` are dropped
+    when that empties them, unless they still hold a comment. The result is parsed and compared with the
+    expected value; then a temporary file beside the target, staged 0600, written in full, given the
+    original's owner and group (or refused) and mode, is renamed over it only if the target is still the
+    same file with the same bytes, or linked in where there was none and still is none; anything else
+    refuses with "changed while it was being edited". Every message is fixed words and a path, never a byte
+    of a file (#337).
   - *Ownership.* Runtime (Setup) mode replaces or removes only an entry `runtime-config.mjs registration
     --host opencode` calls `owned`; anything else is refused as for the other hosts. A checkout keeps an
     existing entry without `--force`; the hand-written bridge is such an entry, replaced by `--apply --force
@@ -180,7 +189,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   - *Rollback.* Every applied change first copies the config file to `$WORK/opencode.mcp-config` (or marks it
     absent, and its folder if that too is new) and joins `NEEDS_RESTORE`. The restore is `cp` and `mv`, or
     removing the file this run created, so it runs no Node and needs no `isolated` step, and it covers every
-    trapped signal. On an abnormal exit the snapshot is kept and named, as for the other hosts.
+    trapped signal. The helper also leaves a copy of what it published (`$WORK/opencode.published`): the
+    rollback undoes only a file that still matches it, treats one that still matches the snapshot as
+    nothing to undo, and leaves anything else alone, keeping the snapshot and naming the file and the
+    snapshot, so an edit made while the run was paused is never overwritten or deleted. On an abnormal exit
+    the snapshot is kept and named, as for the other hosts.
   - *Presence and `all`.* OpenCode is present when `opencode` is on PATH or its config folder exists; its CLI
     is never run. `--target all` without it drops it before any work, prints `opencode: not installed (no
     opencode command and no ~/.config/opencode); skipped` and goes on (exit 0); `--target opencode` without

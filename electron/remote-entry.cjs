@@ -279,6 +279,9 @@ function watchedState(read) {
         ? { id: entry.id ?? null, secretSha256: entry.secretSha256 ?? null, readable: keep[i] }
         : { entry, readable: false })))(readableEntries(doc.devices))
       : pick('devices'),
+    // #701: guests get in too, so any change to them is one; only when present, so a file with none
+    // keeps the digest an earlier build recorded
+    ...(doc.guests === undefined ? {} : { guests: doc.guests }),
   }
 }
 
@@ -343,7 +346,7 @@ function listenFailure(status, port) {
 function addedDevices(before, after) {
   // no state to compare with: a baseline kept only as a digest, across a restart
   if (before === null || before.file !== 'document' || after.file !== 'document') return null
-  for (const key of ['enabled', 'host', 'port', 'viewerPort', 'logins']) if (canonical(before[key]) !== canonical(after[key])) return null
+  for (const key of ['enabled', 'host', 'port', 'viewerPort', 'logins', 'guests']) if (canonical(before[key]) !== canonical(after[key])) return null
   const was = before.devices === null ? [] : before.devices
   if (!Array.isArray(was) || !Array.isArray(after.devices) || after.devices.length <= was.length) return null
   for (let i = 0; i < was.length; i += 1) if (canonical(was[i]) !== canonical(after.devices[i])) return null
@@ -876,9 +879,11 @@ function createRemoteEntry(options = {}) {
       const sameHost = typeof doc.host === 'string' && doc.host.toLowerCase() === self.host
       const sameLogins = Array.isArray(doc.logins) && doc.logins.length === 1 && typeof doc.logins[0] === 'string'
         && doc.logins[0].toLowerCase() === self.login.toLowerCase()
+      // #701: guests were paired under it too, and are voided with the devices
+      const guests = Array.isArray(doc.guests) ? doc.guests.length : 0
       // never without the owner's word: the panel asks first (review round 1, item 8)
-      if (!(sameHost && sameLogins) && listed.length > 0 && !removeDevices) {
-        entries = listed.length
+      if (!(sameHost && sameLogins) && listed.length + guests > 0 && !removeDevices) {
+        entries = listed.length + guests
         return { refuse: 'would_remove_devices' }
       }
       // entries the reader would drop are dropped here, the one place main does not keep what it does not understand
@@ -886,7 +891,9 @@ function createRemoteEntry(options = {}) {
       const devices = sameHost && sameLogins ? readable : []
       dropped = listed.length - readable.length
       removed = readable.length - devices.length
-      const next = { ...doc, schema: SCHEMA, enabled: true, host: self.host, port, viewerPort, logins: [self.login], devices }
+      const voided = !(sameHost && sameLogins) && doc.guests !== undefined
+      if (voided) removed += guests
+      const next = { ...doc, schema: SCHEMA, enabled: true, host: self.host, port, viewerPort, logins: [self.login], devices, ...(voided ? { guests: [] } : {}) }
       // never a file the viewer's reader would refuse
       if (!parseSetting(next).ok) return { refuse: 'bad_file' }
       return { doc: next }
@@ -970,7 +977,8 @@ function createRemoteEntry(options = {}) {
 
   /**
    * The one repair: a file with group or other bits is rewritten 0600, turned off, and stripped of
-   * its devices, since another user may have edited it and added one. The result says how many.
+   * its devices and guests (#701), since another user may have edited it and added one. The result
+   * says how many.
    */
   async function repairPermissions() {
     intent += 1
@@ -982,8 +990,9 @@ function createRemoteEntry(options = {}) {
       if (current.state !== 'refused' || current.reason !== 'open_to_others') return { refuse: 'not_needed' }
       const again = await read(true)
       if (again.state !== 'document') return { refuse: again.state === 'missing' ? 'missing' : again.reason }
-      removed = Array.isArray(again.doc.devices) ? again.doc.devices.length : 0
-      return { doc: { ...again.doc, enabled: false, devices: [] } }
+      // #701: and of its guests, which get in as devices do
+      removed = (Array.isArray(again.doc.devices) ? again.doc.devices.length : 0) + (Array.isArray(again.doc.guests) ? again.doc.guests.length : 0)
+      return { doc: { ...again.doc, enabled: false, devices: [], ...(again.doc.guests === undefined ? {} : { guests: [] }) } }
     }, { off: true })
     if (result.ok) nudgeViewer()
     return result.ok ? { ...result, devicesRemoved: removed } : result

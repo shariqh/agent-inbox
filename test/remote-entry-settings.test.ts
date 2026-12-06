@@ -1958,3 +1958,76 @@ describe('turnOn() never removes paired Macs without being asked (review round 1
     expect((fileJson(same.file).devices as unknown[]).length).toBe(1)
   })
 })
+
+// #701: a guest (remote.json's `guests`) gets in as a paired Mac does, so every place main voids,
+// counts or watches paired Macs covers guests too. Nothing in the app makes a guest yet.
+describe('guests count as paired Macs (#701)', () => {
+  const guest = (id: string, projects = ['garden']) =>
+    ({ ...device(newSecret(), id, 'lab'), login: 'friend@example.com', projects })
+
+  it('the permissions repair strips guests too, and counts them', async () => {
+    const { c, dir, file } = hub()
+    const value = setting(4320, [device(newSecret(), A)], { guests: [guest(B)] })
+    writeSetting(dir, value, 0o644)
+    expect(await c.repairPermissions()).toMatchObject({ ok: true, devicesRemoved: 2 })
+    expect(fileJson(file)).toEqual({ ...value, enabled: false, devices: [], guests: [] })
+  })
+
+  it('Switch on with another account or address asks first for guests too, and voids them when told', async () => {
+    for (const devices of [[], [device(newSecret(), A)]]) {
+      const h = hub()
+      writeSetting(h.dir, setting(4320, devices, { enabled: false, logins: [OTHER_LOGIN], guests: [guest(B)] }))
+      const text = readFileSync(h.file, 'utf8')
+      expect(await h.c.turnOn()).toEqual({ ok: false, reason: 'would_remove_devices', step: 'file', devices: devices.length + 1 })
+      expect(readFileSync(h.file, 'utf8')).toBe(text)
+      expect(await h.c.turnOn({ removeDevices: true })).toMatchObject({ ok: true, devicesRemoved: devices.length + 1 })
+      expect(fileJson(h.file)).toMatchObject({ enabled: true, devices: [], guests: [], logins: [LOGIN] })
+    }
+  })
+
+  it('Switch on for the same account and address keeps guests', async () => {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, [], { enabled: false, guests: [guest(B)] }))
+    expect(await h.c.turnOn()).toMatchObject({ ok: true, devicesRemoved: 0 })
+    expect((fileJson(h.file).guests as unknown[]).length).toBe(1)
+  })
+
+  async function watchedWithGuest() {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, [device(newSecret(), A)], { enabled: false, guests: [guest(B)] }))
+    expect((await h.c.turnOn()).ok).toBe(true)
+    h.c.start()
+    await h.c.tick()
+    h.v.codes.push(codeAnswer())
+    expect((await h.c.requestCode()).ok).toBe(true)
+    return h
+  }
+
+  it.each([
+    ['a guest added by hand', (doc: { guests: unknown[] }) => { doc.guests.push(guest(C)) }],
+    ['a guest widened to another project', (doc: { guests: Array<{ projects: string[] }> }) => { doc.guests[0]!.projects.push('kitchen') }],
+    ['a guest moved to another login', (doc: { guests: Array<{ login: string }> }) => { doc.guests[0]!.login = 'other@example.com' }],
+  ] as Array<[string, (doc: never) => void]>)('%s is an outside change', async (_name, edit) => {
+    const h = await watchedWithGuest()
+    const doc = fileJson(h.file)
+    edit(doc as never)
+    writeFileSync(h.file, JSON.stringify(doc, null, 2), { mode: 0o600 })
+    await h.c.tick()
+    await h.c.tick()
+    expect(h.events.outside).toBe(1)
+    expect((await h.c.state()).flag).toBe(true)
+  })
+
+  it('a guest added beside an expected pairing is still an outside change', async () => {
+    const h = await watchedWithGuest()
+    const doc = fileJson(h.file) as { devices: unknown[]; guests: unknown[] }
+    doc.devices.push(device(newSecret(), C, 'laptop'))
+    doc.guests.push(guest('dddddddddddddddd'))
+    writeFileSync(h.file, JSON.stringify(doc, null, 2), { mode: 0o600 })
+    h.v.status = statusBody([{ device: C, codeId: CODE_ID }])
+    await h.c.tick()
+    await h.c.tick()
+    expect(h.events.outside).toBe(1)
+    expect((await h.c.state()).flag).toBe(true)
+  })
+})

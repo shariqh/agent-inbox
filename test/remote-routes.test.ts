@@ -73,6 +73,7 @@ const GUEST_REFUSED = new Map<string, string>([
   ...['connect', 'finish', 'disconnect', 'projects'].map((a): [string, string] => [`POST /api/shared-location/${a}`, 'the owner\'s Google account']),
   ...['resolve', 'dismiss', 'snooze', 'stop-waiting', 'later'].map((a): [string, string] => [`POST /api/items/:id/${a}`, 'a guest answers; only the owner tidies']),
   ...['snooze', 'stop-waiting', 'later'].map((a): [string, string] => [`POST /api/boards/:id/rows/:rowId/${a}`, 'a guest answers; only the owner tidies']),
+  ['POST /api/items/:id/acknowledge', 'closes a hand-off, as Resolve closes an ask: only the owner (the owner, 2026-12-06)'],
   ['POST /api/boards/:id/archive', 'a guest answers; only the owner tidies'],
   ['POST /api/boards/:id/unarchive', 'a guest answers; only the owner tidies'],
   ['POST /api/projects/close', 'also stops the project\'s PR polling on the hub'],
@@ -99,7 +100,7 @@ describe('GUEST_ROUTES (#701)', () => {
       ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived',
         '/api/boards/archived/summary', '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version',
         '/api/links', '/api/issues', '/api/messages', '/api/projects/closed'].map((p) => `GET ${p}`),
-      ...['reply', 'annotate', 'acknowledge'].map((a) => `POST /api/items/:id/${a}`),
+      ...['reply', 'annotate'].map((a) => `POST /api/items/:id/${a}`),
       ...['annotate', 'handled'].map((a) => `POST /api/boards/:id/rows/:rowId/${a}`),
     ].sort())
     const remote = new Set(REMOTE_ROUTES.map((r) => key(r.method, r.path)))

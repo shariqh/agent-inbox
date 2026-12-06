@@ -17,7 +17,7 @@ import {
   forgetLaunch,
   answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
 } from './store.js'
-import type { ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
+import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
 import { groupItems } from './group.js'
 import { buildIssueGraph } from './issue-graph.js'
 import { issueKeySets } from '../public/issue-key.js'
@@ -833,6 +833,12 @@ function setupRuntimeRoot(): string {
   return configured && isAbsolute(configured) ? configured : resolve(homedir(), '.agent-inbox', 'runtime')
 }
 
+// #701: what a guest gets of a session, the fields its card draws
+const GUEST_SESSION_FIELDS = [
+  'session', 'project', 'stream', 'agent', 'doing', 'last_doing', 'detail', 'children', 'idle', 'started_at', 'updated_at',
+  'last_call_at', 'calls', 'calls_at', 'host_turn_at', 'host_idle_at', 'host_tool_at',
+] as const satisfies ReadonlyArray<keyof Activity>
+
 export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono {
   const app = new Hono()
   // #701: a guest's projects (undefined for the owner), and what its tags hash beside the bytes
@@ -1061,9 +1067,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     app.get('/api/owner', (c) => c.json({ token: opts.ownerToken }))
   }
 
-  // #701: a guest sees its projects' sessions, never where one runs on the hub (its desk and pane)
+  // #701: a guest sees its projects' sessions as their cards draw them, and nothing of where or how
+  // one runs on the hub (machine, desk, pane, server, host or remote session, launch, messages)
   app.get('/api/activity', (c) => c.json(scope
-    ? listActivity(db, { projects: scope }).map(({ desk: _desk, pane: _pane, ...row }) => row)
+    ? listActivity(db, { projects: scope }).map((row) => Object.fromEntries(GUEST_SESSION_FIELDS.filter((key) => key in row).map((key) => [key, row[key]])))
     : listActivity(db)))
 
   // Read by the viewer at page load, whenever the Agents home or a session panel
@@ -1689,6 +1696,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     if (body?.handled !== undefined && typeof body.handled !== 'boolean') {
       return c.json({ ok: false, error: 'handled must be a boolean' }, 400)
     }
+    // #701: a guest marks "I've done my part" but never takes one back, the owner's or its own
+    if (scope && body?.handled === false) return c.json({ ok: false })
     const rowId = c.req.param('rowId')
     const ok = shared({ row: rowId, plan: c.req.param('id') }, () => (body?.handled === false
       ? clearRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version)

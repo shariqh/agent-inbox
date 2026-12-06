@@ -77,8 +77,8 @@ function seedProject(db: Database.Database, project: string, closedCount = 2) {
   const old = [...listBoards(db), ...listBoards(db, { status: 'archived' })].find((board) => board.id === boardId)!
   if (old.status === 'active') expect(archiveBoard(db, old.id, old.revision)).toBe(true)
   const session = `${project}-session`
-  upsertActivity(db, { session, project, ...AGENT, doing: `${project} work`, receives_messages: true })
-  setActivityPlace(db, session, { desk: `${project}-desk`, pane: '%1' })
+  upsertActivity(db, { session, project, ...AGENT, doing: `${project} work`, receives_messages: true, machine: 'studio', host_session: `${project}-host-session`, server_version: '3.6.0', server_source: 'runtime' })
+  setActivityPlace(db, session, { desk: `${project}-desk`, pane: '%1', remote_session: 'session_01AbCdEfGhIjKlMnOpQrStUv' })
   const sent = sendSessionMessage(db, { id: randomUUID(), session, text: `${project} message` })
   expect(sent.ok).toBe(true)
   upsertSourceLink(db, { repo, branch: `${project}-branch`, pr_number: 3, pr_title: `${project} PR`, pr_url: `https://github.com/${repo}/pull/3` })
@@ -162,13 +162,19 @@ describe('a guest\'s reads', () => {
     expect((await read(hub, '/api/projects/closed', 'owner')).json).toEqual(['garden', 'kitchen'])
   })
 
-  it('shows a session of garden without where it runs on the hub', async () => {
+  // what a session card draws, and nothing of where or how it runs on the hub
+  it('shows a session of garden as its card draws it, and nothing more', async () => {
     const activity = (await read(hub, '/api/activity')).json as Array<Record<string, unknown>>
     expect(activity.map((row) => row['session'])).toEqual(['garden-session'])
-    expect(activity[0]).not.toHaveProperty('desk')
-    expect(activity[0]).not.toHaveProperty('pane')
+    const card = ['session', 'project', 'stream', 'agent', 'doing', 'last_doing', 'detail', 'children', 'idle', 'started_at', 'updated_at', 'last_call_at']
+    const optional = ['calls', 'calls_at', 'host_turn_at', 'host_idle_at', 'host_tool_at']
+    for (const key of card) expect(activity[0], key).toHaveProperty(key)
+    for (const key of Object.keys(activity[0]!)) expect([...card, ...optional], key).toContain(key)
     const owners = (await read(hub, '/api/activity', 'owner')).json as Array<Record<string, unknown>>
-    expect(owners.find((row) => row['session'] === 'garden-session')).toMatchObject({ desk: 'garden-desk', pane: '%1' })
+    expect(owners.find((row) => row['session'] === 'garden-session')).toMatchObject({
+      desk: 'garden-desk', pane: '%1', machine: 'studio', host_session: 'garden-host-session', remote_session: expect.any(String),
+      server_version: '3.6.0', receives_messages: true,
+    })
 
     const spans = (await read(hub, '/api/activity/history')).json as Array<{ project: string }>
     expect(new Set(spans.map((span) => span.project))).toEqual(new Set(['garden']))
@@ -294,18 +300,35 @@ describe('a guest\'s answers', () => {
     expect(getItem(hub.db, ids['garden question']!)).toMatchObject({ reply: 'Use the blue one', reply_source: 'inbox' })
   })
 
-  it('notes a garden card and acknowledges a garden hand-off; kitchen\'s answer as unknown ids', async () => {
-    for (const [action, id] of [['annotate', 'note'], ['acknowledge', 'hand-off']] as const) {
-      const body = action === 'annotate' ? { text: 'Seen' } : {}
-      const unknown = await post(hub, `/api/items/${unknownId}/${action}`, body)
-      expect(await post(hub, `/api/items/${ids[`kitchen ${id}`]}/${action}`, body)).toEqual(unknown)
-      expect(await post(hub, `/api/items/${ids['launch ask']}/${action}`, body)).toEqual(unknown)
-      expect(JSON.parse((await post(hub, `/api/items/${ids[`garden ${id}`]}/${action}`, body)).body)).toEqual({ ok: true })
-    }
+  it('notes a garden card; kitchen\'s and `@` cards answer as unknown ids', async () => {
+    const body = { text: 'Seen' }
+    const unknown = await post(hub, `/api/items/${unknownId}/annotate`, body)
+    expect(await post(hub, `/api/items/${ids['kitchen note']}/annotate`, body)).toEqual(unknown)
+    expect(await post(hub, `/api/items/${ids['launch ask']}/annotate`, body)).toEqual(unknown)
+    expect(JSON.parse((await post(hub, `/api/items/${ids['garden note']}/annotate`, body)).body)).toEqual({ ok: true })
     expect(getItem(hub.db, ids['kitchen note']!)!.annotation).toBeNull()
-    expect(getItem(hub.db, ids['kitchen hand-off']!)!.status).toBe('open')
     expect(getItem(hub.db, ids['garden note']!)!.annotation).toBe('Seen')
-    expect(getItem(hub.db, ids['garden hand-off']!)!.status).toBe('resolved')
+  })
+
+  // the owner's decision (2026-12-06): Acknowledge closes an item, like Resolve, so only the owner does it
+  it('never acknowledges a hand-off, even in garden', async () => {
+    const response = await post(hub, `/api/items/${ids['garden hand-off']}/acknowledge`, {})
+    expect([response.status, response.body]).toEqual([403, 'Forbidden'])
+    expect(getItem(hub.db, ids['garden hand-off']!)!.status).toBe('open')
+  })
+
+  it('never clears an "I\'ve done my part", not even its own', async () => {
+    const { board, row } = rowOf('garden', 'garden second plan')
+    const marked = await post(hub, `/api/boards/${board.id}/rows/${row.id}/handled`, { expected_revision: row.revision, expected_board_version: board.revision }, 'owner')
+    expect(JSON.parse(marked.body)).toEqual({ ok: true })
+    const now = getBoard(hub.db, 'garden', 'garden second plan')!
+    const after = now.rows[0]!
+    const cleared = await post(hub, `/api/boards/${now.id}/rows/${after.id}/handled`, { handled: false, expected_revision: after.revision, expected_board_version: now.revision })
+    expect(JSON.parse(cleared.body)).toEqual({ ok: false })
+    expect(getBoard(hub.db, 'garden', 'garden second plan')!.rows[0]).toEqual(after)
+    // the owner still can
+    const undone = await post(hub, `/api/boards/${now.id}/rows/${after.id}/handled`, { handled: false, expected_revision: after.revision, expected_board_version: now.revision }, 'owner')
+    expect(JSON.parse(undone.body)).toEqual({ ok: true })
   })
 
   it('answers a blocked row and marks "I\'ve done my part" only in garden, and only on the plan the path names', async () => {
@@ -352,7 +375,7 @@ describe('a guest\'s answers', () => {
     const refused: Array<[string, unknown]> = [
       [`/api/items/${question}/resolve`, {}], [`/api/items/${question}/dismiss`, {}],
       [`/api/items/${question}/snooze`, { until: '2026-12-31T00:00:00.000Z' }], [`/api/items/${question}/stop-waiting`, { until: null }],
-      [`/api/items/${question}/later`, { pinned: true }],
+      [`/api/items/${question}/later`, { pinned: true }], [`/api/items/${ids['garden hand-off']}/acknowledge`, {}],
       [`/api/boards/${board.id}/rows/${row.id}/snooze`, { until: '2026-12-31T00:00:00.000Z', ...pins }],
       [`/api/boards/${board.id}/rows/${row.id}/stop-waiting`, { until: null, ...pins }],
       [`/api/boards/${board.id}/rows/${row.id}/later`, { pinned: true, ...pins }],

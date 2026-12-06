@@ -350,8 +350,8 @@ export const REMOTE_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string
 
 /**
  * #701: the part of REMOTE_ROUTES a guest may reach: what the page needs to read the shared projects
- * and answer their asks (an ask, a blocked row, "I've done my part", a note on a card, a hand-off's
- * Acknowledge). Never what tidies the owner's Inbox, acts on the hub, belongs to the hub rather than a
+ * and answer their asks (an ask, a blocked row, "I've done my part", a note on a card). Never what
+ * closes or tidies the owner's Inbox (a hand-off's Acknowledge too), acts on the hub, belongs to the hub rather than a
  * project (chats, agent cards, the shared location), messages the owner's sessions (off for guests),
  * or any of GUARDED_ROUTES. test/remote-routes.test.ts decides every remote route for guests.
  */
@@ -363,7 +363,7 @@ export const GUEST_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string 
     '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues', '/api/messages', '/api/projects/closed',
   ].map((path) => ({ method: 'GET' as const, path })),
   ...[
-    ...['reply', 'annotate', 'acknowledge'].map((action) => `/api/items/:id/${action}`),
+    ...['reply', 'annotate'].map((action) => `/api/items/:id/${action}`),
     ...['annotate', 'handled'].map((action) => `/api/boards/:id/rows/:rowId/${action}`),
   ].map((path) => ({ method: 'POST' as const, path })),
 ]

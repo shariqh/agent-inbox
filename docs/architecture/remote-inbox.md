@@ -379,16 +379,22 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   viewer (`startRemoteEntry` given no `scoped`) the gate knows no guest.
 - **Reads.** Every guest route reads through the store with the list (`ProjectScope`), as a clause of
   the query itself, so limits, counts and "more" count only the shared projects, and an `@` project is
-  never let through whatever the list names. `/api/activity` drops a session's `desk` and `pane`;
+  never let through whatever the list names. `/api/activity` carries only the fields a session card
+  draws (`GUEST_SESSION_FIELDS` in `src/viewer.ts`): no machine, desk, pane, server, host or remote
+  session, launch or message fields;
   `/api/version` answers only `current`, `mode`, `machine` and `scope: { projects }`; `/api/links`
   carries only branches the shared items and plans record.
-- **Actions.** Answer an ask, note a card, acknowledge a hand-off, answer a blocked row, "I've done my
-  part". Each runs through `whileInScope`: the item's project, or the row's plan's project and that the
+- **Actions.** Answer an ask, note a card, answer a blocked row, mark "I've done my part" (never take
+  one back: `handled: false` answers `{ ok: false }`). Each runs through `whileInScope`: the item's project, or the row's plan's project and that the
   row is on the plan the path names, is checked in the write's own IMMEDIATE transaction. Out of scope
-  answers exactly as an unknown id. Tidying (resolve, dismiss, snooze, later, stop waiting, archive,
-  close), messages to sessions (off for guests), card files and the shared location are refused at
-  step 9.
-- **Not built yet.** The hub's Settings, main's watch and Switch on covering `guests` (slice 4), the
+  answers exactly as an unknown id. Closing and tidying (resolve, acknowledge a hand-off, dismiss,
+  snooze, later, stop waiting, archive, close), messages to sessions (off for guests), card files and
+  their Drive copies, and the shared location are refused at step 9.
+- **Main.** The permissions repair strips `guests` with `devices`; Switch on under another account or
+  address counts guests in its question and voids them with the devices; the outside-change watch
+  digests `guests` (only when present, so a file with none keeps its digest), and an expected pairing
+  never hides a guest change made with it.
+- **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
 
 ## Status, loopback only

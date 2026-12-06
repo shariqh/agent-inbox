@@ -280,5 +280,6 @@ export function codeWords(reason) {
   if (reason === 'off') return 'Switch sharing on first.'
   if (reason === 'not_listening') return 'Sharing isn’t ready yet. Try again in a moment.'
   if (reason === 'unreachable') return 'Agent Inbox couldn’t reach its own Inbox. Try again.'
+  if (reason === 'too_many_guests') return 'This Inbox is already shared with 64 other people’s Macs. Remove one before you add another.'
   return 'Agent Inbox couldn’t make a code. Try again.'
 }

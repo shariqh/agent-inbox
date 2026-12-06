@@ -427,6 +427,19 @@ describe('the IPC channels', () => {
     }
   })
 
+  // a name is counted in characters, as main and the hub count it, never in UTF-16 units
+  it('takes an account or a project name of 254 characters, however many UTF-16 units they are', async () => {
+    const long = '🌱'.repeat(254)
+    const w = world()
+    expect(await w.call('agent-inbox:remote-entry-add-guest', 'friend@example.com', [long])).toMatchObject({ ok: true })
+    expect(await w.call('agent-inbox:remote-entry-set-guest-projects', A, [long])).toMatchObject({ ok: true })
+    expect(w.p.c.calls).toEqual([`requestCode {"login":"friend@example.com","projects":["${long}"]}`, `setGuestProjects ${A} ["${long}"]`])
+    const over = world()
+    expect(await over.call('agent-inbox:remote-entry-add-guest', 'friend@example.com', ['🌱'.repeat(255)])).toEqual({ available: false })
+    expect(await over.call('agent-inbox:remote-entry-set-guest-projects', A, ['🌱'.repeat(255)])).toEqual({ available: false })
+    expect(over.p.c.calls).toEqual([])
+  })
+
   it('refuses an untrusted sender, after the re-proof in flight', async () => {
     for (const [channel, args] of CHANNELS) {
       const w = world({ trusted: false })
@@ -1059,11 +1072,40 @@ describe('the agentInboxRemoteEntry bridge', () => {
   })
 
   // #701 slice 4
-  it('rebuilds each guest: a bad account or project list fails the view, never a project starting @', async () => {
-    for (const guests of [[{ ...GOOD.guests[0], account: 7 }], [{ ...GOOD.guests[0], projects: ['@mesh'] }], [{ ...GOOD.guests[0], projects: 'garden' }], 'lab', undefined]) {
-      const { bridge } = loadPreload(() => ({ ...GOOD, guests }))
-      await expect(bridge.get!(), JSON.stringify(guests)).resolves.toEqual({ available: false, reason: 'failed' })
+  it('rebuilds each guest: one it cannot read is dropped, never a project starting @, and the rest of the view stays', async () => {
+    const other = { ...GOOD.guests[0], id: 'cccccccccccccccc', label: 'kitchen' }
+    for (const bad of [{ ...GOOD.guests[0], account: 7 }, { ...GOOD.guests[0], projects: ['@mesh'] }, { ...GOOD.guests[0], projects: 'garden' }, 'lab']) {
+      const { bridge } = loadPreload(() => ({ ...GOOD, guests: [bad, other] }))
+      await expect(bridge.get!(), JSON.stringify(bad)).resolves.toEqual({ ...GOOD, guests: [other] })
     }
+    for (const guests of ['lab', undefined]) {
+      const { bridge } = loadPreload(() => ({ ...GOOD, guests }))
+      await expect(bridge.get!(), String(guests)).resolves.toEqual({ ...GOOD, guests: [] })
+    }
+  })
+
+  // the owner keeps the switch and Remove whatever main lists: never more than 64 guests, never the view lost
+  it('keeps the view with more than 64 guests, listing the first 64', async () => {
+    const many = Array.from({ length: 65 }, (_, i) => ({ ...GOOD.guests[0], id: (0x1000 + i).toString(16).padStart(16, '0') }))
+    const { bridge } = loadPreload(() => ({ ...GOOD, guests: many }))
+    const answer = await bridge.get!() as { available: boolean; guests: Array<{ id: string }> }
+    expect(answer.available).toBe(true)
+    expect(answer.guests.map((g) => g.id)).toEqual(many.slice(0, 64).map((g) => g.id))
+  })
+
+  it('counts a guest\'s account and project names in characters, as main does', async () => {
+    const long = '🌱'.repeat(254)
+    const guest = { ...GOOD.guests[0], account: `${'🌱'.repeat(200)}@example.com`, projects: [long] }
+    const { bridge, invoke } = loadPreload(() => ({ ...GOOD, guests: [guest] }))
+    await expect(bridge.get!()).resolves.toEqual({ ...GOOD, guests: [guest] })
+    invoke.mockClear()
+    await bridge.addGuest!('friend@example.com', [long])
+    await bridge.setGuestProjects!(A, [long])
+    expect(invoke.mock.calls).toEqual([['agent-inbox:remote-entry-add-guest', 'friend@example.com', [long]], ['agent-inbox:remote-entry-set-guest-projects', A, [long]]])
+    invoke.mockClear()
+    await expect(bridge.addGuest!('friend@example.com', ['🌱'.repeat(255)])).resolves.toEqual({ ok: false, reason: 'invalid' })
+    await expect(bridge.setGuestProjects!(A, ['🌱'.repeat(255)])).resolves.toEqual({ ok: false, reason: 'invalid' })
+    expect(invoke).not.toHaveBeenCalled()
   })
 
   // review round 1, item 9: one bad date never costs the panel

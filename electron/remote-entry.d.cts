@@ -159,7 +159,7 @@ export interface RemoteEntryController {
   /** the one explicit repair: a file with group or other bits is rewritten 0600, off, with no devices */
   repairPermissions(): Promise<RepairResult>
   /** #701: with `guest`, a guest code for that account and those projects (at least one); `bad_guest` otherwise */
-  requestCode(guest?: unknown): Promise<CodeResult | { ok: false; reason: 'bad_guest' }>
+  requestCode(guest?: unknown): Promise<CodeResult | { ok: false; reason: 'bad_guest' | 'too_many_guests' }>
   /** #701: what one guest sees: its list only (empty sees nothing) */
   setGuestProjects(id: unknown, projects: unknown): Promise<WriteResult | { ok: false; reason: 'bad_projects' | 'not_found' }>
   entryStatus(): Promise<{ ok: true; status: EntryStatus } | { ok: false; reason: 'unreachable' | 'bad_status' | 'bad_shape' }>

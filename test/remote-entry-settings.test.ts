@@ -2069,6 +2069,27 @@ describe('main makes guests and changes their projects (#701, slice 4)', () => {
     expect(h.v.calls.some((each) => each.url.endsWith('/api/remote-entry/code'))).toBe(false)
   })
 
+  // the pairing route refuses a 65th guest, so main says why before it makes a code
+  it('requestCode refuses a 65th guest with its own reason, without asking the viewer; an owner\'s code is still made', async () => {
+    const h = hub()
+    const many = Array.from({ length: 64 }, (_, i) => guest((0x1000 + i).toString(16).padStart(16, '0')))
+    writeSetting(h.dir, setting(4320, [], { guests: many }))
+    expect(await h.c.requestCode({ login: 'friend@example.com', projects: ['garden'] })).toEqual({ ok: false, reason: 'too_many_guests' })
+    expect(h.v.calls.some((each) => each.url.endsWith('/api/remote-entry/code'))).toBe(false)
+    h.v.codes.push(codeAnswer())
+    expect((await h.c.requestCode()).ok).toBe(true)
+  })
+
+  it('view() lists the first 64 guests, as the reader keeps them, and names counted in characters', async () => {
+    const h = hub()
+    const long = '🌱'.repeat(254)
+    const many = Array.from({ length: 65 }, (_, i) => guest((0x1000 + i).toString(16).padStart(16, '0'), i === 0 ? [long] : ['garden']))
+    writeSetting(h.dir, setting(4320, [], { guests: many }))
+    const view = await h.c.view()
+    expect(view.guests.map((g: { id: string }) => g.id)).toEqual(many.slice(0, 64).map((g) => g.id))
+    expect(view.guests[0]!.projects).toEqual([long])
+  })
+
   it('setGuestProjects rewrites only that guest\'s list, never widens it to everything, and is the owner\'s own change', async () => {
     const h = hub()
     const others = guest(C, ['kitchen'])

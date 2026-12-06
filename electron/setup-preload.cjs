@@ -1167,7 +1167,8 @@ function remoteDevice(value) {
 }
 
 // #701: a guest, with the account the owner typed for it and its projects, never one starting `@`
-const isRemoteName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 254
+// counted in characters, as main and the hub count a name, never in UTF-16 units
+const isRemoteName = (value) => typeof value === 'string' && value.length >= 1 && Array.from(value).length <= 254
 function remoteGuest(value) {
   const device = remoteDevice(value)
   if (device === null || !isRemoteName(value.account) || !Array.isArray(value.projects) || value.projects.length > 256) return null
@@ -1211,8 +1212,8 @@ function remoteView(value) {
   if (!Array.isArray(devices) || devices.length > 16 || !isRemoteCount(unreadableDevices) || unreadableDevices > 16) return null
   const listed = devices.map(remoteDevice)
   if (listed.includes(null)) return null
-  const guested = Array.isArray(guests) && guests.length <= 64 ? guests.map(remoteGuest) : [null]
-  if (guested.includes(null)) return null
+  // a guest it cannot read is left out, never the whole view: the owner keeps the switch and Remove
+  const guested = (Array.isArray(guests) ? guests.slice(0, 64) : []).map(remoteGuest).filter((guest) => guest !== null)
   if (!remoteOr(problem, isRemoteWord) || !remoteOr(digest, (d) => typeof d === 'string' && REMOTE_DIGEST.test(d))) return null
   if (!remoteOr(stopped, (s) => isPlainObject(s) && isRemoteWord(s.reason) && typeof s.willResume === 'boolean')) return null
   if (!remoteOr(resume, (r) => isPlainObject(r) && isRemoteWord(r.waiting) && remoteOr(r.nextAt, Number.isSafeInteger))) return null

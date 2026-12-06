@@ -23,7 +23,7 @@ import type { HttpBindings } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { ErrorHandler, Handler, MiddlewareHandler } from 'hono'
 import { compress } from 'hono/compress'
-import { PAIR_PATH, createPairing, guestGrant, isDeviceLabel } from './remote-pair.js'
+import { MAX_GUESTS, PAIR_PATH, createPairing, guestGrant, isDeviceLabel } from './remote-pair.js'
 import type { GuestGrant, MadeCode, PairedDevice } from './remote-pair.js'
 import { UPDATE_PATH, remoteUpdateRoutes } from './remote-update.js'
 import type { RemoteUpdate } from './remote-update.js'
@@ -142,7 +142,7 @@ function parseDevice(value: unknown): RemoteDevice | null {
  * #701: `guests`, read apart from `devices`, which an Agent Inbox that does not know it ignores, so a
  * guest is refused there, never let in as a device. A list that is not one, or a guest it cannot read
  * whole, is dropped: guests fail closed and never turn the owner's devices off. An id a device or an
- * earlier guest holds is dropped too.
+ * earlier guest holds is dropped too, and so is every guest after the first MAX_GUESTS kept.
  */
 function parseGuests(value: unknown, taken: Set<string>): RemoteGuest[] {
   if (!Array.isArray(value)) return []
@@ -154,6 +154,7 @@ function parseGuests(value: unknown, taken: Set<string>): RemoteGuest[] {
     const device = parseDevice(entry)
     const grant = guestGrant(fields['login'], fields['projects'])
     if (device && grant && first) guests.push({ ...device, ...grant })
+    if (guests.length === MAX_GUESTS) break
   }
   return guests
 }

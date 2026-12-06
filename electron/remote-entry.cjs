@@ -161,19 +161,24 @@ function grantOf(login, projects) {
   if (!plainText(login, 254) || !Array.isArray(projects) || !projects.every(guestProject)) return null
   return { login: login.toLowerCase(), projects: [...new Set(projects)].sort() }
 }
+// the reader keeps at most this many guests, and pairs no more (MAX_GUESTS in src/remote-pair.ts)
+const MAX_GUESTS = 64
 // a new guest's account, as Settings → Macs takes it: an account name with one @, like Tailscale's logins
 const NEW_LOGIN = /^[^\s@]+@[^\s@]+$/
 
-/** #701: the guests the reader keeps, as the panel draws them: an id no device or earlier guest holds, and a whole grant. */
+/** #701: the guests the reader keeps, as the panel draws them: an id no device or earlier guest holds, a whole grant, the first MAX_GUESTS. */
 function readableGuests(doc, devices) {
   const seen = new Set(devices.map((entry) => entry.id))
-  return (Array.isArray(doc.guests) ? doc.guests : []).flatMap((entry) => {
+  const kept = []
+  for (const entry of Array.isArray(doc.guests) ? doc.guests : []) {
     const id = isObject(entry) ? entry.id : undefined
     const first = typeof id === 'string' && !seen.has(id)
     if (typeof id === 'string') seen.add(id)
     const grant = validDevice(entry) ? grantOf(entry.login, entry.projects) : null
-    return first && grant ? [{ id, label: entry.label, pairedAt: typeof entry.pairedAt === 'string' && PAIRED_AT.test(entry.pairedAt) ? entry.pairedAt : null, ...grant }] : []
-  })
+    if (first && grant) kept.push({ id, label: entry.label, pairedAt: typeof entry.pairedAt === 'string' && PAIRED_AT.test(entry.pairedAt) ? entry.pairedAt : null, ...grant })
+    if (kept.length === MAX_GUESTS) break
+  }
+  return kept
 }
 
 /** The entries the reader keeps, in order. */
@@ -1051,7 +1056,11 @@ function createRemoteEntry(options = {}) {
   async function requestCode(guest) {
     const grant = guest === undefined ? null : isObject(guest) && typeof guest.login === 'string' && NEW_LOGIN.test(guest.login) ? grantOf(guest.login, guest.projects) : null
     if (guest !== undefined && (grant === null || grant.projects.length === 0)) return { ok: false, reason: 'bad_guest' }
-    if (!(await view()).enabled) return { ok: false, reason: 'off' }
+    await locked.settled()
+    const current = await read()
+    if (!viewOf(current).enabled) return { ok: false, reason: 'off' }
+    // the pairing route counts every entry, readable or not, so this does too
+    if (grant && Array.isArray(current.doc?.guests) && current.doc.guests.length >= MAX_GUESTS) return { ok: false, reason: 'too_many_guests' }
     if (typeof ownerToken !== 'string' || ownerToken === '') return { ok: false, reason: 'no_owner_token' }
     const base = `http://127.0.0.1:${viewerPort}`
     const started = now()

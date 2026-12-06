@@ -41,6 +41,8 @@ const PAIR_LIMIT = 10
 const PAIR_WINDOW_MS = 60_000
 const BODY_MAX = 1024
 const MAX_DEVICES = 16
+/** #701: the most guests remote.json holds; the reader keeps no more, and Settings lists no more */
+export const MAX_GUESTS = 64
 const PAIRED_SHOWN = 16
 const LABEL_MAX = 40
 // A label is read by a person (Settings, a notification), so besides control characters (Cc) it
@@ -228,7 +230,7 @@ export function createPairing<S>(opts: {
       const listOf = (key: string): unknown => (current.doc[key] === undefined ? [] : current.doc[key])
       const key = guest ? 'guests' : 'devices'
       const listed = listOf(key)
-      if (!Array.isArray(listed) || (!guest && listed.length >= MAX_DEVICES)) return null
+      if (!Array.isArray(listed) || listed.length >= (guest ? MAX_GUESTS : MAX_DEVICES)) return null
       // an id is unique across devices and guests
       const taken = new Set([listOf('devices'), listOf('guests')].flatMap((list) => (Array.isArray(list) ? list : []))
         .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>)['id'] : undefined)))

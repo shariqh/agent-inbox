@@ -60,7 +60,8 @@ const isDeviceId = (value) => typeof value === 'string' && DEVICE_ID.test(value)
 const isDigest = (value) => typeof value === 'string' && DIGEST.test(value)
 const isBoolean = (value) => typeof value === 'boolean'
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
-const isText = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 254
+// counted in characters, as main and the hub count a name, never in UTF-16 units
+const isText = (value) => typeof value === 'string' && value.length >= 1 && Array.from(value).length <= 254
 const isProjects = (value) => Array.isArray(value) && value.length <= 256 && value.every(isText)
 
 // each channel's arguments, checked again here whatever the preload sent

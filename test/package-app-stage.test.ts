@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -24,6 +25,7 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { npmCliForCurrentNode } from '../scripts/build-thin-app.mjs'
+import { pruneNodeModules } from '../scripts/prune-node-modules.mjs'
 import {
   DEVELOPMENT_PRODUCT_NAME,
   ELECTRON_MAIN,
@@ -612,4 +614,57 @@ describe.skipIf(!NPM_CLI)('a real npm ci over the staged pair', () => {
     // package-app.sh will not continue without exactly this confirmation.
     expect(command.stdout).toMatch(/^package-app: staged dependency graph matches package-lock\.json: /)
   }, 60_000)
+})
+
+// #706: runtime-config.mjs reads opencode's JSONC configs through
+// scripts/opencode-config.mjs, which loads jsonc-parser. A Setup runtime and the
+// app must ship both, or the prune gate cannot read a commented opencode.jsonc.
+describe('opencode\'s config reader ships with the runtime and the app (#706)', () => {
+  const read = (...parts: string[]) => readFileSync(join(root, ...parts), 'utf8')
+  const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string> }
+  const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, Record<string, unknown>> }
+
+  it('declares jsonc-parser as a pinned production dependency, locked with its integrity and no dependencies of its own', () => {
+    expect(pkg.dependencies['jsonc-parser']).toMatch(/^\d+\.\d+\.\d+$/)
+    const entry = lock.packages['node_modules/jsonc-parser']
+    expect(entry).toMatchObject({ version: pkg.dependencies['jsonc-parser'], license: 'MIT' })
+    expect(entry?.['integrity']).toMatch(/^sha512-/)
+    expect(entry).not.toHaveProperty('dev')
+    expect(entry).not.toHaveProperty('dependencies')
+    expect(lock.packages['']?.['dependencies']).toEqual(pkg.dependencies)
+  })
+
+  it('stages it into the development app\'s manifest and the runtime payload\'s package.json', () => {
+    const stage = join(tmp('stage-out-'), 'stage')
+    stageDevelopmentApp(fixtureRepo(), stage)
+    const staged = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
+    expect(staged.dependencies['jsonc-parser']).toBe(pkg.dependencies['jsonc-parser'])
+    // buildRuntimePackageJson carries `dependencies` over whole
+    expect(read('scripts', 'stage-runtime.mjs')).toMatch(/dependencies: repoPkg\.dependencies/)
+  })
+
+  it('ships opencode-config.mjs with every local module runtime-config.mjs imports', () => {
+    const staging = read('scripts', 'stage-runtime.mjs')
+    const list = staging.slice(staging.indexOf('const REQUIRED_SCRIPTS = ['), staging.indexOf(']', staging.indexOf('const REQUIRED_SCRIPTS = [')))
+    const shipped = [...list.matchAll(/^\s*'([^']+)',/gm)].map((m) => m[1])
+    const imported = [...read('scripts', 'runtime-config.mjs').matchAll(/^import .* from '\.\/([^']+)'/gm)].map((m) => m[1])
+    expect(imported).toContain('opencode-config.mjs')
+    for (const name of [...imported, 'runtime-config.mjs']) expect(shipped, name).toContain(name)
+  })
+
+  it('loads from a pruned node_modules, as the shipped payload has it', () => {
+    const payload = tmp('opencode-payload-')
+    cpSync(join(root, 'node_modules', 'jsonc-parser'), join(payload, 'node_modules', 'jsonc-parser'), { recursive: true })
+    mkdirSync(join(payload, 'scripts'))
+    copyFileSync(join(root, 'scripts', 'opencode-config.mjs'), join(payload, 'scripts', 'opencode-config.mjs'))
+    writeFileSync(join(payload, 'package.json'), JSON.stringify({ type: 'module' }))
+    expect(pruneNodeModules(payload).removedFiles).toBeGreaterThan(0)
+
+    const out = spawnSync(process.execPath, ['--input-type=module', '-e', [
+      "import { parseJsonc } from './scripts/opencode-config.mjs'",
+      "process.stdout.write(JSON.stringify(parseJsonc('// c\\n{\"a\": [1,],}')))",
+    ].join('\n')], { cwd: payload, encoding: 'utf8', timeout: 30_000 })
+    expect(out.stderr).toBe('')
+    expect(JSON.parse(out.stdout)).toEqual({ ok: true, value: { a: [1] } })
+  })
 })

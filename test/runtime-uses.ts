@@ -21,7 +21,39 @@ export const configFiles = (home: string) => ({
   copilot: join(home, '.copilot', 'mcp-config.json'),
   desktopMac: join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
   desktopLinux: join(home, '.config', 'Claude', 'claude_desktop_config.json'),
+  opencode: join(home, '.config', 'opencode', 'opencode.json'),
+  opencodeJsonc: join(home, '.config', 'opencode', 'opencode.jsonc'),
 })
+
+/** opencode's config files under an XDG_CONFIG_HOME of `xdg`. */
+export const opencodeXdgFiles = (xdg: string) => ({
+  json: join(xdg, 'opencode', 'opencode.json'),
+  jsonc: join(xdg, 'opencode', 'opencode.jsonc'),
+})
+
+/** Writes `value` as opencode.json under `home`. */
+export function writeOpencode(home: string, value: unknown): void {
+  writeJson(join(home, '.config', 'opencode', 'opencode.json'), value)
+}
+
+/** opencode's registration of Agent Inbox, as Setup writes it: `command` is one array of strings. */
+export const opencodeServers = (command: string[]) => ({ mcp: { servers: { 'agent-inbox': { type: 'local', command, codemode: false } } } })
+
+/** opencode.jsonc as a person keeps it: comments, a trailing comma and a block comment before the command. */
+export const commentedOpencode = (command: string[]): string => `// opencode config, edited by hand
+{
+  "$schema": "https://opencode.ai/config.json",
+  /* the one server this machine runs */
+  "mcp": {
+    "servers": {
+      "agent-inbox": {
+        "type": "local", // started over stdio
+        "command": ${JSON.stringify(command)},
+      },
+    },
+  },
+}
+`
 
 export const launcher = (dir: string, entry = 'mcp-server.js') => ({ command: join(dir, 'bin', 'node'), args: [join(dir, 'dist', entry)] })
 
@@ -31,8 +63,16 @@ export function hooksOf(dir: string): unknown {
   return { hooks: { Notification: [{ hooks: [hook('notification')] }], Stop: [{ hooks: [hook('stop'), hook('watch')] }] } }
 }
 
-/** One config that uses the runtime at `dir`, and the label Setup names it by. */
-export type UseShape = (dir: string, home: string) => { file: string; value: unknown; label: string }
+/** One config that uses the runtime at `dir`: its JSON `value`, or its `text` as written; and the label Setup names it by. */
+export type UseShape = (dir: string, home: string) => { file: string; label: string } & ({ value: unknown } | { text: string })
+
+/** Writes what a UseShape returned, as JSON or as the text it gave. */
+export function writeUse(use: ReturnType<UseShape>): void {
+  if ('text' in use) {
+    mkdirSync(dirname(use.file), { recursive: true })
+    writeFileSync(use.file, use.text)
+  } else writeJson(use.file, use.value)
+}
 
 // Each shape names one runtime, and every one keeps it.
 export const USE_SHAPES: Array<[string, UseShape]> = [
@@ -70,6 +110,72 @@ export const USE_SHAPES: Array<[string, UseShape]> = [
   })],
   ['Claude Desktop on Linux', (dir, home) => ({
     file: configFiles(home).desktopLinux, label: 'Claude Desktop', value: { mcpServers: { 'agent-inbox': launcher(dir) } },
+  })],
+  ['an opencode registration, its command one array', (dir, home) => ({
+    file: configFiles(home).opencode, label: 'OpenCode', value: opencodeServers([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode registration whose node is a symlinked alias', (dir, home) => {
+    mkdirSync(join(home, 'aliases'))
+    symlinkSync(join(dir, 'bin', 'node'), join(home, 'aliases', 'inbox-node'))
+    return { file: configFiles(home).opencode, label: 'OpenCode', value: opencodeServers([join(home, 'aliases', 'inbox-node'), '/opt/x/server.js']) }
+  }],
+  ['an opencode registration in a commented opencode.jsonc', (dir, home) => ({
+    file: configFiles(home).opencodeJsonc, label: 'OpenCode', text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode registration in a commented opencode.json', (dir, home) => ({
+    file: configFiles(home).opencode, label: 'OpenCode', text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  // opencode starts a relative command from its cwd (#706): a symlink there that leads into the runtime
+  ['an opencode registration with relative argv, run from an absolute cwd', (dir, home) => {
+    const launch = join(home, 'launch')
+    mkdirSync(launch)
+    symlinkSync(join(dir, 'bin', 'node'), join(launch, 'run-node'))
+    symlinkSync(join(dir, 'dist', 'mcp-server.js'), join(launch, 'bridge.js'))
+    return {
+      file: configFiles(home).opencode,
+      label: 'OpenCode',
+      value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['./run-node', './bridge.js'], cwd: launch } } } },
+    }
+  }],
+  ['an opencode registration with bare argv, run from an absolute cwd', (dir, home) => {
+    const launch = join(home, 'launch')
+    mkdirSync(launch)
+    symlinkSync(join(dir, 'dist'), join(launch, 'dist'))
+    return {
+      file: configFiles(home).opencode,
+      label: 'OpenCode',
+      value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/env', 'dist/mcp-server.js'], cwd: launch } } } },
+    }
+  }],
+  // opencode runs no such command, but its strings still lead somewhere: reading more only keeps more
+  ['an opencode command array that also holds a number', (dir, home) => {
+    mkdirSync(join(home, 'aliases'))
+    symlinkSync(join(dir, 'bin', 'node'), join(home, 'aliases', 'inbox-node'))
+    return {
+      file: configFiles(home).opencode,
+      label: 'OpenCode',
+      value: { mcp: { servers: { 'agent-inbox': { type: 'local', command: [join(home, 'aliases', 'inbox-node'), '/opt/x/server.js', 5] } } } },
+    }
+  }],
+  ['an opencode registration in the older mcp.<name> layout', (dir, home) => ({
+    file: configFiles(home).opencode,
+    label: 'OpenCode',
+    value: { mcp: { 'agent-inbox': { type: 'local', command: [join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')] } } },
+  })],
+  ['an opencode registration in a global .opencode folder', (dir, home) => ({
+    file: join(home, '.config', 'opencode', '.opencode', 'opencode.jsonc'),
+    label: 'OpenCode',
+    text: commentedOpencode([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode registration in a per-project overlay folder', (dir, home) => ({
+    file: join(home, '.config', 'opencode', 'project', 'prj_abc123', 'opencode.json'),
+    label: 'OpenCode',
+    value: opencodeServers([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
+  })],
+  ['an opencode command array beside other servers', (dir, home) => ({
+    file: configFiles(home).opencode,
+    label: 'OpenCode',
+    value: { mcp: { servers: { other: { type: 'remote', url: 'https://example.test/mcp' }, inbox: { type: 'local', command: ['/usr/bin/env', join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')] } } } },
   })],
   ['a value outside any launcher', (dir, home) => ({
     file: configFiles(home).settings, label: 'Claude Code settings', value: { statusLine: { type: 'script', path: join(dir, 'dist', 'watch-cli.js') } },
@@ -147,6 +253,19 @@ export function notUses(dir: string, home: string): Array<{ file: string; value:
   return [
     { file: configFiles(home).copilot, value: { mcpServers: { gone: launcher(join(home, 'deleted-root', id)), home: { command: `~/deleted-root/${id}/bin/node` } } } },
     { file: configFiles(home).claude, value: { projects: { [dir]: { allowedTools: [] } }, notes: [`${dir}.tar.gz`, `${id}-backup`, `x${id}`] } },
+    {
+      file: configFiles(home).opencode,
+      value: {
+        mcp: {
+          servers: {
+            'agent-inbox': { type: 'local', command: [join(home, 'deleted-root', id, 'bin', 'node'), join(home, 'deleted-root', id, 'dist', 'mcp-server.js')] },
+            // a variable in an environment value, a package name with a slash, and a command found on PATH are placed without trouble
+            everything: { type: 'local', command: ['npx', '-y', '@modelcontextprotocol/server-everything'], environment: { API_KEY: '{env:API_KEY}', NOTES: '{file:~/notes.txt}' } },
+            remote: { type: 'remote', url: 'https://mcp.example.test/mcp', headers: { Authorization: 'Bearer {env:TOKEN}' } },
+          },
+        },
+      },
+    },
   ]
 }
 
@@ -160,6 +279,68 @@ export const UNREADABLE_CONFIGS: Array<[string, (home: string) => string, string
     writeFileSync(configFiles(home).copilot, '{"mcpServers": {"x": {"env": {"TOKEN": s3cret-value}}}}')
     return configFiles(home).copilot
   }, 'is not valid JSON'],
+  // opencode's own: JSONC parses, and a file that is not is named, never quoted
+  ['is an opencode.json with an unquoted value', (home) => {
+    mkdirSync(dirname(configFiles(home).opencode), { recursive: true })
+    writeFileSync(configFiles(home).opencode, '{"mcp": {"servers": {"x": {"type": "local", "environment": {"TOKEN": s3cret-value}}}}}')
+    return configFiles(home).opencode
+  }, 'is not valid JSON'],
+  ['is an opencode.jsonc with a comment that never ends', (home) => {
+    mkdirSync(dirname(configFiles(home).opencodeJsonc), { recursive: true })
+    writeFileSync(configFiles(home).opencodeJsonc, '{"mcp": {"servers": {}}, /* s3cret-value')
+    return configFiles(home).opencodeJsonc
+  }, 'is not valid JSON'],
+  // opencode replaces {env:NAME} and {file:path} in a config's text: what a command made of one starts cannot be told (#706)
+  ['has a launcher whose command uses an {env:} variable', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['{env:INBOX_NODE}', '/opt/x/server.js'], environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command through an {env:} or {file:} variable'],
+  ['has a launcher whose command uses a {file:} variable', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/env', '{file:~/.config/inbox/entry.txt}'], environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command through an {env:} or {file:} variable'],
+  ['has a launcher whose cwd uses an {env:} variable', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/usr/bin/node', '/opt/x/server.js'], cwd: '{env:INBOX_HOME}', environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command through an {env:} or {file:} variable'],
+  ['has a launcher with relative argv and no cwd', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['./run-node', './bridge.js'], environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command by a relative path and has no absolute cwd'],
+  ['has a launcher with relative argv and a relative cwd', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['bin/node', 'dist/mcp-server.js'], cwd: '.', environment: { TOKEN: 's3cret-value' } } } } })
+    return configFiles(home).opencode
+  }, 'starts its command by a relative path and has no absolute cwd'],
+  ['has a launcher with a relative executable and no cwd', (home) => {
+    writeOpencode(home, { mcp: { servers: { 'agent-inbox': { type: 'local', command: ['bin/node', '/opt/x/server.js'] } } } })
+    return configFiles(home).opencode
+  }, 'starts its command by a relative path and has no absolute cwd'],
+  // a project folder opencode can open by id but this cannot list could hold the config that uses a runtime (#706)
+  ...(process.getuid?.() === 0 ? [] : [[
+    'has an opencode project folder that cannot be listed',
+    (home: string) => {
+      const folder = join(home, '.config', 'opencode', 'project')
+      writeJson(join(folder, 'prj_abc123', 'opencode.json'), opencodeServers(['/opt/gone/bin/node', '/opt/gone/dist/mcp-server.js']))
+      chmodSync(folder, 0o111)
+      return folder
+    },
+    'is unreadable (EACCES)',
+  ] as [string, (home: string) => string, string]]),
+  ['has an opencode folder that is a file', (home) => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true })
+    writeFileSync(join(home, '.config', 'opencode', '.opencode'), 'not a folder')
+    return join(home, '.config', 'opencode', '.opencode')
+  }, 'is not a folder'],
+  ['has an opencode project folder that is a file', (home) => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true })
+    writeFileSync(join(home, '.config', 'opencode', 'project'), 'not a folder')
+    return join(home, '.config', 'opencode', 'project')
+  }, 'is unreadable (ENOTDIR)'],
+  ['has an opencode project folder that is a link to nothing', (home) => {
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true })
+    symlinkSync(join(home, 'unmounted', 'project'), join(home, '.config', 'opencode', 'project'))
+    return join(home, '.config', 'opencode', 'project')
+  }, 'is a symlink to something that is not there'],
   ['is a directory', (home) => {
     mkdirSync(configFiles(home).settings, { recursive: true })
     return configFiles(home).settings

@@ -3,6 +3,7 @@
 @modelcontextprotocol/sdk
 better-sqlite3
 hono
+jsonc-parser
 zod
 # devDependencies
 @electron/osx-sign
@@ -229,6 +230,7 @@ node_modules/jose
 node_modules/jsdom
 node_modules/json-schema-traverse
 node_modules/json-schema-typed
+node_modules/jsonc-parser
 node_modules/jsonpointer
 node_modules/junk
 node_modules/lightningcss

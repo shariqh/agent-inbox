@@ -9,7 +9,8 @@
 // decides again under the setup lock, and also keeps a runtime that a running
 // process uses, which nothing here can see. Each host config is parsed in
 // memory and dropped: only which runtimes it uses is kept, never a command, an
-// argument or anything else in it. A mesh agent's start profile or shim (#695)
+// argument or anything else in it (opencode's may be JSONC, #706: the parse
+// mirrors scripts/opencode-config.mjs, which the viewer's app does not ship). A mesh agent's start profile or shim (#695)
 // is read the same way, and names the agent it starts.
 //
 // A runtime a running agent-inbox-driver is pinned to (#412) is used too: a
@@ -32,6 +33,7 @@
 // and mode shows here as unused, and the prune keeps it and says why.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { parse as parseJsonc, type ParseError } from 'jsonc-parser'
 
 export type RuntimeStatus = 'current' | 'used' | 'unused' | 'changed' | 'not-a-runtime' | 'unchecked'
 
@@ -90,10 +92,99 @@ const LABELS = new Map([
   ['settings.local.json', 'Claude Code settings'],
   ['mcp-config.json', 'Copilot CLI'],
   ['claude_desktop_config.json', 'Claude Desktop'],
+  ['opencode.json', 'OpenCode'],
+  ['opencode.jsonc', 'OpenCode'],
 ])
+const OPENCODE_CONFIG_NAMES = ['opencode.json', 'opencode.jsonc']
+const isSet = (value: string | undefined): value is string => typeof value === 'string' && value !== ''
+
+// What follows mirrors scripts/opencode-config.mjs, which says where each rule
+// comes from (opencode v2.4.5): the files its global and system config load, and
+// what a launcher's command and cwd can and cannot be resolved to.
+
+// an environment variable that moves opencode's global directory to a path that is not absolute, which opencode resolves from its own working directory
+function opencodeEnvProblems(env: NodeJS.ProcessEnv): Array<{ file: string; reason: string }> {
+  return ['XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR']
+    .filter((name) => isSet(env[name]) && !isAbsolute(env[name]!))
+    .map((name) => ({ file: name, reason: 'is not an absolute path, which opencode resolves from its own working directory' }))
+}
+
+function opencodeSystemDirectory(env: NodeJS.ProcessEnv): string {
+  if (process.platform === 'darwin') return '/Library/Application Support/opencode'
+  if (process.platform === 'win32') return join(env['ProgramData'] || 'C:\\ProgramData', 'opencode')
+  return '/etc/opencode'
+}
+
+// a folder that cannot be told about, in fixed words: null for a folder, or for one that is simply not there
+function directoryProblem(directory: string, home: string): string | null {
+  try {
+    return statSync(directory).isDirectory() ? null : 'is not a folder'
+  } catch (err) {
+    if (errorCode(err) !== 'ENOENT') return unreadable(err)
+    const link = danglingLink(directory)
+    return link === null ? null : `cannot be read: ${shown(link, home)} is a symlink to something that is not there`
+  }
+}
+
+// opencodeConfigSources in scripts/opencode-config.mjs: the files, and each folder of opencode's global config that cannot be told about
+function opencodeConfigSources(home: string, env: NodeJS.ProcessEnv): { files: string[]; problems: Array<{ file: string; reason: string }> } {
+  const roots = [join(home, '.config', 'opencode')]
+  if (isSet(env['XDG_CONFIG_HOME']) && isAbsolute(env['XDG_CONFIG_HOME'])) roots.push(join(env['XDG_CONFIG_HOME'], 'opencode'))
+  if (isSet(env['OPENCODE_CONFIG_DIR']) && isAbsolute(env['OPENCODE_CONFIG_DIR'])) roots.push(env['OPENCODE_CONFIG_DIR'])
+  const namesIn = (directory: string) => OPENCODE_CONFIG_NAMES.map((name) => join(directory, name))
+  const files: string[] = []
+  const problems: Array<{ file: string; reason: string }> = []
+  for (const root of new Set(roots)) {
+    files.push(...namesIn(root), ...namesIn(join(root, '.opencode')))
+    const broken = [root, join(root, '.opencode')].flatMap((folder) => {
+      const reason = directoryProblem(folder, home)
+      return reason === null ? [] : [{ file: folder, reason }]
+    })
+    problems.push(...broken)
+    if (broken.some((one) => one.file === root)) continue
+    const projectFolder = join(root, 'project')
+    let projects: string[]
+    try {
+      projects = readdirSync(projectFolder).sort()
+    } catch (err) {
+      if (errorCode(err) !== 'ENOENT') {
+        problems.push({ file: projectFolder, reason: unreadable(err) })
+        continue
+      }
+      const link = danglingLink(projectFolder)
+      if (link !== null) problems.push({ file: projectFolder, reason: `cannot be read: ${shown(link, home)} is a symlink to something that is not there` })
+      continue
+    }
+    for (const project of projects) files.push(...namesIn(join(projectFolder, project)))
+  }
+  files.push(...namesIn(opencodeSystemDirectory(env)))
+  return { files: [...new Set(files)], problems }
+}
+
+const VARIABLE = /\{(?:env|file):/
+
+function relativePath(item: string, executable: boolean): boolean {
+  if (isAbsolute(item) || item.startsWith('~/')) return false
+  return /^\.\.?(?:\/|$)/.test(item) || (executable && item.includes('/'))
+}
+
+// beyond a launcher's own strings, the absolute paths its command leads to from an absolute cwd; or why that cannot be told
+function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string } {
+  const command = Array.isArray(launcher['command']) ? launcher['command'] : [launcher['command']]
+  const items = command.filter((item): item is string => typeof item === 'string')
+  const cwd = typeof launcher['cwd'] === 'string' ? launcher['cwd'] : null
+  if ([...items, ...(cwd === null ? [] : [cwd])].some((text) => VARIABLE.test(text))) {
+    return { problem: 'starts its command through an {env:} or {file:} variable, which cannot be resolved' }
+  }
+  if (cwd !== null && isAbsolute(cwd)) return { paths: items.filter((item) => !isAbsolute(item)).map((item) => resolve(cwd, item)) }
+  if (items.some((item, at) => relativePath(item, at === 0))) {
+    return { problem: 'starts its command by a relative path and has no absolute cwd to place it' }
+  }
+  return { paths: [] }
+}
 
 /** The host config files whose launchers can use a runtime, under `home`: runtime-config.mjs referenceFiles. */
-export function referenceFiles(home: string): string[] {
+export function referenceFiles(home: string, env: NodeJS.ProcessEnv = process.env): string[] {
   return [
     join(home, '.claude.json'),
     join(home, '.claude', 'settings.json'),
@@ -101,6 +192,7 @@ export function referenceFiles(home: string): string[] {
     join(home, '.copilot', 'mcp-config.json'),
     join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
     join(home, '.config', 'Claude', 'claude_desktop_config.json'),
+    ...opencodeConfigSources(home, env).files,
   ]
 }
 
@@ -245,10 +337,16 @@ function readConfig(file: string, home: string): Config {
   } catch (err) {
     return { state: 'unknown', reason: unreadable(err) }
   }
+  // never the parser's message: it can quote the file, secrets and all
+  if (OPENCODE_CONFIG_NAMES.includes(basename(file))) {
+    // as scripts/opencode-config.mjs parseJsonc: comments and trailing commas, a file with nothing in it is {}
+    const errors: ParseError[] = []
+    const value: unknown = parseJsonc(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw, errors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true })
+    return errors.length > 0 ? { state: 'unknown', reason: 'is not valid JSON' } : { state: 'ok', value: value === undefined ? {} : value }
+  }
   try {
     return { state: 'ok', value: raw.trim() === '' ? {} : JSON.parse(raw) }
   } catch {
-    // never the parser's message: it can quote the file, secrets and all
     return { state: 'unknown', reason: 'is not valid JSON' }
   }
 }
@@ -265,6 +363,11 @@ function stringValues(value: unknown): string[] {
   return out
 }
 
+// a launcher's command: a string, or opencode's array holding strings
+function isCommand(value: unknown): boolean {
+  return typeof value === 'string' || (Array.isArray(value) && value.some((item) => typeof item === 'string'))
+}
+
 function findLaunchers(value: unknown): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = []
   const queue: unknown[] = [value]
@@ -273,7 +376,7 @@ function findLaunchers(value: unknown): Array<Record<string, unknown>> {
     if (Array.isArray(node)) {
       for (const item of node) queue.push(item)
     } else if (isPlainObject(node)) {
-      if (typeof node['command'] === 'string') out.push(node)
+      if (isCommand(node['command'])) out.push(node)
       for (const item of Object.values(node)) queue.push(item)
     }
   }
@@ -382,18 +485,29 @@ function namedUses(texts: string[], { runtimes, home }: Scan, use: (id: string) 
 
 // Which of `ids` the host configs under `home` and the mesh agents in
 // `meshDirs` use, by label; or the first file that proves nothing, and why.
-function scanUses(home: string, runtimeRoot: string, ids: string[], meshDirs: string[]): { uses: Map<string, Set<string>> } | { unreadable: string; reason: string } {
+function scanUses(home: string, runtimeRoot: string, ids: string[], meshDirs: string[], env: NodeJS.ProcessEnv): { uses: Map<string, Set<string>> } | { unreadable: string; reason: string } {
   const scan: Scan = { runtimes: ids.map((id) => ({ id, identity: identityOf(join(runtimeRoot, id)) })), rootIdentity: identityOf(runtimeRoot), home, budget: { paths: 0 } }
   const uses = new Map<string, Set<string>>()
+  // a runtime folder (or the root) that is there but cannot be told apart by identity could be what a symlinked launcher leads into
+  for (const path of [runtimeRoot, ...ids.map((id) => join(runtimeRoot, id))]) {
+    const code = statError(path)
+    if (code !== null && !isAbsence(code)) return { unreadable: path, reason: unreadable({ code }) }
+  }
   const tooMany = `names more than ${MAX_LAUNCHER_PATHS} paths in its launchers, too many to check`
-  for (const file of referenceFiles(home)) {
+  const [moved] = [...opencodeEnvProblems(env), ...opencodeConfigSources(home, env).problems]
+  if (moved) return { unreadable: moved.file, reason: moved.reason }
+  for (const file of referenceFiles(home, env)) {
     const config = readConfig(file, home)
     if (config.state === 'missing') continue
     if (config.state === 'unknown') return { unreadable: file, reason: config.reason }
     const label = LABELS.get(basename(file)) ?? file
     const use = (id: string) => uses.set(id, (uses.get(id) ?? new Set()).add(label))
+    const launchers = findLaunchers(config.value)
+    // opencode's launchers may name their command through a variable, or a relative path from a cwd (#706)
+    const placed = OPENCODE_CONFIG_NAMES.includes(basename(file)) ? launchers.map(opencodeLauncherPaths) : launchers.map(() => ({ paths: [] as string[] }))
+    for (const one of placed) if ('problem' in one) return { unreadable: file, reason: one.problem }
     // (b) a launcher path that leads into a runtime, by identity
-    if (!findLaunchers(config.value).every((launcher) => launcherUses(stringValues(launcher), scan, use))) return { unreadable: file, reason: tooMany }
+    if (!launchers.every((launcher, at) => launcherUses([...stringValues(launcher), ...((placed[at] as { paths: string[] }).paths)], scan, use))) return { unreadable: file, reason: tooMany }
     // (a) the id as a whole name, anywhere in the config
     namedUses(stringValues(config.value), scan, use)
   }
@@ -613,13 +727,15 @@ function shown(file: string, home: string): string {
  * what uses it. `current` is this app's runtime id (null in a checkout), and
  * `measure` describes one folder (measureRuntime, cached by the caller).
  */
-export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [join(home, '.agent-inbox')] }: {
+export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [join(home, '.agent-inbox')], env = process.env }: {
   home: string
   runtimeRoot: string
   current: string | null
   measure: RuntimeMeasurer
   /** the mesh dirs whose agents' start profiles and shims can use a runtime (#695): runtime-config.mjs meshDirsOf */
   meshDirs?: string[]
+  /** where opencode's XDG_CONFIG_HOME is read from (#706) */
+  env?: NodeJS.ProcessEnv
 }): RuntimeInventory {
   let names: string[]
   try {
@@ -642,7 +758,7 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
     else if (name === current) entries.push({ runtimeId: name, version: measured.version, bytes: measured.bytes, status: 'current', usedBy: [] })
     else candidates.push({ runtimeId: name, dir, measured })
   }
-  const configs = candidates.length > 0 ? scanUses(home, runtimeRoot, candidates.map((c) => c.runtimeId), meshDirs) : { uses: new Map<string, Set<string>>() }
+  const configs = candidates.length > 0 ? scanUses(home, runtimeRoot, candidates.map((c) => c.runtimeId), meshDirs, env) : { uses: new Map<string, Set<string>>() }
   // the script reads the pins only once the configs proved something, as here
   const pins = candidates.length > 0 && !('unreadable' in configs) ? scanPins(runtimeRoot) : { live: new Map<string, Set<string>>() }
   const scan = 'unreadable' in configs ? configs : 'unreadable' in pins ? pins : configs

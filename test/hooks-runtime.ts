@@ -26,13 +26,14 @@ const SCRIPTS = [
   'prune-runtimes.sh',
   'runtime-payload.mjs',
   'runtime-config.mjs',
+  'opencode-config.mjs',
   'runtime-pins.mjs',
   'setup-filesystem.cjs',
   'setup-lock.sh',
   'run-isolated.mjs',
 ]
 // What install-agents.sh renders into the instruction files, for a runtime it runs from.
-const INSTRUCTION_DOCS = ['reporting-snippet.md', 'instructions/claude-code.md', 'instructions/copilot-cli.md']
+const INSTRUCTION_DOCS = ['reporting-snippet.md', 'instructions/claude-code.md', 'instructions/copilot-cli.md', 'instructions/opencode.md']
 
 export interface HooksHome {
   home: string
@@ -61,6 +62,8 @@ export function hooksHome(): HooksHome {
   symlinkSync(lock, join(bin, basename(lock)))
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` }
   for (const name of Object.keys(env)) if (name.startsWith('AGENT_INBOX_')) delete env[name]
+  // opencode's config root: never the runner's own
+  delete env['XDG_CONFIG_HOME']
   return {
     home,
     runtimeRoot: join(home, '.agent-inbox', 'runtime'),
@@ -85,6 +88,10 @@ export function stageRuntime(dir: string, version: string, { docs = false, drive
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
   mkdirSync(join(dir, 'scripts'), { recursive: true })
   for (const script of SCRIPTS) copyFileSync(join(REPO, 'scripts', script), join(dir, 'scripts', script))
+  // what a real payload's node_modules gives opencode-config.mjs (#706): the parser, as shipped
+  mkdirSync(join(dir, 'node_modules', 'jsonc-parser', 'lib'), { recursive: true })
+  copyFileSync(join(REPO, 'node_modules', 'jsonc-parser', 'package.json'), join(dir, 'node_modules', 'jsonc-parser', 'package.json'))
+  cpSync(join(REPO, 'node_modules', 'jsonc-parser', 'lib', 'umd'), join(dir, 'node_modules', 'jsonc-parser', 'lib', 'umd'), { recursive: true })
   if (docs) {
     for (const doc of INSTRUCTION_DOCS) {
       mkdirSync(dirname(join(dir, 'docs', doc)), { recursive: true })

@@ -41,7 +41,7 @@ const STATES = Object.freeze({
   dormant: { label: 'Dormant', rank: 8 },
 })
 
-const HOSTS = { copilot: 'Copilot', 'claude-code': 'Claude Code' }
+const HOSTS = { copilot: 'Copilot', 'claude-code': 'Claude Code', opencode: 'OpenCode' }
 export const hostLabel = (agent) => HOSTS[agent] ?? agent
 
 const time = (iso) => {

@@ -77,6 +77,7 @@ function q(over: Partial<Item> = {}): Item {
     watch_stopped_at: null,
     watch_stopped_until: null,
     action_agent: null,
+    watch_issued_at: null,
     outcome: '',
     outcome_at: null,
     repo: null,

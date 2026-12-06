@@ -61,7 +61,7 @@ describe('the server writes its place through the readers it is given', () => {
     await server.connect(serverTransport)
     await client.connect(clientTransport)
     cleanups.push(() => { void client.close() })
-    return { db }
+    return { db, client }
   }
 
   it('writes a desk read before its row existed once the session registers (a non-Claude session in tmux)', async () => {
@@ -76,6 +76,47 @@ describe('the server writes its place through the readers it is given', () => {
     // the Remote Control id is read for a Claude Code host only
     expect(remoteSession).not.toHaveBeenCalled()
     expect(Object.keys(row)).not.toContain('remote_session')
+  })
+
+  it('writes no pane and no desk for an opencode client: the pane belongs to the shared service, not the session (#704)', async () => {
+    const desk = vi.fn(async () => 'service-desk')
+    const { db, client } = await connect('opencode', { place: { machine: 'testbox', pane: '%9' }, desk, remoteSession: () => 'session_abc' })
+    const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the presence row')
+    // the reading made before the handshake, and the next one, are both dropped for this client
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await client.callTool({ name: 'status', arguments: { doing: 'Working' } })
+    const now = listActivity(db).find((r) => r.agent === 'opencode')!
+    expect(row.machine).toBe('testbox')
+    expect(now).toMatchObject({ doing: 'Working', machine: 'testbox' })
+    for (const key of ['pane', 'desk', 'remote_session']) expect(Object.keys(now)).not.toContain(key)
+  })
+
+  it('clears the pane a row got from the 2-second fallback, when a slow handshake then shows an opencode client (#704)', async () => {
+    const events: EventEmitter = process
+    for (const signal of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+      const before = events.listeners(signal)
+      cleanups.push(() => {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      })
+    }
+    const db = openDb(join(scratchDir('place-presence-'), 'inbox.db'))
+    cleanups.push(() => db.close())
+    const server = buildMcpServer(db, process.cwd(), { place: { place: { machine: 'testbox', pane: '%9' }, desk: async () => 'service-desk', remoteSession: () => null } })
+    // no client yet: the fallback timer registers a row of an unknown agent, with the service's pane
+    const early = await waitUntil(() => listActivity(db)[0], 'the fallback presence row', 5000)
+    expect(early).toMatchObject({ agent: 'unknown', pane: '%9' })
+    const client = new Client({ name: 'opencode', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    cleanups.push(() => { void client.close() })
+    const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the opencode row')
+    expect(row.machine).toBe('testbox')
+    for (const key of ['pane', 'desk']) expect(Object.keys(row)).not.toContain(key)
+    await client.callTool({ name: 'status', arguments: { doing: 'Working' } })
+    expect(Object.keys(listActivity(db).find((r) => r.agent === 'opencode')!)).not.toContain('pane')
   })
 
   it('reads the Remote Control id of its host process for a Claude Code client', async () => {

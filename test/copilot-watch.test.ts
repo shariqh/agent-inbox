@@ -7,13 +7,13 @@ import {
   releaseMessageWatch, touchActivity,
 } from '../src/store.js'
 import {
-  boardResponseState, copilotWatchLaunch, waitForQuestionResponse, waitForBoardResponse, watchTimeoutMs, waitForSessionMessage,
+  boardResponseState, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, wakeHost, waitForQuestionResponse, waitForBoardResponse, watchTimeoutMs, waitForSessionMessage,
 } from '../src/watch.js'
 import { inferAgent } from '../src/infer.js'
 import Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { EventEmitter } from 'node:events'
@@ -411,6 +411,62 @@ describe('copilotWatchLaunch', () => {
     expect(launch.on_completion).toContain('Exit 3 means the human asked you to stop waiting: do not re-arm')
   })
 
+  it('opencode gets the same command with background: true and none of Copilot\'s launch fields (#704)', () => {
+    const options = {
+      execPath: "/Node 24/bin/node's", execArgv: [], moduleUrl: 'file:///repo%20path/dist/watch.js', dbPath: '/custom db/inbox.db',
+    }
+    const copilot = copilotWatchLaunch('item-1', options)
+    const launch = opencodeWatchLaunch('item-1', options)
+    expect(launch).toEqual({
+      shell_command: copilot.shell_command,
+      background: true,
+      on_completion: 'Call pending() immediately, act on the reply, then resolve the question. '
+        + 'A timeout (exit 124) is not an answer: if still waiting, run this same shell_command again with background: true; it waits longer each time. '
+        + 'Exit 3 means the human asked you to stop waiting: do not re-arm; their answer still arrives through pending() or chat.',
+    })
+    for (const field of ['shell_id', 'mode', 'detach', 'timeout_seconds']) expect(launch).not.toHaveProperty(field)
+    expect(launch.on_completion).not.toContain('shell_id')
+    expect(opencodeWatchLaunch('item-1', options).shell_command).toBe(launch.shell_command)
+  })
+
+  it('an opencode row contract names the exact action and the response project, and rejects a bad version', () => {
+    const launch = opencodeWatchLaunch('row-1', {
+      execPath: '/node', execArgv: [], moduleUrl: 'file:///repo/dist/watch.js',
+      dbPath: '/custom db/inbox.db', rowActionVersion: 2, project: 'another-project',
+    })
+    expect(launch.shell_command).toBe("'/node' '/repo/dist/watch-cli.js' '--row' 'row-1' '2' '/custom db/inbox.db'")
+    expect(launch.on_completion).toContain('pending({project:"another-project"})')
+    expect(launch.on_completion).toContain('re-arm with board_get({title, watch:true}); it waits longer each time')
+    expect(launch.on_completion).toContain('Exit 3 means the human asked you to stop waiting: do not re-arm')
+    expect(Object.keys(launch)).toEqual(['shell_command', 'background', 'on_completion'])
+    expect(() => opencodeWatchLaunch('row-1', { rowActionVersion: 0 })).toThrow('rowActionVersion must be a positive safe integer')
+  })
+
+  it('names the database by an absolute path: a relative one is resolved against the server\'s folder, an absolute one is untouched (#704)', () => {
+    const base = { execPath: '/node', execArgv: [], moduleUrl: 'file:///repo/dist/watch.js' }
+    for (const launch of [copilotWatchLaunch, opencodeWatchLaunch]) {
+      expect(launch('item-1', { ...base, dbPath: '/var/data/../data/inbox.db' }).shell_command)
+        .toBe("'/node' '/repo/dist/watch-cli.js' 'item-1' '/var/data/../data/inbox.db'")
+      expect(launch('item-1', { ...base, dbPath: 'rel dir/inbox.db' }).shell_command)
+        .toBe(`'/node' '/repo/dist/watch-cli.js' 'item-1' '${resolve('rel dir/inbox.db')}'`)
+    }
+    expect(opencodeMessageWatchLaunch('s', [], { ...base, dbPath: 'inbox.db' }).shell_command)
+      .toBe(`'/node' '/repo/dist/watch-cli.js' '--messages' 's' '${resolve('inbox.db')}'`)
+    const saved = process.env['AGENT_INBOX_DB']
+    process.env['AGENT_INBOX_DB'] = 'from-env.db'
+    try {
+      expect(copilotWatchLaunch('item-1', base).shell_command).toContain(`'${resolve('from-env.db')}'`)
+    } finally {
+      if (saved === undefined) delete process.env['AGENT_INBOX_DB']
+      else process.env['AGENT_INBOX_DB'] = saved
+    }
+  })
+
+  it('wakeHost names the two hosts that are handed a contract', () => {
+    expect([wakeHost('copilot'), wakeHost('opencode'), wakeHost('claude-code'), wakeHost('unknown'), wakeHost('aider')])
+      .toEqual(['copilot', 'opencode', null, null, null])
+  })
+
   it('the CLI can watch a board row in the explicit database', async () => {
     const dbPath = join(scratchDir('copilot-row-watch-cli-'), 'custom.db')
     const db = openDb(dbPath)
@@ -750,5 +806,214 @@ describe('Copilot message watch (#477)', () => {
       }
       db.close()
     }
+  })
+})
+
+// Issue #704 — an opencode session wakes when a background shell it started
+// finishes, so the server hands it the same watchers in opencode's shape:
+// `{shell_command, background: true, on_completion}`.
+describe('opencode watch contracts (#704)', () => {
+  const SHAPE = ['background', 'on_completion', 'shell_command']
+
+  async function connect(db: ReturnType<typeof openDb>, name: string) {
+    const server = buildMcpServer(db, process.cwd(), { place: quietPlace })
+    const client = new Client({ name, version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    await client.callTool({ name: 'register', arguments: { project: 'opencode-wake' } })
+    await client.callTool({ name: 'status', arguments: { doing: 'Testing' } })
+    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: tool, arguments: args })
+      return { isError: result.isError === true, body: (result.content as Array<{ text: string }>)[0]!.text }
+    }
+    const json = async (tool: string, args: Record<string, unknown> = {}) => {
+      const { isError, body } = await call(tool, args)
+      expect(isError, body).toBe(false)
+      return JSON.parse(body)
+    }
+    return { server, client, call, json }
+  }
+
+  const ask = (label: string) => ({
+    label, status: 'blocked', note: 'Human input is required.', next_step: 'Do it.',
+    action_owner: 'task', impact: 'Unblocks the release.',
+  })
+  const question = {
+    kind: 'question', title: 'Which build?', detail: 'Two builds are ready.', next_step: 'Pick one.',
+    action_owner: 'decision', impact: 'Picks the release.', options: [{ label: 'A' }, { label: 'B' }],
+  }
+  const keys = (value: object) => Object.keys(value).sort()
+
+  async function withClients<T>(names: string[], body: (db: ReturnType<typeof openDb>, clients: Awaited<ReturnType<typeof connect>>[]) => Promise<T>): Promise<T> {
+    const db = fresh()
+    const events: EventEmitter = process
+    const listeners = new Map((['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const).map((signal) => [signal, events.listeners(signal)]))
+    const clients: Awaited<ReturnType<typeof connect>>[] = []
+    try {
+      for (const name of names) clients.push(await connect(db, name))
+      return await body(db, clients)
+    } finally {
+      for (const { client, server } of clients) {
+        await client.close()
+        await server.close()
+      }
+      for (const [signal, before] of listeners) {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      }
+      db.close()
+    }
+  }
+
+  it('hands flag(question), board_upsert, board_row, board_advance and board_get({watch}) an opencode contract', async () => {
+    await withClients(['opencode'], async (db, [oc]) => {
+      const q = await oc!.json('flag', question)
+      expect(keys(q.watch)).toEqual(SHAPE)
+      expect(q.watch.background).toBe(true)
+      expect(q.watch.shell_command).toMatch(new RegExp(`'${q.id}' '[^']+'$`))
+      expect(q.watch.on_completion).toContain('run this same shell_command again with background: true')
+
+      const created = await oc!.json('board_upsert', { title: 'Release', rows: [ask('Upload'), ask('Sign')] })
+      expect(created.watches.map((w: object) => keys(w))).toEqual([
+        ['action_version', 'background', 'label', 'on_completion', 'row_id', 'shell_command'],
+        ['action_version', 'background', 'label', 'on_completion', 'row_id', 'shell_command'],
+      ])
+      const board = getBoard(db, 'opencode-wake', 'Release')!
+      expect(created.watches.map((w: { row_id: string; action_version: number }) => [w.row_id, w.action_version]))
+        .toEqual(board.rows.map((row) => [row.id, row.action_version]))
+      expect(created.watches[0].shell_command).toMatch(new RegExp(`'--row' '${board.rows[0]!.id}' '1' '[^']+'$`))
+      expect(created.watches[0].on_completion).toContain('re-arm with board_get({title, watch:true})')
+      expect(created.watches[0].on_completion).toContain('pending({project:"opencode-wake"})')
+
+      const added = await oc!.json('board_row', { title: 'Release', board_version: board.revision, ...ask('Docs') })
+      expect(keys(added.watch)).toEqual(['action_version', 'background', 'label', 'on_completion', 'row_id', 'shell_command'])
+      expect(added.watch).toMatchObject({ label: 'Docs', action_version: 1, background: true })
+
+      const current = getBoard(db, 'opencode-wake', 'Release')!
+      const advanced = await oc!.json('board_advance', {
+        title: 'Release', label: 'Upload', board_version: current.revision, expected_revision: current.rows[0]!.revision,
+        note: 'The signed build is ready.', next_step: 'Upload it.', action_owner: 'task', impact: 'Unblocks the release.',
+      })
+      expect(advanced.watch).toMatchObject({ label: 'Upload', action_version: 2, background: true })
+      expect(advanced.watch).not.toHaveProperty('shell_id')
+
+      const rearmed = await oc!.json('board_get', { title: 'Release', watch: true })
+      expect(rearmed.watches.map((w: { label: string }) => w.label)).toEqual(['Upload', 'Sign', 'Docs'])
+      for (const w of rearmed.watches) {
+        expect(keys(w)).toEqual(['action_version', 'background', 'label', 'on_completion', 'row_id', 'shell_command'])
+      }
+      expect(getBoard(db, 'opencode-wake', 'Release')!.rows.map((row) => row.action_agent)).toEqual(['opencode', 'opencode', 'opencode'])
+    })
+  })
+
+  it('a row the human stopped for good gets no opencode watch, and a stopped question still gets its flag contract', async () => {
+    await withClients(['opencode'], async (db, [oc]) => {
+      await oc!.json('board_upsert', { title: 'Release', rows: [ask('Upload'), ask('Sign')] })
+      const board = getBoard(db, 'opencode-wake', 'Release')!
+      expect(stopBoardRowWatch(db, board.rows[0]!.id, null, board.rows[0]!.revision, board.revision)).toBe(true)
+      const rearmed = await oc!.json('board_get', { title: 'Release', watch: true })
+      expect(rearmed.watches.map((w: { label: string }) => w.label)).toEqual(['Sign'])
+      expect(await oc!.json('board_get', { title: 'Nope', watch: true })).toEqual({ found: false })
+    })
+  })
+
+  it('board_get({watch}) still needs a title, and says Copilot or OpenCode', async () => {
+    await withClients(['opencode', 'claude-code'], async (_db, [oc, claude]) => {
+      const noTitle = await oc!.call('board_get', { watch: true })
+      expect(noTitle.isError).toBe(true)
+      expect(noTitle.body).toContain('watch requires a board title and a Copilot or OpenCode client')
+      const refused = await claude!.call('board_get', { title: 'Release', watch: true })
+      expect(refused.isError).toBe(true)
+      expect(refused.body).toContain('watch requires a board title and a Copilot or OpenCode client')
+    })
+  })
+
+  it('returns message_watch from pending() and status({done:true}), with the lease key and baseline Copilot uses', async () => {
+    await withClients(['opencode'], async (db, [oc]) => {
+      const session = listActivity(db).find((row) => row.agent === 'opencode' && row.doing === 'Testing')!.session
+      const first = (await oc!.json('pending')).message_watch
+      expect(keys(first)).toEqual(SHAPE)
+      expect(first.background).toBe(true)
+      expect(first.shell_command).toMatch(new RegExp(`'--messages' '${session}' '[^']+'$`))
+      expect(first.on_completion).toContain('A timeout (exit 124, after a day) is not a message: call pending() and run the message_watch it returns.')
+      expect(first.on_completion).toContain('Exit 3: another copy is already running; do not re-run this command.')
+      expect(first.on_completion).toContain("Exit 4: this session's Agent Inbox server ended; call pending() once and run any message_watch it returns.")
+
+      const mid = '00000000-0000-4000-8000-000000000007'
+      expect(sendSessionMessage(db, { id: mid, session, text: 'Run the tests.' }).ok).toBe(true)
+      const delivered = await oc!.json('pending')
+      expect(delivered.messages.map((m: { id: string }) => m.id)).toEqual([mid])
+      expect(delivered.message_watch).toBeUndefined()
+      const done = await oc!.json('status', { done: true })
+      expect(keys(done.message_watch)).toEqual(SHAPE)
+      expect(done.message_watch.shell_command).toMatch(new RegExp(`'${mid}'$`))
+
+      // the watcher's lease is the one Copilot's takes, so a running copy hides the contract
+      expect(holdMessageWatch(db, session, 'running-copy')).toBe(true)
+      expect((await oc!.json('status', { done: true })).message_watch).toBeUndefined()
+      expect((await oc!.json('pending')).message_watch).toBeUndefined()
+    })
+  })
+
+  it('records that a contract was issued for each ask, and leaves that evidence out of every agent read (#704)', async () => {
+    await withClients(['opencode', 'claude-code'], async (db, [oc, claude]) => {
+      const q = await oc!.json('flag', question)
+      expect(getItem(db, q.id)!.watch_issued_at).toMatch(/^\d{4}-/)
+      const claudeQ = await claude!.json('flag', question)
+      expect(getItem(db, claudeQ.id)!.watch_issued_at).toBeNull()
+
+      await oc!.json('board_upsert', { title: 'Release', rows: [ask('Upload'), { label: 'Docs', status: 'tracked' }] })
+      let board = getBoard(db, 'opencode-wake', 'Release')!
+      expect(board.rows.map((row) => row.watch_issued_version)).toEqual([1, null])
+      await oc!.json('board_row', { title: 'Release', board_version: board.revision, ...ask('Sign') })
+      board = getBoard(db, 'opencode-wake', 'Release')!
+      expect(board.rows.map((row) => row.watch_issued_version)).toEqual([1, null, 1])
+      await oc!.json('board_advance', {
+        title: 'Release', label: 'Upload', board_version: board.revision, expected_revision: board.rows[0]!.revision,
+        note: 'Next.', next_step: 'Again.', action_owner: 'task', impact: 'Ships.',
+      })
+      expect(getBoard(db, 'opencode-wake', 'Release')!.rows.map((row) => [row.action_version, row.watch_issued_version])).toEqual([[2, 2], [1, null], [1, 1]])
+
+      // an ask the server issued no contract for (a Claude Code ask, or an older server's) has none
+      await claude!.json('board_upsert', { title: 'Claude board', rows: [ask('Ship')] })
+      expect(getBoard(db, 'opencode-wake', 'Claude board')!.rows[0]!.watch_issued_version).toBeNull()
+
+      // the agent's own reads never carry it
+      const pendingText = (await oc!.call('pending')).body
+      expect(pendingText).not.toContain('watch_issued')
+      expect((await oc!.call('board_get', { title: 'Release' })).body).not.toContain('watch_issued')
+      expect((await oc!.call('board_get', { title: 'Release', watch: true })).body).not.toContain('watch_issued')
+      expect((await oc!.call('board_get')).body).not.toContain('watch_issued')
+    })
+  })
+
+  it('leaves Copilot contracts as they were and gives Claude Code none', async () => {
+    await withClients(['copilot', 'claude-code'], async (db, [copilot, claude]) => {
+      const q = await copilot!.json('flag', question)
+      expect(keys(q.watch)).toEqual(['detach', 'mode', 'on_completion', 'shell_command', 'shell_id', 'timeout_seconds'])
+      expect(q.watch).toMatchObject({ mode: 'async', detach: true, timeout_seconds: 1800 })
+      const rows = await copilot!.json('board_upsert', { title: 'Release', rows: [ask('Upload')] })
+      expect(keys(rows.watches[0])).toEqual(['action_version', 'detach', 'label', 'mode', 'on_completion', 'row_id', 'shell_command', 'shell_id', 'timeout_seconds'])
+      expect(keys((await copilot!.json('pending')).message_watch)).toEqual(['detach', 'mode', 'on_completion', 'shell_command', 'shell_id', 'timeout_seconds'])
+
+      expect(await claude!.json('flag', question)).not.toHaveProperty('watch')
+      expect(await claude!.json('board_upsert', { title: 'Claude board', rows: [ask('Upload')] })).not.toHaveProperty('watches')
+      expect((await claude!.json('pending')).message_watch).toBeUndefined()
+      expect((await claude!.json('status', { done: true })).message_watch).toBeUndefined()
+      expect(listActivity(db).map((row) => row.agent).sort()).toEqual(['claude-code', 'copilot'])
+    })
+  })
+
+  it('opencode tool descriptions name both hosts and the background shell', async () => {
+    await withClients(['opencode'], async (_db, [oc]) => {
+      const tools = new Map((await oc!.client.listTools()).tools.map((tool) => [tool.name, tool]))
+      for (const name of ['flag', 'pending', 'status', 'board_upsert', 'board_row', 'board_advance']) {
+        expect(tools.get(name)!.description, name).toContain('OpenCode')
+      }
+      expect(tools.get('board_get')!.inputSchema.properties!['watch']).toMatchObject({ description: expect.stringContaining('OpenCode') })
+      expect(opencodeMessageWatchLaunch('s', []).background).toBe(true)
+    })
   })
 })

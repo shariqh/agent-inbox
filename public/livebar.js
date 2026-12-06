@@ -175,9 +175,9 @@ function compareSemver(a, b) {
 // The Setup host behind a session's MCP client, by the agent name its server
 // inferred (src/infer.ts inferAgent). Any other client is not one Setup
 // registers, so nothing here can say what a restart of it would load.
-const SETUP_HOSTS = { 'claude-code': 'claude', copilot: 'copilot' }
+const SETUP_HOSTS = { 'claude-code': 'claude', copilot: 'copilot', opencode: 'opencode' }
 
-/** @returns {'claude'|'copilot'|null} */
+/** @returns {'claude'|'copilot'|'opencode'|null} */
 export function hostOfAgent(agent) {
   return typeof agent === 'string' && Object.hasOwn(SETUP_HOSTS, agent) ? SETUP_HOSTS[agent] : null
 }

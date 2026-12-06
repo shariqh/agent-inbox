@@ -61,7 +61,7 @@ const REVIEWED_COLUMNS: Record<string, string[]> = {
     'next_after', 'next_step', 'options', 'outcome', 'outcome_at', 'pinned_at', 'project', 'relay_conn', 'replied_at',
     'reply', 'reply_context', 'reply_kind', 'reply_seen_at', 'reply_source', 'repo', 'repo_root',
     'resolved_at', 'response_revision', 'session', 'snoozed_until', 'status', 'stream', 'title', 'updated_at',
-    'watch_stopped_at', 'watch_stopped_until',
+    'watch_issued_at', 'watch_stopped_at', 'watch_stopped_until',
   ],
   boards: [
     'agent', 'created_at', 'head_repo', 'id', 'issue_pin_number', 'issue_pin_repo', 'issue_ref', 'last_read_at',
@@ -72,8 +72,8 @@ const REVIEWED_COLUMNS: Record<string, string[]> = {
     'annotation', 'annotation_kind', 'annotation_seen_at', 'annotation_seen_by', 'board_id', 'context',
     'created_at', 'handled_at', 'handled_seen_at', 'handled_seen_by', 'history', 'id', 'impact', 'issue_number',
     'issue_repo', 'label', 'next_after', 'next_step', 'note', 'options', 'outcome', 'outcome_at', 'pinned_at',
-    'position', 'revision', 'snoozed_until', 'status', 'updated_at', 'waits_on', 'watch_stopped_at',
-    'watch_stopped_until',
+    'position', 'revision', 'snoozed_until', 'status', 'updated_at', 'waits_on', 'watch_issued_version',
+    'watch_stopped_at', 'watch_stopped_until',
   ],
   source_links_by_head: [
     'branch', 'checked_at', 'checks', 'closing_refs', 'error', 'fetched_at', 'head_repo', 'issue_number',

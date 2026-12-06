@@ -8,7 +8,12 @@
 #   - is not the runtime this script runs from,
 #   - no host config uses: ~/.claude.json (every scope in it),
 #     ~/.claude/settings.json, ~/.claude/settings.local.json,
-#     ~/.copilot/mcp-config.json or Claude Desktop's config, and
+#     ~/.copilot/mcp-config.json, Claude Desktop's config, or opencode's
+#     (opencode.json and opencode.jsonc in ~/.config/opencode, in
+#     $XDG_CONFIG_HOME/opencode, in $OPENCODE_CONFIG_DIR, in their .opencode
+#     and project/<id> folders and in the system directory; JSONC is read,
+#     #706; a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR, or a launcher
+#     it cannot place, means nothing is removed), and
 #   - no mesh agent's start profile or shim names (#695): <mesh dir>/mesh/
 #     wrappers/<id>.json and <mesh dir>/bin, in ~/.agent-inbox and the mesh
 #     dir an absolute AGENT_INBOX_MESH_DIR names, and

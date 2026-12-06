@@ -18,7 +18,7 @@ import {
 import { createStagedSend } from '/star.js'
 import {
   agentCounts, handledUndoRefusal, laterBreakdown, needsYouEntries, relMs, repliedEntries, rowModel,
-  rowPickup, rowStarOption, stagedLabel, staleFoldLabel, streamCounts, undoRefusal, urgencyChip,
+  rowPickup, rowStarOption, runsAnswerWatcher, stagedLabel, staleFoldLabel, streamCounts, undoRefusal, urgencyChip,
   ASK_SORT_OPTIONS, askTimeModel, sortLaterEntries, sortNeedsYouByAsk,
 } from '/rowview.js'
 import { cardSections, optionOrder, actionPresentation } from '/card.js'
@@ -5034,7 +5034,7 @@ function keepDraftInView(entry) {
   setOpenRow(ask.id, { resume: false })
 }
 
-// Issue #217 — "I'll take a while". Only a Copilot session runs the answer
+// Issue #217 — "I'll take a while". Only a Copilot or opencode session (#704) runs the answer
 // watcher this stops, and only one whose server records who raised the ask
 // (`action_agent`) runs a watcher that honours it — so the control follows THIS
 // ask's asker, never the board's last writer, and an unknown asker draws
@@ -5051,7 +5051,7 @@ const WAIT_STOP_DEFERRALS = [
 ]
 
 function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop = null, press = null } = {}) {
-  if (ask.action_agent !== 'copilot') return null
+  if (!runsAnswerWatcher(ask)) return null
   const note = (text) => {
     const el = document.createElement('div')
     el.className = 'wait-stop-note'

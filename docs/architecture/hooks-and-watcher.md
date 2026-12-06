@@ -24,6 +24,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and the explicit database path so source and built execution behave alike.
   Its wait backs off statelessly from the ask's age through one function
   (`watchTimeoutMs`) that both the contract and the watcher evaluate (#217).
+  opencode gets the same watcher in its own contract shape (#704, below).
 
 - Hooks never read a reserved project (#412): a driver's `@sessions` approval
   alerts carry the driven agent's MCP session, yet no hook reports, wakes on or
@@ -97,6 +98,36 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   for good (exit 3, one stdout line telling the agent not to re-arm), then the deadline
   (exit 124, unchanged). `board_get({watch:true})` returns no watch for a row stopped for
   good: re-arming it would only cost another wake.
+- **opencode wakes through its background shell (issue #704).** opencode's shell tool takes
+  `background: true`: the call returns at once, and when the command exits opencode resumes
+  the session with its result, an idle one included. So for a client `inferAgent` names
+  `opencode` (explicit, before the `claude`/`copilot` substring rules), every place that
+  hands Copilot a watcher hands opencode one in the shape `opencodeWatchLaunch` and
+  `opencodeMessageWatchLaunch` build: `{shell_command, background: true, on_completion}`.
+  The command is the same `watchCommand` over the same `watch-cli` modes, with the same exit
+  codes (0, 124, 3, 4) and the same #217 backoff. The contract has no `shell_id`
+  (opencode has no such rule), no `mode` or `detach`, and no `timeout_seconds`: a timeout the
+  agent passed would have opencode kill a watcher whose real wait the server cannot know once
+  the human snoozes or stops it, so the watcher bounds itself (at most 4 hours for an ask, a
+  day for messages). The `on_completion` text is Copilot's minus the shell-id re-arm: a
+  question's timeout says to run the same `shell_command` again. The message lease key stays
+  `copilot-messages:<session>`, because renaming it would orphan running leases. `wakeHost`
+  (`src/watch.ts`) is the one gate: `copilot`, `opencode` or none, used by `flag`,
+  `board_upsert`, `board_row`, `board_advance`, `board_get({watch:true})`, `pending()` and
+  `status({done:true})`; Claude Code and every other client get no contract. The viewer's
+  "I'll take a while" control (`runsAnswerWatcher` in `public/rowview.js`) covers opencode
+  asks for the same reason. Differences from Copilot: opencode runs every MCP server under
+  one shared background service, so the watcher's completion reaches a session whose terminal
+  is closed, and a presence row carries no tmux pane or desk for opencode (the pane the
+  server inherited is the service's, not the session's; a row the 2-second fallback wrote
+  before the handshake named the client has its pane cleared at registration). Every contract
+  names the database by an absolute path: a relative `AGENT_INBOX_DB` means the server's
+  folder, and the host runs the watcher in its own, so it would open another database (an
+  absolute path is passed as it is, for both hosts). The server also records that it issued a
+  contract for an ask (`items.watch_issued_at`, `board_rows.watch_issued_version` = the action
+  version), never in an agent read, and the viewer draws the wait-stop control for an opencode
+  ask only with it: an older server stored `action_agent: 'opencode'` and issued none. Pinned
+  in `test/copilot-watch.test.ts`, `test/watch-issued.test.ts` and `test/mcp.integration.test.ts`.
 - **Every Copilot launch contract carries a fresh `shell_id` (issue #489).** Copilot CLI
   refuses a detached launch whose `shellId` an earlier command used, even one that has
   finished and been read, until `stop_bash` frees it. So `freshShellId` in `src/watch.ts`
@@ -169,7 +200,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   can only `block` the turn that is ending (eight continuations at most), and a
   `notification` hook's `additionalContext` fires only on the CLI's own notifications,
   such as a background shell completing. So the background shell's completion stays the
-  only wake. For a Copilot client only, and never for a driven session, `pending()` with
+  only wake. For a Copilot client (and, from #704, an opencode one), never for a driven session, `pending()` with
   no message to hand over and `status({done:true})` return `message_watch`, the contract
   for `watch-cli --messages <session> <db> [<seen id>...]`, which the agent
   launches detached. The server never spawns it. `seen` is the session's open messages
@@ -217,6 +248,8 @@ These landed after v1 and still hold invariants; the release history itself is i
   `flag` returns a shell-safe detached-background launch contract. The host owns that process
   and therefore receives the completion notification; the resumed agent calls `pending()`.
   Claude gets no duplicate watcher because its hook already owns wakeup.
+- **opencode wake** *(#704)* — the same exact-item and message watchers, handed to an
+  opencode client as a background-shell contract; see the invariant above.
 - **Copilot message wake** *(#477)* — a Copilot CLI session can wake for the human's
   messages through a per-session `watch-cli --messages` watcher; see the invariant above.
 - **Watcher backoff and "I'll take a while"** *(#217)* — re-arming an unchanged ask waits

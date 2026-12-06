@@ -81,6 +81,8 @@ describe('the server writes its place through the readers it is given', () => {
   it('writes no pane and no desk for an opencode client: the pane belongs to the shared service, not the session (#704)', async () => {
     const desk = vi.fn(async () => 'service-desk')
     const { db, client } = await connect('opencode', { place: { machine: 'testbox', pane: '%9' }, desk, remoteSession: () => 'session_abc' })
+    // #705: an opencode client's process row registers on its first call, not at the handshake
+    await client.callTool({ name: 'whoami', arguments: {} })
     const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the presence row')
     // the reading made before the handshake, and the next one, are both dropped for this client
     await new Promise((resolve) => setTimeout(resolve, 200))
@@ -112,6 +114,9 @@ describe('the server writes its place through the readers it is given', () => {
     await server.connect(serverTransport)
     await client.connect(clientTransport)
     cleanups.push(() => { void client.close() })
+    // #705: the handshake ends the fallback's directory row; the first call registers the session's
+    await waitUntil(() => listActivity(db).length === 0 || undefined, 'the fallback row ended')
+    await client.callTool({ name: 'whoami', arguments: {} })
     const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the opencode row')
     expect(row.machine).toBe('testbox')
     for (const key of ['pane', 'desk']) expect(Object.keys(row)).not.toContain(key)

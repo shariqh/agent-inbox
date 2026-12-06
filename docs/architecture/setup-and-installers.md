@@ -4,6 +4,7 @@ paths:
   - "scripts/install-hooks.sh"
   - "scripts/setup-lock.sh"
   - "scripts/runtime-config.mjs"
+  - "scripts/opencode-config.mjs"
   - "scripts/runtime-pins.mjs"
   - "scripts/runtime-payload.mjs"
   - "scripts/prune-runtimes.sh"
@@ -19,7 +20,7 @@ paths:
   - "public/runtimes.js"
   - "public/buildstamp.js"
   - "electron/runtime-targets.cjs"
-applyTo: "scripts/install-agents.sh,scripts/install-hooks.sh,scripts/setup-lock.sh,scripts/runtime-config.mjs,scripts/runtime-pins.mjs,scripts/runtime-payload.mjs,scripts/prune-runtimes.sh,scripts/run-isolated.mjs,scripts/setup-filesystem.cjs,scripts/write-setup-info.mjs,electron/setup-*.cjs,electron/runtime-verify.cjs,src/agent-hosts.ts,src/runtime-inventory.ts,src/stamp.ts,public/agents.js,public/runtimes.js,public/buildstamp.js,electron/runtime-targets.cjs"
+applyTo: "scripts/install-agents.sh,scripts/install-hooks.sh,scripts/setup-lock.sh,scripts/runtime-config.mjs,scripts/opencode-config.mjs,scripts/runtime-pins.mjs,scripts/runtime-payload.mjs,scripts/prune-runtimes.sh,scripts/run-isolated.mjs,scripts/setup-filesystem.cjs,scripts/write-setup-info.mjs,electron/setup-*.cjs,electron/runtime-verify.cjs,src/agent-hosts.ts,src/runtime-inventory.ts,src/stamp.ts,public/agents.js,public/runtimes.js,public/buildstamp.js,electron/runtime-targets.cjs"
 ---
 
 # Setup and installers
@@ -91,8 +92,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   attempted), and removes the rest only through `runtime-payload.mjs prune`. "Uses" is ONE
   rule in `scripts/runtime-config.mjs` (`scanRuntimeReferences`), shared with
   the installer's own prune and rollback: any value in `~/.claude.json` (every
-  scope), `~/.claude/settings*.json`, `~/.copilot/mcp-config.json` or Claude
-  Desktop's config naming the id as a whole name (unless at the end of a path to
+  scope), `~/.claude/settings*.json`, `~/.copilot/mcp-config.json`, Claude
+  Desktop's config or opencode's `opencode.json(c)` (#706) naming the id as a whole name (unless at the end of a path to
   a folder that is not there), or a launcher path leading into it, compared by
   `(dev, ino)` and never as a string. A config that exists but cannot be read
   means nothing is removed. Project-scope configs are deliberately not read.
@@ -145,6 +146,47 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `test/host-config-secrets.test.ts` runs every reader, the dry-run installers and
   `/api/setup` over configs that put a fake token where the parser quotes it: a new reader
   is one more row there. Unchanged on purpose: what each reader does with such a config.
+- **OpenCode is a target that needs no CLI** *(#707)*. `TARGETS` for `all` is claude, copilot,
+  opencode; `--target opencode` selects it alone. Its registration is
+  `mcp.servers["agent-inbox"] = {type: "local", command: [<absolute Node 24>, <absolute
+  dist/mcp-server.js>], codemode: false, protocol: "legacy"}` in opencode's global config, written by
+  `scripts/opencode-config.mjs` (`locate`, `state`, `set`, `remove`, `show`; the installer runs it with
+  the checkout's Node, or the payload's own in runtime mode), not by `opencode mcp add`, which cannot set
+  `codemode` or `protocol`, has no remove and writes in place. No `cwd` (the server's project comes from
+  its working directory, the workspace) and no `pool`. Both keys were checked against opencode v2.4.5,
+  `packages/schema/src/mcp.ts` (`LocalConfig`): `codemode` keeps the tools in the model's own list
+  and `protocol: "legacy"` skips the 2026-07-28 probe, which would start a second copy of the server for
+  every folder. An edited `command` reconnects the server: `packages/core/src/mcp/index.ts` reloads on a
+  config change and replaces every server whose config is no longer deeply equal.
+  - *Which file.* The writer picks it as the reader (`opencodeConfigFiles`) lists them: in opencode's
+    global directory (`$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else
+    `~/.config/opencode`; an empty variable is unset) the one file that already defines the server, else
+    the first existing of `opencode.json`, `opencode.jsonc`, `.opencode/opencode.json`,
+    `.opencode/opencode.jsonc` (what `opencode mcp add --global` picks), else a new `opencode.json` with
+    `$schema`, mode 0600. It refuses, in the dry run too and before any change, a variable that is set but
+    relative (opencode resolves it from its own working directory, which this cannot see), a candidate that
+    cannot be read or parsed, the server defined in more than one candidate, and an entry in the older
+    `mcp.<name>` layout, which opencode reads as the same server (it is never added beside).
+  - *How it is edited.* The edit is built from jsonc-parser's syntax tree so that one insertion, replacement or
+    removal touches the entry and the comma beside it and no other byte (`modify()` itself reflows a
+    neighbour that shares its line); the result is parsed and compared with the expected value before a
+    temporary file beside the target (a symlink is followed and kept) is renamed over it, with the mode kept.
+    `remove` drops the `servers` and `mcp` it leaves empty and never the file. Every message is fixed words
+    and a path, never a byte of a file (#337).
+  - *Ownership.* Runtime (Setup) mode replaces or removes only an entry `runtime-config.mjs registration
+    --host opencode` calls `owned`; anything else is refused as for the other hosts. A checkout keeps an
+    existing entry without `--force`; the hand-written bridge is such an entry, replaced by `--apply --force
+    --target opencode` and removed by `--uninstall`.
+  - *Rollback.* Every applied change first copies the config file to `$WORK/opencode.mcp-config` (or marks it
+    absent, and its folder if that too is new) and joins `NEEDS_RESTORE`. The restore is `cp` and `mv`, or
+    removing the file this run created, so it runs no Node and needs no `isolated` step, and it covers every
+    trapped signal. On an abnormal exit the snapshot is kept and named, as for the other hosts.
+  - *Presence and `all`.* OpenCode is present when `opencode` is on PATH or its config folder exists; its CLI
+    is never run. `--target all` without it drops it before any work, prints `opencode: not installed (no
+    opencode command and no ~/.config/opencode); skipped` and goes on (exit 0); `--target opencode` without
+    it exits 1. The claude and copilot refusals for a missing CLI are unchanged: those hosts need their CLI to
+    register, OpenCode does not, and a hard stop would fail the default run on every machine without it.
+    The last message says OpenCode applies MCP and instruction changes in running sessions on its own.
 - **A second Claude Code config folder is one more target key** *(#641)*.
   `--claude-config-dir <dir>` appends the key `claude-config-dir` to `TARGETS`, after the
   personal keys, and `--target claude-config-dir` selects it alone; nothing detects it from
@@ -268,12 +310,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   yet), whether or not that host is selected, so a `--target claude` run on a file Copilot
   and OpenCode also read still writes their appendices (the agent-inbox#149 class). The
   block is the snippet once, then each reader's appendix separated by a blank line; two
-  targets writing one file render the same block. OpenCode is not a target yet (#707); it
-  only adds `docs/instructions/opencode.md` to a block a claude or copilot target writes,
-  and only when it is installed: the `opencode` command is on PATH or its config folder
-  (`$XDG_CONFIG_HOME/opencode` when that is set and absolute, else `~/.config/opencode`)
-  exists. A relative `XDG_CONFIG_HOME` is the installer's own policy: it then looks in
-  `~/.config/opencode`, while OpenCode itself would use the relative value. It reads that folder's `AGENTS.md`, and only when that is missing
+  targets writing one file render the same block. OpenCode is a target of its own (#707, below);
+  its appendix `docs/instructions/opencode.md` also goes into a block a claude or copilot target
+  writes, and only when it is installed: the `opencode` command is on PATH or its config folder
+  (`$OPENCODE_CONFIG_DIR` when that is set and absolute, else `$XDG_CONFIG_HOME/opencode` when that is
+  set and absolute, else `~/.config/opencode`) exists. A relative variable is not looked at for the
+  instruction file (the registration refuses it, below). It reads that folder's `AGENTS.md`, and only when that is missing
   `~/.claude/CLAUDE.md` (https://opencode.ai/docs/instructions), so on a machine without
   a global `AGENTS.md` the Claude block gains the OpenCode appendix. `opencode_instruction_file`
   never names `AGENTS.md` while `~/.claude/CLAUDE.md` exists or a claude target of the same
@@ -292,9 +334,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   re-renders it for the readers that remain and are still installed (`claude` or `copilot`
   on PATH, OpenCode present), says so on stderr, and removes it only when none remains; it
   never adds a block to a file without one. Before #703 Copilot's uninstall on a file it
-  shared with Claude removed Claude's part too. Without OpenCode the output is
-  byte-identical to before: the `install-agents-r2` goldens did not change, and their
-  fixture pins `XDG_CONFIG_HOME` into the scratch home with no `opencode` on PATH.
+  shared with Claude removed Claude's part too. Without OpenCode the output is the same as
+  before #703 except for the one skip line `--target all` prints (#707): the six
+  `install-agents-r2` goldens differ by that line alone, and their fixture pins
+  `XDG_CONFIG_HOME` into the scratch home with no `opencode` on PATH.
   **The one exception is an import the human wrote themselves.** If the target file already
   carries a live `@…/docs/reporting-snippet.md` directive, the block cites that import instead
   of inlining a second copy: the inline would be ~2,300 duplicated tokens in every session AND a
@@ -383,7 +426,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (`references --home --status`) share. Its candidates are a host config's
   string values (`~/.claude.json` in every scope, `~/.claude/settings.json`,
   `~/.claude/settings.local.json`, `~/.copilot/mcp-config.json`, Claude Desktop's config on
-  macOS or Linux), each whole (a path with a space stays one path) and split into
+  macOS or Linux, and opencode's `opencode.json` and `opencode.jsonc` in every global folder it may use,
+  read as JSONC; `scripts/opencode-config.mjs` lists them), each whole (a path with a space stays one path) and split into
   command-line and `KEY=value` pieces. Runtime R is used when (a) a candidate names R's id
   as a whole name (no runtime-id character on either side, as `runtimeIdInText`), unless
   the text up to and including the id is an absolute or `~/` path to a folder whose stat

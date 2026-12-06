@@ -108,8 +108,11 @@ npm run install:agents
 npm run install:agents -- --apply
 ```
 
-The installer supports both hosts by default. Use `--target claude` or
-`--target copilot` to install only one. It verifies the Node 24 runtime, backs up
+The installer covers Claude Code, Copilot CLI and OpenCode by default. Use `--target claude`,
+`--target copilot` or `--target opencode` to install only one. OpenCode needs no command of its own:
+the installer merges one entry into its global `opencode.json` or `opencode.jsonc` (comments and every
+other key kept), and a default run skips OpenCode, with one line, on a machine that does not have it.
+It verifies the Node 24 runtime, backs up
 instruction files before changing them, and owns only its marked block.
 A second Claude Code account with its own config folder (`CLAUDE_CONFIG_DIR`) is set
 up with `--claude-config-dir`; see [A second Claude Code config folder](docs/INSTALL.md#a-second-claude-code-config-folder).

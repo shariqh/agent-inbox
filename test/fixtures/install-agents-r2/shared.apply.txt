@@ -1,6 +1,7 @@
 exit: 0
 === stdout ===
 === stderr ===
+opencode: not installed (no opencode command and no ~/.config/opencode); skipped
 claude: registered agent-inbox MCP with <NODE>
 copilot: registered agent-inbox MCP with <NODE>
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>

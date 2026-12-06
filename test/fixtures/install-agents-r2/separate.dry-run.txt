@@ -23,6 +23,7 @@ Keep this too.
 <COPILOT_APPENDIX>
 <!-- agent-inbox:end -->
 === stderr ===
+opencode: not installed (no opencode command and no ~/.config/opencode); skipped
 ── dry run: nothing was written or registered. Re-run with --apply. ──
 meshctl: no shim: <HOME>/meshctl.js is missing (run npm run build first)
 === host CLI log ===

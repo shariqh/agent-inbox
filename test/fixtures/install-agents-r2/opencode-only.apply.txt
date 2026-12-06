@@ -1,0 +1,53 @@
+exit: 0
+=== stdout ===
+=== stderr ===
+opencode: registered agent-inbox MCP with <NODE>
+backed up → <HOME>/.config/opencode/AGENTS.md.bak.<TS>.<PID>
+meshctl: no shim: <HOME>/meshctl.js is missing (run npm run build first)
+Start a fresh agent session to load MCP and instruction changes.
+OpenCode applies MCP and instruction changes in running sessions on its own; it needs no restart.
+=== host CLI log ===
+(no host CLI call)
+=== ~/.claude/CLAUDE.md ===
+# Claude personal rules
+
+Keep this.
+=== ~/.copilot/copilot-instructions.md ===
+# Copilot personal rules
+
+Keep this too.
+=== ~/.claude.json ===
+{"mcpServers":{}}
+=== ~/.copilot/mcp-config.json ===
+{"mcpServers":{}}
+=== ~/.config/opencode/AGENTS.md ===
+# OpenCode personal rules
+
+Keep this.
+<!-- agent-inbox:begin -->
+<SNIPPET>
+
+<OPENCODE_APPENDIX>
+<!-- agent-inbox:end -->
+=== ~/.config/opencode/opencode.json ===
+(absent)
+=== ~/.config/opencode/opencode.jsonc ===
+// my opencode config
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "provider/model", // keep this
+  "mcp": {
+    "servers": {
+      "playwright": { "type": "local", "command": ["npx", "playwright-mcp"] },
+      "agent-inbox": {
+        "type": "local",
+        "command": [
+          "<NODE>",
+          "<HOME>/mcp-server.js"
+        ],
+        "codemode": false,
+        "protocol": "legacy"
+      },
+    },
+  },
+}

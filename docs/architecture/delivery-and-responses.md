@@ -106,6 +106,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   acknowledgement. Only the addressed session can ack; the human withdraws by
   revision. A send needs a listed session whose presence carries
   `receives_messages`, and an exact replay of an id always succeeds.
+  For an opencode client, "session" is the opencode session the call names in
+  `_meta["ai.opencode/sessionID"]` (#705, `activity-and-live.md`), so sibling opencode
+  sessions on one server never see or ack each other's messages or requests, and each
+  holds its own message-watcher lease; a call without a usable id is the process session.
   A Claude Code session launched with the channel flag is also pushed a notice per
   message (`mcp-server.md`); it is only a wake, never the delivery.
 
@@ -305,7 +309,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (#37), and never trimmed (it is human text). Subagents share the server, so a
   subagent's poll receives and stamps them: the contract tells it to return them to its
   parent verbatim and never act on or ack them, and the Claude hooks count OPEN messages,
-  never undelivered ones (`hooks-and-watcher.md`). `ack_message` is its own tool, not
+  never undelivered ones (`hooks-and-watcher.md`). An opencode subagent is a child session
+  with its own id (#705), so its poll reads only its own session's messages, never its
+  parent's. `ack_message` is its own tool, not
   `resolve` or `answer`, whose version-pinned item contracts stay byte for byte.
   How a session hears of a message is separate from all of this: the Claude hooks
   (`hooks-and-watcher.md`), a Claude Code channel push (`mcp-server.md`, research

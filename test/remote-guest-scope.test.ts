@@ -1,0 +1,247 @@
+// What a guest reads and does (#701, slices 2 and 3): a paired Mac that sees only the projects the
+// owner chose. Its requests pass the real gate over a raw socket and are answered by a viewer built as
+// src/viewer-server.ts builds it, `createViewer(db, { scope })`, over real temp SQLite. The hub holds
+// work in garden (shared), kitchen (not shared) and `@sessions` (reserved); the guest, lab, sees garden.
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import type Database from 'better-sqlite3'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  archiveBoard, closeProject, getBoard, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
+  sendSessionMessage, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink,
+} from '../src/store.js'
+import { createViewer } from '../src/viewer.js'
+import { startRemoteEntry } from '../src/viewer-remote.js'
+import type { RemoteEntry } from '../src/viewer-remote.js'
+import { staticFiles } from '../src/viewer-static.js'
+import { scratchDir } from './scratch.js'
+import { waitUntil } from './wait.js'
+import { HOST, LOGIN, ORIGIN, device, freePort, newSecret, rawRequest, secretSha256, setting, writeSetting } from './remote-fixtures.js'
+
+const FRIEND = 'friend@example.com'
+const owner = newSecret()
+const lab = newSecret()
+
+function viewerOpts(home: string) {
+  return { agentHome: home, runtimeRoot: join(home, 'runtime'), setupInfoPath: join(home, 'setup-info.json'), stamp: async () => ({ commit: null, dirty: false }) as never }
+}
+
+interface Hub { dir: string; db: Database.Database; port: number; entry: RemoteEntry }
+
+async function startHub(seed: (db: Database.Database) => void): Promise<Hub> {
+  const dir = scratchDir('remote-guest-scope-')
+  const db = openDb(join(dir, 'inbox.db'))
+  seed(db)
+  const port = await freePort()
+  writeSetting(dir, setting(port, [device(owner, '1111111111111111')], {
+    guests: [{ id: '2222222222222222', label: 'lab', secretSha256: secretSha256(lab), login: FRIEND, projects: ['garden'], pairedAt: '2026-12-06T09:00:00.000Z' }],
+  }))
+  // as src/viewer-server.ts builds it
+  const remoteApp = createViewer(db, viewerOpts(dir))
+  remoteApp.get('/*', staticFiles('./public'))
+  const entry = startRemoteEntry({
+    app: remoteApp, dir, viewerPort: 4319, intervalMs: 3_600_000,
+    scoped: (projects) => createViewer(db, { ...viewerOpts(dir), scope: projects }),
+  })
+  await waitUntil(() => entry.status().listening, 'the remote entry')
+  return { dir, db, port, entry }
+}
+
+const as = (secret: string, login: string, extra: Array<[string, string]> = []): Array<[string, string]> =>
+  [['Host', HOST], ['Tailscale-User-Login', login], ['X-Agent-Inbox-Device', secret], ...extra]
+
+async function read(hub: Hub, target: string, who: 'guest' | 'owner' = 'guest', extra: Array<[string, string]> = []) {
+  const response = await rawRequest(hub.port, { target, headers: who === 'guest' ? as(lab, FRIEND, extra) : as(owner, LOGIN, extra) })
+  return { status: response.status, etag: response.headers['etag'], body: response.body, json: response.status === 200 ? JSON.parse(response.body) as unknown : null }
+}
+
+async function post(hub: Hub, target: string, body: unknown, who: 'guest' | 'owner' = 'guest') {
+  const headers = who === 'guest' ? as(lab, FRIEND, [['Origin', ORIGIN]]) : as(owner, LOGIN, [['Origin', ORIGIN]])
+  const response = await rawRequest(hub.port, { method: 'POST', target, headers, body: JSON.stringify(body) })
+  return { status: response.status, body: response.body }
+}
+
+const AGENT = { stream: '', agent: 'claude-code' }
+
+/** One project's work: asks, history, plans (one archived with an outcome), a live session with a place, a span, a message, a PR branch and an issue. */
+function seedProject(db: Database.Database, project: string, closedCount = 2) {
+  const repo = `owner/${project}`
+  const ask = insertItem(db, { project, ...AGENT, stream: `${project}-branch`, kind: 'question', title: `${project} question`, repo, issue_ref: 7 })
+  insertItem(db, { project, ...AGENT, kind: 'done', title: `${project} hand-off`, next_step: 'Review it' })
+  insertItem(db, { project, ...AGENT, kind: 'note', title: `${project} note` })
+  for (let i = 0; i < closedCount; i += 1) {
+    resolveItem(db, insertItem(db, { project, ...AGENT, kind: 'question', title: `${project} closed ${i}` }), i % 2 ? 'Done' : undefined)
+  }
+  upsertBoard(db, { project, ...AGENT, stream: `${project}-branch`, repo, title: `${project} plan`, rows: [{ label: `${project} row`, status: 'blocked' }, { label: `${project} done`, status: 'done' }] })
+  const { boardId } = upsertBoard(db, { project, ...AGENT, title: `${project} old plan`, rows: [{ label: `${project} old row`, status: 'done', outcome: `${project} outcome` }] })
+  const old = [...listBoards(db), ...listBoards(db, { status: 'archived' })].find((board) => board.id === boardId)!
+  if (old.status === 'active') expect(archiveBoard(db, old.id, old.revision)).toBe(true)
+  const session = `${project}-session`
+  upsertActivity(db, { session, project, ...AGENT, doing: `${project} work`, receives_messages: true })
+  setActivityPlace(db, session, { desk: `${project}-desk`, pane: '%1' })
+  const sent = sendSessionMessage(db, { id: randomUUID(), session, text: `${project} message` })
+  expect(sent.ok).toBe(true)
+  upsertSourceLink(db, { repo, branch: `${project}-branch`, pr_number: 3, pr_title: `${project} PR`, pr_url: `https://github.com/${repo}/pull/3` })
+  return { ask, session }
+}
+
+/** Every GET a guest may call, with a query that selects something, by name. */
+function guestReads(ids: { active: string[]; archived: string[] }): string[] {
+  return [
+    '/api/items', '/api/items?scope=attention', '/api/items/history',
+    '/api/boards', '/api/boards?scope=attention', '/api/boards/tags', `/api/boards/plans?ids=${ids.active.join(',')}`,
+    '/api/boards/archived', '/api/boards/archived/summary', `/api/boards/archived/plans?ids=${ids.archived.join(',')}`,
+    '/api/activity', '/api/activity/history', '/api/activity/history?project=kitchen', '/api/activity/history?project=garden',
+    '/api/version', '/api/links', '/api/issues', '/api/messages', '/api/projects/closed',
+  ]
+}
+
+const planIds = (db: Database.Database) => ({
+  active: listBoards(db).map((b) => b.id),
+  archived: listBoards(db, { status: 'archived' }).map((b) => b.id),
+})
+
+describe('a guest\'s reads', () => {
+  let hub: Hub
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      seedProject(db, 'garden')
+      // kitchen has more closed history than one page carries, so its counts would show if they leaked
+      seedProject(db, 'kitchen', 60)
+      insertItem(db, { project: '@sessions', ...AGENT, kind: 'question', title: '@sessions launch ask' })
+      upsertActivity(db, { session: 'driven-session', project: '@sessions', ...AGENT, doing: 'driven' })
+      closeProject(db, 'garden')
+      closeProject(db, 'kitchen')
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('never carries a kitchen or `@` row on any GET it may call, while the owner\'s device sees them', async () => {
+    for (const target of guestReads(planIds(hub.db))) {
+      const guest = await read(hub, target)
+      expect(guest.status, target).toBe(200)
+      expect(guest.body, target).not.toMatch(/kitchen|@sessions|driven-session/)
+    }
+    for (const target of ['/api/items', '/api/boards', '/api/boards/archived', '/api/activity', '/api/messages', '/api/links']) {
+      expect((await read(hub, target, 'owner')).body, target).toMatch(/kitchen/)
+    }
+  })
+
+  it('carries garden\'s rows, as the owner sees them', async () => {
+    const titles = (groups: Array<{ items: Array<{ title: string }> }>) => groups.flatMap((group) => group.items.map((item) => item.title)).sort()
+    const items = (await read(hub, '/api/items')).json as { needsYou: Array<{ project: string; items: Array<{ title: string }> }>; history: { total: number; loaded: number; older: unknown[] } }
+    expect(titles(items.needsYou)).toEqual(['garden hand-off', 'garden question'])
+    // counts are built from garden's rows alone: kitchen's 60 closed items are neither carried nor counted
+    expect(items.history).toEqual({ total: 2, loaded: 2, before: null, older: [] })
+    const owners = (await read(hub, '/api/items', 'owner')).json as { history: { total: number; older: Array<{ project: string }> } }
+    expect(owners.history.total).toBe(62)
+    expect(owners.history.older.map((group) => group.project)).toContain('kitchen')
+
+    const attention = (await read(hub, '/api/items?scope=attention')).json as { needsYou: Array<{ items: Array<{ title: string }> }> }
+    expect(titles(attention.needsYou)).toEqual(['garden hand-off', 'garden question'])
+    const boards = (await read(hub, '/api/boards')).json as Array<{ title: string; progress: { total: number } }>
+    expect(boards.map((b) => [b.title, b.progress.total])).toEqual([['garden plan', 2]])
+    const tags = (await read(hub, '/api/boards/tags')).json as { plans: Array<{ id: string }> }
+    expect(tags.plans.map((plan) => plan.id)).toEqual([getBoard(hub.db, 'garden', 'garden plan')!.id])
+    // an id it may not see is left out, as an unknown one is
+    const plans = (await read(hub, `/api/boards/plans?ids=${planIds(hub.db).active.join(',')}`)).json as { plans: Array<{ plan: { title: string } }> }
+    expect(plans.plans.map((entry) => entry.plan.title)).toEqual(['garden plan'])
+    const summary = (await read(hub, '/api/boards/archived/summary')).json as { plans: Array<{ title: string; rows: Array<{ label: string }> }> }
+    expect(summary.plans.map((plan) => [plan.title, plan.rows.map((row) => row.label)])).toEqual([['garden old plan', ['garden old row']]])
+    const archived = (await read(hub, `/api/boards/archived/plans?ids=${planIds(hub.db).archived.join(',')}`)).json as Array<{ title: string }>
+    expect(archived.map((plan) => plan.title)).toEqual(['garden old plan'])
+
+    const messages = (await read(hub, '/api/messages')).json as { open: Array<{ text: string }> }
+    expect(messages.open.map((message) => message.text)).toEqual(['garden message'])
+    const links = (await read(hub, '/api/links')).json as Array<{ repo: string }>
+    expect(links.map((link) => link.repo)).toEqual(['owner/garden'])
+    expect((await read(hub, '/api/projects/closed')).json).toEqual(['garden'])
+    expect((await read(hub, '/api/projects/closed', 'owner')).json).toEqual(['garden', 'kitchen'])
+  })
+
+  it('shows a session of garden without where it runs on the hub', async () => {
+    const activity = (await read(hub, '/api/activity')).json as Array<Record<string, unknown>>
+    expect(activity.map((row) => row['session'])).toEqual(['garden-session'])
+    expect(activity[0]).not.toHaveProperty('desk')
+    expect(activity[0]).not.toHaveProperty('pane')
+    const owners = (await read(hub, '/api/activity', 'owner')).json as Array<Record<string, unknown>>
+    expect(owners.find((row) => row['session'] === 'garden-session')).toMatchObject({ desk: 'garden-desk', pane: '%1' })
+
+    const spans = (await read(hub, '/api/activity/history')).json as Array<{ project: string }>
+    expect(new Set(spans.map((span) => span.project))).toEqual(new Set(['garden']))
+    expect((await read(hub, '/api/activity/history?project=kitchen')).json).toEqual([])
+    expect(listActivitySpans(hub.db, { project: 'kitchen' }).length).toBeGreaterThan(0)
+  })
+
+  it('trims /api/version to the version, the hub\'s name and the guest\'s own projects', async () => {
+    const version = (await read(hub, '/api/version')).json as Record<string, unknown>
+    expect(Object.keys(version).filter((key) => key !== 'machine').sort()).toEqual(['current', 'mode', 'scope'])
+    expect(version['scope']).toEqual({ projects: ['garden'] })
+    const owners = (await read(hub, '/api/version', 'owner')).json as Record<string, unknown>
+    expect(owners).toHaveProperty('hosts')
+    expect(owners).not.toHaveProperty('scope')
+  })
+
+  it('answers the guest with its own ETags, which the owner\'s never match, and revalidates them', async () => {
+    for (const target of guestReads(planIds(hub.db)).filter((t) => !t.startsWith('/api/boards/plans') && !['/api/activity', '/api/version', '/api/projects/closed'].includes(t))) {
+      const guest = await read(hub, target)
+      const owner = await read(hub, target, 'owner')
+      expect(guest.etag, target).toBeTruthy()
+      expect(guest.etag, target).not.toBe(owner.etag)
+      // the owner's tag never revalidates the guest's bytes, and the guest's own does
+      expect((await read(hub, target, 'guest', [['If-None-Match', owner.etag!]])).status, target).toBe(200)
+      expect((await read(hub, target, 'guest', [['If-None-Match', guest.etag!]])).status, target).toBe(304)
+    }
+  })
+})
+
+describe('a hub whose only work is kitchen\'s', () => {
+  let hub: Hub
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      seedProject(db, 'kitchen', 60)
+      closeProject(db, 'kitchen')
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('gives the guest nothing, and zero everywhere', async () => {
+    const items = (await read(hub, '/api/items')).json as Record<string, unknown>
+    expect(items['history']).toEqual({ total: 0, loaded: 0, before: null, older: [] })
+    for (const group of Object.values(items).filter(Array.isArray)) expect(group).toEqual([])
+    expect(((await read(hub, '/api/items?scope=attention')).json as { needsYou: unknown[] }).needsYou).toEqual([])
+    expect((await read(hub, '/api/items/history')).json).toEqual({ done: [] })
+    for (const target of ['/api/boards', '/api/boards?scope=attention', '/api/boards/archived', '/api/activity', '/api/activity/history', '/api/links', '/api/projects/closed']) {
+      expect((await read(hub, target)).json, target).toEqual([])
+    }
+    expect((await read(hub, '/api/boards/tags')).json).toEqual({ plans: [] })
+    expect((await read(hub, '/api/boards/archived/summary')).json).toEqual({ plans: [] })
+    expect((await read(hub, `/api/boards/plans?ids=${planIds(hub.db).active.join(',')}`)).json).toEqual({ plans: [] })
+    expect((await read(hub, `/api/boards/archived/plans?ids=${planIds(hub.db).archived.join(',')}`)).json).toEqual([])
+    expect((await read(hub, '/api/messages')).json).toEqual({ open: [], closed: [] })
+    expect((await read(hub, '/api/issues')).body).not.toMatch(/kitchen/)
+  })
+})
+
+describe('the store\'s scoped reads', () => {
+  it('never return a reserved `@` project, even one a scope names', () => {
+    const dir = scratchDir('remote-guest-scope-')
+    const db = openDb(join(dir, 'inbox.db'))
+    try {
+      insertItem(db, { project: '@sessions', ...AGENT, kind: 'question', title: 'launch ask' })
+      upsertBoard(db, { project: '@mesh', ...AGENT, title: 'mesh plan', rows: [{ label: 'r', status: 'blocked' }] })
+      expect(listItems(db, { projects: ['@sessions'] })).toEqual([])
+      expect(listOpenAsks(db, ['@sessions'])).toEqual([])
+      expect(listBoards(db, { projects: ['@mesh'] })).toEqual([])
+      expect(listItems(db)).toHaveLength(1)
+    } finally {
+      db.close()
+    }
+  })
+})

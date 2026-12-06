@@ -99,6 +99,12 @@ export interface ViewerOpts {
   sharedGate?: string | null
   /** The remote entry's app only: a request reaches it only past the pairing, which is the key of those routes there. */
   sharedPaired?: boolean
+  /**
+   * #701: the projects a guest sees. Only the remote entry builds a viewer with it, one per guest's list,
+   * and reaches it only on GUEST_ROUTES (src/viewer-remote.ts): those routes read through the store with
+   * the list, so nothing of another project, or of an `@` one, is read, counted or tagged for it.
+   */
+  scope?: readonly string[]
 }
 
 /** Split a fixed `darwin-arm64`/`darwin-x64` runtime key into platform/arch —
@@ -789,6 +795,7 @@ function conditionalSnapshot(
   db: Database.Database,
   name: SnapshotName,
   read: () => object,
+  salt = '',
 ): Handler {
   const domains: readonly SnapshotDomain[] = SNAPSHOT_SOURCES[name]
   // One representation per registration, local to this viewer instance.
@@ -804,7 +811,8 @@ function conditionalSnapshot(
       current = {
         state: before,
         body,
-        etag: `"${name}-${createHash('sha256').update(body).digest('hex')}"`,
+        // #701: a scoped viewer's tags hash its list too, so the owner's never revalidate its bytes
+        etag: `"${name}-${createHash('sha256').update(salt).update(body).digest('hex')}"`,
       }
       // Never publish old bytes under a token read after a concurrent commit.
       // An unstable/transactional read retains the uncached response behavior.
@@ -827,6 +835,10 @@ function setupRuntimeRoot(): string {
 
 export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono {
   const app = new Hono()
+  // #701: a guest's projects (undefined for the owner), and what its tags hash beside the bytes
+  const scope = opts.scope
+  const salt = scope ? `${JSON.stringify(scope)}\n` : ''
+  const snapshot = (name: SnapshotName, read: () => object) => conditionalSnapshot(db, name, read, salt)
   // #617: which machine this hub is, read once when the viewer starts by the rule each session's
   // server uses at its own start (AGENT_INBOX_MACHINE, else the host name up to its first dot), so
   // the two agree until the environment changes; an older viewer sends none
@@ -1001,21 +1013,21 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     c.res.headers.set('x-inbox-boot', boot)
   })
 
-  const allItems = conditionalSnapshot(db, 'items', () => {
-    const page = listItemsPage(db, RECENT_CLOSED_ITEMS, RECENT_OUTCOMES)
+  const allItems = snapshot('items', () => {
+    const page = listItemsPage(db, RECENT_CLOSED_ITEMS, RECENT_OUTCOMES, scope)
     return { ...groupItems(page.items), history: page.history }
   })
   // Issue #184: the complete History list (closed items plus open milestones,
   // exactly the `done` group of the unpaged items), fetched only while a surface
   // needs older history. Its own representation and validator: it changes only
   // when closed history or a milestone does, and no other route can revalidate it.
-  app.get('/api/items/history', conditionalSnapshot(db, 'history-items', () => ({ done: groupItems(listItems(db)).done })))
+  app.get('/api/items/history', snapshot('history-items', () => ({ done: groupItems(listItems(db, { projects: scope })).done })))
   // Issue #156: the Electron dock watcher polls every 3 seconds from the main
   // process and reads only needsYou. `?scope=attention` serves the same Grouped
   // shape built from the open questions alone. It is a separate cached
   // representation with its own validator, so neither can revalidate the other;
   // any other query string keeps the full response.
-  const attentionItems = conditionalSnapshot(db, 'attention-items', () => groupItems(listOpenAsks(db)))
+  const attentionItems = snapshot('attention-items', () => groupItems(listOpenAsks(db, scope)))
   app.get('/api/items', (c, next) => (c.req.query('scope') === 'attention' ? attentionItems : allItems)(c, next))
 
   // The build stamp (#40) rides along here rather than on its own route: the
@@ -1045,7 +1057,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     app.get('/api/owner', (c) => c.json({ token: opts.ownerToken }))
   }
 
-  app.get('/api/activity', (c) => c.json(listActivity(db)))
+  // #701: a guest sees its projects' sessions, never where one runs on the hub (its desk and pane)
+  app.get('/api/activity', (c) => c.json(scope
+    ? listActivity(db, { projects: scope }).map(({ desk: _desk, pane: _pane, ...row }) => row)
+    : listActivity(db)))
 
   // Read by the viewer at page load, whenever the Agents home or a session panel
   // opens and after a Setup install — never on the poll. Local reads only, no git, no network.
@@ -1053,6 +1068,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // exactly as before the agent cards view (its design §3.3).
   app.get('/api/version', (c) => {
     const baked = readBakedInfo(bakedPath)
+    // #701: a guest learns the hub's version and name, and its own projects; nothing of the hub's agents
+    if (scope) return c.json({ current: baked?.schema === 2 ? baked.version ?? null : AGENT_INBOX_VERSION, mode: baked?.schema === 2 ? 'release' : 'dev', ...where, scope: { projects: scope } })
     const registered = agentHosts(baked)
     const hosts = { claude: hostVersion(registered.claude), copilot: hostVersion(registered.copilot) }
     const meshKey = opts.mesh?.version()
@@ -1132,10 +1149,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
       sinceMs = parsed
     }
     c.header('Cache-Control', 'no-store')
-    const body = JSON.stringify(listActivitySpans(db, { project: project ?? undefined, sinceMs: sinceMs ?? undefined }))
+    const body = JSON.stringify(listActivitySpans(db, { project: project ?? undefined, sinceMs: sinceMs ?? undefined, projects: scope }))
     // JSON.stringify never emits a raw newline, so the key cannot run into the body.
     const etag = `"activity-history-${createHash('sha256')
-      .update(`${JSON.stringify([project, sinceMs])}\n`).update(body).digest('hex')}"`
+      .update(salt).update(`${JSON.stringify([project, sinceMs])}\n`).update(body).digest('hex')}"`
     c.header('ETag', etag)
     if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304)
     return c.body(body, 200, { 'Content-Type': 'application/json' })
@@ -1147,7 +1164,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // Issue #288: its bytes depend on the database alone (the poller writes them
   // through store.ts, and the previews it keeps follow open items and active
   // plans), so it is a retained representation with its own validator.
-  app.get('/api/links', conditionalSnapshot(db, 'links', () => listSourceLinks(db)))
+  app.get('/api/links', snapshot('links', () => listSourceLinks(db, scope)))
 
   // The shared location's copies of the files cards name (src/shared-location.ts): the newest 2,000
   // links, built fresh per read like /api/mesh/agents, with an ETag over the bytes; no snapshot reads
@@ -1168,13 +1185,13 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // own retained representation with its own validator. /api/items and
   // /api/boards carry no GitHub data, so a snapshot write never changes their
   // bytes. Empty until the viewer's poller (PR1b) writes snapshots.
-  app.get('/api/issues', conditionalSnapshot(db, 'issues', () =>
-    buildIssueGraph(listIssueSnapshots(db), issueKeySets(listIssueEntities(db), listSourceLinks(db)))))
+  app.get('/api/issues', snapshot('issues', () =>
+    buildIssueGraph(listIssueSnapshots(db), issueKeySets(listIssueEntities(db, scope), listSourceLinks(db, scope)))))
 
   // Issue #411: the human's messages to MCP sessions, open ones and the newest
   // closed ones. Built from the database alone, so it is a retained
   // representation with its own validator.
-  app.get('/api/messages', conditionalSnapshot(db, 'messages', () => listSessionMessages(db)))
+  app.get('/api/messages', snapshot('messages', () => listSessionMessages(db, scope)))
 
   // Issue #412 step 3: driven-session launches. The list is launch facts only
   // (no prompt, no process ids), so it is a retained representation; whether a
@@ -1427,13 +1444,13 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     return c.json(ok ? { ok: true } : { ok: false, reason: 'not_pinnable' })
   })
 
-  const allBoards = conditionalSnapshot(db, 'boards', () => listBoards(db))
+  const allBoards = snapshot('boards', () => listBoards(db, { projects: scope }))
   // Issue #287: the same dock watcher read every plan, every row and all of their
   // background every 3 seconds as well. `?scope=attention` serves the same shape
   // narrowed to the plans holding a blocked row and to those rows, as its own
   // cached representation with its own validator, so neither can revalidate or
   // evict the other; any other query string keeps the full response.
-  const attentionBoards = conditionalSnapshot(db, 'attention-boards', () => listBoardsWithBlockedRows(db))
+  const attentionBoards = snapshot('attention-boards', () => listBoardsWithBlockedRows(db, scope))
   app.get('/api/boards', (c, next) => (c.req.query('scope') === 'attention' ? attentionBoards : allBoards)(c, next))
 
   // Slow links, step 2: the page reads the whole list only in pieces. `/tags` names each active
@@ -1441,8 +1458,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // `/plans?ids=` returns the plans the page does not hold at their current tag, each exactly as
   // the list carries it, with that tag. `ids` follows the rule of /api/boards/archived/plans. The
   // page never revalidates `/plans`, so it carries no ETag and nothing is retained.
-  app.get('/api/boards/tags', conditionalSnapshot(db, 'boards-tags', () => ({
-    plans: listBoards(db).map((plan) => ({ id: plan.id, tag: planTag(plan) })),
+  app.get('/api/boards/tags', snapshot('boards-tags', () => ({
+    plans: listBoards(db, { projects: scope }).map((plan) => ({ id: plan.id, tag: planTag(plan) })),
   })))
   app.get('/api/boards/plans', (c) => {
     const ids = lingeringPlanIds(c.req.query('ids'))
@@ -1450,7 +1467,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     c.header('Cache-Control', 'no-store')
     const wanted = new Set(ids)
     // one snapshot: a plan's own fields and its rows come from the same commit
-    const plans = db.transaction(() => listBoards(db))()
+    const plans = db.transaction(() => listBoards(db, { projects: scope }))()
       .filter((plan) => wanted.has(plan.id)).map((plan) => ({ tag: planTag(plan), plan }))
     return c.body(JSON.stringify({ plans }), 200, { 'Content-Type': 'application/json' })
   })
@@ -1461,8 +1478,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // flow). The poll reads the summary below instead: each archived plan in
   // brief, so counts, the rail, issue activity and the Dashboard stay exact
   // without the list. Each is its own representation with its own validator.
-  app.get('/api/boards/archived', conditionalSnapshot(db, 'archived-boards', () => listBoards(db, { status: 'archived' })))
-  app.get('/api/boards/archived/summary', conditionalSnapshot(db, 'archived-summary', () => listArchivedSummary(db, RECENT_OUTCOMES)))
+  app.get('/api/boards/archived', snapshot('archived-boards', () => listBoards(db, { status: 'archived', projects: scope })))
+  app.get('/api/boards/archived/summary', snapshot('archived-summary', () => listArchivedSummary(db, RECENT_OUTCOMES, scope)))
 
   // Issue #373: the archived plans a viewer draws whole while they linger in
   // Plans (§9), named by `ids`, so a lingering plan no longer keeps the
@@ -1475,9 +1492,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const ids = lingeringPlanIds(c.req.query('ids'))
     if (!ids) return c.json({ ok: false, error: `ids must be 1-${MAX_LINGERING_PLANS} comma-separated plan ids` }, 400)
     c.header('Cache-Control', 'no-store')
-    const body = JSON.stringify(listArchivedPlans(db, ids))
+    const body = JSON.stringify(listArchivedPlans(db, ids, scope))
     // JSON.stringify never emits a raw newline, so the key cannot run into the body.
-    const etag = `"archived-plans-${createHash('sha256').update(`${JSON.stringify(ids)}\n`).update(body).digest('hex')}"`
+    const etag = `"archived-plans-${createHash('sha256').update(salt).update(`${JSON.stringify(ids)}\n`).update(body).digest('hex')}"`
     c.header('ETag', etag)
     if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304)
     return c.body(body, 200, { 'Content-Type': 'application/json' })
@@ -1692,7 +1709,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // electron/main.cjs (dock badge): tenet 3 says one attention set, and the main
   // process cannot see the renderer's localStorage, so this has to be server
   // state rather than a client-side toggle.
-  app.get('/api/projects/closed', (c) => c.json(closedProjects(db)))
+  app.get('/api/projects/closed', (c) => c.json(closedProjects(db, scope)))
 
   // Project names are agent-authored free text and routinely contain '/' and
   // spaces, which Hono's :param will not match — hence a JSON body, never a path

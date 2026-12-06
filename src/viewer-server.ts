@@ -60,7 +60,9 @@ if (shared.state() !== 'unavailable') {
 const update = createRemoteUpdate({ version: AGENT_INBOX_VERSION })
 const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })
 remoteApp.get('/*', staticFiles('./public'))
-const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() } })
+// #701: a guest's requests are answered by a viewer scoped to its projects, with no owner token, mesh or
+// shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)
+const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects }) })
 // loopback only, and never on the remote allowlist: counts since start, no login or secret
 app.get('/api/remote-entry', (c) => c.json(remote.status()))
 // loopback only, and only for the desktop app that started this viewer with an owner token: a

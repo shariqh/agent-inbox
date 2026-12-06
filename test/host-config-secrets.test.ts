@@ -14,11 +14,12 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openDb } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { hooksHome, installRuntime, stageRuntime } from './hooks-runtime.js'
 import type { HooksHome, StagedRuntime } from './hooks-runtime.js'
+import { opencodeServers } from './runtime-uses.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -34,7 +35,10 @@ const NOT_JSON = 'is not valid JSON'
 const OLD = '1.2.2-r337'
 const APP = '1.7.0-r337'
 
-afterEach(removeScratchDirs)
+afterEach(() => {
+  vi.unstubAllEnvs()
+  removeScratchDirs()
+})
 
 interface Fixture extends HooksHome {
   claude: string
@@ -325,6 +329,7 @@ const READERS: Reader[] = [
   {
     name: 'GET /api/setup, which the Setup panel shows',
     run: async (f) => {
+      vi.stubEnv('XDG_CONFIG_HOME', join(f.home, 'xdg'))
       const viewer = createViewer(openDb(join(scratchDir('secrets-db-'), 'inbox.db')), {
         setupInfoPath: join(f.home, 'no-setup-info.json'),
         agentHome: f.home,
@@ -347,6 +352,165 @@ describe.each(BROKEN)('a host config that $name (#337)', (broken) => {
     expect(out.text).toContain(reader.says(f, broken.kind))
     expect(out.status, out.text).toBe(reader.status)
     expect(out.text).not.toContain(HEAD)
+  })
+})
+
+// opencode's config (#706) is JSONC: read with comments and trailing commas,
+// and named, never quoted, when it is not. Its readers: the registration check,
+// both prune gates and the Setup panel's Runtimes list (the viewer's own parse).
+describe('opencode\'s config (#706)', () => {
+  const opencodeFile = (f: Fixture): string => join(f.home, '.config', 'opencode', 'opencode.jsonc')
+  const arrangeIn = (arrange: (file: string) => void) => fixture(arrange, (f) => [opencodeFile(f)])
+
+  const OPENCODE_BROKEN: Broken[] = [
+    {
+      // jsonc-parser reports an offset, and quotes nothing; this is the shape V8 would quote
+      name: 'holds an unquoted value',
+      kind: NOT_JSON,
+      arrange: (file) => writeFileSync(file, `{"mcp": {"servers": {"other": {"type": "local", "environment": {"API_KEY": ${SECRET}}}}}}`),
+    },
+    {
+      name: 'has a comment that never ends',
+      kind: NOT_JSON,
+      arrange: (file) => writeFileSync(file, `{"mcp": {"servers": {}}, /* ${SECRET}`),
+    },
+    {
+      name: 'has text after its value',
+      kind: NOT_JSON,
+      arrange: (file) => writeFileSync(file, `{"mcp": {"servers": {}}} ${SECRET}`),
+    },
+    ...(process.getuid?.() === 0 ? [] : [{
+      name: 'cannot be read',
+      kind: 'is unreadable (EACCES)',
+      arrange: (file: string) => {
+        writeFileSync(file, `// ${SECRET}\n{}`)
+        chmodSync(file, 0o000)
+      },
+    }]),
+  ]
+
+  const OPENCODE_READERS: Reader[] = [
+    {
+      name: 'runtime-config.mjs registration --host opencode',
+      run: (f) => config(f, 'registration', '--host', 'opencode', '--file', opencodeFile(f), '--runtime-root', f.runtimeRoot),
+      says: (f, kind) => `"reason":"${opencodeFile(f)} ${kind}"`,
+      status: 0,
+    },
+    {
+      name: 'runtime-config.mjs references',
+      run: (f) => config(f, 'references', '--runtime-root', f.runtimeRoot, '--runtime-id', f.old.runtimeId, '--home', f.home),
+      says: (_f, kind) => `"reason":"${kind}"`,
+      status: 0,
+    },
+    {
+      name: 'runtime-config.mjs unused',
+      run: (f) => config(f, 'unused', '--runtime-root', f.runtimeRoot, '--home', f.home),
+      says: (f, kind) => `${opencodeFile(f)} ${kind}`,
+      status: 0,
+    },
+    {
+      name: 'prune-runtimes.sh (dry run)',
+      run: (f) => run(f, '/bin/bash', [join(installRuntime(f, APP).dir, 'scripts', 'prune-runtimes.sh')]),
+      says: (f, kind) => `prune-runtimes: ${opencodeFile(f)} ${kind}`,
+      status: 1,
+    },
+    {
+      name: 'GET /api/setup, which the Setup panel shows',
+      run: async (f) => {
+        vi.stubEnv('XDG_CONFIG_HOME', join(f.home, 'xdg'))
+        const viewer = createViewer(openDb(join(scratchDir('secrets-db-'), 'inbox.db')), {
+          setupInfoPath: join(f.home, 'no-setup-info.json'),
+          agentHome: f.home,
+          runtimeRoot: f.runtimeRoot,
+        })
+        const response = await viewer.request('/api/setup')
+        return { status: response.status, text: await response.text() }
+      },
+      says: (_f, kind) => `"reason":"${kind}"`,
+      status: 200,
+    },
+  ]
+
+  describe.each(OPENCODE_BROKEN)('a config that $name', (broken) => {
+    it.each(OPENCODE_READERS)('$name names it, never quotes it', async (reader) => {
+      const f = arrangeIn(broken.arrange)
+
+      const out = await reader.run(f)
+
+      expect(out.text).toContain(reader.says(f, broken.kind))
+      expect(out.status, out.text).toBe(reader.status)
+      expect(out.text).not.toContain(HEAD)
+    })
+  })
+
+  // the selected server's own argv can hold a credential too (`env API_KEY=… node entry`), and a
+  // variable's value is never looked at: none of it reaches an answer
+  describe('a valid opencode.json whose selected server\'s command holds the token', () => {
+    const SELECTED: Array<[string, (f: Fixture) => unknown]> = [
+      ['an env wrapper around the runtime\'s node', (f) => opencodeServers(['/usr/bin/env', `API_KEY=${SECRET}`, join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js')])],
+      ['an argument that is a credential', (f) => opencodeServers([join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js'), `--token=${SECRET}`])],
+      ['a command through an {env:} variable', () => opencodeServers(['{env:INBOX_NODE}', `--token=${SECRET}`])],
+      ['relative argv with no cwd', () => opencodeServers(['./run-node', `--token=${SECRET}`])],
+    ]
+
+    it.each(SELECTED)('%s: every reader that sees the selected server names no argument', async (_label, build) => {
+      const f = fixture(() => {}, () => [])
+      mkdirSync(join(f.home, '.config', 'opencode'), { recursive: true })
+      writeFileSync(join(f.home, '.config', 'opencode', 'opencode.json'), JSON.stringify(build(f)))
+
+      for (const reader of OPENCODE_READERS) {
+        const out = await reader.run(f)
+        expect(out.text, reader.name).not.toContain(HEAD)
+        expect(out.text, reader.name).not.toContain('INBOX_NODE')
+      }
+    })
+  })
+
+  // valid JSONC whose comment, and whose other server's key, hold the token
+  describe('a valid opencode.jsonc whose comment holds the token', () => {
+    const text = `// the other server's key: ${SECRET}
+{
+  /* ${SECRET} */
+  "mcp": {
+    "servers": {
+      "other": {
+        "type": "local",
+        "command": ["node", "/opt/other/server.js"],
+        "environment": { "API_KEY": "${SECRET}", },
+      },
+    },
+  },
+}
+`
+    const arrange = (file: string) => writeFileSync(file, text)
+    const reads: Array<[string, Reader, string]> = [
+      [OPENCODE_READERS[0]!.name, OPENCODE_READERS[0]!, '"status":"absent"'],
+      [OPENCODE_READERS[1]!.name, OPENCODE_READERS[1]!, '"status":"unreferenced"'],
+      [OPENCODE_READERS[2]!.name, OPENCODE_READERS[2]!, '"status":"ok"'],
+      // it read the config, found the old runtime unused, and would remove it
+      [OPENCODE_READERS[3]!.name, OPENCODE_READERS[3]!, 'Would remove v1.2.2-r337'],
+    ]
+
+    it.each(reads)('%s reads it and never prints the token', async (_name, reader, proof) => {
+      const f = arrangeIn(arrange)
+
+      const out = await reader.run(f)
+
+      expect(out.status, out.text).toBe(0)
+      expect(out.text).toContain(proof)
+      expect(out.text).not.toContain(HEAD)
+      expect(out.text).not.toContain(NOT_JSON)
+    })
+
+    it('GET /api/setup lists the runtimes and never prints the token', async () => {
+      const f = arrangeIn(arrange)
+
+      const out = await OPENCODE_READERS[4]!.run(f)
+
+      expect(out.status).toBe(200)
+      expect(out.text).not.toContain(HEAD)
+      expect(out.text).not.toContain(NOT_JSON)
+    })
   })
 })
 

@@ -79,6 +79,7 @@ function runtimePayload(
     'install-hooks.sh',
     'runtime-payload.mjs',
     'runtime-config.mjs',
+    'opencode-config.mjs',
     'runtime-pins.mjs',
     'setup-filesystem.cjs',
     'setup-lock.sh',
@@ -127,7 +128,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   copy(join(REPO, 'docs', 'reporting-snippet.md'), join(root, 'docs', 'reporting-snippet.md'))
   copy(join(REPO, 'docs', 'hooks.md'), join(root, 'docs', 'hooks.md'))
-  for (const host of ['claude-code.md', 'copilot-cli.md']) {
+  for (const host of ['claude-code.md', 'copilot-cli.md', 'opencode.md']) {
     copy(join(REPO, 'docs', 'instructions', host), join(root, 'docs', 'instructions', host))
   }
 
@@ -161,7 +162,7 @@ function sourceCheckout(): string {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'agent-inbox', version: '1.3.2' }))
   mkdirSync(join(root, 'dist'))
   writeFileSync(join(root, 'dist', 'hook-cli.js'), "if (process.argv[2] === 'selftest') process.stdout.write('ok\\n')\n")
-  for (const script of ['install-hooks.sh', 'setup-lock.sh', 'runtime-config.mjs', 'runtime-pins.mjs', 'runtime-payload.mjs', 'setup-filesystem.cjs']) {
+  for (const script of ['install-hooks.sh', 'setup-lock.sh', 'runtime-config.mjs', 'runtime-pins.mjs', 'opencode-config.mjs', 'runtime-payload.mjs', 'setup-filesystem.cjs']) {
     copy(join(REPO, 'scripts', script), join(root, 'scripts', script))
   }
   return root

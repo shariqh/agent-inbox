@@ -35,6 +35,7 @@ const STAGE_CLI = join(REPO, 'scripts', 'stage-runtime.mjs')
 const SQLITE_CHECK_CLI = join(REPO, 'scripts', 'runtime-sqlite-check.mjs')
 const SETUP_FILESYSTEM = join(REPO, 'scripts', 'setup-filesystem.cjs')
 const RUNTIME_PINS = join(REPO, 'scripts', 'runtime-pins.mjs')
+const OPENCODE_CONFIG = join(REPO, 'scripts', 'opencode-config.mjs')
 const FAKE_NODE_FIXTURE = join(REPO, 'test', 'fixtures', 'runtime', 'fake-node.sh')
 const FAKE_XATTR_FAIL_FIXTURE = join(REPO, 'test', 'fixtures', 'runtime', 'fake-xattr-fail.sh')
 const FAKE_XATTR_RECORD_FIXTURE = join(REPO, 'test', 'fixtures', 'runtime', 'fake-xattr-record.sh')
@@ -2041,6 +2042,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     'runtime-payload.mjs',
     'runtime-config.mjs',
     'runtime-pins.mjs',
+    'opencode-config.mjs',
     'setup-filesystem.cjs',
     'setup-lock.sh',
     'run-isolated.mjs',
@@ -2051,6 +2053,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   writeFileSync(join(repoRoot, 'docs', 'hooks.md'), '# fixture hooks doc\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'claude-code.md'), '# fixture claude instructions\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'copilot-cli.md'), '# fixture copilot instructions\n')
+  writeFileSync(join(repoRoot, 'docs', 'instructions', 'opencode.md'), '# fixture opencode instructions\n')
 
   // #694: packages/mesh, the separate package whose runners meshctl starts from the
   // runtime: one production dependency (with typings and a README to prune), one
@@ -2176,6 +2179,7 @@ describe.skipIf(!REAL_NODE_ROOT || !['darwin', 'linux'].includes(process.platfor
         expect(existsSync(join(output, 'node_modules', 'typed-pkg', 'docs'))).toBe(false)
         expect(paths).toContain('docs/reporting-snippet.md')
         expect(paths).toContain('docs/instructions/claude-code.md')
+        expect(paths).toContain('docs/instructions/opencode.md')
 
         // #694: packages/mesh ships where meshctl looks for it (<runtime>/packages/mesh/dist),
         // with exactly its lockfile's production graph, pruned like the runtime's own, and
@@ -2373,9 +2377,9 @@ describe('main-entrypoint detection: symlinked ancestor / alias paths', () => {
 
   it('runtime-config.mjs runs its CLI (not a silent no-op) when invoked through a symlinked parent directory', () => {
     // runtime-config.mjs imports from './runtime-payload.mjs' and
-    // './runtime-pins.mjs' — all must be copied into the same aliased
+    // './runtime-pins.mjs' and './opencode-config.mjs' — all must be copied into the same aliased
     // directory for the relative imports to resolve once reached through it.
-    const [aliasedConfigCli] = createSymlinkedAlias([CONFIG_CLI, PAYLOAD_CLI, SETUP_FILESYSTEM, RUNTIME_PINS])
+    const [aliasedConfigCli] = createSymlinkedAlias([CONFIG_CLI, PAYLOAD_CLI, SETUP_FILESYSTEM, RUNTIME_PINS, OPENCODE_CONFIG])
     const dir = tmp('sym-config-')
     const configFile = join(dir, 'config.json')
     writeFileSync(configFile, JSON.stringify({}))

@@ -455,8 +455,13 @@ The dry run lists each runtime and what would happen to it, and changes nothing.
 
 - is not the runtime the script runs from;
 - no host config uses: `~/.claude.json` (every scope in it, per-project servers included),
-  `~/.claude/settings.json`, `~/.claude/settings.local.json`, `~/.copilot/mcp-config.json`
-  or Claude Desktop's config, wherever a value names the runtime (unless as a path to a
+  `~/.claude/settings.json`, `~/.claude/settings.local.json`, `~/.copilot/mcp-config.json`,
+  Claude Desktop's config or opencode's (`opencode.json` and `opencode.jsonc` in
+  `~/.config/opencode`, `$XDG_CONFIG_HOME/opencode` and `$OPENCODE_CONFIG_DIR`, in their
+  `.opencode` and `project/<id>` folders, and in opencode's system folder; comments and
+  trailing commas are fine, and its `command` is one array; a relative `XDG_CONFIG_HOME` or
+  `OPENCODE_CONFIG_DIR`, or a command written through `{env:}`, `{file:}` or a relative
+  path with no absolute `cwd`, means nothing is removed), wherever a value names the runtime (unless as a path to a
   folder that no longer exists) or a command, argument or environment path in an MCP server
   or hook leads into it, through a symlink or however its case or accents are spelled;
 - no mesh agent starts from: unslop, unslop-code and every agent `meshctl new` makes run

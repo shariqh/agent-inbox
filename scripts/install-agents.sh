@@ -5,8 +5,8 @@
 # managed instruction block while preserving every unrelated line.
 # If the target file already imports docs/reporting-snippet.md itself (Claude Code
 # only), the managed block cites that import instead of inlining a second copy.
-# When Claude and Copilot resolve to one real instruction file, one shared
-# managed block carries the shared snippet and both host appendices.
+# Every host that reads one real instruction file (Claude, Copilot, OpenCode)
+# shares one managed block: the snippet once, then each reader's appendix.
 # --apply also writes ~/.agent-inbox/bin/meshctl, which runs this install's
 # meshctl (#540); it never edits a shell profile, and prints the PATH line.
 # --claude-config-dir <dir> also sets up the Claude Code account whose config
@@ -228,8 +228,41 @@ instruction_file() {
     claude) echo "$HOME/.claude/CLAUDE.md" ;;
     copilot) echo "$HOME/.copilot/copilot-instructions.md" ;;
     claude-config-dir) echo "$SECOND_DIR/CLAUDE.md" ;;
+    opencode) opencode_instruction_file ;;
     *) unknown_target "$1" ;;
   esac
+}
+
+# OpenCode's global folder: $XDG_CONFIG_HOME/opencode when that is set and
+# absolute, otherwise ~/.config/opencode.
+opencode_config_dir() {
+  case "${XDG_CONFIG_HOME:-}" in
+    /*) echo "$XDG_CONFIG_HOME/opencode" ;;
+    *) echo "$HOME/.config/opencode" ;;
+  esac
+}
+
+# OpenCode counts only when it is installed: its command is on PATH or its
+# config folder exists. A machine without it never gains its appendix through
+# the ~/.claude/CLAUDE.md fallback below.
+opencode_present() {
+  command -v opencode >/dev/null 2>&1 || [ -d "$(opencode_config_dir)" ]
+}
+
+# OpenCode reads its global AGENTS.md, and only when that cannot be read,
+# ~/.claude/CLAUDE.md (https://opencode.ai/docs/instructions). The installer
+# never creates AGENTS.md while CLAUDE.md exists or a claude target in this run
+# creates it, because that would turn the fallback off.
+opencode_instruction_file() {
+  local agents
+  agents="$(opencode_config_dir)/AGENTS.md"
+  if [ -e "$agents" ] || [ -L "$agents" ]; then
+    echo "$agents"
+  elif [ -e "$HOME/.claude/CLAUDE.md" ] || [ -L "$HOME/.claude/CLAUDE.md" ] || [[ " ${TARGETS[*]} " == *" claude "* ]]; then
+    echo "$HOME/.claude/CLAUDE.md"
+  else
+    echo "$agents"
+  fi
 }
 
 instruction_write_file() {
@@ -247,33 +280,113 @@ instruction_write_file() {
   fi
 }
 
-hosts_share_instruction_write_file() {
-  local claude_file copilot_file
-  claude_file="$(instruction_write_file claude 2>/dev/null)" || return 1
-  copilot_file="$(instruction_write_file copilot 2>/dev/null)" || return 1
-  [ -e "$claude_file" ] && [ -e "$copilot_file" ] && [ "$claude_file" -ef "$copilot_file" ]
+same_instruction_file() {
+  [ "$1" = "$2" ] || { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }
+}
+
+# The hosts that read the real instruction file a target writes, in the fixed
+# order claude, copilot, opencode, whether or not they are selected in this
+# run: a single-target run must never drop another reader's appendix (#149).
+# The second Claude Code folder's file is its own (#641).
+instruction_readers() {
+  local target="$1" file host other readers=""
+  if [ "$target" = claude-config-dir ]; then
+    echo claude-config-dir
+    return 0
+  fi
+  file="$(instruction_write_file "$target" 2>/dev/null)" || { echo "$target"; return 0; }
+  for host in claude copilot opencode; do
+    if [ "$host" = opencode ]; then opencode_present || continue; fi
+    other="$(instruction_write_file "$host" 2>/dev/null)" || continue
+    same_instruction_file "$file" "$other" && readers="$readers $host"
+  done
+  echo "${readers# }"
+}
+
+# The readers a one-host uninstall leaves on a file: every reader not being
+# uninstalled whose host is still installed.
+remaining_readers() {
+  local readers="$1" host remaining=""
+  for host in $readers; do
+    [[ " ${TARGETS[*]} " == *" $host "* ]] && continue
+    case "$host" in
+      claude|copilot) command -v "$host" >/dev/null 2>&1 || continue ;;
+      opencode) opencode_present || continue ;;
+    esac
+    remaining="$remaining $host"
+  done
+  echo "${remaining# }"
 }
 
 instruction_appendix() {
   case "$1" in
     claude|claude-config-dir) echo "$ROOT/docs/instructions/claude-code.md" ;;
     copilot) echo "$ROOT/docs/instructions/copilot-cli.md" ;;
+    opencode) echo "$ROOT/docs/instructions/opencode.md" ;;
     *) unknown_target "$1" ;;
   esac
 }
 
-# The second folder's instruction file may not be either personal one (#641):
-# two targets cannot share one managed block. Both personal files count, even
-# when they are not selected.
+# The second folder's instruction file may not be a personal one (#641): two
+# targets cannot share one managed block. Every personal file counts, even
+# when it is not selected. Prints the hosts whose file it is.
 second_shares_personal_file() {
-  local second personal target
+  local second personal target hosts=""
   second="$(instruction_write_file claude-config-dir 2>/dev/null)" || return 1
-  for target in claude copilot; do
+  for target in claude copilot opencode; do
+    if [ "$target" = opencode ]; then opencode_present || continue; fi
     personal="$(instruction_write_file "$target" 2>/dev/null)" || continue
-    [ "$second" = "$personal" ] && return 0
-    [ -e "$second" ] && [ -e "$personal" ] && [ "$second" -ef "$personal" ] && return 0
+    same_instruction_file "$second" "$personal" || continue
+    hosts="${hosts:+$hosts and }$(host_label "$target")"
   done
-  return 1
+  [ -n "$hosts" ] || return 1
+  echo "$hosts"
+}
+
+host_label() {
+  case "$1" in
+    claude) echo "Claude Code" ;;
+    copilot) echo "Copilot CLI" ;;
+    opencode) echo "OpenCode" ;;
+    *) unknown_target "$1" ;;
+  esac
+}
+
+# Preflight for the files the personal hosts read (#703), before any change:
+# OpenCode's AGENTS.md must be a readable file, since OpenCode silently falls
+# back to ~/.claude/CLAUDE.md when it cannot read it, and no two of the files
+# may be hard links to one file, since the atomic rename would split them and
+# leave one without a block.
+preflight_personal_files() {
+  local agents hosts=(claude copilot) i j a b real_a real_b
+  if opencode_present; then
+    agents="$(opencode_config_dir)/AGENTS.md"
+    if [ -e "$agents" ] || [ -L "$agents" ]; then
+      instruction_write_file opencode >/dev/null || return 1
+      if [ ! -f "$agents" ]; then
+        echo "install-agents: $agents is not a regular file — refusing to guess what OpenCode reads" >&2
+        return 1
+      fi
+      if [ ! -r "$agents" ]; then
+        echo "install-agents: $agents is unreadable — OpenCode would skip it; make it readable or remove it, then run again" >&2
+        return 1
+      fi
+    fi
+    hosts+=(opencode)
+  fi
+  for ((i = 0; i < ${#hosts[@]}; i++)); do
+    a="$(instruction_write_file "${hosts[i]}" 2>/dev/null)" || continue
+    [ -f "$a" ] || continue
+    for ((j = i + 1; j < ${#hosts[@]}; j++)); do
+      b="$(instruction_write_file "${hosts[j]}" 2>/dev/null)" || continue
+      [ -f "$b" ] && [ "$a" -ef "$b" ] || continue
+      real_a="$(realpath "$a" 2>/dev/null)" || real_a="$a"
+      real_b="$(realpath "$b" 2>/dev/null)" || real_b="$b"
+      [ "$real_a" != "$real_b" ] || continue
+      echo "install-agents: $(instruction_file "${hosts[i]}") and $(instruction_file "${hosts[j]}") are hard links to one file — replace one with a symlink to the other, then run again" >&2
+      return 1
+    done
+  done
 }
 
 marker_count() {
@@ -403,7 +516,7 @@ fixed_project_section() {
 }
 
 build_block() {
-  local target="$1" output="$2" omit_snippet="$3" shared_file="${4:-0}"
+  local target="$1" output="$2" omit_snippet="$3" readers="${4:-$1}" reader first=1
   {
     echo "$BEGIN" || return 1
     if [ "$omit_snippet" -eq 1 ]; then
@@ -412,13 +525,11 @@ build_block() {
       sed '1s/^# /## /' "$SNIPPET_SOURCE" || return 1
     fi
     echo || return 1
-    if [ "$shared_file" -eq 1 ]; then
-      cat "$(instruction_appendix claude)" || return 1
-      echo || return 1
-      cat "$(instruction_appendix copilot)" || return 1
-    else
-      cat "$(instruction_appendix "$target")" || return 1
-    fi
+    for reader in $readers; do
+      if [ "$first" -eq 0 ]; then echo || return 1; fi
+      first=0
+      cat "$(instruction_appendix "$reader")" || return 1
+    done
     if [ "$target" = claude-config-dir ] && [ "$PROJECT_GIVEN" -eq 1 ]; then
       echo || return 1
       fixed_project_section || return 1
@@ -1021,11 +1132,13 @@ for target in "${TARGETS[@]}"; do
   fi
 done
 
+preflight_personal_files || exit 1
+
 # The second Claude Code config folder's own checks (#641), in the dry run
 # too, before any work folder and before any `claude` call.
 if [ "$SECOND_DIR_COUNT" -eq 1 ]; then
-  if second_shares_personal_file; then
-    echo "install-agents: $SECOND_DIR/CLAUDE.md is the same file as a personal Claude Code or Copilot instruction file; two targets cannot share one managed block" >&2
+  if second_hosts="$(second_shares_personal_file)"; then
+    echo "install-agents: $SECOND_DIR/CLAUDE.md is the same file as the personal instruction file of $second_hosts; two targets cannot share one managed block" >&2
     exit 1
   fi
   if [ "$PROJECT_GIVEN" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
@@ -1320,30 +1433,45 @@ if [ "$APPLY" -eq 0 ]; then
   echo "── dry run: nothing was written or registered. Re-run with --apply. ──" >&2
 fi
 
-SHARED_INSTRUCTION_FILE=0
-if hosts_share_instruction_write_file; then
-  SHARED_INSTRUCTION_FILE=1
-fi
-
+IMPORT_NOTED=""
 for target in "${TARGETS[@]}"; do
   display_file="$(instruction_file "$target")"
   file="$(instruction_write_file "$target")" || exit 1
   block="$WORK/$target.block"
   rendered="$WORK/$target.rendered"
-  # The personal hosts' shared-file decision is theirs alone: the second
-  # folder's file is never one of theirs (#641), so its block is its own.
-  shared_file="$SHARED_INSTRUCTION_FILE"
-  [ "$target" != claude-config-dir ] || shared_file=0
-  omit_snippet=0
-  if [ "$UNINSTALL" -eq 0 ] && [ "$shared_file" -eq 0 ] && host_resolves_imports "$target" && imports_snippet "$file"; then
-    omit_snippet=1
-    echo "$target: $display_file already imports docs/reporting-snippet.md — skipping the inlined snippet; the managed block carries the $target appendix only" >&2
+  readers="$(instruction_readers "$target")"
+  remove="$UNINSTALL"
+  if [ "$UNINSTALL" -eq 1 ] && [ "$TARGET" != all ]; then
+    # A one-host uninstall keeps the block for the readers still installed.
+    readers="$(remaining_readers "$readers")"
+    if [ -n "$readers" ] && [ "$(marker_count "$BEGIN" "$file")" -eq 1 ]; then
+      remove=0
+      : > "$WORK/$target.kept"
+      echo "$target: $display_file is also read by ${readers// /, }; keeping the managed block for them" >&2
+    fi
   fi
-  if ! build_block "$target" "$block" "$omit_snippet" "$shared_file"; then
+  # The snippet is cited instead of inlined only when every reader resolves
+  # `@` imports, which today means Claude Code alone.
+  omit_snippet=0
+  if [ "$remove" -eq 0 ] && imports_snippet "$file"; then
+    all_resolve=1
+    any_resolve=0
+    for reader in $readers; do
+      if host_resolves_imports "$reader"; then any_resolve=1; else all_resolve=0; fi
+    done
+    if [ "$all_resolve" -eq 1 ]; then
+      omit_snippet=1
+      echo "$target: $display_file already imports docs/reporting-snippet.md — skipping the inlined snippet; the managed block carries the ${readers// /, } appendix only" >&2
+    elif [ "$any_resolve" -eq 1 ] && [[ " $readers " == *" opencode "* ]] && [[ "$IMPORT_NOTED" != *"|$file|"* ]]; then
+      IMPORT_NOTED="$IMPORT_NOTED|$file|"
+      echo "$target: $display_file imports docs/reporting-snippet.md, but OpenCode also reads it and resolves no imports — inlining the snippet" >&2
+    fi
+  fi
+  if ! build_block "$target" "$block" "$omit_snippet" "$readers"; then
     echo "install-agents: could not build the $target instruction block" >&2
     exit 1
   fi
-  if ! render_file "$file" "$block" "$rendered" "$UNINSTALL"; then
+  if ! render_file "$file" "$block" "$rendered" "$remove"; then
     echo "install-agents: could not render $display_file" >&2
     exit 1
   fi
@@ -1457,7 +1585,11 @@ fi
 
 for target in "${TARGETS[@]}"; do
   if ! command -v "$(target_cli "$target")" >/dev/null 2>&1; then
-    echo "$target: CLI is unavailable; removing the managed instruction block only" >&2
+    if [ -f "$WORK/$target.kept" ]; then
+      echo "$target: CLI is unavailable; updating the managed instruction block only" >&2
+    else
+      echo "$target: CLI is unavailable; removing the managed instruction block only" >&2
+    fi
     continue
   fi
 

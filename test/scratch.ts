@@ -8,7 +8,7 @@
 // that makes scratch directories only inside its tests, directly or through a
 // helper such as hooks-runtime.ts, also calls removeScratchDirs() from its afterEach.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -28,7 +28,25 @@ export function scratchDir(prefix: string): string {
 /** Remove every scratch directory made since the last call. */
 export function removeScratchDirs(): void {
   // maxRetries: a child process a test just stopped may still be closing files
-  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  for (const dir of made.splice(0)) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    } catch {
+      // a test left a folder it made unreadable (mode 0111): open them all up, then remove
+      openUp(dir)
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  }
+}
+
+function openUp(dir: string): void {
+  try {
+    if (!lstatSync(dir).isDirectory()) return
+    chmodSync(dir, 0o700)
+    for (const name of readdirSync(dir)) openUp(`${dir}/${name}`)
+  } catch {
+    // gone, or not ours to open
+  }
 }
 
 /**

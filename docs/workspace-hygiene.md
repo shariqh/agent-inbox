@@ -201,7 +201,7 @@ bash "$R/<runtime-id>/scripts/prune-runtimes.sh" --apply   # remove them
 copy is `"/Applications/Agent Inbox.app/Contents/Resources/app/runtime/<platform-arch>/scripts/prune-runtimes.sh"`.
 "Uses" is one rule, shared with the installer's own prune: a host config
 (`~/.claude.json` in every scope, `~/.claude/settings.json`, `~/.claude/settings.local.json`,
-`~/.copilot/mcp-config.json` or Claude Desktop's config) naming the runtime's id, unless as
+`~/.copilot/mcp-config.json`, Claude Desktop's config or opencode's `opencode.json(c)`) naming the runtime's id, unless as
 a path to a folder that is not there, or a launcher in one leading into it, through a
 symlink or whatever its spelling; or a running process naming its id. A config it cannot
 read means nothing is removed. Project-scope configs (`<project>/.mcp.json`,

@@ -42,6 +42,10 @@ import {
   UNREADABLE_AGENT_FILES,
   UNREADABLE_CONFIGS,
   USE_SHAPES,
+  writeUse,
+  commentedOpencode,
+  opencodeServers,
+  opencodeXdgFiles,
   writeJson,
   writePrivate,
 } from './runtime-uses.js'
@@ -187,14 +191,102 @@ describe('what counts as using a runtime (#294)', () => {
   it.each(USE_SHAPES)('%s keeps the runtime it names', (_label, shape) => {
     const f = fixture()
     const old = installRuntime(f.h, OLD)
-    const { file, value, label } = shape(old.dir, f.h.home)
-    writeJson(file, value)
+    const use = shape(old.dir, f.h.home)
+    const { file, label } = use
+    writeUse(use)
 
     expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: [label] })
     const gate = references(f, old.runtimeId)
     expect(gate.status).toBe('referenced')
     // one match per launcher that uses it, all in the one file
     expect([...new Set(gate.matches.map((match) => match.file))]).toEqual([file])
+  })
+
+  // opencode's config is read under ~/.config and under an absolute
+  // XDG_CONFIG_HOME: the installer's and opencode's environments can differ.
+  it('reads opencode\'s config under an absolute XDG_CONFIG_HOME as well as ~/.config', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const xdg = join(scratchDir('opencode-xdg-'), 'config')
+    mkdirSync(join(xdg, 'opencode'), { recursive: true })
+    writeFileSync(opencodeXdgFiles(xdg).jsonc, commentedOpencode([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    const withXdg: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: xdg } } }
+
+    expect(verdictOf(withXdg, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: ['OpenCode'] })
+    expect(references(withXdg, old.runtimeId).status).toBe('referenced')
+    // not named by this environment: only ~/.config is read
+    expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'unused' })
+  })
+
+  // opencode opens a project's folder by its id, so a project folder that is searchable but cannot be listed
+  // may hold the config that uses a runtime: nothing is removed, and the folder is named, never its contents
+  it.skipIf(process.getuid?.() === 0)('removes nothing when opencode\'s project folder cannot be listed, though a config in it uses the runtime', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const folder = join(f.h.home, '.config', 'opencode', 'project')
+    writeJson(join(folder, 'prj_abc123', 'opencode.json'), opencodeServers([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    chmodSync(folder, 0o111)
+    try {
+      const verdicts = unused(f)
+      expect(verdicts).toMatchObject({ status: 'unknown', runtimes: [] })
+      expect(verdicts.reason).toContain(`${folder} is unreadable (EACCES)`)
+      expect(references(f, old.runtimeId).status).toBe('unknown')
+      const applied = prune(f, ['--apply'])
+      expect(applied.status).toBe(1)
+      expect(applied.stderr).toContain(`${folder} is unreadable (EACCES)`)
+      expect(applied.stderr).toContain('Nothing was removed')
+      expect(runtimes(f.h)).toEqual([old.runtimeId])
+      expect(prune(f).stdout).not.toContain('Would remove')
+    } finally {
+      chmodSync(folder, 0o755)
+    }
+    // listable again, the config is read and keeps the runtime
+    expect(verdictOf(f, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: ['OpenCode'] })
+  })
+
+  // opencode takes OPENCODE_CONFIG_DIR as its whole global folder, and resolves a relative one
+  // (or a relative XDG_CONFIG_HOME) from its own working directory, which this cannot know: nothing is removed.
+  it('reads an absolute OPENCODE_CONFIG_DIR, and keeps everything for a relative one', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const dir = join(scratchDir('opencode-dir-'), 'cfg')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'opencode.jsonc'), commentedOpencode([join(old.dir, 'bin', 'node'), join(old.dir, 'dist', 'mcp-server.js')]))
+    const withDir: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, OPENCODE_CONFIG_DIR: dir } } }
+    expect(verdictOf(withDir, old.runtimeId)).toMatchObject({ verdict: 'used', usedBy: ['OpenCode'] })
+    expect(references(withDir, old.runtimeId).status).toBe('referenced')
+
+    for (const name of ['OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME']) {
+      const relative: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, [name]: 'relative/config' } } }
+      const verdicts = unused(relative)
+      expect(verdicts.status).toBe('unknown')
+      expect(verdicts.reason).toContain(`${name} is not an absolute path`)
+      expect(verdicts.reason).not.toContain('relative/config')
+      expect(references(relative, old.runtimeId).status).toBe('unknown')
+      const applied = prune(relative, ['--apply'])
+      expect(applied.status).toBe(1)
+      expect(applied.stderr).toContain(`${name} is not an absolute path`)
+      expect(runtimes(f.h)).toEqual([old.runtimeId])
+    }
+    // an empty variable is unset
+    const empty: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '' } } }
+    expect(verdictOf(empty, old.runtimeId)).toMatchObject({ verdict: 'unused' })
+  })
+
+  it('removes nothing when opencode\'s config under XDG_CONFIG_HOME is broken, and names it', () => {
+    const f = fixture()
+    const old = installRuntime(f.h, OLD)
+    const xdg = join(scratchDir('opencode-xdg-'), 'config')
+    mkdirSync(join(xdg, 'opencode'), { recursive: true })
+    writeFileSync(opencodeXdgFiles(xdg).json, '{"mcp": {"servers": {"x": {"environment": {"TOKEN": s3cret-value}}}}}')
+    const withXdg: Fixture = { ...f, h: { ...f.h, env: { ...f.h.env, XDG_CONFIG_HOME: xdg } } }
+
+    const verdicts = unused(withXdg)
+    expect(verdicts.status).toBe('unknown')
+    expect(verdicts.reason).toContain(`${opencodeXdgFiles(xdg).json} is not valid JSON`)
+    expect(verdicts.reason).not.toContain('s3cret')
+    expect(prune(withXdg, ['--apply']).status).toBe(1)
+    expect(runtimes(f.h)).toEqual([old.runtimeId])
   })
 
   // A path naming the id that is not there does not use it, nor does a config

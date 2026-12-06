@@ -60,6 +60,7 @@ import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { DEFAULT_MANIFEST_FILE, isMainModule, readManifestFile, verifyPayload } from './runtime-payload.mjs'
+import { NOT_VALID_JSON, isOpencodeConfigFile, opencodeConfigFiles, opencodeConfigSources, opencodeEnvProblems, opencodeLauncherPaths, parseJsonc } from './opencode-config.mjs'
 import { PINS_DIR, pinLabel, processIdentities, runtimePins, sweepStalePins } from './runtime-pins.mjs'
 
 /** Resolve a path to its real, canonical filesystem identity, or null if it cannot be resolved (missing, unreadable, a loop). */
@@ -91,22 +92,27 @@ function firstSegmentUnder(root, child) {
 // quotes the text around the failure, secret and all, and of a failed read
 // only its error code, which holds nothing from the file.
 
-const NOT_VALID_JSON = 'is not valid JSON'
-
 /** A failed read in fixed words: `is unreadable (EACCES)`, its error code and nothing else. */
 function unreadable(err) {
   const code = err?.code
   return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? `is unreadable (${code})` : 'is unreadable'
 }
 
-/** The JSON in the config file at `path` ({} when it is blank), or the fixed words for why there is none. */
-function parseConfigFile(path) {
+/**
+ * The JSON in the config file at `path` ({} when it is blank), or the fixed
+ * words for why there is none. With `jsonc` (opencode's files) it may carry
+ * comments and trailing commas (opencode-config.mjs). Only a reader asks for
+ * that: merge-json and hooks write what they read back as plain JSON, which
+ * would drop the comments.
+ */
+function parseConfigFile(path, { jsonc = false } = {}) {
   let raw
   try {
     raw = readFileSync(path, 'utf8')
   } catch (err) {
     return { ok: false, reason: unreadable(err) }
   }
+  if (jsonc) return parseJsonc(raw)
   try {
     return { ok: true, value: raw.trim() === '' ? {} : JSON.parse(raw) }
   } catch {
@@ -130,6 +136,10 @@ function readConfigFile(path) {
  */
 export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, manifestFileName = DEFAULT_MANIFEST_FILE }) {
   try {
+    // a relative path would be placed from this process's own working directory, which says nothing about where a host launches
+    if (!isAbsolute(nodeBinPath) || !isAbsolute(entryPath)) {
+      return { status: 'unknown', reason: 'node binary or entry path is not absolute, so it cannot be placed' }
+    }
     const canonicalNode = tryCanonicalize(nodeBinPath)
     const canonicalEntry = tryCanonicalize(entryPath)
     if (!canonicalNode || !canonicalEntry) {
@@ -197,9 +207,14 @@ export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, man
 //       case, the other Unicode form and a firmlink all count. A candidate
 //       stat refuses for another reason than absence (EACCES, ELOOP) counts
 //       for every runtime when what of it resolves lies in the runtime root.
-//       A launcher is any object with a string `command`: every MCP server
-//       registration (Claude Code, Copilot CLI, Claude Desktop) and every
-//       Claude hook.
+//       A launcher is any object whose `command` is a string, or opencode's
+//       array of strings: every MCP server registration (Claude Code, Copilot
+//       CLI, Claude Desktop, opencode) and every Claude hook. An opencode
+//       launcher's relative argv is also placed from its absolute `cwd`; one
+//       that cannot be placed (a relative path with no absolute cwd, or a
+//       command or cwd through an {env:} or {file:} variable) makes its file
+//       `unknown`, as does a relative XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR
+//       (opencode-config.mjs says which files opencode loads).
 // Errors only ever keep. Every {command, args[0]} pair with absolute paths
 // that the verified-pair gate before this one matched is still matched by
 // (b): both paths resolved into R, so R is above the resolved command. So
@@ -207,14 +222,17 @@ export function classifyRuntimeConfig({ nodeBinPath, entryPath, runtimeRoot, man
 // relative path against the installer's own working directory, which says
 // nothing about where a host launches; here a relative path counts through
 // (a) alone.) A file that exists but cannot be read (a symlink to nothing, not
-// a regular file, over 64 MB, not JSON) proves nothing, so the answer becomes
+// a regular file, over 64 MB, not JSON, or for opencode's not JSONC) proves nothing, so the answer becomes
 // `unknown` and nothing is pruned. Project-scope configs
 // (`<project>/.mcp.json`, `<project>/.claude/settings*.json`) are not read:
 // Setup never writes them, and the running-process check below still keeps a
 // runtime that a session started from one of them uses.
 
-/** The host config files whose launchers can use a runtime, under `home`. */
-export function referenceFiles(home) {
+/**
+ * The host config files whose launchers can use a runtime, under `home`;
+ * opencode's also under an absolute XDG_CONFIG_HOME in `env`.
+ */
+export function referenceFiles(home, env = process.env) {
   return [
     join(home, '.claude.json'),
     join(home, '.claude', 'settings.json'),
@@ -223,6 +241,8 @@ export function referenceFiles(home) {
     // Claude Desktop: macOS, then where its Linux builds keep it
     join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
     join(home, '.config', 'Claude', 'claude_desktop_config.json'),
+    // opencode: ~/.config/opencode and XDG_CONFIG_HOME/opencode (#706)
+    ...opencodeConfigFiles(home, env),
   ]
 }
 
@@ -232,6 +252,8 @@ const REFERENCE_LABELS = new Map([
   ['settings.local.json', 'Claude Code settings'],
   ['mcp-config.json', 'Copilot CLI'],
   ['claude_desktop_config.json', 'Claude Desktop'],
+  ['opencode.json', 'OpenCode'],
+  ['opencode.jsonc', 'OpenCode'],
 ])
 
 const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024
@@ -381,7 +403,7 @@ function readReferenceFile(file) {
   }
   if (!st.isFile()) return { state: 'unknown', reason: 'is not a regular file' }
   if (st.size > MAX_REFERENCE_FILE_BYTES) return { state: 'unknown', reason: 'is larger than 64 MB' }
-  const config = parseConfigFile(file)
+  const config = parseConfigFile(file, { jsonc: isOpencodeConfigFile(file) })
   return config.ok ? { state: 'ok', value: config.value } : { state: 'unknown', reason: config.reason }
 }
 
@@ -398,7 +420,12 @@ function stringValues(value) {
   return out
 }
 
-/** Every launcher in a parsed config: any object with a string `command`, wherever it sits. */
+/** Is `value` a launcher's command: a string, or opencode's array holding strings (one with another kind of item is no command opencode runs, but its strings still count)? */
+function isCommand(value) {
+  return typeof value === 'string' || (Array.isArray(value) && value.some((item) => typeof item === 'string'))
+}
+
+/** Every launcher in a parsed config: any object whose `command` is a string or an array of strings, wherever it sits. */
 function findLaunchers(value) {
   const out = []
   const queue = [value]
@@ -407,7 +434,7 @@ function findLaunchers(value) {
     if (Array.isArray(node)) {
       for (const item of node) queue.push(item)
     } else if (isPlainObject(node)) {
-      if (typeof node.command === 'string') out.push(node)
+      if (isCommand(node.command)) out.push(node)
       for (const item of Object.values(node)) queue.push(item)
     }
   }
@@ -456,13 +483,28 @@ function namedUses(texts, { runtimes, home }, found) {
  * what is in them; `unknown` lists each file that exists but proves nothing,
  * with why; `files` says, per file, missing, unknown, checked or referenced.
  */
-export function scanRuntimeReferences({ runtimeRoot, runtimeIds, files, home = null, meshDirs = [] }) {
+export function scanRuntimeReferences({ runtimeRoot, runtimeIds, files, home = null, meshDirs = [], env = null }) {
   const rootIdentity = identityOf(runtimeRoot)
   const runtimes = runtimeIds.map((id) => ({ id, identity: identityOf(join(runtimeRoot, id)) }))
   const context = { runtimes, rootIdentity, home, budget: { paths: 0 } }
   const uses = new Map()
   const unknown = []
   const checked = []
+  // a runtime folder (or the root) that is there but cannot be told apart by identity could be what a symlinked launcher leads into
+  for (const path of [runtimeRoot, ...runtimeIds.map((id) => join(runtimeRoot, id))]) {
+    const code = statError(path)
+    if (code !== null && !isAbsence(code)) {
+      const reason = unreadable({ code })
+      unknown.push({ file: path, reason })
+      checked.push({ file: path, status: 'unknown', reason })
+    }
+  }
+  // a place opencode's own environment moves its config to that this cannot look in, and a folder of its config that cannot be listed
+  const moved = env === null ? [] : [...opencodeEnvProblems(env), ...(home === null ? [] : opencodeConfigSources(home, env).problems)]
+  for (const { file, reason } of moved) {
+    unknown.push({ file, reason })
+    checked.push({ file, status: 'unknown', reason })
+  }
   for (const file of files) {
     const config = readReferenceFile(file)
     if (config.state === 'missing') {
@@ -475,8 +517,17 @@ export function scanRuntimeReferences({ runtimeRoot, runtimeIds, files, home = n
       continue
     }
     const found = new Set()
+    const launchers = findLaunchers(config.value)
+    // opencode's launchers may name their command through a variable, or a relative path from a cwd (#706)
+    const placed = isOpencodeConfigFile(file) ? launchers.map(opencodeLauncherPaths) : launchers.map(() => ({ paths: [] }))
+    const unplaced = placed.find((one) => 'problem' in one)
+    if (unplaced) {
+      unknown.push({ file, reason: unplaced.problem })
+      checked.push({ file, status: 'unknown', reason: unplaced.problem })
+      continue
+    }
     // (b) a launcher path that leads into a runtime, by identity
-    if (!findLaunchers(config.value).every((launcher) => launcherUses(stringValues(launcher), context, found))) {
+    if (!launchers.every((launcher, at) => launcherUses([...stringValues(launcher), ...placed[at].paths], context, found))) {
       const reason = `names more than ${MAX_LAUNCHER_PATHS} paths in its launchers, too many to check`
       unknown.push({ file, reason })
       checked.push({ file, status: 'unknown', reason })
@@ -650,8 +701,8 @@ function agentSources(meshDirs) {
  *   'unreferenced' — every file is missing or readable without using it
  * `matches` names each file that uses it ({file, label}), never its contents.
  */
-export function classifyRuntimeReference({ runtimeRoot, runtimeId, files, home = null, meshDirs = [], identities = processIdentities }) {
-  const scan = scanRuntimeReferences({ runtimeRoot, runtimeIds: [runtimeId], files, home, meshDirs })
+export function classifyRuntimeReference({ runtimeRoot, runtimeId, files, home = null, meshDirs = [], env = null, identities = processIdentities }) {
+  const scan = scanRuntimeReferences({ runtimeRoot, runtimeIds: [runtimeId], files, home, meshDirs, env })
   // a running driver pinned to it uses it too (#412); pins that cannot be read prove nothing
   const pins = runtimePins({ runtimeRoot, identities })
   const pinned = pins.status === 'ok'
@@ -765,6 +816,7 @@ export function findUnusedRuntimes({
   runtimeRoot,
   home,
   meshDirs = meshDirsOf(home),
+  env = process.env,
   current = null,
   only = null,
   manifestFileName = DEFAULT_MANIFEST_FILE,
@@ -794,7 +846,7 @@ export function findUnusedRuntimes({
     else candidates.push({ runtimeId: name, version })
   }
   if (candidates.length > 0) {
-    const scan = scanRuntimeReferences({ runtimeRoot, runtimeIds: candidates.map((c) => c.runtimeId), files: referenceFiles(home), home, meshDirs })
+    const scan = scanRuntimeReferences({ runtimeRoot, runtimeIds: candidates.map((c) => c.runtimeId), files: referenceFiles(home, env), home, meshDirs, env })
     if (scan.unknown.length > 0) {
       return { status: 'unknown', reason: scan.unknown.map(({ file, reason }) => `${file} ${reason}`).join('; '), runtimes: [] }
     }
@@ -822,6 +874,54 @@ export function findUnusedRuntimes({
   return { status: 'ok', runtimes }
 }
 
+// How each host writes an MCP server: where it sits in the config, and how its
+// {node, entry} pair is found. opencode (#706) keeps it in JSONC at
+// `mcp.servers.<server> = {type: "local", command: [node, entry, ...]}`, and
+// still reads V1's `mcp.<server>`, which a V2 normalizer folds into the same
+// servers: either place, or both, is a registration this cannot tell apart from
+// the other, so a V1 entry is unknown. `pair` gives {node, entry}, {problem}
+// (a registration it cannot place) or null (not the shape).
+const HOST_ADAPTERS = {
+  default: {
+    jsonc: false,
+    strictFile: false,
+    shape: '{command, args:[entry, ...]}',
+    where: (server) => `mcpServers.${server}`,
+    entry: (config, server) => (isPlainObject(config) && isPlainObject(config.mcpServers) ? config.mcpServers[server] : undefined),
+    pair: (entry) => (isPlainObject(entry) && typeof entry.command === 'string'
+      && Array.isArray(entry.args) && typeof entry.args[0] === 'string'
+      ? { node: entry.command, entry: entry.args[0] } : null),
+  },
+  opencode: {
+    jsonc: true,
+    strictFile: true,
+    shape: '{type: "local", command: [node, entry, ...]}',
+    where: (server) => `mcp.servers.${server}`,
+    entry: (config, server) => {
+      const mcp = isPlainObject(config) ? config.mcp : undefined
+      if (!isPlainObject(mcp)) return undefined
+      const legacy = Object.hasOwn(mcp, server) && (!['servers', 'timeout'].includes(server) || (isPlainObject(mcp[server]) && ['local', 'remote'].includes(mcp[server].type)))
+      if (legacy) return LEGACY_OPENCODE_ENTRY
+      return isPlainObject(mcp.servers) ? mcp.servers[server] : undefined
+    },
+    pair: (entry) => {
+      if (entry === LEGACY_OPENCODE_ENTRY) return { problem: 'is in the older mcp.<name> layout, which is read as the same server and cannot be told apart' }
+      if (!isPlainObject(entry) || entry.type !== 'local' || !Array.isArray(entry.command) || entry.command.length < 2
+        || !entry.command.every((item) => typeof item === 'string')) return null
+      const launcher = opencodeLauncherPaths(entry)
+      if ('problem' in launcher) return { problem: launcher.problem }
+      // what is not absolute is placed from an absolute cwd, never from this process's own; a bare command name is looked up on PATH
+      const cwd = typeof entry.cwd === 'string' && isAbsolute(entry.cwd) ? entry.cwd : null
+      const [command, file] = entry.command
+      const node = isAbsolute(command) ? command : cwd !== null && command.includes('/') ? resolve(cwd, command) : null
+      const placed = isAbsolute(file) ? file : cwd !== null ? resolve(cwd, file) : null
+      if (node === null || placed === null) return { problem: 'starts its command by a name or relative path that cannot be placed' }
+      return { node, entry: placed }
+    },
+  },
+}
+const LEGACY_OPENCODE_ENTRY = Symbol('mcp.<name>')
+
 /**
  * Classify a host's MCP server REGISTRATION (Claude/Copilot-style
  * `{mcpServers: {<server>: {command, args:[entry, ...]}}}` config) against a
@@ -832,6 +932,10 @@ export function findUnusedRuntimes({
  * uninstall consults before ever touching (replacing OR removing) a host's
  * existing registration for `server` — it must never assume "no entry yet"
  * and "an entry we don't recognize" are the same thing.
+ *
+ * `host: 'opencode'` (#706) reads opencode's JSONC layout instead:
+ * `mcp.servers.<server> = {type: "local", command: [node, entry, ...]}`,
+ * classified as {command: command[0], args: [command[1], ...]}.
  *
  * Never throws. Status precedence, distinguishing the two cases that would
  * otherwise both look like "there's nothing to work with":
@@ -849,28 +953,49 @@ export function findUnusedRuntimes({
  * `node`/`entry` are included whenever a candidate pair was found (i.e. for
  * every status except 'absent' and the file-level 'unknown' cases).
  */
-export function classifyRuntimeRegistration({ filePath, runtimeRoot, server = 'agent-inbox', manifestFileName = DEFAULT_MANIFEST_FILE }) {
-  if (!existsSync(filePath)) {
+export function classifyRuntimeRegistration({ filePath, runtimeRoot, server = 'agent-inbox', manifestFileName = DEFAULT_MANIFEST_FILE, host = null }) {
+  if (!Object.hasOwn(HOST_ADAPTERS, host ?? 'default')) return { status: 'unknown', server, reason: `${host} is not a host this reads` }
+  const adapter = HOST_ADAPTERS[host ?? 'default']
+  if (adapter.strictFile) {
+    // a link to nothing, or a path that cannot be followed, is a file that is there and says nothing: never absent
+    const missing = missingConfigFile(filePath)
+    if (missing === 'absent') return { status: 'absent', server, reason: 'registration file does not exist' }
+    if (missing !== null) return { status: 'unknown', server, reason: `${filePath} ${missing}` }
+  } else if (!existsSync(filePath)) {
     return { status: 'absent', server, reason: 'registration file does not exist' }
   }
-  const config = parseConfigFile(filePath)
+  const config = parseConfigFile(filePath, { jsonc: adapter.jsonc })
   if (!config.ok) return { status: 'unknown', server, reason: `${filePath} ${config.reason}` }
   const parsed = config.value
 
-  const servers = isPlainObject(parsed) ? parsed.mcpServers : undefined
-  const serverEntry = isPlainObject(servers) ? servers[server] : undefined
+  const where = adapter.where(server)
+  const serverEntry = adapter.entry(parsed, server)
   if (serverEntry === undefined) {
-    return { status: 'absent', server, reason: `no mcpServers.${server} entry` }
+    return { status: 'absent', server, reason: `no ${where} entry` }
   }
-  if (!isPlainObject(serverEntry) || typeof serverEntry.command !== 'string'
-    || !Array.isArray(serverEntry.args) || typeof serverEntry.args[0] !== 'string') {
-    return { status: 'unknown', server, reason: `mcpServers.${server} is not a well-formed {command, args:[entry, ...]} registration` }
+  const pair = adapter.pair(serverEntry)
+  if (pair === null) {
+    return { status: 'unknown', server, reason: `${where} is not a well-formed ${adapter.shape} registration` }
   }
+  if ('problem' in pair) return { status: 'unknown', server, reason: `${where} ${pair.problem}` }
 
-  const node = serverEntry.command
-  const entry = serverEntry.args[0]
+  const { node, entry } = pair
   const classified = classifyRuntimeConfig({ nodeBinPath: node, entryPath: entry, runtimeRoot, manifestFileName })
+  // opencode's command is argv as written, and an argument can be a credential: only what is verified is echoed
+  if (host === 'opencode' && classified.status !== 'owned') return { ...classified, server }
   return { ...classified, server, node, entry }
+}
+
+/** null when `path` is a file that is there; 'absent' when it is not; else, in fixed words, why it cannot be told. */
+function missingConfigFile(path) {
+  try {
+    statSync(path)
+    return null
+  } catch (err) {
+    if (!isAbsence(err?.code)) return unreadable(err)
+    const dangling = danglingLink(path)
+    return dangling === null ? 'absent' : `cannot be read: ${dangling} is a symlink to something that is not there`
+  }
 }
 
 /**
@@ -1429,7 +1554,7 @@ function runReferencesCmd(argv) {
   if (files.length === 0) {
     throw new UsageError('references: --home <dir> or at least one --file <path> is required')
   }
-  const result = classifyRuntimeReference({ runtimeRoot, runtimeId, files, home, meshDirs: home ? meshDirsOf(home) : [] })
+  const result = classifyRuntimeReference({ runtimeRoot, runtimeId, files, home, meshDirs: home ? meshDirsOf(home) : [], env: home ? process.env : null })
   process.stdout.write(values.status ? `${result.status}\n` : `${JSON.stringify(result)}\n`)
 }
 
@@ -1520,7 +1645,10 @@ function runSweepPinsCmd(argv) {
  * MCP server registration:
  *
  *   runtime-config.mjs registration --file <host-config> --runtime-root <abs>
- *     [--server agent-inbox] [--manifest-file <name>]
+ *     [--server agent-inbox] [--host opencode] [--manifest-file <name>]
+ *
+ * --host opencode reads the file as opencode's JSONC (see classifyRuntimeRegistration);
+ * without it the file is Claude/Copilot-style JSON.
  *
  * stdout: `{status, server, node?, entry?, ...}` JSON — always, on success.
  *   status is one of absent|owned|custom|split|unknown (see
@@ -1536,15 +1664,20 @@ function runRegistrationCmd(argv) {
       file: { type: 'string' },
       'runtime-root': { type: 'string' },
       server: { type: 'string' },
+      host: { type: 'string' },
       'manifest-file': { type: 'string' },
     },
   })
   const filePath = resolve(requireString(values, 'file', 'registration'))
   const runtimeRoot = resolve(requireString(values, 'runtime-root', 'registration'))
+  if (values.host !== undefined && values.host !== 'opencode') {
+    throw new UsageError('registration: --host must be opencode, or omitted for Claude/Copilot-style JSON')
+  }
   const result = classifyRuntimeRegistration({
     filePath,
     runtimeRoot,
     server: values.server ?? 'agent-inbox',
+    host: values.host ?? null,
     manifestFileName: values['manifest-file'] ?? DEFAULT_MANIFEST_FILE,
   })
   process.stdout.write(`${JSON.stringify(result)}\n`)

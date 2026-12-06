@@ -668,6 +668,8 @@ function createRemoteConnect(options = {}) {
         deskCommand: entry.deskCommand,
         // #701: what a hub shares with this Mac as its guest, from its last online answer; null for a full-access pairing
         scope: live && Array.isArray(live.scope) ? [...live.scope] : null,
+        // #701: the stored pairing is a guest's, whatever the hub has said so far
+        guest: entry.guest !== null,
       },
       // the file still holds a forgotten hub and its encrypted secret, which a restart would use
       problem: unsaved.size > 0 ? 'forget_not_saved' : read.state === 'problem' ? read.problem : null,
@@ -752,14 +754,15 @@ function createRemoteConnect(options = {}) {
   }
 
   /**
-   * The stored active hub's id, machine, valid Open desk command (#617 PR 4b) and whether its Inbox
-   * was the one on top (#635), read from the file: no Keychain, nothing sent.
+   * The stored active hub's id, machine, valid Open desk command (#617 PR 4b), whether its Inbox
+   * was the one on top (#635) and whether the pairing is a guest's (#701), read from the file: no
+   * Keychain, nothing sent.
    */
   async function storedHub() {
     await locked.settled()
     const read = await readStore()
     const entry = read.state === 'ok' ? read.active : null
-    return entry === null ? null : { id: entry.id, machine: entry.machine, deskCommand: entry.deskCommand, shown: entry.shown }
+    return entry === null ? null : { id: entry.id, machine: entry.machine, deskCommand: entry.deskCommand, shown: entry.shown, guest: entry.guest !== null }
   }
 
   /** The probes that are due, one after another, never two at once; a kick during one runs another after it. */

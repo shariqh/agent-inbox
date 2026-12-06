@@ -866,7 +866,7 @@ describe('view', () => {
     const h = harness()
     const { id } = idOf(await h.connect.connect({ address: HOST, code: CODE }))
     const view = await h.connect.view()
-    expect(view).toEqual({ available: true, keychain: true, hub: { id, label: 'studio', origin: ORIGIN, machine: 'studio', state: 'online', reason: null, deskCommand: null, scope: null }, problem: null })
+    expect(view).toEqual({ available: true, keychain: true, hub: { id, label: 'studio', origin: ORIGIN, machine: 'studio', state: 'online', reason: null, deskCommand: null, scope: null, guest: false }, problem: null })
     const text = JSON.stringify(view)
     for (const value of [...secretForms(), readStore(h.filePath).hubs[id]!.secret as string, DEVICE, NODE]) expect(text).not.toContain(value)
   })
@@ -981,7 +981,7 @@ describe('setDeskCommand', () => {
     expect(asked).toEqual([COMMAND])
     expect(readStore(h.filePath).hubs[h.id]!.deskCommand).toBe(COMMAND)
     expect((await h.connect.view()).hub?.deskCommand).toBe(COMMAND)
-    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: COMMAND, shown: false })
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: COMMAND, shown: false, guest: false })
   })
 
   it('stores nothing when the dialog is cancelled, throws, answers something that is not true, or is not there', async () => {
@@ -1002,7 +1002,7 @@ describe('setDeskCommand', () => {
     expect(await h.connect.setDeskCommand({ id: h.id, command: '' })).toEqual({ ok: true })
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(readStore(h.filePath).hubs[h.id]!).not.toHaveProperty('deskCommand')
-    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false })
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false, guest: false })
   })
 
   it('never shows the dialog for an invalid command, a wrong id or a request that is not { id, command }', async () => {
@@ -1107,7 +1107,7 @@ describe('setDeskCommand', () => {
       const view = await h.connect.view()
       expect(view.problem, JSON.stringify(bad)).toBeNull()
       expect(view.hub).toMatchObject({ id: h.id, deskCommand: null })
-      expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false })
+      expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false, guest: false })
     }
   })
 
@@ -1142,7 +1142,7 @@ describe('setShown', () => {
     expect((await h.connect.storedHub())?.shown).toBe(false)
     expect(await h.connect.setShown(h.id, true)).toEqual({ ok: true })
     expect(readStore(h.filePath).hubs[h.id]!.shown).toBe(true)
-    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: true })
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: true, guest: false })
     expect(await h.connect.setShown(h.id, false)).toEqual({ ok: true })
     expect(readStore(h.filePath).hubs[h.id]!).not.toHaveProperty('shown')
     expect((await h.connect.storedHub())?.shown).toBe(false)
@@ -2646,7 +2646,15 @@ describe('a hub shared in from another account (#701)', () => {
     expect(result).toMatchObject({ ok: true, label: 'studio', state: 'online' })
     const store = readStore(h.filePath)
     expect(store.hubs[store.active!]).toMatchObject({ node: NODE, guest: { login: 'owner@example.com' } })
-    expect((await h.connect.view()).hub).toMatchObject({ label: 'studio', state: 'online', scope: ['garden'] })
+    expect((await h.connect.view()).hub).toMatchObject({ label: 'studio', state: 'online', scope: ['garden'], guest: true })
+    expect(await h.connect.storedHub()).toMatchObject({ guest: true })
+  })
+
+  it('says a full-access pairing is not a guest\'s', async () => {
+    const h = harness({})
+    expect((await h.connect.connect({ address: HOST, code: CODE })).ok).toBe(true)
+    expect((await h.connect.view()).hub).toMatchObject({ guest: false })
+    expect(await h.connect.storedHub()).toMatchObject({ guest: false })
   })
 
   it('keeps nothing when a shared-in hub paired this Mac as a full device', async () => {

@@ -101,6 +101,9 @@ const PROBLEMS = {
 /** #701: a guest hub's list (hub.scope, set by main for a guest pairing only), or null for a full-access one. */
 export const sharedOf = (hub) => (hub && Array.isArray(hub.scope) ? hub.scope : null)
 
+/** #701: a guest's connection, by the stored pairing or by the hub's own answer */
+const guestOf = (hub) => hub?.guest === true || sharedOf(hub) !== null
+
 /** #701: what the strip adds after "Showing <label>’s Inbox" for a hub that shares some projects with this Mac. */
 export function sharedNote(hub) {
   const scope = sharedOf(hub)
@@ -443,12 +446,12 @@ export function renderConnectSettings(host, {
       // #701: a guest neither updates the other Mac nor opens its desks
       const scope = sharedOf(hub)
       guestLine.textContent = scope === null ? '' : sharedSentence(hub, scope)
-      deskBlock.hidden = scope !== null
+      deskBlock.hidden = guestOf(hub)
     } else {
       deskShown = undefined
       deskSaid = ''
     }
-    const updatable = showHub && typeof api.hubUpdate === 'function' && sharedOf(hub) === null
+    const updatable = showHub && typeof api.hubUpdate === 'function' && !guestOf(hub)
     updateBlock.hidden = !updatable
     if (updatable) {
       const known = update !== null && update.id === hub.id ? update.answer : null
@@ -494,7 +497,7 @@ export function renderConnectSettings(host, {
   // #637: asks main for the other Mac's update; while one is followed, again every few seconds
   async function refreshUpdate() {
     const mine = ++updateReads
-    const id = connected() && typeof api.hubUpdate === 'function' && sharedOf(view.hub) === null ? view.hub.id : null
+    const id = connected() && typeof api.hubUpdate === 'function' && !guestOf(view.hub) ? view.hub.id : null
     if (id === null) {
       update = null
       paint()

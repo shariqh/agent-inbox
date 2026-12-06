@@ -1167,12 +1167,22 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     return result
   })
 
+  // #701: a guest pairing gets no update, Open desk or file copy from main, whatever its hub would
+  // answer; a stored hub that cannot be read counts as a guest's
+  async function guestPaired(controller = connect()) {
+    try {
+      return (await controller?.storedHub?.())?.guest === true
+    } catch {
+      return true
+    }
+  }
+
   // #637: one hub id, the active hub's; the request names nothing else
   const hubIdInput = (args) => (args.length === 1 && typeof args[0] === 'string' && HUB_ID.test(args[0]) ? args[0] : null)
   for (const [channel, call] of [[CONNECT_CHANNELS.hubUpdate, 'state'], [CONNECT_CHANNELS.hubUpdateStart, 'start']]) {
-    owned(channel, hubIdInput, (_controller, id) => {
+    owned(channel, hubIdInput, async (controller, id) => {
       const update = hubUpdate()
-      return update === null ? { ...UNAVAILABLE } : update[call](id)
+      return update === null || (await guestPaired(controller)) ? { ...UNAVAILABLE } : update[call](id)
     })
   }
 
@@ -1193,17 +1203,17 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
   })
 
   // the hub's own page only: the offline file, the local page and a sub-frame get nothing
-  const deskFor = (event) => {
+  const deskFor = async (event) => {
     try {
       const view = hubView()
       const desk = deskOpen()
-      return view !== null && desk !== null && view.trusts(event) === 'hub' ? desk : null
+      return view !== null && desk !== null && view.trusts(event) === 'hub' && !(await guestPaired()) ? desk : null
     } catch {
       return null
     }
   }
   ipcMain.handle(DESK_CHANNELS.available, async (event, ...args) => {
-    const desk = args.length === 0 ? deskFor(event) : null
+    const desk = args.length === 0 ? await deskFor(event) : null
     if (desk === null) return { open: false }
     try {
       const answer = await desk.available(event, args)
@@ -1213,7 +1223,7 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     }
   })
   ipcMain.handle(DESK_CHANNELS.open, async (event, ...args) => {
-    const desk = deskFor(event)
+    const desk = await deskFor(event)
     if (desk === null) return { ok: false, reason: 'unavailable' }
     try {
       return await desk.open(event, args)
@@ -1223,17 +1233,17 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
   })
 
   // #634: the same sender rule as Open desk; the handler checks it again
-  const filesFor = (event) => {
+  const filesFor = async (event) => {
     try {
       const view = hubView()
       const files = hubFiles()
-      return view !== null && files !== null && view.trusts(event) === 'hub' ? files : null
+      return view !== null && files !== null && view.trusts(event) === 'hub' && !(await guestPaired()) ? files : null
     } catch {
       return null
     }
   }
   ipcMain.handle(DESK_CHANNELS.filesAvailable, async (event, ...args) => {
-    const files = args.length === 0 ? filesFor(event) : null
+    const files = args.length === 0 ? await filesFor(event) : null
     if (files === null) return { files: false }
     try {
       const answer = await files.available(event, args)
@@ -1243,7 +1253,7 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     }
   })
   ipcMain.handle(DESK_CHANNELS.openFile, async (event, ...args) => {
-    const files = filesFor(event)
+    const files = await filesFor(event)
     if (files === null) return { ok: false, reason: 'unavailable' }
     try {
       return await files.open(event, args)

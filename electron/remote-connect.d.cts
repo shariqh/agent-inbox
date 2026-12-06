@@ -72,6 +72,8 @@ export interface ConnectView {
     deskCommand: string | null
     /** #701: the projects a hub shares with this Mac as its guest, from its last online answer; null for a full-access connection. */
     scope: string[] | null
+    /** #701: the stored pairing is a guest's (a hub shared in from another account), known before any online answer. */
+    guest: boolean
   } | null
   problem: StoreProblem | null
 }
@@ -133,7 +135,7 @@ export interface RemoteConnect {
    */
   setShown(id: string, shown: boolean): Promise<{ ok: true } | { ok: false; reason: 'bad_request' | 'not_found' | 'too_large' | 'write_failed' }>
   /** The stored active hub's id, machine, valid Open desk command and whether its Inbox was on top (#635), from the file; null for none. */
-  storedHub(): Promise<{ id: string; machine: string | null; deskCommand: string | null; shown: boolean } | null>
+  storedHub(): Promise<{ id: string; machine: string | null; deskCommand: string | null; shown: boolean; guest: boolean } | null>
   connection(): Connection
   /** Called with the new answer each time it changes; returns the unsubscribe function. */
   onConnection(callback: unknown): () => void

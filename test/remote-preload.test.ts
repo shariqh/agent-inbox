@@ -470,7 +470,7 @@ describe('setup-preload.cjs: agentInboxDesk on This Mac', () => {
 
 const VIEW = {
   available: true, keychain: true, problem: null, showing: '0123abcd',
-  hub: { id: '0123abcd', label: 'studio', origin: 'https://hub.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: 'ssh -t studio {attach}', scope: null },
+  hub: { id: '0123abcd', label: 'studio', origin: 'https://hub.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: 'ssh -t studio {attach}', scope: null, guest: false },
 }
 
 describe('setup-preload.cjs: agentInboxConnect', () => {
@@ -706,6 +706,12 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
       const got = await load(() => ({ ...VIEW, hub: { ...VIEW.hub, deskCommand } })).connect.view!() as { hub: { deskCommand: unknown } }
       expect(got.hub.deskCommand).toBeNull()
     }
+  })
+
+  it('passes whether the stored pairing is a guest\'s (#701), as exactly true or false', async () => {
+    const guestOf = async (guest: unknown) => ((await load(() => ({ ...VIEW, hub: { ...VIEW.hub, guest } })).connect.view!()) as { hub: { guest: unknown } }).hub.guest
+    expect(await guestOf(true)).toBe(true)
+    for (const other of [false, 'true', 1, null, undefined]) expect(await guestOf(other), String(other)).toBe(false)
   })
 
   it('passes a guest hub\'s projects (#701), and reads any other scope as none', async () => {

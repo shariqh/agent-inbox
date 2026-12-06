@@ -12,11 +12,28 @@
 // says one reloaded.
 import { compareVersions, hostOfAgent } from './livebar.js'
 
-const LABELS = { claude: 'Claude Code', copilot: 'Copilot', hooks: 'Wake hooks' }
+const LABELS = { claude: 'Claude Code', copilot: 'Copilot', opencode: 'OpenCode', hooks: 'Wake hooks' }
 const RESUME = { claude: 'claude --resume', copilot: 'copilot --resume' }
 const KINDS = new Set(['none', 'runtime', 'checkout', 'other', 'unknown'])
+// OpenCode watches its config and applies a changed MCP registration in running sessions itself
+// (docs/architecture/setup-and-installers.md), so a move needs no restart and has no resume command.
+const SELF_RELOADING = new Set(['opencode'])
+const APPLIES_ITSELF = 'OpenCode applies the change in running sessions on its own, so none needs a restart.'
+// Why the installer cannot go on with OpenCode's config, by the closed words the viewer sends
+// (src/agent-hosts.ts OpencodeReason): never a path, a value or a parser's message. Any other word is not shown.
+const OPENCODE_REASONS = {
+  folder: 'XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR is not an absolute path',
+  unreadable: 'its config file can’t be read',
+  invalid: 'its config file is not valid JSON',
+  'not-object': 'its config file is not a JSON object',
+  'two-files': 'agent-inbox is in both opencode.json and opencode.jsonc',
+  nested: 'agent-inbox is in a .opencode folder, which OpenCode loads only when started there',
+  'old-layout': 'agent-inbox is in the older mcp.<name> layout',
+  shape: 'its entry is not a local server with a command',
+  command: 'its command is not an absolute path',
+}
 
-/** @param {'claude'|'copilot'|'hooks'} host */
+/** @param {'claude'|'copilot'|'opencode'|'hooks'} host */
 export function hostLabel(host) {
   return LABELS[host] ?? host
 }
@@ -28,6 +45,13 @@ const plural = (n, one, many) => (n === 1 ? one : many)
 function registration(reg) {
   return reg && typeof reg === 'object' && KINDS.has(reg.kind) ? reg : { kind: 'unknown' }
 }
+
+// OpenCode with no folder to register in (src/agent-hosts.ts `installed: false`), as `reg` says it.
+const notInstalled = (host, r) => host === 'opencode' && r.kind === 'none' && r.installed === false
+
+// Why a registration cannot be verified, when the viewer says so in one of the closed words, else null.
+const reasonWords = (host, r) => (host === 'opencode' && r.kind === 'unknown' && typeof r.reason === 'string' && Object.hasOwn(OPENCODE_REASONS, r.reason)
+  ? OPENCODE_REASONS[r.reason] : null)
 
 /**
  * One host's line: which build it is registered to run and, for a Setup
@@ -41,7 +65,7 @@ export function hostLine(host, reg, current) {
   const line = (text, drift = null) => ({ host, label, kind: r.kind, outdated: drift === 'older', drift, text })
   switch (r.kind) {
     case 'none':
-      return line(host === 'hooks' ? 'not installed' : 'not registered')
+      return line(host === 'hooks' || notInstalled(host, r) ? 'not installed' : 'not registered')
     case 'runtime': {
       const order = compareVersions(r.version, current)
       if (order === null) return line(isVersion(r.version) ? `v${r.version} runtime (Setup)` : 'Setup runtime (version unknown)')
@@ -55,8 +79,10 @@ export function hostLine(host, reg, current) {
         : 'source checkout (not managed by Setup)')
     case 'other':
       return line(host === 'hooks' ? 'custom hooks (not managed by Setup)' : 'custom command (not managed by Setup)')
-    default:
-      return line('could not be verified, so Setup leaves it unchanged')
+    default: {
+      const why = reasonWords(host, r)
+      return line(why ? `could not be verified (${why}), so Setup leaves it unchanged` : 'could not be verified, so Setup leaves it unchanged')
+    }
   }
 }
 
@@ -71,7 +97,7 @@ export function hostMark(host, reg, current) {
   const words = (text) => ({ set: false, text })
   switch (r.kind) {
     case 'none':
-      return words('not set up')
+      return words(notInstalled(host, r) ? 'not installed' : 'not set up')
     case 'runtime': {
       const order = compareVersions(r.version, current)
       if (order === null || order === 0) return { set: true }
@@ -81,8 +107,10 @@ export function hostMark(host, reg, current) {
       return words('source checkout')
     case 'other':
       return words(host === 'hooks' ? 'custom hooks' : 'custom command')
-    default:
-      return words('can’t be checked')
+    default: {
+      const why = reasonWords(host, r)
+      return words(why ? `can’t be checked: ${why}` : 'can’t be checked')
+    }
   }
 }
 
@@ -97,6 +125,42 @@ export function cliMark(shim) {
   if (kind === 'runtime' || kind === 'checkout') return { set: false, text: 'its files are gone; set up again' }
   if (kind === 'foreign') return { set: false, text: 'not written by Setup' }
   return { set: false, text: 'not set up' }
+}
+
+// the agent hosts Setup moves, in the order of its steps: one fixed install target each
+const AGENT_HOSTS = ['claude', 'copilot', 'opencode']
+
+/**
+ * Whether a running session of `host` keeps the build it started with after a move, so it must be
+ * restarted to load the new one: every host but OpenCode, which applies a changed registration itself.
+ */
+export function needsRestart(host) {
+  return !SELF_RELOADING.has(host)
+}
+
+/**
+ * What "Set up agents" says about running sessions, once it set up `hosts`: new sessions load the build;
+ * running ones keep theirs, except OpenCode's, which apply it on their own.
+ * @returns {string}
+ */
+export function setupGuidance(hosts) {
+  const restart = hosts.some(needsRestart)
+  const applies = hosts.some((host) => !needsRestart(host))
+  return [
+    restart ? 'New sessions load it; running ones keep their build until you restart them.' : '',
+    applies ? 'OpenCode applies it in running sessions on its own, so none needs a restart.' : '',
+  ].filter(Boolean).join(' ')
+}
+
+/**
+ * The hosts "Set up agents" runs, one fixed target each, in order: Claude Code and Copilot, and OpenCode
+ * once the viewer reports it installed (a registration or its folder is there), so a machine without it
+ * never gets a step that can only refuse.
+ * @returns {string[]}
+ */
+export function setupHosts(agents) {
+  const opencode = agents && typeof agents === 'object' && agents.opencode ? registration(agents.opencode) : null
+  return opencode && !notInstalled('opencode', opencode) ? AGENT_HOSTS : AGENT_HOSTS.filter((host) => host !== 'opencode')
 }
 
 const names = (hosts) => {
@@ -130,13 +194,16 @@ export function agentsAction(agents) {
   if (!agents || typeof agents !== 'object' || agents.updatable !== true) return null
   const current = typeof agents.current === 'string' ? agents.current : null
   if (!current) return null
-  const lines = ['claude', 'copilot'].map((host) => hostLine(host, agents[host], current)).filter((line) => line.drift)
+  const lines = AGENT_HOSTS.map((host) => hostLine(host, agents[host], current)).filter((line) => line.drift)
   const moveAgents = lines.length > 0
   const hooks = hostLine('hooks', agents.hooks, current)
   const runtimeInstalled = typeof agents.hooksCommand === 'string' && agents.hooksCommand !== ''
   if (hooks.drift && (moveAgents || runtimeInstalled)) lines.push(hooks)
   if (!lines.length) return null
-  const keep = moveAgents ? ` ${KEEP}` : ''
+  // a restart is advised only for a host that loads a build at its start
+  const restarts = lines.some((line) => line.host !== 'hooks' && !SELF_RELOADING.has(line.host))
+  const applies = lines.some((line) => SELF_RELOADING.has(line.host))
+  const keep = [restarts ? KEEP : '', applies ? APPLIES_ITSELF : ''].filter(Boolean).map((text) => ` ${text}`).join('')
   const older = lines.filter((line) => line.drift === 'older').map((line) => line.host)
   const newer = lines.filter((line) => line.drift === 'newer').map((line) => line.host)
   const hosts = lines.map((line) => line.host)
@@ -219,6 +286,7 @@ export function restartGuidance(activity, moves) {
   const rows = Array.isArray(activity) ? activity.filter(Boolean) : []
   return moves.map(({ host, version }) => {
     const label = hostLabel(host)
+    if (SELF_RELOADING.has(host)) return `${label}: ${APPLIES_ITSELF.replace(/^OpenCode /, 'it ')}`
     const mine = rows.filter((a) => hostOfAgent(a.agent) === host)
     if (!mine.length) return `${label}: no running sessions.`
     const order = mine.map((a) => compareVersions(a.server_version, version))

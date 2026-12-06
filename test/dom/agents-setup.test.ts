@@ -56,8 +56,9 @@ function checkoutIn(release: ReleaseRuntime, name = 'agent-inbox'): string {
   return root
 }
 
-// the agents' lines, a name and its mark; the command-line shim's own line is tested apart
-const lines = (): string[] => [...document.querySelectorAll('.agents-hosts li:not([data-host="cli"])')].map((li) => li.textContent ?? '')
+// the agents' lines, a name and its mark; the command-line shim's own line and OpenCode's (#708) are tested apart,
+// in test/dom/agents-opencode.test.ts
+const lines = (): string[] => [...document.querySelectorAll('.agents-hosts li:not([data-host="cli"]):not([data-host="opencode"])')].map((li) => li.textContent ?? '')
 const updateButton = (): HTMLButtonElement | null => document.querySelector('.agents-update-btn')
 const agentsText = (): string => document.querySelector('.agents-status')?.textContent ?? ''
 const ok = (target: string, output = `${target}: registered agent-inbox MCP`): InstallResult =>

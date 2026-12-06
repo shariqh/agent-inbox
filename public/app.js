@@ -27,7 +27,7 @@ import { createKeyboardUI, revealControl } from '/keyboard-ui.js'
 import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenIds } from '/notes.js'
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
-import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, restartGuidance } from '/agents.js'
+import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { runtimesAction, runtimesNote } from '/runtimes.js'
 import { renderSettingsGroups } from '/settings-groups.js'
 import { segmentedRow, switchRow } from '/settings-rows.js'
@@ -13328,7 +13328,9 @@ function paintAgents(agents) {
   if (!block) return
   block.actions.replaceChildren()
   const current = typeof agents.current === 'string' ? agents.current : null
-  const hosts = ['claude', 'copilot', 'hooks']
+  const setUp = setupHosts(agents)
+  // OpenCode's line says so when it is not installed; a viewer from before #708 reports none, so it has no line
+  const hosts = ['claude', 'copilot', ...(typeof agents.opencode === 'object' && agents.opencode ? ['opencode'] : []), 'hooks']
   const items = hosts.map((h) => {
     const line = hostLine(h, agents[h], current)
     const item = agentLine(h, line.label, hostMark(h, agents[h], current))
@@ -13354,8 +13356,8 @@ function paintAgents(agents) {
       agentsHint(action.elsewhere)
     }
   } else if (canRun) {
-    const both = ['claude', 'copilot'].every((h) => hostLine(h, agents[h], current).kind !== 'none')
-    const run = btn(both ? 'Set up again' : 'Set up agents', () => setUpAgents(run))
+    const both = setUp.every((h) => hostLine(h, agents[h], current).kind !== 'none')
+    const run = btn(both ? 'Set up again' : 'Set up agents', () => setUpAgents(setUp, run))
     run.className = 'agents-setup-btn'
     run.disabled = block.running
     block.actions.appendChild(run)
@@ -13420,18 +13422,18 @@ function showAgentsResult(block, text, state) {
   block.result.classList.toggle('failure', state === 'failed')
 }
 
-// Set up agents: Claude Code's fixed target, then Copilot's, one after another. A host whose CLI is
-// gone fails on its own; a step that was cancelled, timed out or could not run ends the run, as in
-// updateAgents below. Each host's outcome is reported as it is.
-async function setUpAgents(button) {
+// Set up agents: Claude Code's fixed target, then Copilot's, then OpenCode's when it is installed (#708),
+// one after another. A host whose CLI is gone fails on its own; a step that was cancelled, timed out or
+// could not run ends the run, as in updateAgents below. Each host's outcome is reported as it is.
+async function setUpAgents(steps, button) {
   const block = agentsBlock
   if (!block || block.running) return
   block.running = true
   button.disabled = true
   block.restart.hidden = true
   block.restart.replaceChildren()
-  const steps = ['claude', 'copilot']
   const reports = []
+  const setUpHosts = []
   let done = 0
   try {
     for (const [index, host] of steps.entries()) {
@@ -13441,8 +13443,10 @@ async function setUpAgents(button) {
       try {
         const outcome = await window.agentInboxSetup.install(host)
         const ok = outcome?.ok === true
-        if (ok) done++
-        else if (outcome?.cancelled === true) stopped = 'was cancelled'
+        if (ok) {
+          done++
+          setUpHosts.push(host)
+        } else if (outcome?.cancelled === true) stopped = 'was cancelled'
         else if (outcome?.timedOut === true) stopped = 'timed out'
         text = outcome?.output || (ok ? 'Set up.' : 'Setup failed without output.')
       } catch (err) {
@@ -13465,7 +13469,7 @@ async function setUpAgents(button) {
   if (!done) return
   const lead = document.createElement('p')
   lead.className = 'setup-hint'
-  lead.textContent = 'New sessions load it; running ones keep their build until you restart them.'
+  lead.textContent = setupGuidance(setUpHosts)
   ;(agentsBlock ?? block).restart.replaceChildren(lead)
   ;(agentsBlock ?? block).restart.hidden = false
 }
@@ -13554,7 +13558,7 @@ async function updateAgents(action, current, button) {
     item.textContent = text
     list.appendChild(item)
   }
-  if (agentMoves.length) {
+  if (agentMoves.some(needsRestart)) {
     const lead = document.createElement('p')
     lead.className = 'setup-hint'
     lead.textContent = 'Running sessions keep the build they started with until you restart them.'

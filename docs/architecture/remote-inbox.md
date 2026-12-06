@@ -50,7 +50,8 @@ paths:
   - "src/shared-*.ts"
   - "electron/shared-vault.cjs"
   - "public/shared-*.js"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js"
+  - "test/remote-guest*.test.ts"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -349,6 +350,52 @@ after 5 minutes) instead of a retry with no deadline and no sleep, which once sp
 Kept by value means through `JSON.parse` and `JSON.stringify`: an unknown number that does not fit
 a double, or one written as `1.0`, is written back as JavaScript prints it; `-0` becomes `0`; of
 duplicate keys only the last is kept; and the file is re-indented.
+
+## Guests (#701, slices 1 to 3, dormant)
+
+A guest is a paired Mac that sees and acts on only the projects the owner chose, enforced here on the
+hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, and only tests call
+`makeCode` with a grant. Design: issue #701.
+
+- **The setting.** `remote.json` holds guests in their own list, `guests`, beside `devices`:
+  `{ id, label, secretSha256, login, projects, pairedAt }`. `login` is the Tailscale login it paired
+  from, kept lowercased; `projects` are exact names, sorted, each once, never one starting `@`, and may
+  be empty (it sees nothing right now). The file stays schema 1. A build that does not know `guests`
+  ignores the key, so it refuses every guest rather than letting one in as a device. A guest it cannot
+  read whole, a `guests` that is not a list, and an id a device or an earlier guest holds are dropped,
+  and never turn the owner's devices off.
+- **The gate.** Step 3 also lets through a guest's own login, and the login a pending guest code was
+  made for, which reaches pairing alone. Step 8 matches a device's secret only for an owner's login and
+  a guest's only for that guest's own login, comparing every one with no early exit. Step 9 checks a
+  guest against `GUEST_ROUTES`, a part of `REMOTE_ROUTES`, and never against `GUARDED_ROUTES`.
+  `test/remote-routes.test.ts` decides every remote route for guests, so a new one fails until it is.
+- **Pairing.** `makeCode(grant)` makes a guest code that only that login can use; an owner's code
+  needs an owner's login. A code the request's login may not use counts as a wrong try, so the wrong
+  account cannot spend it. A guest goes into `guests`, never `devices`. Ids are unique across both.
+- **One viewer per list.** A guest's `/api/` request is answered by `createViewer(db, { scope })`,
+  built on its first request, one per distinct project list, and dropped once no guest names that list.
+  Its caches are its own and its ETags hash its list beside the bytes, so no owner's tag revalidates
+  it. The page's files come from the owner's app; they are the same for everyone. Without a scoped
+  viewer (`startRemoteEntry` given no `scoped`) the gate knows no guest.
+- **Reads.** Every guest route reads through the store with the list (`ProjectScope`), as a clause of
+  the query itself, so limits, counts and "more" count only the shared projects, and an `@` project is
+  never let through whatever the list names. `/api/activity` carries only the fields a session card
+  draws (`GUEST_SESSION_FIELDS` in `src/viewer.ts`): no machine, desk, pane, server, host or remote
+  session, launch or message fields;
+  `/api/version` answers only `current`, `mode`, `machine` and `scope: { projects }`; `/api/links`
+  carries only branches the shared items and plans record.
+- **Actions.** Answer an ask, note a card, answer a blocked row, mark "I've done my part" (never take
+  one back: `handled: false` answers `{ ok: false }`). Each runs through `whileInScope`: the item's project, or the row's plan's project and that the
+  row is on the plan the path names, is checked in the write's own IMMEDIATE transaction. Out of scope
+  answers exactly as an unknown id. Closing and tidying (resolve, acknowledge a hand-off, dismiss,
+  snooze, later, stop waiting, archive, close), messages to sessions (off for guests), card files and
+  their Drive copies, and the shared location are refused at step 9.
+- **Main.** The permissions repair strips `guests` with `devices`; Switch on under another account or
+  address counts guests in its question and voids them with the devices; the outside-change watch
+  digests `guests` (only when present, so a file with none keeps its digest), and an expected pairing
+  never hides a guest change made with it.
+- **Not built yet.** The hub's Settings and their words for guests (slice 4), the
+  connecting Mac's side and a scope tag on each answer (slice 5).
 
 ## Status, loopback only
 

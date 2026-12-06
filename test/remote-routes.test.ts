@@ -20,7 +20,7 @@ import { openDb } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
 import { staticFiles } from '../src/viewer-static.js'
-import { GUARDED_ROUTES, REMOTE_ROUTES, guardRemoteApp, remoteRouteAllowed, startRemoteEntry } from '../src/viewer-remote.js'
+import { GUARDED_ROUTES, GUEST_ROUTES, REMOTE_ROUTES, guardRemoteApp, guestRouteAllowed, remoteRouteAllowed, startRemoteEntry } from '../src/viewer-remote.js'
 import { remoteCodeRoute } from '../src/remote-pair.js'
 import type { Handler } from 'hono'
 import type { RemoteEntry } from '../src/viewer-remote.js'
@@ -57,6 +57,70 @@ const LOOPBACK_ONLY = new Map<string, string>([
   ['POST /api/remote-entry/code', 'makes a pairing code, which hands out a credential: only main, with the owner token, at the hub'],
   ['POST /api/remote-entry/update', 'main\'s report of the hub\'s update (#637): only main, with the owner token, at the hub'],
 ])
+
+// #701, the second column: what a guest (a paired Mac that sees only the projects the owner chose) may
+// reach. The rule: a guest reads the shared projects and answers their asks; it never tidies the
+// owner's Inbox, never acts on the hub, and never reads what belongs to the hub rather than a project.
+// Each remote route a guest is refused, with the reason. A route added to REMOTE_ROUTES fails here
+// until someone decides it for guests too.
+const GUEST_REFUSED = new Map<string, string>([
+  ['GET /api/chats', 'chats span projects and name the hub\'s folders'],
+  ['GET /api/mesh/agents', 'agent cards belong to the hub, not a project'],
+  ['GET /api/mesh/agents/runs', 'agent cards belong to the hub, not a project'],
+  ['POST /api/mesh/agents/refresh', 'starts checks of the hub\'s agents'],
+  ['GET /api/shared-location', 'the owner\'s Google account'],
+  ['GET /api/shared-location/files', 'card files: none for guests in this version (the owner, 2026-12-06)'],
+  ...['connect', 'finish', 'disconnect', 'projects'].map((a): [string, string] => [`POST /api/shared-location/${a}`, 'the owner\'s Google account']),
+  ...['resolve', 'dismiss', 'snooze', 'stop-waiting', 'later'].map((a): [string, string] => [`POST /api/items/:id/${a}`, 'a guest answers; only the owner tidies']),
+  ...['snooze', 'stop-waiting', 'later'].map((a): [string, string] => [`POST /api/boards/:id/rows/:rowId/${a}`, 'a guest answers; only the owner tidies']),
+  ['POST /api/items/:id/acknowledge', 'closes a hand-off, as Resolve closes an ask: only the owner (the owner, 2026-12-06)'],
+  ['POST /api/boards/:id/archive', 'a guest answers; only the owner tidies'],
+  ['POST /api/boards/:id/unarchive', 'a guest answers; only the owner tidies'],
+  ['POST /api/projects/close', 'also stops the project\'s PR polling on the hub'],
+  ['POST /api/projects/reopen', 'a guest answers; only the owner tidies'],
+  ['POST /api/sessions/:session/messages', 'messages to the owner\'s sessions are off for guests (the owner, 2026-12-06)'],
+  ['POST /api/messages/:id/withdraw', 'messages to the owner\'s sessions are off for guests (the owner, 2026-12-06)'],
+])
+
+describe('GUEST_ROUTES (#701)', () => {
+  const key = (method: string, path: string) => `${method} ${path}`
+
+  it('decides every remote route for a guest: allowed or refused, never both', () => {
+    const allowed = new Set(GUEST_ROUTES.map((r) => key(r.method, r.path)))
+    for (const route of REMOTE_ROUTES) {
+      const name = key(route.method, route.path)
+      expect(allowed.has(name) || GUEST_REFUSED.has(name), `${name} has no guest decision: add it to GUEST_ROUTES (src/viewer-remote.ts) or to GUEST_REFUSED here`).toBe(true)
+      expect(allowed.has(name) && GUEST_REFUSED.has(name), `${name} is both`).toBe(false)
+    }
+    for (const name of GUEST_REFUSED.keys()) expect(REMOTE_ROUTES.map((r) => key(r.method, r.path)), name).toContain(name)
+  })
+
+  it('is exactly the design\'s list, all of it on REMOTE_ROUTES', () => {
+    expect(GUEST_ROUTES.map((r) => key(r.method, r.path)).sort()).toEqual([
+      ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived',
+        '/api/boards/archived/summary', '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version',
+        '/api/links', '/api/issues', '/api/messages', '/api/projects/closed'].map((p) => `GET ${p}`),
+      ...['reply', 'annotate'].map((a) => `POST /api/items/:id/${a}`),
+      ...['annotate', 'handled'].map((a) => `POST /api/boards/:id/rows/:rowId/${a}`),
+    ].sort())
+    const remote = new Set(REMOTE_ROUTES.map((r) => key(r.method, r.path)))
+    for (const route of GUEST_ROUTES) expect(remote).toContain(key(route.method, route.path))
+  })
+
+  it('refuses a guest the guarded app\'s own routes, pairing aside, and everything only the hub serves', () => {
+    for (const route of GUARDED_ROUTES) expect(guestRouteAllowed(route.method, route.path), route.path).toBe(false)
+    for (const name of [...REFUSED.keys(), ...LOOPBACK_ONLY.keys(), ...GUEST_REFUSED.keys()]) {
+      const [method, path] = name.split(' ') as [string, string]
+      expect(guestRouteAllowed(method, path.replace(/:[A-Za-z]+/g, 'x')), name).toBe(false)
+    }
+    // static files, as for the owner's Macs
+    expect(guestRouteAllowed('GET', '/index.html')).toBe(true)
+    expect(guestRouteAllowed('POST', '/index.html')).toBe(false)
+    expect(guestRouteAllowed('GET', '/api/items')).toBe(true)
+    expect(guestRouteAllowed('POST', '/api/items/x/reply')).toBe(true)
+    expect(guestRouteAllowed('POST', '/api/items//reply')).toBe(false)
+  })
+})
 
 describe('REMOTE_ROUTES', () => {
   let db: Database.Database
@@ -252,7 +316,9 @@ describe('the remote app', () => {
     expect(server).toContain([
       'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })',
       "remoteApp.get('/*', staticFiles('./public'))",
-      'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() } })',
+      '// #701: a guest\'s requests are answered by a viewer scoped to its projects, with no owner token, mesh or',
+      '// shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)',
+      'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects }) })',
     ].join('\n'))
     // Hono copies the routes when the entry wraps the app: anything added to it later is never served
     expect(server.match(/\bremoteApp\b/g)).toHaveLength(3)

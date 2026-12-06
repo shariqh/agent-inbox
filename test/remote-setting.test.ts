@@ -126,7 +126,7 @@ describe('readRemoteSetting: the file', () => {
   it('keeps unknown fields out of the result and ignores them', () => {
     const read = readValue(setting(4320, [], { future: { on: true } }))
     expect(read.ok).toBe(true)
-    if (read.ok) expect(Object.keys(read.setting).sort()).toEqual(['devices', 'enabled', 'host', 'logins', 'port', 'viewerPort'])
+    if (read.ok) expect(Object.keys(read.setting).sort()).toEqual(['devices', 'enabled', 'guests', 'host', 'logins', 'port', 'viewerPort'])
   })
 })
 

@@ -2249,7 +2249,7 @@ function normalizeTranscript(f: Fixture, text: string): string {
   for (const [from, to] of [[stableNode, '<NODE>'], [node, '<NODE>'], [realDir(f.home), '<HOME>'], [f.home, '<HOME>'], [REPO, '<REPO>']] as const) {
     out = out.split(from).join(to)
   }
-  return out.replace(/\.bak\.\d{14}\.\d+(\.\d+)?/g, '.bak.<TS>.<PID>')
+  return out.replace(/\.bak\.\d{14}\.[A-Za-z0-9]+(\.\d+)?/g, '.bak.<TS>.<PID>')
 }
 
 function describeFile(path: string): string {
@@ -4328,7 +4328,7 @@ exec "${process.execPath}" "$@"
       expect(applied.code, applied.err).toBe(0)
       const [backup, ...more] = backupsOf(f)
       expect(more).toEqual([])
-      expect(backup).toMatch(/^opencode\.json\.bak\.\d{14}\.\d+$/)
+      expect(backup).toMatch(/^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/)
       expect(readFileSync(join(opencodeDir(f), backup!), 'utf8')).toBe(REAL_SHAPE)
       expect(applied.err).toContain(`backed up → ${join(opencodeDir(f), backup!)}\n`)
       const { opencodeConfigFiles } = await import('../scripts/opencode-config.mjs')
@@ -4449,46 +4449,57 @@ describe('the OpenCode installer follow-ups (#715)', () => {
     expect(statSync(opencodeFile(f)).mode & 0o777).toBe(0o644)
   })
 
-  describe('the dated copy of the config (round 1 of the #720 review)', () => {
+  describe('the dated copy of the config (rounds 1 and 2 of the #720 review)', () => {
     const backups = (f: Fixture): string[] => readdirSync(opencodeDir(f)).filter((name) => name.includes('.bak.'))
+    const realMktemp = '/usr/bin/mktemp'
 
-    // a directory default ACL can override the umask, so the copy must be made private by chmod, and checked, before it holds any byte
-    it('is not written when it cannot be made private, and the run still succeeds with a warning', () => {
+    // mktemp makes a new regular file at 0600 under a name nobody holds, so nothing at a predictable name matters
+    it('is a fresh file at 0600 from the moment it exists, whatever sits at a name the installer might guess', () => {
+      const f = pinned()
+      const dir = opencodeDir(f)
+      seed(opencodeFile(f), REAL_SHAPE, 0o644)
+      writeFileSync(join(f.fakebin, 'mktemp'), `#!/bin/sh
+out="$(${realMktemp} "$@")" || exit
+case "$out" in *.bak.*) ls -ld "$out" > "$INSTALL_STATE/bak-at-creation" ;; esac
+echo "$out"
+`)
+      chmodSync(join(f.fakebin, 'mktemp'), 0o755)
+      // a pipe, which no reader opens, at every name the old scheme could pick
+      writeFileSync(join(f.fakebin, 'date'), `#!/bin/sh
+case "$1" in +%Y%m%d%H%M%S) ;; *) exec /bin/date "$@" ;; esac
+stamp=20260101000000
+for p in "$PPID" "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; do [ -n "$p" ] && /usr/bin/mkfifo "${dir}/opencode.json.bak.$stamp.$p" 2>/dev/null; done
+echo $stamp
+`)
+      chmodSync(join(f.fakebin, 'date'), 0o755)
+
+      const result = spawnSync('bash', [SCRIPT, '--apply', '--target', 'opencode'], { encoding: 'utf8', env: f.env, timeout: 60_000 })
+
+      expect(result.status, result.stderr).toBe(0)
+      const names = backups(f)
+      const fifos = names.filter((name) => lstatSync(join(dir, name)).isFIFO())
+      const regular = names.filter((name) => lstatSync(join(dir, name)).isFile())
+      expect(fifos.length).toBeGreaterThanOrEqual(1)
+      expect(regular).toHaveLength(1)
+      expect(regular[0]).toMatch(/^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/)
+      expect(readFileSync(join(dir, regular[0]!), 'utf8')).toBe(REAL_SHAPE)
+      expect(statSync(join(dir, regular[0]!)).mode & 0o777).toBe(0o600)
+      expect(readFileSync(join(f.state, 'bak-at-creation'), 'utf8')).toMatch(/^-rw-------[@.]? /)
+      expect(result.stderr).toContain(`backed up → ${join(dir, regular[0]!)}\n`)
+    })
+
+    it('is skipped with a warning when no private file can be made, and the run still succeeds', () => {
       const f = pinned()
       seed(opencodeFile(f), REAL_SHAPE, 0o644)
-      writeFileSync(join(f.fakebin, 'chmod'), '#!/bin/sh\ncase "$*" in *.bak.*) exit 0 ;; esac\nexec /bin/chmod "$@"\n')
-      chmodSync(join(f.fakebin, 'chmod'), 0o755)
+      writeFileSync(join(f.fakebin, 'mktemp'), `#!/bin/sh\ncase "$*" in *.bak.*) exit 1 ;; esac\nexec ${realMktemp} "$@"\n`)
+      chmodSync(join(f.fakebin, 'mktemp'), 0o755)
 
       const result = run(f, ['--apply', '--target', 'opencode'])
 
       expect(result.code, result.err).toBe(0)
       expect(result.err).toContain('install-agents: warning: could not make a private copy of the opencode config; no backup was written\n')
       expect(readJson(opencodeFile(f)).mcp!.servers!['agent-inbox']).toEqual(entryFor(f))
-      for (const name of backups(f)) expect(readFileSync(join(opencodeDir(f), name), 'utf8')).toBe('')
-      expect(backups(f).filter((name) => readFileSync(join(opencodeDir(f), name), 'utf8') !== '')).toEqual([])
-    })
-
-    it('never overwrites a file already at its name', () => {
-      const f = pinned()
-      const dir = opencodeDir(f)
-      seed(opencodeFile(f), REAL_SHAPE, 0o644)
-      // the stamp is fixed and both candidates for the installer's pid exist before it picks a name
-      writeFileSync(join(f.fakebin, 'date'), `#!/bin/sh
-case "$1" in +%Y%m%d%H%M%S) ;; *) exec /bin/date "$@" ;; esac
-stamp=20260101000000
-for p in "$PPID" "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; do [ -n "$p" ] && echo theirs > "${dir}/opencode.json.bak.$stamp.$p"; done
-echo $stamp
-`)
-      chmodSync(join(f.fakebin, 'date'), 0o755)
-
-      const result = run(f, ['--apply', '--target', 'opencode'])
-
-      expect(result.code, result.err).toBe(0)
-      const names = backups(f).filter((name) => name.startsWith('opencode.json.bak.'))
-      const contents = names.map((name) => readFileSync(join(dir, name), 'utf8'))
-      expect(contents.filter((text) => text === 'theirs\n').length).toBeGreaterThanOrEqual(1)
-      expect(contents.filter((text) => text === REAL_SHAPE)).toHaveLength(1)
-      expect(statSync(join(dir, names[contents.indexOf(REAL_SHAPE)]!)).mode & 0o777).toBe(0o600)
+      expect(backups(f)).toEqual([])
     })
   })
 

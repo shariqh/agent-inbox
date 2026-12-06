@@ -763,27 +763,6 @@ OPENCODE_WARNING=""
 opencode_warn() {
   [ -z "$1" ] || OPENCODE_WARNING="install-agents: $1"
 }
-# Copies $1 to a new file named $2 (or $2.1, $2.2, ...) that only its owner can read, and prints its name.
-# The file is created exclusively, made 0600 and checked (mode, and no access control list, which on Linux a
-# directory's default ACL can add whatever the umask says) while it is still empty; if it cannot be made
-# private it is removed and nothing is written, so the config never lands in a readable file.
-private_copy() {
-  local source="$1" dest="$2" suffix=0 name listing
-  name="$dest"
-  until (set -o noclobber; : > "$name") 2>/dev/null; do
-    suffix=$((suffix + 1))
-    [ "$suffix" -le 20 ] || return 1
-    name="$dest.$suffix"
-  done
-  if chmod 600 "$name" 2>/dev/null && listing="$(ls -ld "$name" 2>/dev/null)" &&
-      [ "${listing:0:10}" = "-rw-------" ] && [ "${listing:10:1}" != "+" ] && opencode_refuse_acl "$name" &&
-      cat "$source" > "$name"; then
-    echo "$name"
-    return 0
-  fi
-  rm -f "$name"
-  return 1
-}
 register_opencode() {
   local code err state=absent ownership expect=(--expect-absent)
   if [ -e "$OPENCODE_FILE" ] || [ -L "$OPENCODE_FILE" ]; then
@@ -2010,9 +1989,13 @@ if [ -n "$OPENCODE_DONE" ]; then
   [ -z "$OPENCODE_WARNING" ] || echo "$OPENCODE_WARNING" >&2
   # one dated copy for the person, beside the file, when this run changed it
   if [ -f "$WORK/opencode.snapshot" ] && ! cmp -s "$OPENCODE_FILE" "$WORK/opencode.snapshot"; then
-    if backup="$(private_copy "$WORK/opencode.snapshot" "$OPENCODE_FILE.bak.$(date +%Y%m%d%H%M%S).$$")"; then
+    # mktemp makes a new regular file at 0600 under a name nobody holds, so the config is never in a readable file
+    if backup="$(mktemp "$OPENCODE_FILE.bak.$(date +%Y%m%d%H%M%S).XXXXXX" 2>/dev/null)" &&
+        cat "$WORK/opencode.snapshot" > "$backup" && [ -f "$backup" ] && [ ! -L "$backup" ] &&
+        [ "$(ls -ld "$backup" | cut -c1-10)" = "-rw-------" ] && opencode_refuse_acl "$backup"; then
       echo "backed up → $backup" >&2
     else
+      [ -z "$backup" ] || rm -f "$backup"
       echo "install-agents: warning: could not make a private copy of the opencode config; no backup was written" >&2
     fi
   fi

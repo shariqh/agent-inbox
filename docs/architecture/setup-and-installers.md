@@ -199,12 +199,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     `--expect <copy>` or `--expect-absent` and refuses a file that no longer matches. A refusal or failure
     there has written nothing to the config, and `rollback_transaction` undoes the other hosts as before;
     anything failing earlier never reaches the helper's edit. After the transaction ends, a config the run
-    changed gets one dated copy beside it, `opencode.json.bak.<time>.<pid>` (like the instruction backups),
-    since the config can hold other servers' tokens, it is created exclusively (never over a file already at
-    the name; a numbered name is tried instead), made 0600 by `chmod` and checked (mode 0600, no ACL) while still
-    empty, and only then written, because a directory's default ACL can override a umask; a copy that cannot be
-    made private is removed unwritten, with `install-agents: warning: could not make a private copy of the
-    opencode config; no backup was written`, and the run still succeeds;
+    changed gets one dated copy beside it, `opencode.json.bak.<time>.<random>`,
+    since the config can hold other servers' tokens, it is made with `mktemp`
+    (`opencode.json.bak.<time>.XXXXXX`), which creates a new regular file at 0600 under a name nobody holds, so
+    nothing at a guessable name (a file, or a pipe) is touched. The snapshot is written through one redirection,
+    and the file is then checked: a regular file, not a link, mode 0600, no ACL. If `mktemp` fails or the check
+    does, the file (ours alone) is removed and `install-agents: warning: could not make a private copy of the
+    opencode config; no backup was written` is printed; the run still succeeds, and the installer never falls
+    back to a predictable name;
     opencode 2.4.5 loads only `opencode.json` and `opencode.jsonc` there (`names` in
     `packages/core/src/config/discovery.ts`), and the prune reader lists only those names too.
     **What remains** after those checks, exactly:

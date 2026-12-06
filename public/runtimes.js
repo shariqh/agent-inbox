@@ -40,21 +40,35 @@ export function runtimesAction(runtimes) {
   }
 }
 
+// The runtime folder, or a folder in it, that Setup could not read (#708): a list that may be short is
+// never shown as a healthy empty one. The path and the words come from the viewer (its fixed phrases).
+function incompleteNote(runtimes) {
+  const { incomplete } = runtimes
+  if (!incomplete || typeof incomplete !== 'object' || Array.isArray(incomplete)) return null
+  const { file, reason, count } = incomplete
+  const lead = "Setup couldn't read all of the runtimes folder, so this list may be missing some."
+  const rest = Number.isInteger(count) && count > 1 ? ` (and ${count - 1} more)` : ''
+  return typeof file === 'string' && file && typeof reason === 'string' && reason ? `${lead} ${file} ${reason}${rest}.` : lead
+}
+
 /**
  * What the block says when it offers no button for unused runtimes, or null:
  * a host config that proves nothing (and why), a window that may not run
- * Setup, or a build whose Setup cannot run the prune.
+ * Setup, or a build whose Setup cannot run the prune. Whatever Setup could not
+ * read in the runtimes folder is said beside it, button or not.
  */
 export function runtimesNote(runtimes, canRun) {
   if (!runtimes || typeof runtimes !== 'object') return null
+  const incomplete = incompleteNote(runtimes)
+  const join = (note) => (incomplete ? [note, incomplete].filter(Boolean).join(' ') : note)
   if (runtimes.state === 'unknown') {
     const lead = "Setup can't tell which runtimes are in use, so it removes none."
     const { unreadable: file, reason } = runtimes
-    return typeof file === 'string' && file && typeof reason === 'string' && reason ? `${lead} ${file} ${reason}.` : lead
+    return join(typeof file === 'string' && file && typeof reason === 'string' && reason ? `${lead} ${file} ${reason}.` : lead)
   }
-  if (!entriesOf(runtimes).some((e) => e.status === 'unused')) return null
+  if (!entriesOf(runtimes).some((e) => e.status === 'unused')) return join(null)
   if (runtimes.removable !== true) {
-    return 'Only the released app removes old runtimes; docs/INSTALL.md says how to from a terminal.'
+    return join('Only the released app removes old runtimes; docs/INSTALL.md says how to from a terminal.')
   }
-  return canRun ? null : 'Remove them in the Agent Inbox app.'
+  return join(canRun ? null : 'Remove them in the Agent Inbox app.')
 }

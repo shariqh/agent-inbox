@@ -61,6 +61,12 @@ export interface RuntimeInventory {
   unreadable?: string
   /** why, in the prune's own words: "is not valid JSON" */
   reason?: string
+  /**
+   * The runtime folder, or one folder in it, could not be read (#708), so `entries` may be missing runtimes:
+   * the first such path, under `~/` when it is in the home folder, why in fixed words, and how many there are.
+   * Absent when everything was read. Nothing is offered for what was not read.
+   */
+  incomplete?: { file: string; reason: string; count: number }
   entries: RuntimeEntry[]
 }
 
@@ -740,17 +746,24 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
   let names: string[]
   try {
     names = readdirSync(runtimeRoot).sort()
-  } catch {
-    return { state: 'ok', entries: [] }
+  } catch (err) {
+    // a root that is not there holds no runtimes; one that cannot be read is not an empty one
+    const link = errorCode(err) === 'ENOENT' ? danglingLink(runtimeRoot) : null
+    if (errorCode(err) === 'ENOENT' && link === null) return { state: 'ok', entries: [] }
+    const reason = link === null ? unreadable(err) : `cannot be read: ${shown(link, home)} is a symlink to something that is not there`
+    return { state: 'ok', incomplete: { file: shown(runtimeRoot, home), reason, count: 1 }, entries: [] }
   }
   const entries: RuntimeEntry[] = []
+  const unread: Array<{ file: string; reason: string }> = []
   const candidates: Array<{ runtimeId: string; dir: string; measured: RuntimeMeasure }> = []
   for (const name of names) {
     if (name.startsWith('.')) continue
     const dir = join(runtimeRoot, name)
     try {
       if (!lstatSync(dir).isDirectory()) continue
-    } catch {
+    } catch (err) {
+      // gone since the listing is nothing to list; any other failure is a folder this cannot tell about
+      if (errorCode(err) !== 'ENOENT') unread.push({ file: shown(dir, home), reason: unreadable(err) })
       continue
     }
     const measured = measure(dir, name, false)
@@ -779,7 +792,8 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
     entries.push({ ...base, status: intact ? 'unused' : 'changed', usedBy })
   }
   entries.sort((a, b) => (a.runtimeId < b.runtimeId ? -1 : a.runtimeId > b.runtimeId ? 1 : 0))
+  const incomplete = unread.length > 0 ? { incomplete: { ...unread[0]!, count: unread.length } } : {}
   return 'unreadable' in scan
-    ? { state: 'unknown', unreadable: shown(scan.unreadable, home), reason: scan.reason, entries }
-    : { state: 'ok', entries }
+    ? { state: 'unknown', unreadable: shown(scan.unreadable, home), reason: scan.reason, ...incomplete, entries }
+    : { state: 'ok', ...incomplete, entries }
 }

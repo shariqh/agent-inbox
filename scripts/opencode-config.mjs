@@ -219,6 +219,12 @@ export function parseJsonc(raw) {
 
 const VARIABLE = /\{(?:env|file):/
 
+/** Does a launcher's `command` or `cwd` hold an {env:} or {file:} variable, which opencode substitutes before it reads it? */
+export function opencodeLauncherVariable(launcher) {
+  const command = Array.isArray(launcher.command) ? launcher.command : [launcher.command]
+  return [...command, launcher.cwd].some((text) => typeof text === 'string' && VARIABLE.test(text))
+}
+
 /** Is `item` written as a relative path: `./x`, `../x`, `.`, `..`, or (an executable) any name with a slash? */
 function relativePath(item, executable) {
   if (isAbsolute(item) || item.startsWith('~/')) return false
@@ -237,7 +243,7 @@ export function opencodeLauncherPaths(launcher) {
   const command = Array.isArray(launcher.command) ? launcher.command : [launcher.command]
   const items = command.filter((item) => typeof item === 'string')
   const cwd = typeof launcher.cwd === 'string' ? launcher.cwd : null
-  if ([...items, ...(cwd === null ? [] : [cwd])].some((text) => VARIABLE.test(text))) {
+  if (opencodeLauncherVariable(launcher)) {
     return { problem: 'starts its command through an {env:} or {file:} variable, which cannot be resolved' }
   }
   if (cwd !== null && isAbsolute(cwd)) return { paths: items.filter((item) => !isAbsolute(item)).map((item) => resolve(cwd, item)) }
@@ -266,6 +272,9 @@ class Refusal extends Error {}
  * server's project comes from) and no `pool`.
  */
 export function opencodeEntry(node, entry) {
+  if (opencodeLauncherVariable({ command: [node, entry] })) {
+    throw new Refusal('the Node or MCP server path contains an {env:} or {file:} variable, which opencode would substitute; use a path without one')
+  }
   return { type: 'local', command: [node, entry], codemode: false, protocol: 'legacy' }
 }
 
@@ -365,13 +374,21 @@ export function opencodeWriteTarget(home, env = process.env) {
   return { file: holders[0] ?? first ?? join(directory, OPENCODE_CONFIG_NAMES[0]), directory }
 }
 
-/** `absent` or `present`: does the config file at `file` define the server? A missing file defines none. */
-export function opencodeServerState(file) {
+/**
+ * `absent` or `present`: does the config file at `file` define the server? A missing file defines none.
+ * With `forRemoval`, an entry whose launcher holds an {env:} or {file:} variable is refused: it cannot be told from another server's.
+ */
+export function opencodeServerState(file, forRemoval = false) {
   const seen = inspect(file)
   if (seen.missing) return 'absent'
   if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
-  const defined = definition(parseObject(file, seen.text))
+  const config = parseObject(file, seen.text)
+  const defined = definition(config)
   if (defined.legacy) refuseLegacy(file)
+  const launcher = defined.current ? config.mcp.servers[OPENCODE_SERVER] : undefined
+  if (forRemoval && isPlainObject(launcher) && opencodeLauncherVariable(launcher)) {
+    throw new Refusal(`${file} has an agent-inbox entry that starts its command through an {env:} or {file:} variable, which cannot be resolved, so it cannot be told from another server's; remove it by hand, then run again`)
+  }
   return defined.current ? 'present' : 'absent'
 }
 
@@ -580,7 +597,12 @@ function writeAtomic(file, text, seen) {
       } catch (err) {
         throw err?.code === 'EEXIST' ? fail('changed while it was being edited; run again') : err
       }
-      unlinkSync(temp)
+      try {
+        unlinkSync(temp)
+      } catch {
+        // published: the leftover is a warning, never a failed publish
+        process.stderr.write(`warning: ${file} was written, but ${temp} could not be removed\n`)
+      }
     } else {
       const now = inspect(file)
       if (now.text !== seen.text || ['ino', 'dev', 'mode', 'uid', 'gid'].some((key) => now.stat[key] !== seen.stat[key])) throw fail('changed while it was being edited; run again')
@@ -640,13 +662,13 @@ export function removeOpencodeServer(file, expected) {
 }
 
 const STATE_PRESENT = 10
-const USAGE = 'usage: opencode-config.mjs <locate --home|state --file|set --file --node --entry [--expect-absent|--expect <snapshot>]|remove --file [--expect <snapshot>]|show --node --entry>'
+const USAGE = 'usage: opencode-config.mjs <locate --home|state --file [--removal]|set --file --node --entry [--expect-absent|--expect <snapshot>]|remove --file [--expect <snapshot>]|show --node --entry>'
 
 function runCommand(argv, env) {
   const [command, ...rest] = argv
   let values
   try {
-    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, expect: { type: 'string' }, 'expect-absent': { type: 'boolean' } } }).values
+    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, expect: { type: 'string' }, 'expect-absent': { type: 'boolean' }, removal: { type: 'boolean' } } }).values
   } catch {
     throw new TypeError(USAGE)
   }
@@ -660,7 +682,7 @@ function runCommand(argv, env) {
       process.stdout.write(`${opencodeWriteTarget(need('home'), env).file}\n`)
       return 0
     case 'state':
-      return opencodeServerState(need('file')) === 'present' ? STATE_PRESENT : 0
+      return opencodeServerState(need('file'), values.removal === true) === 'present' ? STATE_PRESENT : 0
     case 'set':
       setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')), expected)
       return 0

@@ -24,6 +24,8 @@ export interface RowItem {
   action_agent?: string | null
   watch_stopped_at?: string | null
   watch_stopped_until?: string | null
+  /** issue #704 — an item: when a watcher's contract was issued for it. */
+  watch_issued_at?: string | null
   action_owner?: 'decision' | 'task' | 'approval' | null
   impact?: string
   next_after?: string
@@ -56,6 +58,8 @@ export interface RowRow {
   action_agent?: string | null
   watch_stopped_at?: string | null
   watch_stopped_until?: string | null
+  /** issue #704 — a row: the action version a watcher's contract was issued for. */
+  watch_issued_version?: number | null
   action_owner?: 'decision' | 'task' | 'approval' | null
   impact?: string
   next_after?: string
@@ -172,7 +176,7 @@ export function rowStarOption(model: RowModel, item: RowItem): RowOption | null
 export function stagedLabel(staged: { label: string }): string
 export function undoRefusal(item: RowItem, nowMs: number): string | null
 export function handledUndoRefusal(row: RowRow, nowMs: number): string | null
-/** Whether this agent's session runs the answer watcher a stop talks about (Copilot CLI, opencode). */
-export function runsAnswerWatcher(agent: string | null | undefined): boolean
+/** Whether the session that raised this ask runs the answer watcher a stop talks about (Copilot CLI; opencode when a contract was issued for the ask). */
+export function runsAnswerWatcher(ask: { action_agent?: string | null; action_version?: number; watch_issued_at?: string | null; watch_issued_version?: number | null } | null | undefined): boolean
 export function rowPickup(row: RowRow): { pickedUp: boolean; pickedUpAt: string | null; pickedUpBy: string }
 export function repliedEntries(items: RowItem[], nowMs: number, liveSessionIds: Set<string>): Entry[]

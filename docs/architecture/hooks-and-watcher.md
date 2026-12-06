@@ -119,8 +119,15 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   asks for the same reason. Differences from Copilot: opencode runs every MCP server under
   one shared background service, so the watcher's completion reaches a session whose terminal
   is closed, and a presence row carries no tmux pane or desk for opencode (the pane the
-  server inherited is the service's, not the session's). Pinned in `test/copilot-watch.test.ts`
-  and `test/mcp.integration.test.ts`.
+  server inherited is the service's, not the session's; a row the 2-second fallback wrote
+  before the handshake named the client has its pane cleared at registration). Every contract
+  names the database by an absolute path: a relative `AGENT_INBOX_DB` means the server's
+  folder, and the host runs the watcher in its own, so it would open another database (an
+  absolute path is passed as it is, for both hosts). The server also records that it issued a
+  contract for an ask (`items.watch_issued_at`, `board_rows.watch_issued_version` = the action
+  version), never in an agent read, and the viewer draws the wait-stop control for an opencode
+  ask only with it: an older server stored `action_agent: 'opencode'` and issued none. Pinned
+  in `test/copilot-watch.test.ts`, `test/watch-issued.test.ts` and `test/mcp.integration.test.ts`.
 - **Every Copilot launch contract carries a fresh `shell_id` (issue #489).** Copilot CLI
   refuses a detached launch whose `shellId` an earlier command used, even one that has
   finished and been read, until `stop_bash` frees it. So `freshShellId` in `src/watch.ts`

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import type { ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
@@ -526,6 +527,53 @@ describe('mcp round-trip', () => {
       db.close()
       await opencode.client.close()
       await claude.client.close()
+    }
+  }, 90000)
+
+  // #704 review: a relative AGENT_INBOX_DB means the server's folder. The host runs the watcher in
+  // its shell's folder, which opencode may have in another workspace: there the same relative path
+  // named another database, and the watcher answered "closed" (0) or "server ended" (4) at once.
+  it.each(['copilot', 'opencode'])('a %s watcher opens the server\'s database when AGENT_INBOX_DB is relative and the shell is elsewhere', async (name) => {
+    const serverDir = realpathSync(scratchDir('mcp-relative-db-server-'))
+    const shellDir = scratchDir('mcp-relative-db-shell-')
+    const client = new Client({ name, version: '1.0.0' })
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', pathToFileURL(join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href, join(REPO_ROOT, 'src', 'mcp-server.ts')],
+      cwd: serverDir,
+      env: { ...process.env, AGENT_INBOX_DB: 'inbox.db' } as Record<string, string>,
+    }))
+    const db = openDb(join(serverDir, 'inbox.db'))
+    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: tool, arguments: args })
+      expect(result.isError, JSON.stringify(result)).not.toBe(true)
+      return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
+    }
+    const run = (command: string) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, AGENT_INBOX_WATCH_TIMEOUT_MS: '1000', AGENT_INBOX_WATCH_POLL_MS: '100' }
+      delete env['AGENT_INBOX_DB']
+      return spawnSync(command, { shell: true, cwd: shellDir, encoding: 'utf8', env, timeout: 30000 })
+    }
+    try {
+      await call('register', { project: 'relative-db' })
+      const question = await call('flag', { kind: 'question', title: 'which storage?', ...QUESTION_SHAPE })
+      expect(question.watch.shell_command).toContain(`'${join(serverDir, 'inbox.db')}'`)
+      // still unanswered: it waits (the forced 1 s timeout, 124), it does not find "no such question" (0)
+      const waiting = run(question.watch.shell_command)
+      expect(waiting.status, waiting.stdout + waiting.stderr).toBe(124)
+      expect(replyItem(db, question.id, 'SQLite').ok).toBe(true)
+      const answered = run(question.watch.shell_command)
+      expect(answered.status, answered.stdout + answered.stderr).toBe(0)
+      expect(answered.stdout).toContain('reply ready')
+
+      // the session's server is live in the server's database, so the message watcher waits too (124), not ends (4)
+      const idle = await call('pending')
+      const message = run(idle.message_watch.shell_command)
+      expect(message.status, message.stdout + message.stderr).toBe(124)
+      expect(existsSync(join(shellDir, 'inbox.db'))).toBe(false)
+    } finally {
+      db.close()
+      await client.close()
     }
   }, 90000)
 

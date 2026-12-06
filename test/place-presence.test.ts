@@ -91,6 +91,34 @@ describe('the server writes its place through the readers it is given', () => {
     for (const key of ['pane', 'desk', 'remote_session']) expect(Object.keys(now)).not.toContain(key)
   })
 
+  it('clears the pane a row got from the 2-second fallback, when a slow handshake then shows an opencode client (#704)', async () => {
+    const events: EventEmitter = process
+    for (const signal of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+      const before = events.listeners(signal)
+      cleanups.push(() => {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      })
+    }
+    const db = openDb(join(scratchDir('place-presence-'), 'inbox.db'))
+    cleanups.push(() => db.close())
+    const server = buildMcpServer(db, process.cwd(), { place: { place: { machine: 'testbox', pane: '%9' }, desk: async () => 'service-desk', remoteSession: () => null } })
+    // no client yet: the fallback timer registers a row of an unknown agent, with the service's pane
+    const early = await waitUntil(() => listActivity(db)[0], 'the fallback presence row', 5000)
+    expect(early).toMatchObject({ agent: 'unknown', pane: '%9' })
+    const client = new Client({ name: 'opencode', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    cleanups.push(() => { void client.close() })
+    const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the opencode row')
+    expect(row.machine).toBe('testbox')
+    for (const key of ['pane', 'desk']) expect(Object.keys(row)).not.toContain(key)
+    await client.callTool({ name: 'status', arguments: { doing: 'Working' } })
+    expect(Object.keys(listActivity(db).find((r) => r.agent === 'opencode')!)).not.toContain('pane')
+  })
+
   it('reads the Remote Control id of its host process for a Claude Code client', async () => {
     const remoteSession = vi.fn(() => 'session_abc')
     const { db } = await connect('claude-code', { place: {}, desk: async () => null, remoteSession })

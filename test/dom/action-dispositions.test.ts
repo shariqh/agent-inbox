@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import {
   advanceBoardRow, annotateBoardRow, answerItem, getBoard, getItem, insertItem, listItems, markAnnotationDelivered,
-  markReplySeen, openDb, replyItem, stopBoardRowWatch, stopItemWatch, updateBoardRow, upsertBoard,
+  markItemWatchIssued, markReplySeen, markRowWatchIssued, openDb, replyItem, stopBoardRowWatch, stopItemWatch, updateBoardRow, upsertBoard,
 } from '../../src/store.js'
 import {
   answerInput, badgeCount, bootApp, buttonLabelled, click, freshDb, row, rowTitles,
@@ -411,6 +411,9 @@ describe('the human stops an agent from waiting (#217)', () => {
     const board = getBoard(d, 'alpha', 'Release')!
     const rowId = board.rows[0]!.id
     expect(getItem(d, id)!.action_agent).toBe('opencode')
+    // the server issued a watcher's contract for each, as the MCP server does
+    expect(markItemWatchIssued(d, id)).toBe(true)
+    expect(markRowWatchIssued(d, rowId, 1)).toBe(true)
     await bootApp(d)
 
     click(row(id))
@@ -429,6 +432,34 @@ describe('the human stops an agent from waiting (#217)', () => {
     await settle()
     expect(Date.parse(getBoard(d, 'alpha', 'Release')!.rows[0]!.watch_stopped_until!)).toBeGreaterThanOrEqual(clicked + 60 * 60_000)
     expect(stopNote(rowId)).toBe('Agent waits quietly · 1h left · answering still wakes it')
+  })
+
+  it('draws no stop control or quiet note on an opencode ask an older server raised, which issued no watcher (#704)', async () => {
+    const d = open()
+    const OPENCODE = { ...AGENT, agent: 'opencode' } as const
+    const id = insertItem(d, {
+      ...OPENCODE, kind: 'question', title: 'Approve the release?', detail: 'The build is ready.',
+      next_step: 'Approve or hold the release.', action_owner: 'approval', impact: 'Ships 1.4.',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }],
+    })
+    upsertBoard(d, { ...OPENCODE, title: 'Release', rows: [ask('Install')] })
+    const rowId = getBoard(d, 'alpha', 'Release')!.rows[0]!.id
+    // a stored quiet deferral, as the human could have made it before the server ran a watcher
+    const until = new Date(Date.now() + 3 * 60 * 60_000).toISOString()
+    d.prepare(`UPDATE items SET watch_stopped_at = ?, watch_stopped_until = ? WHERE id = ?`).run(new Date().toISOString(), until, id)
+    d.prepare(`UPDATE board_rows SET watch_stopped_at = ?, watch_stopped_until = ? WHERE id = ?`).run(new Date().toISOString(), until, rowId)
+    expect(getItem(d, id)).toMatchObject({ action_agent: 'opencode', watch_issued_at: null })
+    await bootApp(d)
+
+    click(row(id))
+    await settle()
+    expect(row(id)?.querySelector('.disposition-menu')).not.toBeNull()
+    expect(waitMenu(id)).toBeNull()
+    expect(stopNote(id)).toBeNull()
+    click(row(rowId))
+    await settle()
+    expect(waitMenu(rowId)).toBeNull()
+    expect(stopNote(rowId)).toBeNull()
   })
 
   it('draws no stop control for an agent that runs no answer watcher', async () => {

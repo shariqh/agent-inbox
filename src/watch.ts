@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   defaultDbPath, getActiveBoardRow, getItem, holdMessageWatch, listOpenMessages, liveSessionServer, releaseMessageWatch,
@@ -244,7 +245,12 @@ function watchCommand(args: (dbPath: string) => string[], options: WatchLaunchOp
   const execPath = options.execPath ?? process.execPath
   const execArgv = options.execArgv ?? process.execArgv
   const moduleUrl = options.moduleUrl ?? import.meta.url
-  const dbPath = options.dbPath ?? defaultDbPath()
+  // A relative path (AGENT_INBOX_DB) means this server's working directory, not
+  // the shell's the host runs the watcher in: that one may be another workspace,
+  // where the watcher would open, or create, a different database. An absolute
+  // path is passed as it is.
+  const configured = options.dbPath ?? defaultDbPath()
+  const dbPath = isAbsolute(configured) ? configured : resolve(configured)
   const modulePath = fileURLToPath(moduleUrl)
   const sourceEntry = new URL('./watch-cli.ts', moduleUrl)
   const builtEntry = new URL('./watch-cli.js', moduleUrl)

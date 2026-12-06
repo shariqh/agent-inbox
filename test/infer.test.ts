@@ -58,6 +58,10 @@ describe('inferAgent', () => {
     expect(inferAgent('opencode-claude')).toBe('opencode')
     expect(inferAgent('opencode-copilot')).toBe('opencode')
     expect(OPENCODE_AGENT).toBe('opencode')
+    for (const name of ['opencode_cli', 'opencode/2.4.5', 'OpenCode .x', 'opencode.dev']) expect(inferAgent(name)).toBe('opencode')
+    // a longer word is not opencode: it falls through to the rules below
+    expect(inferAgent('opencoder')).toBe('opencoder')
+    expect(inferAgent('opencoder-claude')).toBe('claude-code')
     expect(inferAgent('not-opencode')).toBe('not-opencode')
   })
   it('passes through an unknown name, and defaults when absent', () => {

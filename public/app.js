@@ -5049,7 +5049,7 @@ const WAIT_STOP_DEFERRALS = [
 ]
 
 function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop = null, press = null } = {}) {
-  if (!runsAnswerWatcher(ask.action_agent)) return null
+  if (!runsAnswerWatcher(ask)) return null
   const note = (text) => {
     const el = document.createElement('div')
     el.className = 'wait-stop-note'

@@ -4,7 +4,7 @@ import type { InitializeRequest, InitializeResult } from '@modelcontextprotocol/
 import { z } from 'zod'
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { insertItem, isHandoffInput, resolveItem, listPending, markReplySeen, markItemAnnotationDelivered, answerItem, upsertBoard, updateBoardRow, advanceBoardRow, findBoard, archiveBoard, getBoard, getBoardByTitle, listBoards, markBoardRead, markAnnotationDelivered, markHandledDelivered, listPendingRows, upsertActivity, endActivity, touchActivity, recordActivityCall, listIssueSnapshots, listSourceLinks, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, getItem, isDrivenSession, messageWatchRunning, listSharedFilesFor } from './store.js'
+import { insertItem, isHandoffInput, markItemWatchIssued, markRowWatchIssued, resolveItem, listPending, markReplySeen, markItemAnnotationDelivered, answerItem, upsertBoard, updateBoardRow, advanceBoardRow, findBoard, archiveBoard, getBoard, getBoardByTitle, listBoards, markBoardRead, markAnnotationDelivered, markHandledDelivered, listPendingRows, upsertActivity, endActivity, touchActivity, recordActivityCall, listIssueSnapshots, listSourceLinks, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, getItem, isDrivenSession, messageWatchRunning, listSharedFilesFor } from './store.js'
 import { isReservedProject } from '../public/reserved-projects.js'
 import type { ActionOwner, BoardRow, BoardWithRows, IssueLink, QuestionOption } from './store.js'
 import { makeContextLedger, deliverContext, shapeBoard, summariseBoard, rowKey, itemKey, agentItem, withSharedFiles } from './shape.js'
@@ -198,13 +198,16 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     }),
     // The first reading is made before the handshake names the client, so an
     // opencode session's desk, read from the service's pane, is dropped here.
-    (live) => setActivityPlace(db, sessionId, isOpencode() ? { ...live, desk: null } : live),
+    (live) => setActivityPlace(db, sessionId, isOpencode() ? { ...live, desk: null, pane: null } : live),
   )
   let placeKnowsAgent = false
   const registerPresence = (): void => {
     try {
       const s = scope.get(clientName())
       upsertActivity(db, { session: sessionId, project: s.project, stream: s.stream, agent: s.agent, doing: 'open', idle: true, claim: false, ...build, ...host(), ...place() })
+      // A row written before the handshake named the client (the 2-second fallback) holds the
+      // pane the server inherited, and the upsert keeps a pane it is not given: clear it.
+      if (isOpencode()) setActivityPlace(db, sessionId, { pane: null, desk: null })
       // a reading made before the row existed is written now; and once the agent is known to be
       // Claude Code, its live file is read at once instead of 30 seconds on
       placeRefresh.flush()
@@ -254,7 +257,16 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // The launch contract's shape is the host's (src/watch.ts); the rest is shared.
   const askWatch = (host: WakeHost, id: string, options: WatchLaunchOptions) =>
     host === 'opencode' ? opencodeWatchLaunch(id, options) : copilotWatchLaunch(id, options)
-  const rowWatch = (host: WakeHost, row: Pick<BoardRow, 'id' | 'label' | 'action_version'>, project: string, ask?: WatchedAsk) => ({
+  const itemWatch = (host: WakeHost, id: string, project: string) => {
+    try { markItemWatchIssued(db, id) } catch { /* evidence only; never fail the write */ }
+    return askWatch(host, id, { project })
+  }
+  const rowWatch = (host: WakeHost, row: Pick<BoardRow, 'id' | 'label' | 'action_version'>, project: string, ask?: WatchedAsk) => {
+    // #704: the viewer draws the wait-stop control only for an ask whose contract was issued
+    try { markRowWatchIssued(db, row.id, row.action_version) } catch { /* evidence only; never fail the write */ }
+    return rowWatchContract(host, row, project, ask)
+  }
+  const rowWatchContract = (host: WakeHost, row: Pick<BoardRow, 'id' | 'label' | 'action_version'>, project: string, ask?: WatchedAsk) => ({
     row_id: row.id,
     label: row.label,
     action_version: row.action_version,
@@ -393,7 +405,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       const result = pushed
         ? { id, woken: 'pushed' }
         : kind === 'question' && wake
-          ? { id, watch: askWatch(wake, id, { project: s.project }) }
+          ? { id, watch: itemWatch(wake, id, s.project) }
           : isHandoffInput(kind, next_step) ? { id, handoff: true } : { id }
       return { content: [{ type: 'text', text: JSON.stringify(result) }] }
     },

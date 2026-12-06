@@ -13,7 +13,7 @@ import { inferAgent } from '../src/infer.js'
 import Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { EventEmitter } from 'node:events'
@@ -440,6 +440,26 @@ describe('copilotWatchLaunch', () => {
     expect(launch.on_completion).toContain('Exit 3 means the human asked you to stop waiting: do not re-arm')
     expect(Object.keys(launch)).toEqual(['shell_command', 'background', 'on_completion'])
     expect(() => opencodeWatchLaunch('row-1', { rowActionVersion: 0 })).toThrow('rowActionVersion must be a positive safe integer')
+  })
+
+  it('names the database by an absolute path: a relative one is resolved against the server\'s folder, an absolute one is untouched (#704)', () => {
+    const base = { execPath: '/node', execArgv: [], moduleUrl: 'file:///repo/dist/watch.js' }
+    for (const launch of [copilotWatchLaunch, opencodeWatchLaunch]) {
+      expect(launch('item-1', { ...base, dbPath: '/var/data/../data/inbox.db' }).shell_command)
+        .toBe("'/node' '/repo/dist/watch-cli.js' 'item-1' '/var/data/../data/inbox.db'")
+      expect(launch('item-1', { ...base, dbPath: 'rel dir/inbox.db' }).shell_command)
+        .toBe(`'/node' '/repo/dist/watch-cli.js' 'item-1' '${resolve('rel dir/inbox.db')}'`)
+    }
+    expect(opencodeMessageWatchLaunch('s', [], { ...base, dbPath: 'inbox.db' }).shell_command)
+      .toBe(`'/node' '/repo/dist/watch-cli.js' '--messages' 's' '${resolve('inbox.db')}'`)
+    const saved = process.env['AGENT_INBOX_DB']
+    process.env['AGENT_INBOX_DB'] = 'from-env.db'
+    try {
+      expect(copilotWatchLaunch('item-1', base).shell_command).toContain(`'${resolve('from-env.db')}'`)
+    } finally {
+      if (saved === undefined) delete process.env['AGENT_INBOX_DB']
+      else process.env['AGENT_INBOX_DB'] = saved
+    }
   })
 
   it('wakeHost names the two hosts that are handed a contract', () => {
@@ -934,6 +954,38 @@ describe('opencode watch contracts (#704)', () => {
       expect(holdMessageWatch(db, session, 'running-copy')).toBe(true)
       expect((await oc!.json('status', { done: true })).message_watch).toBeUndefined()
       expect((await oc!.json('pending')).message_watch).toBeUndefined()
+    })
+  })
+
+  it('records that a contract was issued for each ask, and leaves that evidence out of every agent read (#704)', async () => {
+    await withClients(['opencode', 'claude-code'], async (db, [oc, claude]) => {
+      const q = await oc!.json('flag', question)
+      expect(getItem(db, q.id)!.watch_issued_at).toMatch(/^\d{4}-/)
+      const claudeQ = await claude!.json('flag', question)
+      expect(getItem(db, claudeQ.id)!.watch_issued_at).toBeNull()
+
+      await oc!.json('board_upsert', { title: 'Release', rows: [ask('Upload'), { label: 'Docs', status: 'tracked' }] })
+      let board = getBoard(db, 'opencode-wake', 'Release')!
+      expect(board.rows.map((row) => row.watch_issued_version)).toEqual([1, null])
+      await oc!.json('board_row', { title: 'Release', board_version: board.revision, ...ask('Sign') })
+      board = getBoard(db, 'opencode-wake', 'Release')!
+      expect(board.rows.map((row) => row.watch_issued_version)).toEqual([1, null, 1])
+      await oc!.json('board_advance', {
+        title: 'Release', label: 'Upload', board_version: board.revision, expected_revision: board.rows[0]!.revision,
+        note: 'Next.', next_step: 'Again.', action_owner: 'task', impact: 'Ships.',
+      })
+      expect(getBoard(db, 'opencode-wake', 'Release')!.rows.map((row) => [row.action_version, row.watch_issued_version])).toEqual([[2, 2], [1, null], [1, 1]])
+
+      // an ask the server issued no contract for (a Claude Code ask, or an older server's) has none
+      await claude!.json('board_upsert', { title: 'Claude board', rows: [ask('Ship')] })
+      expect(getBoard(db, 'opencode-wake', 'Claude board')!.rows[0]!.watch_issued_version).toBeNull()
+
+      // the agent's own reads never carry it
+      const pendingText = (await oc!.call('pending')).body
+      expect(pendingText).not.toContain('watch_issued')
+      expect((await oc!.call('board_get', { title: 'Release' })).body).not.toContain('watch_issued')
+      expect((await oc!.call('board_get', { title: 'Release', watch: true })).body).not.toContain('watch_issued')
+      expect((await oc!.call('board_get')).body).not.toContain('watch_issued')
     })
   })
 

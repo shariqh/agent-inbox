@@ -193,20 +193,44 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     immediately before `TRANSACTION_ACTIVE=0`; uninstall removes the entry at the same point. Its publish is
     the commit, so the installer never restores or deletes the opencode config: there is no snapshot-restore
     path for it. Everything is checked at that point against the bytes the helper will edit: a copy goes to
-    `$WORK/opencode.snapshot` (or the absence is noted), the ACL check runs on the file, `state` and the
-    runtime-mode ownership check (`registration --host opencode`) read the copy, and the helper gets
+    `$WORK/opencode.snapshot` (or the absence is noted), `state` and the runtime-mode ownership check
+    (`registration --host opencode`) read the copy, the ACL check runs on the file as the last check before
+    the helper is called, and the helper gets
     `--expect <copy>` or `--expect-absent` and refuses a file that no longer matches. A refusal or failure
     there has written nothing to the config, and `rollback_transaction` undoes the other hosts as before;
     anything failing earlier never reaches the helper's edit. After the transaction ends, a config the run
-    changed gets one dated copy beside it, `opencode.json.bak.<time>.<pid>` (like the instruction backups);
+    changed gets one dated copy beside it, `opencode.json.bak.<time>.<pid>` (like the instruction backups),
+    always created owner-only (0600, under `umask 077`), whatever the config's own mode, since the config can
+    hold other servers' tokens;
     opencode 2.4.5 loads only `opencode.json` and `opencode.jsonc` there (`names` in
     `packages/core/src/config/discovery.ts`), and the prune reader lists only those names too.
-    **The one accepted residual** is a signal that lands in the few statements between the helper's publish
-    and `TRANSACTION_ACTIVE=0` (nothing else runs there; the success line is printed after): it rolls the
-    other hosts back and leaves the new opencode entry. That is harmless: the entry names this run's Node and
-    MCP server, the next install run (or Setup) repairs or replaces it, and an uninstall removes it. Apart from
-    that, the helper's recheck before its rename leaves a few system calls in which another writer's change
-    can still be lost; these are point-in-time checks, not a lock, because opencode has no lock to share.
+    **What remains** after those checks, exactly:
+    1. A signal that lands in the few statements between the helper's publish and `TRANSACTION_ACTIVE=0`
+       (nothing else runs there; the success line is printed after) rolls the other hosts back and leaves the
+       new opencode entry. That is harmless: the entry names this run's Node and MCP server, the next install
+       run (or Setup) repairs or replaces it, and an uninstall removes it.
+    2. The helper's recheck before its rename (inode, device, mode, owner, group and bytes against what it
+       read) leaves a few system calls in which another writer's change can still be lost; these are
+       point-in-time checks, not a lock, because opencode has no lock to share.
+    3. The ACL check is a separate `ls` run just before the helper starts, so an ACL added in the moment
+       between that and the rename is dropped with the old file; Node has no portable way to read one inside
+       the helper.
+    4. A temporary file the helper cannot remove after a successful `link()` (a new config) is a warning,
+       `install-agents: warning: <file> was written, but <temp> could not be removed`, and the hidden
+       `.opencode-config.*` file stays for the person to delete; the publish is not failed.
+    5. The dated copy is made after the commit, so if it cannot be written the run still succeeds and prints
+       no `backed up` line.
+  - *Launchers opencode would substitute* (#715). opencode replaces `{env:NAME}` and `{file:path}` in a config's
+    text before it parses it, so an entry or a path carrying one is not what it looks like. The helper reuses
+    the reader's test (`opencodeLauncherVariable`, the one behind `opencodeLauncherPaths`): a new Node or MCP
+    server path that contains either (checked in the preflight through `show`, so the dry run and `all` see it)
+    is refused, and a checkout-mode uninstall (`state --removal`) refuses an existing entry whose `command` or
+    `cwd` has one, the entry `registration --host opencode` calls `unknown`; `--force` still replaces it. Under
+    `--target all` either is a skip line, under `--target opencode` exit 1, and no message holds argv.
+  - *No empty folder left behind* (#715). Before staging an instruction file, the installer records which of
+    its folders do not exist yet (`$WORK/<target>.new-dirs`, deepest first); cleanup removes those that are
+    still empty after temp cleanup and any rollback, so a failed move into a new `~/.config/opencode/AGENTS.md`
+    leaves no folder. A folder that holds anything is never touched.
   - *Presence and `all`.* OpenCode is present when `opencode` is on PATH or its config folder exists; its CLI
     is never run. `--target all` without it drops it before any work, prints `opencode: not installed (no
     opencode command and no ~/.config/opencode); skipped` and goes on (exit 0); `--target opencode` without

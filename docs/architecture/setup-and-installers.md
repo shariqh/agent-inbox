@@ -158,9 +158,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `--project <name>` appends `--project <name>` to its registration's arguments (after
   `--`, an argument of the server, never an environment variable: a stdio server inherits
   the CLI's environment, so a variable would reach personal servers too) and adds a
-  fixed-project section to its managed block only. `SHARED_INSTRUCTION_FILE` is decided
-  per target: the personal hosts keep their shared-file block, and the second folder's
-  block is always its own (the Claude appendix, and the import shortcut by its own file).
+  fixed-project section to its managed block only. `instruction_readers` gives the second
+  folder only itself: its block is always its own (the Claude appendix, and the import
+  shortcut by its own file).
   The script also `unset`s an exported `CLAUDE_CONFIG_DIR` right after parsing, so the
   personal `claude mcp` calls always act on `~/.claude.json`; it does so in its own shell,
   not with an `env -u` prefix, so the personal command lines stay byte-identical (the
@@ -183,7 +183,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     (`-ef`), and runtime mode by flags or by a self-detected manifest (the prune gate reads
     only `$HOME` host configs).
   - *Preflight* (dry run too, before `$WORK` and any CLI call): a `CLAUDE.md` that is the
-    same file as either personal instruction file, selected or not; the usual dangling-link
+    same file as a personal instruction file (Claude's, Copilot's or the one OpenCode reads),
+  selected or not; the usual dangling-link
     and marker rules; with `--project`, an entry whose text lacks `--project` (a stale
     `dist/`); and, with `--project` and without `--force` or `--uninstall`, the
     registration check. One `"$JSON_NODE" -e` step reads `<dir>/.claude.json`, prints
@@ -261,6 +262,29 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   so a later failure restores the prior registration rather than reconstructing it. Claude receives
   `docs/instructions/claude-code.md`; Copilot receives
   `docs/instructions/copilot-cli.md`; both normally receive `docs/reporting-snippet.md` inlined.
+  **One block per real file, for every host that reads it (#703).** `instruction_readers`
+  lists, for the file a target writes, every host in the fixed order claude, copilot,
+  opencode whose own file resolves to it (`-ef`, or the same path when it does not exist
+  yet), whether or not that host is selected, so a `--target claude` run on a file Copilot
+  and OpenCode also read still writes their appendices (the agent-inbox#149 class). The
+  block is the snippet once, then each reader's appendix separated by a blank line; two
+  targets writing one file render the same block. OpenCode is not a target yet (#707); it
+  only adds `docs/instructions/opencode.md` to a block a claude or copilot target writes,
+  and only when it is installed: the `opencode` command is on PATH or its config folder
+  (`$XDG_CONFIG_HOME/opencode` when that is set and absolute, else `~/.config/opencode`)
+  exists. It reads that folder's `AGENTS.md`, and only when that is missing
+  `~/.claude/CLAUDE.md` (https://opencode.ai/docs/instructions), so on a machine without
+  a global `AGENTS.md` the Claude block gains the OpenCode appendix. `opencode_instruction_file`
+  never names `AGENTS.md` while `~/.claude/CLAUDE.md` exists or a claude target of the same
+  run creates it, because creating it would turn that fallback off. The installer cannot
+  see `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, which lives in OpenCode's service environment.
+  An uninstall with `--target all` removes the block. A one-host uninstall instead
+  re-renders it for the readers that remain and are still installed (`claude` or `copilot`
+  on PATH, OpenCode present), says so on stderr, and removes it only when none remains; it
+  never adds a block to a file without one. Before #703 Copilot's uninstall on a file it
+  shared with Claude removed Claude's part too. Without OpenCode the output is
+  byte-identical to before: the `install-agents-r2` goldens did not change, and their
+  fixture pins `XDG_CONFIG_HOME` into the scratch home with no `opencode` on PATH.
   **The one exception is an import the human wrote themselves.** If the target file already
   carries a live `@…/docs/reporting-snippet.md` directive, the block cites that import instead
   of inlining a second copy: the inline would be ~2,300 duplicated tokens in every session AND a
@@ -283,7 +307,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   never be fooled into thinning a block by its own output. (4) **It is gated on the HOST, not the file**
   (`host_resolves_imports`): Copilot CLI has no import mechanism, so an `@path` line in its
   instructions is inert text and skipping the inline there would silently delete the reporting
-  contract instead of de-duplicating it. Copilot always inlines; that is why its instructions
+  contract instead of de-duplicating it. OpenCode documents no import resolution either. The
+  block cites the import only when every reader of the file resolves imports, which today
+  means Claude Code alone; a Claude file OpenCode also reads inlines, with one stderr line
+  per file saying why. Copilot always inlines; that is why its instructions
   used to sit frozen while Claude's tracked every edit. Both transitions are covered — a file
   that gains an import sheds the inlined snippet on the next run, one that loses it gets the
   snippet back — and both modes are idempotent and `--uninstall`-reversible. `--force`

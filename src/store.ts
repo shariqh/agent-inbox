@@ -882,6 +882,9 @@ function runMigrations(db: Database.Database): void {
   ensureColumn(db, 'activity', 'desk', 'TEXT')
   ensureColumn(db, 'activity', 'pane', 'TEXT')
   ensureColumn(db, 'activity', 'remote_session', 'TEXT')
+  // issue #705 — the host's own session id (opencode's `ai.opencode/sessionID`) on a
+  // row that stands for one session of a shared server. NULL on every other row.
+  ensureColumn(db, 'activity', 'host_session', 'TEXT')
   // issue #432 — a launch run in its own git worktree: the checkout it was made
   // from, the worktree (equal to cwd), its branch, the base commit and the
   // checkout's branch then, when it was removed, and the driver's turn-end
@@ -3693,6 +3696,11 @@ export interface Activity {
   desk?: string
   pane?: string
   remote_session?: string
+  /**
+   * Issue #705 — the host's own id for the session this row stands for, when one server
+   * process serves several (opencode's `ai.opencode/sessionID`). Served only while set.
+   */
+  host_session?: string
 }
 
 export interface ActivityUpdate {
@@ -3746,6 +3754,8 @@ export interface ActivityUpdate {
    */
   machine?: string
   pane?: string
+  /** Issue #705 — the host's session id, on a row for one session of a shared server. Kept on omission. */
+  host_session?: string
 }
 
 // One statement for the `activity` presence row, plus (when this write is a
@@ -3758,11 +3768,11 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
   // One statement, two modes. Registration can create idle presence but can
   // neither replace a live claim nor write its historical caption.
   db.prepare(
-    `INSERT INTO activity (session, project, stream, agent, doing, last_doing, detail, children, idle, started_at, updated_at, server_version, server_source, host_pid, server_pid, receives_messages, push_wake, machine, pane)
+    `INSERT INTO activity (session, project, stream, agent, doing, last_doing, detail, children, idle, started_at, updated_at, server_version, server_source, host_pid, server_pid, receives_messages, push_wake, machine, pane, host_session)
      VALUES (
        @session, @project, @stream, @agent, @doing,
        CASE WHEN @claim = 1 AND @idle = 0 AND @doing <> '' AND @doing <> 'open' THEN @doing ELSE '' END,
-       @detail, @children, @idle, @now, @now, @server_version, @server_source, @host_pid, @server_pid, @receives_messages, @push_wake, @machine, @pane
+       @detail, @children, @idle, @now, @now, @server_version, @server_source, @host_pid, @server_pid, @receives_messages, @push_wake, @machine, @pane, @host_session
      )
      ON CONFLICT(session) DO UPDATE SET
        project = @project, stream = @stream, agent = @agent,
@@ -3782,6 +3792,7 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
        push_wake = COALESCE(@push_wake, push_wake),
        machine = COALESCE(@machine, machine),
        pane = COALESCE(@pane, pane),
+       host_session = COALESCE(@host_session, host_session),
        updated_at = @now, ended_at = NULL`,
   ).run({
     session: a.session,
@@ -3801,6 +3812,7 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
     push_wake: a.push_wake === undefined ? null : a.push_wake ? 1 : 0,
     machine: a.machine ?? null,
     pane: a.pane ?? null,
+    host_session: a.host_session ?? null,
     now,
   })
   // Registration (`claim: false`) never touches spans — it is not speaking for
@@ -3991,7 +4003,7 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
   const rows = db
     .prepare(`SELECT a.session, a.project, a.stream, a.agent, a.doing, a.last_doing, a.detail, a.children, a.idle, a.started_at, a.updated_at,
                      a.last_call_at, a.server_version, a.server_source, a.call_minute, a.call_counts, a.receives_messages, a.push_wake,
-                     a.host_turn_at, a.host_idle_at, a.host_tool_at, a.machine, a.desk, a.pane, a.remote_session,
+                     a.host_turn_at, a.host_idle_at, a.host_tool_at, a.machine, a.desk, a.pane, a.remote_session, a.host_session,
                      (w.claim_key IS NOT NULL OR c.claim_key IS NOT NULL) AS wakes, (d.claim_key IS NOT NULL) AS driven,
                      substr(d.token, 1, 36) AS driven_launch, t.token AS turn_token, t.claimed_at AS turn_since
               FROM activity a
@@ -4005,10 +4017,10 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
               LEFT JOIN hook_watch_claims t
                 ON d.claim_key IS NOT NULL AND t.claim_key = 'driver-turn:' || substr(d.token, 1, 36)
               WHERE a.ended_at IS NULL AND a.updated_at >= ?`)
-    .all(new Date(now - WAKE_LEASE_MS).toISOString(), freshLeaseCutoff(now), freshLeaseCutoff(now), cutoff) as Array<Omit<Activity, 'children' | 'idle' | 'receives_messages' | 'push_wake' | 'wakes' | 'driven' | 'driven_launch' | 'driven_turn' | 'host_turn_at' | 'host_idle_at' | 'host_tool_at' | 'machine' | 'desk' | 'pane' | 'remote_session'> & {
+    .all(new Date(now - WAKE_LEASE_MS).toISOString(), freshLeaseCutoff(now), freshLeaseCutoff(now), cutoff) as Array<Omit<Activity, 'children' | 'idle' | 'receives_messages' | 'push_wake' | 'wakes' | 'driven' | 'driven_launch' | 'driven_turn' | 'host_turn_at' | 'host_idle_at' | 'host_tool_at' | 'machine' | 'desk' | 'pane' | 'remote_session' | 'host_session'> & {
       children: string | null; idle: number; call_minute: number | null; call_counts: string | null; receives_messages: number | null; push_wake: number | null
       host_turn_at: string | null; host_idle_at: string | null; host_tool_at: string | null
-      machine: string | null; desk: string | null; pane: string | null; remote_session: string | null
+      machine: string | null; desk: string | null; pane: string | null; remote_session: string | null; host_session: string | null
       wakes: number; driven: number; driven_launch: string | null; turn_token: string | null; turn_since: string | null
     }>
   const nowMinute = Math.floor(now / 60000)
@@ -4016,7 +4028,7 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
   // public/attention.js classifies an item as "waiting" iff its session id is in
   // this list, so dropping the row would silently downgrade a live blocker. Only
   // the CLAIM decays.
-  const out = rows.map(({ call_minute, call_counts, receives_messages, push_wake, wakes, driven, driven_launch, turn_token, turn_since, host_turn_at, host_idle_at, host_tool_at, machine, desk, pane, remote_session, ...r }): Activity => {
+  const out = rows.map(({ call_minute, call_counts, receives_messages, push_wake, wakes, driven, driven_launch, turn_token, turn_since, host_turn_at, host_idle_at, host_tool_at, machine, desk, pane, remote_session, host_session, ...r }): Activity => {
     const live = (r.last_call_at ?? r.started_at) >= cold
     // #306: the trace is served only while its newest minute is in the window
     const calls = call_minute !== null && nowMinute - call_minute < CALL_TRACE_MINUTES ? parseCallCounts(call_counts) : null
@@ -4036,6 +4048,7 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
       ...(desk && PLACE_NAME.test(desk) ? { desk } : {}),
       ...(pane && PLACE_PANE.test(pane) ? { pane } : {}),
       ...(remote_session && PLACE_REMOTE_SESSION.test(remote_session) ? { remote_session } : {}),
+      ...(host_session ? { host_session } : {}),
       ...(push_wake === 1 ? { push_wake: true as const } : {}),
       ...(wakes === 1 ? { wakes: true as const } : {}),
       ...(driven === 1 ? { driven: true as const } : {}),

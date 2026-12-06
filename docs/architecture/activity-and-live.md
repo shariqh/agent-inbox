@@ -42,6 +42,26 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   back to project + branch + agent, skipping plans another WORKING session
   stamped (an idle or gone session's stamp joins); an ask on that plan goes to
   one card only (`attributeAsks` in `public/sessions.js`).
+- **One session per opencode session** *(#705)*. A presence row is normally one MCP server
+  process. Opencode runs one server per open directory for every opencode session there (and
+  their subagents, which are child sessions), so for an opencode client a tool call that carries
+  `_meta["ai.opencode/sessionID"]` (1–128 printable ASCII characters, no space) speaks for that
+  opencode session: its id is a UUID derived from sha256 of the process session id, a newline and
+  the opencode id (`src/host-session.ts`), and it has its own presence row, `status` claim,
+  heartbeat, messages, requests, `items.session`, `boards.session`, `register` scope and message
+  watcher lease. The row carries the opencode id as `activity.host_session` (nullable, written
+  only on such rows, kept on omission, served by `listActivity` only while set). Every such row
+  records the same `host_pid`/`server_pid`; the liveness interval ticks every session the server has served
+  (still only `livenessTick`), and the process's exit ends each one. A call without a usable id
+  uses the process session. For an opencode client that row registers on its first use, not at
+  the handshake (it would be a card for the directory, not a session), and a row the 2-second
+  fallback wrote before the handshake named the client is ended; that row, written before the
+  client is known, never carries `receives_messages`, so no message is accepted for it. The
+  opencode process session never receives either (every call without an id shares it): no
+  messages, no watcher, and `request` answers `no_session`. A valid id never falls back: one
+  server keeps at most 256 opencode sessions' scope objects in memory, least recently used out,
+  and an evicted session keeps its derived id, its ticked row and its `register` overrides
+  (replayed when it returns). A Claude Code or Copilot client that sent the key is ignored. The context ledger and the Claude channel push stay per process.
 - `receives_messages` and `push_wake` (#411) are capability flags carried by the
   same presence writes, kept on omission and served only as `true`.
   `push_wake` says a message is pushed into the session at once: its Claude

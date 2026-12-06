@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildMcpServer } from '../src/mcp.js'
 import type { PlaceSource } from '../src/session-place.js'
-import { listActivity, openDb } from '../src/store.js'
+import { listActivity, listSessionMessages, openDb, sendSessionMessage } from '../src/store.js'
 import { scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -81,6 +81,8 @@ describe('the server writes its place through the readers it is given', () => {
   it('writes no pane and no desk for an opencode client: the pane belongs to the shared service, not the session (#704)', async () => {
     const desk = vi.fn(async () => 'service-desk')
     const { db, client } = await connect('opencode', { place: { machine: 'testbox', pane: '%9' }, desk, remoteSession: () => 'session_abc' })
+    // #705: an opencode client's process row registers on its first call, not at the handshake
+    await client.callTool({ name: 'whoami', arguments: {} })
     const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the presence row')
     // the reading made before the handshake, and the next one, are both dropped for this client
     await new Promise((resolve) => setTimeout(resolve, 200))
@@ -107,16 +109,52 @@ describe('the server writes its place through the readers it is given', () => {
     // no client yet: the fallback timer registers a row of an unknown agent, with the service's pane
     const early = await waitUntil(() => listActivity(db)[0], 'the fallback presence row', 5000)
     expect(early).toMatchObject({ agent: 'unknown', pane: '%9' })
+    // #705 review: nothing can receive for it yet, so nothing is stranded when the handshake ends it
+    expect(early).not.toHaveProperty('receives_messages')
+    expect(sendSessionMessage(db, { id: '00000000-0000-4000-8000-0000000705d1', session: early.session, text: 'Too early.' }))
+      .toEqual({ ok: false, reason: 'session_cannot_receive' })
     const client = new Client({ name: 'opencode', version: 'test' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)
     cleanups.push(() => { void client.close() })
+    // #705: the handshake ends the fallback's directory row; the first call registers the session's
+    await waitUntil(() => listActivity(db).length === 0 || undefined, 'the fallback row ended')
+    await client.callTool({ name: 'whoami', arguments: {} })
     const row = await waitUntil(() => listActivity(db).find((r) => r.agent === 'opencode'), 'the opencode row')
     expect(row.machine).toBe('testbox')
     for (const key of ['pane', 'desk']) expect(Object.keys(row)).not.toContain(key)
     await client.callTool({ name: 'status', arguments: { doing: 'Working' } })
     expect(Object.keys(listActivity(db).find((r) => r.agent === 'opencode')!)).not.toContain('pane')
+  })
+
+  // #705 review: the fallback row is provisional until the handshake names the client. A
+  // Claude Code (or Copilot) client then makes it a normal receiving row, as before.
+  it.each(['claude-code', 'copilot'])('makes the fallback row receive only once a slow handshake shows a %s client', async (name) => {
+    const events: EventEmitter = process
+    for (const signal of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+      const before = events.listeners(signal)
+      cleanups.push(() => {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      })
+    }
+    const db = openDb(join(scratchDir('place-presence-'), 'inbox.db'))
+    cleanups.push(() => db.close())
+    const server = buildMcpServer(db, process.cwd(), { place: { place: {}, desk: async () => null, remoteSession: () => null } })
+    const early = await waitUntil(() => listActivity(db)[0], 'the fallback presence row', 5000)
+    expect(early).not.toHaveProperty('receives_messages')
+    expect(sendSessionMessage(db, { id: '00000000-0000-4000-8000-0000000705d2', session: early.session, text: 'Too early.' }).ok).toBe(false)
+    const client = new Client({ name, version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    cleanups.push(() => { void client.close() })
+    const row = await waitUntil(() => listActivity(db).find((r) => r.receives_messages), 'the identified row')
+    expect(row.session).toBe(early.session)
+    expect(sendSessionMessage(db, { id: '00000000-0000-4000-8000-0000000705d3', session: row.session, text: 'Now.' }).ok).toBe(true)
+    expect(listSessionMessages(db).open.map((m) => m.id)).toEqual(['00000000-0000-4000-8000-0000000705d3'])
   })
 
   it('reads the Remote Control id of its host process for a Claude Code client', async () => {

@@ -821,10 +821,12 @@ describe('opencode watch contracts (#704)', () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
     await client.connect(clientTransport)
-    await client.callTool({ name: 'register', arguments: { project: 'opencode-wake' } })
-    await client.callTool({ name: 'status', arguments: { doing: 'Testing' } })
+    // #705: opencode names the session each call is for; its process session receives nothing
+    const meta = name === 'opencode' ? { _meta: { 'ai.opencode/sessionID': 'ses_wake' } } : {}
+    await client.callTool({ name: 'register', arguments: { project: 'opencode-wake' }, ...meta })
+    await client.callTool({ name: 'status', arguments: { doing: 'Testing' }, ...meta })
     const call = async (tool: string, args: Record<string, unknown> = {}) => {
-      const result = await client.callTool({ name: tool, arguments: args })
+      const result = await client.callTool({ name: tool, arguments: args, ...meta })
       return { isError: result.isError === true, body: (result.content as Array<{ text: string }>)[0]!.text }
     }
     const json = async (tool: string, args: Record<string, unknown> = {}) => {

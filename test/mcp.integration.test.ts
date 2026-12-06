@@ -447,8 +447,10 @@ describe('mcp round-trip', () => {
         command: 'npx', args: ['tsx', 'src/mcp-server.ts'],
         env: { ...process.env, AGENT_INBOX_DB: dbPath },
       }))
+      // #705: opencode names the session each call is for; its process session receives nothing
+      const meta = name === 'opencode' ? { _meta: { 'ai.opencode/sessionID': 'ses_704' } } : {}
       const call = async (tool: string, args: Record<string, unknown> = {}) => {
-        const result = await client.callTool({ name: tool, arguments: args })
+        const result = await client.callTool({ name: tool, arguments: args, ...meta })
         expect(result.isError, JSON.stringify(result)).not.toBe(true)
         return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
       }
@@ -544,8 +546,10 @@ describe('mcp round-trip', () => {
       env: { ...process.env, AGENT_INBOX_DB: 'inbox.db' } as Record<string, string>,
     }))
     const db = openDb(join(serverDir, 'inbox.db'))
+    // #705: opencode names the session each call is for; its process session receives nothing
+    const meta = name === 'opencode' ? { _meta: { 'ai.opencode/sessionID': 'ses_704' } } : {}
     const call = async (tool: string, args: Record<string, unknown> = {}) => {
-      const result = await client.callTool({ name: tool, arguments: args })
+      const result = await client.callTool({ name: tool, arguments: args, ...meta })
       expect(result.isError, JSON.stringify(result)).not.toBe(true)
       return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
     }

@@ -10,3 +10,9 @@ export function isOpencodeConfigFile(path: string): boolean
 export function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string }
 export type JsoncResult = { ok: true; value: unknown } | { ok: false; reason: string }
 export function parseJsonc(raw: string): JsoncResult
+export const OPENCODE_SERVER: 'agent-inbox'
+export function opencodeEntry(node: string, entry: string): { type: 'local'; command: [string, string]; codemode: false; protocol: 'legacy' }
+export function opencodeWriteTarget(home: string, env?: Env): { file: string; directory: string }
+export function opencodeServerState(file: string): 'absent' | 'present'
+export function setOpencodeServer(file: string, value: unknown, expected?: { absent: true } | { snapshot: string }): boolean
+export function removeOpencodeServer(file: string, expected?: { absent: true } | { snapshot: string }): boolean

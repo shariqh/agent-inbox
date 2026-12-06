@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Agent Inbox for Claude Code, Copilot CLI, or both.
+# Install Agent Inbox for Claude Code, Copilot CLI and OpenCode (all by default, or one).
 #
 # DRY RUN IS THE DEFAULT. --apply registers the MCP server and writes one
 # managed instruction block while preserving every unrelated line.
@@ -7,6 +7,8 @@
 # only), the managed block cites that import instead of inlining a second copy.
 # Every host that reads one real instruction file (Claude, Copilot, OpenCode)
 # shares one managed block: the snippet once, then each reader's appendix.
+# OpenCode needs no CLI: its entry is merged into its global opencode.json or
+# opencode.jsonc (comments kept). --target all skips it when it is not installed.
 # --apply also writes ~/.agent-inbox/bin/meshctl, which runs this install's
 # meshctl (#540); it never edits a shell profile, and prints the PATH line.
 # --claude-config-dir <dir> also sets up the Claude Code account whose config
@@ -20,6 +22,7 @@
 #   npm run install:agents -- --apply
 #   npm run install:agents -- --apply --target claude
 #   npm run install:agents -- --apply --target copilot
+#   npm run install:agents -- --apply --target opencode
 #   npm run install:agents -- --apply --force
 #   npm run install:agents -- --apply --uninstall
 #   npm run install:agents -- --apply --claude-config-dir ~/.claude-work --project work
@@ -66,7 +69,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     --target)
-      [ "$#" -ge 2 ] || { echo "install-agents: --target needs all, claude, copilot, or claude-config-dir" >&2; exit 2; }
+      [ "$#" -ge 2 ] || { echo "install-agents: --target needs all, claude, copilot, opencode, or claude-config-dir" >&2; exit 2; }
       TARGET="$2"
       shift 2
       ;;
@@ -82,7 +85,7 @@ while [ "$#" -gt 0 ]; do
       PROJECT_GIVEN=1
       shift 2
       ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "install-agents: unknown flag: $1 (try --help)" >&2; exit 2 ;;
   esac
 
@@ -109,10 +112,10 @@ elif [ -f "$ROOT/runtime-manifest.json" ]; then
 fi
 
 case "$TARGET" in
-  all) TARGETS=(claude copilot) ;;
-  claude|copilot) TARGETS=("$TARGET") ;;
+  all) TARGETS=(claude copilot opencode) ;;
+  claude|copilot|opencode) TARGETS=("$TARGET") ;;
   claude-config-dir) TARGETS=(claude-config-dir) ;;
-  *) echo "install-agents: --target must be all, claude, copilot, or claude-config-dir" >&2; exit 2 ;;
+  *) echo "install-agents: --target must be all, claude, copilot, opencode, or claude-config-dir" >&2; exit 2 ;;
 esac
 
 # ── a second Claude Code config folder (#641) ────────────────────────────────
@@ -233,9 +236,15 @@ instruction_file() {
   esac
 }
 
-# OpenCode's global folder: $XDG_CONFIG_HOME/opencode when that is set and
-# absolute, otherwise ~/.config/opencode.
+# OpenCode's global folder, as opencode picks it: $OPENCODE_CONFIG_DIR, else
+# $XDG_CONFIG_HOME/opencode, else ~/.config/opencode. A variable that is empty
+# is unset, and one that is not absolute is ignored here (the registration
+# refuses it, opencode-config.mjs: opencode would resolve it from its own
+# working directory).
 opencode_config_dir() {
+  case "${OPENCODE_CONFIG_DIR:-}" in
+    /*) echo "$OPENCODE_CONFIG_DIR"; return ;;
+  esac
   case "${XDG_CONFIG_HOME:-}" in
     /*) echo "$XDG_CONFIG_HOME/opencode" ;;
     *) echo "$HOME/.config/opencode" ;;
@@ -373,6 +382,15 @@ preflight_personal_files() {
       fi
     fi
     hosts+=(opencode)
+    # (#714) an instruction file that is one of opencode's config files would get Markdown written into it
+    for i in "${hosts[@]}" ${SECOND_DIR:+claude-config-dir}; do
+      a="$(instruction_write_file "$i" 2>/dev/null)" || continue
+      for b in "$(opencode_config_dir)"/{,.opencode/}opencode.json{,c}; do
+        [ -e "$a" ] && [ -e "$b" ] && [ "$a" -ef "$b" ] || continue
+        echo "install-agents: $(instruction_file "$i") is the same file as the opencode config $b; point one of them elsewhere, then run again" >&2
+        return 1
+      done
+    done
   fi
   for ((i = 0; i < ${#hosts[@]}; i++)); do
     a="$(instruction_write_file "${hosts[i]}" 2>/dev/null)" || continue
@@ -615,6 +633,7 @@ registration_config_file() {
     claude) echo "$HOME/.claude.json" ;;
     copilot) echo "$HOME/.copilot/mcp-config.json" ;;
     claude-config-dir) echo "$SECOND_DIR/.claude.json" ;;
+    opencode) echo "$WORK/opencode.snapshot" ;;
     *) unknown_target "$1" ;;
   esac
 }
@@ -660,10 +679,11 @@ user_registration_state() {
 }
 
 release_registration_status() {
-  local target="$1" config output
+  local target="$1" config output host_args=()
   config="$(registration_config_file "$target")"
+  [ "$target" != opencode ] || host_args=(--host opencode)
   output="$("$SOURCE_NODE" "$CONFIG_HELPER" registration \
-    --file "$config" --runtime-root "$RUNTIME_ROOT" --server agent-inbox 2>/dev/null)" || {
+    --file "$config" --runtime-root "$RUNTIME_ROOT" --server agent-inbox ${host_args[@]+"${host_args[@]}"} 2>/dev/null)" || {
     echo unknown
     return
   }
@@ -715,6 +735,63 @@ restore_registration_config() {
   restore="$(mktemp "$(dirname "$destination")/.agent-inbox-mcp.XXXXXX")" || return 1
   if cp -p "$WORK/$target.mcp-config" "$restore" && mv "$restore" "$destination"; then return 0; fi
   rm -f "$restore"
+  return 1
+}
+
+# Runs opencode-config.mjs: its stdout is its answer, and anything it writes to
+# stderr is a refusal in fixed words and paths, never a byte of a config file.
+opencode_config() {
+  "$OPENCODE_NODE" "$OPENCODE_HELPER" "$@"
+}
+
+# OpenCode's step is the last of the transaction (#714): its publish IS the commit, so the
+# installer never undoes this file. Everything is checked here, against the bytes the helper
+# will edit: a copy is taken (or the absence noted), the ACL and ownership are read for it, and
+# the helper refuses a file that no longer matches it. A refusal writes nothing to the config and
+# the caller rolls the other hosts back. OPENCODE_DONE is reported once the transaction is over.
+OPENCODE_DONE=""
+register_opencode() {
+  local code err state=absent ownership expect=(--expect-absent)
+  if [ -e "$OPENCODE_FILE" ] || [ -L "$OPENCODE_FILE" ]; then
+    cp -p "$OPENCODE_FILE" "$WORK/opencode.snapshot" || { echo "install-agents: could not copy $OPENCODE_FILE" >&2; return 1; }
+    expect=(--expect "$WORK/opencode.snapshot")
+    err="$(opencode_config state --file "$WORK/opencode.snapshot" 2>&1)"
+    code=$?
+    case "$code" in
+      0) ;;
+      10) state=present ;;
+      *)
+        echo "install-agents: could not determine whether opencode has an agent-inbox registration (${err:-the check failed}); refusing to change it" >&2
+        return 1
+        ;;
+    esac
+  fi
+  opencode_refuse_acl || return 1
+  if [ "$state" = present ]; then
+    if [ "$RUNTIME_MODE" -eq 1 ]; then
+      ownership="$(release_registration_status opencode)"
+      if [ "$ownership" != owned ]; then
+        echo "install-agents: refusing to replace or remove the opencode registration because it is $ownership, not an exact manifest-owned release runtime" >&2
+        return 1
+      fi
+    elif [ "$UNINSTALL" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
+      OPENCODE_DONE="opencode: agent-inbox MCP is already registered (use --force to replace it)"
+      return 0
+    fi
+  elif [ "$UNINSTALL" -eq 1 ]; then
+    OPENCODE_DONE="opencode: no user-scoped agent-inbox MCP registration found"
+    return 0
+  fi
+  if [ "$UNINSTALL" -eq 1 ]; then
+    OPENCODE_DONE="opencode: removed existing agent-inbox MCP registration"
+    err="$(opencode_config remove --file "$OPENCODE_FILE" "${expect[@]}" 2>&1)" && return 0
+  else
+    OPENCODE_DONE="opencode: registered agent-inbox MCP with $NODE"
+    [ "$state" = absent ] || OPENCODE_DONE="opencode: replaced existing agent-inbox MCP registration
+$OPENCODE_DONE"
+    err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" "${expect[@]}" 2>&1)" && return 0
+  fi
+  echo "install-agents: could not change the opencode MCP registration (${err:-the edit failed}); rolling back the other hosts" >&2
   return 1
 }
 
@@ -1122,9 +1199,87 @@ meshctl_path_hint() {
   echo "  $MESHCTL_PATH_LINE" >&2
 }
 
+# ── OpenCode (#707) ──────────────────────────────────────────────────────────
+# Present when its command is on PATH or its config folder exists; the CLI itself
+# is never run. `all` without it drops it before any work and goes on; asking
+# for it by name refuses. The claude and copilot refusals below are unchanged:
+# those hosts need their CLI to register, OpenCode does not, and a hard stop
+# would fail the default run on every machine without OpenCode.
+if [ "$TARGET" = all ] && ! opencode_present; then
+  echo "opencode: not installed (no opencode command and no ~/.config/opencode); skipped" >&2
+  remaining_targets=()
+  for target in "${TARGETS[@]}"; do
+    [ "$target" = opencode ] || remaining_targets+=("$target")
+  done
+  TARGETS=("${remaining_targets[@]}")
+elif [ "$TARGET" = opencode ] && ! opencode_present; then
+  echo "install-agents: opencode is not installed; choose a different --target" >&2
+  exit 1
+fi
+
+if [ "$RUNTIME_MODE" -eq 1 ]; then
+  OPENCODE_NODE="$SOURCE_NODE"
+  OPENCODE_HELPER="$RUNTIME_SOURCE/scripts/opencode-config.mjs"
+else
+  OPENCODE_NODE="$JSON_NODE"
+  OPENCODE_HELPER="$SCRIPT_DIR/opencode-config.mjs"
+fi
+OPENCODE_FILE=""
+
+# Before any change, in the dry run too: which config file is the one, and that
+# nothing in it or beside it refuses (an unreadable or invalid file, the server
+# defined in two files, the older mcp.<name> layout, a relative XDG_CONFIG_HOME
+# or OPENCODE_CONFIG_DIR, a command that is not an absolute path).
+# An access control list would not survive the new file. macOS lists one under ls -le (its ls -l shows @,
+# not +, when the file also has extended attributes); GNU coreutils marks it with + after the mode. BusyBox ls shows neither.
+opencode_refuse_acl() {
+  local acl
+  acl="$(ls -lde "$OPENCODE_FILE" 2>/dev/null | sed -n 2p)"
+  case "$(ls -ld "$OPENCODE_FILE" 2>/dev/null)" in ??????????+*) acl=yes ;; esac
+  [ -n "$acl" ] || return 0
+  echo "install-agents: opencode: $OPENCODE_FILE has an access control list, which rewriting it would drop; remove it (chmod -N on macOS, setfacl -b on Linux), then run again" >&2
+  return 1
+}
+
+preflight_opencode() {
+  local out code
+  if [ -z "$OPENCODE_NODE" ] || [ ! -x "$OPENCODE_NODE" ]; then
+    echo "install-agents: no Node binary found to edit the opencode config — set AGENT_INBOX_NODE" >&2
+    return 1
+  fi
+  if [ ! -f "$OPENCODE_HELPER" ]; then
+    echo "install-agents: opencode config helper is missing: $OPENCODE_HELPER" >&2
+    return 1
+  fi
+  if [ "$UNINSTALL" -eq 0 ]; then
+    case "$NODE" in /*) ;; *) echo "install-agents: opencode needs an absolute Node path; '$NODE' is not one" >&2; return 1 ;; esac
+    case "$ENTRY" in /*) ;; *) echo "install-agents: opencode needs an absolute path to the MCP server; '$ENTRY' is not one" >&2; return 1 ;; esac
+  fi
+  out="$(opencode_config locate --home "$HOME" 2>&1)" || {
+    echo "install-agents: opencode: ${out:-the config could not be read}" >&2
+    return 1
+  }
+  OPENCODE_FILE="$out"
+  opencode_refuse_acl || return 1
+  out="$(opencode_config state --file "$OPENCODE_FILE" 2>&1)"
+  code=$?
+  case "$code" in
+    0 | 10) ;;
+    *)
+      echo "install-agents: opencode: ${out:-the config could not be read}" >&2
+      return 1
+      ;;
+  esac
+}
+
 for target in "${TARGETS[@]}"; do
   file="$(instruction_write_file "$target")" || exit 1
   preflight_markers "$file" || exit 1
+  if [ "$target" = opencode ]; then
+    # OpenCode needs no CLI: its registration is an edit of its config file.
+    preflight_opencode || exit 1
+    continue
+  fi
   cli="$(target_cli "$target")" || exit 1
   if [ "$APPLY" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] && ! command -v "$cli" >/dev/null 2>&1; then
     echo "install-agents: '$cli' CLI is not installed; choose a different --target" >&2
@@ -1180,13 +1335,13 @@ cleanup() {
     keep_snapshots=1
     divert_report
   fi
-  for target in claude copilot claude-config-dir; do
+  for target in claude copilot opencode claude-config-dir; do
     if [ -f "$WORK/$target.temp-path" ]; then
       temp_path="$(< "$WORK/$target.temp-path")"
       rm -f "$temp_path"
     fi
     rm -f "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
-      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied"
+      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot"
     if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-config" ]; then
       echo "install-agents: warning: exited before restoring $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
       kept=1
@@ -1477,13 +1632,26 @@ for target in "${TARGETS[@]}"; do
   fi
 
   if [ "$APPLY" -eq 0 ]; then
-    echo "── $target MCP command ──"
-    if [ "$UNINSTALL" -eq 1 ]; then
-      mcp_commands "$target" remove || exit 1
+    if [ "$target" = opencode ]; then
+      if [ "$UNINSTALL" -eq 1 ]; then
+        echo "── opencode MCP entry removed from $OPENCODE_FILE ──"
+        echo '  mcp.servers.agent-inbox'
+      else
+        echo "── opencode MCP entry merged into $OPENCODE_FILE ──"
+        opencode_config show --node "$NODE" --entry "$ENTRY" || {
+          echo "install-agents: could not display the opencode MCP entry" >&2
+          exit 1
+        }
+      fi
     else
-      mcp_commands "$target" add || exit 1
+      echo "── $target MCP command ──"
+      if [ "$UNINSTALL" -eq 1 ]; then
+        mcp_commands "$target" remove || exit 1
+      else
+        mcp_commands "$target" add || exit 1
+      fi
+      print_command "${MCP_CMD[@]}"
     fi
-    print_command "${MCP_CMD[@]}"
     echo "── $display_file ──"
     cat "$rendered" || {
       echo "install-agents: could not display rendered instructions for $display_file" >&2
@@ -1584,6 +1752,8 @@ if [ "$RUNTIME_MODE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
 fi
 
 for target in "${TARGETS[@]}"; do
+  # opencode's registration is the transaction's last step, below
+  [ "$target" != opencode ] || continue
   if ! command -v "$(target_cli "$target")" >/dev/null 2>&1; then
     if [ -f "$WORK/$target.kept" ]; then
       echo "$target: CLI is unavailable; updating the managed instruction block only" >&2
@@ -1710,13 +1880,30 @@ if ! apply_meshctl; then
   exit 1
 fi
 
+# The opencode publish is the commit (#714): nothing runs between it and TRANSACTION_ACTIVE=0, so the one
+# window left is a signal in between, which rolls the other hosts back and leaves the entry; the next run repairs it.
+if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
+  rollback_transaction
+  exit 1
+fi
 TRANSACTION_ACTIVE=0
+if [ -n "$OPENCODE_DONE" ]; then
+  echo "$OPENCODE_DONE" >&2
+  # one dated copy for the person, beside the file, when this run changed it
+  if [ -f "$WORK/opencode.snapshot" ] && ! cmp -s "$OPENCODE_FILE" "$WORK/opencode.snapshot"; then
+    backup="$OPENCODE_FILE.bak.$(date +%Y%m%d%H%M%S).$$"
+    cp -p "$WORK/opencode.snapshot" "$backup" && echo "backed up → $backup" >&2
+  fi
+fi
 if [ "$RUNTIME_MODE" -eq 1 ]; then
   if [ "$UNINSTALL" -eq 1 ]; then prune_old_runtimes 1; else prune_old_runtimes 0; fi
 fi
 [ -z "$MESHCTL_NOTE" ] || echo "meshctl: $MESHCTL_NOTE" >&2
 [ "$MESHCTL_ACTION" != write ] || meshctl_path_hint
 echo "Start a fresh agent session to load MCP and instruction changes." >&2
+if [[ " ${TARGETS[*]} " == *" opencode "* ]]; then
+  echo "OpenCode applies MCP and instruction changes in running sessions on its own; it needs no restart." >&2
+fi
 # #412: the driven-session command this runtime carries, printed, never put on PATH
 if [ "$RUNTIME_MODE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] && [ -f "$RUNTIME_PATH/dist/driver-cli.js" ]; then
   echo "Driven Copilot sessions (preview): $NODE $RUNTIME_PATH/dist/driver-cli.js copilot --cwd <folder> --mode ask --prompt-file <task file>" >&2

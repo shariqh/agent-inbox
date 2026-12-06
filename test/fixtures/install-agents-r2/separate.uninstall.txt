@@ -1,6 +1,7 @@
 exit: 0
 === stdout ===
 === stderr ===
+opencode: not installed (no opencode command and no ~/.config/opencode); skipped
 claude: removed existing agent-inbox MCP registration
 copilot: removed existing agent-inbox MCP registration
 backed up → <HOME>/.claude/CLAUDE.md.bak.<TS>.<PID>

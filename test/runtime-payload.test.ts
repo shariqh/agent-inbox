@@ -2053,6 +2053,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   writeFileSync(join(repoRoot, 'docs', 'hooks.md'), '# fixture hooks doc\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'claude-code.md'), '# fixture claude instructions\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'copilot-cli.md'), '# fixture copilot instructions\n')
+  writeFileSync(join(repoRoot, 'docs', 'instructions', 'opencode.md'), '# fixture opencode instructions\n')
 
   // #694: packages/mesh, the separate package whose runners meshctl starts from the
   // runtime: one production dependency (with typings and a README to prune), one
@@ -2178,6 +2179,7 @@ describe.skipIf(!REAL_NODE_ROOT || !['darwin', 'linux'].includes(process.platfor
         expect(existsSync(join(output, 'node_modules', 'typed-pkg', 'docs'))).toBe(false)
         expect(paths).toContain('docs/reporting-snippet.md')
         expect(paths).toContain('docs/instructions/claude-code.md')
+        expect(paths).toContain('docs/instructions/opencode.md')
 
         // #694: packages/mesh ships where meshctl looks for it (<runtime>/packages/mesh/dist),
         // with exactly its lockfile's production graph, pruned like the runtime's own, and

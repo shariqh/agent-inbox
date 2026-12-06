@@ -128,7 +128,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   copy(join(REPO, 'docs', 'reporting-snippet.md'), join(root, 'docs', 'reporting-snippet.md'))
   copy(join(REPO, 'docs', 'hooks.md'), join(root, 'docs', 'hooks.md'))
-  for (const host of ['claude-code.md', 'copilot-cli.md']) {
+  for (const host of ['claude-code.md', 'copilot-cli.md', 'opencode.md']) {
     copy(join(REPO, 'docs', 'instructions', host), join(root, 'docs', 'instructions', host))
   }
 

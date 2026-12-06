@@ -46,7 +46,7 @@ import { cardLinks } from '/link-strip.js'
 import { fileLinksCopy, initLinkOpening, linkFileActions, refreshLinkPermission } from '/link-open.js'
 import { refreshLinkSettings, renderLinkSettings, renderTerminalSettings } from '/link-settings.js'
 import { createLaunchUi } from '/launch-ui.js'
-import { installAgentsHome, moveKeepingFocus } from '/agents-home.js'
+import { GUEST_SESSIONS_EMPTY, SESSIONS_EMPTY, installAgentsHome, moveKeepingFocus } from '/agents-home.js'
 import { installPlansLane } from '/plans-lane.js'
 import { installMeshAgentPage } from '/mesh-agent-page.js'
 import { installMeshAgents } from '/mesh-section.js'
@@ -56,6 +56,7 @@ import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js
 // #617 PR 2d: Settings → Other devices, sharing this Inbox with the owner's other Macs
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
 import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
+import { guestWriteAllowed, setGuestView } from '/guest-view.js'
 import { hubSharedFetch } from '/hub-shared-fetch.js'
 import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
@@ -1124,7 +1125,8 @@ async function load() {
       // Run history: only while it shows (meshRunsUrl), with the same fallback.
       runsUrl ? readSnapshot(runsUrl).then(marked) : null,
       // the shared location's copies, for "Open the shared copy" on a file: the messages fallback
-      readSnapshot('/api/shared-location/files').then(marked),
+      // the shared location belongs to the hub: a guest's page reads none of it (#701)
+      sharedFilesReadable() ? readSnapshot('/api/shared-location/files').then(marked) : null,
     ])
     if (reloadRequested || generation < appliedLoadGeneration) return false
     const res = settledValue(items)
@@ -1380,6 +1382,11 @@ function guardPreviewActivation(event) {
 // goes to that press. Every other write keeps no limit.
 // `onOutcome` is told what the press would be: 'ok', 'refused', 'failed' or 'timeout'.
 async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {}) {
+  // #701: a write the hub refuses a guest is not sent; its control is hidden (public/guest-view.js)
+  if (guestHub() && !guestWriteAllowed(url)) {
+    onOutcome?.('refused')
+    return null
+  }
   pendingWrites += 1
   const limit = forPress === null ? null : new AbortController()
   const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
@@ -2839,6 +2846,8 @@ const sharedFiles = installSharedFiles()
 const sharedCopy = (entity) => (link) => sharedFiles.linkFor(entity, link)
 
 const agentsHome = installAgentsHome({
+  // #701: a guest is told what it sees, not how the owner sets sessions up
+  emptyText: () => (guestHub() ? GUEST_SESSIONS_EMPTY : SESSIONS_EMPTY),
   deskOpen: () => deskOpen,
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
@@ -4913,6 +4922,8 @@ const UNHANDLED_LABEL = 'Not done after all'
 function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More', press = null } = {}) {
   const menu = document.createElement('details')
   menu.className = 'disposition-menu'
+  // one that only sets the ask aside holds nothing a guest may use (public/guest-view.js)
+  menu.dataset.dispositions = onResponse ? 'respond' : 'set-aside'
   menu.open = openDispositionMenus.has(key)
   menu.addEventListener('toggle', () => {
     if (menu.open) openDispositionMenus.add(key)
@@ -7556,6 +7567,8 @@ function initGear() {
 let liveVersion = null
 // #701 slice 5: this page is a hub's, shown on a guest's Mac: it lists the projects it shares here
 const guestHub = () => Array.isArray(liveVersion?.scope?.projects)
+// a hub's page waits for its version to know whether it is a guest's (#701)
+const sharedFilesReadable = () => !guestHub() && (versionSettled || hubMode.local())
 // ...and every answer names that list in a tag; a new tag means the owner changed it
 let scopeTag = null
 function noteScopeTag(response) {
@@ -7573,6 +7586,7 @@ function refreshLiveVersion() {
     .then((body) => {
       liveVersion = body && typeof body === 'object' ? body : null
       if (liveVersion?.mesh) meshOff = false
+      setGuestView(guestHub())
     })
     .catch(() => {})
     // step 2b (D1): whether this Mac's app can set an agent up decides the tab too, so it is known first
@@ -8504,7 +8518,8 @@ function staleDraftsHelp(entries) {
   return [
     entries.some((entry) => entry.retry) && 'Retry sends a response again',
     entries.some((entry) => entry.use) && 'Use this text puts a step’s text in its editor',
-    entries.some((entry) => entry.copy) && 'Copy copies a step’s text',
+    // an answer kept on an unshared project (#701) is no step
+    entries.some((entry) => entry.copy) && (entries.every((entry) => !entry.copy || entry.draft?.rowId) ? 'Copy copies a step’s text' : 'Copy copies the text'),
     'Discard removes an entry for good',
   ].filter(Boolean).join('; ') + '.'
 }
@@ -8518,10 +8533,14 @@ function renderOrphanedDrafts(host) {
       const replaces = retryWouldReplace(draft)
       // a question this window no longer knows still guards its Retry
       const shown = draftAnswerOf(knownAnswer(draft.itemId)) ?? { at: null, source: null, kind: null, text: null }
+      // #701: an answer kept because its project left this guest's list can only fail again until
+      // the project is shared again, when the ask is back on the page; it can still be copied
+      const unshared = draft.reason === NO_LONGER_SHARED && guestHub() && !freshItem(draft.itemId)
       return {
         id: key,
         draft,
-        retry: () => retryItemDraft(key, draft, shown),
+        retry: unshared ? null : () => retryItemDraft(key, draft, shown),
+        copy: unshared ? (event) => copyRecoveryText(draft.text, event.currentTarget) : null,
         clear: () => deleteItemDraftRecovery(key, draft.owner),
         notice: replaces ? newerReplyNotice(draft.itemId, replaces, 'Retry') : '',
         noticeFor: key,
@@ -10666,12 +10685,13 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   actions.hidden = brief
   actions.appendChild(btn('Plan flow', () => openMission(b)))
   if (archived) {
-    actions.appendChild(btn('Un-archive', async () => {
+    const unarchive = actions.appendChild(btn('Un-archive', async () => {
       const res = await postJSON(`/api/boards/${b.id}/unarchive`, { expected_version: b.revision })
       if (res === null) return // network failure — postJSON already signaled it
       handArchived.delete(b.id) // back among the active plans, it may linger again when its agent finishes it
       await reloadAndPaint() // #38 — the human's own click gets its frame
     }))
+    unarchive.classList.add('unarchive-btn')
   } else {
     actions.appendChild(archiveBtn(b))
   }
@@ -14290,7 +14310,10 @@ async function renderSetup() {
   host.replaceChildren()
   if (!hubMode.local()) await hubMode.ready()
   const local = hubMode.local()
-  settingsGroups = renderSettingsGroups(host, { groups: local ? SETTINGS_GROUPS : SETTINGS_GROUPS.filter((g) => HUB_SETTINGS_GROUPS.has(g.id)) })
+  // #701: the shared location is the hub's; a guest's page, known from its version, has no Google Drive group
+  if (!local && !versionSettled) await refreshLiveVersion()
+  const hubGroups = (g) => HUB_SETTINGS_GROUPS.has(g.id) && !(g.id === 'drive' && guestHub())
+  settingsGroups = renderSettingsGroups(host, { groups: local ? SETTINGS_GROUPS : SETTINGS_GROUPS.filter(hubGroups) })
   const pane = (id) => settingsGroups.pane(id)
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
@@ -14303,7 +14326,7 @@ async function renderSetup() {
     void drawDriveGroup(pane('drive'))
     followDriveGroup(pane('drive'))
   }
-  else renderSharedSettings(pane('drive'), { hubName: hubMode.name(), projects: pageProjects, open: settingsOpen })
+  else if (!guestHub()) renderSharedSettings(pane('drive'), { hubName: hubMode.name(), projects: pageProjects, open: settingsOpen })
   // #617 PR 3c: shown from another Mac, Settings ends here, with one line under the list
   if (!local) {
     hubMode.renderSettingsNote(settingsGroups.side)

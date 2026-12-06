@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+// #701 slice 5b: on a hub that shares some projects with this Mac, the page draws no control the
+// hub would refuse a guest (GUEST_ROUTES in src/viewer-remote.ts), keeps every way to answer, and
+// sends no write or read the hub refuses. The real scoped viewer serves the page, as the remote
+// entry builds one per guest. Each control is first found drawn, then found hidden. Values are
+// synthetic: garden and kitchen, someone's made-up files.
+import { afterEach, describe, expect, it } from 'vitest'
+import type Database from 'better-sqlite3'
+import { archiveBoard, insertItem, listBoards, markRowHandled, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { createViewer } from '../../src/viewer.js'
+import { bootApp, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
+import { scratchDir } from '../scratch.js'
+
+useDomTest()
+
+let db: Database.Database | null = null
+afterEach(() => {
+  db?.close()
+  db = null
+  Reflect.deleteProperty(window, 'agentInboxDesk')
+})
+
+const A = { stream: '', agent: 'claude-code' }
+
+/** Hidden by the page's styles: the element or an ancestor computes to display: none. */
+function styledAway(el: Element): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === 'none') return true
+  }
+  return false
+}
+
+/** The first match outside a panel the page has hidden. */
+function shownIn(selector: string): Element | undefined {
+  return [...document.querySelectorAll(selector)].find((el) => !el.closest('[hidden]'))
+}
+
+/** A guest's (or with `scope` undefined, the owner's paired Mac's) view of the hub's page on `d`, recording every request. */
+async function boot(d: Database.Database, scope: string[] | undefined) {
+  // the hub view's bridge, as electron/remote-preload.cjs exposes it
+  const answer = { mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }
+  Object.defineProperty(window, 'agentInboxDesk', {
+    configurable: true,
+    value: { available: async () => ({ open: false }), connection: async () => ({ ...answer }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
+  })
+  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope } : {}) })
+  const requests: Array<{ method: string; url: string }> = []
+  await bootApp(d, {
+    interceptFetch: async (input, init) => {
+      requests.push({ method: (init?.method ?? 'GET').toUpperCase(), url: String(input) })
+      return await viewer.request(String(input), init)
+    },
+  })
+  await pollTick()
+  await settle()
+  return requests
+}
+
+function seed(d: Database.Database) {
+  const question = insertItem(d, {
+    project: 'garden', ...A, session: 's1', kind: 'question', title: 'Which bed first?', detail: 'See /Users/someone/beds.md',
+    options: [{ label: 'Front bed', recommended: true }, { label: 'Back bed' }],
+  })
+  const handoff = insertItem(d, { project: 'garden', ...A, session: 's1', kind: 'done', title: 'Planted the beds', next_step: 'Look at the beds' })
+  const later = insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which hose?' })
+  snoozeItem(d, later, new Date(Date.now() + 3_600_000).toISOString())
+  upsertBoard(d, { project: 'garden', ...A, title: 'Garden release', rows: [
+    { label: 'Buy seeds', status: 'blocked', note: 'Seeds are needed.', next_step: 'Buy the seeds', action_owner: 'task', impact: 'Unblocks planting' },
+    { label: 'Water', status: 'partial', note: 'Half done.' },
+  ] } as never)
+  upsertBoard(d, { project: 'garden', ...A, title: 'Old beds', rows: [{ label: 'Clear', status: 'done' }] } as never)
+  const old = listBoards(d).find((b) => b.title === 'Old beds')
+  if (old) archiveBoard(d, old.id, old.revision)
+  upsertActivity(d, { session: 's1', project: 'garden', stream: '', agent: 'claude-code', doing: 'Planting', host: 'claude-code' } as never)
+  return { question, handoff, later }
+}
+
+describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
+  it('hides Resolve, Dismiss, the star, the ✕, snooze, pin and file links on an ask, and keeps every way to answer', async () => {
+    db = freshDb()
+    const { question } = seed(db)
+    await boot(db, ['garden'])
+    const line = row(question)
+    expect(line).not.toBeNull()
+    const star = line?.querySelector('.star-btn')
+    const cross = line?.querySelector('.nrow-dismiss')
+    expect(star).toBeTruthy()
+    expect(cross).toBeTruthy()
+    click(line)
+    await settle()
+    const card = document.querySelector('.nrow-card') as HTMLElement
+    const refused = ['[data-press-control="resolve"]', '[data-press-control="dismiss"]', '[data-press-control="pin"]',
+      '[data-press-control^="snooze:"]', '[data-link-kind="file"]']
+    for (const selector of refused) {
+      const el = card.querySelector(selector)
+      expect(el, `${selector} is drawn`).toBeTruthy()
+      expect(styledAway(el as Element), `${selector} is hidden`).toBe(true)
+    }
+    expect(styledAway(star as Element)).toBe(true)
+    expect(styledAway(cross as Element)).toBe(true)
+    for (const selector of ['.opt-pill', '.reply-input', '[data-press-control="send"]', '[data-note-item]',
+      '[data-press-control="clarify"]', '[data-press-control="decline"]']) {
+      const el = card.querySelector(selector)
+      expect(el, `${selector} is drawn`).toBeTruthy()
+      expect(styledAway(el as Element), `${selector} stays`).toBe(false)
+    }
+  })
+
+  it('hides a hand-off\'s Acknowledge and its set-aside menu, a snoozed ask\'s wake, and the rail\'s Archive', async () => {
+    db = freshDb()
+    const { handoff, later } = seed(db)
+    await boot(db, ['garden'])
+    const close = document.querySelector('#rail .rail-close')
+    expect(close).toBeTruthy()
+    expect(styledAway(close as Element)).toBe(true)
+    click(row(handoff))
+    await settle()
+    const card = document.querySelector('.nrow-card') as HTMLElement
+    const ack = card.querySelector('[data-press-control="acknowledge"]')
+    const menu = card.querySelector('.disposition-menu')
+    expect(ack).toBeTruthy()
+    expect(menu).toBeTruthy()
+    expect(styledAway(ack as Element)).toBe(true)
+    expect(styledAway(menu as Element)).toBe(true)
+    for (const fold of document.querySelectorAll('#needsYouList details')) (fold as HTMLDetailsElement).open = true
+    await settle()
+    const wake = row(later)?.querySelector('.nrow-wake')
+    expect(wake).toBeTruthy()
+    expect(styledAway(wake as Element)).toBe(true)
+  })
+
+  it('hides the session message box and Message, and the panel\'s snooze and pin', async () => {
+    db = freshDb()
+    seed(db)
+    await boot(db, ['garden'])
+    const message = document.querySelector('.sc-action[data-ah-action="message"]')
+    expect(message).toBeTruthy()
+    expect(styledAway(message as Element)).toBe(true)
+    click(document.querySelector('.sc-action[data-ah-action="open"]'))
+    await settle()
+    const panel = document.getElementById('dashFocus') as HTMLElement
+    for (const selector of ['.msg-composer', '[data-ask-action="snooze"]', '[data-ask-action="pin"]']) {
+      const el = panel.querySelector(selector)
+      expect(el, `${selector} is drawn`).toBeTruthy()
+      expect(styledAway(el as Element), `${selector} is hidden`).toBe(true)
+    }
+    const open = panel.querySelector('[data-ask-action="open"]')
+    expect(styledAway(open as Element)).toBe(false)
+  })
+
+  it('hides a plan\'s Archive and an archived plan\'s Un-archive, and keeps "I\'ve done my part" but not its undo', async () => {
+    db = freshDb()
+    seed(db)
+    await boot(db, ['garden'])
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector('#boards .plan-bar'))
+    await settle()
+    const archive = document.querySelector('[id^="plan-archive-"]')
+    expect(archive).toBeTruthy()
+    expect(styledAway(archive as Element)).toBe(true)
+    click(document.querySelector('#boards .answer-btn'))
+    await settle()
+    const mark = shownIn('.handled-btn:not(.undo-btn)')
+    expect(mark, 'I’ve done my part is drawn').toBeTruthy()
+    expect(styledAway(mark as Element)).toBe(false)
+    click(mark)
+    await settle()
+    await settle()
+    const undo = shownIn('.handled-btn.undo-btn')
+    expect(undo, 'its undo is drawn').toBeTruthy()
+    expect(styledAway(undo as Element)).toBe(true)
+    const archived = document.querySelector('#boards .archived-fold') as HTMLDetailsElement
+    expect(archived).toBeTruthy()
+    archived.open = true
+    archived.dispatchEvent(new Event('toggle'))
+    await pollTick()
+    await settle()
+    const plan = [...document.querySelectorAll('#boards .archived-fold .plan-bar')].find((el) => /Old beds/.test(el.textContent ?? ''))
+    if (plan) { click(plan); await settle() }
+    const unarchive = [...document.querySelectorAll('#boards button')].find((el) => el.textContent === 'Un-archive')
+    expect(unarchive, 'Un-archive is drawn').toBeTruthy()
+    expect(styledAway(unarchive as Element)).toBe(true)
+  })
+
+  it('sends no write the hub refuses a guest, even from a key, and makes no read it refuses', async () => {
+    db = freshDb()
+    const { question } = seed(db)
+    const requests = await boot(db, ['garden'])
+    click(row(question))
+    await settle()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }))
+    await settle()
+    click(document.getElementById('gear'))
+    await settle()
+    await pollTick()
+    await settle()
+    const refused = requests.filter((r) => (r.method === 'POST' && !/^\/api\/(items\/[^/]+\/(reply|annotate)|boards\/[^/]+\/rows\/[^/]+\/(annotate|handled))$/.test(r.url))
+      || r.url.startsWith('/api/shared-location'))
+    expect(refused).toEqual([])
+  })
+
+  it('draws every one of those controls for the owner\'s own paired Mac', async () => {
+    db = freshDb()
+    const { question } = seed(db)
+    await boot(db, undefined)
+    click(row(question))
+    await settle()
+    for (const selector of ['[data-press-control="resolve"]', '[data-press-control="dismiss"]', '.star-btn', '.nrow-dismiss', '[data-link-kind="file"]']) {
+      const el = document.querySelector(selector)
+      expect(el, `${selector} is drawn`).toBeTruthy()
+      expect(styledAway(el as Element), `${selector} shows`).toBe(false)
+    }
+  })
+})

@@ -29,6 +29,8 @@ export interface AgentsHomeDeps {
   doc?: Document
   /** #617 PR 4b: Open desk (public/desk-open.js); a card shows its button only while `available()` says so */
   deskOpen?: () => import('./desk-open.js').DeskOpen | null
+  /** #701: the Working lane's words when no session shows; SESSIONS_EMPTY when omitted */
+  emptyText?: () => string
   /**
    * The session panel (#454): a card's or row's click toggles it (no part); Enter and Open open it
    * at its head, Message, Transcript and Resume… at that part. `key` is a launch card's id, else
@@ -60,6 +62,7 @@ export function moveKeepingFocus(node: Element, move: () => void): void
 
 /** Working's first-run message, with no session at all */
 export const SESSIONS_EMPTY: string
+export const GUEST_SESSIONS_EMPTY: string
 /** a lane's one quiet line when it has nothing (dashboard lanes design §3.3, §3.4) */
 export const WORKING_EMPTY: string
 export const QUIET_EMPTY: string

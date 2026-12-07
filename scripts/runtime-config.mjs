@@ -356,7 +356,8 @@ function identitiesAbove(path) {
   let real = null
   for (let at = path; real === null;) {
     try {
-      real = realpathSync(at)
+      // native, as the ownership check: the prune must see the runtime the OS runs, not a lexically normalized path
+      real = realpathSync.native(at)
     } catch {
       const up = dirname(at)
       if (up === at) return new Set()

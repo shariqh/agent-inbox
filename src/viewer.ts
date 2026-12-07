@@ -36,6 +36,8 @@ import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
 import type { SharedLocation } from './shared-location.js'
+import { opencodeLinks } from './opencode-sessions.js'
+import type { OpencodeSessionReader } from './opencode-sessions.js'
 
 const require = createRequire(import.meta.url)
 const {
@@ -105,6 +107,11 @@ export interface ViewerOpts {
    * the list, so nothing of another project, or of an `@` one, is read, counted or tagged for it.
    */
   scope?: readonly string[]
+  /**
+   * #709: reads opencode's sessions table (src/opencode-sessions.ts); viewer-server.ts passes it.
+   * Without it /api/activity groups no subagent session, touching no file.
+   */
+  opencodeSessions?: OpencodeSessionReader
 }
 
 /** Split a fixed `darwin-arm64`/`darwin-x64` runtime key into platform/arch —
@@ -1096,9 +1103,19 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
 
   // #701: a guest sees its projects' sessions as their cards draw them, and nothing of where or how
   // one runs on the hub (machine, desk, pane, server, host or remote session, launch, messages)
-  app.get('/api/activity', (c) => c.json(scope
-    ? listActivity(db, { projects: scope }).map((row) => Object.fromEntries(GUEST_SESSION_FIELDS.filter((key) => key in row).map((key) => [key, row[key]])))
-    : listActivity(db)))
+  // #709: an opencode subagent session's row names the card it goes under (`parent_session`).
+  // Read-only and fail-open: no answer from opencode's database means no link.
+  app.get('/api/activity', (c) => {
+    const rows = listActivity(db, scope ? { projects: scope } : {})
+    const parentOf = opencodeLinks(rows, opts.opencodeSessions)
+    const linked = rows.map((row) => {
+      const parent = parentOf.get(row.session)
+      return parent ? { ...row, parent_session: parent } : row
+    })
+    return c.json(scope
+      ? linked.map((row) => Object.fromEntries([...GUEST_SESSION_FIELDS, 'parent_session'].filter((key) => key in row).map((key) => [key, (row as Record<string, unknown>)[key]])))
+      : linked)
+  })
 
   // Read by the viewer at page load, whenever the Agents home or a session panel
   // opens and after a Setup install — never on the poll. Local reads only, no git, no network.

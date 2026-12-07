@@ -29,11 +29,18 @@ export const MESSAGE_UNCONFIRMED = 'Your send was not confirmed. Send again: it 
  * launch, whose turn the page can ask to cancel (Interrupt and send).
  * @param {any} row the session's /api/activity row, or null when it is no longer listed
  * @param {(iso: string) => string} [ago] the page's relative age, for the Queued text
- * @returns {{state: 'now'|'queued'|'next-check'|'cannot'|'gone', text: string, canSend: boolean, interrupt?: boolean}}
+ * @returns {{state: 'now'|'queued'|'next-check'|'cannot'|'none'|'gone', text: string, canSend: boolean, interrupt?: boolean}}
  */
 export function deliveryState(row, ago = null) {
   if (!row) return { state: 'gone', text: 'This session is no longer running.', canSend: false }
   if (row.receives_messages !== true) {
+    // #709: two rows of a current build take no messages by design, and a restart changes nothing
+    if (row.agent === 'opencode' && !row.host_session) {
+      return { state: 'none', text: 'Not a message target: this stands for OpenCode’s server, not one of its sessions. Message the session’s own card.', canSend: false }
+    }
+    if (row.agent === 'unknown') {
+      return { state: 'none', text: 'Not a message target: this session has not finished connecting to Agent Inbox yet.', canSend: false }
+    }
     return { state: 'cannot', text: `Can’t receive: restart this session to load ${RECEIVING_VERSION} or later.`, canSend: false }
   }
   if (row.driven === true) {

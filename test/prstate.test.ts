@@ -744,6 +744,15 @@ describe('the poller runs in the viewer process only', () => {
     expect(read('src/viewer-server.ts')).not.toMatch(/chat/i)
   })
 
+  // #709: the read of opencode's own database is the viewer's, never the MCP server's
+  it('the opencode sessions reader never enters the stdio MCP import graph', () => {
+    expect(STDIO_GRAPH).not.toContain('src/opencode-sessions.ts')
+    for (const file of STDIO_GRAPH) {
+      const reached = specifiers(read(file)).map((spec) => resolveSpec(file, spec))
+      expect(reached, `${file} pulls the opencode sessions reader into MCP`).not.toContain('src/opencode-sessions.ts')
+    }
+  })
+
   // the shared location: its modules talk to Google and read the person's files, so only the viewer process holds them
   it('the shared location never enters the stdio MCP import graph, keeps its SQL in the store, and only the viewer starts its job', () => {
     const SHARED = readdirSync(join(REPO, 'src')).filter((name) => /^shared-.*\.ts$/.test(name)).map((name) => `src/${name}`)
@@ -768,8 +777,8 @@ describe('the poller runs in the viewer process only', () => {
     const server = read('src/viewer-server.ts')
     expect(server).toContain("if (shared.state() !== 'unavailable') {\n  const uploader = startSharedUploader(db, shared)\n  shared.onChange(() => uploader.nudge())\n}")
     expect(server).toContain('const sharedSet = sharedSetup(takeHandOver(), process.env)')
-    expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })')
-    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })')
+    expect(server).toContain('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })')
+    expect(server).toContain('const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })')
   })
 
   it('the local HTTP boundary never enters the stdio MCP import graph', () => {

@@ -251,6 +251,42 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   to session does, so no launch is ever unreachable. Subagents carry `status()`'s
   optional `state` into the panel's list and the card's tooltip. Nothing it draws
   reaches attention.
+- **Opencode subagent sessions** (#709). Opencode subagents are child sessions with their own
+  ids, so one that calls Agent Inbox gets a presence row of its own (#705). The viewer reads
+  which opencode session is whose child from opencode's own database: `src/opencode-sessions.ts`
+  finds the file as opencode v2.4.5 does (`$XDG_DATA_HOME`, else `~/.local/share`, then
+  `opencode/` and `OPENCODE_DB` or `opencode.db`; opencode's `packages/util/src/global-roots.ts`
+  and `packages/cli/src/database-path.ts`), opens it `readonly` with a 100 ms busy timeout, checks
+  that `session_v2` has `id` and `parent_id`, and runs `SELECT id, parent_id FROM session_v2
+  WHERE id IN (…)` for at most 500 ids, walking up to eight levels of parents; an id it did not
+  check or did not find is unknown. It reads nothing unless both the `-wal` and `-shm` files
+  exist (opencode is running): a read-only open in a writable folder may create a missing one.
+  That check precedes the open, so opencode shutting down in between can still leave one behind.
+  It keeps the last four answers per database and WAL stamp; a failure is never kept. Every
+  failure (no file, no table, no column, a locked or unreadable file, a reader that throws) is
+  "no answer": no grouping, never an error or a hidden card.
+  `/api/activity` (`opencodeLinks`) gives an opencode row whose session has a listed ancestor
+  row `parent_session`, the session of its topmost listed ancestor; guests get the field too.
+  `sessionCards` then draws that row as a line on the parent's card, not as a card: the card's
+  foot holds a `details.sc-subs` fold, closed by default, "▸ N subagent sessions", whose lines
+  are each child's synopsis (no composer, no button); its open state is window-local
+  (`openSubs`). A Quiet row shows only the count, as a chip whose title lists the lines. The
+  child's session joins the card's `sessions`, so its asks and stamped plans count on the
+  parent's card. A row whose parent has no card (another lens, a launch, or none listed) stays
+  a card of its own. The card that shows a session is not the session a message goes to: a
+  jump to a child (⌘K → Jump to session) opens the parent's card and panel, opens the fold once
+  for that jump and marks the child's line (`li.sel`, `aria-current`), and the panel has no
+  composer then, only a `.dash-focus-sub` line saying the child takes no messages there and the
+  card itself messages the parent. Ending the row of a session opencode deleted is not done here
+  (#729). The viewer must find the same file as opencode: an
+  `XDG_DATA_HOME` or `OPENCODE_DB` set only in opencode's environment, or a non-default
+  release channel's `opencode-<channel>.db`, means no grouping. Without the `opencodeSessions`
+  option (every test that does not pass one) nothing is read.
+- **Rows that are not message targets** (#709). An opencode server's process session (agent
+  `opencode`, no `host_session`) and a row written before the handshake named its client (agent
+  `unknown`) take no messages by design (#705), so `deliveryState` gives them the state `none`
+  with a plain "Not a message target: …" line instead of "Can’t receive: restart…", their cards
+  have no Message button, and `messageHint` says "Not a message target".
 - The Agents home holds no agent cards since Agent cards step 1 (D4): they are in the
   **Agent cards** tab (below).
 - **Find** (UX pass, slice 4, step A) replaces Notes and History: `data-tab="find"` after

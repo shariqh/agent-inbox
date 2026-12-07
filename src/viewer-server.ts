@@ -15,6 +15,7 @@ import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from './shared-google.js
 import { createSharedLocation } from './shared-location.js'
 import { startSharedUploader } from './shared-uploader.js'
 import { sharedSetup, takeHandOver } from './shared-vault.js'
+import { makeOpencodeSessionReader } from './opencode-sessions.js'
 
 const port = Number(process.env.AGENT_INBOX_PORT ?? 4319)
 const db = openDb()
@@ -32,7 +33,9 @@ const shared = createSharedLocation({
   provider: googleDrive(sharedSet.origin === null ? GOOGLE_ENDPOINTS : testEndpoints(sharedSet.origin)), endpoints: sharedSet.origin === null ? 'google' : 'test',
 })
 if (sharedSet.origin !== null) console.log(`shared location: test switch on, ${sharedSet.origin}`)
-const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })
+// #709: opencode's sessions table, read-only, for subagent grouping; one reader keeps one answer
+const opencodeSessions = makeOpencodeSessionReader()
+const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })
 // issue #30 — this is the ONE process allowed to run `gh` (the stdio MCP server
 // never may). Started here rather than inside createViewer because every viewer
 // test constructs the app with app.request(...) and a timer there would leak
@@ -58,11 +61,11 @@ if (shared.state() !== 'unavailable') {
 // The shared location's status and setup routes take the pairing as their key there (the owner's
 // decision, 2026-11-30): a paired Mac runs the one setup of this Inbox; the remote app has no gate secret.
 const update = createRemoteUpdate({ version: AGENT_INBOX_VERSION })
-const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })
+const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })
 remoteApp.get('/*', staticFiles('./public'))
 // #701: a guest's requests are answered by a viewer scoped to its projects, with no owner token, mesh or
 // shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)
-const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects }) })
+const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects, opencodeSessions }) })
 // loopback only, and never on the remote allowlist: counts since start, no login or secret
 app.get('/api/remote-entry', (c) => c.json(remote.status()))
 // loopback only, and only for the desktop app that started this viewer with an owner token: a

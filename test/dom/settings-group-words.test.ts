@@ -304,6 +304,7 @@ describe('Agents', () => {
     const dir = release.install()
     release.register('claude', dir)
     release.register('copilot', dir)
+    release.register('opencode', dir)
     release.registerHooks(dir)
     release.installVersion('3.2.0')
     release.installVersion('3.1.0')
@@ -319,7 +320,7 @@ describe('Agents', () => {
     click(document.getElementById('gear'))
     await settle()
     const text = visibleText(pane('agents'))
-    expect(text).toMatch(/^Claude Code ✓ Copilot ✓ Wake hooks ✓ \S+ ✓ Set up again Start sessions from Agent Inbox A session can run any command once one is allowed\. 2 old runtimes, \d+(\.\d)? [KM]B Remove Set up by hand$/)
+    expect(text).toMatch(/^Claude Code ✓ Copilot ✓ OpenCode ✓ Wake hooks ✓ \S+ ✓ Set up again Start sessions from Agent Inbox A session can run any command once one is allowed\. 2 old runtimes, \d+(\.\d)? [KM]B Remove Set up by hand$/)
     expect(expectSwitch('Start sessions from Agent Inbox', pane('agents')).checked).toBe(false)
     // the manual blocks are gone from the page
     expect(pane('agents').querySelector('pre:not([hidden])')).toBeNull()

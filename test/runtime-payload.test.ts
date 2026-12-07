@@ -936,7 +936,7 @@ describe('runtime-config classify: canonical ownership/reference logic', () => {
     writeFileSync(join(payloadRoot, 'dist', 'mcp-server.js'), 'console.log("mcp")\n')
     chmodSync(join(payloadRoot, 'bin', 'node'), 0o755)
     chmodSync(join(payloadRoot, 'dist', 'mcp-server.js'), 0o644)
-    const manifest = buildAndWriteManifest(payloadRoot, { entrypoints: ['dist/mcp-server.js'] })
+    const manifest = buildAndWriteManifest(payloadRoot, { product: 'agent-inbox-runtime', entrypoints: ['dist/mcp-server.js'] })
     const runtimeRoot = tmp('config-root-')
     const install = runOk(PAYLOAD_CLI, ['install', '--payload-root', payloadRoot, '--runtime-root', runtimeRoot]) as { path: string }
     return {
@@ -1212,7 +1212,7 @@ describe('runtime-config registration: MCP server registration ownership gate', 
     writeFileSync(join(payloadRoot, 'dist', 'mcp-server.js'), 'console.log("mcp")\n')
     chmodSync(join(payloadRoot, 'bin', 'node'), 0o755)
     chmodSync(join(payloadRoot, 'dist', 'mcp-server.js'), 0o644)
-    const manifest = buildAndWriteManifest(payloadRoot, { entrypoints: ['dist/mcp-server.js'] })
+    const manifest = buildAndWriteManifest(payloadRoot, { product: 'agent-inbox-runtime', entrypoints: ['dist/mcp-server.js'] })
     const runtimeRoot = tmp('reg-root-')
     const install = runOk(PAYLOAD_CLI, ['install', '--payload-root', payloadRoot, '--runtime-root', runtimeRoot]) as { path: string }
     return {

@@ -126,6 +126,7 @@ function stagePayloadDir(
     if (opts.omitFile !== 'scripts/install-agents.sh') writeFileSync(join(dir, 'scripts', 'install-agents.sh'), installerScript)
     if (opts.omitFile !== 'scripts/runtime-payload.mjs') writeFileSync(join(dir, 'scripts', 'runtime-payload.mjs'), '// verifier helper\n')
     if (opts.omitFile !== 'scripts/runtime-config.mjs') writeFileSync(join(dir, 'scripts', 'runtime-config.mjs'), '// config helper\n')
+    if (opts.omitFile !== 'scripts/opencode-config.mjs') writeFileSync(join(dir, 'scripts', 'opencode-config.mjs'), '// opencode config helper\n')
     if (opts.omitFile !== 'scripts/runtime-pins.mjs') writeFileSync(join(dir, 'scripts', 'runtime-pins.mjs'), '// pins helper\n')
     if (opts.omitFile !== 'scripts/setup-filesystem.cjs') writeFileSync(join(dir, 'scripts', 'setup-filesystem.cjs'), '// filesystem adapter\n')
     if (opts.omitFile !== 'scripts/setup-lock.sh') writeFileSync(join(dir, 'scripts', 'setup-lock.sh'), '# shared setup lock\n')
@@ -300,7 +301,8 @@ n=0; while :; do sleep 1; n=$((n + 1)); [ "$n" -lt "\${FAKE_WAIT_LIMIT_S:-120}" 
       .toEqual(['agent-inbox:install-available', 'agent-inbox:install'])
 
     // status is READ in the viewer, from files: no process, no network, no lock
-    expect([...hosts.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])).toEqual(['node:fs', 'node:path'])
+    // plus the JSONC parser opencode's config is read with and the viewer's own opencode launcher rule (#708)
+    expect([...hosts.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])).toEqual(['node:fs', 'node:path', 'jsonc-parser', './runtime-inventory.js'])
     // and no HTTP route writes or runs setup
     expect(viewer).not.toMatch(/app\.(post|put|patch|delete)\('\/api\/(setup|version|agents)/)
   })
@@ -1066,6 +1068,7 @@ describe('selectRuntimePayload (issue #74)', () => {
     ['missing installer', { omitFile: 'scripts/install-agents.sh' }],
     ['missing runtime verifier', { omitFile: 'scripts/runtime-payload.mjs' }],
     ['missing config helper', { omitFile: 'scripts/runtime-config.mjs' }],
+    ['missing opencode config helper', { omitFile: 'scripts/opencode-config.mjs' }],
     ['missing pins helper', { omitFile: 'scripts/runtime-pins.mjs' }],
     ['missing filesystem adapter', { omitFile: 'scripts/setup-filesystem.cjs' }],
     ['missing setup lock helper', { omitFile: 'scripts/setup-lock.sh' }],
@@ -1746,6 +1749,29 @@ describe('main\'s install handler and the hooks target (#206)', () => {
       target: 'hooks',
       runtimePayload: { key: RELEASE.key, path: RELEASE.path, digest: RELEASE.digest, packageVersion: RELEASE.packageVersion },
     })
+  })
+
+  // #708: the opencode target is one more fixed agent target through the same handler
+  it('hands the opencode target to runAgentInstall with the verified release payload, through the same handler', async () => {
+    const m = mainInstall()
+    await expect(m.handler(m.event(), 'opencode')).resolves.toMatchObject({ ok: true, target: 'opencode' })
+    expect(m.run).toHaveBeenCalledOnce()
+    expect(m.run.mock.calls[0]![0]).toMatchObject({
+      repoRoot: RELEASE.path,
+      target: 'opencode',
+      runtimePayload: { key: RELEASE.key, path: RELEASE.path, digest: RELEASE.digest, packageVersion: RELEASE.packageVersion },
+    })
+  })
+
+  it('spawns install-agents.sh --apply --target opencode from the runtime payload, and nothing else', async () => {
+    const argsFile = join(scratchDir('setup-args-'), 'args')
+    const root = fixture(`#!/bin/bash
+printf '%s\\n' "$@" > "$ARGS_FILE"
+`)
+    const result = await runAgentInstall({ repoRoot: root, target: 'opencode', env: { ...process.env, ARGS_FILE: argsFile } })
+
+    expect(result).toMatchObject({ ok: true, exitCode: 0, target: 'opencode' })
+    expect(readFileSync(argsFile, 'utf8')).toBe('--apply\n--target\nopencode\n')
   })
 
   it.each([

@@ -8,7 +8,7 @@
 // `prune-runtimes` target, naming nothing else. Just before it runs, it reads
 // the list again and runs only if the button still names what it would remove.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
@@ -16,7 +16,7 @@ import { hooksHome, stageRuntime } from '../hooks-runtime.js'
 import { registerHost, releaseRuntime } from '../release-runtime.js'
 import { scratchDir } from '../scratch.js'
 import type { ReleaseRuntime } from '../release-runtime.js'
-import { runtimesAction } from '../../public/runtimes.js'
+import { runtimesAction, runtimesNote } from '../../public/runtimes.js'
 import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 useDomTest()
@@ -238,6 +238,24 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     expect(row()).toBe('')
   })
 
+  // #708 (the review of #712): a runtimes folder it cannot read is said, not shown as an empty, healthy list
+  it.skipIf(process.getuid?.() === 0)('says the list is incomplete when it cannot read the runtimes folder, and offers nothing', async () => {
+    const release = releaseRuntime('2.0.0')
+    release.installVersion('1.2.2')
+    chmodSync(release.runtimeRoot, 0o000)
+    bridge(vi.fn<Install>())
+    try {
+      await boot(release)
+
+      expect(removeButton()).toBeNull()
+      expect(row()).toBe('')
+      expect(blockText()).toContain("Setup couldn't read all of the runtimes folder, so this list may be missing some. ~/runtime is unreadable (EACCES).")
+      expect(document.querySelector<HTMLElement>('.runtimes-status')?.hidden).toBe(false)
+    } finally {
+      chmodSync(release.runtimeRoot, 0o700)
+    }
+  })
+
   it('offers no Remove where this release cannot run the prune, and points at the terminal', async () => {
     const release = releaseRuntime('2.0.0', { pruneScript: false })
     release.installVersion('1.2.2')
@@ -296,5 +314,38 @@ describe('runtimesAction (#294)', () => {
     const entries = [{ runtimeId: 'a', version: '1.2.2', bytes: 1000, status: 'unused', usedBy: [] }]
     expect(runtimesAction({ state: 'ok', removable: true, entries })?.ids).toEqual(['a'])
     expect(runtimesAction({ state: 'unknown', removable: true, entries })).toBeNull()
+  })
+})
+
+describe('runtimesNote on a list Setup could not read all of (#708)', () => {
+  const entries = [{ runtimeId: 'a', version: '1.2.2', bytes: 1000, status: 'unused', usedBy: [] }]
+  const incomplete = { file: '~/.agent-inbox/runtime', reason: 'is unreadable (EACCES)', count: 1 }
+  const lead = "Setup couldn't read all of the runtimes folder, so this list may be missing some."
+
+  it('says so beside the button, with the path and the fixed words, and counts the rest', () => {
+    expect(runtimesNote({ state: 'ok', removable: true, entries, incomplete }, true)).toBe(`${lead} ~/.agent-inbox/runtime is unreadable (EACCES).`)
+    expect(runtimesNote({ state: 'ok', removable: true, entries, incomplete: { ...incomplete, count: 3 } }, true))
+      .toBe(`${lead} ~/.agent-inbox/runtime is unreadable (EACCES) (and 2 more).`)
+    // an empty list is the case it exists for
+    expect(runtimesNote({ state: 'ok', removable: true, entries: [], incomplete }, true)).toContain(lead)
+    // and it follows whatever else the block says
+    expect(runtimesNote({ state: 'ok', removable: true, entries, incomplete }, false)).toBe(`Remove them in the Agent Inbox app. ${lead} ~/.agent-inbox/runtime is unreadable (EACCES).`)
+    expect(runtimesNote({ state: 'unknown', unreadable: '~/.claude.json', reason: 'is not valid JSON', entries, incomplete }, true))
+      .toBe(`Setup can't tell which runtimes are in use, so it removes none. ~/.claude.json is not valid JSON. ${lead} ~/.agent-inbox/runtime is unreadable (EACCES).`)
+  })
+
+  it('offers no Remove while the list is incomplete, whatever else it shows', () => {
+    expect(runtimesAction({ state: 'ok', removable: true, entries, incomplete })).toBeNull()
+    expect(runtimesAction({ state: 'ok', removable: true, entries })?.ids).toEqual(['a'])
+    // the note still says why there is no button
+    expect(runtimesNote({ state: 'ok', removable: true, entries, incomplete }, true)).toContain(lead)
+  })
+
+  it('says nothing more when everything was read, and never calls a half-formed report a complete one', () => {
+    expect(runtimesNote({ state: 'ok', removable: true, entries: [], incomplete: undefined }, true)).toBeNull()
+    expect(runtimesNote({ state: 'ok', removable: true, entries: [] }, true)).toBeNull()
+    for (const bad of [null, 'x', 7, [], {}, { file: 42, reason: 'x' }, { file: 'x' }]) {
+      expect(runtimesNote({ state: 'ok', removable: true, entries: [], incomplete: bad }, true), JSON.stringify(bad)).toBe(bad && typeof bad === 'object' && !Array.isArray(bad) ? lead : null)
+    }
   })
 })

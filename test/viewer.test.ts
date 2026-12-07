@@ -60,6 +60,11 @@ describe('viewer api', () => {
     expect(body.agentInstallCommand).toContain('npm run install:agents -- --apply')
     expect(body.claudeInstallCommand).toContain('--target claude')
     expect(body.copilotInstallCommand).toContain('--target copilot')
+    expect(body.opencodeInstallCommand).toContain('--target opencode')
+    // the entry opencode's installer writes, for the person who edits opencode.json by hand (#708)
+    expect(JSON.parse(body.opencodeConfig)).toEqual({
+      mcp: { servers: { 'agent-inbox': { type: 'local', command: [expect.any(String), expect.stringContaining('mcp-server.js')], codemode: false, protocol: 'legacy' } } },
+    })
     expect(body.snippet).toContain('flag')          // the reporting snippet text
     expect(body.snippet).toContain('board_upsert')
     // the Setup pane serves docs/reporting-snippet.md verbatim, so the shipped
@@ -169,7 +174,7 @@ describe('viewer api', () => {
       return path
     }
     const read = async (app: ReturnType<typeof createViewer>): Promise<unknown> => (await app.request('/api/version')).json()
-    const UNREGISTERED = { claude: { kind: 'none' }, copilot: { kind: 'none' } }
+    const UNREGISTERED = { claude: { kind: 'none' }, copilot: { kind: 'none' }, opencode: { kind: 'none' } }
     // #617: the answer names this hub's machine, so the name is pinned here instead of read from the host
     const savedMachine = process.env['AGENT_INBOX_MACHINE']
     beforeEach(() => { process.env['AGENT_INBOX_MACHINE'] = 'testbox' })
@@ -231,6 +236,7 @@ describe('viewer api', () => {
       const old = release.installVersion('1.2.8')
       release.register('claude', old)
       release.register('copilot', release.install())
+      release.register('opencode', old)
       const app = createViewer(db, release.viewer)
 
       const body = await read(app)
@@ -239,7 +245,7 @@ describe('viewer api', () => {
         mode: 'release',
         runtimeInstalled: true,
         updatable: true,
-        hosts: { claude: { kind: 'runtime', version: '1.2.8' }, copilot: { kind: 'runtime', version: '2.0.0' } },
+        hosts: { claude: { kind: 'runtime', version: '1.2.8' }, copilot: { kind: 'runtime', version: '2.0.0' }, opencode: { kind: 'runtime', version: '1.2.8' } },
         machine: 'testbox',
       })
       expect(JSON.stringify(body)).not.toContain(release.home)
@@ -251,8 +257,9 @@ describe('viewer api', () => {
       writeFileSync(join(checkout, 'dist', 'mcp-server.js'), '')
       registerHost(release.home, 'claude', process.execPath, join(checkout, 'dist', 'mcp-server.js'))
       registerHost(release.home, 'copilot', process.execPath, join(checkout, 'package.json'))
+      registerHost(release.home, 'opencode', process.execPath, join(checkout, 'dist', 'mcp-server.js'))
       const later = await read(app) as { hosts: unknown }
-      expect(later.hosts).toEqual({ claude: { kind: 'checkout' }, copilot: { kind: 'other' } })
+      expect(later.hosts).toEqual({ claude: { kind: 'checkout' }, copilot: { kind: 'other' }, opencode: { kind: 'checkout' } })
       expect(JSON.stringify(later)).not.toContain(checkout)
     })
 
@@ -270,6 +277,7 @@ describe('viewer api', () => {
         updatable: true,
         claude: { kind: 'runtime', version: '1.2.8', runtimeId: oldId },
         copilot: { kind: 'none' },
+        opencode: { kind: 'none', installed: false },
         hooks: { kind: 'runtime', version: '1.2.8', runtimeId: oldId },
         hooksCommand: '',
         cli: { kind: 'none', name: 'meshctl', text: 'not installed; Setup writes ~/.agent-inbox/bin/meshctl when it installs or updates the agents' },
@@ -278,6 +286,13 @@ describe('viewer api', () => {
       const installed = release.install()
       expect((await agents()).hooksCommand)
         .toBe(`bash '${join(installed, 'scripts', 'install-hooks.sh')}' --apply`)
+
+      // the manual way, once the runtime is installed: opencode's entry names that runtime's Node and server (#708)
+      const setup = await (await app.request('/api/setup')).json()
+      expect(setup.opencodeInstallCommand).toContain('--target opencode')
+      expect(setup.opencodeInstallCommand).toContain('--runtime-source')
+      expect(JSON.parse(setup.opencodeConfig).mcp.servers['agent-inbox'].command)
+        .toEqual([join(installed, 'bin', 'node'), join(installed, 'dist', 'mcp-server.js')])
 
       // a release whose payload Setup cannot install offers no update
       const noPayload = releaseRuntime('2.0.0', { hostPayload: false })
@@ -289,7 +304,7 @@ describe('viewer api', () => {
       const dev = (await (await createViewer(db, { ...NO_AGENTS, setupInfoPath: join(release.home, 'none.json') }).request('/api/setup')).json()).agents
       expect(dev).toEqual({
         current: null, updatable: false,
-        claude: { kind: 'none' }, copilot: { kind: 'none' }, hooks: { kind: 'none' }, hooksCommand: '',
+        claude: { kind: 'none' }, copilot: { kind: 'none' }, opencode: { kind: 'none', installed: false }, hooks: { kind: 'none' }, hooksCommand: '',
         cli: expect.objectContaining({ kind: 'none' }),
       })
     })

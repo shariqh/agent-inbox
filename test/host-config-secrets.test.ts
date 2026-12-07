@@ -418,7 +418,8 @@ describe('opencode\'s config (#706)', () => {
     {
       name: 'GET /api/setup, which the Setup panel shows',
       run: async (f) => {
-        vi.stubEnv('XDG_CONFIG_HOME', join(f.home, 'xdg'))
+        // opencode's folder is the one its registration is read from (#708): ~/.config/opencode
+        vi.stubEnv('XDG_CONFIG_HOME', join(f.home, '.config'))
         const viewer = createViewer(openDb(join(scratchDir('secrets-db-'), 'inbox.db')), {
           setupInfoPath: join(f.home, 'no-setup-info.json'),
           agentHome: f.home,
@@ -465,6 +466,42 @@ describe('opencode\'s config (#706)', () => {
       expect(out.text).toContain(reader.says(f, broken.kind))
       expect(out.status, out.text).toBe(reader.status)
       expect(out.text).not.toContain(HEAD)
+    })
+  })
+
+  // #708: the Setup panel's agents block reads the same file for opencode's registration. It says,
+  // in a closed word, why it cannot, and never a path, a value or a byte of the file.
+  describe('the opencode registration in GET /api/setup', () => {
+    const setup = async (f: Fixture): Promise<{ text: string; opencode: unknown }> => {
+      const out = await OPENCODE_READERS.find((reader) => reader.name === 'GET /api/setup, which the Setup panel shows')!.run(f)
+      return { text: out.text, opencode: (JSON.parse(out.text) as { agents: { opencode: unknown } }).agents.opencode }
+    }
+
+    it.each(OPENCODE_BROKEN)('a config that $name is unknown, for a fixed reason', async (broken) => {
+      const f = arrangeIn(broken.arrange)
+
+      const { text, opencode } = await setup(f)
+
+      expect(opencode).toEqual({ kind: 'unknown', reason: broken.kind === NOT_JSON ? 'invalid' : 'unreadable' })
+      expect(text).not.toContain(HEAD)
+    })
+
+    it('a valid registration whose argv, environment and comments hold the token reaches no answer', async () => {
+      const f = fixture(() => {}, () => [])
+      writeFileSync(join(f.home, 'stub-entry.js'), '')
+      mkdirSync(join(f.home, '.config', 'opencode'), { recursive: true })
+      writeFileSync(join(f.home, '.config', 'opencode', 'opencode.jsonc'), `// ${SECRET}
+${JSON.stringify({ mcp: { servers: {
+        other: { type: 'local', command: ['/opt/other', `--token=${SECRET}`], environment: { API_KEY: SECRET } },
+        'agent-inbox': { type: 'local', command: [join(f.old.dir, 'bin', 'node'), join(f.old.dir, 'dist', 'mcp-server.js')], codemode: false },
+      } } })}`)
+
+      const { text, opencode } = await setup(f)
+
+      // the ownership rule: the same launcher with an extra argument is still the runtime's
+      expect(opencode).toEqual({ kind: 'runtime', version: OLD, runtimeId: f.old.runtimeId })
+      expect(text).not.toContain(HEAD)
+      expect(text).not.toContain('/opt/other')
     })
   })
 

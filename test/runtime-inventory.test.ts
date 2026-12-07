@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { openDb } from '../src/store.js'
 import { measureRuntime, readRuntimes } from '../src/runtime-inventory.js'
 import { createViewer } from '../src/viewer.js'
@@ -114,6 +114,98 @@ describe('readRuntimes (#294)', () => {
 
   it('says nothing about a runtime root that is not there', () => {
     expect(read(hooksHome())).toEqual({ state: 'ok', entries: [] })
+  })
+
+  // #708 (the review of #712): a root or a folder in it that cannot be read is not an empty, healthy list
+  describe('a runtime folder it cannot read (#708)', () => {
+    it.skipIf(process.getuid?.() === 0)('says the list is incomplete, not empty and healthy, when the root cannot be listed', () => {
+      const h = hooksHome()
+      installRuntime(h, OLD)
+      chmodSync(h.runtimeRoot, 0o000)
+      try {
+        expect(read(h)).toEqual({
+          state: 'ok',
+          incomplete: { file: `~${h.runtimeRoot.slice(h.home.length)}`, reason: 'is unreadable (EACCES)', count: 1 },
+          entries: [],
+        })
+      } finally {
+        chmodSync(h.runtimeRoot, 0o700)
+      }
+    })
+
+    it('says so when the root is a file, or a link to nothing, and names neither a message nor a byte of anything', () => {
+      const file = hooksHome()
+      mkdirSync(dirname(file.runtimeRoot), { recursive: true })
+      writeFileSync(file.runtimeRoot, 'sk-TEST-LEAK-1234567890')
+      expect(read(file)).toEqual({
+        state: 'ok', incomplete: { file: `~${file.runtimeRoot.slice(file.home.length)}`, reason: 'is unreadable (ENOTDIR)', count: 1 }, entries: [],
+      })
+
+      const dangling = hooksHome()
+      mkdirSync(dirname(dangling.runtimeRoot), { recursive: true })
+      symlinkSync(join(dangling.home, 'gone'), dangling.runtimeRoot)
+      const shown = `~${dangling.runtimeRoot.slice(dangling.home.length)}`
+      expect(read(dangling)).toEqual({
+        state: 'ok', incomplete: { file: shown, reason: `cannot be read: ${shown} is a symlink to something that is not there`, count: 1 }, entries: [],
+      })
+      expect(JSON.stringify([read(file), read(dangling)])).not.toContain('sk-TEST')
+    })
+
+    it.skipIf(process.getuid?.() === 0)('says so, and how many, for folders it can list but not look at, and offers nothing for them', () => {
+      const h = hooksHome()
+      installRuntime(h, OLD)
+      mkdirSync(join(h.runtimeRoot, 'notes'))
+      // readable but not searchable: the names list, and no folder in it can be told about
+      chmodSync(h.runtimeRoot, 0o400)
+      try {
+        const inventory = read(h)
+        expect(inventory.state).toBe('ok')
+        expect(inventory.entries).toEqual([])
+        expect(inventory.incomplete).toEqual({ file: expect.stringMatching(/^~\/.+\/(notes|agent-inbox-runtime-.+)$/), reason: 'is unreadable (EACCES)', count: 2 })
+      } finally {
+        chmodSync(h.runtimeRoot, 0o700)
+      }
+    })
+
+    it.skipIf(process.getuid?.() === 0)('counts a runtime folder it cannot open as incomplete, not as a folder that is no runtime', () => {
+      const h = hooksHome()
+      const old = installRuntime(h, OLD)
+      chmodSync(old.dir, 0o000)
+      try {
+        const inventory = read(h)
+        expect(inventory.incomplete).toEqual({ file: `~${old.dir.slice(h.home.length)}`, reason: 'is unreadable (EACCES)', count: 1 })
+      } finally {
+        chmodSync(old.dir, 0o700)
+      }
+    })
+
+    it.skipIf(process.getuid?.() === 0)('counts a manifest it cannot read the same way', () => {
+      const h = hooksHome()
+      const old = installRuntime(h, OLD)
+      chmodSync(join(old.dir, 'runtime-manifest.json'), 0o000)
+      try {
+        expect(read(h).incomplete).toMatchObject({ reason: 'is unreadable (EACCES)', count: 1 })
+      } finally {
+        chmodSync(join(old.dir, 'runtime-manifest.json'), 0o600)
+      }
+    })
+
+    it.skipIf(process.getuid?.() === 0)('counts a runtime folder it can read the manifest of but not list as incomplete, not changed', () => {
+      const h = hooksHome()
+      const old = installRuntime(h, OLD)
+      chmodSync(old.dir, 0o111)
+      try {
+        expect(read(h).incomplete).toEqual({ file: `~${old.dir.slice(h.home.length)}`, reason: 'is unreadable (EACCES)', count: 1 })
+      } finally {
+        chmodSync(old.dir, 0o700)
+      }
+    })
+
+    it('says nothing is missing when a folder it listed is gone before it looked', () => {
+      const h = hooksHome()
+      installRuntime(h, OLD)
+      expect(read(h).incomplete).toBeUndefined()
+    })
   })
 
   it.each(UNREADABLE_CONFIGS)('offers nothing when a host config %s, and names it', (_label, arrange) => {

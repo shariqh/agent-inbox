@@ -31,7 +31,7 @@
 // its manifest's stamps hold. The prune's own check also hashes each file
 // (the main thread here cannot), so a file changed in place at the same size
 // and mode shows here as unused, and the prune keeps it and says why.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser'
 
@@ -61,6 +61,12 @@ export interface RuntimeInventory {
   unreadable?: string
   /** why, in the prune's own words: "is not valid JSON" */
   reason?: string
+  /**
+   * The runtime folder, or one folder in it, could not be read (#708), so `entries` may be missing runtimes:
+   * the first such path, under `~/` when it is in the home folder, why in fixed words, and how many there are.
+   * Absent when everything was read. Nothing is offered for what was not read.
+   */
+  incomplete?: { file: string; reason: string; count: number }
   entries: RuntimeEntry[]
 }
 
@@ -169,7 +175,7 @@ function relativePath(item: string, executable: boolean): boolean {
 }
 
 // beyond a launcher's own strings, the absolute paths its command leads to from an absolute cwd; or why that cannot be told
-function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string } {
+export function opencodeLauncherPaths(launcher: Record<string, unknown>): { paths: string[] } | { problem: string } {
   const command = Array.isArray(launcher['command']) ? launcher['command'] : [launcher['command']]
   const items = command.filter((item): item is string => typeof item === 'string')
   const cwd = typeof launcher['cwd'] === 'string' ? launcher['cwd'] : null
@@ -441,7 +447,8 @@ function identitiesAbove(path: string): Set<string> {
   let real: string | null = null
   for (let at = path; real === null;) {
     try {
-      real = realpathSync(at)
+      // native, as the ownership check: the prune must see the runtime the OS runs, not a lexically normalized path
+      real = realpathSync.native(at)
     } catch {
       const up = dirname(at)
       if (up === at) return new Set()
@@ -717,6 +724,17 @@ function scanPins(runtimeRoot: string): { live: Map<string, Set<string>> } | { u
   return { live }
 }
 
+// the error opening `dir`'s manifest for reading, or null when it opens or is simply not there
+function manifestError(dir: string): unknown {
+  try {
+    accessSync(join(dir, MANIFEST_FILE), constants.R_OK)
+    return null
+  } catch (err) {
+    return errorCode(err) === 'ENOENT' || errorCode(err) === 'ENOTDIR' ? null : err
+  }
+}
+const manifestReadable = (dir: string): boolean => manifestError(dir) === null
+
 function shown(file: string, home: string): string {
   return isUnder(home, file) ? `~${file.slice(home.length)}` : file
 }
@@ -740,20 +758,29 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
   let names: string[]
   try {
     names = readdirSync(runtimeRoot).sort()
-  } catch {
-    return { state: 'ok', entries: [] }
+  } catch (err) {
+    // a root that is not there holds no runtimes; one that cannot be read is not an empty one
+    const link = errorCode(err) === 'ENOENT' ? danglingLink(runtimeRoot) : null
+    if (errorCode(err) === 'ENOENT' && link === null) return { state: 'ok', entries: [] }
+    const reason = link === null ? unreadable(err) : `cannot be read: ${shown(link, home)} is a symlink to something that is not there`
+    return { state: 'ok', incomplete: { file: shown(runtimeRoot, home), reason, count: 1 }, entries: [] }
   }
   const entries: RuntimeEntry[] = []
+  const unread: Array<{ file: string; reason: string }> = []
   const candidates: Array<{ runtimeId: string; dir: string; measured: RuntimeMeasure }> = []
   for (const name of names) {
     if (name.startsWith('.')) continue
     const dir = join(runtimeRoot, name)
     try {
       if (!lstatSync(dir).isDirectory()) continue
-    } catch {
+    } catch (err) {
+      // gone since the listing is nothing to list; any other failure is a folder this cannot tell about
+      if (errorCode(err) !== 'ENOENT') unread.push({ file: shown(dir, home), reason: unreadable(err) })
       continue
     }
     const measured = measure(dir, name, false)
+    // a folder or manifest it cannot open is not "no runtime": the list is incomplete
+    if (measured === null && !manifestReadable(dir)) unread.push({ file: shown(dir, home), reason: unreadable(manifestError(dir)) })
     if (measured === null) entries.push({ runtimeId: name, version: null, bytes: null, status: 'not-a-runtime', usedBy: [] })
     else if (name === current) entries.push({ runtimeId: name, version: measured.version, bytes: measured.bytes, status: 'current', usedBy: [] })
     else candidates.push({ runtimeId: name, dir, measured })
@@ -777,9 +804,18 @@ export function readRuntimes({ home, runtimeRoot, current, measure, meshDirs = [
     // removable only while the folder still matches its manifest
     const intact = measured.intact ?? measure(dir, runtimeId, true)?.intact === true
     entries.push({ ...base, status: intact ? 'unused' : 'changed', usedBy })
+    // a folder it cannot list is not one that changed
+    if (!intact) {
+      try {
+        readdirSync(dir)
+      } catch (err) {
+        unread.push({ file: shown(dir, home), reason: unreadable(err) })
+      }
+    }
   }
   entries.sort((a, b) => (a.runtimeId < b.runtimeId ? -1 : a.runtimeId > b.runtimeId ? 1 : 0))
+  const incomplete = unread.length > 0 ? { incomplete: { ...unread[0]!, count: unread.length } } : {}
   return 'unreadable' in scan
-    ? { state: 'unknown', unreadable: shown(scan.unreadable, home), reason: scan.reason, entries }
-    : { state: 'ok', entries }
+    ? { state: 'unknown', unreadable: shown(scan.unreadable, home), reason: scan.reason, ...incomplete, entries }
+    : { state: 'ok', ...incomplete, entries }
 }

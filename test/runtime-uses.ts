@@ -114,6 +114,19 @@ export const USE_SHAPES: Array<[string, UseShape]> = [
   ['an opencode registration, its command one array', (dir, home) => ({
     file: configFiles(home).opencode, label: 'OpenCode', value: opencodeServers([join(dir, 'bin', 'node'), join(dir, 'dist', 'mcp-server.js')]),
   })],
+  // F/link -> R/dist and alias -> F/link/..: the OS follows the alias physically to R, and JS realpath normalizes its target lexically to F,
+  // where nothing is. Ownership resolves natively, so the prune must too, or it would remove a runtime a host still runs (#708 review)
+  ['a registration through a symlink whose target steps out of a link', (dir, home) => {
+    const outside = join(home, 'outside')
+    mkdirSync(outside)
+    symlinkSync(join(dir, 'dist'), join(outside, 'link'))
+    symlinkSync(`${outside}/link/..`, join(home, 'alias'))
+    return {
+      file: configFiles(home).claude,
+      label: 'Claude Code',
+      value: { mcpServers: { 'agent-inbox': { command: `${home}/alias/bin/node`, args: [`${home}/alias/dist/mcp-server.js`] } } },
+    }
+  }],
   ['an opencode registration whose node is a symlinked alias', (dir, home) => {
     mkdirSync(join(home, 'aliases'))
     symlinkSync(join(dir, 'bin', 'node'), join(home, 'aliases', 'inbox-node'))

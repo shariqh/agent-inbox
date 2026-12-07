@@ -653,15 +653,56 @@ describe('the runtime prune target (#294)', () => {
     expect(result.output).toMatch(new RegExp(`unsupported on ${platform}`, 'i'))
   })
 
-  it('accepts exactly five fixed targets and nothing that only looks like one', async () => {
+  it('runs install-agents.sh --apply --target opencode, and nothing else, for the opencode target (#708)', async () => {
+    const root = fixture()
+    const spawned = child()
+    let argv: string[] = []
+    const runner = createSetupProcessRunner({
+      platform: 'darwin',
+      env: { HOME: '/Users/tester', PATH: '/usr/bin:/bin' },
+      spawnImpl: (_command: string, args: string[]) => {
+        argv = args
+        queueMicrotask(() => spawned.emit('close', 0))
+        return spawned
+      },
+    })
+
+    const result = await runner.start({ repoRoot: root, target: 'opencode', runtime: null })
+
+    expect(argv).toEqual([join(root, 'scripts', 'install-agents.sh'), '--apply', '--target', 'opencode'])
+    expect(result).toMatchObject({ ok: true, target: 'opencode' })
+  })
+
+  it('adds only the verified runtime source and digest to the opencode target, and never --force or --uninstall (#708)', async () => {
+    const root = fixture()
+    const spawned = child()
+    let argv: string[] = []
+    const runner = createSetupProcessRunner({
+      platform: 'linux',
+      spawnImpl: (_command: string, args: string[]) => {
+        argv = args
+        queueMicrotask(() => spawned.emit('close', 0))
+        return spawned
+      },
+    })
+    const digest = `sha256:${'a'.repeat(64)}`
+
+    await runner.start({ repoRoot: root, target: 'opencode', runtime: { sourceRoot: root, manifestDigest: digest } })
+
+    expect(argv).toEqual([join(root, 'scripts', 'install-agents.sh'), '--apply', '--target', 'opencode', '--runtime-source', root, '--runtime-digest', digest])
+    expect(argv).not.toContain('--force')
+    expect(argv).not.toContain('--uninstall')
+  })
+
+  it('accepts exactly six fixed targets and nothing that only looks like one', async () => {
     const spawnImpl = vi.fn()
     const runner = createSetupProcessRunner({ platform: 'linux', spawnImpl })
-    for (const target of ['prune', 'prune-runtimes --dry-run', 'Prune-Runtimes', 'toString', '__proto__', 'constructor']) {
+    for (const target of ['prune', 'prune-runtimes --dry-run', 'Prune-Runtimes', 'toString', '__proto__', 'constructor', 'OpenCode', 'opencode --force', 'opencode-config']) {
       const result = await runner.start({ repoRoot: payload(), target, runtime: null })
       expect(result.output).toBe(`Invalid setup target: ${target}`)
     }
     expect(spawnImpl).not.toHaveBeenCalled()
     const source = readFileSync(join(import.meta.dirname, '..', 'electron', 'setup-process.cjs'), 'utf8')
-    expect(source).toContain("const TARGETS = new Set(['all', 'claude', 'copilot', 'hooks', 'prune-runtimes'])")
+    expect(source).toContain("const TARGETS = new Set(['all', 'claude', 'copilot', 'opencode', 'hooks', 'prune-runtimes'])")
   })
 })

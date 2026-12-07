@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process')
 // `hooks` (#206) moves Claude's hooks with an INSTALLED runtime's own hook
 // installer, and `prune-runtimes` (#294) removes the runtimes nothing uses
 // with the app's own runtime payload; every other target is an agent install.
-const TARGETS = new Set(['all', 'claude', 'copilot', 'hooks', 'prune-runtimes'])
+const TARGETS = new Set(['all', 'claude', 'copilot', 'opencode', 'hooks', 'prune-runtimes'])
 // The targets that run a runtime's own script, in runtime mode, with no
 // runtime arguments; every other runs install-agents.sh.
 const RUNTIME_SCRIPTS = Object.freeze({ hooks: 'install-hooks.sh', 'prune-runtimes': 'prune-runtimes.sh' })

@@ -6,7 +6,7 @@
 // running sessions still run another build than their host now loads, and how
 // to restart them. It never says a running session reloaded.
 import { describe, expect, it } from 'vitest'
-import { agentsAction, hooksGuidance, hooksNextStep, hostLine, restartGuidance } from '../public/agents.js'
+import { agentsAction, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '../public/agents.js'
 
 const runtime = (version: string) => ({ kind: 'runtime', version, runtimeId: `agent-inbox-runtime-${version}-darwin-arm64-0123456789abcdef` })
 
@@ -354,5 +354,90 @@ describe('restartGuidance', () => {
     for (const line of restartGuidance(activity, moved('1.3.0', 'claude', 'copilot'))) {
       expect(line).not.toMatch(/reloaded|reconnected|now running/i)
     }
+  })
+})
+
+// #708: OpenCode is a host like Claude Code and Copilot, but it applies a changed registration itself.
+describe('OpenCode in the agents block (#708)', () => {
+  const agents = (opencode: unknown, extra: Record<string, unknown> = {}) =>
+    ({ current: '1.3.0', updatable: true, claude: runtime('1.3.0'), copilot: runtime('1.3.0'), opencode, hooks: { kind: 'none' }, hooksCommand: '', ...extra })
+
+  it('is labelled OpenCode, and says plainly when it is not installed', () => {
+    expect(hostLabel('opencode')).toBe('OpenCode')
+    expect(hostLine('opencode', { kind: 'none', installed: false }, '1.3.0').text).toBe('not installed')
+    expect(hostMark('opencode', { kind: 'none', installed: false }, '1.3.0')).toEqual({ set: false, text: 'not installed' })
+    // installed, with no registration: the words the other hosts use
+    expect(hostLine('opencode', { kind: 'none' }, '1.3.0').text).toBe('not registered')
+    expect(hostMark('opencode', { kind: 'none' }, '1.3.0')).toEqual({ set: false, text: 'not set up' })
+    // the flag means nothing for another host
+    expect(hostMark('claude', { kind: 'none', installed: false }, '1.3.0')).toEqual({ set: false, text: 'not set up' })
+  })
+
+  it('says why in the closed words, and shows no other word', () => {
+    expect(hostMark('opencode', { kind: 'unknown', reason: 'invalid' }, '1.3.0')).toEqual({ set: false, text: 'can’t be checked: its config file is not valid JSON' })
+    expect(hostLine('opencode', { kind: 'unknown', reason: 'two-files' }, '1.3.0').text)
+      .toBe('could not be verified (agent-inbox is in both opencode.json and opencode.jsonc), so Setup leaves it unchanged')
+    for (const reason of ['/Users/me/.config/opencode/opencode.json', 'sk-SECRET', '__proto__', 'constructor', 'toString', 42, null, {}]) {
+      expect(hostMark('opencode', { kind: 'unknown', reason }, '1.3.0'), String(reason)).toEqual({ set: false, text: 'can’t be checked' })
+      expect(hostLine('opencode', { kind: 'unknown', reason }, '1.3.0').text, String(reason)).toBe('could not be verified, so Setup leaves it unchanged')
+    }
+    // and only OpenCode has reasons
+    expect(hostMark('claude', { kind: 'unknown', reason: 'invalid' }, '1.3.0')).toEqual({ set: false, text: 'can’t be checked' })
+  })
+
+  it('is the last agent step of Update agents, after Claude Code and Copilot', () => {
+    const stale = { claude: runtime('1.2.8'), copilot: runtime('1.2.8') }
+    expect(agentsAction(agents(runtime('1.2.8'), stale))?.steps.map((step) => step.host)).toEqual(['claude', 'copilot', 'opencode'])
+    expect(agentsAction(agents(runtime('1.2.8'), stale))?.steps[2]).toEqual({ host: 'opencode', progress: 'Updating OpenCode…', done: 'OpenCode updated.' })
+    expect(agentsAction(agents(runtime('1.3.1'))))
+      .toMatchObject({ label: 'Match agents to v1.3.0', steps: [{ host: 'opencode', progress: 'Matching OpenCode to v1.3.0…', done: 'OpenCode now matches v1.3.0.' }] })
+  })
+
+  it('moves only a Setup runtime on another version, never a checkout, a custom command, a bridge or what it cannot verify', () => {
+    for (const reg of [{ kind: 'checkout', path: '/src/agent-inbox' }, { kind: 'other' }, { kind: 'unknown', reason: 'invalid' }, { kind: 'none' }, { kind: 'none', installed: false }, runtime('1.3.0')]) {
+      expect(agentsAction(agents(reg)), JSON.stringify(reg)).toBeNull()
+    }
+    // an older viewer reports no OpenCode at all
+    const { opencode: _gone, ...older } = agents(runtime('1.2.8'))
+    expect(agentsAction(older)).toBeNull()
+  })
+
+  it('does not say a restart is needed when OpenCode is the only host that moves', () => {
+    const action = agentsAction(agents(runtime('1.2.8')))
+    expect(action?.hint).toBe('Update agents moves OpenCode to the v1.3.0 runtime. OpenCode applies the change in running sessions on its own, so none needs a restart.')
+    expect(action?.hint).not.toContain('keep their build')
+    expect(action?.elsewhere).toBe('Update OpenCode to v1.3.0 in the Agent Inbox app.')
+    const both = agentsAction(agents(runtime('1.2.8'), { claude: runtime('1.2.8') }))
+    expect(both?.hint).toBe('Update agents moves Claude Code and OpenCode to the v1.3.0 runtime. Running sessions keep their build until you restart them. OpenCode applies the change in running sessions on its own, so none needs a restart.')
+  })
+
+  it('says OpenCode applies a move itself, with no resume command, and does not count its sessions', () => {
+    expect(needsRestart('opencode')).toBe(false)
+    expect(needsRestart('claude')).toBe(true)
+    const activity = [{ agent: 'opencode', server_version: '1.2.8' }, { agent: 'copilot', server_version: '1.2.8' }]
+    expect(restartGuidance(activity, [{ host: 'opencode', version: '1.3.0' }])).toEqual([
+      'OpenCode: it applies the change in running sessions on its own, so none needs a restart.',
+    ])
+    expect(restartGuidance(activity, [{ host: 'opencode', version: '1.3.0' }, { host: 'copilot', version: '1.3.0' }])[1])
+      .toBe('Copilot: 1 running session still runs an older build. Restart it to load v1.3.0: exit it, then run copilot --resume to pick the conversation back up.')
+  })
+
+  it('sets OpenCode up only where the viewer says it is installed', () => {
+    expect(setupHosts(agents({ kind: 'none', installed: false }))).toEqual(['claude', 'copilot'])
+    expect(setupHosts(agents({ kind: 'none' }))).toEqual(['claude', 'copilot', 'opencode'])
+    expect(setupHosts(agents(runtime('1.3.0')))).toEqual(['claude', 'copilot', 'opencode'])
+    // never a step for what Setup leaves alone: a registration it cannot verify, a checkout (the bridge) or a custom command
+    for (const reg of [{ kind: 'unknown', reason: 'invalid' }, { kind: 'unknown' }, { kind: 'checkout', path: '/src/agent-inbox' }, { kind: 'other' }]) {
+      expect(setupHosts(agents(reg)), JSON.stringify(reg)).toEqual(['claude', 'copilot'])
+    }
+    // a viewer from before #708, and nothing at all
+    expect(setupHosts({ current: '1.3.0', claude: runtime('1.3.0') })).toEqual(['claude', 'copilot'])
+    expect(setupHosts(null)).toEqual(['claude', 'copilot'])
+  })
+
+  it('says after Set up agents what running sessions do, for each host that was set up', () => {
+    expect(setupGuidance(['claude', 'copilot'])).toBe('New sessions load it; running ones keep their build until you restart them.')
+    expect(setupGuidance(['opencode'])).toBe('OpenCode applies it in running sessions on its own, so none needs a restart.')
+    expect(setupGuidance(['claude', 'opencode'])).toBe('New sessions load it; running ones keep their build until you restart them. OpenCode applies it in running sessions on its own, so none needs a restart.')
   })
 })

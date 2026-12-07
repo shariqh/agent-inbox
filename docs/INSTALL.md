@@ -390,13 +390,18 @@ bundles:
 ```text
 Claude Code: v1.2.8 runtime (Setup) — older than this app's v1.3.0
 Copilot CLI: source checkout at /Users/you/src/agent-inbox (not managed by Setup)
+OpenCode: not installed
 Claude hooks: not installed
 ```
 
 It reads only the `agent-inbox` entry of `~/.claude.json` and
-`~/.copilot/mcp-config.json`, and the agent-inbox hook entries of
-`~/.claude/settings.json`. Other MCP servers and their settings are never shown, and
-nothing is run to find this out.
+`~/.copilot/mcp-config.json`, the `agent-inbox` entry under `mcp.servers` in OpenCode's
+`opencode.json` or `opencode.jsonc` (in `$OPENCODE_CONFIG_DIR`, else
+`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), and the agent-inbox hook
+entries of `~/.claude/settings.json`. Other MCP servers and their settings are never
+shown, and nothing is run to find this out. OpenCode reads as **not installed** when it
+has no such folder. When OpenCode's config cannot be checked, the line says why in a few
+fixed words (for example "its config file is not valid JSON"), never what is in the file.
 
 - **Update agents** appears when a host registered by Setup runs an older runtime. It
   runs the same installer as **Install now** for exactly those hosts, keeping its
@@ -407,12 +412,14 @@ nothing is run to find this out.
   runs the same installer, which moves the host back to the app's runtime; if one host
   is behind and another ahead, this one action moves both.
 - **Each host is moved on its own.** Setup runs the installer for Claude Code, then for
-  Copilot CLI, and shows each host's result. If one host cannot be moved (for example
+  Copilot CLI, then for OpenCode, and shows each host's result. If one host cannot be moved (for example
   its CLI was uninstalled), the other still is.
 - **Restart running sessions afterward.** Setup then says how many sessions of each
   moved host still run another build: exit each one and run `claude --resume` or
   `copilot --resume` to pick it back up. Live marks them too: sessions on an older
-  build, and sessions still on a newer build after Match agents.
+  build, and sessions still on a newer build after Match agents. OpenCode is the
+  exception: it watches its config and applies a changed registration in running
+  sessions itself, so Setup says no restart is needed for it.
 - **A source checkout** updates in place: run `git pull` and `npm run build` in it,
   then restart its sessions.
 - **Claude hooks** that a Setup runtime installed move with your agents: Setup runs the

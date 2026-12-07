@@ -4111,6 +4111,30 @@ describe('registering with OpenCode (#707)', () => {
       return { code: result.status, out: result.stdout, err: result.stderr }
     }
 
+    // #708 review: Setup's update replaces the WHOLE entry, so an entry with keys Setup never writes is left alone, file untouched
+    it.each([
+      ['a disabled server', { disabled: true }, []],
+      ['its own environment', { environment: { TOKEN: 'x' } }, []],
+      ['a --project restriction after the entry', {}, ['--project', 'alpha']],
+    ])('refuses to update or remove an entry that has %s, and leaves the file as it was', (_label, extra, trailing) => {
+      const f = fixture()
+      installOpencode(f)
+      const first = payloadFor('9.7.1-r708')
+      expect(runFromRuntime(f, first, ['--apply', '--target', 'opencode']).code).toBe(0)
+      const config = readJson(opencodeFile(f)) as { mcp: { servers: Record<string, object> } }
+      const registered = config.mcp.servers['agent-inbox'] as { command: string[] }
+      config.mcp.servers['agent-inbox'] = { ...registered, ...extra, command: [...registered.command, ...trailing] }
+      writeFileSync(opencodeFile(f), `${JSON.stringify(config, null, 2)}\n`)
+      const before = readFileSync(opencodeFile(f), 'utf8')
+
+      for (const args of [['--apply', '--target', 'opencode'], ['--apply', '--force', '--target', 'opencode'], ['--apply', '--uninstall', '--target', 'opencode']]) {
+        const result = runFromRuntime(f, payloadFor('9.7.2-r708'), args)
+        expect(result.code, `${args.join(' ')}: ${result.err}`).toBe(1)
+        expect(result.err).toContain('because it is custom')
+        expect(readFileSync(opencodeFile(f), 'utf8')).toBe(before)
+      }
+    })
+
     it('registers the installed runtime, replaces its own entry on an update, and removes it on uninstall', () => {
       const f = fixture()
       installOpencode(f)

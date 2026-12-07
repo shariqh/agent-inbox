@@ -7,6 +7,8 @@
 //   ~/.claude.json               mcpServers['agent-inbox']  (Claude Code, user scope)
 //   ~/.copilot/mcp-config.json   mcpServers['agent-inbox']  (Copilot CLI)
 //   ~/.claude/settings.json      agent-inbox-shaped hook entries
+//   opencode.json, opencode.jsonc in opencode's global folder
+//                                mcp.servers['agent-inbox']  (opencode, JSONC, #708)
 // Each file is parsed in memory and dropped. Every other MCP server, its env
 // and any secret beside it are never returned, logged or cached: a result is a
 // closed `kind`, a strict-semver `version`, a runtime id, or (for a source
@@ -20,11 +22,15 @@
 // test/agent-hosts.test.ts runs the installer's helper over the same files and
 // holds the two to agreement, so Setup never offers to update a registration
 // the installer would refuse to replace. scripts/runtime-config.mjs mirrors the
-// hooks half too (classifyHookLauncher, issue #218, which splits this rule's
+// hooks half too, and the opencode half (#708: the file the installer would edit,
+// scripts/opencode-config.mjs opencodeWriteTarget, read as `registration --host opencode`
+// reads it). (classifyHookLauncher, issue #218, which splits this rule's
 // unknown into dead, elsewhere and unknown): both hook-install modes sort each
 // entry by it before they refuse or replace another install's hook set.
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
+import { parse as parseJsonc, parseTree, type ParseError } from 'jsonc-parser'
+import { opencodeLauncherPaths } from './runtime-inventory.js'
 
 export type HostKind = 'none' | 'runtime' | 'checkout' | 'other' | 'unknown'
 
@@ -36,17 +42,26 @@ export type HostKind = 'none' | 'runtime' | 'checkout' | 'other' | 'unknown'
  *            of a runtime outside the root included: the installer's `custom`)
  * unknown  — present but unreadable, malformed, split across builds, or not an
  *            intact runtime; for hooks, also a runtime outside the root (#232)
+ *
+ * OpenCode only (#708): `installed: false` on a `none` says there is no opencode folder to
+ * register in, and `reason` on an `unknown` says why in a closed word (never a path, a value
+ * or a parser's message), for the reasons the installer refuses with.
  */
 export interface HostRegistration {
   kind: HostKind
   version?: string
   runtimeId?: string
   path?: string
+  installed?: false
+  reason?: OpencodeReason
 }
+
+export type OpencodeReason = 'folder' | 'unreadable' | 'link' | 'duplicate' | 'invalid' | 'not-object' | 'two-files' | 'nested' | 'old-layout' | 'shape' | 'command'
 
 export interface AgentHosts {
   claude: HostRegistration
   copilot: HostRegistration
+  opencode: HostRegistration
   hooks: HostRegistration
 }
 
@@ -81,9 +96,31 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[
 const RUNTIME_ID = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,159}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 
-/** The three host config files the installers manage under `home`. */
-export function agentConfigFiles(home: string): string[] {
-  return [join(home, '.claude.json'), join(home, '.copilot', 'mcp-config.json'), join(home, '.claude', 'settings.json')]
+const OPENCODE_FILES = ['opencode.json', 'opencode.jsonc']
+const OPENCODE_MANAGED_KEYS = ['type', 'command', 'codemode', 'protocol']
+const isSet = (value: string | undefined): value is string => typeof value === 'string' && value !== ''
+
+/**
+ * opencode's global folder as the installer writes in it (opencodeWriteTarget): $OPENCODE_CONFIG_DIR,
+ * else $XDG_CONFIG_HOME/opencode, else ~/.config/opencode, an empty variable being unset. A variable
+ * that is set and not absolute is a place opencode resolves from its own working directory: null.
+ */
+export function opencodeDirectory(home: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (['XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR'].some((name) => isSet(env[name]) && !isAbsolute(env[name]!))) return null
+  if (isSet(env['OPENCODE_CONFIG_DIR'])) return env['OPENCODE_CONFIG_DIR']
+  if (isSet(env['XDG_CONFIG_HOME'])) return join(env['XDG_CONFIG_HOME'], 'opencode')
+  return join(home, '.config', 'opencode')
+}
+
+/** The host config files the installers manage under `home`; opencode's are the two in its folder, and the two in `.opencode` there. */
+export function agentConfigFiles(home: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const folder = opencodeDirectory(home, env)
+  return [
+    join(home, '.claude.json'),
+    join(home, '.copilot', 'mcp-config.json'),
+    join(home, '.claude', 'settings.json'),
+    ...(folder === null ? [] : [folder, ...OPENCODE_FILES.flatMap((name) => [join(folder, name), join(folder, '.opencode', name)])]),
+  ]
 }
 
 type Config = { state: 'absent' } | { state: 'unreadable' } | { state: 'ok'; value: unknown }
@@ -119,7 +156,8 @@ function readConfig(path: string): Config {
 
 function canonical(path: string): string | null {
   try {
-    return realpathSync(path)
+    // native: the OS follows a symlink's target physically, where JS realpath normalizes its `..` lexically
+    return realpathSync.native(path)
   } catch {
     return null
   }
@@ -170,9 +208,13 @@ function checkoutRegistration(root: string): HostRegistration {
 // says what it is to Setup.
 type Launcher = HostRegistration | { kind: 'elsewhere' }
 
+// realpath applies `..` before it follows a link, so a path with a . or .. segment is never classified (the installer's rule)
+const hasDotSegment = (path: string): boolean => path.split(/[\\/]/).some((segment) => segment === '.' || segment === '..')
+
 function classifyLauncher(command: string, entry: string, runtimeRoot: string, check: RuntimeCheck, script: string): Launcher {
   // an entry that is not a path (`npx tsx src/…`) is somebody's own command
   if (!isAbsolute(entry)) return { kind: 'other' }
+  if (hasDotSegment(entry) || (isAbsolute(command) && hasDotSegment(command))) return { kind: 'unknown' }
   const file = canonical(entry)
   // a command looked up on PATH is never inside a runtime directory
   const node = isAbsolute(command) ? canonical(command) : null
@@ -205,6 +247,122 @@ function mcpRegistration(path: string, runtimeRoot: string, check: RuntimeCheck)
   if (typeof command !== 'string' || !Array.isArray(args) || typeof args[0] !== 'string') return { kind: 'unknown' }
   const launcher = classifyLauncher(command, args[0], runtimeRoot, check, 'mcp-server.js')
   // the registration installer's `custom`, which it never replaces
+  return launcher.kind === 'elsewhere' ? { kind: 'other' } : launcher
+}
+
+// ── opencode (#708) ─────────────────────────────────────────────────────
+// What scripts/opencode-config.mjs and `runtime-config.mjs registration --host opencode`
+// decide, in the viewer, which ships without scripts/: which file the installer would
+// edit, and whether its entry is a Setup runtime. Every file the installer looks at
+// must be readable JSONC, or the installer refuses, and so is `unknown` here.
+
+type JsoncConfig = { state: 'absent' } | { state: 'unreadable' } | { state: 'link' } | { state: 'invalid' } | { state: 'duplicate' } | { state: 'ok'; value: unknown }
+
+// As readConfig, but JSONC (comments and trailing commas, a file with nothing in it holds {}), and a
+// symlink to nothing is a file that is there and says nothing, never absent.
+function readJsonc(path: string): JsoncConfig {
+  let size: number
+  try {
+    const st = lstatSync(path)
+    // the installer edits only a regular file of one link (opencode-config.mjs inspect)
+    if (st.isSymbolicLink() || (st.isFile() && st.nlink > 1)) return { state: 'link' }
+    if (!st.isFile()) return { state: 'unreadable' }
+    size = st.size
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ENOTDIR' ? { state: 'absent' } : { state: 'unreadable' }
+  }
+  if (size > MAX_CONFIG_BYTES) return { state: 'unreadable' }
+  let raw: string
+  try {
+    raw = readFileSync(path, 'utf8')
+  } catch {
+    return { state: 'unreadable' }
+  }
+  const errors: ParseError[] = []
+  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
+  const options = { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true }
+  const value: unknown = parseJsonc(text, errors, options)
+  if (errors.length > 0) return { state: 'invalid' }
+  return twiceOnPath(text, options) ? { state: 'duplicate' } : { state: 'ok', value: value === undefined ? {} : value }
+}
+
+// a key that appears twice along mcp → servers → agent-inbox: which one opencode keeps is not something to guess (opencode-config.mjs duplicateOnPath)
+function twiceOnPath(text: string, options: { allowTrailingComma: boolean; allowEmptyContent: boolean }): boolean {
+  type Node = ReturnType<typeof parseTree>
+  const child = (node: Node, key: string): Node[] => node?.type === 'object'
+    ? (node.children ?? []).filter((property) => property.children?.[0]?.value === key).map((property) => property.children?.[1])
+    : []
+  const walk = (nodes: Node[], keys: string[]): boolean => {
+    if (keys.length === 0) return false
+    const found = nodes.flatMap((node) => child(node, keys[0]!))
+    return found.length > nodes.filter((node) => node?.type === 'object').length || walk(found, keys.slice(1))
+  }
+  const root = parseTree(text, [], options)
+  return walk([root], ['mcp', 'servers', SERVER]) || walk([root], ['mcp', SERVER])
+}
+
+// Is `folder` there? true or false, or null for one that cannot be told (not readable, or a link to nothing).
+function folderExists(folder: string): boolean | null {
+  try {
+    return statSync(folder).isDirectory() ? true : null
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') return null
+    try {
+      lstatSync(folder)
+      return null
+    } catch {
+      return false
+    }
+  }
+}
+
+const unknownBecause = (reason: OpencodeReason): HostRegistration => ({ kind: 'unknown', reason })
+
+// the entry as the installer's adapter reads it: {node, entry} as absolute paths, or why not. Only an
+// absolute path is placed: no PATH lookup, no cwd, and classifyLauncher refuses a . or .. segment.
+function opencodePair(entry: unknown): { node: string; entry: string } | OpencodeReason {
+  if (!isPlainObject(entry) || entry['type'] !== 'local' || !Array.isArray(entry['command']) || entry['command'].length < 2
+    || !entry['command'].every((item) => typeof item === 'string')) return 'shape'
+  if ('problem' in opencodeLauncherPaths(entry)) return 'command'
+  const [node, file] = entry['command'] as [string, string]
+  return isAbsolute(node) && isAbsolute(file) ? { node, entry: file } : 'command'
+}
+
+function opencodeRegistration(home: string, env: NodeJS.ProcessEnv, runtimeRoot: string, check: RuntimeCheck): HostRegistration {
+  const folder = opencodeDirectory(home, env)
+  if (folder === null) return unknownBecause('folder')
+  const present = folderExists(folder)
+  if (present === null) return unknownBecause('unreadable')
+  if (!present) return { kind: 'none', installed: false }
+  const nested = OPENCODE_FILES.map((name) => join(folder, '.opencode', name))
+  const holders: unknown[] = []
+  for (const file of [...OPENCODE_FILES.map((name) => join(folder, name)), ...nested]) {
+    const config = readJsonc(file)
+    if (config.state === 'absent') continue
+    if (config.state !== 'ok') return unknownBecause(config.state)
+    if (!isPlainObject(config.value)) return unknownBecause('not-object')
+    const mcp = own(config.value, 'mcp')
+    if (!isPlainObject(mcp)) continue
+    // the older mcp.<name> layout is read by opencode as the same server, and cannot be told apart from the new
+    if (Object.hasOwn(mcp, SERVER)) return unknownBecause('old-layout')
+    const servers = own(mcp, 'servers')
+    const entry = isPlainObject(servers) ? own(servers, SERVER) : undefined
+    if (entry === undefined) continue
+    // opencode loads .opencode there only when started in that folder, so the installer refuses beside it
+    if (nested.includes(file)) return unknownBecause('nested')
+    holders.push(entry)
+  }
+  if (holders.length > 1) return unknownBecause('two-files')
+  if (holders.length === 0) return { kind: 'none' }
+  const pair = opencodePair(holders[0])
+  if (typeof pair === 'string') return unknownBecause(pair)
+  // keys Setup never writes (a disabled server, an environment) would be dropped by a replace: not Setup's
+  // or a command with an element after the entry (--project …), which Update's [node, entry] would drop
+  const holder = holders[0] as { command: unknown[] }
+  if (Object.keys(holder).some((key) => !OPENCODE_MANAGED_KEYS.includes(key)) || holder.command.length !== 2) return { kind: 'other' }
+  const launcher = classifyLauncher(pair.node, pair.entry, runtimeRoot, check, 'mcp-server.js')
   return launcher.kind === 'elsewhere' ? { kind: 'other' } : launcher
 }
 
@@ -250,11 +408,13 @@ function hooksRegistration(path: string, runtimeRoot: string, check: RuntimeChec
   return same ? first : { kind: 'unknown' }
 }
 
-/** Each host's agent-inbox registration and Claude's hooks, read from the config files under `home`. */
-export function readAgentHosts({ home, runtimeRoot, checkRuntime }: {
+/** Each host's agent-inbox registration and Claude's hooks, read from the config files under `home` (opencode's, from the folder `env` names). */
+export function readAgentHosts({ home, runtimeRoot, checkRuntime, env = process.env }: {
   home: string
   runtimeRoot: string
   checkRuntime: RuntimeCheck
+  /** where opencode's XDG_CONFIG_HOME and OPENCODE_CONFIG_DIR are read from (#708) */
+  env?: NodeJS.ProcessEnv
 }): AgentHosts {
   // one verification per runtime directory per read, however many entries name it
   const seen = new Map<string, { version: string | null } | null>()
@@ -262,10 +422,11 @@ export function readAgentHosts({ home, runtimeRoot, checkRuntime }: {
     if (!seen.has(dir)) seen.set(dir, checkRuntime(dir, runtimeId))
     return seen.get(dir) ?? null
   }
-  const [claude, copilot, settings] = agentConfigFiles(home) as [string, string, string]
+  const [claude, copilot, settings] = agentConfigFiles(home, env) as [string, string, string]
   return {
     claude: mcpRegistration(claude, runtimeRoot, check),
     copilot: mcpRegistration(copilot, runtimeRoot, check),
+    opencode: opencodeRegistration(home, env, runtimeRoot, check),
     hooks: hooksRegistration(settings, runtimeRoot, check),
   }
 }

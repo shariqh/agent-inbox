@@ -310,18 +310,31 @@ describe('connections and connector keys', () => {
     expect($('relay-connections')!.textContent).toContain('<b>bold</b>2 keys')
   })
 
-  it('Create connector key: label Claude by default, then the key once with Copy and the address <relay>/mcp', async () => {
+  it('Create connector key: label Claude by default, then the address <relay>/mcp, the key and its header value once, each with Copy', async () => {
     const api = relayBridge(ONLINE)
     await draw(api)
     expect($<HTMLInputElement>('relay-label')!.value).toBe('Claude')
     await press('relay-create')
     expect(api.createKey).toHaveBeenCalledWith('Claude')
-    expect(text('relay-made-key')).toBe(CONNECTOR_KEY)
     expect(text('relay-made-url')).toBe(`${ADDRESS}/mcp`)
+    expect(text('relay-made-key')).toBe(CONNECTOR_KEY)
+    // claude.ai sends a request header exactly as typed, so the value carries the Bearer prefix
+    expect(text('relay-made-header')).toBe(`Bearer ${CONNECTOR_KEY}`)
     expect(text('relay-made')).toMatch(/only time/)
-    await press('relay-made-key-copy')
+    // where claude.ai takes it: Customize → Connectors, then an API key sent as Authorization: Bearer, or a request header named authorization
+    expect(text('relay-made')).toContain('Customize → Connectors → Add → Add custom connector')
+    expect(text('relay-made')).toContain('Authorization: Bearer')
+    expect(text('relay-made')).toContain('Request headers')
+    expect(text('relay-made')).toContain('named authorization')
+    // the rows in the order claude.ai asks for them: the address first
+    const made = $('relay-made')!
+    const order = ['relay-made-url', 'relay-made-key', 'relay-made-header'].map((id) => made.querySelector(`#${id}`))
+    expect(order[0]!.compareDocumentPosition(order[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(order[1]!.compareDocumentPosition(order[2]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await press('relay-made-url-copy')
-    expect(copied).toEqual([CONNECTOR_KEY, `${ADDRESS}/mcp`])
+    await press('relay-made-key-copy')
+    await press('relay-made-header-copy')
+    expect(copied).toEqual([`${ADDRESS}/mcp`, CONNECTOR_KEY, `Bearer ${CONNECTOR_KEY}`])
     // Done: the key is gone from the page for good
     await press('relay-made-done')
     expect(shown('relay-made')).toBe(false)

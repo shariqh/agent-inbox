@@ -10,8 +10,8 @@
 // - on: where, what state it is in and the relay's own status (plain text), and Turn off;
 // - always: this Inbox's key with Copy, which the relay's owner adds;
 // - the connections, each with its number of keys and Remove (asked once more);
-// - while connected: Create connector key with a label, which shows the new key once, with Copy and
-//   the address `<relay>/mcp`, until Done or until Settings opens again.
+// - while connected: Create connector key with a label, which shows the address `<relay>/mcp`, the new key
+//   and its header value `Bearer <key>` once, each with Copy, until Done or until Settings opens again.
 //
 // Turn on, Create connector key and Remove need a fresh press: main takes the click itself. Every
 // string reaches the DOM as textContent; the relay's status and a connection's label are its text.
@@ -20,7 +20,10 @@ const PLACEHOLDER = 'https://relay.example.com'
 const DEFAULT_LABEL = 'Claude'
 const HINT = 'Lets an assistant on the web, such as Claude, ask you questions here and read your answers, through a relay you choose. Nothing on this Mac accepts a connection.'
 const KEY_HINT = 'The relay’s owner adds this key, so the relay knows this Inbox.'
-const MADE_HINT = 'This is the only time Agent Inbox shows this key. Paste it into the connector as its API key, with the address below.'
+const MADE_HINT = 'This is the only time Agent Inbox shows this key. In claude.ai: Customize → Connectors → Add → Add custom connector, then paste the address.'
+// claude.ai's dialog takes the key one of two ways (claude.com/docs/connectors/custom/add-unlisted): as an API key it sends as
+// Authorization: Bearer, or as a request header it sends exactly as typed, so that value carries the Bearer prefix
+const MADE_HOW = 'If it asks for an API key sent as Authorization: Bearer, paste the key. If it shows Request headers instead (under Advanced), add one named authorization and paste the header value.'
 
 const UNAVAILABLE = {
   no_keychain: 'Agent Inbox can’t use this Mac’s Keychain, so it can’t keep a relay key safe. Unlock this Mac, choose Allow if macOS asks, then open Settings again.',
@@ -201,12 +204,16 @@ export function renderRelaySettings(host, {
   madeKey.id = 'relay-made-key'
   const madeUrl = make('code', 'rs-code')
   madeUrl.id = 'relay-made-url'
-  const madeKeyRow = make('p', 'rs-line')
-  madeKeyRow.append(make('span', 'rs-name', 'Key'), madeKey, copyButton('relay-made-key-copy', () => madeKey.textContent))
+  const madeHeader = make('code', 'rs-code')
+  madeHeader.id = 'relay-made-header'
   const madeUrlRow = make('p', 'rs-line')
   madeUrlRow.append(make('span', 'rs-name', 'Address'), madeUrl, copyButton('relay-made-url-copy', () => madeUrl.textContent))
+  const madeKeyRow = make('p', 'rs-line')
+  madeKeyRow.append(make('span', 'rs-name', 'Key'), madeKey, copyButton('relay-made-key-copy', () => madeKey.textContent))
+  const madeHeaderRow = make('p', 'rs-line')
+  madeHeaderRow.append(make('span', 'rs-name', 'Header value'), madeHeader, copyButton('relay-made-header-copy', () => madeHeader.textContent))
   const done = button('relay-made-done', 'Done')
-  made.append(make('p', '', MADE_HINT), madeKeyRow, madeUrlRow, done)
+  made.append(make('p', '', MADE_HINT), madeUrlRow, madeKeyRow, madeHeaderRow, make('p', 'setup-hint', MADE_HOW), done)
 
   const message = make('p', 'connect-message')
   message.id = 'relay-message'
@@ -273,6 +280,7 @@ export function renderRelaySettings(host, {
     made.hidden = shown === null
     madeKey.textContent = shown?.key ?? ''
     madeUrl.textContent = shown?.url ?? ''
+    madeHeader.textContent = shown ? `Bearer ${shown.key}` : ''
     message.textContent = sentence
     message.hidden = sentence === ''
     message.classList.toggle('connect-note', sentence !== '' && noted)

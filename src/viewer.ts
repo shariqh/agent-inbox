@@ -15,7 +15,7 @@ import {
   listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
   forgetLaunch,
-  answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
+  answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions, endHostSessions,
 } from './store.js'
 import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
 import { groupItems } from './group.js'
@@ -36,6 +36,8 @@ import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
 import type { SharedLocation } from './shared-location.js'
+import { opencodeLinks } from './opencode-sessions.js'
+import type { OpencodeSessionReader } from './opencode-sessions.js'
 
 const require = createRequire(import.meta.url)
 const {
@@ -105,6 +107,11 @@ export interface ViewerOpts {
    * the list, so nothing of another project, or of an `@` one, is read, counted or tagged for it.
    */
   scope?: readonly string[]
+  /**
+   * #709: reads opencode's sessions table (src/opencode-sessions.ts); viewer-server.ts passes it.
+   * Without it /api/activity groups no subagent session and ends no deleted one, touching no file.
+   */
+  opencodeSessions?: OpencodeSessionReader
 }
 
 /** Split a fixed `darwin-arm64`/`darwin-x64` runtime key into platform/arch —
@@ -1096,9 +1103,27 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
 
   // #701: a guest sees its projects' sessions as their cards draw them, and nothing of where or how
   // one runs on the hub (machine, desk, pane, server, host or remote session, launch, messages)
-  app.get('/api/activity', (c) => c.json(scope
-    ? listActivity(db, { projects: scope }).map((row) => Object.fromEntries(GUEST_SESSION_FIELDS.filter((key) => key in row).map((key) => [key, row[key]])))
-    : listActivity(db)))
+  // #709: an opencode subagent session's row names the card it goes under (`parent_session`), and
+  // the owner's read ends the row of an opencode session opencode has deleted. Both fail open.
+  app.get('/api/activity', (c) => {
+    let rows = listActivity(db, scope ? { projects: scope } : {})
+    const links = opencodeLinks(rows, opts.opencodeSessions)
+    if (!scope && links.gone.length) {
+      let ended: Set<string>
+      try {
+        ended = new Set(endHostSessions(db, links.gone.map((row) => ({ session: row.session, host_session: row.host_session! }))))
+      } catch { ended = new Set() }
+      if (ended.size) rows = rows.filter((row) => !ended.has(row.session))
+    }
+    const listed = new Set(rows.map((row) => row.session))
+    const linked = rows.map((row) => {
+      const parent = links.parentOf.get(row.session)
+      return parent && listed.has(parent) ? { ...row, parent_session: parent } : row
+    })
+    return c.json(scope
+      ? linked.map((row) => Object.fromEntries([...GUEST_SESSION_FIELDS, 'parent_session'].filter((key) => key in row).map((key) => [key, (row as Record<string, unknown>)[key]])))
+      : linked)
+  })
 
   // Read by the viewer at page load, whenever the Agents home or a session panel
   // opens and after a Setup install — never on the poll. Local reads only, no git, no network.

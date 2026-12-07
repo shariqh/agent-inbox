@@ -117,7 +117,7 @@ header { flex-wrap: wrap; }
 .msg-input:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 20%, transparent); border-color: var(--app-focus); }
 .msg-delivery { font-weight: 600; }
 .msg-delivery[data-state="now"] { color: color-mix(in srgb, var(--app-success) 82%, var(--app-text)); }
-.msg-delivery[data-state="cannot"], .msg-delivery[data-state="gone"] { color: var(--app-muted); }
+.msg-delivery[data-state="cannot"], .msg-delivery[data-state="none"], .msg-delivery[data-state="gone"] { color: var(--app-muted); }
 .msg-shared, .msg-count, .msg-state { color: var(--app-muted); font-size: 12px; }
 .msg-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .msg-count { margin-right: auto; font-variant-numeric: tabular-nums; }
@@ -2379,6 +2379,16 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-actions { display: flex; flex: none; gap: 6px; }
 .sc-actions:empty { display: none; }
 .sc-meta { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; overflow: hidden; color: var(--app-text-soft); font-size: 11.5px; white-space: nowrap; }
+/* #709: an opencode card's subagent sessions, folded; open, the list takes the foot's full width */
+.sc-facts:has(.sc-subs[open]) { flex-wrap: wrap; }
+.sc-subs { min-width: 0; }
+.sc-subs[open] { flex-basis: 100%; }
+.sc-subs > summary { list-style: none; cursor: pointer; }
+.sc-subs > summary::-webkit-details-marker { display: none; }
+.sc-subs > summary:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+.sc-subs-list { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-3); list-style: none; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.sc-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-sub.working { color: var(--app-text); }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
 .sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--app-text) 10%, transparent); }
 .sc-bar [data-seg="done"] { background: var(--app-outcome); }

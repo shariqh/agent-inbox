@@ -17,6 +17,7 @@
 // renderDashboardAmbient, so from both render entries. (The mesh's agent cards
 // moved to the Agent cards tab in Agent cards step 1: public/mesh-section.js.)
 import { groupCards, laneCounts, laneOf, messageHint, sessionCards, splitLanes } from './sessions.js'
+import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
 import { pinLaneOrder, tracePath } from './lanes.js'
 import { placeLine } from './place.js'
@@ -74,6 +75,7 @@ export function installAgentsHome(deps) {
   const rowEls = new Map()
   const groupEls = new Map()
   const calls = new Map() // card id → the last call a paint has seen, for the one-shot pulse
+  const openSubs = new Set() // #709: the cards whose subagent sessions fold is open, window-local
   const byId = new Map() // card id → the card its buttons act on
 
   const make = (tag, className, text) => {
@@ -214,6 +216,13 @@ export function installAgentsHome(deps) {
     }
     home.addEventListener('click', onClick)
     home.addEventListener('keydown', onKey)
+    // #709: a card's subagent sessions fold keeps its open state across rebuilds
+    home.addEventListener('toggle', (event) => {
+      const fold = event.target
+      if (!(fold instanceof doc.defaultView.HTMLDetailsElement) || !fold.dataset.ahSubs) return
+      if (fold.open) openSubs.add(fold.dataset.ahSubs)
+      else openSubs.delete(fold.dataset.ahSubs)
+    }, true)
     return home
   }
 
@@ -317,11 +326,15 @@ export function installAgentsHome(deps) {
 
   // V1 (#454 A.3): the agent kind as plain text, an outlined "A" for a session
   // started here, the branch; build hints are the panel's and the Sessions line's.
-  function metaOf(card, { branch = true } = {}) {
+  function metaOf(card, { branch = true, subs = false } = {}) {
     const parts = [['sc-agent', card.host, `${card.host} · ${card.origin}`]]
     if (card.origin === 'started here') parts.push(['sc-here', 'A', 'Started here, in Agent Inbox'])
     else if (card.origin === 'driven') parts.push(['sc-origin', 'driven', 'Driven by another app'])
     if (branch && card.branch) parts.push(['sc-branch', card.branch, card.branch])
+    // #709: a Quiet row has no room for the fold, so its subagent sessions are a count
+    if (subs && card.subsessions?.length) {
+      parts.push(['sc-subs-count', `+${plural(card.subsessions.length, 'subagent session')}`, card.subsessions.map((sub) => sub.line).join('\n')])
+    }
     return parts
   }
   const partsOf = (meta) => meta.map(([cls, text, title]) => {
@@ -342,7 +355,7 @@ export function installAgentsHome(deps) {
     const session = card.session
     if (open && (card.base === 'working' || card.base === 'idle')) out.push(['open', 'Open', 'Open this session’s panel'])
     const message = () => {
-      if (!session) return
+      if (!session || deliveryState(card.row).state === 'none') return
       const draft = deps.hasDraft?.(session) === true
       const title = draft ? 'Message this session: your unsent draft is kept' : 'Message this session'
       out.push(['message', draft ? 'Message · draft' : 'Message', hint ? `${title}. ${hint}` : title])
@@ -466,8 +479,26 @@ export function installAgentsHome(deps) {
     const callCount = trace.reduce((sum, count) => sum + count, 0)
     const facts = foot.querySelector('.sc-facts')
     const buttons = foot.querySelector('.sc-actions')
-    rebuild(facts, JSON.stringify([busy && card.children, trace]), () => {
+    const subs = card.subsessions ?? []
+    rebuild(facts, JSON.stringify([busy && card.children, trace, subs.map((sub) => [sub.session, sub.line, sub.working])]), () => {
       const parts = []
+      // #709: opencode subagent sessions that called Agent Inbox, folded by default; lines, no composer
+      if (subs.length) {
+        const fold = make('details', 'sc-subs')
+        fold.dataset.ahSubs = card.id
+        fold.open = openSubs.has(card.id)
+        const summary = make('summary', 'sc-meta', `▸ ${plural(subs.length, 'subagent session')}`)
+        summary.dataset.dashboardFocusKey = `sc:${card.id}:subs`
+        const list = make('ul', 'sc-subs-list')
+        for (const sub of subs) {
+          const line = make('li', `sc-sub${sub.working ? ' working' : ''}`, sub.line)
+          line.title = sub.line
+          line.dataset.subSession = sub.session
+          list.append(line)
+        }
+        fold.append(summary, list)
+        parts.push(fold)
+      }
       if (busy && card.children.length) {
         const kids = make('span', 'sc-meta sc-kids', `▸ ${plural(card.children.length, 'subagent')}`)
         kids.title = card.children
@@ -525,7 +556,7 @@ export function installAgentsHome(deps) {
     const origin = card.origin === 'started here' || card.origin === 'driven' ? ` (${card.origin})` : ''
     const where = `${card.branch ? ` on ${card.branch}` : ''}${card.worktree ? ` (${card.worktree})` : ''}`
     setAttr(el, 'aria-label', [`${card.label}: ${card.host}${origin} in ${card.project}${where}`, card.line, card.recency].filter(Boolean).join('. '))
-    const meta = metaOf(card, { branch: false })
+    const meta = metaOf(card, { branch: false, subs: true })
     rebuild(el.querySelector('.qt-session'), JSON.stringify([card.project, meta]), () => {
       const dot = make('i', 'qt-dot')
       dot.setAttribute('aria-hidden', 'true')

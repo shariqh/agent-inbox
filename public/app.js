@@ -7976,7 +7976,7 @@ function reconcileMessageDrafts() {
 }
 
 function messageRecoveryReason(delivery, draft) {
-  const where = delivery.state === 'cannot' ? 'this session can’t receive messages' : 'this session is no longer running'
+  const where = delivery.state === 'cannot' || delivery.state === 'none' ? 'this session can’t receive messages' : 'this session is no longer running'
   return draft.intent && draft.intent.text === draft.text ? `Your send was not confirmed, and ${where}` : `Not sent: ${where}`
 }
 

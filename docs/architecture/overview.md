@@ -47,6 +47,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   the viewer; never by the MCP server.
   `src/chat-index.ts` and the pure `src/chat-parse.ts` (#586) are viewer-only too: they read the two
   tools' chat folders by metadata, never write there and never spawn a process (`chats.md`).
+  `src/opencode-sessions.ts` (#709) is viewer-only too: it reads opencode's private `session_v2`
+  table read-only (`id` and `parent_id` only) and fails open (`viewer-dashboard-and-shell.md`).
   `src/viewer-remote.ts` (#617), the remote entry for paired devices, is viewer-only too: a second
   loopback listener with its own gate, off unless `remote.json` turns it on (`remote-inbox.md`).
   `src/shape.ts` trims agent-facing MCP read payloads and must not affect viewer

@@ -208,8 +208,19 @@ export function sessionCards({ activity, launches = null, boards = [], attention
     }, row)
   }
 
+  // #709: an opencode subagent session's row (`parent_session`, from the viewer's read of
+  // opencode's own sessions table) is a line on its parent's card, never a card of its own;
+  // one whose parent has no card here is its own card, so a session is never hidden
+  const listed = new Map(rows.map((row) => [row.session, row]))
+  const under = new Map()
   for (const row of rows) {
-    if (claimed.has(row.session)) continue
+    const parent = typeof row.parent_session === 'string' ? listed.get(row.parent_session) : null
+    if (!parent || parent === row || claimed.has(row.session) || claimed.has(parent.session) || parent.parent_session) continue
+    under.set(row.session, parent.session)
+  }
+
+  for (const row of rows) {
+    if (claimed.has(row.session) || under.has(row.session)) continue
     // #466: the host's hooks can say a turn runs (Working, its task not reported) or ended (Idle)
     const host = hostState(row, nowMs)
     const unreported = !isWorking(row, nowMs) && host === 'busy'
@@ -245,6 +256,24 @@ export function sessionCards({ activity, launches = null, boards = [], attention
       plan: null, children: [], trace: null,
     }, row)
   }
+  const bySubSession = new Map()
+  for (const card of cards) {
+    card.subsessions = []
+    if (card.session && !card.launch) bySubSession.set(card.session, card)
+  }
+  for (const [session, parent] of under) {
+    const card = bySubSession.get(parent)
+    const row = listed.get(session)
+    // its asks and plans belong to the parent's card too
+    card.sessions.push(session)
+    card.subsessions.push({
+      session,
+      line: activitySynopsis(row).text,
+      working: working.has(session),
+      startedAt: String(row.started_at ?? ''),
+    })
+  }
+  for (const card of cards) card.subsessions.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : a.session < b.session ? -1 : 1))
   // an ask no card holds (its session ended, or it names none) shows only in Needs you
   const owners = attributeAsks(cards, { asks, boards, working, nowMs })
   // this session's answers the agent has not picked up yet: shown in its panel, never counted
@@ -380,6 +409,7 @@ const HINTS = {
   now: 'A message arrives now',
   queued: 'A message waits for its turn to end',
   cannot: 'It can’t receive messages until it restarts',
+  none: 'Not a message target',
 }
 
 export function messageHint(row) {

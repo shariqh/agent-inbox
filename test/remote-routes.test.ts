@@ -314,11 +314,11 @@ describe('the remote app', () => {
   it('is built in src/viewer-server.ts with no owner token, one static route, then the entry, and nothing after', () => {
     const server = readFileSync(join(REPO, 'src/viewer-server.ts'), 'utf8')
     expect(server).toContain([
-      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true })',
+      'const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeSessions })',
       "remoteApp.get('/*', staticFiles('./public'))",
       '// #701: a guest\'s requests are answered by a viewer scoped to its projects, with no owner token, mesh or',
       '// shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)',
-      'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects }) })',
+      'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects, opencodeSessions }) })',
     ].join('\n'))
     // Hono copies the routes when the entry wraps the app: anything added to it later is never served
     expect(server.match(/\bremoteApp\b/g)).toHaveLength(3)
@@ -466,7 +466,7 @@ describe('the loopback entry is unchanged but for GET /api/remote-entry and POST
     // the shared location is built between the two (it reads its vault and gate secret beside the token)
     const token = server.indexOf('const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN\n')
     expect(token).toBeGreaterThan(0)
-    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate })')).toBeGreaterThan(token)
+    expect(server.indexOf('const app = createViewer(db, { ownerToken, mesh, shared, sharedGate: sharedSet.gate, opencodeSessions })')).toBeGreaterThan(token)
     expect(server.match(/AGENT_INBOX_OWNER_TOKEN/g)).toHaveLength(1)
     expect(server).toContain('startLocalViewer(app, port)')
   })

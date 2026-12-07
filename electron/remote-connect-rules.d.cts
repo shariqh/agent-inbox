@@ -32,6 +32,8 @@ export interface StoredHub {
 export function validDeskCommand(text: unknown): text is string
 /** #669: parsePeers with no peer of the hub's name answered as NO_PEER, apart from the other not_found cases. */
 export function readPeers(text: string, host: string): ReturnType<typeof import('./remote-connect.cjs').parsePeers> | { ok: false; reason: 'no_peer' }
+/** #701: a hub shared in from another account, for a guest pairing only; `login` binds a stored one to the hub's login. */
+export function readSharedPeer(text: string, host: string, login?: string): { ok: true; node: string; login: string } | { ok: false; reason: string }
 /** #669: a readPeers answer as parsePeers gives it: NO_PEER is not_found. */
 export function outwardPeers<T extends { ok: boolean; reason?: string }>(found: T): T | { ok: false; reason: 'not_found' }
 /** The active hub of a schema-1 document, null for none, false when any part fails its rule. */

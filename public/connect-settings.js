@@ -98,6 +98,29 @@ const PROBLEMS = {
  * One word per connection state, the same in the strip (public/hub-strip.js), in this section and,
  * for `retrying`, on the other Mac's page ("Reconnecting to <label>…", public/hub-mode.js).
  */
+/** #701: a guest hub's list (hub.scope, set by main for a guest pairing only), or null for a full-access one. */
+export const sharedOf = (hub) => (hub && Array.isArray(hub.scope) ? hub.scope : null)
+
+/** #701: a guest's connection, by the stored pairing or by the hub's own answer */
+const guestOf = (hub) => hub?.guest === true || sharedOf(hub) !== null
+
+/** #701: what the strip adds after "Showing <label>’s Inbox" for a hub that shares some projects with this Mac. */
+export function sharedNote(hub) {
+  const scope = sharedOf(hub)
+  if (scope === null) return ''
+  if (scope.length === 0) return ': nothing shared with you right now'
+  return `: shared with you, ${scope.length === 1 ? scope[0] : `${scope.length} projects`}`
+}
+
+/** #701: the sentence under a guest hub in Settings → Macs. */
+function sharedSentence(hub, scope) {
+  if (scope.length === 0) return `${hub.label} shares nothing with you right now.`
+  const names = scope.length === 1 ? scope[0] : `${scope.slice(0, -1).join(', ')} and ${scope[scope.length - 1]}`
+  return scope.length === 1
+    ? `${hub.label} shares ${names} with you. You can read it and answer its asks.`
+    : `${hub.label} shares ${names} with you. You can read them and answer their asks.`
+}
+
 export function stateWord(hub) {
   if (hub?.state === 'online') return 'Online'
   if (hub?.state === 'retrying') return hub.reason === 'connecting' ? 'Connecting…' : 'Reconnecting…'
@@ -328,7 +351,10 @@ export function renderConnectSettings(host, {
   const updateStart = button('connect-update-start', 'Update', 'connect-link')
   updateLine.append(updateVersion, updateSaidLine, updateStart)
   updateBlock.append(updateLine)
-  hubBlock.append(hubRow, pairAgain, updateBlock, deskBlock)
+  // #701: what a hub that shares some projects with this Mac lets it do
+  const guestLine = make('p', 'setup-hint connect-guest')
+  guestLine.id = 'connect-guest'
+  hubBlock.append(hubRow, guestLine, pairAgain, updateBlock, deskBlock)
 
   const busyLine = make('p', 'connect-busy')
   busyLine.id = 'connect-busy'
@@ -399,6 +425,7 @@ export function renderConnectSettings(host, {
     open.hidden = !formAllowed || showForm
 
     hubBlock.hidden = !showHub
+    guestLine.hidden = true
     if (showHub) {
       hubName.textContent = hub.label
       hubStatusLine.textContent = hubStatus(hub)
@@ -415,11 +442,16 @@ export function renderConnectSettings(host, {
       deskRemove.hidden = saved === null
       deskSaved.textContent = saved === null ? '' : `Open desk appears on each session in ${hub.label}’s Inbox.`
       deskSaved.hidden = saved === null
+      guestLine.hidden = sharedOf(hub) === null
+      // #701: a guest neither updates the other Mac nor opens its desks
+      const scope = sharedOf(hub)
+      guestLine.textContent = scope === null ? '' : sharedSentence(hub, scope)
+      deskBlock.hidden = guestOf(hub)
     } else {
       deskShown = undefined
       deskSaid = ''
     }
-    const updatable = showHub && typeof api.hubUpdate === 'function'
+    const updatable = showHub && typeof api.hubUpdate === 'function' && !guestOf(hub)
     updateBlock.hidden = !updatable
     if (updatable) {
       const known = update !== null && update.id === hub.id ? update.answer : null
@@ -465,7 +497,7 @@ export function renderConnectSettings(host, {
   // #637: asks main for the other Mac's update; while one is followed, again every few seconds
   async function refreshUpdate() {
     const mine = ++updateReads
-    const id = connected() && typeof api.hubUpdate === 'function' ? view.hub.id : null
+    const id = connected() && typeof api.hubUpdate === 'function' && !guestOf(view.hub) ? view.hub.id : null
     if (id === null) {
       update = null
       paint()

@@ -23,6 +23,8 @@ export interface DeskBridge {
 }
 
 /** One word per connection state: Online, Connecting…, Reconnecting…, Not connected, Checking…; shared with the strip. */
+export function sharedOf(hub: { scope?: unknown } | null | undefined): string[] | null
+export function sharedNote(hub: { scope?: unknown } | null | undefined): string
 export function stateWord(hub: { state?: unknown; reason?: unknown } | null | undefined): string
 
 /** The hub's pairing-code rule (normaliseCode in src/remote-pair.ts and electron/remote-connect-rules.cjs). */

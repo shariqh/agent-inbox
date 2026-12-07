@@ -839,11 +839,15 @@ const GUEST_SESSION_FIELDS = [
   'last_call_at', 'calls', 'calls_at', 'host_turn_at', 'host_idle_at', 'host_tool_at',
 ] as const satisfies ReadonlyArray<keyof Activity>
 
+// every guest viewer this process builds answers with the same boot mark
+const GUEST_BOOT = new Date().toISOString()
+
 export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono {
   const app = new Hono()
   // #701: a guest's projects (undefined for the owner), and what its tags hash beside the bytes
   const scope = opts.scope
   const salt = scope ? `${JSON.stringify(scope)}\n` : ''
+  const scopeTag = scope ? createHash('sha256').update(JSON.stringify(scope)).digest('hex').slice(0, 8) : null
   const snapshot = (name: SnapshotName, read: () => object) => conditionalSnapshot(db, name, read, salt)
   // #701: a guest acts only on a thing in its projects, checked in the write's own transaction; null
   // means it is not, answered as an unknown id. The owner's actions run as they always have.
@@ -1016,11 +1020,15 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   }
 
   // boot id lets a long-lived tab detect a server restart (= likely deploy)
-  // and reload itself instead of polling forever with stale frontend code
-  const boot = new Date().toISOString()
+  // and reload itself instead of polling forever with stale frontend code. A guest's viewer is
+  // built anew when the owner changes its list (#701), which is no restart, so guests share one
+  const boot = scope ? GUEST_BOOT : new Date().toISOString()
   app.use('*', async (c, next) => {
     await next()
     c.res.headers.set('x-inbox-boot', boot)
+    // #701 slice 5: a guest's every answer names its list in a short tag, so the guest's Mac sees
+    // the owner's Change projects on its next request and reads /api/version again
+    if (scopeTag) c.res.headers.set('x-agent-inbox-scope', scopeTag)
   })
 
   const allItems = snapshot('items', () => {

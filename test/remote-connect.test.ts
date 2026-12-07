@@ -866,7 +866,7 @@ describe('view', () => {
     const h = harness()
     const { id } = idOf(await h.connect.connect({ address: HOST, code: CODE }))
     const view = await h.connect.view()
-    expect(view).toEqual({ available: true, keychain: true, hub: { id, label: 'studio', origin: ORIGIN, machine: 'studio', state: 'online', reason: null, deskCommand: null }, problem: null })
+    expect(view).toEqual({ available: true, keychain: true, hub: { id, label: 'studio', origin: ORIGIN, machine: 'studio', state: 'online', reason: null, deskCommand: null, scope: null, guest: false }, problem: null })
     const text = JSON.stringify(view)
     for (const value of [...secretForms(), readStore(h.filePath).hubs[id]!.secret as string, DEVICE, NODE]) expect(text).not.toContain(value)
   })
@@ -981,7 +981,7 @@ describe('setDeskCommand', () => {
     expect(asked).toEqual([COMMAND])
     expect(readStore(h.filePath).hubs[h.id]!.deskCommand).toBe(COMMAND)
     expect((await h.connect.view()).hub?.deskCommand).toBe(COMMAND)
-    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: COMMAND, shown: false })
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: COMMAND, shown: false, guest: false })
   })
 
   it('stores nothing when the dialog is cancelled, throws, answers something that is not true, or is not there', async () => {
@@ -1002,7 +1002,7 @@ describe('setDeskCommand', () => {
     expect(await h.connect.setDeskCommand({ id: h.id, command: '' })).toEqual({ ok: true })
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(readStore(h.filePath).hubs[h.id]!).not.toHaveProperty('deskCommand')
-    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false })
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false, guest: false })
   })
 
   it('never shows the dialog for an invalid command, a wrong id or a request that is not { id, command }', async () => {
@@ -1107,7 +1107,7 @@ describe('setDeskCommand', () => {
       const view = await h.connect.view()
       expect(view.problem, JSON.stringify(bad)).toBeNull()
       expect(view.hub).toMatchObject({ id: h.id, deskCommand: null })
-      expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false })
+      expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: false, guest: false })
     }
   })
 
@@ -1142,7 +1142,7 @@ describe('setShown', () => {
     expect((await h.connect.storedHub())?.shown).toBe(false)
     expect(await h.connect.setShown(h.id, true)).toEqual({ ok: true })
     expect(readStore(h.filePath).hubs[h.id]!.shown).toBe(true)
-    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: true })
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: true, guest: false })
     expect(await h.connect.setShown(h.id, false)).toEqual({ ok: true })
     expect(readStore(h.filePath).hubs[h.id]!).not.toHaveProperty('shown')
     expect((await h.connect.storedHub())?.shown).toBe(false)
@@ -2621,5 +2621,130 @@ describe('slow links, step 3: a peer list without the hub is soft for 30 seconds
     expect(await h.connect.connect({ address: HOST, code: CODE })).toEqual({ ok: false, reason: 'not_found' })
     expect(await h.connect.findHub(HOST)).toEqual({ ok: false, reason: 'not_found' })
     expect(parsePeers(peersText({ hub: null }), HOST)).toEqual({ ok: false, reason: 'not_found' })
+  })
+})
+
+// ── #701 slice 5: a hub shared in from another account, as a guest ──────────
+
+// The guest's Mac (friend@example.com) in its own tailnet, with the owner's hub shared into it. How
+// `tailscale status --json` lists a shared-in node, from Tailscale's source (tailscale/tailscale,
+// main, read 2026-12-06): ipn/ipnlocal/local.go fills each peer's `DNSName` from the node's Name,
+// which tailcfg/tailcfg.go documents as the node's FQDN, and its ComputedName comment calls the
+// name an "FQDN (without trailing dot, for shared-in nodes)", so the hub keeps its name in the
+// owner's tailnet, outside this one's MagicDNSSuffix; `UserID` is the node's user and
+// `AltSharerUserID` the sharer when that differs, both described in the `User` map
+// (ipn/ipnstate/ipnstate.go). Not yet checked on two real Macs.
+const GUEST_SUFFIX = 'guest.ts.net'
+const SHARED_IN: PeerOptions = { top: { MagicDNSSuffix: GUEST_SUFFIX }, self: { DNSName: `lab.${GUEST_SUFFIX}.`, UserID: OTHER_USER } }
+const pairGuest: Route = () => json({ ok: true, device: DEVICE, secret: SECRET, guest: true })
+const versionGuest = (projects: unknown): Route => () => json({ current: '2.12.0', mode: 'release', machine: 'studio', scope: { projects } })
+
+describe('a hub shared in from another account (#701)', () => {
+  it('pairs only as its guest, bound to that node and the hub\'s login, and learns what it shares', async () => {
+    const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: versionGuest(['garden']) }) })
+    const result = await h.connect.connect({ address: HOST, code: CODE })
+    expect(result).toMatchObject({ ok: true, label: 'studio', state: 'online' })
+    const store = readStore(h.filePath)
+    expect(store.hubs[store.active!]).toMatchObject({ node: NODE, guest: { login: 'owner@example.com' } })
+    expect((await h.connect.view()).hub).toMatchObject({ label: 'studio', state: 'online', scope: ['garden'], guest: true })
+    expect(await h.connect.storedHub()).toMatchObject({ guest: true })
+  })
+
+  it('says a full-access pairing is not a guest\'s', async () => {
+    const h = harness({})
+    expect((await h.connect.connect({ address: HOST, code: CODE })).ok).toBe(true)
+    expect((await h.connect.view()).hub).toMatchObject({ guest: false })
+    expect(await h.connect.storedHub()).toMatchObject({ guest: false })
+  })
+
+  it('keeps nothing when a shared-in hub paired this Mac as a full device', async () => {
+    const h = harness({ peers: SHARED_IN })
+    expect(await h.connect.connect({ address: HOST, code: CODE })).toEqual({ ok: false, reason: 'not_your_device', pairedOnHub: true })
+    expect(existsSync(h.filePath)).toBe(false)
+  })
+
+  it.each([
+    ['a tagged shared-in hub', { ...SHARED_IN, hub: { Tags: ['tag:server'] } }, 'tagged_device'],
+    ['a node of this same account outside this tailnet', { ...SHARED_IN, hub: { UserID: OTHER_USER } }, 'not_in_tailnet'],
+    ['a node that is only shared out to this account', { ...SHARED_IN, hub: { ShareeNode: true } }, 'not_in_tailnet'],
+    ['a shared-in hub with no person behind it', { ...SHARED_IN, hub: { UserID: TAGGED_USER } }, 'not_in_tailnet'],
+    ['two peers with its name', { ...SHARED_IN, extra: [{ ID: 'nOther', DNSName: `${HOST}.`, UserID: USER_ID }] }, 'duplicate_name'],
+  ])('refuses %s before posting the code', async (_label, peers, reason) => {
+    const h = harness({ peers: peers as PeerOptions, fetch: fakeFetch({ pair: pairGuest, version: versionGuest(['garden']) }) })
+    expect(await h.connect.connect({ address: HOST, code: CODE })).toEqual({ ok: false, reason })
+    expect(h.fetch.calls).toHaveLength(0)
+  })
+
+  it('checks a stored guest hub as shared in every time: the same node and login, nothing else', async () => {
+    let peers: PeerOptions = SHARED_IN
+    const h = harness({ peers: () => ({ raw: peersText(peers) }), fetch: fakeFetch({ pair: pairGuest, version: versionGuest(['garden']) }) })
+    expect((await h.connect.connect({ address: HOST, code: CODE })).ok).toBe(true)
+    expect(await h.connect.probeHub()).toMatchObject({ ok: true, state: 'online' })
+    peers = { ...SHARED_IN, hub: { ID: 'nSomeOtherNode' } }
+    expect(await h.connect.probeHub()).toEqual({ ok: false, reason: 'node_changed' })
+    peers = { ...SHARED_IN, hub: { UserID: 555 }, top: { ...SHARED_IN.top, User: { ...(peerStatus().User as object), 555: { ID: 555, LoginName: 'someone@example.com' } } } }
+    expect(await h.connect.probeHub()).toEqual({ ok: false, reason: 'not_your_device' })
+  })
+
+  it('never relaxes a full-access pairing: its hub must stay in this tailnet, this person\'s own', async () => {
+    let peers: PeerOptions = {}
+    const h = harness({ peers: () => ({ raw: peersText(peers) }) })
+    expect((await h.connect.connect({ address: HOST, code: CODE })).ok).toBe(true)
+    peers = SHARED_IN
+    expect(await h.connect.probeHub()).toEqual({ ok: false, reason: 'not_in_tailnet' })
+    expect((await h.connect.view()).hub?.scope ?? null).toBeNull()
+  })
+
+  // Tailscale's `Status.MagicDNSSuffix` is deprecated for `CurrentTailnet.MagicDNSSuffix` (ipn/ipnstate/ipnstate.go)
+  describe('the tailnet suffix, which proves a hub is outside this tailnet', () => {
+    const { readPeers, readSharedPeer } = remoteConnectRules
+    // a coworker's node in THIS multi-user tailnet: another person's, untagged, under this tailnet's name
+    const COWORKER = { hub: { UserID: OTHER_USER } }
+
+    it.each([
+      ['no suffix at all', { MagicDNSSuffix: undefined }],
+      ['empty suffixes', { MagicDNSSuffix: '', CurrentTailnet: { Name: 'example', MagicDNSSuffix: '' } }],
+      ['a suffix that is not a tailnet\'s', { MagicDNSSuffix: 'example.com' }],
+      ['CurrentTailnet with no suffix', { MagicDNSSuffix: undefined, CurrentTailnet: { Name: 'example' } }],
+      ['CurrentTailnet that is not an object', { MagicDNSSuffix: undefined, CurrentTailnet: 'example.ts.net' }],
+      ['two suffixes that disagree', { MagicDNSSuffix: SUFFIX, CurrentTailnet: { MagicDNSSuffix: 'other.ts.net' } }],
+    ])('with %s, refuses a coworker\'s node as shared in', (_label, top) => {
+      const text = peersText({ ...COWORKER, top })
+      expect(readSharedPeer(text, HOST)).toEqual({ ok: false, reason: 'not_in_tailnet' })
+      expect(readSharedPeer(text, HOST, 'friend@example.com')).toEqual({ ok: false, reason: 'not_in_tailnet' })
+      expect(readPeers(text, HOST)).toEqual({ ok: false, reason: 'not_in_tailnet' })
+    })
+
+    it('reads the suffix from CurrentTailnet when the top-level one is gone', () => {
+      const only = { MagicDNSSuffix: undefined, CurrentTailnet: { Name: 'example', MagicDNSSuffix: SUFFIX, MagicDNSEnabled: true } }
+      expect(parsePeers(peersText({ top: only }), HOST)).toEqual({ ok: true, node: NODE })
+      expect(readSharedPeer(peersText({ ...COWORKER, top: only }), HOST)).toEqual({ ok: false, reason: 'not_your_device' })
+      // and a hub shared in from outside it still pairs
+      const guestOnly = { ...SHARED_IN, top: { MagicDNSSuffix: undefined, CurrentTailnet: { Name: 'guest', MagicDNSSuffix: GUEST_SUFFIX } } }
+      expect(readSharedPeer(peersText(guestOnly), HOST)).toEqual({ ok: true, node: NODE, login: 'owner@example.com' })
+    })
+
+    it('with both suffixes the same, reads as before', () => {
+      const both = { CurrentTailnet: { Name: 'example', MagicDNSSuffix: SUFFIX } }
+      expect(parsePeers(peersText({ top: both }), HOST)).toEqual({ ok: true, node: NODE })
+      expect(readSharedPeer(peersText({ ...COWORKER, top: both }), HOST)).toEqual({ ok: false, reason: 'not_your_device' })
+      expect(readSharedPeer(peersText({ ...SHARED_IN, top: { ...SHARED_IN.top, CurrentTailnet: { MagicDNSSuffix: GUEST_SUFFIX } } }), HOST))
+        .toEqual({ ok: true, node: NODE, login: 'owner@example.com' })
+    })
+
+    it('a coworker in this tailnet is never shared in, whichever field names the suffix', () => {
+      for (const top of [{}, { MagicDNSSuffix: undefined, CurrentTailnet: { MagicDNSSuffix: SUFFIX } }]) {
+        expect(readSharedPeer(peersText({ ...COWORKER, top }), HOST), JSON.stringify(top)).toEqual({ ok: false, reason: 'not_your_device' })
+        expect(readSharedPeer(peersText({ ...COWORKER, top }), HOST, 'friend@example.com'), JSON.stringify(top)).toEqual({ ok: false, reason: 'not_your_device' })
+      }
+    })
+  })
+
+  it('an emptied scope reads as an empty list, and a scope it cannot read as none', async () => {
+    for (const [projects, scope] of [[[], []], [['@mesh'], null], ['garden', null]] as const) {
+      const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: versionGuest(projects) }) })
+      await h.connect.connect({ address: HOST, code: CODE })
+      expect((await h.connect.view()).hub?.scope, JSON.stringify(projects)).toEqual(scope)
+    }
   })
 })

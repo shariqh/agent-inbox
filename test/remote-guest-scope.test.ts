@@ -396,3 +396,35 @@ describe('a guest\'s answers', () => {
     expect(((await read(hub, '/api/messages', 'owner')).json as { open: unknown[] }).open).toEqual([])
   })
 })
+
+// #701 slice 5: every answer a guest gets names its scope in a short tag, so the guest's page and
+// app see an owner's change (Change projects) on the very next request and read /api/version again
+describe('the scope tag on a guest\'s answers', () => {
+  it('tags every answer of a scoped viewer with its list, a different tag per list, and never the owner\'s', async () => {
+    const dir = scratchDir('remote-guest-tag-')
+    const db = openDb(join(dir, 'inbox.db'))
+    const tagOf = async (scope: string[] | undefined, path: string, init?: RequestInit) =>
+      (await createViewer(db, { ...viewerOpts(dir), ...(scope ? { scope } : {}) }).request(path, init)).headers.get('x-agent-inbox-scope')
+    const garden = await tagOf(['garden'], '/api/items')
+    expect(garden).toMatch(/^[0-9a-f]{8}$/)
+    expect(await tagOf(['garden'], '/api/version')).toBe(garden)
+    expect(await tagOf(['garden'], '/api/items/nothing/reply', { method: 'POST', body: '{"text":"x"}', headers: { 'content-type': 'application/json' } })).toBe(garden)
+    expect(await tagOf(['garden', 'kitchen'], '/api/items')).not.toBe(garden)
+    expect(await tagOf([], '/api/items')).toMatch(/^[0-9a-f]{8}$/)
+    expect(await tagOf(undefined, '/api/items')).toBeNull()
+    db.close()
+  })
+
+  it('gives every guest list the same boot mark, so the owner changing a list is not read as a restart', async () => {
+    const dir = scratchDir('remote-guest-boot-')
+    const db = openDb(join(dir, 'inbox.db'))
+    const bootOf = async (scope: string[]) =>
+      (await createViewer(db, { ...viewerOpts(dir), scope }).request('/api/items')).headers.get('x-inbox-boot')
+    const garden = await bootOf(['garden'])
+    expect(garden).toBeTruthy()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(await bootOf(['garden', 'kitchen'])).toBe(garden)
+    expect(await bootOf([])).toBe(garden)
+    db.close()
+  })
+})

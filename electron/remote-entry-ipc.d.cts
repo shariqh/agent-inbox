@@ -14,6 +14,8 @@ export const CHANNELS: Readonly<{
   setOpenAtLogin: 'agent-inbox:remote-entry-open-at-login'
   turnOnRemovingDevices: 'agent-inbox:remote-entry-turn-on-remove-devices'
   recheck: 'agent-inbox:remote-entry-recheck'
+  addGuest: 'agent-inbox:remote-entry-add-guest'
+  setGuestProjects: 'agent-inbox:remote-entry-set-guest-projects'
 }>
 export const CHANGED: 'agent-inbox:remote-entry-changed'
 
@@ -27,6 +29,8 @@ export interface PanelView {
   host: string | null
   port: number
   devices: Array<{ id: string; label: string; pairedAt: string | null }>
+  /** #701: `account` is the Tailscale account the owner typed for the guest */
+  guests: Array<{ id: string; label: string; pairedAt: string | null; account: string; projects: string[] }>
   unreadableDevices: number
   problem: string | null
   flag: boolean
@@ -70,6 +74,8 @@ export interface RemoteEntryPanel {
   setOpenAtLogin(value: boolean): Promise<Answer>
   turnOnRemovingDevices(): Promise<Answer>
   recheck(): Promise<{ ok: true }>
+  addGuest(account: string, projects: string[]): Promise<Answer>
+  setGuestProjects(id: string, projects: string[]): Promise<Answer>
 }
 
 export function registerRemoteEntryIpc(options: {

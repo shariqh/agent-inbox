@@ -50,6 +50,8 @@ export interface RemoteView {
   viewerPort: number
   logins: string[]
   devices: RemoteDeviceView[]
+  /** #701: the guests the reader keeps, each with its login and projects */
+  guests: Array<RemoteDeviceView & { login: string; projects: string[] }>
   /** device entries the viewer's reader drops (they still count toward its limit of 16) */
   unreadableDevices: number
   problem: RemoteProblem | null
@@ -120,7 +122,7 @@ export type StopReason = SelfReason | ServeReason | 'identity_changed' | 'not_wa
 
 export type ListenError = 'port_in_use' | 'cannot_listen'
 
-/** What changed since the owner last accepted the settings: facts with no values, only labels and counts (review round 1, item 7). */
+/** What changed since the owner last accepted the settings: facts with no values, only labels, counts and guests' grants (review round 1, item 7). */
 export interface RemoteChanges {
   /** nothing to compare with: the change was found at the first look after a start */
   unknown: boolean
@@ -136,6 +138,17 @@ export interface RemoteChanges {
   keyChanged: string[]
   unreadableAdded: number
   unreadableRemoved: number
+  /** #701: someone else's Mac, by its label, the account it pairs from and what it sees */
+  guestsAdded: GuestFact[]
+  guestsRemoved: GuestFact[]
+  /** its account, projects or key changed */
+  guestsChanged: GuestFact[]
+}
+
+export interface GuestFact {
+  label: string
+  account: string
+  projects: string[]
 }
 
 /** Why a resume is not done yet: fixed words, or `serve_not_ok:<ServeReason>`. `write_failed`: every check passed, the write did not land. */
@@ -156,7 +169,10 @@ export interface RemoteEntryController {
   clearUnreadable(): Promise<ClearResult>
   /** the one explicit repair: a file with group or other bits is rewritten 0600, off, with no devices */
   repairPermissions(): Promise<RepairResult>
-  requestCode(): Promise<CodeResult>
+  /** #701: with `guest`, a guest code for that account and those projects (at least one); `bad_guest` otherwise */
+  requestCode(guest?: unknown): Promise<CodeResult | { ok: false; reason: 'bad_guest' | 'too_many_guests' }>
+  /** #701: what one guest sees: its list only (empty sees nothing) */
+  setGuestProjects(id: unknown, projects: unknown): Promise<WriteResult | { ok: false; reason: 'bad_projects' | 'not_found' }>
   entryStatus(): Promise<{ ok: true; status: EntryStatus } | { ok: false; reason: 'unreachable' | 'bad_status' | 'bad_shape' }>
   selfTest(): Promise<SelfTestResult>
   start(): void

@@ -217,7 +217,7 @@ describe('Opening files', () => {
 
 describe('Macs', () => {
   const OFF = {
-    available: true, enabled: false, host: null, port: 4320, devices: [], unreadableDevices: 0, problem: null, flag: false, digest: '1'.repeat(64),
+    available: true, enabled: false, host: null, port: 4320, devices: [], guests: [], unreadableDevices: 0, problem: null, flag: false, digest: '1'.repeat(64),
     wanted: false, stopped: null, resume: null, needsOwner: null, stateSaved: true, serve: null, removalHint: null,
     command: 'tailscale serve --bg 4320', loginItem: { available: false, openAtLogin: false, needsApproval: false }, listening: false,
     listenError: null, changes: null, refusal: null, inboxUnreachable: false,
@@ -258,7 +258,7 @@ describe('Macs', () => {
     remote({ ...ON, devices: [{ id: 'a'.repeat(16), label: 'laptop', pairedAt: '2026-07-19T09:00:00.000Z' }] })
     connect(null)
     const host = await draw()
-    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. Paired Macs Add a Mac Test laptop paired Jul 19 Remove Connect to another Mac')
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. Paired Macs Add a Mac Add someone else’s Mac Test laptop Sees everything paired Jul 19 Remove Connect to another Mac')
     expect(expectSwitch('Let my other Macs use this Inbox', host).checked).toBe(true)
   })
 

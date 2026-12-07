@@ -16,7 +16,7 @@ const ID = '0123abcd'
 const ORIGIN = 'https://mbp.example.ts.net'
 
 type State = 'online' | 'retrying' | 'refused' | null
-interface Hub { id: string; label: string; origin: string; machine: string | null; state: State; reason: string | null; deskCommand?: string | null }
+interface Hub { id: string; label: string; origin: string; machine: string | null; state: State; reason: string | null; deskCommand?: string | null; scope?: string[] | null; guest?: boolean }
 interface View { available: boolean; keychain?: boolean; hub?: Hub | null; problem?: string | null; showing?: string | null }
 
 const hub = (state: State = 'online', reason: string | null = null, extra: Partial<Hub> = {}): Hub =>
@@ -1165,5 +1165,48 @@ describe('in Settings, in the app', () => {
     db = freshDb()
     await bootApp(db)
     expect(document.getElementById('connect-settings')).toBeNull()
+  })
+})
+
+// #701 slice 5: a hub that shares some of its projects with this Mac, its guest
+describe('a hub that shares projects with this Mac', () => {
+  it('says what it shares and what this Mac may do, and offers no update and no Open desk', async () => {
+    const api = connectBridge({ ...NONE, hub: hub('online', null, { scope: ['garden'] }) })
+    draw(api)
+    await flush()
+    expect(text('connect-guest')).toBe('MBP shares garden with you. You can read it and answer its asks.')
+    expect(shown('connect-update')).toBe(false)
+    expect(shown('connect-desk')).toBe(false)
+    expect(api.hubUpdate).not.toHaveBeenCalled()
+    expect(shown('connect-show')).toBe(true)
+    expect(shown('connect-disconnect')).toBe(true)
+  })
+
+  it('names several projects, and says when nothing is shared right now', async () => {
+    const api = connectBridge({ ...NONE, hub: hub('online', null, { scope: ['garden', 'kitchen'] }) })
+    draw(api)
+    await flush()
+    expect(text('connect-guest')).toBe('MBP shares garden and kitchen with you. You can read them and answer their asks.')
+    api.set({ ...NONE, hub: hub('online', null, { scope: [] }) })
+    await flush()
+    expect(text('connect-guest')).toBe('MBP shares nothing with you right now.')
+  })
+
+  // before the hub's first online answer there is no scope, but the stored pairing already says guest
+  it('offers no update and no Open desk for a guest pairing whose list is not known yet', async () => {
+    const api = connectBridge({ ...NONE, hub: hub('retrying', 'connecting', { scope: null, guest: true }) })
+    draw(api)
+    await flush()
+    expect(shown('connect-update')).toBe(false)
+    expect(shown('connect-desk')).toBe(false)
+    expect(api.hubUpdate).not.toHaveBeenCalled()
+  })
+
+  it('says nothing of the kind for a full-access connection', async () => {
+    draw(connectBridge({ ...NONE, hub: hub('online') }))
+    await flush()
+    expect(text('connect-guest')).toBe('')
+    expect(shown('connect-desk')).toBe(true)
+    expect(shown('connect-update')).toBe(true)
   })
 })

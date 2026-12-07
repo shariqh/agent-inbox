@@ -29,6 +29,8 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const panelKey = (card) => (card.launch ? card.id : card.session)
 const askId = (entry) => (entry?.kind === 'row' ? entry.row?.id : entry?.item?.id) ?? null
 export const SESSIONS_EMPTY = 'No sessions yet. A Claude Code or Copilot session appears here once Agent Inbox’s MCP server starts in it.'
+// #701: on a hub that shares some projects with this Mac
+export const GUEST_SESSIONS_EMPTY = 'No sessions in the projects shared with you.'
 export const WORKING_EMPTY = 'No session in this view is working.'
 export const QUIET_EMPTY = 'No session in this view is quiet.'
 export const READING = 'Reading sessions…'
@@ -704,6 +706,7 @@ export function installAgentsHome(deps) {
     })
     // no session at all: the first-run message, in Working (§3.6); else a quiet line
     setHidden(workingLane.querySelector('.ah-empty'), cards.length > 0)
+    setText(workingLane.querySelector('.ah-empty-text'), deps.emptyText?.() ?? SESSIONS_EMPTY)
     setText(workingNone, WORKING_EMPTY)
     setHidden(workingNone, cards.length === 0 || working.length > 0)
 

@@ -323,10 +323,15 @@ class FakeSession {
     this.proxy = config
     this.log.push('setProxy done')
   }
+  received: ((details: unknown, callback: (response: unknown) => void) => void) | null = null
   webRequest = {
     onBeforeSendHeaders: (...args: unknown[]) => {
       this.log.push(`onBeforeSendHeaders/${args.length}`)
       this.beforeSend = args[args.length - 1] as never
+    },
+    onHeadersReceived: (...args: unknown[]) => {
+      this.log.push(`onHeadersReceived/${args.length}`)
+      this.received = args[args.length - 1] as never
     },
   }
   setPermissionRequestHandler(fn: never) { this.log.push('permission request'); this.request = fn }
@@ -2063,6 +2068,34 @@ describe('registerHubIpc', () => {
     expect(await bare.call(CONNECT_CHANNELS.hubUpdateStart, bare.local, '0123abcd')).toEqual(UNAVAILABLE)
   })
 
+  // #701: a guest's hub refuses these, but main does not count on an honest hub
+  it('refuses Open desk, a card\u2019s files and the hub\u2019s update while the active pairing is a guest\u2019s, before any handler', async () => {
+    const seen: string[] = []
+    const deskOpen = { available: async () => { seen.push('desk available'); return { open: true } }, open: async () => { seen.push('desk open'); return { ok: true } } }
+    const hubFiles = { available: async () => { seen.push('files available'); return { files: true } }, open: async () => { seen.push('files open'); return { ok: true } } }
+    const hubUpdate = { state: async () => { seen.push('update state'); return { ok: true, phase: 'idle' } }, start: async () => { seen.push('update start'); return { ok: true } } }
+    let stored: unknown = { id: '0123abcd', machine: 'studio', deskCommand: 'ssh -t studio {attach}', shown: true, guest: true }
+    let unreadable = false
+    const connect = { storedHub: async () => { if (unreadable) throw new Error('unreadable'); return stored } }
+    const w = ipcWorld({ connect: connect as never, deskOpen, hubFiles, hubUpdate })
+    const file = { kind: 'item', id: 'i1', path: '/Users/owner/spec.md' }
+    const all = async () => [
+      await w.call(DESK_CHANNELS.available, w.hubEvent), await w.call(DESK_CHANNELS.open, w.hubEvent, { session: 's1' }),
+      await w.call(DESK_CHANNELS.filesAvailable, w.hubEvent), await w.call(DESK_CHANNELS.openFile, w.hubEvent, file),
+      await w.call(CONNECT_CHANNELS.hubUpdate, w.local, '0123abcd'), await w.call(CONNECT_CHANNELS.hubUpdateStart, w.local, '0123abcd'),
+    ]
+    expect(await all()).toEqual([{ open: false }, { ok: false, reason: 'unavailable' }, { files: false }, { ok: false, reason: 'unavailable' }, UNAVAILABLE, UNAVAILABLE])
+    // a stored hub that cannot be read is no proof it is the owner's
+    unreadable = true
+    expect(await all()).toEqual([{ open: false }, { ok: false, reason: 'unavailable' }, { files: false }, { ok: false, reason: 'unavailable' }, UNAVAILABLE, UNAVAILABLE])
+    expect(seen).toEqual([])
+    // the owner's own hub: each reaches its handler
+    unreadable = false
+    stored = { id: '0123abcd', machine: 'studio', deskCommand: 'ssh -t studio {attach}', shown: true, guest: false }
+    expect(await all()).toEqual([{ open: true }, { ok: true }, { files: true }, { ok: true }, { ok: true, phase: 'idle' }, { ok: true }])
+    expect(seen).toEqual(['desk available', 'desk open', 'files available', 'files open', 'update state', 'update start'])
+  })
+
   // Settings slice 2, decision 4
   describe('the hub\u2019s Google Drive in This Mac\u2019s Settings', () => {
     function recordingShared(answer: unknown = { state: 'connected' }) {
@@ -2844,5 +2877,29 @@ describe('createHubView: land(id, hash)', () => {
     destroyed.hub.destroy()
     expect(destroyed.hub.land(ID, '#item/q-1')).toEqual({ ok: false })
     expect(destroyed.contents().scripts).toEqual([])
+  })
+})
+
+// #701 slice 5: a guest's hub tags every answer with its scope; a new tag means the owner changed what
+// it shares, so the connection reads /api/version again at once and the strip redraws
+describe('createHubView: a guest hub\'s scope tag', () => {
+  it('kicks the connection when the hub\'s scope tag changes, and only then, and passes every answer on unchanged', async () => {
+    const w = world()
+    w.connect.set(hubState('online'))
+    await settle()
+    const receive = (url: string, responseHeaders: Record<string, string[]>) => {
+      let answer: unknown
+      w.ses().received!({ url, responseHeaders, resourceType: 'xhr' }, (response) => { answer = response })
+      return answer
+    }
+    expect(receive(`${ORIGIN}/api/items`, { 'x-agent-inbox-scope': ['aaaa1111'] })).toEqual({})
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    receive(`${ORIGIN}/api/boards`, { 'X-Agent-Inbox-Scope': ['aaaa1111'] })
+    receive(`${ORIGIN}/api/items`, {})
+    expect(w.connect.kick).not.toHaveBeenCalled()
+    receive(`${ORIGIN}/api/items`, { 'x-agent-inbox-scope': ['bbbb2222'] })
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
+    receive('https://elsewhere.example.ts.net/api/items', { 'x-agent-inbox-scope': ['cccc3333'] })
+    expect(w.connect.kick).toHaveBeenCalledTimes(1)
   })
 })

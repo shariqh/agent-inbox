@@ -1650,6 +1650,21 @@ a.link-file-action { text-decoration: none; }
 .remote-device .remote-device-label { font-weight: 650; }
 .remote-device button { margin-left: auto; }
 .remote-settings .remote-device button:not(.copy-btn) { padding: 0; border: 0; background: none; color: var(--app-accent); font-weight: 650; }
+/* #701: what each paired Mac sees, and the guest steps (Add someone else's Mac, Change projects) */
+.remote-device button + button { margin-left: 0; }
+.remote-device-scope { color: var(--app-text-soft); }
+.remote-settings .remote-guest-back { padding: 0; border: 0; background: none; color: var(--app-accent); font-weight: 650; }
+.remote-guest-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-2); }
+.remote-guest-head h4 { margin: 0; font-size: var(--fs-title); }
+.remote-guest-step, .remote-guest-label { color: var(--app-text-soft); font-size: var(--fs-body); }
+.remote-guest-label { display: block; margin: var(--sp-2) 0 var(--sp-1); }
+.remote-guest #remote-guest-account { width: min(100%, 420px); padding: 7px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; }
+.remote-guest-note { margin: var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-left: 2px solid var(--app-warning); }
+.remote-guest-sees { font-weight: 650; }
+.remote-guest-message { color: var(--app-danger); }
+.remote-project-list { max-width: 720px; }
+.remote-guest-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.remote-settings .remote-guest-actions .remote-primary { border-color: var(--app-accent); background: var(--app-accent); color: #fff; }
 .shared-account-row .shared-actions { margin: 0; }
 .shared-project-list .settings-row { margin-left: var(--sp-4); }
 .shared-project-list .settings-row-label { font-weight: 500; }

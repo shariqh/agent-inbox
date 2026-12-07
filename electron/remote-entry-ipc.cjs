@@ -37,6 +37,9 @@ const CHANNELS = Object.freeze({
   turnOnRemovingDevices: 'agent-inbox:remote-entry-turn-on-remove-devices',
   // review round 1, item 6: Settings opened, so the removal hint is read again
   recheck: 'agent-inbox:remote-entry-recheck',
+  // #701: Add someone else's Mac (a guest code) and Change projects
+  addGuest: 'agent-inbox:remote-entry-add-guest',
+  setGuestProjects: 'agent-inbox:remote-entry-set-guest-projects',
 })
 // main → page: a bare ping, after which the page asks get() again
 const CHANGED = 'agent-inbox:remote-entry-changed'
@@ -57,11 +60,15 @@ const isDeviceId = (value) => typeof value === 'string' && DEVICE_ID.test(value)
 const isDigest = (value) => typeof value === 'string' && DIGEST.test(value)
 const isBoolean = (value) => typeof value === 'boolean'
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+// counted in characters, as main and the hub count a name, never in UTF-16 units
+const isText = (value) => typeof value === 'string' && value.length >= 1 && Array.from(value).length <= 254
+const isProjects = (value) => Array.isArray(value) && value.length <= 256 && value.every(isText)
 
 // each channel's arguments, checked again here whatever the preload sent
 const ARGUMENTS = Object.freeze({
   get: [], turnOn: [], turnOff: [], removeDevice: [isDeviceId], clearUnreadable: [], repairPermissions: [],
   acknowledge: [isDigest], test: [], addDevice: [], setOpenAtLogin: [isBoolean], turnOnRemovingDevices: [], recheck: [],
+  addGuest: [isText, isProjects], setGuestProjects: [isDeviceId, isProjects],
 })
 
 const UNAVAILABLE = Object.freeze({ available: false })
@@ -94,8 +101,10 @@ const word = (value) => (typeof value === 'string' ? value : null)
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null)
 const LISTEN_ERRORS = new Set(['port_in_use', 'cannot_listen'])
 const labels = (value) => (Array.isArray(value) ? value.filter((label) => typeof label === 'string') : [])
+const guestFacts = (value) => (Array.isArray(value) ? value : []).flatMap((fact) => (isObject(fact) && typeof fact.label === 'string' && typeof fact.account === 'string'
+  && Array.isArray(fact.projects) && fact.projects.every((name) => typeof name === 'string') ? [{ label: fact.label, account: fact.account, projects: [...fact.projects] }] : []))
 
-/** review()'s facts, rebuilt: labels, booleans and counts only. */
+/** review()'s facts, rebuilt: labels, booleans, counts and guests' grants only. */
 function changesOf(value) {
   if (!isObject(value)) return null
   return {
@@ -104,6 +113,7 @@ function changesOf(value) {
     address: value.address === true, account: value.account === true, port: value.port === true,
     added: labels(value.added), removed: labels(value.removed), keyChanged: labels(value.keyChanged),
     unreadableAdded: count(value.unreadableAdded) ?? 0, unreadableRemoved: count(value.unreadableRemoved) ?? 0,
+    guestsAdded: guestFacts(value.guestsAdded), guestsRemoved: guestFacts(value.guestsRemoved), guestsChanged: guestFacts(value.guestsChanged),
   }
 }
 
@@ -190,6 +200,8 @@ function createRemoteEntryPanel({ controller, loginItem, changed = () => {}, swi
       host: word(view.host),
       port: controller.port,
       devices: Array.isArray(view.devices) ? view.devices.map(({ id, label, pairedAt }) => ({ id, label, pairedAt })) : [],
+      // #701: a guest's account is the one the owner typed for it, never the owner's own login
+      guests: Array.isArray(view.guests) ? view.guests.map(({ id, label, pairedAt, login, projects }) => ({ id, label, pairedAt, account: login, projects: [...projects] })) : [],
       unreadableDevices: view.unreadableDevices,
       problem: word(view.problem),
       flag: review.flag === true,
@@ -240,6 +252,8 @@ function createRemoteEntryPanel({ controller, loginItem, changed = () => {}, swi
     test: () => run(() => controller.selfTest(), []),
     addDevice: () => run(() => controller.requestCode(), ['code', 'expiresAt']),
     setOpenAtLogin: (value) => run(() => loginItem.set(value), ['openAtLogin']),
+    addGuest: (login, projects) => run(() => controller.requestCode({ login, projects }), ['code', 'expiresAt']),
+    setGuestProjects: (id, projects) => run(() => controller.setGuestProjects(id, projects), ['voidedCode']),
   })
 }
 

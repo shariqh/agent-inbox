@@ -161,6 +161,20 @@ function suffixFrom(json) {
   return suffixOf(isObject(status) ? status : undefined)
 }
 
+/**
+ * This tailnet's MagicDNS suffix for reading peers, or undefined when none is known: never a guess.
+ * Tailscale's ipn/ipnstate/ipnstate.go keeps it in `CurrentTailnet.MagicDNSSuffix` and marks the
+ * top-level `MagicDNSSuffix` deprecated for it. Either may be missing or empty; both, when given,
+ * must agree, and each must pass SUFFIX.
+ */
+function tailnetSuffix(status) {
+  if (status?.BackendState !== 'Running') return undefined
+  const current = isObject(status.CurrentTailnet) ? status.CurrentTailnet.MagicDNSSuffix : undefined
+  const given = [current, status.MagicDNSSuffix].filter((value) => value !== undefined && value !== null && value !== '')
+  if (given.length === 0 || !given.every((value) => typeof value === 'string' && SUFFIX.test(value) && value === given[0])) return undefined
+  return given[0]
+}
+
 /** A host is in the tailnet when it is one label in front of the suffix (inTailnet in src/mesh-config.ts). */
 function inTailnet(host, suffix) {
   return suffix !== undefined && host.slice(host.indexOf('.') + 1) === suffix
@@ -206,6 +220,39 @@ function outwardPeers(found) {
   return !found.ok && found.reason === NO_PEER ? { ok: false, reason: 'not_found' } : found
 }
 
+/**
+ * #701: a hub shared INTO this tailnet from another account, for a guest pairing only (`login`: the
+ * hub's login a stored guest pairing was bound to; undefined while pairing). From Tailscale's source
+ * (tailscale/tailscale, main, read 2026-12-06): ipn/ipnlocal/local.go sets a peer's `DNSName` from
+ * the node's Name, its FQDN (tailcfg/tailcfg.go), which for a shared-in node is its name in the
+ * sharer's tailnet (ComputedName: "FQDN ... for shared-in nodes"), so outside this tailnet's suffix;
+ * its `UserID` is the node's user, described in the `User` map (ipn/ipnstate/ipnstate.go); a
+ * `ShareeNode` is a node shared OUT to us, never a hub. Not yet seen on two real Macs. The checks:
+ * this node as readPeers checks it, a `.ts.net` host outside this tailnet, exactly one peer of that
+ * name, untagged, not a ShareeNode, with a person's user that is not this node's (and is `login`
+ * when given), and a stable ID: `{ ok, node, login }`.
+ */
+function readSharedPeer(text, host, login) {
+  const read = readPeers(text, host)
+  if (read.ok || read.reason !== 'not_in_tailnet') return login === undefined ? read : { ok: false, reason: read.ok ? 'not_in_tailnet' : read.reason }
+  const status = JSON.parse(text, (key, raw, context) => (key === 'UserID' ? userIdText(raw, context) : raw))
+  const no = (reason) => ({ ok: false, reason })
+  // only a known suffix proves the hub is outside this tailnet; without one, a coworker's node here would pass
+  const suffix = tailnetSuffix(status)
+  if (suffix === undefined || typeof host !== 'string' || inTailnet(host, suffix) || !SUFFIX.test(host.slice(host.indexOf('.') + 1))) return no('not_in_tailnet')
+  const named = (isObject(status.Peer) ? Object.values(status.Peer) : []).filter((peer) => isObject(peer) && dnsName(peer) === host)
+  if (named.length === 0) return no(NO_PEER)
+  if (named.length > 1) return no('duplicate_name')
+  const peer = named[0]
+  if (!untagged(peer.Tags)) return no('tagged_device')
+  const user = isObject(status.User) && peer.UserID !== undefined && Object.hasOwn(status.User, peer.UserID) ? status.User[peer.UserID] : null
+  const owner = isObject(user) && typeof user.LoginName === 'string' ? user.LoginName.toLowerCase() : PLACEHOLDER_LOGIN
+  if (peer.ShareeNode === true || peer.UserID === status.Self.UserID || owner === PLACEHOLDER_LOGIN) return no('not_in_tailnet')
+  if (login !== undefined && owner !== login) return no('not_your_device')
+  if (typeof peer.ID !== 'string' || !NODE_ID.test(peer.ID)) return no('not_found')
+  return { ok: true, node: peer.ID, login: owner }
+}
+
 /** parsePeers, with NO_PEER kept apart from the other `not_found` cases. */
 function readPeers(text, host) {
   const no = (reason) => ({ ok: false, reason })
@@ -221,7 +268,7 @@ function readPeers(text, host) {
   if (!isObject(self) || !untagged(self.Tags) || self.UserID === undefined) return no('tagged_self')
   const user = isObject(status.User) && Object.hasOwn(status.User, self.UserID) ? status.User[self.UserID] : null
   if (!isObject(user) || typeof user.LoginName !== 'string' || user.LoginName.toLowerCase() === PLACEHOLDER_LOGIN) return no('tagged_self')
-  if (typeof host !== 'string' || !inTailnet(host, suffixOf(status))) return no('not_in_tailnet')
+  if (typeof host !== 'string' || !inTailnet(host, tailnetSuffix(status))) return no('not_in_tailnet')
   const peers = isObject(status.Peer) ? Object.values(status.Peer) : []
   const named = peers.filter((peer) => isObject(peer) && dnsName(peer) === host)
   // PR 3b: this node's own name is the hub when the app runs on the hub itself. A node is never in
@@ -367,6 +414,8 @@ function activeOf(doc) {
     deskCommand: validDeskCommand(entry.deskCommand) ? entry.deskCommand : null,
     // #635: this hub's Inbox was the one the person had on top; only exactly `true` says so
     shown: entry.shown === true,
+    // #701: a guest pairing with a hub shared in from another account, bound to that hub's login
+    guest: isObject(entry.guest) && typeof entry.guest.login === 'string' && entry.guest.login.length <= 254 ? entry.guest.login : null,
   }
 }
 
@@ -407,6 +456,7 @@ module.exports = {
   parsePeers,
   readJson,
   readPeers,
+  readSharedPeer,
   suffixFrom,
   validDeskCommand,
   validEntry,

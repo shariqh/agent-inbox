@@ -20,7 +20,7 @@
 // nothing about what is on top: the strip stays as it is and reads again, backing off, until main
 // answers. This Mac is never disabled: it asks main, over this Mac's own IPC, which works whether or
 // not the other Mac can be reached. The label is set with textContent.
-import { stateWord } from '/connect-settings.js'
+import { sharedNote, stateWord } from '/connect-settings.js'
 
 /** CSS pixels; electron/hub-view.cjs's HUB_STRIP_HEIGHT, pinned equal by test/dom/hub-strip.test.ts. */
 export const HUB_STRIP_HEIGHT = 36
@@ -136,7 +136,7 @@ export function installHubStrip({
       uncover()
     } else {
       if (strip === null) build()
-      title.textContent = `Showing ${showing.label}’s Inbox`
+      title.textContent = `Showing ${showing.label}’s Inbox${sharedNote(showing)}`
       word.textContent = stateWord(showing)
       if (documentRef.body.firstElementChild !== strip) documentRef.body.prepend(strip)
       cover()

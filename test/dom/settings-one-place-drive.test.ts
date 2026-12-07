@@ -71,6 +71,16 @@ const blocks = () => [...drive().querySelectorAll<HTMLElement>('section.shared-s
 const headings = () => blocks().map((b) => b.querySelector('h3')?.textContent ?? null)
 const ownLine = () => [...drive().querySelectorAll('#shared-settings-mine .shared-body p')].map((p) => p.textContent)
 
+describe('This Mac’s own page, with a hub that shares some projects with it (#701)', () => {
+  it('draws only This Mac’s block, and never asks the hub for its shared location, which the hub refuses a guest', async () => {
+    const w = world({ hub: { ...HUB, scope: ['garden'] } as typeof HUB })
+    await boot(w)
+    expect(blocks().map((b) => b.id)).toEqual(['shared-settings'])
+    expect(headings()).toEqual([null])
+    expect(w.hubShared).not.toHaveBeenCalled()
+  })
+})
+
 describe('This Mac’s own page, with a hub in use', () => {
   it('draws the hub’s Inbox first and This Mac’s Inbox second, each its own block', async () => {
     const w = world({ hub: HUB })

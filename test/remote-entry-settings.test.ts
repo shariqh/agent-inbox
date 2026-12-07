@@ -221,7 +221,7 @@ describe('view(): what the Settings page may be given', () => {
   it('with no file: off, this build\'s ports, nothing listed', async () => {
     const { c } = hub()
     expect(await c.view()).toEqual({
-      available: true, enabled: false, host: null, port: 4320, viewerPort: 4319, logins: [], devices: [], unreadableDevices: 0, problem: null,
+      available: true, enabled: false, host: null, port: 4320, viewerPort: 4319, logins: [], devices: [], guests: [], unreadableDevices: 0, problem: null,
     })
     expect((await hub({ isPackaged: false }).c.view())).toMatchObject({ port: 4393, viewerPort: 4392 })
   })
@@ -233,7 +233,7 @@ describe('view(): what the Settings page may be given', () => {
     const view = await c.view()
     expect(view).toEqual({
       available: true, enabled: true, host: HOST, port: 4320, viewerPort: 4319, logins: [LOGIN], unreadableDevices: 0, problem: null,
-      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }, { id: B, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }],
+      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }, { id: B, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], guests: [],
     })
     const text = JSON.stringify(view)
     for (const entry of entries) expect(text).not.toContain(entry.secretSha256)
@@ -473,7 +473,7 @@ describe('turnOff() and removeDevice()', () => {
     const { c } = hub()
     expect(Object.keys(c).sort()).toEqual([
       'acknowledge', 'clearUnreadable', 'entryStatus', 'file', 'port', 'recheckHint', 'refresh', 'removeDevice', 'repairPermissions', 'requestCode', 'review', 'selfTest',
-      'serveState', 'settled', 'start', 'state', 'stop', 'tailnetSelf', 'tick', 'turnOff', 'turnOn', 'view', 'viewerPort',
+      'serveState', 'setGuestProjects', 'settled', 'start', 'state', 'stop', 'tailnetSelf', 'tick', 'turnOff', 'turnOn', 'view', 'viewerPort',
     ])
   })
 })
@@ -1821,7 +1821,7 @@ describe('review(): what changed, as facts with no values (review round 1, item 
   }
   const NONE: Record<string, unknown> = {
     unknown: false, missing: false, unreadable: false, switched: null, address: false, account: false, port: false,
-    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0,
+    added: [], removed: [], keyChanged: [], unreadableAdded: 0, unreadableRemoved: 0, guestsAdded: [], guestsRemoved: [], guestsChanged: [],
   }
   async function edit(h: Awaited<ReturnType<typeof watched>>, value: unknown, mode?: number) {
     writeSetting(h.dir, value, mode)
@@ -2018,6 +2018,34 @@ describe('guests count as paired Macs (#701)', () => {
     expect((await h.c.state()).flag).toBe(true)
   })
 
+  // the review box names what a guest can now reach, so Looks right is never pressed blind
+  it('names a guest added, changed or removed by hand, with its account and projects', async () => {
+    const h = await watchedWithGuest()
+    const step = async (change: (doc: { guests: Array<Record<string, unknown>> }) => void) => {
+      const doc = fileJson(h.file) as { guests: Array<Record<string, unknown>> }
+      change(doc)
+      writeFileSync(h.file, JSON.stringify(doc, null, 2), { mode: 0o600 })
+      await h.c.tick()
+      await h.c.tick()
+      const review = await h.c.review()
+      expect(review.flag).toBe(true)
+      expect(await h.c.acknowledge(review.digest)).toEqual({ ok: true })
+      const { guestsAdded, guestsRemoved, guestsChanged, added, removed, keyChanged } = review.changes!
+      return { guestsAdded, guestsRemoved, guestsChanged, added, removed, keyChanged }
+    }
+    const none = { guestsAdded: [], guestsRemoved: [], guestsChanged: [], added: [], removed: [], keyChanged: [] }
+    expect(await step((doc) => { doc.guests.push({ ...guest(C, ['kitchen']), label: 'shed', login: 'Friend@Example.com' }) }))
+      .toEqual({ ...none, guestsAdded: [{ label: 'shed', account: 'friend@example.com', projects: ['kitchen'] }] })
+    expect(await step((doc) => { (doc.guests[0]!.projects as string[]).push('kitchen') }))
+      .toEqual({ ...none, guestsChanged: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }] })
+    expect(await step((doc) => { doc.guests[1]!.login = 'other@example.com' }))
+      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'] }] })
+    expect(await step((doc) => { doc.guests[1]!.secretSha256 = 'e'.repeat(64) }))
+      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'] }] })
+    expect(await step((doc) => { doc.guests.splice(0, 1) }))
+      .toEqual({ ...none, guestsRemoved: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }] })
+  })
+
   it('a guest added beside an expected pairing is still an outside change', async () => {
     const h = await watchedWithGuest()
     const doc = fileJson(h.file) as { devices: unknown[]; guests: unknown[] }
@@ -2029,5 +2057,114 @@ describe('guests count as paired Macs (#701)', () => {
     await h.c.tick()
     expect(h.events.outside).toBe(1)
     expect((await h.c.state()).flag).toBe(true)
+  })
+})
+
+// #701 slice 4: Settings → Macs makes guests and changes what each sees, always through main
+describe('main makes guests and changes their projects (#701, slice 4)', () => {
+  const guest = (id: string, projects = ['garden']) =>
+    ({ ...device(newSecret(), id, 'lab'), login: 'friend@example.com', projects, pairedAt: '2026-12-05T09:00:00.000Z' })
+
+  it('view() lists each guest with its login and projects, apart from the devices', async () => {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { guests: [guest(B, ['kitchen', 'garden']), { id: C, label: 'x' }] }))
+    const view = await h.c.view()
+    expect(view.devices.map((d: { id: string }) => d.id)).toEqual([A])
+    expect(view.guests).toEqual([{ id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', login: 'friend@example.com', projects: ['garden', 'kitchen'] }])
+  })
+
+  it('requestCode(guest) asks the viewer for a guest code with exactly that login and those projects', async () => {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, []))
+    h.v.codes.push(codeAnswer())
+    expect(await h.c.requestCode({ login: 'Friend@Example.com', projects: ['garden'] })).toEqual({ ok: true, code: CODE, expiresAt: new Date(START + 600_000).toISOString() })
+    const call = h.v.calls.find((each) => each.url.endsWith('/api/remote-entry/code'))!
+    expect(JSON.parse(call.init.body as string)).toEqual({ guest: { login: 'friend@example.com', projects: ['garden'] } })
+    expect((call.init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
+    // an owner's code sends no body
+    h.v.codes.push(codeAnswer('c0de0000000000a2'))
+    expect((await h.c.requestCode()).ok).toBe(true)
+    expect(h.v.calls.filter((each) => each.url.endsWith('/api/remote-entry/code'))[1]!.init.body).toBeUndefined()
+  })
+
+  it.each([
+    [{ login: '', projects: ['garden'] }], [{ login: 'friend', projects: ['garden'] }], [{ login: 'friend@example.com', projects: [] }],
+    [{ login: 'friend@example.com', projects: ['@sessions'] }], [{ login: 'friend@example.com', projects: 'garden' }],
+  ])('requestCode refuses a guest it cannot make, without asking the viewer: %j', async (grant) => {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, []))
+    expect(await h.c.requestCode(grant)).toEqual({ ok: false, reason: 'bad_guest' })
+    expect(h.v.calls.some((each) => each.url.endsWith('/api/remote-entry/code'))).toBe(false)
+  })
+
+  // the pairing route refuses a 65th guest, so main says why before it makes a code
+  it('requestCode refuses a 65th guest with its own reason, without asking the viewer; an owner\'s code is still made', async () => {
+    const h = hub()
+    const many = Array.from({ length: 64 }, (_, i) => guest((0x1000 + i).toString(16).padStart(16, '0')))
+    writeSetting(h.dir, setting(4320, [], { guests: many }))
+    expect(await h.c.requestCode({ login: 'friend@example.com', projects: ['garden'] })).toEqual({ ok: false, reason: 'too_many_guests' })
+    expect(h.v.calls.some((each) => each.url.endsWith('/api/remote-entry/code'))).toBe(false)
+    h.v.codes.push(codeAnswer())
+    expect((await h.c.requestCode()).ok).toBe(true)
+  })
+
+  it('view() lists the first 64 guests, as the reader keeps them, and names counted in characters', async () => {
+    const h = hub()
+    const long = '🌱'.repeat(254)
+    const many = Array.from({ length: 65 }, (_, i) => guest((0x1000 + i).toString(16).padStart(16, '0'), i === 0 ? [long] : ['garden']))
+    writeSetting(h.dir, setting(4320, [], { guests: many }))
+    const view = await h.c.view()
+    expect(view.guests.map((g: { id: string }) => g.id)).toEqual(many.slice(0, 64).map((g) => g.id))
+    expect(view.guests[0]!.projects).toEqual([long])
+  })
+
+  it('setGuestProjects rewrites only that guest\'s list, never widens it to everything, and is the owner\'s own change', async () => {
+    const h = hub()
+    const others = guest(C, ['kitchen'])
+    writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { enabled: false, guests: [guest(B), others] }))
+    expect((await h.c.turnOn()).ok).toBe(true)
+    h.c.start()
+    await h.c.tick()
+    const before = fileJson(h.file)
+    expect(await h.c.setGuestProjects(B, ['kitchen', 'garden', 'kitchen'])).toMatchObject({ ok: true })
+    const after = fileJson(h.file) as { devices: unknown; guests: Array<Record<string, unknown>> }
+    expect(after.guests[0]).toEqual({ ...(before.guests as Array<Record<string, unknown>>)[0], projects: ['garden', 'kitchen'] })
+    expect(after.guests[1]).toEqual(others)
+    expect(after.devices).toEqual(before.devices)
+    // an empty list is allowed: it sees nothing right now
+    expect(await h.c.setGuestProjects(B, [])).toMatchObject({ ok: true })
+    expect((fileJson(h.file) as { guests: Array<{ projects: string[] }> }).guests[0]!.projects).toEqual([])
+    for (const bad of [null, '*', ['@mesh'], [''], 'garden']) expect(await h.c.setGuestProjects(B, bad)).toEqual({ ok: false, reason: 'bad_projects' })
+    expect(await h.c.setGuestProjects(A, ['garden'])).toEqual({ ok: false, reason: 'not_found' })
+    await h.c.tick()
+    expect(h.events.outside).toBe(0)
+    expect((await h.c.state()).flag).toBe(false)
+  })
+
+  it('removeDevice removes a guest by its id too', async () => {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { guests: [guest(B)] }))
+    expect(await h.c.removeDevice(B)).toMatchObject({ ok: true })
+    const doc = fileJson(h.file) as { devices: unknown[]; guests: unknown[] }
+    expect([doc.devices.length, doc.guests]).toEqual([1, []])
+  })
+
+  it('a guest paired with main\'s own guest code is an expected pairing: announced, not flagged', async () => {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, [device(newSecret(), A)], { enabled: false }))
+    expect((await h.c.turnOn()).ok).toBe(true)
+    h.c.start()
+    await h.c.tick()
+    h.v.codes.push(codeAnswer())
+    expect((await h.c.requestCode({ login: 'friend@example.com', projects: ['garden'] })).ok).toBe(true)
+    const doc = fileJson(h.file) as { guests?: unknown[] }
+    doc.guests = [guest(B)]
+    writeFileSync(h.file, JSON.stringify(doc, null, 2), { mode: 0o600 })
+    h.v.status = statusBody([{ device: B, codeId: CODE_ID }])
+    await h.c.tick()
+    await h.c.tick()
+    expect(h.events.outside).toBe(0)
+    expect(h.events.paired).toEqual(['lab'])
+    expect((await h.c.state()).flag).toBe(false)
   })
 })

@@ -76,6 +76,7 @@ export function installAgentsHome(deps) {
   const groupEls = new Map()
   const calls = new Map() // card id → the last call a paint has seen, for the one-shot pulse
   const openSubs = new Set() // #709: the cards whose subagent sessions fold is open, window-local
+  const jumpedSubs = new Map() // #709: card id → the subagent session a jump opened its fold for
   const byId = new Map() // card id → the card its buttons act on
 
   const make = (tag, className, text) => {
@@ -519,8 +520,29 @@ export function installAgentsHome(deps) {
       }
       return parts
     })
+    markSelectedSub(facts, card, subs)
     paintActions(buttons, card, actions)
     setHidden(foot, !facts.childElementCount && !buttons.childElementCount)
+  }
+
+  // #709: a jump to a subagent session selects it; its parent card's fold opens once for that
+  // jump (closing it again is the human's) and the session's line is marked
+  function markSelectedSub(facts, card, subs) {
+    const selected = last?.input.selected
+    const chosen = subs.some((sub) => sub.session === selected) ? selected : null
+    const fold = facts.querySelector('details.sc-subs')
+    if (!chosen) jumpedSubs.delete(card.id)
+    else if (fold && jumpedSubs.get(card.id) !== chosen) {
+      jumpedSubs.set(card.id, chosen)
+      openSubs.add(card.id)
+      if (!fold.open) fold.open = true
+    }
+    for (const line of fold?.querySelectorAll('.sc-sub') ?? []) {
+      const on = line.dataset.subSession === chosen
+      if (line.classList.contains('sel') !== on) line.classList.toggle('sel', on)
+      if (on) setAttr(line, 'aria-current', 'true')
+      else if (line.hasAttribute('aria-current')) line.removeAttribute('aria-current')
+    }
   }
 
   // ── a Quiet row (§3.4): state, session, branch, last caption, since, action ──

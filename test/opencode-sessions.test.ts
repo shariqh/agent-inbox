@@ -1,21 +1,20 @@
 // Issue #709 — opencode subagent sessions under their parent's card, read from opencode's own
-// sessions table (src/opencode-sessions.ts), and the row of a session opencode deleted ended.
+// sessions table (src/opencode-sessions.ts). Retiring deleted sessions moved to #729.
 // Every database here is a scratch file shaped like opencode v2.4.5's `session_v2`
 // (packages/core/src/session/sql.ts); the real one is never opened.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
 import { readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { makeOpencodeSessionReader, opencodeDbPath, opencodeLinks } from '../src/opencode-sessions.js'
 import type { OpencodeSessionReader } from '../src/opencode-sessions.js'
-import { endHostSessions, listActivity, listActivitySpans, openDb, upsertActivity } from '../src/store.js'
+import { openDb, upsertActivity } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
 
 const open: Database.Database[] = []
 afterEach(() => {
   for (const db of open.splice(0)) db.close()
-  vi.useRealTimers()
 })
 
 type Session = { id: string; parent?: string }
@@ -58,7 +57,6 @@ const fixtureReader = (): OpencodeSessionReader => {
 
 const row = (session: string, host: string | undefined, started_at = '2026-12-06T10:00:00.000Z', agent = 'opencode') =>
   ({ session, agent, started_at, ...(host === undefined ? {} : { host_session: host }) })
-const NOW = Date.parse('2026-12-06T10:05:00.000Z')
 
 describe('opencode database path (opencode v2.4.5 global-roots.ts, database-path.ts)', () => {
   it('follows XDG_DATA_HOME, then ~/.local/share, and OPENCODE_DB against that root', () => {
@@ -101,19 +99,28 @@ describe('reading opencode\'s sessions table (#709)', () => {
       const file = join(scratchDir('ai709-junk-'), 'opencode.db')
       writeFileSync(file, 'not a database at all, just text')
       writeFileSync(`${file}-wal`, '')
+      writeFileSync(`${file}-shm`, '')
       return file
     }],
   ])('answers null for %s, without throwing', (_label, path) => {
     const file = path()
     const read = makeOpencodeSessionReader(() => file)
     expect(read(['ses_child'])).toBeNull()
-    expect(opencodeLinks([row('s-child', 'ses_child'), row('s-parent', 'ses_parent')], read, NOW)).toEqual({ parentOf: new Map(), gone: [] })
+    expect(opencodeLinks([row('s-child', 'ses_child'), row('s-parent', 'ses_parent')], read)).toEqual(new Map())
   })
 
   it('creates nothing in opencode\'s folder when opencode is not running', () => {
     const file = opencodeDb(FAMILY, { running: false })
     expect(makeOpencodeSessionReader(() => file)(['ses_child'])).toBeNull()
     expect(readdirSync(dirname(file))).toEqual(['opencode.db'])
+  })
+
+  // review of #728: a read-only open in a writable folder can create a missing -shm
+  it('reads nothing, and creates no shared-memory file, when the WAL is there but the -shm is not', () => {
+    const file = opencodeDb(FAMILY, { running: false })
+    writeFileSync(`${file}-wal`, '')
+    expect(makeOpencodeSessionReader(() => file)(['ses_child'])).toBeNull()
+    expect(readdirSync(dirname(file)).sort()).toEqual(['opencode.db', 'opencode.db-wal'])
   })
 
   it('answers null while opencode holds the database locked, quickly and without throwing', () => {
@@ -125,7 +132,7 @@ describe('reading opencode\'s sessions table (#709)', () => {
     const started = Date.now()
     expect(read(['ses_child'])).toBeNull()
     expect(Date.now() - started).toBeLessThan(2000)
-    expect(opencodeLinks([row('s-child', 'ses_child'), row('s-gone', 'ses_gone')], read, NOW)).toEqual({ parentOf: new Map(), gone: [] })
+    expect(opencodeLinks([row('s-child', 'ses_child'), row('s-parent', 'ses_parent')], read)).toEqual(new Map())
   })
 
   it('keeps an answer while the database is unchanged, and reads again after a write', () => {
@@ -144,33 +151,24 @@ describe('opencodeLinks (#709)', () => {
   const read = fixtureReader
 
   it('puts a child under its parent, a grandchild under the top card, and leaves a root alone', () => {
-    const links = opencodeLinks([
+    const parentOf = opencodeLinks([
       row('s-parent', 'ses_parent'),
       row('s-child', 'ses_child'),
       row('s-grandchild', 'ses_grandchild'),
       row('s-deep', 'ses_deep'),
       row('s-root', 'ses_root'),
+      row('s-unknown', 'ses_not_in_table'),
       row('s-claude', undefined, undefined, 'claude-code'),
-    ], read(), NOW)
-    expect(Object.fromEntries(links.parentOf)).toEqual({ 's-child': 's-parent', 's-grandchild': 's-parent', 's-deep': 's-parent' })
-    expect(links.gone).toEqual([])
+    ], read())
+    expect(Object.fromEntries(parentOf)).toEqual({ 's-child': 's-parent', 's-grandchild': 's-parent', 's-deep': 's-parent' })
   })
 
   it('leaves a child its own card when its parent has no row', () => {
-    expect(opencodeLinks([row('s-child', 'ses_child')], read(), NOW).parentOf.size).toBe(0)
-  })
-
-  it('calls a session gone only when the table holds another listed session, and past the grace minute', () => {
-    const r = read()
-    const gone = row('s-gone', 'ses_deleted')
-    const fresh = row('s-fresh', 'ses_new', new Date(NOW - 10_000).toISOString())
-    expect(opencodeLinks([row('s-parent', 'ses_parent'), gone, fresh], r, NOW).gone).toEqual([gone])
-    // nothing listed is in this table: it may be another opencode's database, so nothing is gone
-    expect(opencodeLinks([gone], r, NOW).gone).toEqual([])
+    expect(opencodeLinks([row('s-child', 'ses_child')], read()).size).toBe(0)
   })
 })
 
-describe('/api/activity groups subagent sessions and ends deleted ones (#709)', () => {
+describe('/api/activity links subagent sessions to their parent card (#709)', () => {
   function inbox(): Database.Database {
     const db = openDb(join(scratchDir('ai709-inbox-'), 'inbox.db'))
     open.push(db)
@@ -183,40 +181,29 @@ describe('/api/activity groups subagent sessions and ends deleted ones (#709)', 
     return await (await app.request('/api/activity')).json() as Array<Record<string, unknown>>
   }
 
-  it('names the parent card on a child row, ends a deleted session, and keeps the rest as they were', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'))
+  it('names the parent card on a child row, and leaves every other row, an unknown session\'s included, as it was', async () => {
     const db = inbox()
     present(db, 's-parent', 'ses_parent', 'Porting the importer')
     present(db, 's-child', 'ses_child', 'Reading the schema')
-    present(db, 's-deleted', 'ses_deleted', 'Gone work')
+    present(db, 's-unknown', 'ses_not_in_table', 'Other work')
     present(db, 's-process')
-    vi.setSystemTime(new Date('2026-12-06T10:05:00.000Z'))
     const app = createViewer(db, { opencodeSessions: fixtureReader() })
 
     const rows = await activity(app)
     const by = Object.fromEntries(rows.map((r) => [r.session, r]))
-    expect(Object.keys(by).sort()).toEqual(['s-child', 's-parent', 's-process'])
+    expect(Object.keys(by).sort()).toEqual(['s-child', 's-parent', 's-process', 's-unknown'])
     expect(by['s-child']).toMatchObject({ parent_session: 's-parent', doing: 'Reading the schema' })
-    expect(by['s-parent']).not.toHaveProperty('parent_session')
-    expect(by['s-process']).not.toHaveProperty('parent_session')
-    // ended in the store, its claim span closed
-    expect(listActivity(db).map((r) => r.session).sort()).toEqual(['s-child', 's-parent', 's-process'])
-    expect(listActivitySpans(db, {}).find((s) => s.session === 's-deleted')?.ended_at).not.toBeNull()
+    for (const session of ['s-parent', 's-process', 's-unknown']) expect(by[session]).not.toHaveProperty('parent_session')
+    expect(by['s-unknown']).toMatchObject({ doing: 'Other work' })
   })
 
-  it('a guest gets the parent link too, and ends nothing', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'))
+  it('a guest gets the parent link too, and no host session', async () => {
     const db = inbox()
     present(db, 's-parent', 'ses_parent')
     present(db, 's-child', 'ses_child')
-    present(db, 's-deleted', 'ses_deleted')
-    vi.setSystemTime(new Date('2026-12-06T10:05:00.000Z'))
     const app = createViewer(db, { scope: ['alpha'], opencodeSessions: fixtureReader() })
     const rows = await activity(app)
     expect(rows.find((r) => r.session === 's-child')).toMatchObject({ parent_session: 's-parent' })
-    expect(rows.map((r) => r.session).sort()).toEqual(['s-child', 's-deleted', 's-parent'])
     expect(rows.every((r) => !('host_session' in r))).toBe(true)
   })
 
@@ -224,30 +211,13 @@ describe('/api/activity groups subagent sessions and ends deleted ones (#709)', 
     ['no reader', undefined],
     ['a reader that fails', makeOpencodeSessionReader(() => join(scratchDir('ai709-missing-'), 'opencode.db'))],
     ['a reader that throws', (() => { throw new Error('boom') }) as OpencodeSessionReader],
-  ])('with %s, every row is its own card and none is ended', async (_label, reader) => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-06T10:00:00.000Z'))
+  ])('with %s, every row is its own card', async (_label, reader) => {
     const db = inbox()
     present(db, 's-parent', 'ses_parent')
     present(db, 's-child', 'ses_child')
-    present(db, 's-deleted', 'ses_deleted')
-    vi.setSystemTime(new Date('2026-12-06T10:05:00.000Z'))
     const app = createViewer(db, reader ? { opencodeSessions: reader } : {})
     const rows = await activity(app)
-    expect(rows.map((r) => r.session).sort()).toEqual(['s-child', 's-deleted', 's-parent'])
+    expect(rows.map((r) => r.session).sort()).toEqual(['s-child', 's-parent'])
     expect(rows.some((r) => 'parent_session' in r)).toBe(false)
-  })
-})
-
-describe('endHostSessions (#709)', () => {
-  it('ends only a live row that still names that opencode session', () => {
-    const db = openDb(join(scratchDir('ai709-end-'), 'inbox.db'))
-    open.push(db)
-    for (const [session, host] of [['a', 'ses_a'], ['b', 'ses_b']] as const) {
-      upsertActivity(db, { session, project: 'alpha', stream: '', agent: 'opencode', doing: 'open', idle: true, host_session: host })
-    }
-    expect(endHostSessions(db, [{ session: 'a', host_session: 'ses_a' }, { session: 'b', host_session: 'ses_other' }, { session: 'c', host_session: 'ses_c' }])).toEqual(['a'])
-    expect(endHostSessions(db, [{ session: 'a', host_session: 'ses_a' }])).toEqual([])
-    expect(listActivity(db).map((r) => r.session)).toEqual(['b'])
   })
 })

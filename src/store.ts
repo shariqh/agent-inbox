@@ -3883,28 +3883,6 @@ export function endActivity(db: Database.Database, session: string): void {
   })()
 }
 
-/**
- * Issue #709 — ends the live rows of opencode sessions that opencode has deleted. A row is
- * ended only while it is still live and still names that opencode session, so a row the
- * server re-registered for another session in the meantime is left alone. Returns the
- * sessions it ended.
- */
-export function endHostSessions(db: Database.Database, rows: ReadonlyArray<{ session: string; host_session: string }>): string[] {
-  if (!rows.length) return []
-  return db.transaction((): string[] => {
-    const now = new Date().toISOString()
-    const nowMs = Date.now()
-    const end = db.prepare(`UPDATE activity SET ended_at = ? WHERE session = ? AND host_session = ? AND ended_at IS NULL`)
-    const ended: string[] = []
-    for (const row of rows) {
-      if (end.run(now, row.session, row.host_session).changes === 0) continue
-      closeOpenSpan(db, row.session, nowMs)
-      ended.push(row.session)
-    }
-    return ended
-  }).immediate()
-}
-
 // Issue #617 — the two place values that can change or go away while a session runs: its tmux
 // session name and its Remote Control id. One UPDATE that writes EXACTLY what it is given, nulls
 // included (no COALESCE), so a renamed or closed tmux session is cleared at the next reading. A

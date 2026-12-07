@@ -3024,6 +3024,7 @@ function dashFocusEl() {
       <p class="dash-focus-doing"></p>
       <p class="dash-focus-detail"></p>
       <p class="dash-focus-gone" hidden>This session is no longer listed, or is outside the current filters.</p>
+      <p class="dash-focus-sub" hidden></p>
       <section class="dash-focus-part sp-place" aria-label="Where it runs" hidden><div class="dash-focus-place"></div></section>
       <section class="dash-focus-part sp-approval" aria-label="Approval"><h3>Approval <span class="sp-approval-count"></span></h3><div class="dash-focus-approval"></div></section>
       <section class="dash-focus-part sp-asks" aria-label="Asking you"><h3>Asking you <span class="sp-asks-count"></span></h3><div class="dash-focus-asks"></div></section>
@@ -3334,8 +3335,14 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
   // the launch's parts: action bar, worktree, transcript and Resume and send (none off, §9)
   launchUi?.paintPanel(aside, launchesOn() ? card?.launch?.id ?? null : null, Date.now())
   const resuming = !aside.querySelector('.sp-resume').hidden
+  // #709: a jump to an opencode subagent session shows its parent's card, but a message from
+  // this panel would reach the parent, not the session jumped to: no composer then, and a line saying so
+  const sub = card?.subsessions?.find((entry) => entry.session === focusSession) ?? null
+  const subNote = aside.querySelector('.dash-focus-sub')
+  setText(subNote, sub ? `Subagent session: ${sub.line}. It is shown on its parent session’s card and takes no messages here. To message the parent session, open the card itself.` : '')
+  setHidden(subNote, !sub)
   // #411: a listed session can be messaged whether or not it is working now
-  paintFocusComposer(aside, resuming ? null : card?.session ?? (activityRow(focusSession) ? focusSession : null))
+  paintFocusComposer(aside, resuming || sub ? null : card?.session ?? (activityRow(focusSession) ? focusSession : null))
   setHidden(aside.querySelector('.dash-focus-gone'), Boolean(card))
   for (const el of aside.querySelectorAll('.dash-focus-meta, .dash-focus-doing, .sp-state')) setHidden(el, !card)
   focusTargets.clear()

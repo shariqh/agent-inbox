@@ -1,12 +1,13 @@
 // Issue #709 — which opencode sessions are subagents of which, read from opencode's own
-// database so the Agents view can draw a subagent session under its parent's card, and so a
-// session deleted in opencode stops showing as live. Viewer-only: never in the MCP import graph.
+// database so the Agents view can draw a subagent session under its parent's card.
+// Viewer-only: never in the MCP import graph.
 //
 // opencode keeps its sessions in SQLite, table `session_v2`, where a subagent's row has
 // `parent_id` set to its parent's id. Neither the table nor its columns are a documented
 // interface, so this reads two columns only (`id`, `parent_id`), checks they exist first, and
 // fails open: no file, no table, no column, a locked or unreadable database all answer null,
-// which means "no grouping, nothing retired", never an error and never a hidden card.
+// which means "no grouping", never an error and never a hidden card. An id it was not asked
+// about (past the cap) or did not find is unknown, never a sign the session is gone.
 //
 // Where the file is, as opencode v2.4.5 resolves it: `packages/util/src/global-roots.ts` (data
 // root is $XDG_DATA_HOME, else ~/.local/share, joined with `opencode`) and
@@ -35,12 +36,14 @@ const MAX_DEPTH = 8
 const MAX_IDS = 500
 
 // opencode runs its database in WAL mode, so while it runs (and only then can a session of it
-// call Agent Inbox) the WAL file exists. Without one this reads nothing: a read-only open would
-// create the WAL and shared-memory files in opencode's folder, and there is nothing to group.
+// call Agent Inbox) the WAL and shared-memory files exist. Without both this reads nothing,
+// since a read-only open in a writable folder may create the missing one there. The check comes
+// before the open, so opencode shutting down in between can still leave such a file behind.
 const stampOf = (path: string): string | null => {
   try {
     const db = statSync(path)
     const wal = statSync(`${path}-wal`)
+    statSync(`${path}-shm`)
     return `${db.ino}:${db.size}:${db.mtimeMs}:${wal.ino}:${wal.size}:${wal.mtimeMs}`
   } catch {
     return null
@@ -103,17 +106,12 @@ interface SessionRow {
   started_at: string
 }
 
-// A presence row this new may not be in opencode's table yet, so it is never called deleted.
-const GRACE_MS = 60_000
-
 /**
- * The parent card each opencode subagent row goes under, and the rows whose opencode session
- * no longer exists. `parentOf` maps a row's session to the session of its nearest listed
- * ancestor that is not itself a subagent row. `gone` is empty unless the table holds at least
- * one listed opencode session, which shows this is the database those sessions live in.
+ * The parent card each opencode subagent row goes under: a row's session → the session of its
+ * nearest listed ancestor that is not itself a subagent row. Empty when nothing can be read.
  */
-export function opencodeLinks<R extends SessionRow>(rows: readonly R[], read: OpencodeSessionReader | null | undefined, nowMs = Date.now()): { parentOf: Map<string, string>; gone: R[] } {
-  const none = { parentOf: new Map<string, string>(), gone: [] as R[] }
+export function opencodeLinks<R extends SessionRow>(rows: readonly R[], read: OpencodeSessionReader | null | undefined): Map<string, string> {
+  const none = new Map<string, string>()
   const scoped = rows.filter((row) => row.agent === 'opencode' && typeof row.host_session === 'string' && row.host_session)
   if (!read || !scoped.length) return none
   let parents: SessionParents | null
@@ -147,9 +145,5 @@ export function opencodeLinks<R extends SessionRow>(rows: readonly R[], read: Op
     }
     if (top !== child) parentOf.set(child, top)
   }
-  const proven = scoped.some((row) => parents!.has(row.host_session!))
-  const gone = proven
-    ? scoped.filter((row) => !parents!.has(row.host_session!) && nowMs - (Date.parse(row.started_at) || nowMs) >= GRACE_MS)
-    : []
-  return { parentOf, gone }
+  return parentOf
 }

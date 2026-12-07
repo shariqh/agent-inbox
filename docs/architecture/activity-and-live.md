@@ -62,10 +62,6 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   server keeps at most 256 opencode sessions' scope objects in memory, least recently used out,
   and an evicted session keeps its derived id, its ticked row and its `register` overrides
   (replayed when it returns). A Claude Code or Copilot client that sent the key is ignored. The context ledger and the Claude channel push stay per process.
-  The owner's viewer ends the row of an opencode session that opencode has deleted (#709,
-  `endHostSessions`, one `.immediate()` transaction that ends only a live row still naming that
-  opencode session); see `viewer-dashboard-and-shell.md` for when it does, and when it fails open.
-  The server keeps ticking that session id until it exits; the tick touches only live rows.
 - `receives_messages` and `push_wake` (#411) are capability flags carried by the
   same presence writes, kept on omission and served only as `true`.
   `push_wake` says a message is pushed into the session at once: its Claude

@@ -15,7 +15,7 @@ import {
   listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
   forgetLaunch,
-  answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions, endHostSessions,
+  answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
 } from './store.js'
 import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
 import { groupItems } from './group.js'
@@ -109,7 +109,7 @@ export interface ViewerOpts {
   scope?: readonly string[]
   /**
    * #709: reads opencode's sessions table (src/opencode-sessions.ts); viewer-server.ts passes it.
-   * Without it /api/activity groups no subagent session and ends no deleted one, touching no file.
+   * Without it /api/activity groups no subagent session, touching no file.
    */
   opencodeSessions?: OpencodeSessionReader
 }
@@ -1103,22 +1103,14 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
 
   // #701: a guest sees its projects' sessions as their cards draw them, and nothing of where or how
   // one runs on the hub (machine, desk, pane, server, host or remote session, launch, messages)
-  // #709: an opencode subagent session's row names the card it goes under (`parent_session`), and
-  // the owner's read ends the row of an opencode session opencode has deleted. Both fail open.
+  // #709: an opencode subagent session's row names the card it goes under (`parent_session`).
+  // Read-only and fail-open: no answer from opencode's database means no link.
   app.get('/api/activity', (c) => {
-    let rows = listActivity(db, scope ? { projects: scope } : {})
-    const links = opencodeLinks(rows, opts.opencodeSessions)
-    if (!scope && links.gone.length) {
-      let ended: Set<string>
-      try {
-        ended = new Set(endHostSessions(db, links.gone.map((row) => ({ session: row.session, host_session: row.host_session! }))))
-      } catch { ended = new Set() }
-      if (ended.size) rows = rows.filter((row) => !ended.has(row.session))
-    }
-    const listed = new Set(rows.map((row) => row.session))
+    const rows = listActivity(db, scope ? { projects: scope } : {})
+    const parentOf = opencodeLinks(rows, opts.opencodeSessions)
     const linked = rows.map((row) => {
-      const parent = links.parentOf.get(row.session)
-      return parent && listed.has(parent) ? { ...row, parent_session: parent } : row
+      const parent = parentOf.get(row.session)
+      return parent ? { ...row, parent_session: parent } : row
     })
     return c.json(scope
       ? linked.map((row) => Object.fromEntries([...GUEST_SESSION_FIELDS, 'parent_session'].filter((key) => key in row).map((key) => [key, (row as Record<string, unknown>)[key]])))

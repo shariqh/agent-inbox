@@ -258,11 +258,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `opencode/` and `OPENCODE_DB` or `opencode.db`; opencode's `packages/util/src/global-roots.ts`
   and `packages/cli/src/database-path.ts`), opens it `readonly` with a 100 ms busy timeout, checks
   that `session_v2` has `id` and `parent_id`, and runs `SELECT id, parent_id FROM session_v2
-  WHERE id IN (…)`, walking up to eight levels of parents. It reads nothing while the WAL file is
-  absent (opencode is not running, and a read-only open would create the WAL and shared-memory
-  files), and keeps the last four answers per database and WAL stamp; a failure is never kept.
-  Every failure (no file, no table, no column, a locked or unreadable file, a reader that
-  throws) is "no answer": no grouping and nothing ended, never an error or a hidden card.
+  WHERE id IN (…)` for at most 500 ids, walking up to eight levels of parents; an id it did not
+  check or did not find is unknown. It reads nothing unless both the `-wal` and `-shm` files
+  exist (opencode is running): a read-only open in a writable folder may create a missing one.
+  That check precedes the open, so opencode shutting down in between can still leave one behind.
+  It keeps the last four answers per database and WAL stamp; a failure is never kept. Every
+  failure (no file, no table, no column, a locked or unreadable file, a reader that throws) is
+  "no answer": no grouping, never an error or a hidden card.
   `/api/activity` (`opencodeLinks`) gives an opencode row whose session has a listed ancestor
   row `parent_session`, the session of its topmost listed ancestor; guests get the field too.
   `sessionCards` then draws that row as a line on the parent's card, not as a card: the card's
@@ -271,11 +273,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (`openSubs`). A Quiet row shows only the count, as a chip whose title lists the lines. The
   child's session joins the card's `sessions`, so its asks and stamped plans count on the
   parent's card. A row whose parent has no card (another lens, a launch, or none listed) stays
-  a card of its own. The owner's read also ends the row of an opencode session the table no
-  longer holds (opencode deletes the row when a session is deleted, `projector.ts`), through
-  `endHostSessions`, but only when the table holds at least one other listed opencode session
-  (proof it is the database those sessions live in, not another channel's or `OPENCODE_DB`'s)
-  and the row is at least a minute old. The viewer must find the same file as opencode: an
+  a card of its own. The card that shows a session is not the session a message goes to: a
+  jump to a child (⌘K → Jump to session) opens the parent's card and panel, opens the fold once
+  for that jump and marks the child's line (`li.sel`, `aria-current`), and the panel has no
+  composer then, only a `.dash-focus-sub` line saying the child takes no messages there and the
+  card itself messages the parent. Ending the row of a session opencode deleted is not done here
+  (#729). The viewer must find the same file as opencode: an
   `XDG_DATA_HOME` or `OPENCODE_DB` set only in opencode's environment, or a non-default
   release channel's `opencode-<channel>.db`, means no grouping. Without the `opencodeSessions`
   option (every test that does not pass one) nothing is read.

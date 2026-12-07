@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { recordActivityCall, upsertActivity } from '../../src/store.js'
 import type { OpencodeSessionReader } from '../../src/opencode-sessions.js'
-import { bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, pollTick, searchFor, settle, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -66,6 +66,56 @@ describe('opencode subagent sessions under their parent card (#709)', () => {
     await bootApp(db, { viewer: { opencodeSessions: () => null } })
     expect(cardIds().sort()).toEqual(['session:oc-child', 'session:oc-parent'])
     expect(document.querySelector('details.sc-subs')).toBeNull()
+  })
+})
+
+// review of #728: the card that shows a session is not the session a message goes to
+describe('jumping to an opencode subagent session (#709)', () => {
+  const panel = (): HTMLElement => document.querySelector('#dashboard .dash-focus') as HTMLElement
+  const visible = (el: Element | null | undefined): boolean => Boolean(el) && !el!.closest('[hidden]')
+
+  async function jump(query: string, title: string): Promise<void> {
+    document.getElementById('search')!.focus()
+    await searchFor(query)
+    const option = [...document.querySelectorAll<HTMLElement>('#searchResults [role="option"]')]
+      .find((el) => el.querySelector('.search-result-main')?.textContent === title)
+    expect(option, `${query} → ${title}`).toBeTruthy()
+    click(option)
+    await settle()
+  }
+
+  it('reveals the parent card with the fold open and the child marked, and offers no composer that would reach the parent', async () => {
+    db = freshDb()
+    work(db, 'oc-parent', 'Porting the importer', { host_session: 'ses_parent' })
+    work(db, 'oc-child', 'Reading the schema', { host_session: 'ses_child' })
+    const bridge = await bootApp(db, { viewer: { opencodeSessions: reader } })
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+
+    await jump('jump to session reading', 'Reading the schema')
+    expect(panel().dataset.session).toBe('oc-child')
+    expect(panel().dataset.card).toBe('session:oc-parent')
+    const fold = card('oc-parent')!.querySelector<HTMLDetailsElement>('details.sc-subs')!
+    expect(fold.open).toBe(true)
+    const marked = [...fold.querySelectorAll<HTMLElement>('li.sel')]
+    expect(marked.map((li) => [li.dataset.subSession, li.getAttribute('aria-current')])).toEqual([['oc-child', 'true']])
+    // no composer at all: not one for the child, and not the parent's under the child's name
+    expect(visible(panel().querySelector('.dash-focus-message'))).toBe(false)
+    expect([...panel().querySelectorAll<HTMLElement>('.msg-composer')].filter(visible)).toEqual([])
+    const note = panel().querySelector('.dash-focus-sub')
+    expect(visible(note)).toBe(true)
+    expect(note?.textContent).toBe('Subagent session: Reading the schema. It is shown on its parent session’s card and takes no messages here. To message the parent session, open the card itself.')
+    await pollTick()
+    expect(visible(panel().querySelector('.dash-focus-message'))).toBe(false)
+    expect(bridge.posts.filter((p) => p.url.includes('/messages'))).toEqual([])
+
+    // the parent card's own Message reaches the parent, and says so by its own session
+    click(card('oc-parent')!.querySelector('[data-ah-action="message"]'))
+    await settle()
+    expect(panel().dataset.session).toBe('oc-parent')
+    expect(visible(panel().querySelector('.dash-focus-sub'))).toBe(false)
+    const composers = [...panel().querySelectorAll<HTMLElement>('.msg-composer')].filter(visible)
+    expect(composers.map((el) => el.dataset.msgSession)).toEqual(['oc-parent'])
   })
 })
 

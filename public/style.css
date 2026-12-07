@@ -1983,7 +1983,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 #dashFocusTitle:focus { outline: none; } /* a landing heading, not a control */
 .dash-focus-close { display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 1px solid var(--app-border); border-radius: 7px; background: transparent; color: var(--app-muted); font-size: 16px; line-height: 1; }
 .dash-focus p { margin: 0; }
-.dash-focus-meta, .dash-focus-none, .dash-focus-gone { color: var(--app-muted); font-size: 12px; }
+.dash-focus-meta, .dash-focus-none, .dash-focus-gone, .dash-focus-sub { color: var(--app-muted); font-size: 12px; }
 .dash-focus-doing { font-size: 14.5px; font-weight: 650; }
 .dash-focus-detail { color: var(--app-text-soft); font-size: 12.5px; }
 .dash-focus-part { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--app-border); }
@@ -2389,6 +2389,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-subs-list { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-3); list-style: none; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .sc-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-sub.working { color: var(--app-text); }
+.sc-sub.sel { color: var(--app-text); font-weight: 650; }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
 .sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--app-text) 10%, transparent); }
 .sc-bar [data-seg="done"] { background: var(--app-outcome); }

@@ -22,9 +22,19 @@ another Mac's Inbox page):
    adds the key to its list; until then the block says the relay hasn't added this Inbox yet, and the
    Inbox asks again later.
 3. Once it says **Connected.**, type a label (Claude by default) and press **Create connector key**.
-   The key (`irk_…`) is shown once, with Copy and the address to use, `https://relay.example.com/mcp`.
-   Paste both into the assistant's connector. Press **Done** and the key is gone from the page.
-4. **Remove** beside a connection removes all of its keys at once; the next call with one is refused.
+   The address to use (`https://relay.example.com/mcp`), the key (`irk_…`) and its header value
+   (`Bearer irk_…`) are shown once, each with Copy, until you press **Done**.
+4. In claude.ai, go to Customize → Connectors → Add → Add custom connector and paste the address.
+   - If the dialog asks for an API key sent as `Authorization: Bearer`, paste the key.
+   - If it shows **Request headers** instead (open **Advanced** if you don't see them), add a header
+     named `authorization` and paste the header value. claude.ai sends a header exactly as typed, so
+     the value needs the `Bearer ` prefix.
+
+   Then press **Done** in Settings, and the key is gone from the page. claude.ai can't change a
+   connector's headers after it is added: to use a new key, remove the connector and add it again.
+   A connector is turned on per chat, from the chat's **+** menu. See
+   [Claude's guide to custom connectors](https://claude.com/docs/connectors/custom/add-unlisted).
+5. **Remove** beside a connection removes all of its keys at once; the next call with one is refused.
 
 If another Agent Inbox connects to the relay with the same key, the relay keeps the newer
 connection, and this one says "Another connection replaced this one." and stays off until you turn

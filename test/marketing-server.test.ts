@@ -45,7 +45,7 @@ describe('isolated marketing preview server', () => {
     expect(response.headers.get('content-security-policy')).toContain("connect-src 'none'")
     expect(response.headers.get('content-security-policy')).not.toContain('https:')
     expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
-    expect(await response.text()).toContain('every terminal.')
+    expect(await response.text()).toContain('work together.')
   })
 
   it('allows every inline script by hash and other scripts only from the preview itself', async () => {

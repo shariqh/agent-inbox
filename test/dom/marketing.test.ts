@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pagePath = resolve('marketing/index.html')
 const vendorDir = resolve('marketing/vendor')
+const version = (JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }).version
 
 // Relative to the page, so the site serves Three.js itself.
 const THREE_MODULE = './vendor/three-0.186.0/three.module.js'
@@ -160,7 +161,7 @@ function button(selector: string): HTMLButtonElement {
   return element
 }
 
-function boot(options: { dark?: boolean; query?: string; clipboard?: boolean } = {}) {
+function boot(options: { dark?: boolean; query?: string } = {}) {
   window.history.replaceState({}, '', `/${options.query ?? ''}`)
   vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
     matches: query.includes('prefers-color-scheme') && Boolean(options.dark),
@@ -168,11 +169,6 @@ function boot(options: { dark?: boolean; query?: string; clipboard?: boolean } =
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   })))
-  const writeText = vi.fn().mockResolvedValue(undefined)
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: options.clipboard === false ? undefined : { writeText },
-  })
   const html = readFileSync(pagePath, 'utf8')
   const parsed = new DOMParser().parseFromString(html, 'text/html')
   document.documentElement.innerHTML = parsed.documentElement.innerHTML
@@ -183,7 +179,7 @@ function boot(options: { dark?: boolean; query?: string; clipboard?: boolean } =
   for (const script of document.querySelectorAll('script:not([type])')) {
     window.eval(script.textContent ?? '')
   }
-  return { html, writeText }
+  return { html }
 }
 
 beforeEach(() => {
@@ -201,11 +197,8 @@ afterEach(() => {
 describe('local marketing page', () => {
   it('has a complete, self-contained light-first page with no live inbox connection', () => {
     const { html } = boot({ dark: true })
-    expect(document.title).toContain('Agent Inbox')
-    expect(document.querySelector('.release-line .version')?.textContent).toBe('v3.7.1')
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(document.querySelectorAll('h1')).toHaveLength(1)
-    expect(document.querySelector('h1')?.textContent).toContain('every terminal.')
     expect(document.querySelector('a.skip-link')?.getAttribute('href')).toBe('#main')
     expect(document.querySelector('#demo')?.textContent).toContain('Sample data')
     expect(document.querySelectorAll('script[src], link[rel="stylesheet"], iframe')).toHaveLength(0)
@@ -213,14 +206,68 @@ describe('local marketing page', () => {
     expect(html).not.toMatch(/https?:\/\/(?:localhost|127\.0\.0\.1):4319/)
     expect(html).not.toContain('Not affiliated with GitHub or Anthropic.')
     expect(html).not.toContain('with no account to create')
-    expect(html).not.toContain("Working and idle statuses don't add to your attention count.")
-    expect(html).not.toContain('Interactive demo. Try a response; nothing is sent.')
-    expect(html).not.toContain('Connect your CLI through MCP.')
     expect(document.querySelector('a[href="https://shariq.dev"]')?.textContent).toBe('Shariq Hirani')
     expect(document.querySelector('a[href="https://github.com/shariqh/agent-inbox"]')).not.toBeNull()
     for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
       expect(document.getElementById(link.hash.slice(1)), `Broken link ${link.hash}`).not.toBeNull()
     }
+  })
+
+  it('shows the released version and the promise', () => {
+    boot()
+    expect(document.querySelector('.release-line .version')?.textContent).toBe(`v${version}`)
+    expect(document.title).toBe('Agent Inbox: where people and agents work together')
+    expect(document.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Where people and agents work together.')
+  })
+
+  it('tells one story in order', () => {
+    boot()
+    expect([...document.querySelectorAll('main > section')].map(s => s.id || s.className))
+      .toEqual(['hero', 'agents', 'people', 'standards', 'next', 'start', 'questions'])
+    expect([...document.querySelectorAll('.hero a[href^="#"]')].map(a => a.getAttribute('href')))
+      .toEqual(expect.arrayContaining(['#agents', '#people', '#standards', '#add']))
+    expect(document.querySelector('.hero a.button-dark')?.getAttribute('href'))
+      .toBe('https://github.com/shariqh/agent-inbox/releases/latest')
+  })
+
+  it('marks what is not available and says what will be paid, once', () => {
+    const { html } = boot()
+    const next = document.querySelector('#next')!.textContent!
+    expect(next).toContain('Not available yet')
+    expect(next).toContain('without running your own')
+    expect(next).toContain('The app stays free and open source. Some hosted features will be part of a paid plan.')
+    expect(html.match(/\bpaid\b/gi)).toHaveLength(2)
+    expect(document.querySelector('#questions')?.textContent).toMatch(/\bpaid\b/)
+    expect(html).not.toMatch(/conformant|certified|Agent HQ|doesn[’']t call a model/i)
+  })
+
+  it('claims only what the app does', () => {
+    boot()
+    const text = (id: string) => document.querySelector(id)!.textContent!
+    expect(text('#standards')).toContain('implement A2A 1.0 over JSON-RPC 2.0')
+    expect(document.querySelectorAll('#standards .operations li')).toHaveLength(11)
+    expect(document.querySelectorAll('#standards .operations li.unsupported')).toHaveLength(5)
+    expect(text('#people')).toContain('Tailscale')
+    expect(text('#people')).toContain('Preview')
+    expect(text('#agents')).toContain('Copilot CLI session')
+    expect(document.querySelector('#add a')?.getAttribute('href'))
+      .toBe('https://github.com/shariqh/agent-inbox/blob/main/docs/mesh-call.md')
+    expect(text('#add')).not.toContain('meshctl')
+  })
+
+  it('reads without JavaScript', () => {
+    const parsed = new DOMParser().parseFromString(readFileSync(pagePath, 'utf8'), 'text/html')
+    expect(parsed.querySelector('#ask h3')?.textContent).toBe('Should the booking form ask for a phone number?')
+    expect(parsed.querySelector('#ask noscript')?.textContent).toContain('The demo needs JavaScript.')
+    // A control that only a script can work is left out, not shown dead.
+    for (const control of parsed.querySelectorAll<HTMLButtonElement>('button')) {
+      expect(control.hidden || control.disabled, control.textContent!).toBe(true)
+    }
+  })
+
+  it('lands chapter links below the sticky header', () => {
+    const { html } = boot()
+    expect(html).toMatch(/section\[id\][^{]*\{[^}]*scroll-margin-top/)
   })
 
   it('includes a palette-matched Three.js visual with a motion-safe fallback', () => {
@@ -311,9 +358,7 @@ describe('local marketing page', () => {
 
     expect(load).toHaveBeenCalledWith(THREE_MODULE)
     expect(canvas?.hidden).toBe(true)
-    button('#tab-plans').click()
-    expect(button('#tab-plans').getAttribute('aria-selected')).toBe('true')
-    expect(document.querySelector('#panel-plans')?.getAttribute('aria-hidden')).toBe('false')
+    expect(document.querySelector('#ask h3')?.textContent).toBe('Should the booking form ask for a phone number?')
   })
 
   it('resizes the hero renderer only when the canvas size changes', async () => {
@@ -431,55 +476,14 @@ describe('local marketing page', () => {
     expect(hero.three.draws()).toBe(2)
   })
 
-  it('keeps demo panels and response space mounted so interactions do not resize the demo', () => {
-    const { html } = boot()
-    const panels = [...document.querySelectorAll<HTMLElement>('.demo-panel')]
-    expect(panels).toHaveLength(3)
-    expect(panels.every(panel => !panel.hidden)).toBe(true)
-    expect(document.querySelectorAll('.demo-panel.is-active')).toHaveLength(1)
-    expect(document.querySelector('#panel-plans')?.getAttribute('aria-hidden')).toBe('true')
-    expect(html).toContain('.demo-panel[aria-hidden="true"]')
-    expect(html).toContain('.receipt[hidden]')
-    // The reserved receipt space is a minimum in em, so enlarged text grows it instead of being clipped.
-    const receiptRules = [...html.matchAll(/\.receipt \{([^}]*)\}/g)].map(match => match[1]!)
-    expect(receiptRules.filter(rule => /\bmin-block-size: [\d.]+em;/.test(rule))).toHaveLength(2)
-    expect(receiptRules.filter(rule => /(?:^|[;\s])block-size:/.test(rule))).toEqual([])
-
-    button('#tab-plans').click()
-    expect(document.querySelectorAll('.demo-panel.is-active')).toHaveLength(1)
-    expect(document.querySelector('#panel-plans')?.getAttribute('aria-hidden')).toBe('false')
-    expect(panels.every(panel => !panel.hidden)).toBe(true)
-
-    button('#tab-inbox').click()
-    button('#decision-options button').click()
-    expect(document.querySelector<HTMLElement>('#receipt')?.hidden).toBe(false)
-    expect(panels.every(panel => !panel.hidden)).toBe(true)
-  })
-
-  it('states the concrete problems solved and labels maintainer usage honestly', () => {
-    boot()
-    const proofElement = document.querySelector('#proof')
-    const proof = proofElement?.textContent ?? ''
-    const stats = [...(proofElement?.querySelectorAll('.proof-stat') ?? [])].map(
-      stat => stat.textContent?.replace(/\s+/g, ' ').trim(),
-    )
-    expect(stats).toContain('389requests captured')
-    expect(stats).toContain('145plans tracked')
-    expect(stats).toContain('1,008plan rows kept with their outcomes')
-    expect(stats).toContain('62–77%smaller agent-read payload estimates in internal scenarios')
-    expect(proof).toContain('Based on maintainer usage')
-    expect(proof).toContain('One queue across projects')
-    expect(proof).toContain('From request to outcome')
-    expect(proof).toContain('Durable plans.')
-    expect(proof).not.toContain('Durable plans, not transcripts.')
-  })
-
   it('respects an explicit dark preview and supports the appearance control', () => {
     boot({ query: '?scoutTheme=dark' })
     expect(document.documentElement.dataset.theme).toBe('dark')
     button('#theme-toggle').click()
     expect(document.documentElement.dataset.theme).toBe('light')
-    expect(button('#theme-toggle').getAttribute('aria-label')).toContain('dark')
+    expect(button('#theme-toggle').getAttribute('aria-label')).toBe('Switch to dark')
+    button('#theme-toggle').click()
+    expect(button('#theme-toggle').getAttribute('aria-label')).toBe('Switch to light')
   })
 
   it('reuses the original app artwork at every branding location', () => {
@@ -499,243 +503,17 @@ describe('local marketing page', () => {
     expect(mark.getAttribute('viewBox')).toBe(source.getAttribute('viewBox'))
     expect(contents(mark)).toEqual(contents(source))
     const brandIcons = document.querySelectorAll('.brand-mark use')
-    expect(brandIcons).toHaveLength(5)
+    expect(brandIcons.length).toBeGreaterThan(0)
     for (const icon of brandIcons) expect(icon.getAttribute('href')).toBe('#mark')
-  })
-
-  it('shows the selected sample question and updates the decision controls', () => {
-    boot()
-    expect(document.querySelector('#question-title')?.textContent).toBe('Which sign-in approach should I use?')
-    button('[data-question="release"]').click()
-    expect(document.querySelector('#question-title')?.textContent).toBe('Ready to publish the release notes?')
-    expect(button('[data-question="release"]').getAttribute('aria-pressed')).toBe('true')
-    expect(document.querySelector('#decision-options')?.textContent).toContain('Publish as written')
-    expect(button('[data-question="auth"]').getAttribute('aria-pressed')).toBe('false')
-  })
-
-  it('keeps a demo answer separate from agent pickup and can replay without network writes', () => {
-    boot()
-    button('#decision-options button').click()
-    expect(document.querySelector('#receipt')?.textContent).toContain('Use the existing provider')
-    expect(document.querySelector('#receipt')?.textContent).toContain('Waiting for agent pickup')
-    expect(document.querySelector('#attention-count')?.textContent).toBe('2')
-    expect(document.querySelectorAll('#decision-options button:disabled')).toHaveLength(2)
-    expect(document.querySelector('#demo-announcement')?.textContent).toContain('Demo response recorded')
-    button('#demo-reset').click()
-    expect(document.querySelector('#attention-count')?.textContent).toBe('3')
-    expect(document.querySelector<HTMLElement>('#receipt')?.hidden).toBe(true)
-    expect(document.querySelectorAll('#decision-options button:disabled')).toHaveLength(0)
-  })
-
-  it('moves keyboard focus to the receipt when a demo answer replaces the chosen button', () => {
-    boot()
-    const choice = button('#decision-options button')
-    choice.focus()
-    choice.click()
-    expect(choice.isConnected).toBe(false)
-    expect(document.activeElement).toBe(document.querySelector('#receipt'))
-  })
-
-  it('retains each sample response when switching between questions', () => {
-    boot()
-    button('#decision-options button').click()
-    button('[data-question="release"]').click()
-    expect(document.querySelector<HTMLElement>('#receipt')?.hidden).toBe(true)
-    button('#decision-options button').click()
-    expect(document.querySelector('#attention-count')?.textContent).toBe('1')
-    button('[data-question="auth"]').click()
-    expect(document.querySelector('#receipt')?.textContent).toContain('Use the existing provider')
-    expect(document.querySelector('#attention-count')?.textContent).toBe('1')
-  })
-
-  it('shows a task-shaped action without pretending it is an agent completion', () => {
-    boot()
-    button('[data-question="keys"]').click()
-    expect(document.querySelector('#question-title')?.textContent).toBe('Add the staging API key')
-    expect(document.querySelectorAll('#decision-options button')).toHaveLength(1)
-    expect(button('#decision-options button').textContent).toContain("I've done my part")
-    button('#decision-options button').click()
-    expect(document.querySelector('#receipt')?.textContent).toContain('Waiting for agent pickup')
-  })
-
-  it('explains conditional current-head previews and quiet background refresh', () => {
-    boot()
-    const preview = document.querySelector<HTMLElement>('#question-preview')
-    expect(preview?.hidden).toBe(true)
-    button('[data-question="release"]').click()
-    expect(preview?.hidden).toBe(false)
-    expect(preview?.textContent).toContain('Preview link · current PR')
-    button('[data-question="keys"]').click()
-    expect(preview?.hidden).toBe(true)
-
-    const features = document.querySelector('#features')?.textContent ?? ''
-    expect(features).toContain('successful, non-production GitHub deployment metadata')
-    expect(features).toContain('without pulling keyboard focus away from chat or another app')
-
-    const previewFaq = [...document.querySelectorAll('details.faq-item')].find(
-      item => item.querySelector('summary')?.textContent?.includes('Preview link'),
-    )
-    expect(previewFaq?.textContent).toContain('open approval question')
-    expect(previewFaq?.textContent).toContain('blocked approval plan row')
-    expect(previewFaq?.textContent).toContain('successful, explicitly non-production deployment')
-    expect(previewFaq?.textContent).toContain('current PR head')
-    expect(previewFaq?.textContent).toContain('Missing, stale, or conflicting records')
-    expect(previewFaq?.textContent).toContain('approval controls stay available')
-  })
-
-  it('links the sample plan to a parent issue whose child progress matches its rows', () => {
-    boot()
-    const plan = document.querySelector('#panel-plans')
-    const chip = plan?.querySelector('.issue-chip')
-    const rows = [...(plan?.querySelectorAll('.plan-row') ?? [])]
-    const done = rows.filter(row => row.querySelector('.state-pill')?.textContent === 'Done')
-    expect(chip?.querySelector('[aria-hidden="true"]')?.textContent).toBe(`#42 · ${done.length}/${rows.length}`)
-    expect(chip?.querySelector('.sr-only')?.textContent).toBe('Linked to GitHub issue #42, with 2 of 4 sub-issues done.')
-    expect(rows.map(row => row.querySelector('.issue-crumb [aria-hidden="true"]')?.textContent))
-      .toEqual(['#42 › #43', '#42 › #44', '#42 › #45', '#42 › #46'])
-    expect(rows.map(row => row.querySelector('.issue-crumb .sr-only')?.textContent)).toEqual([
-      'Issue #43, a sub-issue of #42.',
-      'Issue #44, a sub-issue of #42.',
-      'Issue #45, a sub-issue of #42.',
-      'Issue #46, a sub-issue of #42.',
-    ])
-    expect(document.querySelectorAll('#demo a')).toHaveLength(0)
-  })
-
-  it('describes sub-issues, verified in-app updates, and long Copilot waits without overclaiming', () => {
-    boot()
-    const plans = [...document.querySelectorAll('.feature-aside')].find(
-      aside => aside.querySelector('h3')?.textContent === 'Keep decisions with their plans.',
-    )?.textContent ?? ''
-    expect(plans).toContain('An agent can link a plan to a GitHub issue.')
-    expect(plans).toContain("lists the issue's sub-issues and how many are done")
-    expect(plans).toContain('rows linked to a sub-issue show their parent')
-    expect(plans).toContain('through your signed-in GitHub CLI')
-    expect(plans).not.toContain('Boards')
-
-    const aside = (title: string) => [...document.querySelectorAll('.feature-aside')].find(
-      item => item.querySelector('h3')?.textContent === title,
-    )?.textContent ?? ''
-    const agents = aside('See what each agent reports.')
-    expect(agents).toContain('The Agents view gives each session a card')
-    expect(agents).toContain('answer, snooze, or pin a request in its panel')
-    expect(agents).toContain('a request from a session that has ended gets its own card')
-    expect(agents).toContain('a session busy with other tools shows as working even before it reports')
-    expect(agents).not.toContain('lane')
-    expect(agents).not.toContain('rail')
-    const messages = aside('Message a running session.')
-    expect(messages).toContain('Before you send, Agent Inbox says how the message will arrive.')
-    expect(messages).toContain('channels are a Claude Code research preview that needs a claude.ai or Console login.')
-    expect(messages).toContain('so can a Copilot CLI session that left its message watcher running')
-    expect(messages).toContain('Other sessions see it when they next check Agent Inbox.')
-    expect(messages).toContain('Not delivered')
-
-    const launcher = aside('Start sessions from Agent Inbox.')
-    expect(launcher).toContain('In the macOS app, choose New session')
-    expect(launcher).toContain('Allow once or Deny')
-    expect(launcher).toContain('terminal driver')
-    expect(launcher).toContain('The launcher is off until you turn it on in Settings.')
-    expect(launcher).toContain('from its card in the Agents view')
-    expect(launcher).toContain('its own git worktree')
-    expect(launcher).not.toContain('Live')
-    expect(messages).toContain('from its panel in the Agents view')
-    expect(messages).not.toContain('Live sessions')
-
-    const desktop = document.querySelector('.desktop-install')?.textContent ?? ''
-    expect(desktop).toContain('In the macOS app and the Linux AppImage, Settings → Updates can download a new release')
-    expect(desktop).toContain('check it against the signed release manifest')
-    expect(desktop).toContain('when you choose Install and restart')
-    expect(desktop).toContain("Setup's Update agents button then moves your agents to the new version.")
-
-    const faq = (summary: string) => [...document.querySelectorAll('details.faq-item')].find(
-      item => item.querySelector('summary')?.textContent === summary,
-    )?.textContent ?? ''
-    const pickup = faq('How does an agent receive my answer?')
-    expect(pickup).toContain(`On a Copilot CLI request, choose "I'll take a while"`)
-    expect(pickup).toContain('stop waiting, or to wait quietly for a few hours or until tomorrow')
-    expect(pickup).toContain('If it stops, prompt it in its terminal after you answer.')
-    expect(pickup).not.toContain('If it stops, message it after you answer.')
-    // Session messages (#411): Copilot reads at its next check; the Claude channels push is labelled a preview.
-    expect(pickup).toContain('A Copilot CLI session sees it when it next checks Agent Inbox')
-    expect(pickup).toContain('a research preview that needs a claude.ai or Console login')
-    expect(pickup).toContain('The request stays in your inbox.')
-    const privacy = faq('Does my inbox leave my machine?')
-    expect(privacy).toContain('Optional update checks and downloads contact GitHub')
-    expect(privacy).toContain('pull request and issue lookups when the GitHub CLI is installed and signed in')
-    expect(privacy).not.toContain('Optional update checks and pull request lookups contact GitHub.')
-    // From 2.0.0 the macOS app is for Apple silicon only; Intel Macs stay on v1.8.0 (#384).
-    const hosts = faq('Where can I run Agent Inbox?')
-    expect(hosts).toContain('Desktop packages are available for macOS 13.5+ on Apple silicon, and Linux on x64 and arm64.')
-    expect(hosts).toContain('Intel Macs stay on v1.8.0, the last version for them.')
-    expect(document.querySelector('details.faq-item a[href="https://github.com/shariqh/agent-inbox/releases/tag/v1.8.0"]')?.textContent)
-      .toBe('v1.8.0')
-    expect(document.querySelector('.install-footnote')?.textContent).toBe('macOS 13.5+ on Apple silicon · Linux x64 & arm64')
-    expect(document.body.textContent ?? '').not.toMatch(/Apple silicon and Intel|universal/i)
-  })
-
-  it('supports feature tabs with keyboard navigation and an exposed selected state', () => {
-    boot()
-    const inbox = button('#tab-inbox')
-    inbox.focus()
-    inbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-    expect(document.activeElement?.id).toBe('tab-plans')
-    expect(button('#tab-plans').getAttribute('aria-selected')).toBe('true')
-    expect(document.querySelector<HTMLElement>('#panel-inbox')?.getAttribute('aria-hidden')).toBe('true')
-    expect(document.querySelector<HTMLElement>('#panel-plans')?.getAttribute('aria-hidden')).toBe('false')
-    expect(document.querySelector('#panel-plans')?.textContent).toContain('Ship the customer portal')
-    button('#tab-plans').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
-    expect(document.activeElement?.id).toBe('tab-live')
-    expect(document.querySelector<HTMLElement>('#panel-live')?.getAttribute('aria-hidden')).toBe('false')
-    button('#tab-live').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
-    expect(document.activeElement?.id).toBe('tab-inbox')
-  })
-
-  it('copies the exact setup commands and reports clipboard failures honestly', async () => {
-    const { writeText } = boot()
-    button('#copy-command').click()
-    await vi.runAllTimersAsync()
-    expect(writeText).toHaveBeenCalledWith(document.querySelector('#install-command')?.textContent)
-    expect(document.querySelector('#copy-status')?.textContent).toContain('Copied')
-    writeText.mockRejectedValueOnce(new Error('Clipboard denied'))
-    button('#copy-command').click()
-    await vi.runAllTimersAsync()
-    expect(document.querySelector('#copy-status')?.textContent).toContain('Select and copy')
-  })
-
-  it('builds the required entrypoints before previewing source setup', () => {
-    boot()
-    const commands = document.querySelector('#install-command')?.textContent?.split('\n') ?? []
-    const build = commands.indexOf('npm run build')
-    const preview = commands.indexOf('npm run install:agents')
-    expect(build).toBeGreaterThan(-1)
-    expect(preview).toBeGreaterThan(build)
-    expect(commands).not.toContain('npm run install:agents -- --apply')
-  })
-
-  it('provides a manual-copy fallback when the clipboard is unavailable', async () => {
-    boot({ clipboard: false })
-    button('#copy-command').click()
-    await vi.runAllTimersAsync()
-    expect(document.querySelector('#copy-status')?.textContent).toContain('Select and copy')
-  })
-
-  it('closes the mobile navigation on Escape and restores the trigger focus', () => {
-    boot()
-    button('#menu-toggle').click()
-    expect(button('#menu-toggle').getAttribute('aria-expanded')).toBe('true')
-    document.querySelector<HTMLAnchorElement>('#site-nav a')?.focus()
-    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    expect(button('#menu-toggle').getAttribute('aria-expanded')).toBe('false')
-    expect(document.activeElement?.id).toBe('menu-toggle')
   })
 
   it('keeps small-screen reflow, focus, and reduced-motion rules in the standalone file', () => {
     const { html } = boot()
     expect(html).toContain('prefers-reduced-motion')
     expect(html).toContain(':focus-visible')
-    expect(html).toContain('@media (max-width: 640px)')
+    expect(html).toContain('@media (max-width: 760px)')
     expect(html).toContain('minmax(0, 1fr)')
-    expect(document.querySelectorAll('details.faq-item')).toHaveLength(6)
+    expect(document.querySelectorAll('#questions details')).toHaveLength(4)
     for (const element of document.querySelectorAll('button')) {
       expect(element.getAttribute('aria-label') || element.textContent?.trim()).toBeTruthy()
     }

@@ -22,11 +22,10 @@ Open `http://127.0.0.1:4320` to review the marketing site. Use
 `marketing/index.html` is a single file and can also be opened directly, but
 browsers refuse to load its hero's Three.js modules from a `file:` URL, so the
 hero then shows its plain background. Review the hero through the preview server.
-The demo at the top, three sample asks to answer, uses fictional data held only
-in the page; the preview server does not open the inbox database or expose the
-viewer API.
+The interactive demo uses fictional data held only in the page; the preview
+server does not open the inbox database or expose the viewer API.
 The marketing page defaults to light appearance and owns its styles independently
-of `public/`. Use `?scoutTheme=dark` or the header's theme button to review its
+of `public/`. Use `?scoutTheme=dark` or the footer appearance button to review its
 dark counterpart.
 The inline brand symbol mirrors `assets/icon.svg`; keep it synchronized with the
 source artwork.

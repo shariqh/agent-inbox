@@ -96,7 +96,7 @@
     .release-line a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
     .version { color: var(--cp-accent); font-weight: 600; }
 
-    .hero { position: relative; isolation: isolate; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 548px); gap: 28px; align-items: start; min-height: min(784px, calc(100vh - 118px)); padding: 88px 44px 64px 48px; background: var(--cp-bg-elevated); border-bottom: 1px solid var(--cp-border); }
+    .hero { position: relative; isolation: isolate; overflow: clip; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46.2%); gap: 28px; align-items: start; min-height: min(784px, calc(100vh - 118px)); padding: 88px 44px 64px 48px; background: var(--cp-bg-elevated); border-bottom: 1px solid var(--cp-border); }
     .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, var(--cp-bg-elevated) 27%, color-mix(in srgb, var(--cp-bg-elevated) 80%, transparent) 38%, transparent 47%); pointer-events: none; }
     .agent-visual { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
     .pitch { padding-top: 18px; }
@@ -142,7 +142,8 @@
     .queue .is-now { background: var(--cp-accent-soft); }
     .queue .is-now span { color: var(--cp-accent); }
     .queue .is-done i { background: none; border: 2px solid var(--cp-border-strong); }
-    .demo-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 10px 18px; border-top: 1px solid var(--cp-border); background: var(--cp-bg-elevated); font-size: .88rem; color: var(--muted); }
+    .demo-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 10px 18px; border-top: 1px solid var(--cp-border); background: var(--cp-bg-elevated); font-size: .88rem; color: var(--muted); }
+    .demo-foot > span { flex: 1 1 8em; }
     .switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; border: 0; background: none; font-weight: 600; color: var(--cp-text); white-space: nowrap; }
     .switch i { position: relative; width: 42px; height: 24px; border-radius: 20px; background: var(--muted); transition: background .2s; }
     .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--cp-surface); transition: left .2s; }
@@ -171,7 +172,7 @@
     .face-card::after { width: 14px; height: 14px; clip-path: polygon(0 0, 100% 0, 100% 18%, 0 18%, 0 41%, 100% 41%, 100% 59%, 0 59%, 0 82%, 62% 82%, 62% 100%, 0 100%); }
 
     .chapter { padding: 88px 48px; border-bottom: 1px solid var(--cp-border); }
-    .chapter-head { display: grid; grid-template-columns: 1.1fr 1fr; align-items: end; gap: 24px 64px; }
+    .chapter-head { display: grid; grid-template-columns: 1.08fr 1fr; align-items: end; gap: 24px 56px; }
     .chapter-head p { max-width: 34em; font-size: 1.12rem; color: var(--muted); }
     h2 { font-size: clamp(2.2rem, 3.9vw, 3.3rem); letter-spacing: -.04em; }
     .chapter-no { display: block; margin-bottom: 14px; font-size: 1.05rem; letter-spacing: -.01em; color: var(--cp-accent); }
@@ -208,7 +209,7 @@
     .mac li { display: flex; justify-content: space-between; gap: 8px; padding: 11px 18px; font-size: .95rem; }
     .mac li + li { border-top: 1px solid var(--cp-border); }
     .mac .is-hidden { color: var(--muted); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--cp-border) 6px 7px); }
-    .mac .is-hidden span { margin-left: -8px; padding: 0 8px; background: var(--cp-surface); font-size: .88rem; }
+    .mac .is-hidden span { margin-left: -8px; padding: 0 8px; background: var(--cp-surface); }
     .mac .is-shared { background: var(--cp-accent-soft); font-weight: 600; color: var(--cp-accent); }
     .link { position: relative; }
     .link::before { content: ""; position: absolute; top: 50%; left: 0; right: 0; border-top: 2px dashed var(--cp-accent); }
@@ -253,7 +254,8 @@
     .footer-links { display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--cp-text); }
 
     @media (max-width: 1080px) {
-      .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 48px; }
+      .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 48px; padding-block: 48px 64px; }
+      h1 { font-size: clamp(2.9rem, 7.6vw, 4.55rem); }
       .demo { width: 100%; max-width: 620px; }
       .chapter-head, .columns, .columns.is-standards, .split, .macs { grid-template-columns: minmax(0, 1fr); }
       .link { height: 52px; }
@@ -290,6 +292,12 @@
       .ways > div { padding: 28px 22px; }
       .ways > div + div { border-left: 0; border-top: 1px solid var(--cp-border); }
       .footer-inner { padding: 32px 20px; }
+    }
+    @media (max-width: 360px) {
+      .header-inner { padding-inline: 16px; gap: 4px; }
+      .header-actions { gap: 4px; }
+      .brand { gap: 8px; }
+      .button-small { padding-inline: 14px; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
@@ -565,7 +573,22 @@
 
   <script type="module">
     const canvas = document.getElementById('agent-visual');
+    const demo = document.getElementById('demo');
     const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+
+    // What the demo has said so far, heard from the start so that an answer given while
+    // Three.js loads still counts.
+    const answered = new Set();
+    let asking = 'studio';
+    let glow = 0;
+    let onDemo = () => {};
+    document.addEventListener('demo', ({ detail: { type, id } }) => {
+      if (type === 'show') asking = id;
+      if (type === 'show' && id === 'studio') answered.clear();
+      if (type === 'answer') answered.add(id);
+      if (type === 'clear') glow = 1.6;
+      onDemo();
+    });
 
     try {
       const THREE = await import('./vendor/three-0.186.0/three.module.js');
@@ -582,7 +605,6 @@
       camera.position.set(0, 0, 7);
 
       const cluster = new THREE.Group();
-      cluster.position.x = 1.45;
       scene.add(cluster);
 
       const styles = getComputedStyle(document.documentElement);
@@ -625,6 +647,19 @@
       }
       cluster.add(nodes);
 
+      // Three larger dots are the demo's three asks.
+      const askGeometry = new THREE.SphereGeometry(.15, 24, 24);
+      const asks = [
+        ['studio', [-.55, 1.55, .5]],
+        ['lab', [1, 1.7, .4]],
+        ['garden', [-.3, -1.65, .5]],
+      ].map(([ask, spot]) => {
+        const dot = new THREE.Mesh(askGeometry, nodeMaterial);
+        dot.userData = { ask, spot, flown: 0 };
+        cluster.add(dot);
+        return dot;
+      });
+
       let frame = 0;
       let inView = false;
       // The hero turns with the time it has spent animating, not page time, so
@@ -645,22 +680,56 @@
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
+        placeCluster();
         return true;
       }
-      function render(time = 0) {
+      // Measured in CSS pixels from the hero's top left, so that a hero that grows, as it does
+      // when Look underneath opens, leaves the globe where it was.
+      function placeCluster() {
+        const hero = canvas.getBoundingClientRect();
+        const box = demo.getBoundingClientRect();
+        const left = box.left - hero.left;
+        const beside = left > drawnWidth / 3;
+        const radius = beside ? Math.min(131, left * .19) : Math.min(110, drawnWidth * .15);
+        const x = beside ? left - radius / 2 : drawnWidth * .83;
+        const y = beside ? 218 : box.top - hero.top - 130;
+        const pixel = 2 * camera.position.z * Math.tan(camera.fov * Math.PI / 360) / drawnHeight;
+        cluster.position.set((x - drawnWidth / 2) * pixel, (drawnHeight / 2 - y) * pixel, 0);
+        cluster.scale.setScalar(radius * pixel / 1.25);
+      }
+      // An answered ask's dot flies into the core, which lights up.
+      function placeAsks(seconds, step) {
+        for (const dot of asks) {
+          const { ask, spot: [x, y, z], flown } = dot.userData;
+          const next = answered.has(ask) ? Math.min(1, flown + step * 1.5) : 0;
+          if (next === 1 && flown < 1) glow = 1;
+          const left = (1 - next) ** 3;
+          dot.userData.flown = next;
+          dot.visible = next < 1;
+          dot.position.set(x * left, y * left, z * left + Math.sin(next * Math.PI) * 1.6);
+          dot.scale.setScalar(next ? .2 + left : ask === asking ? 1.15 + Math.sin(seconds * 5) * .22 : .8);
+        }
+        glow = Math.max(0, glow - step * 1.4);
+        core.scale.setScalar(1 + glow * .16);
+        coreMaterial.opacity = .4 + Math.min(glow, 1) * .5;
+      }
+      // A still frame, with no step to animate, shows the asks where they end up.
+      function render(time = 0, step = Infinity) {
         resize();
         const seconds = time * .001;
-        cluster.rotation.y += (pointerX * .16 + seconds * .06 - cluster.rotation.y) * .035;
+        cluster.rotation.y += (pointerX * .16 + Math.sin(seconds * .25) * .22 - cluster.rotation.y) * .035;
         cluster.rotation.x += (pointerY * .12 + Math.sin(seconds * .35) * .08 - cluster.rotation.x) * .035;
         core.rotation.y = seconds * .14;
         core.rotation.z = seconds * .08;
+        placeAsks(seconds, step);
         renderer.render(scene, camera);
       }
       function animate(time) {
         // A frame after a long gap, such as a hidden tab, still counts at most 50 ms.
-        if (last !== null) elapsed += Math.min(time - last, 50);
+        const step = last === null ? 0 : Math.min(time - last, 50);
+        elapsed += step;
         last = time;
-        render(elapsed);
+        render(elapsed, step * .001);
         frame = requestAnimationFrame(animate);
       }
       function updatePalette() {
@@ -688,6 +757,9 @@
         pointerX = (event.clientX - bounds.left) / bounds.width - .5;
         pointerY = (event.clientY - bounds.top) / bounds.height - .5;
       });
+      onDemo = () => {
+        if (motionQuery.matches) render();
+      };
       // A real resize clears the canvas after this frame's draw, so repaint now. With
       // reduced motion, or while the hero is offscreen, no later frame would.
       new ResizeObserver(() => {
@@ -711,6 +783,196 @@
   </script>
 
   <script>
+    (() => {
+      // `wire` is which way the message goes: 'out' to the far end, 'back' from it, or 'idle' when
+      // nothing has been sent yet. Without one, nothing travels.
+      const readsBack = label => ({
+        wire: 'back',
+        say: 'The session reads your answer back over the same connection, with a tool named <b>pending</b>.',
+        code: `tools/call
+{ "name": "pending" }
+
+result
+{ "items": [{ "reply": "${label}" }] }`,
+      });
+      const asks = [
+        {
+          id: 'studio',
+          kind: 'Coding session',
+          question: 'Should the booking form ask for a phone number?',
+          why: 'The form is ready except for this one field.',
+          route: ['Claude Code', 'MCP', 'Your Inbox'],
+          before: {
+            wire: 'out',
+            say: 'MCP is a common way for an AI app to use an outside tool. Here, the session called a tool named <b>flag</b> to ask you.',
+            code: `tools/call
+{ "name": "flag", "arguments": {
+    "kind": "question",
+    "title": "Should the booking form ask for a phone number?",
+    "options": [{ "label": "No, email is enough" }, …] } }`,
+          },
+          options: [
+            {
+              label: 'No, email is enough',
+              result: 'Claude Code has your answer and is finishing the form.',
+              after: readsBack('No, email is enough'),
+            },
+            {
+              label: 'Yes, ask for both',
+              result: 'Claude Code has your answer and is adding the field.',
+              after: readsBack('Yes, ask for both'),
+            },
+          ],
+        },
+        {
+          id: 'lab',
+          kind: 'Coding session',
+          question: 'Send the lab report to Proofreader?',
+          why: 'Proofreader is an agent you added. It checks spelling and grammar.',
+          route: ['Claude Code', 'A2A 1.0', 'Proofreader'],
+          before: {
+            wire: 'idle',
+            say: 'A2A is a common way for one agent to hand work to another. When you say yes, the session sends Proofreader this request as JSON-RPC, a plain format for asking and replying.',
+            code: `{ "jsonrpc": "2.0", "id": 1,
+  "method": "SendMessage",
+  "params": { "message": {
+    "messageId": "m-1", "role": "ROLE_USER",
+    "parts": [{ "text": "Please proofread…" }] } } }`,
+          },
+          options: [
+            {
+              label: 'Send it',
+              result: 'Proofreader finished. Four typos are fixed.',
+              after: {
+                wire: 'back',
+                say: 'Proofreader did the work and sent back a finished task.',
+                code: `{ "jsonrpc": "2.0", "id": 1,
+  "result": { "task": {
+    "id": "t-1",
+    "status": { "state": "TASK_STATE_COMPLETED" } } } }`,
+              },
+            },
+            {
+              label: 'Not yet',
+              result: 'Nothing was sent. The report waits for you.',
+              after: { say: 'You said not yet, so no A2A request was made.' },
+            },
+          ],
+        },
+        {
+          id: 'garden',
+          kind: 'Session in a shared project',
+          question: 'Which photo goes on the garden page?',
+          why: 'You share this project, so your friend sees the same question on their own Mac.',
+          route: ['Friend’s Mac', 'Paired', 'Your Inbox'],
+          before: {
+            wire: 'idle',
+            say: 'Your friend’s answer uses neither MCP nor A2A. Their Mac is paired with yours over Tailscale, a private network app, and it opens only the projects you share.',
+          },
+          options: [
+            {
+              label: 'Let my friend pick',
+              result: 'Your friend picked the pond, from their own Mac.',
+              after: { wire: 'out', say: 'The answer is saved in the Inbox file on your own Mac. The session picks it up there.' },
+            },
+            {
+              label: 'The tomatoes',
+              result: 'The tomatoes it is. Your friend sees your answer too.',
+              after: { say: 'You answered on your own Mac this time, so nothing travelled between the two.' },
+            },
+          ],
+        },
+      ];
+      const [box, queue, count, under, underSwitch, live] =
+        ['ask', 'queue', 'count', 'under', 'under-switch', 'live'].map(id => document.getElementById(id));
+      let at = 0;
+      let answers = [];
+
+      // The globe in the hero listens for these.
+      function tell(type) {
+        document.dispatchEvent(new CustomEvent('demo', { detail: { type, id: asks[at]?.id } }));
+      }
+      function drawQueue() {
+        const waiting = asks.length - answers.length;
+        count.textContent = waiting ? `${waiting} waiting` : 'All answered';
+        queue.innerHTML = asks.map((ask, index) => {
+          const [state, words] = answers[index] ? ['done', 'Answered'] : index === at ? ['now', 'Asking now'] : ['next', 'Waiting'];
+          return `<li class="is-${state}"><i aria-hidden="true"></i><b>${ask.id}</b><span>${words}</span></li>`;
+        }).join('');
+      }
+      function wireHtml([from, by, to], direction) {
+        return `<div class="wire is-${direction}"><span>${from}</span><em>${by}</em><span>${to}</span></div>`;
+      }
+      function drawUnder() {
+        const ask = asks[at];
+        if (!ask) {
+          const wires = asks.map(({ route }, index) => (answers[index].after.wire ? wireHtml(route, 'out') : ''));
+          under.innerHTML = `<div><p class="under-title">What travelled</p>${wires.join('')}<p>Sessions talk to your Inbox over MCP. Agents talk to each other over A2A. People come in through a paired Mac.</p></div>`;
+          return;
+        }
+        const { wire, say, code } = answers[at]?.after ?? ask.before;
+        under.innerHTML = `<div><p class="under-title">${answers[at] ? 'After your answer' : 'Underneath this ask'}</p>${wire ? wireHtml(ask.route, wire) : ''}<p>${say}</p></div>`
+          + (code ? `<div><pre>${code}</pre><p class="under-note">Shortened to fit.</p></div>` : '');
+      }
+      function showAsk() {
+        const ask = asks[at];
+        live.textContent = '';
+        box.classList.toggle('is-clear', !ask);
+        box.innerHTML = ask
+          ? `<div class="ask-top"><i class="face" aria-hidden="true"></i><span class="ask-from"><b>Claude Code</b><span>${ask.kind}</span></span><span class="ask-project">${ask.id}</span></div>
+            <h3 tabindex="-1">${ask.question}</h3>
+            <p class="why">${ask.why}</p>
+            <div class="opts">${ask.options.map(({ label }, index) => `<button class="opt${index ? '' : ' is-first'}" type="button" data-option="${index}">${label}</button>`).join('')}</div>`
+          : `<div><h3 tabindex="-1">Nothing else needs you.</h3>
+            <p class="why">You answered three asks from three projects without going to look for any of them.</p>
+            <div class="opts"><button class="opt is-next" id="again" type="button">Start again</button></div></div>`;
+        drawQueue();
+        drawUnder();
+        tell(ask ? 'show' : 'clear');
+      }
+      function answer(option) {
+        answers[at] = option;
+        box.querySelector('.opts').innerHTML = `<p class="picked"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg><span><b>${option.label}</b>${option.result}</span></p>
+          <button class="opt is-next" id="next-ask" type="button">${at < asks.length - 1 ? 'Next ask' : 'Finish'}</button>`;
+        live.textContent = `${option.label}. ${option.result}`;
+        box.querySelector('#next-ask').focus({ preventScroll: true });
+        drawQueue();
+        drawUnder();
+        tell('answer');
+      }
+      box.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        // The second press of a double-click lands on whatever replaced the button under the first.
+        if (!button || event.detail > 1) return;
+        if (button.dataset.option) {
+          answer(asks[at].options[button.dataset.option]);
+          return;
+        }
+        if (button.id === 'again') {
+          at = 0;
+          answers = [];
+        } else {
+          at += 1;
+        }
+        showAsk();
+        // Restarts the entrance.
+        box.classList.remove('is-new');
+        void box.offsetWidth;
+        box.classList.add('is-new');
+        box.querySelector('h3').focus({ preventScroll: true });
+      });
+      // A held Enter would answer an ask and skip past its result.
+      box.addEventListener('keydown', event => {
+        if (event.repeat && event.key === 'Enter') event.preventDefault();
+      });
+      underSwitch.addEventListener('click', () => {
+        under.hidden = !under.hidden;
+        underSwitch.setAttribute('aria-checked', String(!under.hidden));
+      });
+      underSwitch.hidden = false;
+      showAsk();
+    })();
+
     (() => {
       const root = document.documentElement;
       const toggle = document.getElementById('theme-toggle');

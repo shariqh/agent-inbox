@@ -39,6 +39,7 @@ async function runHero(load: (url: string) => Promise<unknown>) {
 function fakeThree() {
   const sizes: Array<[number, number]> = []
   const poses: Array<{ cluster: number; core: number }> = []
+  let cluster: Object3D
   let draws = 0
   class Vector3 {
     x = 0
@@ -47,10 +48,16 @@ function fakeThree() {
     set(x: number, y: number, z: number) {
       Object.assign(this, { x, y, z })
     }
+    setScalar(value: number) {
+      this.set(value, value, value)
+    }
   }
   class Object3D {
     position = new Vector3()
     rotation = new Vector3()
+    scale = new Vector3()
+    visible = true
+    userData: { ask?: string } = {}
     children: Object3D[] = []
     add(child: Object3D) {
       this.children.push(child)
@@ -73,7 +80,7 @@ function fakeThree() {
       render(scene: Object3D) {
         draws += 1
         // The scene holds the cluster, whose first child is the core.
-        const cluster = scene.children[0]!
+        cluster = scene.children[0]!
         poses.push({ cluster: cluster.rotation.y, core: cluster.children[0]!.rotation.y })
       }
     },
@@ -97,7 +104,9 @@ function fakeThree() {
     SphereGeometry: Geometry,
     DoubleSide: 2,
   }
-  return { module, sizes, draws: () => draws, poses: () => poses }
+  // The dot that stands for one of the demo's asks.
+  const dot = (id: string) => cluster.children.find(child => child.userData.ask === id)!
+  return { module, sizes, draws: () => draws, poses: () => poses, dot }
 }
 
 // Boots the hero with a fake Three.js, a sized canvas, and captured resize, intersection
@@ -160,6 +169,10 @@ function button(selector: string): HTMLButtonElement {
   if (!element) throw new Error(`Missing marketing control: ${selector}`)
   return element
 }
+
+const question = () => document.querySelector('#ask h3')!.textContent
+const answer = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('#ask .opt')].find(b => b.textContent === label)!
 
 function boot(options: { dark?: boolean; query?: string } = {}) {
   window.history.replaceState({}, '', `/${options.query ?? ''}`)
@@ -270,6 +283,114 @@ describe('local marketing page', () => {
     expect(html).toMatch(/section\[id\][^{]*\{[^}]*scroll-margin-top/)
   })
 
+  it('keeps the words a reader without JavaScript sees in step with the demo', () => {
+    const words = (root: ParentNode) => [...root.querySelectorAll('#ask b, #ask span, #ask h3, #ask .why, #ask .opt, #queue li, #count')]
+      .map(element => element.textContent)
+    const parsed = new DOMParser().parseFromString(readFileSync(pagePath, 'utf8'), 'text/html')
+    boot()
+    expect(words(document)).toEqual(words(parsed))
+    expect(document.querySelector('#demo noscript')).toBeNull()
+  })
+
+  it('answers three sample asks and starts again', () => {
+    boot()
+    expect(question()).toBe('Should the booking form ask for a phone number?')
+    expect(document.querySelector('#count')?.textContent).toBe('3 waiting')
+    for (const [label, next] of [
+      ['No, email is enough', 'Send the lab report to Proofreader?'],
+      ['Send it', 'Which photo goes on the garden page?'],
+      ['Let my friend pick', 'Nothing else needs you.'],
+    ] as const) {
+      answer(label).click()
+      expect(document.querySelector('#live')?.textContent).toContain(label)
+      button('#next-ask').click()
+      expect(question()).toBe(next)
+    }
+    expect(document.querySelector('#count')?.textContent).toBe('All answered')
+    button('#again').click()
+    expect(document.querySelector('#count')?.textContent).toBe('3 waiting')
+    expect(question()).toBe('Should the booking form ask for a phone number?')
+  })
+
+  it('answers one ask per double-click and never moves on by itself', () => {
+    boot()
+    const first = answer('No, email is enough')
+    first.click(); first.click()
+    expect(document.querySelector('#count')?.textContent).toBe('2 waiting')
+    const focused = document.activeElement
+    vi.advanceTimersByTime(60_000)
+    expect(question()).toBe('Should the booking form ask for a phone number?')
+    expect(document.activeElement).toBe(focused)
+  })
+
+  it('ignores the rest of a double-click, whatever button is under it by then', () => {
+    boot()
+    const second = () => new MouseEvent('click', { bubbles: true, detail: 2 })
+    answer('Yes, ask for both').click()
+    button('#next-ask').dispatchEvent(second())
+    expect(question()).toBe('Should the booking form ask for a phone number?')
+    button('#next-ask').click()
+    answer('Send it').dispatchEvent(second())
+    expect(document.querySelector('#count')?.textContent).toBe('2 waiting')
+  })
+
+  it('moves focus only when the visitor presses something in the demo', () => {
+    boot()
+    expect(document.activeElement).toBe(document.body)
+    answer('No, email is enough').click()
+    expect(document.activeElement).toBe(button('#next-ask'))
+    button('#next-ask').click()
+    expect(document.activeElement).toBe(document.querySelector('#ask h3'))
+    button('#under-switch').focus()
+    button('#under-switch').click()
+    expect(document.activeElement).toBe(button('#under-switch'))
+  })
+
+  it('shows what travels underneath, before and after each answer', () => {
+    boot()
+    const under = () => document.querySelector<HTMLElement>('#under')!
+    expect(under().hidden).toBe(true)
+    button('#under-switch').click()
+    expect(button('#under-switch').getAttribute('aria-checked')).toBe('true')
+    expect(under().textContent).toContain('"name": "flag"')
+    answer('No, email is enough').click()
+    expect(under().textContent).toContain('"name": "pending"')
+    button('#next-ask').click()
+    expect(under().hidden).toBe(false)
+    expect(under().textContent).toContain('"method": "SendMessage"')
+    answer('Send it').click()
+    expect(under().textContent).toContain('TASK_STATE_COMPLETED')
+    button('#next-ask').click()
+    expect(under().textContent).toContain('neither MCP nor A2A')
+    expect(under().querySelector('pre')).toBeNull()
+  })
+
+  it('opens underneath on the current ask, answered or not, and shows no request that was never made', () => {
+    boot()
+    const under = () => document.querySelector<HTMLElement>('#under')!
+    answer('Yes, ask for both').click()
+    button('#under-switch').click()
+    expect(under().textContent).toContain('"reply": "Yes, ask for both"')
+    expect(under().textContent).not.toContain('"name": "flag"')
+    button('#under-switch').click()
+    expect(under().hidden).toBe(true)
+    button('#next-ask').click()
+    expect(under().hidden).toBe(true)
+    answer('Not yet').click()
+    button('#under-switch').click()
+    expect(under().textContent).toContain('no A2A request was made')
+    expect(under().querySelector('pre, .wire')).toBeNull()
+  })
+
+  it('shows a session asking every time, because cards and guests cannot', () => {
+    boot()
+    for (const label of ['No, email is enough', 'Not yet', 'The tomatoes']) {
+      expect(document.querySelector('#ask .ask-from b')?.textContent).toBe('Claude Code')
+      answer(label).click()
+      button('#next-ask').click()
+    }
+  })
+
   it('includes a palette-matched Three.js visual with a motion-safe fallback', () => {
     const { html } = boot()
     const canvas = document.querySelector<HTMLCanvasElement>('#agent-visual')
@@ -358,7 +479,8 @@ describe('local marketing page', () => {
 
     expect(load).toHaveBeenCalledWith(THREE_MODULE)
     expect(canvas?.hidden).toBe(true)
-    expect(document.querySelector('#ask h3')?.textContent).toBe('Should the booking form ask for a phone number?')
+    answer('No, email is enough').click()
+    expect(document.querySelector('#count')?.textContent).toBe('2 waiting')
   })
 
   it('resizes the hero renderer only when the canvas size changes', async () => {
@@ -474,6 +596,45 @@ describe('local marketing page', () => {
     hero.observeResize()
     expect(hero.three.sizes).toHaveLength(2)
     expect(hero.three.draws()).toBe(2)
+  })
+
+  it('sends the answered ask’s dot to the middle', async () => {
+    const hero = await startHero(false)
+    const before = hero.three.dot('studio').position.x
+    document.dispatchEvent(new CustomEvent('demo', { detail: { type: 'answer', id: 'studio' } }))
+    for (let i = 0; i < 120; i += 1) vi.advanceTimersToNextFrame()
+    expect(before).not.toBe(0)
+    expect(Math.abs(hero.three.dot('studio').position.x)).toBeLessThan(0.05)
+    expect(hero.three.dot('lab').position.x).not.toBe(0)
+
+    // Starting the demo again brings every dot back.
+    document.dispatchEvent(new CustomEvent('demo', { detail: { type: 'show', id: 'studio' } }))
+    vi.advanceTimersToNextFrame()
+    expect(hero.three.dot('studio').position.x).toBe(before)
+    expect(hero.three.dot('studio').visible).toBe(true)
+  })
+
+  it('hides the dot at once with reduced motion', async () => {
+    const hero = await startHero(true)
+    document.dispatchEvent(new CustomEvent('demo', { detail: { type: 'answer', id: 'studio' } }))
+    expect(hero.three.dot('studio').visible).toBe(false)
+    expect(hero.three.dot('lab').visible).toBe(true)
+    expect(hero.three.draws()).toBe(2)
+  })
+
+  it('follows the demo’s own buttons', async () => {
+    const hero = await startHero(true)
+    answer('No, email is enough').click()
+    button('#next-ask').click()
+    answer('Not yet').click()
+    const shown = () => ['studio', 'lab', 'garden'].filter(id => hero.three.dot(id).visible)
+    expect(shown()).toEqual(['garden'])
+    button('#next-ask').click()
+    answer('The tomatoes').click()
+    button('#next-ask').click()
+    expect(shown()).toEqual([])
+    button('#again').click()
+    expect(shown()).toEqual(['studio', 'lab', 'garden'])
   })
 
   it('respects an explicit dark preview and supports the appearance control', () => {

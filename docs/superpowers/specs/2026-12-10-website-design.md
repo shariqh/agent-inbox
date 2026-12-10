@@ -1,6 +1,6 @@
 # Design: the Agent Inbox website
 
-Status: proposed on 2026-12-10, not built. The owner picked the layout, the look and the paid line.
+Status: approved and built on 2026-12-10.
 Everything marked "(my call)" is the author's choice, for the owner to check.
 
 ## Why
@@ -65,7 +65,7 @@ and words are the starting point; where it disagrees with this document, this do
 5. **Chapter 3, Open standards:** A2A, MCP, your Inbox is a file on your computer, the code is open,
    and the list of the eleven A2A operations, with the five that only answer "not supported" marked.
 6. **Where it's going,** marked "Not available yet": reach your Inbox from Claude on the web without
-   running your own relay (see "What the page may say"); share with people beyond your own network.
+   running your own relay (see "What the page may say"); share with people who don't use Tailscale.
    Then: "The app stays free and open source. Some hosted features
    will be part of a paid plan." No prices, no dates.
 7. **Get started:** Download, and Add your agent.

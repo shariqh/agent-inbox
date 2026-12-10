@@ -258,8 +258,14 @@ describe('local marketing page', () => {
     boot()
     const text = (id: string) => document.querySelector(id)!.textContent!
     expect(text('#standards')).toContain('implement A2A 1.0 over JSON-RPC 2.0')
-    expect(document.querySelectorAll('#standards .operations li')).toHaveLength(11)
-    expect(document.querySelectorAll('#standards .operations li.unsupported')).toHaveLength(5)
+    const operations = (selector: string) => [...document.querySelectorAll(`#standards .operations ${selector}`)].map(li => li.textContent)
+    expect(operations('li:not(.unsupported)')).toEqual([
+      'SendMessage', 'SendStreamingMessage', 'GetTask', 'ListTasks', 'CancelTask', 'SubscribeToTask',
+    ])
+    expect(operations('li.unsupported')).toEqual([
+      'CreateTaskPushNotificationConfig', 'GetTaskPushNotificationConfig', 'ListTaskPushNotificationConfigs',
+      'DeleteTaskPushNotificationConfig', 'GetExtendedAgentCard',
+    ].map(name => `${name} (not supported)`))
     expect(text('#people')).toContain('Tailscale')
     expect(text('#people')).toContain('Preview')
     expect(text('#agents')).toContain('Copilot CLI session')
@@ -274,13 +280,17 @@ describe('local marketing page', () => {
     expect(parsed.querySelector('#ask noscript')?.textContent).toContain('The demo needs JavaScript.')
     // A control that only a script can work is left out, not shown dead.
     for (const control of parsed.querySelectorAll<HTMLButtonElement>('button')) {
-      expect(control.hidden || control.disabled, control.textContent!).toBe(true)
+      expect(control.disabled || control.closest('[hidden]') !== null, control.textContent!).toBe(true)
     }
+    boot()
+    for (const id of ['#under-switch', '#theme-toggle']) expect(button(id).closest('[hidden]'), id).toBeNull()
   })
 
   it('lands chapter links below the sticky header', () => {
     const { html } = boot()
-    expect(html).toMatch(/section\[id\][^{]*\{[^}]*scroll-margin-top/)
+    const margin = Number(html.match(/section\[id\][^{]*\{ scroll-margin-top: (\d+)px/)?.[1])
+    const header = Number(html.match(/\.header-inner \{ min-height: (\d+)px/)?.[1])
+    expect(margin).toBeGreaterThan(header)
   })
 
   it('keeps the words a reader without JavaScript sees in step with the demo', () => {
@@ -306,7 +316,7 @@ describe('local marketing page', () => {
       button('#next-ask').click()
       expect(question()).toBe(next)
     }
-    expect(document.querySelector('#count')?.textContent).toBe('All answered')
+    expect(document.querySelector('#count')?.textContent).toBe('nothing')
     button('#again').click()
     expect(document.querySelector('#count')?.textContent).toBe('3 waiting')
     expect(question()).toBe('Should the booking form ask for a phone number?')
@@ -332,6 +342,17 @@ describe('local marketing page', () => {
     button('#next-ask').click()
     answer('Send it').dispatchEvent(second())
     expect(document.querySelector('#count')?.textContent).toBe('2 waiting')
+  })
+
+  it('takes a held Enter as one press', () => {
+    boot()
+    const press = (repeat: boolean) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat })
+      answer('No, email is enough').dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(press(false)).toBe(false)
+    expect(press(true)).toBe(true)
   })
 
   it('moves focus only when the visitor presses something in the demo', () => {
@@ -670,7 +691,7 @@ describe('local marketing page', () => {
 
   it('keeps small-screen reflow, focus, and reduced-motion rules in the standalone file', () => {
     const { html } = boot()
-    expect(html).toContain('prefers-reduced-motion')
+    expect(html).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*animation: none !important; transition: none !important;/)
     expect(html).toContain(':focus-visible')
     expect(html).toContain('@media (max-width: 760px)')
     expect(html).toContain('minmax(0, 1fr)')

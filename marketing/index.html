@@ -150,11 +150,10 @@
     .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--cp-surface); transition: left .2s; }
     .switch[aria-checked="true"] i { background: var(--cp-accent); }
     .switch[aria-checked="true"] i::after { left: 21px; }
-    .under { display: grid; gap: 16px; padding: 20px 24px 22px; background: var(--icon-wine); color: var(--icon-text); font-size: .94rem; animation: fade .3s ease-out; }
+    .under { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px 24px 22px; background: var(--icon-wine); color: var(--icon-text); font-size: .94rem; animation: fade .3s ease-out; }
     .under b { font-weight: 600; color: var(--icon-pink); }
     .under-title { margin-bottom: 12px; font-weight: 600; }
     .under-note { margin-top: 8px; font-size: .82rem; }
-    .under :focus-visible { outline-color: var(--icon-pink); }
     .wire { display: flex; align-items: center; margin-bottom: 14px; font-size: .86rem; font-weight: 600; }
     .wire span { padding: 6px 11px; border: 1px solid var(--icon-pink); border-radius: 8px; white-space: nowrap; }
     .wire em { position: relative; flex: 1; min-width: 64px; height: 48px; line-height: 18px; text-align: center; font-style: normal; color: var(--icon-pink); }
@@ -264,7 +263,7 @@
       .link::before { inset: 0 auto 0 50%; border-top: 0; border-left: 2px dashed var(--cp-accent); }
       .link::after { display: none; }
     }
-    @media (max-width: 860px) {
+    @media (max-width: 920px) {
       .site-nav { display: none; }
     }
     @media (max-width: 760px) {
@@ -300,6 +299,14 @@
       .header-actions { gap: 4px; }
       .brand { gap: 8px; }
       .button-small { padding-inline: 14px; }
+      .under { padding-inline: 14px; }
+      .wire { font-size: .8rem; }
+      .wire span { padding-inline: 7px; }
+      .wire em { min-width: 44px; }
+    }
+    @media (forced-colors: active) {
+      .switch i { border: 1px solid ButtonText; }
+      .switch i::after { top: 2px; background: ButtonText; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
@@ -420,9 +427,9 @@
           <li class="is-next"><i aria-hidden="true"></i><b>lab</b><span>Waiting</span></li>
           <li class="is-next"><i aria-hidden="true"></i><b>garden</b><span>Waiting</span></li>
         </ol>
-        <div class="demo-foot">
+        <div class="demo-foot" hidden>
           <span>Try it. Nothing leaves this page.</span>
-          <button class="switch" id="under-switch" type="button" role="switch" aria-checked="false" aria-controls="under" hidden>Look underneath<i aria-hidden="true"></i></button>
+          <button class="switch" id="under-switch" type="button" role="switch" aria-checked="false" aria-controls="under">Look underneath<i aria-hidden="true"></i></button>
         </div>
         <div class="under" id="under" hidden></div>
         <div class="sr-only" id="live" role="status"></div>
@@ -452,7 +459,7 @@
           </div>
         </div>
         <ul class="points">
-          <li><h3>Answer with a tap</h3><p>Pick an answer in the app or on the notification, or reply in your own words. The agent reads it and carries on.</p></li>
+          <li><h3>Answer with a tap</h3><p>Pick an answer in the app (or, on a Mac, on the notification), or reply in your own words. The agent reads it and carries on.</p></li>
           <li><h3>See what everyone is doing</h3><p>Sessions keep plans and say what they are working on, so you don’t have to go and look.</p></li>
           <li><h3>Send a message, or start something new</h3><p>Write to a session that is already running. On a Mac, start a Copilot CLI session from the app.</p></li>
           <li><h3>Add agents with a card</h3><p>An agent card says what an agent can do and where to reach it. Add an A2A agent by its card address.</p></li>
@@ -474,7 +481,7 @@
       </div>
       <div class="three">
         <div><h3>Use your other Mac <span class="chip">Preview</span></h3><p>Agents running on the Mac in the studio? Open the same Inbox on your laptop and answer from there.</p></div>
-        <div><h3>Open the files too</h3><p>Connect your Google Drive, and the files on a card can open on your other devices.</p></div>
+        <div><h3>Open the files too</h3><p>On a Mac, connect your Google Drive, and the files on a card can open on your other devices.</p></div>
         <div><h3>Share one project with someone</h3><p>They see only the projects you pick, and can read and answer there, from their own Mac.</p></div>
       </div>
       <p class="fine people-note">The Macs connect over Tailscale, a private network app you set up yourself.</p>
@@ -518,7 +525,7 @@
       <div>
         <ul class="later">
           <li>Reach your Inbox from Claude on the web, without running your own relay</li>
-          <li>Share with people beyond your own network</li>
+          <li>Share with people who don’t use Tailscale</li>
         </ul>
         <p class="promise">The app stays free and open source. Some hosted features will be part of a paid plan.</p>
       </div>
@@ -542,9 +549,9 @@
           <h3>Add your agent</h3>
           <p>For an agent that speaks A2A.</p>
           <ol>
-            <li>In the app, open Agent cards and choose Add by address.</li>
-            <li>Paste your agent’s card address.</li>
-            <li>Check what the card says, then add it.</li>
+            <li>Download the app and set up agents.</li>
+            <li>Open Agent cards and choose Add by address.</li>
+            <li>Paste your agent’s card address, check the card, then add it.</li>
           </ol>
           <a class="button button-outline" href="https://github.com/shariqh/agent-inbox/blob/main/docs/mesh-call.md">See what your agent needs</a>
         </div>
@@ -557,7 +564,7 @@
         <details open><summary>Is it free?</summary><p>Yes. The app is free and open source, and it stays that way. Some hosted features added later will be part of a paid plan.</p></details>
         <details><summary>Which agents work with it?</summary><p>Claude Code, Copilot CLI and opencode, plus A2A agents you add.</p></details>
         <details><summary>Where is my data kept?</summary><p>In a file on your own computer, with no telemetry. Your agents still send text to the AI models they use, and files go to your Google Drive if you connect it.</p></details>
-        <details><summary>What does the other person need?</summary><p>A Mac with Agent Inbox and Tailscale. You send them a code, and they see only the projects you pick.</p></details>
+        <details><summary>What does the other person need?</summary><p>A Mac with Agent Inbox and Tailscale. Share your Mac with them in Tailscale, then send them a code. They see only the projects you pick.</p></details>
       </div>
     </section>
   </main>
@@ -880,7 +887,7 @@ result
             {
               label: 'The tomatoes',
               result: 'The tomatoes it is. Your friend sees your answer too.',
-              after: { say: 'You answered on your own Mac this time, so nothing travelled between the two.' },
+              after: { wire: 'back', say: 'You answered on your own Mac. Your friend’s Mac shows it over the paired connection.' },
             },
           ],
         },
@@ -896,7 +903,7 @@ result
       }
       function drawQueue() {
         const waiting = asks.length - answers.length;
-        count.textContent = waiting ? `${waiting} waiting` : 'All answered';
+        count.textContent = waiting ? `${waiting} waiting` : 'nothing';
         queue.innerHTML = asks.map((ask, index) => {
           const [state, words] = answers[index] ? ['done', 'Answered'] : index === at ? ['now', 'Asking now'] : ['next', 'Waiting'];
           return `<li class="is-${state}"><i aria-hidden="true"></i><b>${ask.id}</b><span>${words}</span></li>`;
@@ -971,7 +978,7 @@ result
         under.hidden = !under.hidden;
         underSwitch.setAttribute('aria-checked', String(!under.hidden));
       });
-      underSwitch.hidden = false;
+      underSwitch.parentElement.hidden = false;
       showAsk();
     })();
 

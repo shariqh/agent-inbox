@@ -114,8 +114,9 @@
     .demo-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 8px 18px; border-bottom: 1px solid var(--cp-border); background: var(--cp-bg-elevated); }
     .demo-bar h2 { font-size: 1.08rem; letter-spacing: -.02em; }
     .tag { padding: 3px 10px; border: 1px dashed var(--cp-border-strong); border-radius: 20px; font-size: .8rem; color: var(--muted); white-space: nowrap; }
-    .ask { min-height: 318px; padding: 22px 24px 24px; }
+    .ask { min-height: 342px; padding: 22px 24px 24px; }
     .ask h3 { margin-top: 18px; font-size: 1.5rem; line-height: 1.2; }
+    .ask h3, .ask button { scroll-margin: 132px 0 24px; }
     .ask h3:focus-visible { outline-offset: 6px; border-radius: 2px; }
     .ask.is-clear { display: grid; align-content: center; }
     .ask.is-new { animation: rise .38s cubic-bezier(.2, .9, .3, 1); }
@@ -128,9 +129,9 @@
     .opts { display: grid; gap: 10px; margin-top: 22px; }
     .opt { min-height: 50px; padding: 10px 18px; border: 1px solid var(--cp-border-strong); border-radius: 10px; background: var(--cp-surface); font-weight: 500; text-align: left; transition: background .15s, border-color .15s; }
     .opt.is-first, .opt.is-next { border-color: var(--cp-accent); background: var(--cp-accent-soft); color: var(--cp-accent); font-weight: 600; }
-    .opt.is-next { justify-self: start; text-align: center; }
+    .opt.is-next { justify-self: start; min-height: 44px; text-align: center; }
     .opt:hover:not(:disabled) { border-color: var(--cp-accent); background: var(--cp-accent); color: var(--cp-accent-fg); }
-    .picked { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 10px; background: var(--cp-bg); }
+    .picked { display: flex; gap: 12px; align-items: flex-start; padding: 10px 16px; border-radius: 10px; background: var(--cp-bg); }
     .picked b { display: block; font-weight: 600; }
     .picked svg { flex: none; width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: var(--cp-accent); fill: none; stroke: var(--cp-accent-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; animation: pop .4s cubic-bezier(.2, 1.6, .4, 1); }
     .queue { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--cp-border); }
@@ -256,6 +257,7 @@
     @media (max-width: 1080px) {
       .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 48px; padding-block: 48px 64px; }
       h1 { font-size: clamp(2.9rem, 7.6vw, 4.55rem); }
+      .hero::after { background: linear-gradient(90deg, var(--cp-bg-elevated) 40%, color-mix(in srgb, var(--cp-bg-elevated) 80%, transparent) 64%, transparent 76%); }
       .demo { width: 100%; max-width: 620px; }
       .chapter-head, .columns, .columns.is-standards, .split, .macs { grid-template-columns: minmax(0, 1fr); }
       .link { height: 52px; }
@@ -473,7 +475,7 @@
       <div class="three">
         <div><h3>Use your other Mac <span class="chip">Preview</span></h3><p>Agents running on the Mac in the studio? Open the same Inbox on your laptop and answer from there.</p></div>
         <div><h3>Open the files too</h3><p>Connect your Google Drive, and the files on a card can open on your other devices.</p></div>
-        <div><h3>Share one project</h3><p>They see only the projects you pick, and can read and answer there, from their own Mac.</p></div>
+        <div><h3>Share one project with someone</h3><p>They see only the projects you pick, and can read and answer there, from their own Mac.</p></div>
       </div>
       <p class="fine people-note">The Macs connect over Tailscale, a private network app you set up yourself.</p>
     </section>
@@ -529,7 +531,7 @@
           <h3>Download</h3>
           <p>For a Mac with Apple silicon, or Linux.</p>
           <ol>
-            <li>Open the app and go to Settings → Agents.</li>
+            <li>Open the app and go to Settings&nbsp;→&nbsp;Agents.</li>
             <li>Press Set up agents.</li>
             <li>Start a new session. It will find your Inbox.</li>
           </ol>
@@ -692,7 +694,7 @@
         const beside = left > drawnWidth / 3;
         const radius = beside ? Math.min(131, left * .19) : Math.min(110, drawnWidth * .15);
         const x = beside ? left - radius / 2 : drawnWidth * .83;
-        const y = beside ? 218 : box.top - hero.top - 130;
+        const y = beside ? 218 : box.top - hero.top - radius * 1.95;
         const pixel = 2 * camera.position.z * Math.tan(camera.fov * Math.PI / 360) / drawnHeight;
         cluster.position.set((x - drawnWidth / 2) * pixel, (drawnHeight / 2 - y) * pixel, 0);
         cluster.scale.setScalar(radius * pixel / 1.25);
@@ -808,7 +810,7 @@ result
             code: `tools/call
 { "name": "flag", "arguments": {
     "kind": "question",
-    "title": "Should the booking form ask for a phone number?",
+    "title": "Should the booking form ask…",
     "options": [{ "label": "No, email is enough" }, …] } }`,
           },
           options: [
@@ -935,7 +937,7 @@ result
         box.querySelector('.opts').innerHTML = `<p class="picked"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg><span><b>${option.label}</b>${option.result}</span></p>
           <button class="opt is-next" id="next-ask" type="button">${at < asks.length - 1 ? 'Next ask' : 'Finish'}</button>`;
         live.textContent = `${option.label}. ${option.result}`;
-        box.querySelector('#next-ask').focus({ preventScroll: true });
+        box.querySelector('#next-ask').focus();
         drawQueue();
         drawUnder();
         tell('answer');
@@ -959,7 +961,7 @@ result
         box.classList.remove('is-new');
         void box.offsetWidth;
         box.classList.add('is-new');
-        box.querySelector('h3').focus({ preventScroll: true });
+        box.querySelector('h3').focus();
       });
       // A held Enter would answer an ask and skip past its result.
       box.addEventListener('keydown', event => {

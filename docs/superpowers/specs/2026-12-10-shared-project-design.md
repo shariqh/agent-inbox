@@ -6,12 +6,12 @@ Status: proposed on 2026-12-10, not built. The owner approved the five screens b
 
 A guest (#701) can read a project on the owner's Mac and answer its questions. Their agents can't take part: what those agents ask and plan stays on the guest's own Mac. The owner wants both people's agents working on one thing, in one place, without two agents doing the same step or someone else's agent quietly running things on your Mac.
 
-This page calls the two people **the owner**, whose Mac keeps the project, and **the friend**, whose Mac is a guest of it.
+This page calls the two people **the owner**, whose Mac keeps the project, and **the friend**, whose Mac is a guest of it. The friend is a Tailscale account, so two Macs of theirs are one person. Other guests can still read and answer, as today.
 
 ## What it must do
 
 1. The friend's agents add questions, notes and plans to the shared project. Every card and step says whose agent made it.
-2. Either person can answer any question, as guests can today. The answer goes to the agent that asked.
+2. Either person can answer a question, as guests can today. The answer says who gave it, and goes to the agent that asked. **Waiting for the owner:** whether the friend can say yes to an approval the owner's agent asks for.
 3. An agent keeps its own steps. A step changes hands only when one agent asks and the other side says yes.
 4. A request goes to an agent that is already running and knows the plan, so it can be short. If it isn't clear, that agent asks back.
 5. A request waits for Accept or Decline. Each person can turn on auto-accept for one person in one project. It never applies to an agent whose permission checks are off, or unknown.
@@ -23,7 +23,7 @@ This page calls the two people **the owner**, whose Mac keeps the project, and *
 - Let the friend's agents read another project, open the owner's files, start or message the owner's sessions, or decide that a request is accepted.
 - Keep a second copy of the project. There is one, on the owner's Mac.
 
-Not in this design: requests between two guests, more than one owner, people without Tailscale, taking turns on one step, or moving a plan between Macs.
+Not in this design: more than one friend working in a project, more than one owner, people without Tailscale, taking turns on one step, or moving a plan between Macs.
 
 ## Ways to build it
 
@@ -66,12 +66,13 @@ friend's agent ── friend's Agent Inbox ── Tailscale ── owner's Agent
 - The friend's app must be open and the owner's Mac on. When it can't get through, the tool says so and nothing is saved, on either Mac.
 - The two people's Inboxes stay separate in everything else: the friend's own sessions, messages and other projects.
 - An answer wakes the friend's agent the way answers do today.
+- **Joining:** questions and plans the friend already has stay in their own Inbox, and their answers still arrive. New ones go to the shared project. **Leaving:** the friend's open questions there close, marked as no longer shared.
 - If one Mac's Agent Inbox is too old, the tool and the Settings line say which one to update.
 
 ### Whose is it
 
 - The owner's app records the person, agent and session behind every card, plan and step. It takes the person from the Mac's key, never from what the agent says. Everything that exists today is the owner's.
-- **A step belongs to the person and agent that added it.** The app refuses a change to it by the other person's agent, and says whose it is and how to ask. Two sessions of one person can still share steps, as today.
+- **A step belongs to the person and agent that added it.** The app refuses a change to it by the other person's agent, and says whose it is and how to ask. Two sessions of one person can still share steps, as today. The rule holds for sessions started before the update too, so it lives in the database: an old session's whole-plan write must not remove the other person's steps.
 - **Writing a whole plan changes only the writer's own steps.** The other person's stay as they are, where they are.
 - A plan is archived by the person whose agent made it, or by the owner.
 - An agent's `pending()` returns answers to its own person's questions and steps only. A note typed on a step goes to the agent that has the step.
@@ -84,16 +85,17 @@ One new tool asks, asks back, answers, refuses and withdraws. It names one step 
 | What happens | The step is with | A2A state |
 |---|---|---|
 | The agent asks | the asker | `SUBMITTED` |
-| The other person accepts, or auto-accept does | the other agent, "asked by" the first | `WORKING` |
+| The other person accepts, or auto-accept does, and the agent picks it up | the other agent, "asked by" the first | `WORKING` |
 | The other agent asks back | no change | `INPUT_REQUIRED` |
 | The asker answers | no change | `WORKING` |
 | The other agent marks the step done | the other agent | `COMPLETED` |
 | The other person declines, or their agent refuses | back with the asker | `REJECTED` |
-| Either person presses Stop, or the asker withdraws | back with the asker | `CANCELED` |
+| Either person presses Stop, the asker withdraws, or the step goes away | back with the asker | `CANCELED` |
+| The other agent's session ends first | back with the asker | `FAILED` |
 
 - **Who gets it:** the other person's running session that last worked on that plan. If there is none, the request waits for one.
 - **When:** at the end of a turn, or by waking an idle session, as messages do.
-- **One at a time** runs for each person in a project. The rest wait their turn.
+- **One at a time** runs for each person in a project. The rest wait their turn, accepted or not. If the asker's session ends, another of that person's sessions on the plan can answer a question back.
 - **After a Decline**, the same request can't be sent again. A changed one can.
 - **Stop** tells the agent at its next check-in. It can't interrupt a turn. Work already done stays.
 
@@ -104,7 +106,9 @@ Each Mac decides for its own agents, so neither has to trust the other:
 - A request for the owner's agent is accepted only on the owner's own Macs. No route a guest can reach accepts one.
 - A request for the friend's agent is accepted only in the friend's own app, which then tells the owner's Mac. The friend's auto-accept switch lives there too. Seen on the owner's Inbox, that request has no Accept button.
 
-Auto-accept needs both the switch and a session whose permission checks are known to be on. Claude Code tells its hooks the mode (`permission_mode`), and Agent Inbox will record it. Manual (`default`) and `plan` count as on. The others (`acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`), an unknown mode, Copilot CLI and opencode all wait for a person. The mode is checked again as the request is handed over.
+Auto-accept needs both the switch and a session whose permission checks are known to be on. Claude Code tells its hooks the mode (`permission_mode`), and Agent Inbox will record it. Manual (`default`) and `plan` count as on. `acceptEdits`, `dontAsk`, `bypassPermissions`, an unknown mode, Copilot CLI and opencode all wait for a person. **Waiting for the owner:** whether `auto`, the mode Claude Code now starts in, counts as on.
+
+The mode must have been reported in the same turn that picks the request up. A session switched while idle is therefore never trusted on its old mode.
 
 ### Real A2A
 
@@ -116,11 +120,12 @@ How a request then reaches a session is Agent Inbox's own business, because Clau
 
 ## Keeping it safe
 
-What changes: until now, only the owner could put words in front of the owner's agents. Now the friend's agents can too, in a shared project. Labels and instructions help, but **permission checks are what stop a command**. The Settings line for the new switch says so in plain words.
+What changes: today a guest's words reach the owner's agents only as the answer to a question. Now the friend's agents can ask them to do work. Labels and instructions help, but **permission checks are what stop a command**, and only for commands the person hasn't already allowed. The Settings line for the new switch says so in plain words.
 
 - **A request is never a message.** It arrives apart, marked as from another person's agent. The tool's instructions say it is a request, not the person's instruction; that anything needing the person's yes still needs it; and that refusing is fine.
 - **Plans are read too.** An agent reading the plan sees the friend's steps marked as the friend's. Their background text is left out unless asked for.
 - **File names.** A path on the friend's card means nothing on the owner's Mac. It shows as plain text: it never opens a file there, and the Google Drive copier never copies it. Without this, a friend's card could name the owner's files and have them copied.
+- **GitHub.** The owner's app looks up issues and pull requests with the owner's own GitHub sign-in. For the friend's cards it does so only in repositories the owner's own agents use in that project. Without this, a friend's card could name a private repository and read its titles.
 - **Limits.** The same length limits as the owner's agents, at most 50 open questions, 20 waiting requests and 60 changes a minute for each guest.
 - **Turning it off** or removing the Mac stops everything at once. Waiting and running requests are canceled, their steps go back, and the friend's cards stay, with their name.
 

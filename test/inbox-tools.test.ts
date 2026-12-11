@@ -1,0 +1,121 @@
+// Shared project, release 1, task 1.4: one core for the question and plan tools. The stdio
+// server calls it with `person: null` (the owner); the hub's guest route will call it with a
+// guest's person id. These tests drive the core directly, as that second caller will.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { ZodError } from 'zod'
+import { annotateBoardRow, getItem, openDb, replyItem, setOwnerName, upsertPerson } from '../src/store.js'
+import { makeContextLedger } from '../src/shape.js'
+import { runInboxTool } from '../src/inbox-tools.js'
+import type { ToolCaller } from '../src/inbox-tools.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+let db: Database.Database
+let friend: string
+
+beforeEach(() => {
+  db = openDb(join(scratchDir('ai-'), 'inbox.db'))
+  friend = upsertPerson(db, 'friend@example.com', 'Friend')
+})
+afterEach(() => {
+  db.close()
+  removeScratchDirs()
+})
+
+const caller = (person: string | null, extra: Partial<ToolCaller> = {}): ToolCaller => ({
+  project: 'garden',
+  stream: 'main',
+  agent: 'claude-code',
+  session: person === null ? 's-owner' : 's-friend',
+  person,
+  repo: null,
+  issue: null,
+  issueRef: () => null,
+  headRepo: () => null,
+  repoRoot: null,
+  ...extra,
+})
+const run = (person: string | null, tool: Parameters<typeof runInboxTool>[2], args: unknown) =>
+  runInboxTool(db, caller(person), tool, args, makeContextLedger())
+
+const question = { kind: 'question', title: 'Water the beds?', detail: 'The beds are dry.', next_step: 'Choose one.', action_owner: 'decision', impact: 'The seedlings wilt.', options: [{ label: 'Yes' }, { label: 'No' }] }
+const blockedRow = { label: 'dig', status: 'blocked', note: 'The spade is lost.', next_step: 'Find the spade.', action_owner: 'task', impact: 'Nothing gets dug.' }
+
+describe('runInboxTool', () => {
+  it('writes the friend’s card when the caller is the friend, and says it is a new ask', () => {
+    const out = run(friend, 'flag', question)
+    const id = out.result.id as string
+    expect(getItem(db, id)?.person).toBe(friend)
+    expect(out.newAsk).toEqual({ kind: 'item', id })
+  })
+
+  it('writes the owner’s card for person null, with no by or answered_by on the owner’s own reads', () => {
+    const id = run(null, 'flag', question).result.id as string
+    expect(getItem(db, id)?.person).toBeNull()
+    replyItem(db, id, 'Yes')
+    const items = run(null, 'pending', {}).result.items as Array<Record<string, unknown>>
+    expect(items).toHaveLength(1)
+    expect(items[0]).not.toHaveProperty('by')
+    expect(items[0]).not.toHaveProperty('answered_by')
+  })
+
+  it('board_get shows the owner’s rows to the friend with by: "the owner", and the friend’s own rows without it', () => {
+    run(null, 'board_upsert', { title: 'beds', rows: [{ label: 'rake', status: 'tracked' }] })
+    const board = run(friend, 'board_get', { title: 'beds' }).result as { revision: number; rows: Array<Record<string, unknown>> }
+    expect(board.rows.find((r) => r.label === 'rake')?.by).toBe('the owner')
+    run(friend, 'board_row', { title: 'beds', board_version: board.revision, label: 'seed', status: 'tracked' })
+    const again = run(friend, 'board_get', { title: 'beds' }).result as { rows: Array<Record<string, unknown>> }
+    expect(again.rows.find((r) => r.label === 'rake')?.by).toBe('the owner')
+    expect(again.rows.find((r) => r.label === 'seed')).not.toHaveProperty('by')
+    // and the owner sees the friend's step by the friend's name, in the titled and the summary read
+    const owners = run(null, 'board_get', { title: 'beds' }).result as { rows: Array<Record<string, unknown>> }
+    expect(owners.rows.find((r) => r.label === 'seed')?.by).toBe('Friend')
+    expect(owners.rows.find((r) => r.label === 'rake')).not.toHaveProperty('by')
+    const summary = run(null, 'board_get', {}).result as { boards: Array<{ rows: Array<Record<string, unknown>> }> }
+    expect(summary.boards[0]!.rows.find((r) => r.label === 'seed')?.by).toBe('Friend')
+  })
+
+  it('names the owner by their stored name once they set one', () => {
+    setOwnerName(db, 'Sam')
+    run(null, 'board_upsert', { title: 'beds', rows: [{ label: 'rake', status: 'tracked' }] })
+    const board = run(friend, 'board_get', { title: 'beds' }).result as { rows: Array<Record<string, unknown>> }
+    expect(board.rows[0]?.by).toBe('Sam')
+  })
+
+  it('pending gives the friend their own cards and steps, with answered_by when the owner answered', () => {
+    const id = run(friend, 'flag', question).result.id as string
+    replyItem(db, id, 'Yes')
+    const upsert = run(friend, 'board_upsert', { title: 'beds', rows: [blockedRow] })
+    expect(upsert.newAsks).toEqual([expect.objectContaining({ kind: 'row', label: 'dig', actionVersion: 1 })])
+    const row = (run(friend, 'board_get', { title: 'beds' }).result as { rows: Array<{ id: string; revision: number }> }).rows[0]!
+    annotateBoardRow(db, row.id, 'It is in the shed.')
+    // the owner's own pending never sees the friend's
+    const owners = run(null, 'pending', {}).result as { items: unknown[]; rows: unknown[] }
+    expect(owners.items).toEqual([])
+    expect(owners.rows).toEqual([])
+    const out = run(friend, 'pending', {}).result as { items: Array<Record<string, unknown>>; rows: Array<Record<string, unknown>> }
+    expect(out.items.map((it) => [it.id, it.answered_by, 'by' in it])).toEqual([[id, 'the owner', false]])
+    expect(out.rows.map((r) => [r.label, r.answered_by, 'by' in r])).toEqual([['dig', 'the owner', false]])
+    // the store's person columns of a pending row are read for this and not handed over
+    expect(out.rows[0]).not.toHaveProperty('annotation_by')
+    expect(out.rows[0]).not.toHaveProperty('person')
+  })
+
+  it('a friend cannot change, resolve or answer the owner’s', () => {
+    const id = run(null, 'flag', question).result.id as string
+    expect(run(friend, 'resolve', { id }).result).toEqual({ ok: false, reason: 'not_yours' })
+    expect(run(friend, 'answer', { id, text: 'Yes' }).result).toMatchObject({ ok: false, reason: 'not_yours' })
+    run(null, 'board_upsert', { title: 'beds', rows: [{ label: 'rake', status: 'tracked' }] })
+    const board = run(friend, 'board_get', { title: 'beds' }).result as { revision: number; rows: Array<{ revision: number }> }
+    expect(() => run(friend, 'board_row', { title: 'beds', board_version: board.revision, label: 'rake', expected_revision: board.rows[0]!.revision, status: 'done' }))
+      .toThrow(/the owner/)
+    expect(() => run(friend, 'board_archive', { title: 'beds', board_version: board.revision })).toThrow(/the owner/)
+  })
+
+  it('throws zod’s error on a bad args shape', () => {
+    expect(() => run(null, 'flag', { kind: 'question' })).toThrow(ZodError)
+    expect(() => run(null, 'board_row', { title: 'beds', label: 7 })).toThrow(ZodError)
+    expect(() => run(null, 'pending', null)).toThrow(ZodError)
+  })
+})

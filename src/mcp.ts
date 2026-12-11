@@ -4,15 +4,13 @@ import type { InitializeRequest, InitializeResult } from '@modelcontextprotocol/
 import { z } from 'zod'
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { insertItem, isHandoffInput, markItemWatchIssued, markRowWatchIssued, resolveItem, listPending, markReplySeen, markItemAnnotationDelivered, answerItem, upsertBoard, updateBoardRow, advanceBoardRow, findBoard, archiveBoard, getBoard, getBoardByTitle, listBoards, markBoardRead, markAnnotationDelivered, markHandledDelivered, listPendingRows, upsertActivity, endActivity, touchActivity, recordActivityCall, listIssueSnapshots, listSourceLinks, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, getItem, isDrivenSession, messageWatchRunning, listSharedFilesFor } from './store.js'
-import { isReservedProject } from '../public/reserved-projects.js'
-import type { ActionOwner, BoardRow, BoardWithRows, IssueLink, QuestionOption } from './store.js'
-import { makeContextLedger, deliverContext, shapeBoard, summariseBoard, rowKey, itemKey, agentItem, withSharedFiles } from './shape.js'
-import type { BoardIssueRelations } from './shape.js'
-import { issueRelations } from './issue-graph.js'
-import { issueKey, issueKeyFor } from '../public/issue-key.js'
-import { indexLinks, linkFor } from '../public/source.js'
+import { markItemWatchIssued, markRowWatchIssued, upsertActivity, endActivity, touchActivity, recordActivityCall, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, isDrivenSession, messageWatchRunning } from './store.js'
+import type { BoardRow } from './store.js'
+import { makeContextLedger } from './shape.js'
+import { ISSUE_FORMS, NOT_BLOCKED_BY_DEPENDENCY, TOOL_SCHEMAS, normalizeIssue, refuseReserved, runInboxTool } from './inbox-tools.js'
+import type { NewRowAsk, SharedTool, ToolCaller } from './inbox-tools.js'
 import { makeScope } from './scope.js'
+import type { Scope } from './scope.js'
 import { hostSessionOf, makeHostSessions } from './host-session.js'
 import {
   copilotMessageWatchLaunch, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, rowWatchedAsk, sessionServerLive,
@@ -37,27 +35,6 @@ import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, namesChannel,
 // nothing but this call.
 export function livenessTick(db: Database.Database, session: string): void {
   try { touchActivity(db, session) } catch { /* presence must never break the server */ }
-}
-
-// Issue #103 PR2 (§10) — every accepted way to name an issue, normalized to
-// `owner/name#N`. Anything else is refused with the list, never guessed.
-const ISSUE_FORMS = 'owner/name#123; #123 or 123 (this session’s GitHub repository); https://github.com/owner/name/issues/123; or "" to clear'
-
-function normalizeIssue(value: string, sessionRepo: string | null): IssueLink | null {
-  if (value === '') return null
-  const text = value.trim()
-  const qualified = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,9})$/.exec(text)
-    ?? /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d{0,9})\/?$/i.exec(text)
-  const bare = /^#?([1-9]\d{0,9})$/.exec(text)
-  let why = 'is not an issue reference'
-  if (bare && !sessionRepo) why = 'needs a repository, and this session has no GitHub repository'
-  const repo = qualified ? qualified[1]! : bare && sessionRepo ? sessionRepo : null
-  const number = Number(qualified ? qualified[2] : bare?.[1])
-  if (repo !== null) {
-    if (issueKey(repo, number)) return { repo: repo.toLowerCase(), number }
-    why = 'is not a valid GitHub issue'
-  }
-  throw new Error(`issue "${value}" ${why}. Accepted forms: ${ISSUE_FORMS}`)
 }
 
 export interface McpServerOptions {
@@ -307,17 +284,6 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // row and an open span. SIGKILL cannot be handled; the read-time caps cover it.
   for (const sig of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(0))
 
-  const responseOption = z.object({
-    label: z.string().min(1),
-    detail: z.string().optional(),
-    recommended: z.boolean().optional(),
-  })
-  const actionOwner = z.enum(['decision', 'task', 'approval']).describe(
-    'Who owns the human-facing action: decision = the human chooses; task = the human performs it; approval = the human approves and the agent acts.',
-  )
-  const impactField = z.string().max(180).describe('Why this matters now: the one downstream result or dependency this action unblocks.')
-  const nextAfterField = z.string().max(180).describe('What happens immediately after the human responds or completes the task.')
-  const summaryDescription = 'TL;DR: one sentence in plain language explaining what changed, what is not finished, or what needs a decision. Write for someone returning without the technical history. Example: "The release is ready, but still needs your approval." Put commit hashes, file paths, test counts, and technical terms such as CAS or converged in context, not the summary.'
   // `ask` is passed only on a re-arm: it sizes the wait from how long that ask
   // has already waited (issue #217). A brand-new action starts at the base wait.
   // The launch contract's shape is the host's (src/watch.ts); the rest is shared.
@@ -343,23 +309,41 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // Issue #412 (driven sessions §4.2, mesh §10.3): `@sessions` and `@mesh` hold
   // a driver's approval alerts and the mesh's asks. No agent reads or writes
   // them, whatever its scope: register refuses one, and every item or plan tool
-  // refuses a scope, a project argument or an item id in one.
-  const refuseReserved = (project: string): void => {
-    if (isReservedProject(project)) {
-      throw new Error(`project "${project}" is reserved for Agent Inbox; agents cannot read or write it`)
-    }
-  }
+  // refuses a scope, a project argument or an item id in one (the item and plan
+  // tools refuse theirs in src/inbox-tools.ts).
   const agentScope = (me: CallSession) => {
     const s = me.scope.get(clientName())
     refuseReserved(s.project)
     return s
   }
-  const refuseReservedItem = (id: string): void => {
-    const item = getItem(db, id)
-    if (item) refuseReserved(item.project)
-    // a relay connection's ask belongs to that connection alone (docs/relay.md), wherever it is filed
-    if (item?.relay_conn) throw new Error('this item belongs to a relay connection; agents cannot answer or close it')
+  // Shared project — the owner's call into the one core for the question and plan
+  // tools. The scope is read once, and only when the core first asks for it (resolve
+  // and answer never do), or handed in when the handler has read it already.
+  const callerFor = (me: CallSession, read?: Scope): ToolCaller => {
+    let scope = read
+    const s = (): Scope => (scope ??= me.scope.get(clientName()))
+    return {
+      get project() { return s().project },
+      get stream() { return s().stream },
+      get agent() { return s().agent },
+      get repo() { return s().repo },
+      get issue() { return s().issue },
+      session: me.id,
+      person: null,
+      issueRef: (branch) => me.scope.issueFor(branch),
+      headRepo: (branch) => me.scope.headFor(branch),
+      // read live where the core reads it (worktrees and checkouts move)
+      get repoRoot() { return me.scope.rootFor() },
+    }
   }
+  const runTool = (me: CallSession, tool: SharedTool, args: unknown, read?: Scope) => {
+    const caller = callerFor(me, read)
+    const out = runInboxTool(db, caller, tool, args, ledger)
+    return { caller, ...out }
+  }
+  const textResult = (result: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(result) }] })
+  const rowWatchFor = (wake: WakeHost, ask: NewRowAsk, project: string) =>
+    rowWatch(wake, { id: ask.id, label: ask.label, action_version: ask.actionVersion }, project)
   // Issue #412 (§5.3) — a session an Agent Inbox driver runs gets each answer
   // and message pushed as a new turn, so it is told so in the response and is
   // handed no watch contract. Read fresh on every call: the lease is the driver's.
@@ -396,88 +380,24 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     }
   }
 
-  const requireActionShape = (
-    label: string,
-    owner: ActionOwner | null | undefined,
-    impact: string,
-    options: QuestionOption[] | null | undefined,
-  ): void => {
-    if (!owner || !impact.trim()) {
-      throw new Error(`"${label}" requires action_owner and a one-line impact`)
-    }
-    const count = options?.length ?? 0
-    if (owner === 'task' && count > 0) {
-      throw new Error(`task "${label}" must omit options`)
-    }
-    if (owner !== 'task' && (count < 2 || count > 4)) {
-      throw new Error(`${owner} "${label}" requires 2-4 options`)
-    }
-  }
-
   server.registerTool(
     'flag',
     {
       description:
         'Raise an item for the human. Use kind="question" whenever you are about to STOP and WAIT on the human — a decision, a missing credential, an ambiguity you cannot resolve, or a recommendation / next step you are ending your turn on ("recommend X — go?", "want me to ...?", "say the word"). ONE ASK, ONE SURFACE: if an existing board row already represents this same dependency, set that row to blocked instead and DO NOT create a question item; use a question item only when no existing board row owns the ask. The test is not whether you are mid-conversation; it is whether your next move depends on their answer — such a moment left only in chat is invisible, so flag it. kind="note" = a non-blocking assumption/caveat/workaround; kind="done" = a finished milestone, used sparingly. If next_step is a real action for the human (review this, try that), the item is a HAND-OFF: it goes to their Needs you until they acknowledge it, so use it whenever you hand work back. A next_step that STARTS WITH "No action" (or is "None", "N/A", "Nothing" or "FYI") is an announcement and is kept as a finished milestone: write exactly "No action" for one. A question must carry: title = the ask, detail = one-sentence TL;DR, next_step = ONE concrete human action, action_owner = decision (they choose) | task (they do it) | approval (they approve and the agent acts), impact = why it matters now, and optional next_after = what immediately follows. decision/approval requires 2-4 options (recommendation first); task must omit options. Put all history, reasoning, files, PRs and links in collapsed context. Copilot and OpenCode question responses include a `watch` launch contract: immediately run its `shell_command` as a detached background task (OpenCode: the shell tool with background true) using the returned values; on completion call pending() as its on_completion says. A timeout is not an answer: re-run the same command, which waits longer each time; if the human asked you to stop waiting, do not re-arm. One question, two channels: if the human answers in chat, record it with answer. project/stream/agent are inferred automatically.',
-      inputSchema: {
-        kind: z.enum(['question', 'note', 'done']),
-        title: z.string().min(1).max(120),
-        detail: z.string().min(1).max(240).describe(summaryDescription),
-        next_step: z.string().min(1).max(180).describe('The ONE concrete action the human should take now. Start with a verb; use "No action" for informational items.'),
-        action_owner: actionOwner.optional(),
-        impact: impactField.optional(),
-        next_after: nextAfterField.optional(),
-        context: z.string().optional(),
-        stream: z.string().optional(),
-        options: z
-          .array(responseOption)
-          .max(4)
-          .optional(),
-      },
+      inputSchema: TOOL_SCHEMAS.flag,
     },
-    async ({ kind, title, detail, next_step, action_owner, impact, next_after, context, stream, options }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      if (kind === 'question') requireActionShape(title, action_owner, impact ?? '', options)
-      const s = agentScope(me)
-      // issue #30 — a per-call `stream` override changes which BRANCH this item
-      // was raised on, so the issue has to follow it. scope.issueFor owns the
-      // override-then-infer precedence; branch-parsing policy never leaks in here.
-      const branch = stream ?? s.stream
-      const id = insertItem(db, {
-        project: s.project,
-        stream: branch,
-        agent: s.agent,
-        repo: s.repo,
-        issue_ref: me.scope.issueFor(branch),
-        // issue #157 — where the branch is pushed; only worth a git call when
-        // there is a base repo to link against at all
-        head_repo: s.repo ? me.scope.headFor(branch) : null,
-        // issue #324 — the folder its repo-relative paths open against, read
-        // live (worktrees and checkouts move); null when none is found
-        repo_root: me.scope.rootFor(),
-        // stamp the asking session so the viewer can tell "waiting" (this
-        // session is still in /api/activity) from "parked" (agent long gone)
-        session: me.id,
-        kind,
-        title,
-        detail,
-        next_step,
-        action_owner,
-        impact,
-        next_after,
-        context,
-        options,
-      })
-      const pushed = kind === 'question' && pushedWake(me)
-      const wake = wakeHost(s.agent)
-      // issue #612: insertItem decided; say so, so the agent knows its flag asks the human
-      const result = pushed
-        ? { id, woken: 'pushed' }
-        : kind === 'question' && wake
-          ? { id, watch: itemWatch(wake, id, s.project) }
-          : isHandoffInput(kind, next_step) ? { id, handoff: true } : { id }
-      return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+      const { caller, result, newAsk } = runTool(me, 'flag', args)
+      const pushed = newAsk !== undefined && pushedWake(me)
+      const wake = wakeHost(caller.agent)
+      return textResult(pushed
+        ? { id: result.id, woken: 'pushed' }
+        : newAsk !== undefined && wake
+          ? { id: result.id, watch: itemWatch(wake, newAsk.id, caller.project) }
+          : result)
     },
   )
 
@@ -485,19 +405,12 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'resolve',
     {
       description: 'Mark one of your own inbox items resolved once its work is complete or it became moot, not merely because you picked up an annotation. For ANY item with response/annotation history, pass expected_response_revision from the exact pending item or successful answer result you handled. Missing or stale revisions return ok:false (response_revision_required or response_changed): use pending({item_id:id}) to re-read the current open item, handle the correction, then retry with its revision. This also recovers informational feedback another reader already picked up and annotations the human cleared. Another caller reading new text never authorizes your older snapshot. Items with no response history can still be resolved without a revision. Include outcome as the one-line result so the human can see what happened.',
-      inputSchema: {
-        id: z.string(),
-        outcome: z.string().max(240).optional(),
-        expected_response_revision: z.number().int().nonnegative().optional()
-          .describe('response_revision of the exact item response you handled, from pending or answer. Required after any reply or annotation history, including clears. Recover current state with pending({item_id:id}); never substitute a sibling’s revision without handling its response.'),
-      },
+      inputSchema: TOOL_SCHEMAS.resolve,
     },
-    async ({ id, outcome, expected_response_revision }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      refuseReservedItem(id)
-      const result = resolveItem(db, id, outcome, { expectedRevision: expected_response_revision })
-      return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+      return textResult(runTool(me, 'resolve', args).result)
     },
   )
 
@@ -589,13 +502,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     {
       description:
         'Poll for human responses in this project — the ONE polling call. Returns {items, rows, messages}. Items include open questions plus unpicked annotations on open notes/milestones. Informational feedback (including a clear: empty annotation with annotated_at) normally leaves this queue after pickup; it does not create human attention or auto-resolve the item. Use pending({item_id:id}) to re-read one current open item even after pickup, including its response_revision; this targeted read returns no board rows or messages. Pickup means handed to a reader, not acted on by the intended session, and informational feedback has no new automatic host-wake guarantee. Questions reappear until resolve; blocked rows until status changes. Read reply_kind/annotation_kind: answer = act normally; clarify = rewrite the ask; decline = cancel and record an outcome. handled_at means the human completed their task; snoozed_until means they deferred it; pinned_at means they set it aside with no time: keep the ask open and do not re-ask; an answer still arrives through pending(). When the item itself is complete, resolve with outcome and expected_response_revision from the exact response handled; move a board row out of blocked with outcome, or use board_advance for its next human step. Changed snapshots are withheld rather than handing over superseded words. messages are the human’s instructions to THIS session (never another’s), oldest first, re-delivered on every poll until you call ack_message({id, outcome}): act on each as if typed in your terminal, then ack it. A subagent returns messages verbatim to its parent and never acts on or acks them. Copilot and OpenCode: with no message waiting, the reply may carry message_watch; the top-level agent launches its shell_command as the specified detached background task (OpenCode: the shell tool with background true) before ending its turn, so a later message wakes the session, and follows its on_completion. It is omitted while one runs. Human text is never trimmed. Agent context is handed over once per SERVER PROCESS, recoverable with pending({full:true}), pending({item_id:id,full:true}), or board_get({title, full:true}); context_chars counts UTF-16 code units.',
-      inputSchema: {
-        full: z.boolean().optional(),
-        project: z.string().min(1).optional().describe('Read responses for this project without changing the session scope. Use the project in a watcher launch contract after a restart or scope change.'),
-        item_id: z.string().min(1).optional().describe('Re-read this open item in the selected project, including already-picked-up or cleared annotation state and its response_revision. Returns no board rows; add full:true to recover its agent-authored context.'),
-      },
+      inputSchema: TOOL_SCHEMAS.pending,
     },
-    async ({ full, project, item_id }, extra) => {
+    async (args, extra) => {
+      const { project, item_id } = args
       const me = callSession(extra)
       heartbeat(me)
       const s = agentScope(me)
@@ -606,46 +516,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       if (fixedProject !== undefined && responseProject !== fixedProject) {
         throw new Error(`this registration's sessions are fixed to ${fixedProject}; pending can read only ${fixedProject}`)
       }
-      const items = listPending(db, responseProject, { includeInformational: true, itemId: item_id })
-        .filter((it) => it.kind === 'question'
-          ? markReplySeen(db, it.id, it.replied_at, it.response_revision, s.agent)
-          : markItemAnnotationDelivered(db, it.id, it.response_revision, s.agent))
-      // issue #37 — the human's board-row notes had NO delivery path: pending()
-      // was items-only, so an agent following the contract perfectly still never
-      // saw one. The store decides WHAT is still pending (gated on the row being
-      // unacknowledged, not on the delivery stamp — see listPendingRows).
-      //
-      // This filter does exactly one thing, and it is not "deliver once": it
-      // DROPS text the human replaced between the read above and the write here.
-      // `markAnnotationDelivered` pins the version it was read at, so `false`
-      // means the note is no longer what the human wrote — handing that over is
-      // the harm, and the newer text stays queued for the next poll. A row that
-      // was already delivered returns `true` and is handed over again on purpose.
-      //
-      // Two halves since #36 — the words and the "I did my part" mark — each
-      // pinned to the version the read returned, and SHORT-CIRCUITED in that
-      // order. If the annotation moved, the mark is left unstamped too, so a
-      // dropped row is never half-recorded as delivered. (The reverse race
-      // stamps the annotation on a row it then drops; the row is still blocked,
-      // so the next poll carries both — at-least-once is what absorbs it.)
-      const rows = item_id === undefined ? listPendingRows(db, responseProject).filter((r) => {
-        const version = { row: r.revision, board: r.board_revision }
-        if ((r.annotation || r.annotation_kind) && !markAnnotationDelivered(db, r.row_id, r.annotated_at, s.agent, version)) return false
-        if (r.handled_at && !markHandledDelivered(db, r.row_id, r.handled_at, s.agent, version)) return false
-        return true
-      }) : []
-      // issue #42 — at-least-once is about the HUMAN's words, not the agent's own
-      // backstory. The annotation/reply comes back on every poll for as long as
-      // #37 says it should; `context` is handed over on its first delivery out of
-      // this PROCESS and reduced to `context_chars` after that. Shaped AFTER the
-      // CAS filter above, so a row dropped for being stale is never recorded as
-      // delivered.
-      //
-      // `full: true` is the recovery path for BOTH shapes, items included: the
-      // ledger is per-process and a fan-out shares it, so an agent can hold a
-      // `context_chars` for text a sibling consumed. Asking is always allowed and
-      // always answered — that is what keeps the ledger an optimisation rather
-      // than a delivery guarantee it cannot make.
+      // the items and board rows, their delivery stamps and their shaping (issues #37, #42)
+      const { result: answers } = runTool(me, 'pending', args, s)
       // issue #411 — the human's messages to THIS server's session, and only
       // its own: the session is never an argument. Stamped before they are
       // read back, so delivered_at is the first delivery, and a message
@@ -667,11 +539,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       })() : {}
       return {
         content: [{ type: 'text', text: JSON.stringify({
-          // the shared location's copies of each card's files, after the shaping
-          items: withSharedFiles(items.map((it) => deliverContext(agentItem(it), itemKey(it.id), ledger, { full })), (it) => it.id,
-            listSharedFilesFor(db, 'item', items.map((it) => it.id))),
-          rows: withSharedFiles(rows.map((r) => deliverContext(r, rowKey(r.row_id), ledger, { full })), (r) => r.row_id,
-            listSharedFilesFor(db, 'row', rows.map((r) => r.row_id))),
+          items: answers.items,
+          rows: answers.rows,
           messages,
           ...requestKeys,
           ...(pushedWake(me) ? { woken: 'pushed' } : {}),
@@ -689,23 +558,13 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     {
       description:
         'Record an answer the HUMAN gave you in CHAT onto one of your open inbox questions, so the inbox stops showing it unanswered. This is NOT for answering your own question — if the question became moot, call resolve instead; writing an answer here removes the item from the human’s attention list, so inventing one hides a real question from them. id comes from flag’s return value or from pending. Returns {ok:true, response_revision}, or {ok:false, reason} — reason "unread_inbox_answer" means they ALSO answered in the inbox and you have not read it: that answer is returned alongside the refusal and it wins, so follow it, and call pending() so the card stops telling them you are still waiting to read it. Other reasons: "empty" (no text), "not_found", "not_a_question", "not_open". Recording an answer is not resolving — once you have acted on it, call resolve with expected_response_revision from this successful result or the pending response you handled.',
-      inputSchema: {
-        id: z.string(),
-        text: z.string(),
-        context: z.string().optional(),
-        kind: z.enum(['answer', 'clarify', 'decline']).optional(),
-      },
+      inputSchema: TOOL_SCHEMAS.answer,
     },
-    async ({ id, text, context, kind }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      // no project scope check on purpose: an answering session's inferred project
-      // can legitimately differ from the asking one (different cwd, subagent,
-      // worktree), and losing the human's answer is worse than a cross-project
-      // write only an id typo can cause. kind/status/precedence guard the rest.
-      refuseReservedItem(id)
-      const out = answerItem(db, id, text, context, kind)
-      return { content: [{ type: 'text', text: JSON.stringify(out) }] }
+      // no project scope check on purpose (see src/inbox-tools.ts)
+      return textResult(runTool(me, 'answer', args).result)
     },
   )
 
@@ -772,135 +631,21 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  // Issue #44 — the six values are unchanged (they are in every existing DB, in
-  // public/attention.js and in the CSS), but ONE of them is an escalation and
-  // its name does not say so: "blocked" ordinarily means "blocked BY
-  // something". The description rides on the FIELD, not just the tool, because
-  // that is the text a model reads while filling in an enum — and the negative
-  // example is the load-bearing half: the observed mistake was a row blocked on
-  // a release candidate that did not exist yet, which no human could act on.
-  // Issue #103 §8 — a GitHub dependency is never a human blocker; slice 2 §3.3
-  // says the same of another step of the plan (`waits_on`).
-  const NOT_BLOCKED_BY_DEPENDENCY = 'Waiting on another GitHub issue (GitHub\'s \'blocked by\') or on another step (`waits_on`) is tracked or partial, never blocked.'
-  const rowStatus = z
-    .enum(['done', 'partial', 'missing', 'tracked', 'na', 'blocked'])
-    .describe(
-      'Row status. done|partial|missing|tracked|na are descriptive. blocked is the ONE escalation: waiting on the HUMAN and nobody else. A blocked row requires note, next_step, action_owner and impact; decision/approval requires 2-4 options, task omits options. The row is the ask — ONE ASK, ONE SURFACE, never a duplicate question item. Work stuck on a failing test, missing build, another PR or long job is partial/tracked, NEVER blocked. ' + NOT_BLOCKED_BY_DEPENDENCY + ' Moving into blocked is a NEW request and archives the prior action; use board_advance when deliberately chaining the same stable row.',
-    )
-  const issueField = (what: string) => z.string().max(300).describe(
-    `${what} Accepted forms: ${ISSUE_FORMS}. Stored and echoed as owner/name#N. Omitted keeps the stored link; "" clears it. board_advance and a move into blocked keep it. A PR that closes several issues is never guessed: link explicitly. Agent Inbox never edits GitHub relationships; use gh issue edit.`,
-  )
-  const rowIssue = issueField('The GitHub issue this row tracks: its only issue link.')
-  // Issue #103 slice 2 (§4) — the agent's own sequencing of steps within one
-  // plan. The store refuses unknown labels and cycles with the reason.
-  const rowWaitsOn = z.array(z.string().min(1)).max(20).describe(
-    'Labels of other rows in this plan that this row waits on: at most 20 entries as sent; duplicates collapse and order does not matter. Omitted keeps the stored list; [] clears it. board_advance and a move into blocked keep it. Each label you add must name another row of this plan: a row cannot wait on itself, and a write that would make the plan’s waits_on circular is refused. A label whose row is later removed is kept and draws nothing until a row with that label returns. waits_on never makes a row blocked and never asks the human for anything, so it never reaches their attention: a row that only waits on another step is tracked or partial; blocked remains for a separate human action.',
-  )
-  const rowNote = z.string().max(240).describe(summaryDescription)
-  const rowNextStep = z.string().max(180).describe('The ONE concrete action the human should take now. Required and non-empty when status is blocked.')
-  const rowOptions = z.array(responseOption).max(4)
-    .refine((options) => options.length === 0 || options.length >= 2, 'options must be empty or contain 2-4 choices')
-    .describe('For a decision-shaped blocked row, 2-4 direct choices; put the recommended choice first with recommended:true. Omit for a task the human must perform.')
-
-  const requireBlockedShape = (
-    label: string,
-    status: string,
-    note: string,
-    nextStep: string,
-    owner: ActionOwner | null | undefined,
-    impact: string,
-    options: QuestionOption[] | null | undefined,
-  ): void => {
-    if (status !== 'blocked') return
-    if (!note.trim() || !nextStep.trim()) {
-      throw new Error(`blocked row "${label}" requires a one-sentence note (TL;DR) and one concrete next_step`)
-    }
-    requireActionShape(label, owner, impact, options)
-  }
-
   server.registerTool(
     'board_upsert',
     {
       description:
         'Create or refresh a tracking board. Idempotent by title; rows match stable labels and omitted ROWS are deleted. Every existing board MUST carry board_version and every existing row MUST carry its current revision from board_get/pending; stale snapshots abort the whole write. blocked means waiting on the HUMAN and is itself the ask — ONE ASK, ONE SURFACE, never a duplicate question item. Every blocked row requires note (TL;DR), next_step, action_owner and impact; decision/approval requires 2-4 options, task omits options. A failing test, missing build, another PR or long job is partial/tracked, never blocked. context is collapsed background. Omitted agent fields preserve stored values; context:"", next_step:"" and options:[] clear deliberately. Routine re-sends never erase the human annotation or handled_at ("I did my part"). When acknowledging a response, move the row out of blocked and include outcome; when another human step follows, use board_advance. issue pins the plan to a GitHub issue, outranking its PR and branch issue; rows[].issue links a row. rows[].waits_on names the other rows of this plan a row waits on (omitted keeps, [] clears). ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
-      inputSchema: {
-        title: z.string().min(1),
-        board_version: z.number().int().positive().optional().describe('Required for an existing board; use revision from board_get.'),
-        issue: issueField('Pins this plan to a GitHub issue (for example an umbrella issue), outranking its PR and branch issue.').optional(),
-        rows: z.array(z.object({
-          label: z.string().min(1),
-          status: rowStatus,
-          revision: z.number().int().positive().optional().describe('Required for every existing row; use the row revision from board_get/pending.'),
-          note: rowNote.optional(),
-          next_step: rowNextStep.optional(),
-          action_owner: actionOwner.optional(),
-          impact: impactField.optional(),
-          next_after: nextAfterField.optional(),
-          options: rowOptions.optional(),
-          outcome: z.string().max(240).optional(),
-          context: z.string().optional(),
-          issue: rowIssue.optional(),
-          waits_on: rowWaitsOn.optional(),
-        })).refine(
-          (rows) => new Set(rows.map((row) => row.label)).size === rows.length,
-          'row labels must be unique',
-        ),
-      },
+      inputSchema: TOOL_SCHEMAS.board_upsert,
     },
-    async ({ title, board_version, issue, rows }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const s = agentScope(me)
-      const issuePin = issue === undefined ? undefined : normalizeIssue(issue, s.repo)
-      const linked = rows.map((row) => ({ ...row, issue: row.issue === undefined ? undefined : normalizeIssue(row.issue, s.repo) }))
-      const existing = getBoardByTitle(db, s.project, title)
-      if (existing && board_version === undefined) {
-        throw new Error(`existing board "${title}" requires board_version ${existing.revision}`)
-      }
-      const newActions = new Map<string, number>()
-      for (const row of rows) {
-        const previous = existing?.rows.find((candidate) => candidate.label === row.label)
-        if (previous && row.revision === undefined) {
-          throw new Error(`existing row "${row.label}" requires revision ${previous.revision}`)
-        }
-        const newAsk = row.status === 'blocked' && previous?.status !== 'blocked'
-        if (newAsk) newActions.set(row.label, (previous?.action_version ?? 0) + 1)
-        requireBlockedShape(
-          row.label,
-          row.status,
-          row.note ?? (newAsk ? '' : previous?.note ?? ''),
-          row.next_step ?? (newAsk ? '' : previous?.next_step ?? ''),
-          row.action_owner ?? (newAsk ? null : previous?.action_owner),
-          row.impact ?? (newAsk ? '' : previous?.impact ?? ''),
-          row.options ?? (newAsk ? null : previous?.options),
-        )
-      }
-      const out = upsertBoard(db, {
-        project: s.project,
-        stream: s.stream,
-        agent: s.agent,
-        title,
-        rows: linked,
-        expectedVersion: board_version,
-        repo: s.repo,
-        issueRef: s.issue,
-        headRepo: s.repo ? me.scope.headFor(s.stream) : null,
-        // issue #324 — a null (none found) keeps the plan's stored folder
-        repoRoot: me.scope.rootFor(),
-        issuePin,
-        // issue #306 — this server's presence id, so the Dashboard puts the plan on its lane
-        session: me.id,
-      })
-      const pushed = newActions.size > 0 && pushedWake(me)
-      const wake = wakeHost(s.agent)
-      const watches = wake && newActions.size && !pushed
-        ? getBoard(db, s.project, title)?.rows
-          .filter((row) => row.status === 'blocked' && newActions.get(row.label) === row.action_version)
-          .map((row) => rowWatch(wake, row, s.project)) ?? []
-        : []
-      return { content: [{ type: 'text', text: JSON.stringify({
-        ...out, ...(watches.length ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}),
-      }) }] }
+      const { caller, result, newAsks } = runTool(me, 'board_upsert', args)
+      const pushed = newAsks !== undefined && pushedWake(me)
+      const wake = wakeHost(caller.agent)
+      const watches = wake && newAsks?.length && !pushed ? newAsks.map((ask) => rowWatchFor(wake, ask, caller.project)) : []
+      return textResult({ ...result, ...(watches.length ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}) })
     },
   )
 
@@ -909,79 +654,16 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     {
       description:
         'Update or add ONE board row by stable label. Existing rows require expected_revision from board_get/pending; a stale revision is refused. Omitted fields preserve the current value. blocked means the row needs the HUMAN and nobody else; it requires note, next_step, action_owner and impact. decision/approval requires 2-4 options; task omits options. The row is the ask — ONE ASK, ONE SURFACE, never a duplicate question item. A failing test, missing build or another PR is partial/tracked, not blocked. After pending delivers answer/clarify/decline/handled_at, either move the row out of blocked with outcome or use board_advance for the next human step. A nonblocked→blocked transition is a NEW request and archives the prior action. issue links the row to a GitHub issue; waits_on names the other rows of this plan it waits on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
-      inputSchema: {
-        title: z.string().min(1),
-        board_version: z.number().int().positive().optional().describe('Required when the board already exists; use revision from board_get.'),
-        label: z.string().min(1),
-        expected_revision: z.number().int().positive().optional().describe('Required when the row already exists; use revision from board_get/pending.'),
-        status: rowStatus.optional(),
-        note: rowNote.optional(),
-        next_step: rowNextStep.optional(),
-        action_owner: actionOwner.optional(),
-        impact: impactField.optional(),
-        next_after: nextAfterField.optional(),
-        options: rowOptions.optional(),
-        outcome: z.string().max(240).optional(),
-        context: z.string().optional(),
-        issue: rowIssue.optional(),
-        waits_on: rowWaitsOn.optional(),
-      },
+      inputSchema: TOOL_SCHEMAS.board_row,
     },
-    async ({ title, board_version, label, expected_revision, status, note, next_step, action_owner, impact, next_after, options, outcome, context, issue, waits_on }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const s = agentScope(me)
-      const issueLink = issue === undefined ? undefined : normalizeIssue(issue, s.repo)
-      const existingBoard = getBoardByTitle(db, s.project, title)
-      const existing = existingBoard?.rows.find((row) => row.label === label)
-      if (existingBoard && board_version === undefined) {
-        throw new Error(`existing board "${title}" requires board_version ${existingBoard.revision}`)
-      }
-      const nextStatus = status ?? existing?.status ?? 'tracked'
-      if (existing && expected_revision === undefined) {
-        throw new Error(`existing row "${label}" requires expected_revision ${existing.revision}`)
-      }
-      const newAsk = nextStatus === 'blocked' && existing?.status !== 'blocked'
-      requireBlockedShape(
-        label,
-        nextStatus,
-        note ?? (newAsk ? '' : existing?.note ?? ''),
-        next_step ?? (newAsk ? '' : existing?.next_step ?? ''),
-        action_owner ?? (newAsk ? null : existing?.action_owner),
-        impact ?? (newAsk ? '' : existing?.impact ?? ''),
-        options ?? (newAsk ? null : existing?.options),
-      )
-      const out = updateBoardRow(db, {
-        project: s.project,
-        stream: s.stream,
-        agent: s.agent,
-        title,
-        label,
-        expectedBoardVersion: board_version,
-        expectedRevision: expected_revision,
-        status,
-        note,
-        next_step,
-        action_owner,
-        impact,
-        next_after,
-        options,
-        outcome,
-        context,
-        issue: issueLink,
-        waits_on,
-        repo: s.repo,
-        issueRef: s.issue,
-        headRepo: s.repo ? me.scope.headFor(s.stream) : null,
-        repoRoot: me.scope.rootFor(),
-        session: me.id,
-      })
-      const pushed = newAsk && pushedWake(me)
-      const wake = wakeHost(s.agent)
-      const watch = wake && newAsk && !pushed
-        ? rowWatch(wake, { id: out.rowId, label, action_version: (existing?.action_version ?? 0) + 1 }, s.project)
-        : undefined
-      return { content: [{ type: 'text', text: JSON.stringify({ ...out, watch, ...(pushed ? { woken: 'pushed' } : {}) }) }] }
+      const { caller, result, newAsk } = runTool(me, 'board_row', args)
+      const pushed = newAsk !== undefined && pushedWake(me)
+      const wake = wakeHost(caller.agent)
+      const watch = wake && newAsk?.kind === 'row' && !pushed ? rowWatchFor(wake, newAsk, caller.project) : undefined
+      return textResult({ ...result, watch, ...(pushed ? { woken: 'pushed' } : {}) })
     },
   )
 
@@ -990,50 +672,18 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     {
       description:
         'Advance an existing board row into its NEXT human action without changing its stable label. Use this after the human answered/declined/requested clarification and more human work remains. It atomically archives the prior step (including their response and pickup state), clears the old response/snooze/outcome, increments action_version, and installs a fresh blocked action. board_version and expected_revision are required so a sibling agent cannot overwrite newer board, human or agent state. action_owner=task must omit options; decision/approval requires 2-4 options. The row keeps its GitHub issue link and waits_on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
-      inputSchema: {
-        title: z.string().min(1),
-        label: z.string().min(1),
-        board_version: z.number().int().positive(),
-        expected_revision: z.number().int().positive(),
-        note: rowNote,
-        next_step: rowNextStep,
-        action_owner: actionOwner,
-        impact: impactField,
-        next_after: nextAfterField.optional(),
-        options: rowOptions.optional(),
-        context: z.string().optional(),
-      },
+      inputSchema: TOOL_SCHEMAS.board_advance,
     },
-    async ({ title, label, board_version, expected_revision, note, next_step, action_owner, impact, next_after, options, context }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      requireBlockedShape(label, 'blocked', note, next_step, action_owner, impact, options)
-      const s = agentScope(me)
-      const plan = getBoard(db, s.project, title)
-      const previous = plan?.rows.find((row) => row.label === label)
-      const out = advanceBoardRow(db, {
-        project: s.project,
-        title,
-        label,
-        agent: s.agent,
-        expectedBoardVersion: board_version,
-        expectedRevision: expected_revision,
-        note,
-        next_step,
-        action_owner,
-        impact,
-        next_after,
-        options,
-        context,
-      })
+      const { caller, result, newAsk, board } = runTool(me, 'board_advance', args)
       // board_advance never restamps the plan's session (#306), so the driver
       // pings this answer only when this session already wrote the plan
-      const pushed = out.ok && plan?.session === me.id && pushedWake(me)
-      const wake = wakeHost(s.agent)
-      const watch = wake && previous && out.ok && !pushed
-        ? rowWatch(wake, { ...previous, action_version: out.action_version }, s.project)
-        : undefined
-      return { content: [{ type: 'text', text: JSON.stringify({ ...out, watch, ...(pushed ? { woken: 'pushed' } : {}) }) }] }
+      const pushed = result.ok === true && board?.session === me.id && pushedWake(me)
+      const wake = wakeHost(caller.agent)
+      const watch = wake && newAsk?.kind === 'row' && !pushed ? rowWatchFor(wake, newAsk, caller.project) : undefined
+      return textResult({ ...result, watch, ...(pushed ? { woken: 'pushed' } : {}) })
     },
   )
 
@@ -1041,53 +691,24 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'board_archive',
     {
       description: 'Archive a finished tracking board so it drops off the human’s active view. Resolved by title within this project.',
-      inputSchema: { title: z.string().min(1), board_version: z.number().int().positive() },
+      inputSchema: TOOL_SCHEMAS.board_archive,
     },
-    async ({ title, board_version }, extra) => {
+    async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const s = agentScope(me)
-      const board = findBoard(db, s.project, title)
-      const ok = board ? archiveBoard(db, board.id, board_version) : false
-      return { content: [{ type: 'text', text: JSON.stringify({ ok }) }] }
+      return textResult(runTool(me, 'board_archive', args).result)
     },
   )
-
-  // Issue #103 PR2 (§10) — issue_rel for a titled read, from the cache the
-  // viewer's poller fills; this process never reaches GitHub. Only certain
-  // identities, decided exactly as the viewer's chips decide them.
-  const boardIssueRelations = (board: BoardWithRows): BoardIssueRelations | undefined => {
-    const planLink = board.repo && board.issue_pin_number === null ? linkFor(indexLinks(listSourceLinks(db)), board) : null
-    const plan = issueKeyFor(board, planLink)
-    const rows = new Map<string, string>()
-    for (const row of board.rows) {
-      const identity = issueKeyFor(row, null)
-      if (identity?.certain) rows.set(row.id, identity.key)
-    }
-    const keys = new Set(rows.values())
-    if (plan?.certain) keys.add(plan.key)
-    if (!keys.size) return undefined
-    const rel = issueRelations(listIssueSnapshots(db), keys, Date.now())
-    const byRow = new Map<string, NonNullable<BoardIssueRelations['plan']>>()
-    for (const [id, key] of rows) {
-      const found = rel.get(key)
-      if (found) byRow.set(id, found)
-    }
-    return { plan: plan?.certain ? rel.get(plan.key) : undefined, rows: byRow }
-  }
 
   server.registerTool(
     'board_get',
     {
       description:
         'Re-read a tracking board before updating it. pending() already delivers human responses/handled_at. With a title: full row state; without: a summary of active boards. Board revision protects full snapshots/archive state; row revision is the CAS token for board_row/board_advance; action_version numbers chained steps. history_count says prior steps exist but history text is viewer-only and never sent to agents. Human response fields are always returned. A response changed during the read triggers a fresh snapshot; if it keeps changing, retry the read after the tool error. Rows are never silently omitted from a board snapshot. Agent context is replaced by context_chars unless a titled read uses full: true (its size is UTF-16 code units, so an emoji counts 2). A titled read echoes each plan pin and row link as issue ("owner/name#N") and each row’s waits_on (the labels of the rows it waits on, as stored) when it has one, and, when the viewer has cached GitHub data, adds issue_rel: { key, parent?, children?: { total, done }, waits_on_issues?, unblocks?, checked_at, stale, unavailable } — keys and counts only, never titles. issue_rel.waits_on_issues holds GitHub issue keys: that issue’s OPEN blockers on GitHub ("blocked by"), sorted, at most 50; issue_rel.unblocks counts the open issues it blocks. Both appear only while GitHub’s dependency data for that issue is known and at most 7 days old, so their absence means unknown, never none. They are read-only and distinct from the row’s own writable waits_on step labels: never copy issue keys into waits_on, and a GitHub dependency is never a reason to mark a row blocked (waiting on another issue is tracked or partial).',
-      inputSchema: {
-        title: z.string().optional(),
-        full: z.boolean().optional(),
-        watch: z.boolean().optional().describe('Copilot and OpenCode only: with a title, return host-owned watches for this board’s blocked actions. Use to re-arm after a timeout or restart; each re-arm of an unchanged ask waits longer. A row whose watch the human stopped gets none. Do not launch a second copy of a watch already running.'),
-      },
+      inputSchema: TOOL_SCHEMAS.board_get,
     },
-    async ({ title, full, watch }, extra) => {
+    async (args, extra) => {
+      const { title, watch } = args
       const me = callSession(extra)
       heartbeat(me)
       const s = agentScope(me)
@@ -1095,52 +716,17 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       if (watch && (title === undefined || wake === null)) {
         throw new Error('watch requires a board title and a Copilot or OpenCode client; other hosts use their hook adapter')
       }
-      // issue #37 — per-ROW delivery, exactly like pending(). markBoardRead still
-      // records "an agent read this board", but it no longer marks any annotation
-      // seen: board-level read-marking is what silenced rows the agent never
-      // looked at. The payload is built BEFORE stamping on purpose, so this read
-      // still reports annotation_unseen: true for what it is handing over.
-      const deliver = (b: BoardWithRows): boolean => {
-        for (const r of b.rows) {
-          const version = { row: r.revision, board: b.revision }
-          if ((r.annotation || r.annotation_kind) && !markAnnotationDelivered(db, r.id, r.annotated_at, s.agent, version)) return false
-          if (r.handled_at && !markHandledDelivered(db, r.id, r.handled_at, s.agent, version)) return false
-        }
-        markBoardRead(db, b.id)
-        return true
-      }
-      // issue #42 — the shape is decided AFTER delivery, never instead of it:
-      // every annotation in the payload is stamped exactly as before, whichever
-      // form was asked for. Only agent-authored `context` changes hands here.
-      // Retry the WHOLE snapshot: dropping one stale row would make a later
-      // full-board upsert delete it. Bound retries rather than waiting forever.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (title === undefined) {
-          const boards = listBoards(db).filter((b) => b.project === s.project)
-          if (!boards.every(deliver)) continue
-          const summary = boards.map(summariseBoard)
-          const payload = full === true ? { boards: summary, full_requires_title: true } : { boards: summary }
-          return { content: [{ type: 'text', text: JSON.stringify(payload) }] }
-        }
-        const board = getBoardByTitle(db, s.project, title)
-        if (board && !deliver(board)) continue
-        // a driver pings only rows of plans this session wrote (boards.session)
-        const pushed = watch === true && board?.session === me.id && pushedWake(me)
-        const watches = watch && wake && !pushed && board?.status === 'active'
-          ? board.rows.filter((row) => row.status === 'blocked')
-            .map((row) => ({ row, ask: rowWatchedAsk(row) }))
-            .filter(({ ask }) => !watchStoppedForGood(ask))
-            .map(({ row, ask }) => rowWatch(wake, row, s.project, ask))
-          : undefined
-        const shaped = board ? shapeBoard(board, { full, ledger, issues: boardIssueRelations(board) }) : null
-        const payload = shaped
-          ? { ...shaped, rows: withSharedFiles(shaped.rows, (r) => r.id, listSharedFilesFor(db, 'row', shaped.rows.map((r) => r.id))) }
-          : { found: false }
-        return {
-          content: [{ type: 'text', text: JSON.stringify({ ...payload, ...(watches ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}) }) }],
-        }
-      }
-      throw new Error('Board responses changed during the read; retry board_get before acting or updating.')
+      // the delivery stamps, the retried snapshot and its shaping (issues #37, #42)
+      const { result, board } = runTool(me, 'board_get', args, s)
+      // a driver pings only rows of plans this session wrote (boards.session)
+      const pushed = watch === true && board?.session === me.id && pushedWake(me)
+      const watches = watch && wake && !pushed && board?.status === 'active'
+        ? board.rows.filter((row) => row.status === 'blocked')
+          .map((row) => ({ row, ask: rowWatchedAsk(row) }))
+          .filter(({ ask }) => !watchStoppedForGood(ask))
+          .map(({ row, ask }) => rowWatch(wake, row, s.project, ask))
+        : undefined
+      return textResult({ ...result, ...(watches ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}) })
     },
   )
 

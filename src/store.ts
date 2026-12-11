@@ -3622,6 +3622,11 @@ export interface PendingRow {
   action_version: number
   revision: number
   updated_at: string
+  // shared project — whose step this is and who answered it (NULL is the owner); the core
+  // reads them to name the people and does not hand them to the agent
+  person: string | null
+  annotation_by: string | null
+  handled_by: string | null
 }
 
 export function getActiveBoardRow(db: Database.Database, rowId: string): BoardRow | undefined {
@@ -3685,7 +3690,8 @@ export function listPendingRows(
               r.outcome AS outcome, r.outcome_at AS outcome_at,
               r.action_started_at AS action_started_at, r.action_version AS action_version,
               r.revision AS revision,
-              r.updated_at AS updated_at
+              r.updated_at AS updated_at,
+              r.person AS person, r.annotation_by AS annotation_by, r.handled_by AS handled_by
          FROM board_rows r JOIN boards b ON b.id = r.board_id
         WHERE b.project = ? AND b.status = 'active' AND r.person IS ?
           AND (r.snoozed_until > ?

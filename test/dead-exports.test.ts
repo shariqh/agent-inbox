@@ -274,7 +274,7 @@ describe('public/*.js and src/*.ts have no dead exports', () => {
     // …and the analyser rates real consumers alive rather than flagging everything
     expect(analysis.dead).not.toContain('esc.js:esc')
     expect(analysis.dead).not.toContain('store.ts:insertItem')
-    expect(analysis.dead.length).toBeLessThan(16)
+    expect(analysis.dead.length).toBeLessThan(11)
   })
 
   it('every export has a consumer that ships — an import or a call, not a word match', () => {

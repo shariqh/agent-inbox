@@ -5,7 +5,7 @@ import type { Item } from '../src/store.js'
 function item(p: Partial<Item>): Item {
   return {
     id: p.id ?? 'x', project: p.project ?? 'p', stream: p.stream ?? '', agent: p.agent ?? 'claude-code',
-    session: p.session ?? null,
+    session: p.session ?? null, person: p.person ?? null, reply_by: p.reply_by ?? null,
     kind: p.kind ?? 'note', title: p.title ?? 't', detail: p.detail ?? '', next_step: p.next_step ?? '',
     action_owner: p.action_owner ?? null, handoff: p.handoff ?? null, impact: p.impact ?? '', next_after: p.next_after ?? '',
     context: p.context ?? '', status: p.status ?? 'open',

@@ -50,6 +50,8 @@ function q(over: Partial<Item> = {}): Item {
     stream: 'main',
     agent: 'claude-code',
     session: null,
+    person: null,
+    reply_by: null,
     kind: 'question',
     title: 'which storage?',
     detail: '',

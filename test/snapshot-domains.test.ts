@@ -16,7 +16,7 @@ import {
   completeIssueRefresh, dismissItem, endActivity, getBoard, getItem, insertItem, markAnnotationDelivered,
   markBoardRead, markReplySeen, openDb, pinBoardRow, pinItem, readSnapshotState, recordActivityCall,
   recordIssueFailure, recordLinkFailure, releaseHookWatch, reopenProject, replyItem, resolveItem,
-  setSourcePreview, touchActivity, updateBoardRow, upsertActivity, upsertBoard, upsertIssueSnapshot,
+  setSourcePreview, touchActivity, updateBoardRow, upsertActivity, upsertBoard, upsertIssueSnapshot, upsertPerson,
   upsertSourceLink, sendSessionMessage, markMessageDelivered, ackMessage, withdrawSessionMessage,
   createLaunch, fileLaunchAsk, recordLaunchProgress, parkLaunch, endLaunch, requestLaunchStop,
   acknowledgeHandoff, adoptChatRequests, closeRequest, dropOrphanRequest, fileRequest, markAcksDelivered, openAgentRequest, openPromptRequest,
@@ -42,6 +42,7 @@ const UNREAD: Record<string, string> = {
   issue_refresh_claims: "the issue poller's leases (#103 PR1b): listIssueSnapshots never reads them",
   item_reply_intents: "replyItem's replay ledger (#322)",
   launch_asks: "which launch filed each @sessions approval (#412 step 3): its driver and Electron main read it, never a page",
+  people: "who is who in a shared project, and the owner's name: no snapshot reads it yet",
   shared_copies: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_links: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_location: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
@@ -58,20 +59,20 @@ const REVIEWED_COLUMNS: Record<string, string[]> = {
   items: [
     'action_agent', 'action_owner', 'agent', 'annotated_at', 'annotation', 'annotation_seen_at',
     'annotation_seen_by', 'context', 'created_at', 'detail', 'handoff', 'head_repo', 'id', 'impact', 'issue_ref', 'kind',
-    'next_after', 'next_step', 'options', 'outcome', 'outcome_at', 'pinned_at', 'project', 'relay_conn', 'replied_at',
-    'reply', 'reply_context', 'reply_kind', 'reply_seen_at', 'reply_source', 'repo', 'repo_root',
+    'next_after', 'next_step', 'options', 'outcome', 'outcome_at', 'person', 'pinned_at', 'project', 'relay_conn', 'replied_at',
+    'reply', 'reply_by', 'reply_context', 'reply_kind', 'reply_seen_at', 'reply_source', 'repo', 'repo_root',
     'resolved_at', 'response_revision', 'session', 'snoozed_until', 'status', 'stream', 'title', 'updated_at',
     'watch_issued_at', 'watch_stopped_at', 'watch_stopped_until',
   ],
   boards: [
     'agent', 'created_at', 'head_repo', 'id', 'issue_pin_number', 'issue_pin_repo', 'issue_ref', 'last_read_at',
-    'project', 'repo', 'repo_root', 'revision', 'session', 'status', 'stream', 'title', 'updated_at',
+    'person', 'project', 'repo', 'repo_root', 'revision', 'session', 'status', 'stream', 'title', 'updated_at',
   ],
   board_rows: [
     'action_agent', 'action_agent_version', 'action_owner', 'action_started_at', 'action_version', 'annotated_at',
-    'annotation', 'annotation_kind', 'annotation_seen_at', 'annotation_seen_by', 'board_id', 'context',
-    'created_at', 'handled_at', 'handled_seen_at', 'handled_seen_by', 'history', 'id', 'impact', 'issue_number',
-    'issue_repo', 'label', 'next_after', 'next_step', 'note', 'options', 'outcome', 'outcome_at', 'pinned_at',
+    'annotation', 'annotation_by', 'annotation_kind', 'annotation_seen_at', 'annotation_seen_by', 'board_id', 'context',
+    'created_at', 'handled_at', 'handled_by', 'handled_seen_at', 'handled_seen_by', 'history', 'id', 'impact', 'issue_number',
+    'issue_repo', 'label', 'next_after', 'next_step', 'note', 'options', 'outcome', 'outcome_at', 'person', 'pinned_at',
     'position', 'revision', 'snoozed_until', 'status', 'updated_at', 'waits_on', 'watch_issued_version',
     'watch_stopped_at', 'watch_stopped_until',
   ],
@@ -237,6 +238,8 @@ function seed(db: Hub): Fixture {
   claimHookWatch(db, 'host:1', 'token-1')
   claimIssueRefresh(db, { owner: 'viewer-1', queue: [{ repo: REPO, number: 125, checked_at: null }], limit: 1, leaseMs: 60_000, nowMs: clock })
   db.prepare(`INSERT INTO source_links (repo, branch, checked_at) VALUES (?, ?, ?)`).run(REPO, 'legacy', new Date(clock).toISOString())
+  // who is who: one person, so the table the snapshots never read has a row to write to
+  upsertPerson(db, 'friend@example.com', 'Friend')
   // the shared location: a project turned on, and a card naming two files
   chooseSharedProjects(db, { all: false, names: ['alpha'] })
   recordSharedCards(db, [{ kind: 'item', id: 'shared-card', project: 'alpha', links: [{ path: '/tmp/a.md', real_path: '/private/tmp/a.md' }, { path: '/tmp/b.md', real_path: '/private/tmp/b.md' }] }], new Date(clock).toISOString())

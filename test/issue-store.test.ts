@@ -90,9 +90,9 @@ describe('issue snapshot store (issue #103)', () => {
       // #217, #103 PR1b/PR2/slice 2, #253, #247, #324, #306, #411, #612, #612 (requests), #617 (where a session runs), #704 (a watcher's contract was issued), #705 (the host's session id) and the relay's connection append nullable columns of their own; every v1.3.1 column stays in place.
       const appended: Record<string, string[]> = {
         source_links_by_head: ['closing_refs'],
-        items: ['relay_conn', 'watch_stopped_at', 'watch_stopped_until', 'action_agent', 'watch_issued_at', 'pinned_at', 'repo_root', 'handoff'],
-        boards: ['issue_pin_repo', 'issue_pin_number', 'repo_root', 'session'],
-        board_rows: ['watch_stopped_at', 'watch_stopped_until', 'action_agent', 'action_agent_version', 'watch_issued_version', 'issue_repo', 'issue_number', 'pinned_at', 'waits_on'],
+        items: ['relay_conn', 'watch_stopped_at', 'watch_stopped_until', 'action_agent', 'watch_issued_at', 'pinned_at', 'repo_root', 'handoff', 'person', 'reply_by'],
+        boards: ['issue_pin_repo', 'issue_pin_number', 'repo_root', 'session', 'person'],
+        board_rows: ['watch_stopped_at', 'watch_stopped_until', 'action_agent', 'action_agent_version', 'watch_issued_version', 'issue_repo', 'issue_number', 'pinned_at', 'waits_on', 'person', 'annotation_by', 'handled_by'],
         activity: ['host_pid', 'server_pid', 'call_minute', 'call_counts', 'receives_messages', 'push_wake', 'host_turn_at', 'host_idle_at', 'host_tool_at', 'tracks_requests', 'machine', 'desk', 'pane', 'remote_session', 'host_session'],
       }
       const migrated = openDb(path)
@@ -100,7 +100,7 @@ describe('issue snapshot store (issue #103)', () => {
         // #297 adds the snapshot domain versions, kept by triggers
         // and #411 its session messages, #412 step 3 its launches, #612 its requests and the shared location its three
         expect(tables(migrated)).toEqual([
-          ...before.keys(), 'hook_watch_claims', 'issue_refresh_claims', 'issue_snapshots', 'launch_asks', 'launches', 'requests', 'session_messages',
+          ...before.keys(), 'hook_watch_claims', 'issue_refresh_claims', 'issue_snapshots', 'launch_asks', 'launches', 'people', 'requests', 'session_messages',
           'shared_copies', 'shared_links', 'shared_location', 'snapshot_domains',
         ].sort())
         for (const [name, shape] of before) {

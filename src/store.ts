@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -43,6 +43,13 @@ export interface Item {
   // agent or escalate a rail badge to red. Any future code that joins this
   // column against `activity` must know both spaces are here.
   session: string | null
+  // shared project — whose card this is: a `people.id`, or NULL for the owner
+  // (every card written before shared projects, and every card the owner's own
+  // agents write). Nothing reads it yet.
+  person: string | null
+  // shared project — who answered: a `people.id`, or NULL for the owner (and for
+  // an ask not yet answered). Nothing reads it yet.
+  reply_by: string | null
   kind: Kind
   title: string
   detail: string
@@ -119,6 +126,8 @@ export interface NewItem {
   stream: string
   agent: string
   session?: string
+  /** shared project: a `people.id`; null or omitted is the owner */
+  person?: string | null
   kind: Kind
   title: string
   detail?: string
@@ -906,11 +915,79 @@ function runMigrations(db: Database.Database): void {
   // every row an older driver writes: its INSERT never names it.
   ensureColumn(db, 'launches', 'chat_id', 'TEXT')
   migrateOptionalBudgets(db)
+  migratePeople(db)
   // #586 phase 2 — one chat, one launch: at most one running, parked, or stopped-with-its-session
   // launch per chat. A row with no chat_id is never in it, so no older driver's write can hit it.
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_launches_chat ON launches(chat_id) WHERE ${CHAT_HELD}`)
   // issue #297 — keep this last: its triggers name the columns added above
   migrateSnapshotDomains(db)
+}
+
+// Shared project — who is who. `people` holds each other person who writes into this
+// hub (and, in one reserved row, the owner's display name). The `person` columns say
+// whose a card, plan or step is, and `reply_by`, `annotation_by` and `handled_by` who
+// answered it. NULL is the owner, so every row written before this, and every row an
+// older server writes, is the owner's with nothing to backfill. The snapshot triggers
+// of items, boards and board_rows watch every column, so migrateSnapshotDomains
+// (which runs after this) picks these up with no change to SNAPSHOT_DOMAINS.
+function migratePeople(db: Database.Database): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS people (
+      id TEXT PRIMARY KEY,
+      login TEXT NOT NULL UNIQUE,
+      name TEXT,
+      updated_at TEXT NOT NULL
+    )`)
+  ensureColumn(db, 'items', 'person', 'TEXT')
+  ensureColumn(db, 'items', 'reply_by', 'TEXT')
+  ensureColumn(db, 'boards', 'person', 'TEXT')
+  ensureColumn(db, 'board_rows', 'person', 'TEXT')
+  ensureColumn(db, 'board_rows', 'annotation_by', 'TEXT')
+  ensureColumn(db, 'board_rows', 'handled_by', 'TEXT')
+}
+
+// The reserved row that keeps the owner's display name. A real login is an email or a
+// handle, never one that starts with `@`, so no person can take this row.
+const OWNER_PERSON_ID = 'owner'
+const OWNER_PERSON_LOGIN = '@owner'
+
+/**
+ * The id of the person with this login, made on first sight. The login is lowercased,
+ * so one person has one id however it is cased, and the id never changes. A null name
+ * keeps the name already stored; a name replaces it. A login that starts with `@` is
+ * refused: it could take the reserved owner row.
+ */
+export function upsertPerson(db: Database.Database, login: string, name: string | null): string {
+  const key = login.toLowerCase()
+  if (key === '' || key.startsWith('@')) throw new Error(`not a person's login: ${JSON.stringify(login)}`)
+  return db.transaction((): string => {
+    const now = new Date().toISOString()
+    const found = db.prepare(`SELECT id FROM people WHERE login = ?`).get(key) as { id: string } | undefined
+    if (found) {
+      db.prepare(`UPDATE people SET name = COALESCE(?, name), updated_at = ? WHERE id = ?`).run(name, now, found.id)
+      return found.id
+    }
+    const id = `p_${randomBytes(8).toString('hex')}`
+    db.prepare(`INSERT INTO people (id, login, name, updated_at) VALUES (?, ?, ?, ?)`).run(id, key, name, now)
+    return id
+  }).immediate()
+}
+
+/** Every person but the owner, oldest first. */
+export function listPeople(db: Database.Database): Array<{ id: string; name: string | null }> {
+  return db.prepare(`SELECT id, name FROM people WHERE id <> ? ORDER BY rowid`).all(OWNER_PERSON_ID) as Array<{ id: string; name: string | null }>
+}
+
+/** A person's display name: null id is the owner. Null when none is stored. */
+export function personName(db: Database.Database, id: string | null): string | null {
+  const row = db.prepare(`SELECT name FROM people WHERE id = ?`).get(id ?? OWNER_PERSON_ID) as { name: string | null } | undefined
+  return row?.name ?? null
+}
+
+/** Store the owner's display name (null forgets it). */
+export function setOwnerName(db: Database.Database, name: string | null): void {
+  db.prepare(`INSERT INTO people (id, login, name, updated_at) VALUES (?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`)
+    .run(OWNER_PERSON_ID, OWNER_PERSON_LOGIN, name, new Date().toISOString())
 }
 
 // Issue #479 — a launch's budgets are optional: NULL is no limit for that
@@ -1257,11 +1334,11 @@ function insertItemRow(db: Database.Database, item: NewItem, handoff: boolean): 
   const now = new Date().toISOString()
   db.prepare(
     `INSERT INTO items (
-       id, project, stream, agent, action_agent, session, kind, title, detail, next_step,
+       id, project, stream, agent, action_agent, session, person, kind, title, detail, next_step,
        action_owner, handoff, impact, next_after, context, options, repo, issue_ref, head_repo, repo_root,
        relay_conn, status, created_at, updated_at)
      VALUES (
-       @id, @project, @stream, @agent, @agent, @session, @kind, @title, @detail, @next_step,
+       @id, @project, @stream, @agent, @agent, @session, @person, @kind, @title, @detail, @next_step,
        @action_owner, @handoff, @impact, @next_after, @context, @options, @repo, @issue_ref, @head_repo, @repo_root,
        @relay_conn, 'open', @created_at, @updated_at)`,
   ).run({
@@ -1270,6 +1347,7 @@ function insertItemRow(db: Database.Database, item: NewItem, handoff: boolean): 
     stream: item.stream,
     agent: item.agent,
     session: item.session ?? null,
+    person: item.person ?? null,
     kind: item.kind,
     title: item.title,
     detail: item.detail ?? '',
@@ -2026,6 +2104,9 @@ export interface Board {
   // branch issue (§4.2). Repository lowercased; both null when unpinned.
   issue_pin_repo: string | null
   issue_pin_number: number | null
+  // shared project — whose plan this is: a `people.id`, or NULL for the owner.
+  // Set when the plan is made and never moved by a later write.
+  person: string | null
   created_at: string
   updated_at: string
   last_read_at: string | null
@@ -2050,6 +2131,11 @@ export interface BoardRow {
   // stays blocked until an agent flips its status, which is the acknowledgement.
   annotation_seen_at: string | null
   annotation_seen_by: string | null
+  // shared project — whose step this is, and who wrote its annotation and who marked
+  // it handled: each a `people.id`, or NULL for the owner. Nothing reads them yet.
+  person: string | null
+  annotation_by: string | null
+  handled_by: string | null
   // issue #36 — the human's OTHER answer on a blocked row: not words, but "I went
   // and did my part". Deliberately NOT called done: `status: 'done'` is the
   // AGENT's assertion that the row's work is finished, and only an agent may set
@@ -2107,6 +2193,7 @@ const ROW_COLUMNS = `
   context, annotation, annotation_kind, annotated_at, annotation_seen_at,
   annotation_seen_by, handled_at, handled_seen_at, handled_seen_by, snoozed_until,
   pinned_at, watch_stopped_at, watch_stopped_until, action_agent, watch_issued_version, issue_repo, issue_number,
+  person, annotation_by, handled_by,
   waits_on, outcome, outcome_at, created_at, updated_at, action_started_at, action_version,
   revision, history, position`
 
@@ -2383,6 +2470,8 @@ interface UpsertBoardInput {
   session?: string | null
   /** issue #103 PR2: omitted keeps the stored pin; null clears it */
   issuePin?: IssueLink | null
+  /** shared project: a `people.id`; null or omitted is the owner. Used when the plan is made and for rows added later; never moves an existing plan */
+  person?: string | null
 }
 
 export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { boardId: string; rowCount: number } {
@@ -2494,8 +2583,8 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
             id, board_id, label, status, note, next_step, action_owner, impact,
             next_after, options, context, outcome, outcome_at, created_at,
             updated_at, action_started_at, action_version, action_agent, action_agent_version,
-            revision, history, position, issue_repo, issue_number, waits_on)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 1, '[]', ?, ?, ?, ?)`)
+            revision, history, position, issue_repo, issue_number, waits_on, person)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 1, '[]', ?, ?, ?, ?, ?)`)
           .run(
             randomUUID(),
             boardId,
@@ -2518,6 +2607,7 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
             issue.repo,
             issue.number,
             waitsOnColumn(waits.get(r.label)),
+            inp.person ?? null,
           )
       }
     })
@@ -2564,6 +2654,8 @@ interface UpdateRowInput {
   issue?: IssueLink | null
   /** issue #103 slice 2: labels of other rows of this plan; omitted keeps, [] clears */
   waits_on?: string[]
+  /** shared project: a `people.id`; null or omitted is the owner. Used when the plan is made and for a row added now; never moves an existing plan or row */
+  person?: string | null
 }
 
 type RowTextColumn = 'note' | 'next_step' | 'impact' | 'next_after' | 'context'
@@ -2826,8 +2918,8 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
         id, board_id, label, status, note, next_step, action_owner, impact,
         next_after, options, context, outcome, outcome_at, created_at, updated_at,
         action_started_at, action_version, action_agent, action_agent_version, revision, history, position,
-        issue_repo, issue_number, waits_on)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 1, '[]', ?, ?, ?, ?)`)
+        issue_repo, issue_number, waits_on, person)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 1, '[]', ?, ?, ?, ?, ?)`)
       .run(
         rowId,
         boardId,
@@ -2850,6 +2942,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
         issue?.repo ?? null,
         issue?.number ?? null,
         waitsOnColumn(waits),
+        inp.person ?? null,
       )
     if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
     syncBoardStatus(db, boardId)
@@ -2882,6 +2975,7 @@ function ensureBoard(
     project: string; stream: string; agent: string; title: string
     repo?: string | null; issueRef?: number | null; headRepo?: string | null; repoRoot?: string | null
     session?: string | null
+    person?: string | null
   },
   now: string,
 ): string {
@@ -2926,8 +3020,8 @@ function ensureBoard(
     return board.id
   }
   const boardId = randomUUID()
-  db.prepare(`INSERT INTO boards (id, project, stream, agent, title, repo, issue_ref, head_repo, repo_root, session, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`)
-    .run(boardId, inp.project, inp.stream, inp.agent, inp.title, inp.repo ?? null, inp.issueRef ?? null, inp.headRepo ?? null, inp.repoRoot ?? null, session ?? null, now, now)
+  db.prepare(`INSERT INTO boards (id, project, stream, agent, title, repo, issue_ref, head_repo, repo_root, session, person, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`)
+    .run(boardId, inp.project, inp.stream, inp.agent, inp.title, inp.repo ?? null, inp.issueRef ?? null, inp.headRepo ?? null, inp.repoRoot ?? null, session ?? null, inp.person ?? null, now, now)
   return boardId
 }
 

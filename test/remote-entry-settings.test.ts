@@ -11,6 +11,7 @@
 // test/remote-entry-fixtures.ts for which shapes come from documentation only.
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import fsPromises from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -64,7 +65,7 @@ function viewerStub(viewerPort = 4319) {
     status: statusBody() as unknown,
     codes: [] as Array<() => Response>,
     version: (() => new Response('Forbidden', { status: 403 })) as () => Response,
-    // shared project: the loopback viewer's live sessions, as GET /api/activity lists them
+    // shared project: the loopback viewer's open sessions of a project, as GET /api/remote-entry/sessions lists them
     activity: (() => Response.json([])) as () => Response | Promise<Response>,
     calls: [] as Array<{ url: string; init: Record<string, unknown> }>,
     // #617 PR 2d: holds the status route's answer until it resolves
@@ -77,7 +78,7 @@ function viewerStub(viewerPort = 4319) {
       if (v.gate) await v.gate
       return Response.json(v.status)
     }
-    if (url === `http://127.0.0.1:${viewerPort}/api/activity`) return v.activity()
+    if (url.startsWith(`http://127.0.0.1:${viewerPort}/api/remote-entry/sessions?project=`)) return v.activity()
     if (url === `https://${HOST}/api/version`) return v.version()
     throw new TypeError('fetch failed')
   }
@@ -2260,7 +2261,27 @@ describe('names and the agents switch (shared project)', () => {
     expect(await h.c.setGuestAgents(B, 'garden', 'yes')).toEqual({ ok: false, reason: 'bad_agents' })
     expect(readFileSync(h.file, 'utf8')).toBe(before)
     // no_name comes before the sessions are even asked for
-    expect(h.v.calls.filter((call) => call.url.endsWith('/api/activity'))).toEqual([])
+    expect(h.v.calls.filter((call) => call.url.includes('/api/remote-entry/sessions'))).toEqual([])
+  })
+
+  // final review, finding 6: one friend's agents per project
+  it('setGuestAgents refuses other_guest while another login\'s agents are on in that project, and writes nothing', async () => {
+    const h = withGuests([
+      guest(B, ['garden', 'kitchen'], { name: 'Friend' }),
+      guest(C, ['garden', 'kitchen'], { login: 'other@example.com', name: 'Other', agents: ['garden'] }),
+    ])
+    const before = readFileSync(h.file, 'utf8')
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'other_guest' })
+    expect(readFileSync(h.file, 'utf8')).toBe(before)
+    // another project is free, and so is garden once the other guest's agents are off there
+    expect(await h.c.setGuestAgents(B, 'kitchen', true)).toMatchObject({ ok: true })
+    expect(await h.c.setGuestAgents(C, 'garden', false)).toMatchObject({ ok: true })
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+    expect(guestsOf(h.file).map((g) => g.agents)).toEqual([['garden', 'kitchen'], []])
+    // the guest whose agents are on may turn it on again, and turning off is never refused
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+    expect(await h.c.setGuestAgents(C, 'garden', true)).toEqual({ ok: false, reason: 'other_guest' })
+    expect(await h.c.setGuestAgents(C, 'kitchen', false)).toMatchObject({ ok: true })
   })
 
   it('setGuestProjects takes a project out of the switch, so giving it back leaves it off', async () => {
@@ -2303,11 +2324,11 @@ describe('names and the agents switch (shared project)', () => {
       expect(await h.c.setGuestAgents(B, 'kitchen', true)).toMatchObject({ ok: true })
     })
 
-    it('reads the loopback viewer\'s own /api/activity, with the owner token, and never under the file\'s lock', async () => {
+    it('reads the loopback viewer\'s own open sessions of the project, with the owner token, and never under the file\'s lock', async () => {
       const h = named()
       await h.c.setGuestAgents(B, 'garden', true)
-      const call = h.v.calls.find((each) => each.url.endsWith('/api/activity'))!
-      expect(call.url).toBe('http://127.0.0.1:4319/api/activity')
+      const call = h.v.calls.find((each) => each.url.includes('/api/remote-entry/sessions'))!
+      expect(call.url).toBe('http://127.0.0.1:4319/api/remote-entry/sessions?project=garden')
       expect((call.init.headers as Record<string, string>)['X-Agent-Inbox-Owner']).toBe(TOKEN)
       expect(lockViolations).toEqual([])
     })
@@ -2326,12 +2347,64 @@ describe('names and the agents switch (shared project)', () => {
       expect(readFileSync(h.file, 'utf8')).toBe(before)
     })
 
+    // final review, finding 2: an old session left idle in a terminal still counts. Every open row of the
+    // project is read with no staleness cutoff; on this Mac a recorded server pid decides, elsewhere (or
+    // with no pid) a row updated in the last 24 hours counts.
+    describe('idle sessions', () => {
+      const here = () => {
+        const h = hub({ env: { AGENT_INBOX_MACHINE: 'studio' } })
+        writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { guests: [guest(B, ['garden', 'kitchen'], { name: 'Friend' })] }))
+        return h
+      }
+      const ago = (h: { clock: { now: number } }, ms: number) => new Date(h.clock.now - ms).toISOString()
+      const MIN = 60_000
+      const HOUR = 60 * MIN
+      const deadPid = () => {
+        const child = spawnSync(process.execPath, ['-e', ''])
+        expect(child.status).toBe(0)
+        return child.pid!
+      }
+
+      it('a 3.7.1 session on this Mac, idle for 16 minutes, with a live server pid is refused', async () => {
+        const h = here()
+        h.v.activity = () => Response.json([{ ...session('garden', '3.7.1'), machine: 'studio', server_pid: process.pid, updated_at: ago(h, 16 * MIN) }])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 1 })
+      })
+
+      it('the same row with a dead server pid is not counted, however recently it was updated', async () => {
+        const h = here()
+        const pid = deadPid()
+        h.v.activity = () => Response.json([{ ...session('garden', '3.7.1'), machine: 'studio', server_pid: pid, updated_at: ago(h, 16 * MIN) }])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+      })
+
+      it('a live pid counts on this Mac even after 24 hours', async () => {
+        const h = here()
+        h.v.activity = () => Response.json([{ ...session('garden', '3.7.1'), machine: 'studio', server_pid: process.pid, updated_at: ago(h, 30 * HOUR) }])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 1 })
+      })
+
+      it('a row with no pid, or from another Mac, counts when updated in the last 24 hours and not after', async () => {
+        const h = here()
+        const dead = deadPid()
+        h.v.activity = () => Response.json([
+          { ...session('garden', '3.7.1'), session: 'no-pid-fresh', machine: 'studio', server_pid: null, updated_at: ago(h, 23 * HOUR) },
+          { ...session('garden', '3.7.1'), session: 'no-pid-old', machine: 'studio', updated_at: ago(h, 25 * HOUR) },
+          // another Mac's pid is never signalled here: only its time counts
+          { ...session('garden', '3.7.1'), session: 'laptop-fresh', machine: 'laptop', server_pid: dead, updated_at: ago(h, 2 * HOUR) },
+          { ...session('garden', '3.7.1'), session: 'laptop-old', machine: 'laptop', server_pid: process.pid, updated_at: ago(h, 25 * HOUR) },
+          { ...session('garden', '3.7.1'), session: 'nowhere-fresh', updated_at: ago(h, 20 * MIN) },
+        ])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 3 })
+      })
+    })
+
     it('turning it off never asks for the sessions', async () => {
       const h = withGuests([guest(B, ['garden'], { name: 'Friend', agents: ['garden'] })])
       h.v.activity = () => { throw new TypeError('fetch failed') }
       expect(await h.c.setGuestAgents(B, 'garden', false)).toMatchObject({ ok: true })
       expect(guestsOf(h.file)[0]!.agents).toEqual([])
-      expect(h.v.calls.filter((call) => call.url.endsWith('/api/activity'))).toEqual([])
+      expect(h.v.calls.filter((call) => call.url.includes('/api/remote-entry/sessions'))).toEqual([])
     })
   })
 

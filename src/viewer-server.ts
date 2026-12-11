@@ -7,6 +7,7 @@ import { startLocalViewer } from './viewer-network.js'
 import { remoteDir, remoteGuestOf, startRemoteEntry, syncPeople } from './viewer-remote.js'
 import { remoteCodeRoute } from './remote-pair.js'
 import { createRemoteUpdate, remoteUpdateReportRoute } from './remote-update.js'
+import { openSessionsRoute } from './shared-calls.js'
 import { linkedFiles } from './remote-file.js'
 import { AGENT_INBOX_VERSION } from './version.js'
 import { meshDir } from './mesh-config.js'
@@ -74,6 +75,9 @@ if (ownerToken) app.post('/api/remote-entry/code', remoteCodeRoute(remote, owner
 // #637: main's report of its update state, and the request a paired device made since; loopback only,
 // only with the owner token. It starts nothing: main decides on its own state.
 if (ownerToken) app.post('/api/remote-entry/update', remoteUpdateReportRoute(update, ownerToken))
+// shared project: every open session of a project, idle or not, for main's check before a guest's agents
+// go on (electron/remote-entry.cjs); loopback only, only with the owner token
+if (ownerToken) app.get('/api/remote-entry/sessions', openSessionsRoute(db, ownerToken))
 
 app.get('/*', staticFiles('./public'))
 

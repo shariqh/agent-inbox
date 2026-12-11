@@ -195,6 +195,28 @@ function versionBelow(version, minimum) {
   return false
 }
 
+/** How long a session row with no server pid main can check, or one from another Mac, still counts. */
+const OPEN_SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * This Mac's name as a session's server records it (src/session-place.ts readPlace): AGENT_INBOX_MACHINE,
+ * else the host name up to its first dot.
+ */
+function thisMachine(env) {
+  const override = env.AGENT_INBOX_MACHINE
+  return typeof override === 'string' && override !== '' ? override : os.hostname().split('.')[0]
+}
+
+/** Whether a process with this pid runs: signal 0 checks and sends nothing. ESRCH is gone; EPERM, or any other answer, runs. */
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code !== 'ESRCH'
+  }
+}
+
 /** #701: the guests the reader keeps, as the panel draws them: an id no device or earlier guest holds, a whole grant, the first MAX_GUESTS. */
 function readableGuests(doc, devices) {
   const seen = new Set(devices.map((entry) => entry.id))
@@ -1164,16 +1186,19 @@ function createRemoteEntry(options = {}) {
   }
 
   /**
-   * Shared project, the check before turning the switch on: how many live sessions in `project`
-   * (the ones the Agents view lists, read from the loopback viewer's /api/activity) report a
-   * server_version below SHARED_MIN_SERVER_VERSION, none or unreadable included. Null when the
-   * check cannot be made: no answer, no 200, no JSON list. Never under the file's lock.
+   * Shared project, the check before turning the switch on: how many open sessions in `project` report
+   * a server_version below SHARED_MIN_SERVER_VERSION, none or unreadable included. Every session that has
+   * not ended is read from the loopback viewer (GET /api/remote-entry/sessions), however long it has been
+   * idle, since one left open in a terminal can still write. One on this Mac with a recorded server pid
+   * counts while that pid runs; any other counts when it moved in the last 24 hours (a time that cannot
+   * be read counts). Null when the check cannot be made: no answer, no 200, no JSON list of rows that
+   * each name a project. Never under the file's lock.
    */
   async function oldSessionsIn(project) {
     const base = `http://127.0.0.1:${viewerPort}`
     let response
     try {
-      response = await fetchImpl(`${base}/api/activity`, {
+      response = await fetchImpl(`${base}/api/remote-entry/sessions?project=${encodeURIComponent(project)}`, {
         headers: { Origin: base, ...(typeof ownerToken === 'string' && ownerToken !== '' ? { 'X-Agent-Inbox-Owner': ownerToken } : {}) },
         redirect: 'error',
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -1192,14 +1217,23 @@ function createRemoteEntry(options = {}) {
       return null
     }
     if (!Array.isArray(rows) || !rows.every((row) => isObject(row) && typeof row.project === 'string')) return null
-    return rows.filter((row) => row.project === project && versionBelow(row.server_version, SHARED_MIN_SERVER_VERSION)).length
+    const here = thisMachine(env)
+    const at = now()
+    const stillThere = (row) => {
+      const pid = row.server_pid
+      if (row.machine === here && Number.isSafeInteger(pid) && pid > 0) return pidAlive(pid)
+      const moved = typeof row.updated_at === 'string' ? Date.parse(row.updated_at) : Number.NaN
+      return !Number.isFinite(moved) || at - moved < OPEN_SESSION_WINDOW_MS
+    }
+    return rows.filter((row) => row.project === project && versionBelow(row.server_version, SHARED_MIN_SERVER_VERSION) && stillThere(row)).length
   }
 
   /**
    * Shared project: the per-project switch for a guest's agents, written to every entry with that
    * guest's login whose projects include it. Only a project the guest has (`not_shared`), only
-   * with a name (`no_name`), and only when no live session in the project is older than
-   * SHARED_MIN_SERVER_VERSION (`old_sessions`, with `count`); a check that cannot be made refuses
+   * with a name (`no_name`), only while no other login's agents are on there (`other_guest`: one
+   * friend per project, as the design has it), and only when no open session in the project is older
+   * than SHARED_MIN_SERVER_VERSION (`old_sessions`, with `count`); a check that cannot be made refuses
    * (`unreachable`). Turning it off needs none of that but the project.
    */
   async function setGuestAgents(id, project, on) {
@@ -1213,6 +1247,7 @@ function createRemoteEntry(options = {}) {
       if (!group) return 'not_found'
       if (!group.found.projects.includes(project)) return 'not_shared'
       if (on && group.found.name === null) return 'no_name'
+      if (on && current.setting.guests.some((entry) => entry.login !== group.found.login && entry.agents.includes(project))) return 'other_guest'
       return null
     }
     if (on) {

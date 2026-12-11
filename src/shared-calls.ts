@@ -9,13 +9,18 @@
 // is always the pairing that passed the gate and never anything the body says. Nothing runs until the
 // owner turns that guest's agents on for the project (`agents` in remote.json). Limits and replayed
 // call ids are kept here in memory, per person; the database work stays in src/store.ts.
+//
+// Also here, and apart from those: openSessionsRoute, the LOOPBACK app's read for main's check before
+// it turns a guest's agents on (electron/remote-entry.cjs, oldSessionsIn). Only src/viewer-server.ts
+// registers it, on the loopback app, behind the owner token; never a scoped viewer or the remote app.
 import { z } from 'zod'
 import type Database from 'better-sqlite3'
-import type { Context, Hono } from 'hono'
+import type { Context, Handler, Hono } from 'hono'
 import {
   NotYoursError, countOpenAsks, countOpenCards, countPersonSteps, findPerson, getBoardByTitle, getItem, isHandoffInput, listPeopleIn, listPersonAsks,
-  notYours, ownerUsesRepo, personName, resolvePersonQuestions, upsertPerson, whileInScope,
+  listOpenSessions, notYours, ownerUsesRepo, personName, resolvePersonQuestions, upsertPerson, whileInScope,
 } from './store.js'
+import { ownerTokenMatches } from './remote-pair.js'
 import { ISSUE_FORMS, normalizeIssue, runInboxTool } from './inbox-tools.js'
 import type { SharedTool, ToolCaller } from './inbox-tools.js'
 import type { ContextLedger } from './shape.js'
@@ -416,4 +421,18 @@ export function guestScope(db: Database.Database, guest: SharedGuest): { person:
   const own = personName(db, person)
   if (own !== null) names[person] = own
   return { person, agents: [...guest.agents], names }
+}
+
+/**
+ * GET /api/remote-entry/sessions?project=<name> on the loopback app, with the owner token: every open
+ * session of the project, idle or not (src/store.ts listOpenSessions). Main decides from it whether an
+ * old session is still there; the 15-minute cutoff of /api/activity would miss one left open in a terminal.
+ */
+export function openSessionsRoute(db: Database.Database, ownerToken: string): Handler {
+  return (c) => {
+    if (!ownerTokenMatches(c.req.header('x-agent-inbox-owner'), ownerToken)) return c.text('Forbidden', 403)
+    const project = c.req.query('project')
+    if (project === undefined || project === '' || project.length > 254) return c.json({ error: 'bad_project' }, 400, { 'Cache-Control': 'no-store' })
+    return c.json(listOpenSessions(db, project), 200, { 'Cache-Control': 'no-store' })
+  }
 }

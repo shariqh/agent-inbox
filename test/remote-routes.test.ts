@@ -56,6 +56,7 @@ const LOOPBACK_ONLY = new Map<string, string>([
   ['GET /api/remote-entry', 'the remote entry\'s own status: setup, which only makes sense at the hub'],
   ['POST /api/remote-entry/code', 'makes a pairing code, which hands out a credential: only main, with the owner token, at the hub'],
   ['POST /api/remote-entry/update', 'main\'s report of the hub\'s update (#637): only main, with the owner token, at the hub'],
+  ['GET /api/remote-entry/sessions', 'every open session of a project with its machine and server pid, for main\'s check before a guest\'s agents go on: only main, with the owner token, at the hub'],
 ])
 
 // #701, the second column: what a guest (a paired Mac that sees only the projects the owner chose) may

@@ -4231,6 +4231,18 @@ export function upsertActivity(db: Database.Database, a: ActivityUpdate): void {
   db.transaction(() => upsertActivityTxn(db, a)).immediate()
 }
 
+/**
+ * Shared project: every session of `project` that has not ended, however long it has been idle (no
+ * staleness cutoff, unlike listActivity), with what main's check before a guest's agents go on needs:
+ * the server's version, machine and pid, and when the row last moved. Read only by the loopback app.
+ */
+export function listOpenSessions(db: Database.Database, project: string): Array<{
+  session: string; project: string; server_version: string | null; server_pid: number | null; machine: string | null; updated_at: string
+}> {
+  return db.prepare(`SELECT session, project, server_version, server_pid, machine, updated_at FROM activity
+                      WHERE ended_at IS NULL AND project = ? ORDER BY session`).all(project) as ReturnType<typeof listOpenSessions>
+}
+
 export function endActivity(db: Database.Database, session: string): void {
   db.transaction(() => {
     const now = new Date().toISOString()

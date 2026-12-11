@@ -9,10 +9,12 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  annotateBoardRow, annotateItem, archiveBoard, getBoard, getBoardByTitle, getItem, insertItem, listBoardsWithBlockedRows, listItems, markRowHandled, openDb, replyItem,
-  upsertBoard, upsertPerson,
+  annotateBoardRow, annotateItem, archiveBoard, endActivity, getBoard, getBoardByTitle, getItem, insertItem, listBoardsWithBlockedRows, listItems, markRowHandled, openDb, replyItem,
+  upsertActivity, upsertBoard, upsertPerson,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
+import { openSessionsRoute } from '../src/shared-calls.js'
+import { Hono } from 'hono'
 import { remoteGuestOf, startRemoteEntry, syncPeople } from '../src/viewer-remote.js'
 import type { RemoteEntry } from '../src/viewer-remote.js'
 import { staticFiles } from '../src/viewer-static.js'
@@ -807,5 +809,45 @@ describe('POST /api/shared/call: at most 200 open cards and 1000 steps', () => {
     const a = more.rows[0]!
     const change = await call(hub, envelope('board_row', { title: 'More', board_version: more.revision, label: 'a', expected_revision: a.revision, status: 'partial' }))
     expect(change.status).toBe(200)
+  })
+})
+
+// Final review, finding 2: main's check before a guest's agents go on reads every open session of the
+// project from the loopback app, with no staleness cutoff: /api/activity drops one idle 15 minutes.
+describe('GET /api/remote-entry/sessions (loopback, owner token)', () => {
+  const TOKEN = 'owner-token-for-the-test'
+  it('lists every open session of the project, idle or not, with its version, machine, pid and time; nothing else', async () => {
+    const db = openDb(join(scratchDir('ai-open-sessions-'), 'inbox.db'))
+    try {
+      const at = (session: string, ms: number) =>
+        db.prepare('UPDATE activity SET updated_at = ?, last_call_at = ? WHERE session = ?').run(new Date(Date.now() - ms).toISOString(), new Date(Date.now() - ms).toISOString(), session)
+      upsertActivity(db, { session: 'old-371', project: 'garden', stream: 'main', agent: 'claude-code', doing: 'idle', server_version: '3.7.1', server_pid: 4242, machine: 'studio' })
+      at('old-371', 16 * 60_000)
+      upsertActivity(db, { session: 'hours-old', project: 'garden', stream: 'main', agent: 'claude-code', doing: 'idle', server_version: '3.7.0' })
+      at('hours-old', 20 * 3_600_000)
+      upsertActivity(db, { session: 'ended', project: 'garden', stream: 'main', agent: 'claude-code', doing: 'idle', server_version: '3.7.1' })
+      endActivity(db, 'ended')
+      upsertActivity(db, { session: 'kitchen', project: 'kitchen', stream: 'main', agent: 'claude-code', doing: 'idle', server_version: '3.7.1' })
+      const app = new Hono()
+      app.get('/api/remote-entry/sessions', openSessionsRoute(db, TOKEN))
+      const get = (target: string, token?: string) => app.request(target, token === undefined ? {} : { headers: { 'X-Agent-Inbox-Owner': token } })
+
+      expect((await get('/api/remote-entry/sessions?project=garden')).status).toBe(403)
+      expect((await get('/api/remote-entry/sessions?project=garden', 'wrong')).status).toBe(403)
+      for (const target of ['/api/remote-entry/sessions', '/api/remote-entry/sessions?project=', `/api/remote-entry/sessions?project=${'x'.repeat(255)}`]) {
+        expect([target.slice(0, 50), (await get(target, TOKEN)).status]).toEqual([target.slice(0, 50), 400])
+      }
+      const response = await get('/api/remote-entry/sessions?project=garden', TOKEN)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      const rows = await response.json() as Array<Record<string, unknown>>
+      expect(rows.map((r) => r['session'])).toEqual(['hours-old', 'old-371'])
+      expect(rows[1]).toEqual({
+        session: 'old-371', project: 'garden', server_version: '3.7.1', server_pid: 4242, machine: 'studio', updated_at: expect.any(String),
+      })
+      expect(Date.now() - Date.parse(rows[1]!['updated_at'] as string)).toBeGreaterThanOrEqual(16 * 60_000)
+    } finally {
+      db.close()
+    }
   })
 })

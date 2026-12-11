@@ -156,11 +156,15 @@ function knownNotificationIds(attention, later) {
   return new Set([...attention, ...pinned].map((entry) => attentionNotification(entry).id))
 }
 
+// Shared project: these targets drive the reminders and the owner's opt-in wake
+// adapter, which act for the owner's own agents. Another person's (a friend's)
+// answered card or step is theirs to hear about on their own Mac, so any item or
+// row with a person is skipped.
 function responseTargets(grouped, boards) {
   const targets = []
   for (const group of grouped?.needsYou ?? []) {
     for (const item of group.items ?? []) {
-      if (!nonEmpty(item.reply) || item.reply_seen_at !== null) continue
+      if (item.person != null || !nonEmpty(item.reply) || item.reply_seen_at !== null) continue
       const acted = latestTimestamp(item.replied_at)
       targets.push({
         key: `item:${item.id}`,
@@ -188,7 +192,7 @@ function responseTargets(grouped, boards) {
     for (const row of board.rows ?? []) {
       const hasWords = nonEmpty(row.annotation)
       const humanMarkedDone = nonEmpty(row.handled_at)
-      if (row.status !== 'blocked' || (!hasWords && !humanMarkedDone)) continue
+      if (row.person != null || row.status !== 'blocked' || (!hasWords && !humanMarkedDone)) continue
       const acted = latestTimestamp(row.annotated_at, row.handled_at)
       targets.push({
         key: `row:${row.id}`,

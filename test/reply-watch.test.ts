@@ -12,7 +12,7 @@ import type { CardOption } from '../public/card.js'
 import {
   advanceBoardRow, annotateBoardRow, annotateItem, archiveBoard, closeProject, dismissItem, getBoard, getItem,
   insertItem, markReplySeen, markRowHandled, openDb, pinBoardRow, pinItem, replyItem, resolveItem, snoozeBoardRow,
-  snoozeItem, upsertActivity, upsertBoard,
+  snoozeItem, upsertActivity, upsertBoard, upsertPerson,
 } from '../src/store.js'
 import type { NewBoardRow } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
@@ -486,6 +486,48 @@ describe('native attention notifications', () => {
 })
 
 describe('responseTargets', () => {
+  // Shared project (task 2.2, fix round 1): the reminders and the owner's opt-in wake adapter act for the
+  // owner's agents, so another person's answered card or step is never a target: the adapter would be
+  // pointed at the owner plan's stream and agent with the friend's words. The friend hears on their own Mac.
+  it('skips another person\'s answered card and step, and keeps the owner\'s', () => {
+    const friend = 'p_0123456789abcdef'
+    const targets = replyWatch.responseTargets(
+      grouped([item(), item({ id: 'friend-question', person: friend })]),
+      [board([boardRow(), boardRow({ id: 'friend-row', label: 'Friend step', person: friend })])],
+    )
+    expect(targets.map((target: { key: string }) => target.key)).toEqual(['item:question-1', 'row:row-1'])
+  })
+
+  it('skips them as the viewer\'s attention reads hand them to main', async () => {
+    const dir = scratchDir('reply-watch-person-')
+    const store = openDb(join(dir, 'inbox.db'))
+    try {
+      const friend = upsertPerson(store, 'friend@example.com', 'Friend')
+      const base = { project: 'garden', stream: 'main', agent: 'claude-code', kind: 'question' as const }
+      const mine = insertItem(store, { ...base, title: 'Owner ask', action_owner: 'decision' })
+      const theirs = insertItem(store, { ...base, title: 'Friend ask', action_owner: 'decision', person: friend, session: `${friend}/s` })
+      replyItem(store, mine, 'Blue')
+      replyItem(store, theirs, 'Green')
+      const step = (label: string) => ({ label, status: 'blocked' as const, note: 'n', next_step: 'Do it', action_owner: 'task' as const, impact: 'i' })
+      upsertBoard(store, { project: 'garden', stream: 'main', agent: 'claude-code', title: 'Beds', rows: [step('Owner step')] })
+      let plan = getBoard(store, 'garden', 'Beds')!
+      upsertBoard(store, { project: 'garden', stream: `${friend}/b`, agent: 'claude-code', title: 'Beds', person: friend, expectedVersion: plan.revision, rows: [step('Friend step')] })
+      for (const label of ['Owner step', 'Friend step']) {
+        plan = getBoard(store, 'garden', 'Beds')!
+        const row = plan.rows.find((r) => r.label === label)!
+        annotateBoardRow(store, row.id, 'Done', 'answer', row.revision, plan.revision, row.person ?? null)
+      }
+      const viewer = createViewer(store, { agentHome: dir })
+      const items = await (await viewer.request('/api/items?scope=attention')).json()
+      const boards = await (await viewer.request('/api/boards?scope=attention')).json()
+      const ownerRow = getBoard(store, 'garden', 'Beds')!.rows.find((r) => r.label === 'Owner step')!
+      expect(replyWatch.responseTargets(items, boards).map((target: { key: string }) => target.key).sort())
+        .toEqual([`item:${mine}`, `row:${ownerRow.id}`].sort())
+    } finally {
+      store.close()
+    }
+  })
+
   it('returns answered questions that no agent has read, with routing metadata', () => {
     expect(replyWatch.responseTargets(grouped(), [])).toEqual([
       expect.objectContaining({

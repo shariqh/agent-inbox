@@ -4,6 +4,7 @@
 // owner is the loopback app or a paired device of the owner's. Every name here is synthetic: the
 // shared project is garden, orchard is shared without the agents switch, kitchen is the owner's alone.
 import { randomUUID } from 'node:crypto'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -95,6 +96,22 @@ function envelope(tool: string, args: Record<string, unknown>, extra: { call?: s
 }
 
 const call = (hub: Hub, value: unknown, who: Who = 'guest') => send(hub, 'POST', '/api/shared/call', JSON.stringify(value), who)
+
+// A call that declares a body over the cap and sends none of it. The route refuses on the declared length
+// before it reads a byte, so writing the whole body only races the refusal (the client meets a reset while
+// still writing). Returns the whole response as text.
+function declaresOversize(hub: Hub, length: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const lines = ['POST /api/shared/call HTTP/1.1', ...headers('guest', [['Origin', ORIGIN]]).map(([name, value]) => `${name}: ${value}`),
+      'Connection: close', 'Content-Type: application/json', `Content-Length: ${length}`]
+    const socket = connect(hub.port, '127.0.0.1')
+    const chunks: Buffer[] = []
+    socket.on('data', (chunk) => chunks.push(chunk))
+    socket.on('error', reject)
+    socket.on('end', () => { resolve(Buffer.concat(chunks).toString('utf8')) })
+    socket.write(`${lines.join('\r\n')}\r\n\r\n`)
+  })
+}
 
 const question = (title: string) => ({
   kind: 'question', title, detail: 'Which colour for the shed?', next_step: 'Pick one', action_owner: 'decision', impact: 'The shed gets painted',
@@ -228,8 +245,9 @@ describe('POST /api/shared/call: the switch, the project and the person', () => 
   it('refuses an unknown tool, a call id that is not a uuid, and a body over 256 KiB', async () => {
     expect((await call(hub, envelope('register', {}))).json['reason']).toBe('bad_request')
     expect((await call(hub, { ...envelope('pending', {}), call: 'not-a-uuid' })).json['reason']).toBe('bad_request')
-    const big = await call(hub, envelope('flag', { ...note('big'), context: 'x'.repeat(256 * 1024) }))
-    expect([big.status, big.json['reason']]).toEqual([409, 'bad_request'])
+    const big = await declaresOversize(hub, 256 * 1024 + 1)
+    expect(big.split(' ')[1]).toBe('409')
+    expect(big).toContain('"reason":"bad_request"')
   })
 
   it('gives not_yours, with its message, when the friend\'s agent changes the owner\'s step', async () => {

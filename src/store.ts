@@ -6712,14 +6712,18 @@ export function listSourceLinks(db: Database.Database, projects?: ProjectScope):
 // un-closed itself when an agent flagged in it resumes polling with no other
 // change. A branch a closed project SHARES with a live one keeps being refreshed —
 // the live project is still rendering that chip.
+//
+// Shared project: the owner's cards and plans only. A friend's branch is stored with its person's
+// prefix (`p_…/`), so it never names a real branch, and its rows must not crowd the owner's out
+// of the MAX_LINK_TARGETS cut.
 export function listLinkTargets(db: Database.Database): LinkTarget[] {
   const rows = db
     .prepare(
       `SELECT project, repo, stream AS branch, COALESCE(NULLIF(head_repo, ''), repo) AS head_repo
-         FROM items e  WHERE status = 'open'   AND repo IS NOT NULL AND repo <> '' AND stream <> '' AND ${LOOKUP_OK('e')}
+         FROM items e  WHERE status = 'open'   AND repo IS NOT NULL AND repo <> '' AND stream <> '' AND e.person IS NULL
        UNION
        SELECT project, repo, stream AS branch, COALESCE(NULLIF(head_repo, ''), repo) AS head_repo
-         FROM boards e WHERE status = 'active' AND repo IS NOT NULL AND repo <> '' AND stream <> '' AND ${LOOKUP_OK('e')}
+         FROM boards e WHERE status = 'active' AND repo IS NOT NULL AND repo <> '' AND stream <> '' AND e.person IS NULL
        ORDER BY repo ASC, branch ASC, head_repo ASC`,
     )
     .all() as Array<LinkTarget & { project: string }>
@@ -7115,29 +7119,38 @@ export function listIssueSnapshots(db: Database.Database): IssueSnapshotRow[] {
 // What can link an issue: open items, active and archived plans, and the rows
 // of those plans that carry an explicit link (PR2). Closed items are History
 // and keep their plain chip.
+//
+// Shared project: the owner's entities come first, all of them; then at most
+// FRIEND_ISSUE_ENTITIES of other people's cards, plans and steps, the most recently
+// changed, so a friend's volume never crowds the owner's issue lookups out.
+const FRIEND_ISSUE_ENTITIES = 20
 export function listIssueEntities(db: Database.Database, projects?: ProjectScope): IssueEntity[] {
   // a friend's card, plan or step is looked up only where its repositories pass LOOKUP_OK; a step by its own issue link's
   const rows = db.prepare(
     `SELECT 'item' AS kind, id, project, 0 AS archived, repo, stream, head_repo, issue_ref,
             NULL AS issue_pin_repo, NULL AS issue_pin_number, NULL AS issue_repo, NULL AS issue_number,
-            COALESCE(updated_at, created_at) AS updated_at
+            COALESCE(updated_at, created_at) AS updated_at, person IS NOT NULL AS friend
        FROM items e WHERE status = 'open' AND ${LOOKUP_OK('e')}${scopeClause('project', projects)}
      UNION ALL
      SELECT 'plan' AS kind, id, project, status = 'archived' AS archived, repo, stream, head_repo, issue_ref,
             issue_pin_repo, issue_pin_number, NULL AS issue_repo, NULL AS issue_number,
-            updated_at
+            updated_at, person IS NOT NULL AS friend
        FROM boards e WHERE status IN ('active', 'archived') AND ${LOOKUP_OK('e', true)}${scopeClause('project', projects)}
      UNION ALL
      SELECT 'row' AS kind, r.id, b.project, b.status = 'archived' AS archived, NULL AS repo, '' AS stream,
             NULL AS head_repo, NULL AS issue_ref, NULL AS issue_pin_repo, NULL AS issue_pin_number,
-            r.issue_repo, r.issue_number, r.updated_at
+            r.issue_repo, r.issue_number, r.updated_at, r.person IS NOT NULL AS friend
        FROM board_rows r JOIN boards b ON b.id = r.board_id
       WHERE b.status IN ('active', 'archived') AND r.issue_number IS NOT NULL
         AND (r.person IS NULL OR (r.issue_repo IS NOT NULL AND ${OWNER_USES('r.issue_repo', 'b.project')}))${scopeClause('b.project', projects)}
      ORDER BY kind, id`,
-  ).all(...scopeParam(projects), ...scopeParam(projects), ...scopeParam(projects)) as Array<Omit<IssueEntity, 'archived' | 'project_closed'> & { archived: number }>
+  ).all(...scopeParam(projects), ...scopeParam(projects), ...scopeParam(projects)) as Array<Omit<IssueEntity, 'archived' | 'project_closed'> & { archived: number; friend: number }>
   const closed = new Set(closedProjects(db, projects))
-  return rows.map((r) => ({ ...r, archived: r.archived === 1, project_closed: closed.has(r.project) }))
+  const friends = rows.filter((r) => r.friend === 1)
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+    .slice(0, FRIEND_ISSUE_ENTITIES)
+  return [...rows.filter((r) => r.friend !== 1), ...friends]
+    .map(({ friend: _friend, ...r }) => ({ ...r, archived: r.archived === 1, project_closed: closed.has(r.project) }))
 }
 
 export function pruneIssueSnapshots(db: Database.Database, opts: { nowMs?: number } = {}): void {

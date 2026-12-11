@@ -598,11 +598,12 @@ describe('a friend\'s cards on the owner\'s Mac', () => {
     const entity = (kind: string) => listIssueEntities(db).filter((e) => e.kind === kind).map((e) => e.id)
     const targets = () => listLinkTargets(db).map((t) => `${t.repo}@${t.branch}`)
 
-    it('a friend\'s card in a repository the owner\'s cards use in that project still gets its chip', () => {
+    it('a friend\'s card in a repository the owner\'s cards use in that project still gets its issue chip, and no branch lookup', () => {
       mine()
       const id = theirs()
       expect(entity('item')).toContain(id)
-      expect(targets()).toContain(`${OWNER_REPO}@${friend}/feature`)
+      // final review, finding 3: a friend's prefixed branch never names a real one, so it costs no gh call
+      expect(targets()).toEqual([`${OWNER_REPO}@main`])
     })
 
     it('another repository, or a head repository, or a pin, or a step\'s issue link that the owner does not use gets none', () => {
@@ -620,8 +621,8 @@ describe('a friend\'s cards on the owner\'s Mac', () => {
       const rows = listIssueEntities(db).filter((e) => e.kind === 'row').map((e) => `${e.issue_repo}#${e.issue_number}`)
       // a step is looked up by its own link: an owner repository's, not the foreign plan's
       expect(rows.sort()).toEqual([`${OWNER_REPO}#2`, `${OWNER_REPO}#5`])
-      // branch lookups are of the plan's own repository: the pinned plan's is the owner's, so it stays
-      expect(targets()).toEqual([`${OWNER_REPO}@main`, `${OWNER_REPO}@${friend}/p`, `${OWNER_REPO}@${friend}/r`])
+      // branch lookups are the owner's alone
+      expect(targets()).toEqual([`${OWNER_REPO}@main`])
     })
 
     it('another project\'s repository does not count, and a repository the owner stops using stops counting', () => {
@@ -642,6 +643,39 @@ describe('a friend\'s cards on the owner\'s Mac', () => {
       expect(entity('item')).not.toContain(id)
       expect(listIssueEntities(db).some((e) => e.repo === FOREIGN)).toBe(false)
       expect(targets()).toEqual([])
+    })
+
+    // final review, finding 3, the probe's shape: 55 friend notes on distinct branches of a repository the
+    // owner uses in garden pushed the owner's target in an unshared project out of the first 50
+    it('a friend\'s many cards never crowd the owner\'s branch lookups out', () => {
+      mine()
+      insertItem(db, { project: 'kitchen', stream: 'feature/x', agent: 'claude', kind: 'note', title: 'kitchen', repo: 'zeta/app' })
+      for (let i = 0; i < 55; i += 1) theirs({ kind: 'note', stream: `${friend}/b${String(i).padStart(3, '0')}` })
+      upsertBoard(db, { project: 'garden', stream: `${friend}/plan`, agent: 'claude', title: 'Friend plan', person: friend, repo: OWNER_REPO, rows: [] })
+      expect(targets()).toEqual([`${OWNER_REPO}@main`, 'zeta/app@feature/x'])
+    })
+
+    it('lists the owner\'s issue entities first, then at most 20 of friends\' cards, plans and steps, the newest', () => {
+      const own = Array.from({ length: 30 }, (_, i) => mine({ title: `owner ${i}` }))
+      const kitchen = insertItem(db, { project: 'kitchen', stream: 'feature/x', agent: 'claude', kind: 'note', title: 'kitchen', repo: 'zeta/app' })
+      const many = Array.from({ length: 55 }, (_, i) => theirs({ kind: 'note', stream: `${friend}/b${String(i).padStart(3, '0')}` }))
+      many.forEach((id, i) => db.prepare('UPDATE items SET updated_at = ? WHERE id = ?').run(new Date(Date.parse(T) + i * 1000).toISOString(), id))
+      upsertBoard(db, { project: 'garden', stream: `${friend}/plan`, agent: 'claude', title: 'Friend plan', person: friend, repo: OWNER_REPO, rows: [{ label: 'x', status: 'partial', issue: { repo: OWNER_REPO, number: 2 } }] })
+      const list = listIssueEntities(db)
+      const owners = new Set([...own, kitchen])
+      const firstFriend = list.findIndex((e) => !owners.has(e.id))
+      expect(firstFriend).toBe(owners.size)
+      expect(list.slice(0, owners.size).every((e) => owners.has(e.id))).toBe(true)
+      const friends = list.slice(owners.size)
+      expect(friends).toHaveLength(20)
+      // the plan and its step are the newest friend entities; the rest are the newest cards
+      const kinds = friends.map((e) => e.kind)
+      expect(kinds.filter((k) => k === 'plan')).toHaveLength(1)
+      expect(kinds.filter((k) => k === 'row')).toHaveLength(1)
+      expect(friends.filter((e) => e.kind === 'item').map((e) => e.id).sort()).toEqual(many.slice(-18).sort())
+      // the entity carries nothing new
+      expect(Object.keys(list[0]!).sort()).toEqual(Object.keys(friends[0]!).sort())
+      expect(list[0]).not.toHaveProperty('friend')
     })
 
     it('a guest\'s own page lists cached branches only for the friend\'s cards in a repository the owner uses', () => {

@@ -611,8 +611,11 @@ export function runInboxTool(
       // seen: board-level read-marking is what silenced rows the agent never
       // looked at. The payload is built BEFORE stamping on purpose, so this read
       // still reports annotation_unseen: true for what it is handing over.
+      // Shared project: only the caller's own steps are stamped. Another person's note or
+      // "I did my part" is theirs to pick up, and the first stamp is the one that sticks.
       const deliver = (b: BoardWithRows): boolean => {
         for (const r of b.rows) {
+          if ((r.person ?? null) !== caller.person) continue
           const version = { row: r.revision, board: b.revision }
           if ((r.annotation || r.annotation_kind) && !markAnnotationDelivered(db, r.id, r.annotated_at, caller.agent, version)) return false
           if (r.handled_at && !markHandledDelivered(db, r.id, r.handled_at, caller.agent, version)) return false

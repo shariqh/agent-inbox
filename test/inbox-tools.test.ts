@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { ZodError } from 'zod'
-import { annotateBoardRow, getItem, openDb, replyItem, setOwnerName, upsertPerson } from '../src/store.js'
+import { annotateBoardRow, getItem, markRowHandled, openDb, replyItem, setOwnerName, upsertPerson } from '../src/store.js'
 import { makeContextLedger } from '../src/shape.js'
 import { runInboxTool } from '../src/inbox-tools.js'
 import type { ToolCaller } from '../src/inbox-tools.js'
@@ -111,6 +111,37 @@ describe('runInboxTool', () => {
     expect(() => run(friend, 'board_row', { title: 'beds', board_version: board.revision, label: 'rake', expected_revision: board.rows[0]!.revision, status: 'done' }))
       .toThrow(/the owner/)
     expect(() => run(friend, 'board_archive', { title: 'beds', board_version: board.revision })).toThrow(/the owner/)
+  })
+
+  it('board_get stamps delivery on the caller’s own steps only, both ways', () => {
+    const task = (label: string) => ({ ...blockedRow, label })
+    run(null, 'board_upsert', { title: 'beds', rows: [task('rake')] })
+    const first = run(friend, 'board_get', { title: 'beds' }).result as { revision: number }
+    run(friend, 'board_row', { title: 'beds', board_version: first.revision, ...task('seed') })
+    const ids = (run(null, 'board_get', { title: 'beds' }).result as { rows: Array<{ id: string; label: string }> }).rows
+    const idOf = (label: string) => ids.find((r) => r.label === label)!.id
+    for (const label of ['rake', 'seed']) {
+      annotateBoardRow(db, idOf(label), 'It is in the shed.')
+      markRowHandled(db, idOf(label))
+    }
+    const seen = (label: string) => db.prepare('SELECT annotation_seen_at, annotation_seen_by, handled_seen_at FROM board_rows WHERE id = ?').get(idOf(label)) as
+      { annotation_seen_at: string | null; annotation_seen_by: string | null; handled_seen_at: string | null }
+    const unseen = { annotation_seen_at: null, annotation_seen_by: null, handled_seen_at: null }
+
+    // the friend's read leaves the owner's step unstamped and stamps the friend's own
+    runInboxTool(db, caller(friend, { agent: 'friend-agent' }), 'board_get', { title: 'beds' }, makeContextLedger())
+    expect(seen('rake')).toEqual(unseen)
+    expect(seen('seed')).toMatchObject({ annotation_seen_by: 'friend-agent', handled_seen_at: expect.any(String) })
+
+    // and the reverse, on fresh answers: the owner's read leaves the friend's step alone
+    for (const label of ['rake', 'seed']) {
+      annotateBoardRow(db, idOf(label), 'Try the garage.')
+      markRowHandled(db, idOf(label))
+    }
+    run(null, 'board_get', { title: 'beds' })
+    run(null, 'board_get', {})
+    expect(seen('seed')).toEqual(unseen)
+    expect(seen('rake')).toMatchObject({ annotation_seen_by: 'claude-code', handled_seen_at: expect.any(String) })
   })
 
   it('throws zod’s error on a bad args shape', () => {

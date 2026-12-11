@@ -205,9 +205,8 @@ describe('local marketing page', () => {
     expect(document.querySelector('.release-line .version')?.textContent).toBe('v3.7.1')
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(document.querySelectorAll('h1')).toHaveLength(1)
-    expect(document.querySelector('h1')?.textContent).toContain('every terminal.')
+    expect(document.querySelector('h1')?.textContent).toContain('work together.')
     expect(document.querySelector('a.skip-link')?.getAttribute('href')).toBe('#main')
-    expect(document.querySelector('#demo')?.textContent).toContain('Sample data')
     expect(document.querySelectorAll('script[src], link[rel="stylesheet"], iframe')).toHaveLength(0)
     expect(html).not.toMatch(/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(/)
     expect(html).not.toMatch(/https?:\/\/(?:localhost|127\.0\.0\.1):4319/)
@@ -456,22 +455,31 @@ describe('local marketing page', () => {
     expect(panels.every(panel => !panel.hidden)).toBe(true)
   })
 
-  it('states the concrete problems solved and labels maintainer usage honestly', () => {
+  it('speaks to all three readers, and says whose numbers it shows', () => {
     boot()
-    const proofElement = document.querySelector('#proof')
-    const proof = proofElement?.textContent ?? ''
-    const stats = [...(proofElement?.querySelectorAll('.proof-stat') ?? [])].map(
+    const proof = document.querySelector('#proof')
+    const stats = [...(proof?.querySelectorAll('.proof-stat') ?? [])].map(
       stat => stat.textContent?.replace(/\s+/g, ' ').trim(),
     )
-    expect(stats).toContain('389requests captured')
-    expect(stats).toContain('145plans tracked')
-    expect(stats).toContain('1,008plan rows kept with their outcomes')
-    expect(stats).toContain('62–77%smaller agent-read payload estimates in internal scenarios')
-    expect(proof).toContain('Based on maintainer usage')
-    expect(proof).toContain('One queue across projects')
-    expect(proof).toContain('From request to outcome')
-    expect(proof).toContain('Durable plans.')
-    expect(proof).not.toContain('Durable plans, not transcripts.')
+    expect(stats[0]).toMatch(/^[\d,]+requests in our own Inbox$/)
+    expect([...(proof?.querySelectorAll('.problem h3') ?? [])].map(heading => heading.textContent))
+      .toEqual(['Your agents.', 'Your people.', 'Open standards.', 'Open source.'])
+  })
+
+  it('stays short, with no disclaimers', () => {
+    boot()
+    const copy = document.body.cloneNode(true) as HTMLElement
+    for (const hidden of copy.querySelectorAll('script, style, svg, noscript, pre, .sr-only, .skip-link, #demo')) hidden.remove()
+    const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT)
+    const text: string[] = []
+    while (walker.nextNode()) text.push(walker.currentNode.textContent ?? '')
+    const words = text.join(' ').split(/\s+/).filter(word => /\w/.test(word))
+    expect(words.length).toBeLessThan(450)
+    expect(words.join(' ')).not.toMatch(/sample|illustrative|maintainer|research preview|not supported|not available/i)
+    for (const paragraph of copy.querySelectorAll('p')) {
+      const length = (paragraph.textContent ?? '').trim().split(/\s+/).length
+      expect(length, paragraph.textContent ?? '').toBeLessThanOrEqual(20)
+    }
   })
 
   it('respects an explicit dark preview and supports the appearance control', () => {
@@ -517,10 +525,10 @@ describe('local marketing page', () => {
     boot()
     button('#decision-options button').click()
     expect(document.querySelector('#receipt')?.textContent).toContain('Use the existing provider')
-    expect(document.querySelector('#receipt')?.textContent).toContain('Waiting for agent pickup')
+    expect(document.querySelector('#receipt')?.textContent).toContain('Your agent takes it from here.')
     expect(document.querySelector('#attention-count')?.textContent).toBe('2')
     expect(document.querySelectorAll('#decision-options button:disabled')).toHaveLength(2)
-    expect(document.querySelector('#demo-announcement')?.textContent).toContain('Demo response recorded')
+    expect(document.querySelector('#demo-announcement')?.textContent).toContain('Answered: Use the existing provider')
     button('#demo-reset').click()
     expect(document.querySelector('#attention-count')?.textContent).toBe('3')
     expect(document.querySelector<HTMLElement>('#receipt')?.hidden).toBe(true)
@@ -555,32 +563,7 @@ describe('local marketing page', () => {
     expect(document.querySelectorAll('#decision-options button')).toHaveLength(1)
     expect(button('#decision-options button').textContent).toContain("I've done my part")
     button('#decision-options button').click()
-    expect(document.querySelector('#receipt')?.textContent).toContain('Waiting for agent pickup')
-  })
-
-  it('explains conditional current-head previews and quiet background refresh', () => {
-    boot()
-    const preview = document.querySelector<HTMLElement>('#question-preview')
-    expect(preview?.hidden).toBe(true)
-    button('[data-question="release"]').click()
-    expect(preview?.hidden).toBe(false)
-    expect(preview?.textContent).toContain('Preview link · current PR')
-    button('[data-question="keys"]').click()
-    expect(preview?.hidden).toBe(true)
-
-    const features = document.querySelector('#features')?.textContent ?? ''
-    expect(features).toContain('successful, non-production GitHub deployment metadata')
-    expect(features).toContain('without pulling keyboard focus away from chat or another app')
-
-    const previewFaq = [...document.querySelectorAll('details.faq-item')].find(
-      item => item.querySelector('summary')?.textContent?.includes('Preview link'),
-    )
-    expect(previewFaq?.textContent).toContain('open approval question')
-    expect(previewFaq?.textContent).toContain('blocked approval plan row')
-    expect(previewFaq?.textContent).toContain('successful, explicitly non-production deployment')
-    expect(previewFaq?.textContent).toContain('current PR head')
-    expect(previewFaq?.textContent).toContain('Missing, stale, or conflicting records')
-    expect(previewFaq?.textContent).toContain('approval controls stay available')
+    expect(document.querySelector('#receipt')?.textContent).toContain('Your agent takes it from here.')
   })
 
   it('links the sample plan to a parent issue whose child progress matches its rows', () => {
@@ -602,73 +585,16 @@ describe('local marketing page', () => {
     expect(document.querySelectorAll('#demo a')).toHaveLength(0)
   })
 
-  it('describes sub-issues, verified in-app updates, and long Copilot waits without overclaiming', () => {
+  it('answers the questions people ask, including the paid one', () => {
     boot()
-    const plans = [...document.querySelectorAll('.feature-aside')].find(
-      aside => aside.querySelector('h3')?.textContent === 'Keep decisions with their plans.',
-    )?.textContent ?? ''
-    expect(plans).toContain('An agent can link a plan to a GitHub issue.')
-    expect(plans).toContain("lists the issue's sub-issues and how many are done")
-    expect(plans).toContain('rows linked to a sub-issue show their parent')
-    expect(plans).toContain('through your signed-in GitHub CLI')
-    expect(plans).not.toContain('Boards')
-
-    const aside = (title: string) => [...document.querySelectorAll('.feature-aside')].find(
-      item => item.querySelector('h3')?.textContent === title,
-    )?.textContent ?? ''
-    const agents = aside('See what each agent reports.')
-    expect(agents).toContain('The Agents view gives each session a card')
-    expect(agents).toContain('answer, snooze, or pin a request in its panel')
-    expect(agents).toContain('a request from a session that has ended gets its own card')
-    expect(agents).toContain('a session busy with other tools shows as working even before it reports')
-    expect(agents).not.toContain('lane')
-    expect(agents).not.toContain('rail')
-    const messages = aside('Message a running session.')
-    expect(messages).toContain('Before you send, Agent Inbox says how the message will arrive.')
-    expect(messages).toContain('channels are a Claude Code research preview that needs a claude.ai or Console login.')
-    expect(messages).toContain('so can a Copilot CLI session that left its message watcher running')
-    expect(messages).toContain('Other sessions see it when they next check Agent Inbox.')
-    expect(messages).toContain('Not delivered')
-
-    const launcher = aside('Start sessions from Agent Inbox.')
-    expect(launcher).toContain('In the macOS app, choose New session')
-    expect(launcher).toContain('Allow once or Deny')
-    expect(launcher).toContain('terminal driver')
-    expect(launcher).toContain('The launcher is off until you turn it on in Settings.')
-    expect(launcher).toContain('from its card in the Agents view')
-    expect(launcher).toContain('its own git worktree')
-    expect(launcher).not.toContain('Live')
-    expect(messages).toContain('from its panel in the Agents view')
-    expect(messages).not.toContain('Live sessions')
-
-    const desktop = document.querySelector('.desktop-install')?.textContent ?? ''
-    expect(desktop).toContain('In the macOS app and the Linux AppImage, Settings → Updates can download a new release')
-    expect(desktop).toContain('check it against the signed release manifest')
-    expect(desktop).toContain('when you choose Install and restart')
-    expect(desktop).toContain("Setup's Update agents button then moves your agents to the new version.")
-
     const faq = (summary: string) => [...document.querySelectorAll('details.faq-item')].find(
       item => item.querySelector('summary')?.textContent === summary,
-    )?.textContent ?? ''
-    const pickup = faq('How does an agent receive my answer?')
-    expect(pickup).toContain(`On a Copilot CLI request, choose "I'll take a while"`)
-    expect(pickup).toContain('stop waiting, or to wait quietly for a few hours or until tomorrow')
-    expect(pickup).toContain('If it stops, prompt it in its terminal after you answer.')
-    expect(pickup).not.toContain('If it stops, message it after you answer.')
-    // Session messages (#411): Copilot reads at its next check; the Claude channels push is labelled a preview.
-    expect(pickup).toContain('A Copilot CLI session sees it when it next checks Agent Inbox')
-    expect(pickup).toContain('a research preview that needs a claude.ai or Console login')
-    expect(pickup).toContain('The request stays in your inbox.')
-    const privacy = faq('Does my inbox leave my machine?')
-    expect(privacy).toContain('Optional update checks and downloads contact GitHub')
-    expect(privacy).toContain('pull request and issue lookups when the GitHub CLI is installed and signed in')
-    expect(privacy).not.toContain('Optional update checks and pull request lookups contact GitHub.')
-    // From 2.0.0 the macOS app is for Apple silicon only; Intel Macs stay on v1.8.0 (#384).
-    const hosts = faq('Where can I run Agent Inbox?')
-    expect(hosts).toContain('Desktop packages are available for macOS 13.5+ on Apple silicon, and Linux on x64 and arm64.')
-    expect(hosts).toContain('Intel Macs stay on v1.8.0, the last version for them.')
-    expect(document.querySelector('details.faq-item a[href="https://github.com/shariqh/agent-inbox/releases/tag/v1.8.0"]')?.textContent)
-      .toBe('v1.8.0')
+    )?.querySelector('p')?.textContent
+    expect(faq('Is it free?')).toBe('Yes, and open source. Some hosted features will be paid.')
+    expect(faq('Which agents does it work with?')).toBe('Claude Code, Copilot CLI, opencode, and A2A agents you add.')
+    expect(faq('Where is my data?')).toBe('In a file on your own computer.')
+    // The labels here are the app's own (Settings → Macs).
+    expect(faq('How do I share a project?')).toBe('You both need Tailscale. Then go to Settings → Macs and choose Add someone else’s Mac.')
     expect(document.querySelector('.install-footnote')?.textContent).toBe('macOS 13.5+ on Apple silicon · Linux x64 & arm64')
     expect(document.body.textContent ?? '').not.toMatch(/Apple silicon and Intel|universal/i)
   })
@@ -699,7 +625,7 @@ describe('local marketing page', () => {
     writeText.mockRejectedValueOnce(new Error('Clipboard denied'))
     button('#copy-command').click()
     await vi.runAllTimersAsync()
-    expect(document.querySelector('#copy-status')?.textContent).toContain('Select and copy')
+    expect(document.querySelector('#copy-status')?.textContent).toContain('Select the commands above')
   })
 
   it('builds the required entrypoints before previewing source setup', () => {
@@ -716,7 +642,7 @@ describe('local marketing page', () => {
     boot({ clipboard: false })
     button('#copy-command').click()
     await vi.runAllTimersAsync()
-    expect(document.querySelector('#copy-status')?.textContent).toContain('Select and copy')
+    expect(document.querySelector('#copy-status')?.textContent).toContain('Select the commands above')
   })
 
   it('closes the mobile navigation on Escape and restores the trigger focus', () => {
@@ -735,7 +661,7 @@ describe('local marketing page', () => {
     expect(html).toContain(':focus-visible')
     expect(html).toContain('@media (max-width: 640px)')
     expect(html).toContain('minmax(0, 1fr)')
-    expect(document.querySelectorAll('details.faq-item')).toHaveLength(6)
+    expect(document.querySelectorAll('details.faq-item')).toHaveLength(4)
     for (const element of document.querySelectorAll('button')) {
       expect(element.getAttribute('aria-label') || element.textContent?.trim()).toBeTruthy()
     }

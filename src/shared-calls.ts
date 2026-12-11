@@ -13,8 +13,8 @@ import { z } from 'zod'
 import type Database from 'better-sqlite3'
 import type { Context, Hono } from 'hono'
 import {
-  NotYoursError, countOpenAsks, findPerson, getBoardByTitle, isHandoffInput, listPeopleIn, listPersonAsks, ownerUsesRepo, personName,
-  resolvePersonQuestions, upsertPerson, whileInScope,
+  NotYoursError, countOpenAsks, countOpenCards, countPersonSteps, findPerson, getBoardByTitle, getItem, isHandoffInput, listPeopleIn, listPersonAsks,
+  notYours, ownerUsesRepo, personName, resolvePersonQuestions, upsertPerson, whileInScope,
 } from './store.js'
 import { ISSUE_FORMS, normalizeIssue, runInboxTool } from './inbox-tools.js'
 import type { SharedTool, ToolCaller } from './inbox-tools.js'
@@ -36,6 +36,9 @@ const MINUTE_MS = 60_000
 const WRITES_PER_MINUTE = 60
 const READS_PER_MINUTE = 120
 const OPEN_ASKS_MAX = 50
+// a guest's volume, whatever it asks: open cards of any kind, and steps on plans of any status
+const OPEN_CARDS_MAX = 200
+const STEPS_MAX = 1000
 // a guest's whole-plan write; the owner's own agents have no such bound
 const ROWS_MAX = 200
 const REPLAY_MS = 10 * 60_000
@@ -48,6 +51,9 @@ const TOOLS = ['flag', 'resolve', 'answer', 'pending', 'board_upsert', 'board_ro
 const READS: ReadonlySet<SharedTool> = new Set(['pending', 'board_get'])
 
 const plain = (max: number) => z.string().max(max).regex(/^[^\u0000-\u001f\u007f]*$/, 'must not hold control characters')
+// the arguments that override who a call speaks for: a flag's branch, and pending's project
+const IDENTITY_ARGS = ['stream', 'project'] as const
+const IDENTITY = plain(255)
 const repoName = z.string().max(200).regex(/^[\w.-]+\/[\w.-]+$/, 'must be owner/name')
 const CALL = z.strictObject({
   call: z.uuid(),
@@ -178,6 +184,21 @@ function asksAdded(db: Database.Database, tool: SharedTool, project: string, arg
   }).length
 }
 
+/**
+ * At most how many cards and steps this call adds: a flag's card, or each step it names that its plan
+ * does not hold yet. An upper bound read from the arguments, before the core runs.
+ */
+function volumeAdded(db: Database.Database, tool: SharedTool, project: string, args: Record<string, unknown>): { cards: number; steps: number } {
+  if (tool === 'flag') return { cards: 1, steps: 0 }
+  if (tool !== 'board_upsert' && tool !== 'board_row') return { cards: 0, steps: 0 }
+  const title = textArg(args['title'])
+  const held = new Set((title === undefined ? [] : getBoardByTitle(db, project, title)?.rows ?? []).map((row) => row.label))
+  const labels = tool === 'board_row'
+    ? [args['label']]
+    : (Array.isArray(args['rows']) ? args['rows'] : []).map((row: unknown) => (row && typeof row === 'object' ? (row as Record<string, unknown>)['label'] : undefined))
+  return { cards: 0, steps: new Set(labels.filter((label) => !held.has(label as string))).size }
+}
+
 /** The issue arguments a call names: a plan's pin and each row's link. */
 function issueArgs(tool: SharedTool, args: Record<string, unknown>): unknown[] {
   if (tool === 'board_row') return [args['issue']]
@@ -214,7 +235,21 @@ function runCall(db: Database.Database, guest: SharedGuest, person: string, body
   if (adds > 0 && countOpenAsks(db, person) + adds > OPEN_ASKS_MAX) {
     return refusal('limit', `You may have at most ${OPEN_ASKS_MAX} open questions, hand-offs and blocked steps; close some before asking more.`)
   }
+  // and the volume, whatever it asks
+  const volume = volumeAdded(db, tool, project, args)
+  if (volume.cards > 0 && countOpenCards(db, person) + volume.cards > OPEN_CARDS_MAX) {
+    return refusal('limit', `You may have at most ${OPEN_CARDS_MAX} open cards; close some before adding more.`)
+  }
+  if (volume.steps > 0 && countPersonSteps(db, person) + volume.steps > STEPS_MAX) {
+    return refusal('limit', `You may have at most ${STEPS_MAX} steps across your plans; remove some before adding more.`)
+  }
 
+  // an argument that says who the call speaks for is a short plain name, as the caller's own are
+  for (const key of IDENTITY_ARGS) {
+    if (args[key] !== undefined && !IDENTITY.safeParse(args[key]).success) {
+      return refusal('bad_request', `${key}: must be text of at most 255 characters with no control characters`)
+    }
+  }
   // the project is the call's: an argument naming another is refused, and pending reads the call's
   if (args['project'] !== undefined && args['project'] !== project) return refusal('bad_request', 'project: must be the call\'s project')
   if (tool === 'pending') args['project'] = project
@@ -256,6 +291,10 @@ function runCall(db: Database.Database, guest: SharedGuest, person: string, body
     const result = (tool === 'answer' || tool === 'resolve') && typeof id === 'string'
       ? whileInScope(db, [project], { item: id }, run) ?? { ok: false, reason: 'not_found' }
       : run()
+    // every not_yours leaves in one shape: the refusal a thrown NotYoursError gives
+    if (typeof id === 'string' && (result as { ok?: unknown; reason?: unknown }).ok === false && (result as { reason?: unknown }).reason === 'not_yours') {
+      return refusal('not_yours', notYours(db, getItem(db, id)?.person ?? null, 'card').message)
+    }
     // only the result leaves the hub: never the plan the core read or the asks it made
     return { status: 200, body: { ok: true, result: unprefixed(result, prefix) } }
   } catch (error) {

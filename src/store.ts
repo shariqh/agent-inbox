@@ -1017,7 +1017,7 @@ export class NotYoursError extends Error {
   }
 }
 
-function notYours(db: Database.Database, owner: string | null, what: 'step' | 'card' | 'plan'): NotYoursError {
+export function notYours(db: Database.Database, owner: string | null, what: 'step' | 'card' | 'plan'): NotYoursError {
   const name = personName(db, owner) ?? (owner === null ? 'the owner' : 'another person')
   const advice = what === 'step' ? ` Leave it, or ask ${name}.` : ''
   return new NotYoursError(`This ${what} is ${name}'s.${advice}`, owner)
@@ -2029,6 +2029,16 @@ export function countOpenAsks(db: Database.Database, person: string): number {
       (SELECT COUNT(*) FROM items WHERE person = @person AND status = 'open' AND (kind = 'question' OR (kind = 'done' AND handoff = 1)))
     + (SELECT COUNT(*) FROM board_rows WHERE person = @person AND status = 'blocked')`)
     .pluck().get({ person }) as number
+}
+
+/** How many open cards of any kind this person has, in every project. */
+export function countOpenCards(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM items WHERE person = ? AND status = 'open'`).pluck().get(person) as number
+}
+
+/** How many steps this person has, on plans of any status, in every project. */
+export function countPersonSteps(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM board_rows WHERE person = ?`).pluck().get(person) as number
 }
 
 /** The person with this login (lowercased) and its stored name, or null; a read, never a write. */

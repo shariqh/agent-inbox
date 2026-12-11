@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  annotateBoardRow, annotateItem, getBoard, getBoardByTitle, getItem, insertItem, listBoardsWithBlockedRows, listItems, markRowHandled, openDb, replyItem,
+  annotateBoardRow, annotateItem, archiveBoard, getBoard, getBoardByTitle, getItem, insertItem, listBoardsWithBlockedRows, listItems, markRowHandled, openDb, replyItem,
   upsertBoard, upsertPerson,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
@@ -219,10 +219,13 @@ describe('POST /api/shared/call: the switch, the project and the person', () => 
     expect(getItem(hub.db, kitchenQuestion)).toMatchObject({ status: 'open', reply: null })
   })
 
-  it('resolve of the owner\'s card in the project is not the friend\'s', async () => {
-    const response = await call(hub, envelope('resolve', { id: ownerQuestion }))
-    expect(response.json).toEqual({ ok: true, result: { ok: false, reason: 'not_yours' } })
-    expect(getItem(hub.db, ownerQuestion)!.status).toBe('open')
+  // final review, finding 8: every not_yours comes back in one shape, the 403 envelope
+  it('resolve or answer of the owner\'s card in the project is not the friend\'s, in the one not_yours shape', async () => {
+    for (const [tool, args] of [['resolve', { id: ownerQuestion }], ['answer', { id: ownerQuestion, text: 'Green' }]] as const) {
+      const response = await call(hub, envelope(tool, args))
+      expect([tool, response.status, response.json]).toEqual([tool, 403, { ok: false, reason: 'not_yours', message: 'This card is Owner\'s.' }])
+    }
+    expect(getItem(hub.db, ownerQuestion)).toMatchObject({ status: 'open', reply: null })
   })
 
   it('refuses a body that names a person, or any other field, with bad_request', async () => {
@@ -694,5 +697,115 @@ describe('PR 1 leftovers, now that guests write', () => {
     expect(advanced.json).toMatchObject({ ok: true, result: { ok: true } })
     const row = getBoard(hub.db, 'garden', 'Steps')!.rows[0]!
     expect([row.annotation, row.handled_at, row.annotation_by, row.handled_by]).toEqual([null, null, null, null])
+  })
+})
+
+// The final security review of PR 2: findings 1, 4, 5 and 7 through the guest route.
+describe('POST /api/shared/call: the final review', () => {
+  let hub: Hub
+  const OWNER_FILE = '/Users/owner/Documents/plan.pdf'
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      // the owner's plan with an approval waiting on the owner, then archived unfinished
+      upsertBoard(db, { project: 'garden', ...OWNER_AGENT, title: 'Old', rows: [
+        { label: 'Deploy', status: 'blocked', note: 'n', next_step: 'Approve the deploy', action_owner: 'approval', impact: 'i', options: [{ label: 'Yes' }, { label: 'No' }] },
+      ] })
+      const old = getBoard(db, 'garden', 'Old')!
+      archiveBoard(db, old.id, old.revision)
+      // the owner's plan with a step that names a file the shared location holds
+      upsertBoard(db, { project: 'garden', ...OWNER_AGENT, title: 'Files', rows: [{ label: 'Read', status: 'tracked', note: `see ${OWNER_FILE}` }] })
+      const row = getBoard(db, 'garden', 'Files')!.rows[0]!
+      db.prepare(`INSERT INTO shared_copies (real_path, project, name, state, link, updated_at) VALUES (?, 'garden', 'plan.pdf', 'shared', 'https://drive.google.com/file/d/OWNERFILE/view', ?)`)
+        .run(OWNER_FILE, new Date().toISOString())
+      db.prepare(`INSERT INTO shared_links (kind, entity_id, path, project, real_path) VALUES ('row', ?, ?, 'garden', ?)`).run(row.id, OWNER_FILE, OWNER_FILE)
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('finding 1: the friend\'s write never brings the owner\'s archived plan back, with board_upsert or board_row', async () => {
+    const blockedBefore = listBoardsWithBlockedRows(hub.db, ['garden']).length
+    const board = getBoardByTitle(hub.db, 'garden', 'Old')!
+    expect(board.status).toBe('archived')
+    const upsert = await call(hub, envelope('board_upsert', { title: 'Old', board_version: board.revision, rows: [{ label: 'Mine', status: 'tracked' }] }))
+    const row = await call(hub, envelope('board_row', { title: 'Old', board_version: board.revision, label: 'Mine', status: 'tracked' }))
+    for (const response of [upsert, row]) {
+      expect([response.status, response.json]).toEqual([403, { ok: false, reason: 'not_yours', message: 'This plan is archived. Ask Owner.' }])
+    }
+    const after = getBoardByTitle(hub.db, 'garden', 'Old')!
+    expect([after.status, after.revision, after.rows.map((r) => r.label)]).toEqual(['archived', board.revision, ['Deploy']])
+    expect(listBoardsWithBlockedRows(hub.db, ['garden'])).toHaveLength(blockedBefore)
+  })
+
+  it('finding 4: board_get hands the friend no shared-location copy of the owner\'s step', async () => {
+    const read = await call(hub, envelope('board_get', { title: 'Files' }))
+    expect(read.status).toBe(200)
+    const rows = (read.json['result'] as { rows: Array<Record<string, unknown>> }).rows
+    expect(rows[0]).not.toHaveProperty('shared_files')
+    // the step's own words are the owner's to show; the copy's Drive link is not
+    expect(read.body).not.toContain('OWNERFILE')
+    expect(read.body).not.toContain('drive.google.com')
+  })
+
+  it('finding 7: a flag\'s own stream over 255 characters or with a control character is refused', async () => {
+    for (const stream of ['x'.repeat(256), 'feature\nmain', 'tab\there', 'del\u007f']) {
+      const response = await call(hub, envelope('flag', { ...note('Long stream'), stream }))
+      expect([JSON.stringify(stream).slice(0, 20), response.status, response.json['reason']]).toEqual([JSON.stringify(stream).slice(0, 20), 409, 'bad_request'])
+      expect(response.body).not.toContain('xxxxxxxx')
+    }
+    const fits = await call(hub, envelope('flag', { ...note('Long stream'), stream: 'y'.repeat(255) }))
+    expect(fits.status).toBe(200)
+    for (const stream of [7, null]) {
+      expect((await call(hub, envelope('flag', { ...note('Odd stream'), stream }))).json['reason']).toBe('bad_request')
+    }
+  })
+})
+
+// Finding 5: a guest's volume is capped too, not only its asks: 200 open cards, 1000 steps.
+describe('POST /api/shared/call: at most 200 open cards and 1000 steps', () => {
+  let hub: Hub
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      const friend = upsertPerson(db, FRIEND, null)
+      // 199 open notes, one in a project no longer shared, and closed cards that do not count
+      for (let i = 0; i < 198; i += 1) insertItem(db, { project: 'garden', ...OWNER_AGENT, kind: 'note', title: `n${i}`, person: friend })
+      insertItem(db, { project: 'old', ...OWNER_AGENT, kind: 'note', title: 'old', person: friend })
+      for (let i = 0; i < 3; i += 1) {
+        const closed = insertItem(db, { project: 'garden', ...OWNER_AGENT, kind: 'note', title: `closed${i}`, person: friend })
+        db.prepare(`UPDATE items SET status = 'resolved' WHERE id = ?`).run(closed)
+      }
+      // 999 steps: 600 on an active plan, 399 on an archived one
+      upsertBoard(db, { project: 'garden', ...OWNER_AGENT, title: 'Big', person: friend, rows: Array.from({ length: 600 }, (_, i) => ({ label: `s${i}`, status: 'tracked' as const })) })
+      upsertBoard(db, { project: 'orchard', ...OWNER_AGENT, title: 'Done', person: friend, rows: Array.from({ length: 399 }, (_, i) => ({ label: `d${i}`, status: 'done' as const })) })
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('the 200th open card goes in and the 201st of any kind gives limit', async () => {
+    expect((await call(hub, envelope('flag', note('200th')))).status).toBe(200)
+    const over = await call(hub, envelope('flag', note('201st')))
+    expect([over.status, over.json['reason']]).toEqual([409, 'limit'])
+    expect(typeof over.json['message']).toBe('string')
+    expect((await call(hub, envelope('flag', question('201st question')))).json['reason']).toBe('limit')
+  })
+
+  it('a write that would pass 1000 steps gives limit; one that reaches it, or adds none, goes in', async () => {
+    expect(getBoardByTitle(hub.db, 'orchard', 'Done')!.status).toBe('archived')
+    const two = await call(hub, envelope('board_upsert', { title: 'More', rows: [{ label: 'a', status: 'tracked' }, { label: 'b', status: 'tracked' }] }))
+    expect([two.status, two.json['reason']]).toEqual([409, 'limit'])
+    expect(getBoard(hub.db, 'garden', 'More')).toBeUndefined()
+    expect((await call(hub, envelope('board_row', { title: 'More', label: 'a', status: 'tracked' }))).status).toBe(200)
+    const more = getBoard(hub.db, 'garden', 'More')!
+    const row = await call(hub, envelope('board_row', { title: 'More', board_version: more.revision, label: 'b', status: 'tracked' }))
+    expect([row.status, row.json['reason']]).toEqual([409, 'limit'])
+    // changing a step that is there adds none
+    const a = more.rows[0]!
+    const change = await call(hub, envelope('board_row', { title: 'More', board_version: more.revision, label: 'a', expected_revision: a.revision, status: 'partial' }))
+    expect(change.status).toBe(200)
   })
 })

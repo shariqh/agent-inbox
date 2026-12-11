@@ -2022,7 +2022,7 @@ export function ownerUsesRepo(db: Database.Database, project: string, repo: stri
 /**
  * How many open asks this person has, in every project: open questions, hand-offs still waiting for an
  * acknowledge, and blocked steps of plans of any status. An archived plan that is not complete comes back
- * with any write, so its blocked steps are still possible asks; archiving frees no room.
+ * with its own person's next write, so its blocked steps are still possible asks; archiving frees no room.
  */
 export function countOpenAsks(db: Database.Database, person: string): number {
   return db.prepare(`SELECT
@@ -2825,7 +2825,7 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
     // only a row this write gave waits_on can close a cycle: a returning row
     // without one can be waited on, never wait on anything
     if (waits.size) checkWaitsOn(db, boardId, priorWaits, waits)
-    boardChanged = syncBoardStatus(db, boardId) || boardChanged
+    boardChanged = syncBoardStatus(db, boardId, writer) || boardChanged
     if (before && boardChanged) bumpBoardRevision(db, boardId, now)
     return { boardId, rowCount: inp.rows.length }
   })
@@ -3051,7 +3051,7 @@ export function advanceBoardRow(
         now,
         row.id,
       )
-    syncBoardStatus(db, board.id)
+    syncBoardStatus(db, board.id, inp.person)
     bumpBoardRevision(db, board.id, now)
     const revision = (db.prepare(`SELECT revision FROM board_rows WHERE id = ?`).get(row.id) as { revision: number }).revision
     return { ok: true, action_version: version, revision }
@@ -3120,7 +3120,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
       if (inp.outcome !== undefined) rowChanged = setRowOutcome(db, existing.id, inp.outcome, now) || rowChanged
       if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
       if (!newAction && rowChanged) incrementRowRevision(db, existing.id)
-      const boardChanged = syncBoardStatus(db, boardId) || rowChanged || metadataChanged
+      const boardChanged = syncBoardStatus(db, boardId, inp.person) || rowChanged || metadataChanged
       if (boardChanged) bumpBoardRevision(db, boardId, now)
       return { boardId, rowId: existing.id }
     }
@@ -3158,7 +3158,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
         inp.person ?? null,
       )
     if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
-    syncBoardStatus(db, boardId)
+    syncBoardStatus(db, boardId, inp.person)
     if (before) bumpBoardRevision(db, boardId, now)
     return { boardId, rowId }
   })
@@ -3169,13 +3169,20 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
 // completeness: 100% (with countable rows) → archived immediately (the human's
 // chosen lifecycle); anything less → active, which also resurrects an archived
 // board the agent is still writing to (the "flickered to 100% mid-update" case).
-function syncBoardStatus(db: Database.Database, boardId: string): boolean {
+// Shared project: only the plan's own person's write resurrects it. Anyone else's
+// (`writer`, a `people.id`, null for the owner) is refused, and the caller's
+// transaction rolls the whole write back.
+function syncBoardStatus(db: Database.Database, boardId: string, writer: string | null | undefined): boolean {
   const rows = db.prepare(`SELECT status FROM board_rows WHERE board_id = ?`).all(boardId) as { status: RowStatus }[]
   const p = computeProgress(rows as BoardRow[])
   const complete = p.countable > 0 && p.fraction === 1
   const next = complete ? 'archived' : 'active'
-  const current = db.prepare(`SELECT status FROM boards WHERE id = ?`).get(boardId) as { status: 'active' | 'archived' } | undefined
+  const current = db.prepare(`SELECT status, person FROM boards WHERE id = ?`).get(boardId) as { status: 'active' | 'archived'; person: string | null } | undefined
   if (!current || current.status === next) return false
+  if (current.status === 'archived' && !samePerson(current.person, writer)) {
+    const name = personName(db, current.person) ?? (current.person === null ? 'the owner' : 'another person')
+    throw new NotYoursError(`This plan is archived. Ask ${name}.`, current.person)
+  }
   db.prepare(`UPDATE boards SET status = ?, updated_at = ? WHERE id = ?`)
     .run(next, new Date().toISOString(), boardId)
   return true

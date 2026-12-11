@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import {
-  findBoard, getItem, insertItem, listBoards, listPeople, openDb, personName, readSnapshotState, setOwnerName, updateBoardRow,
-  upsertBoard, upsertPerson,
+  NotYoursError, advanceBoardRow, archiveBoard, findBoard, getItem, insertItem, listBoards, listPeople, openDb, personName, readSnapshotState, setOwnerName,
+  updateBoardRow, upsertBoard, upsertPerson,
 } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -116,6 +116,73 @@ describe('person on cards, plans and steps', () => {
     plan([{ label: 'dig', status: 'tracked', revision: 1 }, { label: 'sow', status: 'tracked' }], { expectedVersion: before.revision })
     expect(findBoard(db, 'garden', 'beds')!.person).toBe(FRIEND)
     expect(firstBoard().rows.map((r) => r.person)).toEqual([FRIEND, null])
+  })
+})
+
+// The final review of PR 2, finding 1: an archived plan comes back to active only by its own person's
+// write. Anyone else's write that would bring it back is refused, whichever way round.
+describe('an archived plan comes back only by its own person', () => {
+  let friend: string
+  beforeEach(() => {
+    friend = upsertPerson(db, 'friend@example.com', 'Friend')
+  })
+  const archived = (person: string | null, title = 'beds') => {
+    plan([{ label: 'dig', status: 'partial' }], { person, title })
+    const board = findBoard(db, 'garden', title)!
+    expect(archiveBoard(db, board.id, board.revision)).toBe(true)
+    return findBoard(db, 'garden', title)!
+  }
+
+  it('the owner\'s agents cannot bring back a friend\'s archived plan, with upsertBoard or updateBoardRow', () => {
+    const board = archived(friend)
+    const tries = [
+      () => plan([{ label: 'sow', status: 'tracked' }], { expectedVersion: board.revision }),
+      () => updateBoardRow(db, { project: 'garden', stream: '', agent: 'claude', title: 'beds', label: 'sow', status: 'tracked', expectedBoardVersion: board.revision }),
+    ]
+    for (const attempt of tries) {
+      let error: unknown
+      try {
+        attempt()
+      } catch (caught) {
+        error = caught
+      }
+      expect(error).toBeInstanceOf(NotYoursError)
+      expect((error as Error).message).toBe('This plan is archived. Ask Friend.')
+      const after = findBoard(db, 'garden', 'beds')!
+      expect([after.status, after.revision]).toEqual(['archived', board.revision])
+      expect(listBoards(db, { status: 'archived' })[0]!.rows.map((r) => r.label)).toEqual(['dig'])
+    }
+  })
+
+  it('a friend cannot bring back the owner\'s archived plan, and the message names the owner', () => {
+    setOwnerName(db, 'Owner')
+    const board = archived(null)
+    expect(() => plan([{ label: 'sow', status: 'tracked' }], { expectedVersion: board.revision, person: friend })).toThrow('This plan is archived. Ask Owner.')
+    expect(() => updateBoardRow(db, { project: 'garden', stream: '', agent: 'claude', title: 'beds', label: 'sow', status: 'tracked', expectedBoardVersion: board.revision, person: friend }))
+      .toThrow(NotYoursError)
+    expect(findBoard(db, 'garden', 'beds')!.status).toBe('archived')
+    // advancing a step of an archived plan finds nothing, as before, and brings nothing back
+    expect(advanceBoardRow(db, {
+      project: 'garden', title: 'beds', label: 'dig', expectedBoardVersion: board.revision, expectedRevision: 1, person: null,
+      note: 'n', next_step: 'Do it', action_owner: 'task', impact: 'i',
+    })).toEqual({ ok: false, reason: 'not_found' })
+    expect(findBoard(db, 'garden', 'beds')!.status).toBe('archived')
+  })
+
+  it('the plan\'s own person still brings it back, as before, and a write that keeps it complete is no revival', () => {
+    const board = archived(friend)
+    plan([{ label: 'dig', status: 'partial', revision: 1 }], { expectedVersion: board.revision, person: friend })
+    expect(findBoard(db, 'garden', 'beds')!.status).toBe('active')
+    const owners = archived(null, 'paths')
+    updateBoardRow(db, { project: 'garden', stream: '', agent: 'claude', title: 'paths', label: 'dig', status: 'partial', expectedRevision: 1, expectedBoardVersion: owners.revision })
+    expect(findBoard(db, 'garden', 'paths')!.status).toBe('active')
+    // a friend's step marked done on the owner's archived, complete plan leaves it archived and is let through
+    const done = archived(null, 'fence')
+    upsertBoard(db, { project: 'garden', stream: '', agent: 'claude', title: 'fence', rows: [{ label: 'dig', status: 'done', revision: 1 }], expectedVersion: done.revision })
+    const complete = findBoard(db, 'garden', 'fence')!
+    expect(complete.status).toBe('archived')
+    updateBoardRow(db, { project: 'garden', stream: '', agent: 'claude', title: 'fence', label: 'paint', status: 'done', expectedBoardVersion: complete.revision, person: friend })
+    expect(findBoard(db, 'garden', 'fence')!.status).toBe('archived')
   })
 })
 

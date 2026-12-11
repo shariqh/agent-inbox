@@ -419,8 +419,14 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   and results echo them unprefixed. `repo` is kept only when an owner's card or plan in the project uses it
   (`head_repo` likewise); otherwise it, `issue`, `issue_ref` and `head_repo` are dropped, and an explicit
   issue in another repository is refused. `repo_root` is always NULL. Per person, in the viewer's memory:
-  60 writes and 120 reads a minute (every call counts, refused ones too), 50 open questions across all
-  projects, and each answered call id replayed for 10 minutes (500 ids, 8 MiB). Refusals use fixed words:
+  60 writes and 120 reads a minute (every call counts, refused ones too), and each answered call id
+  replayed for 10 minutes (500 ids, 8 MiB). In the database: at most 50 open asks across all projects
+  (questions, hand-offs waiting for an acknowledge, blocked steps), checked against what a write may add
+  before it runs, and at most 200 rows in one `board_upsert`. The person is read first and written only
+  when it is missing or its name changed, so a poll takes no write lock. A session is woken or watched only
+  for asks of its own person: the driver's answer pings (`listAnsweredSessionAsks`) skip another person's
+  step on a plan the session wrote, and the stdio server's `board_get({watch:true})` watches only the
+  owner's steps. Refusals use fixed words:
   a zod error gives its path and zod's message (never the unexpected keys), the core's own errors are
   mapped to fixed sentences, and only `result` leaves the hub. `/api/version` for a guest adds `person`,
   `agents` and `names` (the people of its projects, the owner under `owner`). Pairing a second Mac for a

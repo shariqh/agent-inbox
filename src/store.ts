@@ -2019,9 +2019,20 @@ export function ownerUsesRepo(db: Database.Database, project: string, repo: stri
                      LIMIT 1`).get({ project, repo }) !== undefined
 }
 
-/** How many open questions this person has, in every project. */
-export function countOpenQuestions(db: Database.Database, person: string): number {
-  return db.prepare(`SELECT COUNT(*) FROM items WHERE person = ? AND kind = 'question' AND status = 'open'`).pluck().get(person) as number
+/**
+ * How many open asks this person has, in every project: open questions, hand-offs still waiting for an
+ * acknowledge, and blocked steps of active plans.
+ */
+export function countOpenAsks(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT
+      (SELECT COUNT(*) FROM items WHERE person = @person AND status = 'open' AND (kind = 'question' OR (kind = 'done' AND handoff = 1)))
+    + (SELECT COUNT(*) FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.person = @person AND r.status = 'blocked' AND b.status = 'active')`)
+    .pluck().get({ person }) as number
+}
+
+/** The person with this login (lowercased) and its stored name, or null; a read, never a write. */
+export function findPerson(db: Database.Database, login: string): { id: string; name: string | null } | null {
+  return (db.prepare(`SELECT id, name FROM people WHERE login = ?`).get(login.toLowerCase()) as { id: string; name: string | null } | undefined) ?? null
 }
 
 /** Closes this person's open questions in `project` with `outcome`, in one statement; how many it closed. */
@@ -4833,6 +4844,9 @@ export function listAnsweredSessionAsks(db: Database.Database, sessions: readonl
   const rows = db.prepare(`SELECT r.id, r.revision, r.label, b.project FROM board_rows r JOIN boards b ON b.id = r.board_id
                             WHERE b.status = 'active' AND r.status = 'blocked'
                               AND b.session IN (SELECT value FROM json_each(?))
+                              -- shared project: a session is woken only by asks of its own person; the plan's
+                              -- session is its person's, so another person's step on it never wakes that session
+                              AND r.person IS b.person
                               AND (((COALESCE(r.annotation, '') <> '' OR r.annotation_kind IS NOT NULL) AND r.annotation_seen_at IS NULL)
                                    OR (r.handled_at IS NOT NULL AND r.handled_seen_at IS NULL))
                             ORDER BY r.updated_at ASC, r.id ASC`)

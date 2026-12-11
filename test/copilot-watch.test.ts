@@ -4,7 +4,7 @@ import {
   upsertBoard, getBoard, annotateBoardRow, markRowHandled, markAnnotationDelivered,
   archiveBoard, advanceBoardRow, snoozeBoardRow, snoozeItem, stopBoardRowWatch, stopItemWatch,
   upsertActivity, endActivity, listActivity, sendSessionMessage, withdrawSessionMessage, ackMessage, holdMessageWatch,
-  releaseMessageWatch, touchActivity,
+  releaseMessageWatch, touchActivity, upsertPerson,
 } from '../src/store.js'
 import {
   boardResponseState, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, wakeHost, waitForQuestionResponse, waitForBoardResponse, watchTimeoutMs, waitForSessionMessage,
@@ -529,6 +529,49 @@ describe('copilotWatchLaunch', () => {
     expect(code, stderr).toBe(0)
     expect(stdout).toContain('Call pending()')
     db.close()
+  })
+})
+
+// Shared project (fix round 1 of task 2.2): a session watches only asks of its own person. The owner's
+// stdio server speaks for the owner, so a friend's blocked step on the owner's plan gets no watch.
+describe('board_get({watch:true}) watches only the caller\'s own person\'s steps', () => {
+  it('hands out no watch for a friend\'s blocked step on the owner\'s plan', async () => {
+    const db = fresh()
+    const events: EventEmitter = process
+    const listeners = new Map((['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const).map((signal) => [signal, events.listeners(signal)]))
+    const server = buildMcpServer(db, process.cwd(), { place: quietPlace })
+    const client = new Client({ name: 'copilot', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args })
+      expect(result.isError, JSON.stringify(result)).not.toBe(true)
+      return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
+    }
+    const ask = (label: string) => ({ label, status: 'blocked', note: 'Human input is required.', next_step: 'Do it.', action_owner: 'task', impact: 'Unblocks it.' })
+    try {
+      await server.connect(serverTransport)
+      await client.connect(clientTransport)
+      await call('register', { project: 'garden' })
+      await call('board_upsert', { title: 'Beds', rows: [ask('Owner step')] })
+      const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+      const before = getBoard(db, 'garden', 'Beds')!
+      upsertBoard(db, {
+        project: 'garden', stream: `${friend}/b`, agent: 'claude-code', title: 'Beds', person: friend, expectedVersion: before.revision,
+        rows: [{ label: 'Friend step', status: 'blocked', action_owner: 'task', note: 'n', next_step: 'Do it.' }],
+      })
+      const read = await call('board_get', { title: 'Beds', watch: true })
+      expect(read.rows.map((row: { label: string }) => row.label).sort()).toEqual(['Friend step', 'Owner step'])
+      expect(read.watches.map((watch: { label: string }) => watch.label)).toEqual(['Owner step'])
+    } finally {
+      await client.close()
+      await server.close()
+      for (const [signal, before] of listeners) {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      }
+      db.close()
+    }
   })
 })
 

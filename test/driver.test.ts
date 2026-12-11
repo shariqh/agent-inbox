@@ -17,7 +17,7 @@ import { appAsks, launchHooks } from '../src/driver-launch.js'
 import type { LaunchMode } from '../src/driver-policy.js'
 import {
   annotateBoardRow, claimDriverSlot, getBoard, getItem, insertItem, isDrivenSession, listItems, listPending,
-  listSessionMessages, openDb, replyItem, requestDriverStop, sendSessionMessage, upsertActivity, upsertBoard,
+  listSessionMessages, openDb, replyItem, requestDriverStop, sendSessionMessage, upsertActivity, upsertBoard, upsertPerson,
   withdrawSessionMessage, endActivity, createLaunch, getLaunch, dismissItem, resolveItem, listActivity, requestLaunchInterrupt, requestLaunchPark, handOffForTerminal,
 } from '../src/store.js'
 import { LAUNCH_KEY, sign } from './launch-fixtures.js'
@@ -567,6 +567,37 @@ describe('pushed delivery (§5.3)', () => {
     expect(h.fake.prompts()[2]).toBe("Agent Inbox: The human answered 'Mine step'; call pending().")
     await new Promise((resolve) => setTimeout(resolve, 80))
     expect(h.fake.prompts()).toHaveLength(3)
+    h.driver.stop()
+    await h.done
+  })
+
+  // shared project: a session is woken only by asks of its own person. A friend's step added to a plan
+  // this session wrote, and answered by the friend, never prompts it (fix round 1 of task 2.2)
+  it('never pings for another person\'s step on a plan this session wrote, and still pings for its own', async () => {
+    const h = start({ script: ended })
+    await h.ready()
+    await until(() => h.log.find((e) => e.event === 'turn_end'), 'the first turn')
+    const friend = upsertPerson(h.human, 'friend@example.com', 'Friend')
+    upsertBoard(h.human, {
+      project: 'agent-inbox', stream: 'main', agent: 'copilot', title: 'Shared', session: 'mcp-1',
+      rows: [{ label: 'Owner step', status: 'blocked', action_owner: 'task', note: 'Waiting.', next_step: 'Do it.' }],
+    })
+    let board = getBoard(h.human, 'agent-inbox', 'Shared')!
+    upsertBoard(h.human, {
+      project: 'agent-inbox', stream: `${friend}/b`, agent: 'claude-code', title: 'Shared', session: `${friend}/s`, person: friend, expectedVersion: board.revision,
+      rows: [{ label: 'Friend step that says hello', status: 'blocked', action_owner: 'task', note: 'Waiting.', next_step: 'Do it.' }],
+    })
+    board = getBoard(h.human, 'agent-inbox', 'Shared')!
+    expect(board.session).toBe('mcp-1')
+    const theirs = board.rows.find((r) => r.label === 'Friend step that says hello')!
+    annotateBoardRow(h.human, theirs.id, 'done', 'answer', theirs.revision, board.revision, friend)
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(h.fake.prompts()).toHaveLength(1)
+    board = getBoard(h.human, 'agent-inbox', 'Shared')!
+    const mine = board.rows.find((r) => r.label === 'Owner step')!
+    annotateBoardRow(h.human, mine.id, 'done', 'answer', mine.revision, board.revision)
+    await until(() => h.fake.prompts().length === 2, 'the owner row ping')
+    expect(h.fake.prompts()[1]).toBe("Agent Inbox: The human answered 'Owner step'; call pending().")
     h.driver.stop()
     await h.done
   })

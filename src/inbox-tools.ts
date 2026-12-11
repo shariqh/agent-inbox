@@ -509,7 +509,8 @@ export function runInboxTool(
       })
       if (newActions.size === 0) return { result: asRecord(out) }
       const newAsks = getBoard(db, caller.project, title)?.rows
-        .filter((row) => row.status === 'blocked' && newActions.get(row.label) === row.action_version)
+        // only the caller's own steps: another person's step is never this caller's ask to watch
+        .filter((row) => row.status === 'blocked' && (row.person ?? null) === person && newActions.get(row.label) === row.action_version)
         .map((row): NewRowAsk => ({ kind: 'row', id: row.id, label: row.label, actionVersion: row.action_version })) ?? []
       return { result: asRecord(out), newAsks }
     }

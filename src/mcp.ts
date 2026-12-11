@@ -721,7 +721,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       // a driver pings only rows of plans this session wrote (boards.session)
       const pushed = watch === true && board?.session === me.id && pushedWake(me)
       const watches = watch && wake && !pushed && board?.status === 'active'
-        ? board.rows.filter((row) => row.status === 'blocked')
+        // shared project: this server speaks for the owner, so it watches only the owner's steps,
+        // never another person's on the same plan
+        ? board.rows.filter((row) => row.status === 'blocked' && (row.person ?? null) === null)
           .map((row) => ({ row, ask: rowWatchedAsk(row) }))
           .filter(({ ask }) => !watchStoppedForGood(ask))
           .map(({ row, ask }) => rowWatch(wake, row, s.project, ask))

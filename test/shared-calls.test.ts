@@ -397,6 +397,88 @@ describe('POST /api/shared/call: at most 50 open questions', () => {
   })
 })
 
+// Fix round 1: the cap of 50 covers every open ask of the person: questions, hand-offs waiting for an
+// acknowledge, and blocked steps; a guest's whole-plan write carries at most 200 rows.
+describe('POST /api/shared/call: at most 50 open asks of every kind', () => {
+  let hub: Hub
+  const blocked = (label: string) => ({ label, status: 'blocked' as const, note: 'n', next_step: 'Do it', action_owner: 'task' as const, impact: 'i' })
+  const handoff = (title: string) => ({ kind: 'done', title, detail: 'Built it.', next_step: 'Review the bed' })
+  beforeAll(async () => {
+    hub = await startHub((db) => {
+      const friend = upsertPerson(db, FRIEND, null)
+      // 47 questions, one hand-off and one blocked step: 49 open asks
+      for (let i = 0; i < 47; i += 1) insertItem(db, { project: 'garden', ...OWNER_AGENT, kind: 'question', title: `q${i}`, person: friend })
+      insertItem(db, { project: 'garden', ...OWNER_AGENT, kind: 'done', title: 'handed off', next_step: 'Review it', person: friend })
+      upsertBoard(db, { project: 'garden', ...OWNER_AGENT, title: 'Seeded', person: friend, rows: [blocked('Seeded step')] })
+    })
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('refuses a whole-plan write of more than 200 rows with bad_request', async () => {
+    const rows = Array.from({ length: 201 }, (_, i) => ({ label: `r${i}`, status: 'tracked' }))
+    const response = await call(hub, envelope('board_upsert', { title: 'Huge', rows }))
+    expect([response.status, response.json['reason']]).toEqual([409, 'bad_request'])
+    expect(getBoard(hub.db, 'garden', 'Huge')).toBeUndefined()
+    const fits = await call(hub, envelope('board_upsert', { title: 'Big', rows: rows.slice(0, 200) }))
+    expect(fits.status).toBe(200)
+  })
+
+  it('refuses blocked steps that would pass 50 open asks, and takes them up to it', async () => {
+    const two = await call(hub, envelope('board_upsert', { title: 'Mine', rows: [blocked('a'), blocked('b')] }))
+    expect([two.status, two.json['reason']]).toEqual([409, 'limit'])
+    expect(getBoard(hub.db, 'garden', 'Mine')).toBeUndefined()
+    const one = await call(hub, envelope('board_upsert', { title: 'Mine', rows: [blocked('a'), { label: 'b', status: 'tracked' }] }))
+    expect(one.status).toBe(200)
+  })
+
+  it('at 50, a new blocked step, a new hand-off and a question are refused; writes that ask nothing still go in', async () => {
+    const board = getBoard(hub.db, 'garden', 'Mine')!
+    const b = board.rows.find((r) => r.label === 'b')!
+    const row = await call(hub, envelope('board_row', { title: 'Mine', board_version: board.revision, expected_revision: b.revision, ...blocked('b') }))
+    expect([row.status, row.json['reason']]).toEqual([409, 'limit'])
+    expect((await call(hub, envelope('flag', handoff('Another')))).json['reason']).toBe('limit')
+    expect((await call(hub, envelope('flag', question('Another')))).json['reason']).toBe('limit')
+    // re-sending the plan as it is adds no ask
+    const again = getBoard(hub.db, 'garden', 'Mine')!
+    const resend = await call(hub, envelope('board_upsert', {
+      title: 'Mine', board_version: again.revision, rows: again.rows.map((r) => ({ label: r.label, status: r.status, revision: r.revision })),
+    }))
+    expect(resend.status).toBe(200)
+    expect((await call(hub, envelope('flag', note('fine')))).status).toBe(200)
+    // closing one makes room
+    const open = listItems(hub.db).find((it) => it.person === hub.friend && it.kind === 'question' && it.status === 'open')!
+    expect((await call(hub, envelope('resolve', { id: open.id }))).json).toEqual({ ok: true, result: { ok: true } })
+    expect((await call(hub, envelope('flag', question('Now there is room')))).status).toBe(200)
+  })
+})
+
+describe('the guest\'s person is read, not written, on every poll', () => {
+  let hub: Hub
+  beforeAll(async () => {
+    hub = await startHub()
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('takes no write for /asks, /leave and /version once the person and its name are stored', async () => {
+    // the gate's first read of remote.json stores the name
+    await send(hub, 'GET', '/api/shared/asks')
+    const stamp = () => hub.db.prepare('SELECT updated_at FROM people WHERE id = ?').pluck().get(hub.friend)
+    const before = stamp()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await send(hub, 'GET', '/api/shared/asks')
+    await send(hub, 'GET', '/api/version')
+    await send(hub, 'POST', '/api/shared/leave', JSON.stringify({ project: 'garden' }))
+    await call(hub, envelope('pending', {}))
+    expect(stamp()).toBe(before)
+  })
+})
+
 describe('GET /api/shared/asks and POST /api/shared/leave', () => {
   let hub: Hub
   let orchardQuestion: string

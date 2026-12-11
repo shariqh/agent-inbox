@@ -13,8 +13,8 @@ import { z } from 'zod'
 import type Database from 'better-sqlite3'
 import type { Context, Hono } from 'hono'
 import {
-  NotYoursError, countOpenQuestions, listPeopleIn, listPersonAsks, ownerUsesRepo, personName, resolvePersonQuestions, upsertPerson,
-  whileInScope,
+  NotYoursError, countOpenAsks, findPerson, getBoardByTitle, isHandoffInput, listPeopleIn, listPersonAsks, ownerUsesRepo, personName,
+  resolvePersonQuestions, upsertPerson, whileInScope,
 } from './store.js'
 import { ISSUE_FORMS, normalizeIssue, runInboxTool } from './inbox-tools.js'
 import type { SharedTool, ToolCaller } from './inbox-tools.js'
@@ -35,7 +35,9 @@ const LEAVE_MAX = 4 * 1024
 const MINUTE_MS = 60_000
 const WRITES_PER_MINUTE = 60
 const READS_PER_MINUTE = 120
-const OPEN_QUESTIONS_MAX = 50
+const OPEN_ASKS_MAX = 50
+// a guest's whole-plan write; the owner's own agents have no such bound
+const ROWS_MAX = 200
 const REPLAY_MS = 10 * 60_000
 const REPLAY_MAX = 500
 // what the kept answers of one person may hold in all; a read can be a whole plan
@@ -151,6 +153,31 @@ function remember(state: PersonState, id: string, now: number, text: string): vo
 // every call hands over the agent's context in full; the guest's own Mac decides what its agent sees
 const EVERY_TIME: ContextLedger = { claim: () => true }
 
+const textArg = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
+
+/**
+ * At most how many asks this call adds: a question or a hand-off, or each step it moves into blocked (a
+ * row sent as blocked that is not blocked now). An upper bound read from the arguments, before the core
+ * runs; the core may still refuse the call.
+ */
+function asksAdded(db: Database.Database, tool: SharedTool, project: string, args: Record<string, unknown>): number {
+  if (tool === 'flag') {
+    const kind = args['kind']
+    return kind === 'question' || (kind === 'done' && isHandoffInput('done', textArg(args['next_step']))) ? 1 : 0
+  }
+  if (tool !== 'board_upsert' && tool !== 'board_row' && tool !== 'board_advance') return 0
+  const title = textArg(args['title'])
+  const rows = title === undefined ? [] : getBoardByTitle(db, project, title)?.rows ?? []
+  const newlyBlocked = (label: unknown) => !rows.some((row) => row.label === label && row.status === 'blocked')
+  if (tool === 'board_advance') return newlyBlocked(args['label']) ? 1 : 0
+  if (tool === 'board_row') return args['status'] === 'blocked' && newlyBlocked(args['label']) ? 1 : 0
+  const sent = Array.isArray(args['rows']) ? args['rows'] : []
+  return sent.filter((row: unknown) => {
+    const fields = row && typeof row === 'object' ? (row as Record<string, unknown>) : {}
+    return fields['status'] === 'blocked' && newlyBlocked(fields['label'])
+  }).length
+}
+
 /** The issue arguments a call names: a plan's pin and each row's link. */
 function issueArgs(tool: SharedTool, args: Record<string, unknown>): unknown[] {
   if (tool === 'board_row') return [args['issue']]
@@ -179,8 +206,13 @@ function runCall(db: Database.Database, guest: SharedGuest, person: string, body
   if (!guest.agents.includes(project)) return refusal('agents_off', AGENTS_OFF)
 
   const args: Record<string, unknown> = { ...body.args }
-  if (tool === 'flag' && args['kind'] === 'question' && countOpenQuestions(db, person) >= OPEN_QUESTIONS_MAX) {
-    return refusal('limit', `You have ${OPEN_QUESTIONS_MAX} open questions; resolve some before asking more.`)
+  if (tool === 'board_upsert' && Array.isArray(args['rows']) && args['rows'].length > ROWS_MAX) {
+    return refusal('bad_request', `A plan written from a shared project holds at most ${ROWS_MAX} rows in one call.`)
+  }
+  // every open ask counts, questions, hand-offs and blocked steps alike, with those this call may add
+  const adds = asksAdded(db, tool, project, args)
+  if (adds > 0 && countOpenAsks(db, person) + adds > OPEN_ASKS_MAX) {
+    return refusal('limit', `You may have at most ${OPEN_ASKS_MAX} open questions, hand-offs and blocked steps; close some before asking more.`)
   }
 
   // the project is the call's: an argument naming another is refused, and pending reads the call's
@@ -231,6 +263,15 @@ function runCall(db: Database.Database, guest: SharedGuest, person: string, body
     if (refused) return refused
     throw error
   }
+}
+
+/**
+ * The guest's person: the pairing's login, never the body's. Read first, and written (upsertPerson) only
+ * when the person is missing or remote.json gives a name the table does not hold, so a poll takes no write lock.
+ */
+function personOf(db: Database.Database, guest: SharedGuest): string {
+  const found = findPerson(db, guest.login)
+  return found && (guest.name === null || found.name === guest.name) ? found.id : upsertPerson(db, guest.login, guest.name)
 }
 
 // ── the routes ──────────────────────────────────────────────────────────────
@@ -289,7 +330,7 @@ export function sharedCallRoutes(app: Hono, db: Database.Database, guestOf: (c: 
     const parsed = CALL.safeParse(value)
     if (!parsed.success) return send(c, refusal('bad_request', zodWords(parsed.error)))
     // the person is the pairing's that passed the gate, never the body's
-    const person = upsertPerson(db, guest.login, guest.name)
+    const person = personOf(db, guest)
     const now = Date.now()
     const state = stateOf(db, person)
     prune(state, now)
@@ -311,14 +352,14 @@ export function sharedCallRoutes(app: Hono, db: Database.Database, guestOf: (c: 
     if (!parsed.success) return send(c, refusal('bad_request', 'The body must be { "project": name }.'))
     const { project } = parsed.data
     if (isReservedProject(project) || !guest.projects.includes(project)) return send(c, refusal('not_shared', NOT_SHARED))
-    const person = upsertPerson(db, guest.login, guest.name)
+    const person = personOf(db, guest)
     return c.json({ ok: true, resolved: resolvePersonQuestions(db, person, project, LEFT_OUTCOME) })
   })
 
   app.get('/api/shared/asks', (c) => {
     const guest = guestOf(c)
     if (!guest) return c.text('Forbidden', 403)
-    const person = upsertPerson(db, guest.login, guest.name)
+    const person = personOf(db, guest)
     return c.json({ asks: guest.agents.length === 0 ? [] : listPersonAsks(db, person, guest.agents) })
   })
 }
@@ -328,7 +369,7 @@ export function sharedCallRoutes(app: Hono, db: Database.Database, guestOf: (c: 
  * the people of its projects (the owner's under `owner`, and its own), never anyone else on the hub.
  */
 export function guestScope(db: Database.Database, guest: SharedGuest): { person: string; agents: string[]; names: Record<string, string> } {
-  const person = upsertPerson(db, guest.login, guest.name)
+  const person = personOf(db, guest)
   const names: Record<string, string> = {}
   const owner = personName(db, null)
   if (owner !== null) names['owner'] = owner

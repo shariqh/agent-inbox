@@ -5758,7 +5758,7 @@ function cardDetailsHtml(entity, identity, key, presentation, { includeAsked = t
     ${entity.context ? `<div class="card-context-body">${renderStructuredText(entity.context, textContext(identity, entity))}</div>` : ''}
     ${sourceBlockHtml(linkIndex, identity, Date.now(), sourceOptions(entity, identity))}
     ${lifecycleHtml(entity, { includeAsked })}
-    ${historyHtml(entity)}
+    ${historyHtml(entity, identity)}
   </details>`
 }
 
@@ -5862,13 +5862,15 @@ function lifecycleHtml(entity, { includeAsked = true } = {}) {
   )).join('<span class="lifecycle-arrow">→</span>')}</div>`
 }
 
-function outcomeHtml(outcome, at = null, ctx = {}) {
+// `ctx` is required: a card's text is read against its own context (textContext), so another person's
+// outcome never links a file. A default here would fail open.
+function outcomeHtml(outcome, at, ctx) {
   return outcome
     ? `<div class="outcome-block"><div class="outcome-label">Outcome${at ? `<span class="outcome-age">· ${esc(rel(at))}</span>` : ''}</div>${renderStructuredText(outcome, ctx)}</div>`
     : ''
 }
 
-function historyHtml(r) {
+function historyHtml(r, identity) {
   if (!r.history?.length) return ''
   const key = `history:${r.id}`
   const entries = [...r.history].reverse().map((entry) => {
@@ -5880,7 +5882,7 @@ function historyHtml(r) {
     return `<div class="history-entry">
       <div class="history-title">Step ${esc(String(entry.version))} · ${esc(entry.note || entry.next_step || entry.status)}</div>
       ${response ? `<div>${esc(response)}${entry.response ? `: ${esc(entry.response)}` : ''}</div>` : ''}
-      ${outcomeHtml(entry.outcome, entry.outcome_at)}
+      ${outcomeHtml(entry.outcome, entry.outcome_at, textContext(identity, r))}
     </div>`
   }).join('')
   return `<details class="action-history" data-context-key="${esc(key)}"${openContexts.has(key) ? ' open' : ''}><summary>Prior steps (${r.history.length})</summary>${entries}</details>`

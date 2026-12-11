@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
+import { advanceBoardRow, getBoard, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
   answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
@@ -558,5 +558,31 @@ describe('a friend\'s card shows paths as plain text', () => {
     click(row(rows.get('mine')!))
     await settle()
     expect(row(rows.get('mine')!)!.querySelectorAll('[data-link-path]').length).toBeGreaterThan(0)
+  })
+
+  it('a prior step\'s outcome (Details, Prior steps) is text for a friend\'s step, and still a link for the owner\'s', async () => {
+    db = freshDb()
+    const d = db
+    const friend = upsertPerson(d, 'friend@example.com', 'Friend')
+    const make = (title: string, person: string | null) => {
+      upsertBoard(d, { project: 'garden', stream: person ? `${person}/x` : 'main', agent: 'claude', title, ...(person ? { person } : {}),
+        rows: [{ label: 'step', status: 'blocked', action_owner: 'task', note: 'first', next_step: 'do it', outcome: KEY }] })
+      const board = getBoard(d, 'garden', title)!
+      const advanced = advanceBoardRow(d, { project: 'garden', title, label: 'step', expectedBoardVersion: board.revision, expectedRevision: board.rows[0]!.revision,
+        note: 'second', next_step: 'then this', action_owner: 'task', impact: 'why', next_after: 'then', ...(person ? { person } : {}) })
+      expect(advanced.ok).toBe(true)
+      return getBoard(d, 'garden', title)!.rows[0]!.id
+    }
+    const theirs = make('Friend plan', friend)
+    const mine = make('Owner plan', null)
+    await bootApp(d)
+    await showInbox()
+    for (const [id, linked] of [[theirs, false], [mine, true]] as const) {
+      click(row(id))
+      await settle()
+      const history = row(id)!.querySelector('.action-history')!
+      expect(history.textContent, id).toContain(KEY)
+      expect(history.querySelectorAll('[data-link-path]').length > 0, id).toBe(linked)
+    }
   })
 })

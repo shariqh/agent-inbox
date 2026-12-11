@@ -382,6 +382,10 @@ export const REMOTE_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string
  * closes or tidies the owner's Inbox (a hand-off's Acknowledge too), acts on the hub, belongs to the hub rather than a
  * project (chats, agent cards, the shared location), messages the owner's sessions (off for guests),
  * or any of GUARDED_ROUTES. test/remote-routes.test.ts decides every remote route for guests.
+ *
+ * Shared project: besides those, the three routes a guest's agents use (src/shared-calls.ts), which
+ * are a guest's only and never on REMOTE_ROUTES: only a scoped viewer registers them, and they refuse
+ * every call until the owner turns that guest's agents on for a project.
  */
 export const GUEST_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string }> = [
   ...[
@@ -389,10 +393,12 @@ export const GUEST_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string 
     '/api/boards', '/api/boards/tags', '/api/boards/plans',
     '/api/boards/archived', '/api/boards/archived/summary', '/api/boards/archived/plans',
     '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues', '/api/messages', '/api/projects/closed',
+    '/api/shared/asks',
   ].map((path) => ({ method: 'GET' as const, path })),
   ...[
     ...['reply', 'annotate'].map((action) => `/api/items/:id/${action}`),
     ...['annotate', 'handled'].map((action) => `/api/boards/:id/rows/:rowId/${action}`),
+    '/api/shared/call', '/api/shared/leave',
   ].map((path) => ({ method: 'POST' as const, path })),
 ]
 
@@ -735,6 +741,11 @@ export function startRemoteEntry(opts: {
     fits: (guest, incoming) => {
       const setting = active(current())
       return setting !== null && loginFits(setting, guest, incoming)
+    },
+    // shared project: the first entry with this login that has a name gives its name and switch
+    inherit: (setting, guest) => {
+      const named = setting.guests.find((each) => each.login === guest.login && each.name !== null)
+      return named ? { name: named.name!, agents: named.agents } : null
     },
     refused: () => { refused.pair += 1 },
   })

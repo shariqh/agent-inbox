@@ -407,6 +407,25 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   (`unreachable`). Turning it off needs no check. The viewer's `people` table follows the file on every
   re-read (`syncPeople`): a name removed from the file keeps the stored one, the owner's is forgotten.
   No screen calls the bridge methods yet.
+- **A guest's agents (shared project, dormant).** `src/shared-calls.ts` serves `POST /api/shared/call`,
+  `POST /api/shared/leave` and `GET /api/shared/asks` on a scoped viewer only. They are on `GUEST_ROUTES`
+  and never on `REMOTE_ROUTES`, so an owner's paired device is refused them at step 9, and the loopback
+  app does not register them. A call runs one of the nine question and plan tools (`runInboxTool`) as the
+  person made from the gate's guest (`upsertPerson(login, name)`), never a person the body names; the body
+  is a strict object of at most 256 KiB. The project must be one of the guest's, never `@` (`not_shared`),
+  with its agents on (`agents_off`); a `project` argument must be the call's, and `answer` and `resolve`
+  reach only a card in it (any other reads as `not_found`). The caller's session and branch are stored as
+  `<person>/<value>`, so they never match an owner's session (UUIDs, the hooks' harness ids) or wake one,
+  and results echo them unprefixed. `repo` is kept only when an owner's card or plan in the project uses it
+  (`head_repo` likewise); otherwise it, `issue`, `issue_ref` and `head_repo` are dropped, and an explicit
+  issue in another repository is refused. `repo_root` is always NULL. Per person, in the viewer's memory:
+  60 writes and 120 reads a minute (every call counts, refused ones too), 50 open questions across all
+  projects, and each answered call id replayed for 10 minutes (500 ids, 8 MiB). Refusals use fixed words:
+  a zod error gives its path and zod's message (never the unexpected keys), the core's own errors are
+  mapped to fixed sentences, and only `result` leaves the hub. `/api/version` for a guest adds `person`,
+  `agents` and `names` (the people of its projects, the owner under `owner`). Pairing a second Mac for a
+  login that already has a name copies that name and that login's `agents`, limited to the new entry's
+  projects.
 - **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
 

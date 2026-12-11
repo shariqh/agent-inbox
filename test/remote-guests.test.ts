@@ -327,6 +327,25 @@ describe('pairing a guest', () => {
     await expectRefused(hub, 'device', () => get(hub, '/api/items', headers(secret, LOGIN)))
   })
 
+  // shared project: one login is one person, so a second Mac of theirs joins with the name and switch they have
+  it('a guest\'s second Mac inherits the login\'s name and agents switch, limited to the new entry\'s projects', async () => {
+    const named = { ...guest(lab, '2222222222222222', FRIEND, ['garden', 'orchard']), name: 'Friend', agents: ['garden', 'orchard'] }
+    const unnamed = guest(shed, '3333333333333333', OTHER, ['garden'])
+    const hub = await startHub({ devices: [], extra: { guests: [named, unnamed] } })
+    const made = hub.entry.makeCode({ login: 'Friend@Example.com', projects: ['garden', 'kitchen'] })!
+    const paired = await pairWith(hub, FRIEND, made.code)
+    expect(paired.status).toBe(200)
+    const { device: id } = JSON.parse(paired.body) as { device: string }
+    const added = (JSON.parse(readFileSync(hub.file, 'utf8')).guests as Array<Record<string, unknown>>).find((entry) => entry['id'] === id)
+    expect(added).toMatchObject({ login: FRIEND, projects: ['garden', 'kitchen'], name: 'Friend', agents: ['garden'] })
+    // a login with no name gets neither
+    const other = hub.entry.makeCode({ login: OTHER, projects: ['garden'] })!
+    const second = await pairWith(hub, OTHER, other.code)
+    const { device: otherId } = JSON.parse(second.body) as { device: string }
+    const plain = (JSON.parse(readFileSync(hub.file, 'utf8')).guests as Array<Record<string, unknown>>).find((entry) => entry['id'] === otherId)!
+    expect(Object.keys(plain).sort()).toEqual(['id', 'label', 'login', 'pairedAt', 'projects', 'secretSha256'])
+  })
+
   it('refuses the owner\'s code to a guest, and keeps it for the owner', async () => {
     const hub = await startHub({ devices: [], extra: { guests: [guest(lab, '2222222222222222')] } })
     const code = await ownerCode(hub)

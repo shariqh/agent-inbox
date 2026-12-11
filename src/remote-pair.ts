@@ -193,6 +193,8 @@ export function createPairing<S>(opts: {
   stillOn: (setting: S, incoming: IncomingMessage | undefined, guest: GuestGrant | null) => boolean
   /** #701: whether this request's login may use a code with this grant (null: an owner's code); without it, no guest code fits */
   fits?: (guest: GuestGrant | null, incoming: IncomingMessage | undefined) => boolean
+  /** shared project: the name and agents switch a guest's new entry takes from its login's existing ones, under the lock; null for none */
+  inherit?: (setting: S, guest: GuestGrant) => { name: string; agents: string[] } | null
   refused: () => void
 }): Pairing {
   const lock = createLockedFile(opts.file, fsPromises)
@@ -238,8 +240,13 @@ export function createPairing<S>(opts: {
       do id = crypto.randomBytes(8).toString('hex')
       while (taken.has(id))
       const pairedAt = new Date(opts.now()).toISOString()
+      // shared project: one login is one person, so a second Mac of theirs joins with the name and switch
+      // the login already has, the switch only for projects this entry is given
+      const inherited = guest ? opts.inherit?.(current.setting, guest) ?? null : null
+      const agents = inherited ? inherited.agents.filter((project) => guest!.projects.includes(project)) : []
+      const person = inherited ? { name: inherited.name, ...(agents.length > 0 ? { agents } : {}) } : {}
       // every other field, at the top level and in each device, is written back as it was read
-      current.doc[key] = [...listed, guest ? { id, label, secretSha256, login: guest.login, projects: guest.projects, pairedAt } : { id, label, secretSha256, pairedAt }]
+      current.doc[key] = [...listed, guest ? { id, label, secretSha256, login: guest.login, projects: guest.projects, ...person, pairedAt } : { id, label, secretSha256, pairedAt }]
       // never a file the reader would refuse for its size, which would turn the entry off
       if (Buffer.byteLength(`${JSON.stringify(current.doc, null, 2)}\n`) > opts.maxBytes) return null
       await lock.atomicWrite(current.doc)

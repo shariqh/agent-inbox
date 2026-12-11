@@ -2009,6 +2009,64 @@ export function whileInScope<T>(db: Database.Database, projects: readonly string
   }).immediate()
 }
 
+// ── a guest's agents in a shared project (src/shared-calls.ts) ───────────────
+
+/** Whether an owner's card or plan in `project` already uses `repo` (compared ignoring case). */
+export function ownerUsesRepo(db: Database.Database, project: string, repo: string): boolean {
+  return db.prepare(`SELECT 1 FROM items WHERE project = @project AND person IS NULL AND lower(repo) = lower(@repo)
+                     UNION ALL
+                     SELECT 1 FROM boards WHERE project = @project AND person IS NULL AND lower(repo) = lower(@repo)
+                     LIMIT 1`).get({ project, repo }) !== undefined
+}
+
+/** How many open questions this person has, in every project. */
+export function countOpenQuestions(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM items WHERE person = ? AND kind = 'question' AND status = 'open'`).pluck().get(person) as number
+}
+
+/** Closes this person's open questions in `project` with `outcome`, in one statement; how many it closed. */
+export function resolvePersonQuestions(db: Database.Database, person: string, project: string, outcome: string): number {
+  const now = new Date().toISOString()
+  return db.prepare(`UPDATE items SET status = 'resolved', resolved_at = @now, updated_at = @now, outcome = @outcome, outcome_at = @now
+                      WHERE person = @person AND project = @project AND kind = 'question' AND status = 'open'`)
+    .run({ person, project, outcome, now }).changes
+}
+
+/**
+ * This person's asks in `projects` (never an `@` one): each open question as `item:<id>`, and each
+ * blocked step of an active plan as `row:<id>:<action_version>`. `answered` once the question has a
+ * reply, or the step a note or "I've done my part".
+ */
+export function listPersonAsks(db: Database.Database, person: string, projects: readonly string[]): Array<{ key: string; answered: boolean }> {
+  const items = db.prepare(`SELECT id, COALESCE(trim(reply), '') <> '' AS answered FROM items
+                             WHERE person = ? AND kind = 'question' AND status = 'open'${scopeClause('project', projects)}
+                             ORDER BY created_at ASC, rowid ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; answered: number }>
+  const rows = db.prepare(`SELECT r.id, r.action_version,
+                                  (COALESCE(trim(r.annotation), '') <> '' OR r.annotation_kind IS NOT NULL OR r.handled_at IS NOT NULL) AS answered
+                             FROM board_rows r JOIN boards b ON b.id = r.board_id
+                            WHERE r.person = ? AND r.status = 'blocked' AND b.status = 'active'${scopeClause('b.project', projects)}
+                            ORDER BY r.updated_at ASC, r.id ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; action_version: number; answered: number }>
+  return [
+    ...items.map((it) => ({ key: `item:${it.id}`, answered: it.answered === 1 })),
+    ...rows.map((r) => ({ key: `row:${r.id}:${r.action_version}`, answered: r.answered === 1 })),
+  ]
+}
+
+/** The named people whose cards, plans, steps or answers are in `projects` (never an `@` one), the owner's row aside. */
+export function listPeopleIn(db: Database.Database, projects: readonly string[]): Array<{ id: string; name: string }> {
+  const items = scopeClause('project', projects, '@projects')
+  const boards = scopeClause('b.project', projects, '@projects')
+  return db.prepare(`SELECT id, name FROM people WHERE id <> @owner AND name IS NOT NULL AND id IN (
+                       SELECT person FROM items WHERE 1${items}
+                       UNION SELECT reply_by FROM items WHERE 1${items}
+                       UNION SELECT annotation_by FROM items WHERE 1${items}
+                       UNION SELECT person FROM boards b WHERE 1${boards}
+                       UNION SELECT r.person FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE 1${boards}
+                       UNION SELECT r.annotation_by FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE 1${boards}
+                       UNION SELECT r.handled_by FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE 1${boards})
+                     ORDER BY rowid`).all({ owner: OWNER_PERSON_ID, projects: JSON.stringify(projects) }) as Array<{ id: string; name: string }>
+}
+
 export function listItems(db: Database.Database, opts: { status?: Status; projects?: ProjectScope } = {}): Item[] {
   const scoped = scopeClause('project', opts.projects)
   const rows = opts.status
@@ -2888,9 +2946,11 @@ function beginNewRowAction(db: Database.Database, rowId: string, now: string, ag
            annotated_at = NULL,
            annotation_seen_at = NULL,
            annotation_seen_by = NULL,
+           annotation_by = NULL,
            handled_at = NULL,
            handled_seen_at = NULL,
            handled_seen_by = NULL,
+           handled_by = NULL,
            snoozed_until = NULL,
            pinned_at = NULL,
            outcome = '',

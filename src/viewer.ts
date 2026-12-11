@@ -36,6 +36,8 @@ import type { ChatIndex } from './chat-index.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
+import { guestScope, sharedCallRoutes } from './shared-calls.js'
+import type { SharedGuest } from './shared-calls.js'
 import type { SharedLocation } from './shared-location.js'
 import { opencodeLinks } from './opencode-sessions.js'
 import type { OpencodeSessionReader } from './opencode-sessions.js'
@@ -113,7 +115,7 @@ export interface ViewerOpts {
    * it, and viewer-server.ts passes it as the gate's own answer; the app never imports the gate.
    * A scoped viewer without it refuses to record an answer rather than give a guest's to the owner.
    */
-  guestOf?: (incoming: IncomingMessage | undefined) => { login: string } | null
+  guestOf?: (incoming: IncomingMessage | undefined) => SharedGuest | null
   /**
    * #709: reads opencode's sessions table (src/opencode-sessions.ts); viewer-server.ts passes it.
    * Without it /api/activity groups no subagent session, touching no file.
@@ -888,8 +890,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     (scope ? whileInScope(db, scope, target, act) : act())
   // Shared project: who is giving this answer. NULL is the owner: the loopback app, or a paired device of
   // the owner's. A guest is the person made from its login, so the answer says who gave it.
+  const guestOf = (c: Context): SharedGuest | null => opts.guestOf?.((c.env as { incoming?: IncomingMessage } | undefined)?.incoming) ?? null
   const answererOf = (c: Context): string | null => {
-    const guest = opts.guestOf?.((c.env as { incoming?: IncomingMessage } | undefined)?.incoming) ?? null
+    const guest = guestOf(c)
     if (scope && !guest) throw new Error('a guest\'s viewer cannot tell which guest answered')
     return guest ? upsertPerson(db, guest.login, null) : null
   }
@@ -1146,8 +1149,15 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // exactly as before the agent cards view (its design §3.3).
   app.get('/api/version', (c) => {
     const baked = readBakedInfo(bakedPath)
-    // #701: a guest learns the hub's version and name, and its own projects; nothing of the hub's agents
-    if (scope) return c.json({ current: baked?.schema === 2 ? baked.version ?? null : AGENT_INBOX_VERSION, mode: baked?.schema === 2 ? 'release' : 'dev', ...where, scope: { projects: scope } })
+    // #701: a guest learns the hub's version and name, and its own projects; nothing of the hub's agents.
+    // Shared project: and its person, where its agents are on, and the names of its projects' people
+    if (scope) {
+      const guest = guestOf(c)
+      return c.json({
+        current: baked?.schema === 2 ? baked.version ?? null : AGENT_INBOX_VERSION, mode: baked?.schema === 2 ? 'release' : 'dev', ...where,
+        scope: { projects: scope, ...(guest ? guestScope(db, guest) : {}) },
+      })
+    }
     const registered = agentHosts(baked)
     const hosts = { claude: hostVersion(registered.claude), copilot: hostVersion(registered.copilot), opencode: hostVersion(registered.opencode) }
     const meshKey = opts.mesh?.version()
@@ -1256,6 +1266,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     return c.body(body, 200, { 'Content-Type': 'application/json' })
   })
   sharedLocationRoutes(app, opts.shared, opts.sharedPaired === true ? 'paired' : opts.sharedGate ?? null)
+  // Shared project: a guest's agents' calls, on a guest's scoped viewer only; never the loopback app or
+  // the owner's remote app, and on the remote entry only past GUEST_ROUTES (src/shared-calls.ts)
+  if (scope) sharedCallRoutes(app, db, guestOf)
 
   // Issue #103: the sub-issue graph, reconciled purely from cached GitHub
   // snapshots and the issues that open items and active or archived plans link

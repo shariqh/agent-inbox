@@ -16,6 +16,8 @@ export interface LinkedEntity {
   issue_pin_number?: number | null
   /** issue #324 — the repository folder repo-relative paths in its text resolve against */
   repo_root?: string | null
+  /** shared project: another person's card or plan (a `people.id`); null or absent is the owner's */
+  person?: string | null
 }
 
 /** One cached /api/links row — the store's SourceLink, over the wire. */
@@ -141,7 +143,9 @@ export function linkStripHtml(
 export function textRepo(
   entity: (LinkedEntity & { id?: string; label?: string; issue_repo?: string | null; issue_number?: number | null }) | null,
   identity: (LinkedEntity & { id?: string }) | null,
-): { repo: string | null; root: string | null }
+): { repo: string | null; root: string | null; files?: false }
+/** shared project: true when any of these cards or plans is another person's (`person` set), so its paths are plain text */
+export function plainFiles(...cards: Array<{ person?: string | null } | null | undefined>): boolean
 export function issueRef(entity: LinkedEntity | null, link: CachedLink | null, row?: IssueViewRow | { id: string } | null): IssueRef | null
 export const PREVIEW_TTL_MS: number
 export function previewRef(link: CachedLink | null | undefined, nowMs: number): PreviewRef | null

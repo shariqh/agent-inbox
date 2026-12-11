@@ -40,6 +40,10 @@ const CHANNELS = Object.freeze({
   // #701: Add someone else's Mac (a guest code) and Change projects
   addGuest: 'agent-inbox:remote-entry-add-guest',
   setGuestProjects: 'agent-inbox:remote-entry-set-guest-projects',
+  // shared project: a guest's name, the owner's own name, and a guest's per-project agent switch
+  setGuestName: 'agent-inbox:remote-entry-set-guest-name',
+  setOwnerName: 'agent-inbox:remote-entry-set-owner-name',
+  setGuestAgents: 'agent-inbox:remote-entry-set-guest-agents',
 })
 // main → page: a bare ping, after which the page asks get() again
 const CHANGED = 'agent-inbox:remote-entry-changed'
@@ -62,6 +66,8 @@ const isBoolean = (value) => typeof value === 'boolean'
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 // counted in characters, as main and the hub count a name, never in UTF-16 units
 const isText = (value) => typeof value === 'string' && value.length >= 1 && Array.from(value).length <= 254
+// a name as typed: the controller trims it and holds it to 1 to 40 characters (empty clears it), so only a sane size here
+const isNameInput = (value) => typeof value === 'string' && Array.from(value).length <= 254
 const isProjects = (value) => Array.isArray(value) && value.length <= 256 && value.every(isText)
 
 // each channel's arguments, checked again here whatever the preload sent
@@ -69,6 +75,7 @@ const ARGUMENTS = Object.freeze({
   get: [], turnOn: [], turnOff: [], removeDevice: [isDeviceId], clearUnreadable: [], repairPermissions: [],
   acknowledge: [isDigest], test: [], addDevice: [], setOpenAtLogin: [isBoolean], turnOnRemovingDevices: [], recheck: [],
   addGuest: [isText, isProjects], setGuestProjects: [isDeviceId, isProjects],
+  setGuestName: [isDeviceId, isNameInput], setOwnerName: [isNameInput], setGuestAgents: [isDeviceId, isText, isBoolean],
 })
 
 const UNAVAILABLE = Object.freeze({ available: false })
@@ -102,7 +109,8 @@ const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : nu
 const LISTEN_ERRORS = new Set(['port_in_use', 'cannot_listen'])
 const labels = (value) => (Array.isArray(value) ? value.filter((label) => typeof label === 'string') : [])
 const guestFacts = (value) => (Array.isArray(value) ? value : []).flatMap((fact) => (isObject(fact) && typeof fact.label === 'string' && typeof fact.account === 'string'
-  && Array.isArray(fact.projects) && fact.projects.every((name) => typeof name === 'string') ? [{ label: fact.label, account: fact.account, projects: [...fact.projects] }] : []))
+  && Array.isArray(fact.projects) && fact.projects.every((name) => typeof name === 'string')
+  ? [{ label: fact.label, account: fact.account, projects: [...fact.projects], agents: Array.isArray(fact.agents) ? fact.agents.filter((name) => typeof name === 'string') : [] }] : []))
 
 /** review()'s facts, rebuilt: labels, booleans, counts and guests' grants only. */
 function changesOf(value) {
@@ -133,6 +141,8 @@ function answer(result, fields = []) {
     if (typeof result.step === 'string') out.step = result.step
     if ('rose' in result) out.rose = word(result.rose)
     if (count(result.devices) !== null) out.devices = result.devices
+    // shared project: how many live sessions are too old to share a project with a guest's agents
+    if (count(result.count) !== null) out.count = result.count
     return out
   }
   const out = { ok: true }
@@ -201,7 +211,11 @@ function createRemoteEntryPanel({ controller, loginItem, changed = () => {}, swi
       port: controller.port,
       devices: Array.isArray(view.devices) ? view.devices.map(({ id, label, pairedAt }) => ({ id, label, pairedAt })) : [],
       // #701: a guest's account is the one the owner typed for it, never the owner's own login
-      guests: Array.isArray(view.guests) ? view.guests.map(({ id, label, pairedAt, login, projects }) => ({ id, label, pairedAt, account: login, projects: [...projects] })) : [],
+      // shared project: the name the owner gave it and the projects its agents may work in
+      guests: Array.isArray(view.guests)
+        ? view.guests.map(({ id, label, pairedAt, login, projects, name, agents }) => ({ id, label, pairedAt, account: login, projects: [...projects], name: word(name), agents: Array.isArray(agents) ? [...agents] : [] }))
+        : [],
+      ownerName: word(view.ownerName),
       unreadableDevices: view.unreadableDevices,
       problem: word(view.problem),
       flag: review.flag === true,
@@ -254,6 +268,9 @@ function createRemoteEntryPanel({ controller, loginItem, changed = () => {}, swi
     setOpenAtLogin: (value) => run(() => loginItem.set(value), ['openAtLogin']),
     addGuest: (login, projects) => run(() => controller.requestCode({ login, projects }), ['code', 'expiresAt']),
     setGuestProjects: (id, projects) => run(() => controller.setGuestProjects(id, projects), ['voidedCode']),
+    setGuestName: (id, name) => run(() => controller.setGuestName(id, name), ['voidedCode']),
+    setOwnerName: (name) => run(() => controller.setOwnerName(name), ['voidedCode']),
+    setGuestAgents: (id, project, on) => run(() => controller.setGuestAgents(id, project, on), ['voidedCode']),
   })
 }
 

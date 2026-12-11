@@ -6,6 +6,8 @@ import type { RemoteEntryStateStore } from './remote-entry-state.cjs'
 
 /** The removal command the panel shows (from Tailscale's documentation, not yet seen in real output). */
 export const REMOVAL_HINT: 'tailscale serve --https=443 off'
+/** Shared project: a guest's agents may work in a project only while no live session there reports an older `server_version`; a fixed floor, never the running build. */
+export const SHARED_MIN_SERVER_VERSION: string
 /** The only places the Tailscale command line is looked for, in order. */
 export const TAILSCALE_PATHS: readonly string[]
 /** The only two argument lists this module ever runs. */
@@ -50,8 +52,10 @@ export interface RemoteView {
   viewerPort: number
   logins: string[]
   devices: RemoteDeviceView[]
-  /** #701: the guests the reader keeps, each with its login and projects */
-  guests: Array<RemoteDeviceView & { login: string; projects: string[] }>
+  /** #701: the guests the reader keeps, each with its login and projects; shared project: the name the owner gave it and the projects its agents may work in */
+  guests: Array<RemoteDeviceView & { login: string; projects: string[]; name: string | null; agents: string[] }>
+  /** shared project: the owner's own display name */
+  ownerName: string | null
   /** device entries the viewer's reader drops (they still count toward its limit of 16) */
   unreadableDevices: number
   problem: RemoteProblem | null
@@ -149,6 +153,8 @@ export interface GuestFact {
   label: string
   account: string
   projects: string[]
+  /** the projects the guest's agents may work in */
+  agents: string[]
 }
 
 /** Why a resume is not done yet: fixed words, or `serve_not_ok:<ServeReason>`. `write_failed`: every check passed, the write did not land. */
@@ -173,6 +179,14 @@ export interface RemoteEntryController {
   requestCode(guest?: unknown): Promise<CodeResult | { ok: false; reason: 'bad_guest' | 'too_many_guests' }>
   /** #701: what one guest sees: its list only (empty sees nothing) */
   setGuestProjects(id: unknown, projects: unknown): Promise<WriteResult | { ok: false; reason: 'bad_projects' | 'not_found' }>
+  /** shared project: a guest's display name, written to every entry with its login; '' clears it and the guest's agents with it */
+  setGuestName(id: unknown, name: unknown): Promise<WriteResult | { ok: false; reason: 'bad_name' | 'not_found' }>
+  /** shared project: the owner's own display name; '' clears it */
+  setOwnerName(name: unknown): Promise<WriteResult | { ok: false; reason: 'bad_name' | 'not_found' }>
+  /** shared project: the per-project switch for a guest's agents; `old_sessions` says how many live sessions there are too old, `unreachable` that they could not be asked */
+  setGuestAgents(id: unknown, project: unknown, on: unknown): Promise<
+    WriteResult | { ok: false; reason: 'bad_project' | 'bad_agents' | 'not_found' | 'not_shared' | 'no_name' | 'unreachable' } | { ok: false; reason: 'old_sessions'; count: number }
+  >
   entryStatus(): Promise<{ ok: true; status: EntryStatus } | { ok: false; reason: 'unreachable' | 'bad_status' | 'bad_shape' }>
   selfTest(): Promise<SelfTestResult>
   start(): void

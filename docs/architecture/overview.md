@@ -51,6 +51,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   table read-only (`id` and `parent_id` only) and fails open (`viewer-dashboard-and-shell.md`).
   `src/viewer-remote.ts` (#617), the remote entry for paired devices, is viewer-only too: a second
   loopback listener with its own gate, off unless `remote.json` turns it on (`remote-inbox.md`).
+  `src/shared-calls.ts` (a guest's agents' calls, served only by a guest's scoped viewer) is
+  viewer-only too, and runs the same tool core, `src/inbox-tools.ts`, as the stdio server.
   `src/shape.ts` trims agent-facing MCP read payloads and must not affect viewer
   API payloads. `src/hook.ts`/`hook-cli.ts` and `src/watch.ts`/`watch-cli.ts` are
   separate host adapters that still access data through `store.ts`.

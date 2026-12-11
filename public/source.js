@@ -119,7 +119,21 @@ function contextRepo(entity, link) {
 // of owner/b, whichever repository its plan lives in. Repo-relative paths
 // (#324) resolve against the plan's folder, so a row read against another
 // repository gets none and its paths stay plain text.
+//
+// Shared project: a card or plan with a `person` (another person's, never the owner's) draws no file
+// link: its paths name nothing on this Mac. `files: false` rides in the result, so every reader of
+// textRepo (the inline text, the Links strip, the server's own cardFilePaths) honours it.
 export function textRepo(entity, identity) {
+  const context = textRepoOf(entity, identity)
+  return plainFiles(entity, identity) ? { ...context, files: false } : context
+}
+
+/** True when the card or plan is another person's (`person` set): its paths are plain text. */
+export function plainFiles(...cards) {
+  return cards.some((card) => card && typeof card === 'object' && card.person !== null && card.person !== undefined)
+}
+
+function textRepoOf(entity, identity) {
   const planRepo = identity && typeof identity.repo === 'string' ? identity.repo : null
   const planRoot = identity && typeof identity.repo_root === 'string' ? identity.repo_root : null
   const row = entity && identity && entity !== identity ? entity : null

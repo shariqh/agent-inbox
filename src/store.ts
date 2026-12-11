@@ -221,21 +221,21 @@ interface SnapshotDomainSpec {
 
 export const SNAPSHOT_DOMAINS = {
   items: { table: 'items', restamped: ['annotation_seen_at', 'annotation_seen_by', 'reply_seen_at'] },
-  // what listLinkTargets() and closedProjects() read of an item
-  items_links: { table: 'items', columns: ['created_at', 'head_repo', 'project', 'repo', 'status', 'stream'] },
+  // what listLinkTargets() and closedProjects() read of an item; `person`: a friend's card counts only where its repository passes LOOKUP_OK
+  items_links: { table: 'items', columns: ['created_at', 'head_repo', 'person', 'project', 'repo', 'status', 'stream'] },
   // ...and listIssueEntities(), which adds the issue, the id and content time
   items_issues: {
     table: 'items',
-    columns: ['created_at', 'head_repo', 'id', 'issue_ref', 'project', 'repo', 'status', 'stream', 'updated_at'],
+    columns: ['created_at', 'head_repo', 'id', 'issue_ref', 'person', 'project', 'repo', 'status', 'stream', 'updated_at'],
   },
   boards: { table: 'boards' },
   // closedProjects(): a plan created in a closed project reopens it (#32)
   boards_closure: { table: 'boards', columns: ['created_at', 'project'] },
-  boards_links: { table: 'boards', columns: ['created_at', 'head_repo', 'project', 'repo', 'status', 'stream'] },
+  boards_links: { table: 'boards', columns: ['created_at', 'head_repo', 'person', 'project', 'repo', 'status', 'stream'] },
   boards_issues: {
     table: 'boards',
     columns: [
-      'created_at', 'head_repo', 'id', 'issue_pin_number', 'issue_pin_repo', 'issue_ref', 'project', 'repo',
+      'created_at', 'head_repo', 'id', 'issue_pin_number', 'issue_pin_repo', 'issue_ref', 'person', 'project', 'repo',
       'status', 'stream', 'updated_at',
     ],
   },
@@ -244,7 +244,7 @@ export const SNAPSHOT_DOMAINS = {
     restamped: ['annotation_seen_at', 'annotation_seen_by', 'handled_seen_at', 'handled_seen_by'],
   },
   // a linked row of an active or archived plan (listIssueEntities)
-  board_rows_issues: { table: 'board_rows', columns: ['board_id', 'id', 'issue_number', 'issue_repo', 'updated_at'] },
+  board_rows_issues: { table: 'board_rows', columns: ['board_id', 'id', 'issue_number', 'issue_repo', 'person', 'updated_at'] },
   projects: { table: 'projects' },
   issue_snapshots: { table: 'issue_snapshots' },
   source_links_by_head: { table: 'source_links_by_head' },
@@ -1017,7 +1017,7 @@ export class NotYoursError extends Error {
   }
 }
 
-function notYours(db: Database.Database, owner: string | null, what: 'step' | 'card' | 'plan'): NotYoursError {
+export function notYours(db: Database.Database, owner: string | null, what: 'step' | 'card' | 'plan'): NotYoursError {
   const name = personName(db, owner) ?? (owner === null ? 'the owner' : 'another person')
   const advice = what === 'step' ? ` Leave it, or ask ${name}.` : ''
   return new NotYoursError(`This ${what} is ${name}'s.${advice}`, owner)
@@ -2009,6 +2009,86 @@ export function whileInScope<T>(db: Database.Database, projects: readonly string
   }).immediate()
 }
 
+// ── a guest's agents in a shared project (src/shared-calls.ts) ───────────────
+
+/** Whether an owner's card or plan in `project` already uses `repo` (compared ignoring case). */
+export function ownerUsesRepo(db: Database.Database, project: string, repo: string): boolean {
+  return db.prepare(`SELECT 1 FROM items WHERE project = @project AND person IS NULL AND lower(repo) = lower(@repo)
+                     UNION ALL
+                     SELECT 1 FROM boards WHERE project = @project AND person IS NULL AND lower(repo) = lower(@repo)
+                     LIMIT 1`).get({ project, repo }) !== undefined
+}
+
+/**
+ * How many open asks this person has, in every project: open questions, hand-offs still waiting for an
+ * acknowledge, and blocked steps of plans of any status. An archived plan that is not complete comes back
+ * with its own person's next write, so its blocked steps are still possible asks; archiving frees no room.
+ */
+export function countOpenAsks(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT
+      (SELECT COUNT(*) FROM items WHERE person = @person AND status = 'open' AND (kind = 'question' OR (kind = 'done' AND handoff = 1)))
+    + (SELECT COUNT(*) FROM board_rows WHERE person = @person AND status = 'blocked')`)
+    .pluck().get({ person }) as number
+}
+
+/** How many open cards of any kind this person has, in every project. */
+export function countOpenCards(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM items WHERE person = ? AND status = 'open'`).pluck().get(person) as number
+}
+
+/** How many steps this person has, on plans of any status, in every project. */
+export function countPersonSteps(db: Database.Database, person: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM board_rows WHERE person = ?`).pluck().get(person) as number
+}
+
+/** The person with this login (lowercased) and its stored name, or null; a read, never a write. */
+export function findPerson(db: Database.Database, login: string): { id: string; name: string | null } | null {
+  return (db.prepare(`SELECT id, name FROM people WHERE login = ?`).get(login.toLowerCase()) as { id: string; name: string | null } | undefined) ?? null
+}
+
+/** Closes this person's open questions in `project` with `outcome`, in one statement; how many it closed. */
+export function resolvePersonQuestions(db: Database.Database, person: string, project: string, outcome: string): number {
+  const now = new Date().toISOString()
+  return db.prepare(`UPDATE items SET status = 'resolved', resolved_at = @now, updated_at = @now, outcome = @outcome, outcome_at = @now
+                      WHERE person = @person AND project = @project AND kind = 'question' AND status = 'open'`)
+    .run({ person, project, outcome, now }).changes
+}
+
+/**
+ * This person's asks in `projects` (never an `@` one): each open question as `item:<id>`, and each
+ * blocked step of an active plan as `row:<id>:<action_version>`. `answered` once the question has a
+ * reply, or the step a note or "I've done my part".
+ */
+export function listPersonAsks(db: Database.Database, person: string, projects: readonly string[]): Array<{ key: string; answered: boolean }> {
+  const items = db.prepare(`SELECT id, COALESCE(trim(reply), '') <> '' AS answered FROM items
+                             WHERE person = ? AND kind = 'question' AND status = 'open'${scopeClause('project', projects)}
+                             ORDER BY created_at ASC, rowid ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; answered: number }>
+  const rows = db.prepare(`SELECT r.id, r.action_version,
+                                  (COALESCE(trim(r.annotation), '') <> '' OR r.annotation_kind IS NOT NULL OR r.handled_at IS NOT NULL) AS answered
+                             FROM board_rows r JOIN boards b ON b.id = r.board_id
+                            WHERE r.person = ? AND r.status = 'blocked' AND b.status = 'active'${scopeClause('b.project', projects)}
+                            ORDER BY r.updated_at ASC, r.id ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; action_version: number; answered: number }>
+  return [
+    ...items.map((it) => ({ key: `item:${it.id}`, answered: it.answered === 1 })),
+    ...rows.map((r) => ({ key: `row:${r.id}:${r.action_version}`, answered: r.answered === 1 })),
+  ]
+}
+
+/** The named people whose cards, plans, steps or answers are in `projects` (never an `@` one), the owner's row aside. */
+export function listPeopleIn(db: Database.Database, projects: readonly string[]): Array<{ id: string; name: string }> {
+  const items = scopeClause('project', projects, '@projects')
+  const boards = scopeClause('b.project', projects, '@projects')
+  return db.prepare(`SELECT id, name FROM people WHERE id <> @owner AND name IS NOT NULL AND id IN (
+                       SELECT person FROM items WHERE 1${items}
+                       UNION SELECT reply_by FROM items WHERE 1${items}
+                       UNION SELECT annotation_by FROM items WHERE 1${items}
+                       UNION SELECT person FROM boards b WHERE 1${boards}
+                       UNION SELECT r.person FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE 1${boards}
+                       UNION SELECT r.annotation_by FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE 1${boards}
+                       UNION SELECT r.handled_by FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE 1${boards})
+                     ORDER BY rowid`).all({ owner: OWNER_PERSON_ID, projects: JSON.stringify(projects) }) as Array<{ id: string; name: string }>
+}
+
 export function listItems(db: Database.Database, opts: { status?: Status; projects?: ProjectScope } = {}): Item[] {
   const scoped = scopeClause('project', opts.projects)
   const rows = opts.status
@@ -2755,7 +2835,7 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
     // only a row this write gave waits_on can close a cycle: a returning row
     // without one can be waited on, never wait on anything
     if (waits.size) checkWaitsOn(db, boardId, priorWaits, waits)
-    boardChanged = syncBoardStatus(db, boardId) || boardChanged
+    boardChanged = syncBoardStatus(db, boardId, writer) || boardChanged
     if (before && boardChanged) bumpBoardRevision(db, boardId, now)
     return { boardId, rowCount: inp.rows.length }
   })
@@ -2888,9 +2968,11 @@ function beginNewRowAction(db: Database.Database, rowId: string, now: string, ag
            annotated_at = NULL,
            annotation_seen_at = NULL,
            annotation_seen_by = NULL,
+           annotation_by = NULL,
            handled_at = NULL,
            handled_seen_at = NULL,
            handled_seen_by = NULL,
+           handled_by = NULL,
            snoozed_until = NULL,
            pinned_at = NULL,
            outcome = '',
@@ -2979,7 +3061,7 @@ export function advanceBoardRow(
         now,
         row.id,
       )
-    syncBoardStatus(db, board.id)
+    syncBoardStatus(db, board.id, inp.person)
     bumpBoardRevision(db, board.id, now)
     const revision = (db.prepare(`SELECT revision FROM board_rows WHERE id = ?`).get(row.id) as { revision: number }).revision
     return { ok: true, action_version: version, revision }
@@ -3048,7 +3130,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
       if (inp.outcome !== undefined) rowChanged = setRowOutcome(db, existing.id, inp.outcome, now) || rowChanged
       if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
       if (!newAction && rowChanged) incrementRowRevision(db, existing.id)
-      const boardChanged = syncBoardStatus(db, boardId) || rowChanged || metadataChanged
+      const boardChanged = syncBoardStatus(db, boardId, inp.person) || rowChanged || metadataChanged
       if (boardChanged) bumpBoardRevision(db, boardId, now)
       return { boardId, rowId: existing.id }
     }
@@ -3086,7 +3168,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
         inp.person ?? null,
       )
     if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
-    syncBoardStatus(db, boardId)
+    syncBoardStatus(db, boardId, inp.person)
     if (before) bumpBoardRevision(db, boardId, now)
     return { boardId, rowId }
   })
@@ -3097,13 +3179,20 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
 // completeness: 100% (with countable rows) → archived immediately (the human's
 // chosen lifecycle); anything less → active, which also resurrects an archived
 // board the agent is still writing to (the "flickered to 100% mid-update" case).
-function syncBoardStatus(db: Database.Database, boardId: string): boolean {
+// Shared project: only the plan's own person's write resurrects it. Anyone else's
+// (`writer`, a `people.id`, null for the owner) is refused, and the caller's
+// transaction rolls the whole write back.
+function syncBoardStatus(db: Database.Database, boardId: string, writer: string | null | undefined): boolean {
   const rows = db.prepare(`SELECT status FROM board_rows WHERE board_id = ?`).all(boardId) as { status: RowStatus }[]
   const p = computeProgress(rows as BoardRow[])
   const complete = p.countable > 0 && p.fraction === 1
   const next = complete ? 'archived' : 'active'
-  const current = db.prepare(`SELECT status FROM boards WHERE id = ?`).get(boardId) as { status: 'active' | 'archived' } | undefined
+  const current = db.prepare(`SELECT status, person FROM boards WHERE id = ?`).get(boardId) as { status: 'active' | 'archived'; person: string | null } | undefined
   if (!current || current.status === next) return false
+  if (current.status === 'archived' && !samePerson(current.person, writer)) {
+    const name = personName(db, current.person) ?? (current.person === null ? 'the owner' : 'another person')
+    throw new NotYoursError(`This plan is archived. Ask ${name}.`, current.person)
+  }
   db.prepare(`UPDATE boards SET status = ?, updated_at = ? WHERE id = ?`)
     .run(next, new Date().toISOString(), boardId)
   return true
@@ -3800,6 +3889,8 @@ export interface ArchivedRowBrief {
   status: RowStatus
   issue_repo: string | null
   issue_number: number | null
+  /** shared project: whose step this is (a `people.id`; null is the owner's); the page draws another person's paths as plain text */
+  person: string | null
   created_at: string
   updated_at: string
 }
@@ -3842,8 +3933,8 @@ const ROW_OUTCOME_STAMP = `COALESCE(r.outcome_at, r.annotation_seen_at, r.handle
 // A carried row that is not one of its project's newest outcomes: its identity
 // and content times, which is all issue activity reads.
 function rowIdentity(row: ArchivedRowBrief): ArchivedRowBrief {
-  const { id, label, status, issue_repo, issue_number, created_at, updated_at } = row
-  return { id, label, status, issue_repo, issue_number, created_at, updated_at }
+  const { id, label, status, issue_repo, issue_number, person, created_at, updated_at } = row
+  return { id, label, status, issue_repo, issue_number, person, created_at, updated_at }
 }
 
 export function listArchivedSummary(db: Database.Database, outcomeLimit: number, projects?: ProjectScope): ArchivedSummary {
@@ -3897,7 +3988,7 @@ export function listArchivedSummary(db: Database.Database, outcomeLimit: number,
       omitted.set(row.board_id, left)
     }
     const kept = new Map<string, ArchivedPlanBrief['rows']>()
-    const brief = db.prepare(`SELECT board_id, id, label, status, issue_repo, issue_number, created_at, updated_at,
+    const brief = db.prepare(`SELECT board_id, id, label, status, issue_repo, issue_number, person, created_at, updated_at,
         outcome, outcome_at, annotation_seen_at, handled_seen_at, annotated_at, handled_at,
         note, next_step, action_owner, options
       FROM board_rows WHERE id IN (SELECT value FROM json_each(?))
@@ -4138,6 +4229,18 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
 
 export function upsertActivity(db: Database.Database, a: ActivityUpdate): void {
   db.transaction(() => upsertActivityTxn(db, a)).immediate()
+}
+
+/**
+ * Shared project: every session of `project` that has not ended, however long it has been idle (no
+ * staleness cutoff, unlike listActivity), with what main's check before a guest's agents go on needs:
+ * the server's version, machine and pid, and when the row last moved. Read only by the loopback app.
+ */
+export function listOpenSessions(db: Database.Database, project: string): Array<{
+  session: string; project: string; server_version: string | null; server_pid: number | null; machine: string | null; updated_at: string
+}> {
+  return db.prepare(`SELECT session, project, server_version, server_pid, machine, updated_at FROM activity
+                      WHERE ended_at IS NULL AND project = ? ORDER BY session`).all(project) as ReturnType<typeof listOpenSessions>
 }
 
 export function endActivity(db: Database.Database, session: string): void {
@@ -4773,6 +4876,9 @@ export function listAnsweredSessionAsks(db: Database.Database, sessions: readonl
   const rows = db.prepare(`SELECT r.id, r.revision, r.label, b.project FROM board_rows r JOIN boards b ON b.id = r.board_id
                             WHERE b.status = 'active' AND r.status = 'blocked'
                               AND b.session IN (SELECT value FROM json_each(?))
+                              -- shared project: a session is woken only by asks of its own person; the plan's
+                              -- session is its person's, so another person's step on it never wakes that session
+                              AND r.person IS b.person
                               AND (((COALESCE(r.annotation, '') <> '' OR r.annotation_kind IS NOT NULL) AND r.annotation_seen_at IS NULL)
                                    OR (r.handled_at IS NOT NULL AND r.handled_seen_at IS NULL))
                             ORDER BY r.updated_at ASC, r.id ASC`)
@@ -6555,11 +6661,32 @@ export function recordLinkFailure(
   ).run({ repo: f.repo, branch: f.branch, head_repo: f.head_repo ?? f.repo, error: f.error, now: new Date().toISOString() })
 }
 
+// ── what a friend's card may make this Mac look up (shared project) ──────────
+//
+// The hub looks up GitHub with the owner's own sign-in. A card or plan with a `person` (a friend's, never the
+// owner's) may name any repository, so it counts only where its repository is one an OWNER card or plan in the
+// same project uses (the rule src/shared-calls.ts applies when it writes, checked again here because the owner
+// may stop using a repository later). `repo` must be set; `head_repo` and a plan's pin repository, when set, pass
+// too. The owner's own cards are never filtered.
+
+/** SQL: an owner's card or plan of `project` uses the repository in `repo` (both are SQL expressions). */
+const OWNER_USES = (repo: string, project: string): string =>
+  `(EXISTS (SELECT 1 FROM items ow WHERE ow.project = ${project} AND ow.person IS NULL AND lower(ow.repo) = lower(${repo}))
+    OR EXISTS (SELECT 1 FROM boards ow WHERE ow.project = ${project} AND ow.person IS NULL AND lower(ow.repo) = lower(${repo})))`
+
+/** SQL: whether the optional repository in `repo` is empty or one the owner uses in `project`. */
+const EMPTY_OR_OWNER = (repo: string, project: string): string => `(${repo} IS NULL OR ${repo} = '' OR ${OWNER_USES(repo, project)})`
+
+/** SQL: the item or plan `alias` is the owner's, or its repositories pass the rule above. */
+const LOOKUP_OK = (alias: string, pin = false): string =>
+  `(${alias}.person IS NULL OR (${alias}.repo IS NOT NULL AND ${alias}.repo <> '' AND ${OWNER_USES(`${alias}.repo`, `${alias}.project`)}
+    AND ${EMPTY_OR_OWNER(`${alias}.head_repo`, `${alias}.project`)}${pin ? ` AND ${EMPTY_OR_OWNER(`${alias}.issue_pin_repo`, `${alias}.project`)}` : ''}))`
+
 // #701: with a guest's projects, only the branches their items and plans record, matched as
 // listLinkTargets matches a branch to its cache row (two projects on one branch share its chip)
 export function listSourceLinks(db: Database.Database, projects?: ProjectScope): SourceLink[] {
   const recorded = (table: string) => `EXISTS (SELECT 1 FROM ${table} e WHERE e.repo = s.repo AND e.stream = s.branch
-    AND COALESCE(NULLIF(e.head_repo, ''), e.repo) = s.head_repo${scopeClause('e.project', projects)})`
+    AND COALESCE(NULLIF(e.head_repo, ''), e.repo) = s.head_repo AND ${LOOKUP_OK('e')}${scopeClause('e.project', projects)})`
   const shared = projects === undefined ? '' : ` WHERE ${recorded('items')} OR ${recorded('boards')}`
   const rows = db.prepare(`SELECT * FROM source_links_by_head s${shared} ORDER BY repo ASC, branch ASC, head_repo ASC`)
     .all(...scopeParam(projects), ...scopeParam(projects)) as Array<
@@ -6597,14 +6724,18 @@ export function listSourceLinks(db: Database.Database, projects?: ProjectScope):
 // un-closed itself when an agent flagged in it resumes polling with no other
 // change. A branch a closed project SHARES with a live one keeps being refreshed —
 // the live project is still rendering that chip.
+//
+// Shared project: the owner's cards and plans only. A friend's branch is stored with its person's
+// prefix (`p_…/`), so it never names a real branch, and its rows must not crowd the owner's out
+// of the MAX_LINK_TARGETS cut.
 export function listLinkTargets(db: Database.Database): LinkTarget[] {
   const rows = db
     .prepare(
       `SELECT project, repo, stream AS branch, COALESCE(NULLIF(head_repo, ''), repo) AS head_repo
-         FROM items  WHERE status = 'open'   AND repo IS NOT NULL AND repo <> '' AND stream <> ''
+         FROM items e  WHERE status = 'open'   AND repo IS NOT NULL AND repo <> '' AND stream <> '' AND e.person IS NULL
        UNION
        SELECT project, repo, stream AS branch, COALESCE(NULLIF(head_repo, ''), repo) AS head_repo
-         FROM boards WHERE status = 'active' AND repo IS NOT NULL AND repo <> '' AND stream <> ''
+         FROM boards e WHERE status = 'active' AND repo IS NOT NULL AND repo <> '' AND stream <> '' AND e.person IS NULL
        ORDER BY repo ASC, branch ASC, head_repo ASC`,
     )
     .all() as Array<LinkTarget & { project: string }>
@@ -7000,27 +7131,38 @@ export function listIssueSnapshots(db: Database.Database): IssueSnapshotRow[] {
 // What can link an issue: open items, active and archived plans, and the rows
 // of those plans that carry an explicit link (PR2). Closed items are History
 // and keep their plain chip.
+//
+// Shared project: the owner's entities come first, all of them; then at most
+// FRIEND_ISSUE_ENTITIES of other people's cards, plans and steps, the most recently
+// changed, so a friend's volume never crowds the owner's issue lookups out.
+const FRIEND_ISSUE_ENTITIES = 20
 export function listIssueEntities(db: Database.Database, projects?: ProjectScope): IssueEntity[] {
+  // a friend's card, plan or step is looked up only where its repositories pass LOOKUP_OK; a step by its own issue link's
   const rows = db.prepare(
     `SELECT 'item' AS kind, id, project, 0 AS archived, repo, stream, head_repo, issue_ref,
             NULL AS issue_pin_repo, NULL AS issue_pin_number, NULL AS issue_repo, NULL AS issue_number,
-            COALESCE(updated_at, created_at) AS updated_at
-       FROM items WHERE status = 'open'${scopeClause('project', projects)}
+            COALESCE(updated_at, created_at) AS updated_at, person IS NOT NULL AS friend
+       FROM items e WHERE status = 'open' AND ${LOOKUP_OK('e')}${scopeClause('project', projects)}
      UNION ALL
      SELECT 'plan' AS kind, id, project, status = 'archived' AS archived, repo, stream, head_repo, issue_ref,
             issue_pin_repo, issue_pin_number, NULL AS issue_repo, NULL AS issue_number,
-            updated_at
-       FROM boards WHERE status IN ('active', 'archived')${scopeClause('project', projects)}
+            updated_at, person IS NOT NULL AS friend
+       FROM boards e WHERE status IN ('active', 'archived') AND ${LOOKUP_OK('e', true)}${scopeClause('project', projects)}
      UNION ALL
      SELECT 'row' AS kind, r.id, b.project, b.status = 'archived' AS archived, NULL AS repo, '' AS stream,
             NULL AS head_repo, NULL AS issue_ref, NULL AS issue_pin_repo, NULL AS issue_pin_number,
-            r.issue_repo, r.issue_number, r.updated_at
+            r.issue_repo, r.issue_number, r.updated_at, r.person IS NOT NULL AS friend
        FROM board_rows r JOIN boards b ON b.id = r.board_id
-      WHERE b.status IN ('active', 'archived') AND r.issue_number IS NOT NULL${scopeClause('b.project', projects)}
+      WHERE b.status IN ('active', 'archived') AND r.issue_number IS NOT NULL
+        AND (r.person IS NULL OR (r.issue_repo IS NOT NULL AND ${OWNER_USES('r.issue_repo', 'b.project')}))${scopeClause('b.project', projects)}
      ORDER BY kind, id`,
-  ).all(...scopeParam(projects), ...scopeParam(projects), ...scopeParam(projects)) as Array<Omit<IssueEntity, 'archived' | 'project_closed'> & { archived: number }>
+  ).all(...scopeParam(projects), ...scopeParam(projects), ...scopeParam(projects)) as Array<Omit<IssueEntity, 'archived' | 'project_closed'> & { archived: number; friend: number }>
   const closed = new Set(closedProjects(db, projects))
-  return rows.map((r) => ({ ...r, archived: r.archived === 1, project_closed: closed.has(r.project) }))
+  const friends = rows.filter((r) => r.friend === 1)
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+    .slice(0, FRIEND_ISSUE_ENTITIES)
+  return [...rows.filter((r) => r.friend !== 1), ...friends]
+    .map(({ friend: _friend, ...r }) => ({ ...r, archived: r.archived === 1, project_closed: closed.has(r.project) }))
 }
 
 export function pruneIssueSnapshots(db: Database.Database, opts: { nowMs?: number } = {}): void {
@@ -7265,9 +7407,11 @@ const sharedOn = (column: string): string =>
 // whether a card that is still open (an open item, or a row of an active plan) of a project turned on
 // names the copy: the condition for listing, starting and rechecking an upload. A closed card keeps its
 // links only so it can still show its copy.
+// A friend's card (`person` set) never counts: a link a hub recorded for one is as good as none.
 const LINKED_ON = `EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND ${sharedOn('l.project')} AND CASE l.kind
-    WHEN 'item' THEN EXISTS (SELECT 1 FROM items i WHERE i.id = l.entity_id AND i.status = 'open')
-    ELSE EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = l.entity_id AND b.status = 'active') END)`
+    WHEN 'item' THEN EXISTS (SELECT 1 FROM items i WHERE i.id = l.entity_id AND i.status = 'open' AND i.person IS NULL)
+    ELSE EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id
+      WHERE r.id = l.entity_id AND b.status = 'active' AND r.person IS NULL AND b.person IS NULL) END)`
 
 export function getSharedLocation(db: Database.Database): SharedSettings {
   const { id: _id, folders, projects_all, projects, ...row } = db.prepare(`SELECT * FROM shared_location WHERE id = 1`).get() as
@@ -7383,14 +7527,17 @@ export function openProjects(db: Database.Database): string[] {
     .slice(0, OPEN_PROJECTS_MAX)
 }
 
-/** The cards whose files may be copied: open items not written by a hook, and rows of active plans, of projects turned on and not reserved. */
+/**
+ * The cards whose files may be copied: open items not written by a hook, and rows of active plans, of projects turned on and not
+ * reserved. Never another person's (`person` set): a path on a friend's card means nothing on this Mac, so it is never copied.
+ */
 export function listSharedCandidates(db: Database.Database): { items: Item[]; rows: Array<{ row: BoardRow; board: Board }> } {
   return db.transaction(() => {
-    const items = (db.prepare(`SELECT * FROM items WHERE status = 'open' AND agent <> 'hook' AND ${sharedOn('items.project')}
+    const items = (db.prepare(`SELECT * FROM items WHERE status = 'open' AND agent <> 'hook' AND person IS NULL AND ${sharedOn('items.project')}
       ORDER BY created_at, rowid`).all() as StoredItem[]).filter((row) => !isReservedProject(row.project)).map(parseItem)
-    const boards = (db.prepare(`SELECT * FROM boards WHERE status = 'active' AND ${sharedOn('boards.project')} ORDER BY created_at, rowid`)
+    const boards = (db.prepare(`SELECT * FROM boards WHERE status = 'active' AND person IS NULL AND ${sharedOn('boards.project')} ORDER BY created_at, rowid`)
       .all() as Board[]).filter((board) => !isReservedProject(board.project))
-    const read = db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows WHERE board_id = ? ORDER BY position`)
+    const read = db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows WHERE board_id = ? AND person IS NULL ORDER BY position`)
     return { items, rows: boards.flatMap((board) => withUnseen(read.all(board.id) as BoardRowRecord[]).map((row) => ({ row, board }))) }
   })()
 }
@@ -7398,10 +7545,11 @@ export function listSharedCandidates(db: Database.Database): { items: Item[]; ro
 /** One card's file links, as the rule found them. */
 export interface SharedCard { kind: 'item' | 'row'; id: string; project: string; links: Array<{ path: string; real_path: string }> }
 
-// a link of a deleted item or row, or of a project turned off (a closed card keeps its links)
+// a link of a deleted item or row, of a friend's card or step, or of a project turned off (a closed card keeps its links)
 const PRUNABLE = `NOT ${sharedOn('shared_links.project')}
-  OR (kind = 'item' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = shared_links.entity_id))
-  OR (kind = 'row' AND NOT EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.id = shared_links.entity_id))`
+  OR (kind = 'item' AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = shared_links.entity_id AND i.person IS NULL))
+  OR (kind = 'row' AND NOT EXISTS (SELECT 1 FROM board_rows r JOIN boards b ON b.id = r.board_id
+    WHERE r.id = shared_links.entity_id AND r.person IS NULL AND b.person IS NULL))`
 // a copy the orphan rule would move or delete
 const ORPHAN = `remote_id IS NULL AND state <> 'uploading'
   AND NOT EXISTS (SELECT 1 FROM shared_links l WHERE l.real_path = c.real_path AND l.project = c.project)`

@@ -349,8 +349,10 @@ function spacedPath(value, start, stop) {
 // token the next run continues. Relative paths only with a folder (ctx.root).
 // A whole run (a line or a list item) may be one path with spaces, alone or
 // after a short label.
+// `ctx.files === false` (a friend's card, source.js `textRepo`): a path means nothing on this Mac, so only references are found.
 export function findPlainLinks(value, from = 0, to = value.length, ctx = {}) {
-  const spaced = from === 0 && to === value.length ? spacedPathLine(value) : null
+  const files = ctx?.files !== false
+  const spaced = files && from === 0 && to === value.length ? spacedPathLine(value) : null
   // what stands before the path (a label) is read as any other run: "PR #12: <path>"
   if (spaced) return spaced.start > 0 ? [...findPlainLinks(value, 0, spaced.start, ctx), spaced] : [spaced]
   const found = []
@@ -361,7 +363,7 @@ export function findPlainLinks(value, from = 0, to = value.length, ctx = {}) {
     const index = match.index
     const link = value[index] === '#'
       ? refAt(value, index, min, to, ctx ?? {})
-      : pathAt(value, index, to) ?? (root && value[index] === '/' ? relativeAt(value, index, min, to, root) : null)
+      : !files ? null : pathAt(value, index, to) ?? (root && value[index] === '/' ? relativeAt(value, index, min, to, root) : null)
     if (!link) continue
     found.push(link)
     min = link.end

@@ -185,7 +185,8 @@ describe('a guest\'s reads', () => {
   it('trims /api/version to the version, the hub\'s name and the guest\'s own projects', async () => {
     const version = (await read(hub, '/api/version')).json as Record<string, unknown>
     expect(Object.keys(version).filter((key) => key !== 'machine').sort()).toEqual(['current', 'mode', 'scope'])
-    expect(version['scope']).toEqual({ projects: ['garden'] })
+    // shared project: and its person, where its agents are on (nowhere here), and names (none set here)
+    expect(version['scope']).toEqual({ projects: ['garden'], person: expect.stringMatching(/^p_[0-9a-f]{16}$/), agents: [], names: {} })
     const owners = (await read(hub, '/api/version', 'owner')).json as Record<string, unknown>
     expect(owners).toHaveProperty('hosts')
     expect(owners).not.toHaveProperty('scope')

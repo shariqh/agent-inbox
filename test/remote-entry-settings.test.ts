@@ -11,6 +11,7 @@
 // test/remote-entry-fixtures.ts for which shapes come from documentation only.
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import fsPromises from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -64,6 +65,8 @@ function viewerStub(viewerPort = 4319) {
     status: statusBody() as unknown,
     codes: [] as Array<() => Response>,
     version: (() => new Response('Forbidden', { status: 403 })) as () => Response,
+    // shared project: the loopback viewer's open sessions of a project, as GET /api/remote-entry/sessions lists them
+    activity: (() => Response.json([])) as () => Response | Promise<Response>,
     calls: [] as Array<{ url: string; init: Record<string, unknown> }>,
     // #617 PR 2d: holds the status route's answer until it resolves
     gate: null as Promise<void> | null,
@@ -75,6 +78,7 @@ function viewerStub(viewerPort = 4319) {
       if (v.gate) await v.gate
       return Response.json(v.status)
     }
+    if (url.startsWith(`http://127.0.0.1:${viewerPort}/api/remote-entry/sessions?project=`)) return v.activity()
     if (url === `https://${HOST}/api/version`) return v.version()
     throw new TypeError('fetch failed')
   }
@@ -221,7 +225,7 @@ describe('view(): what the Settings page may be given', () => {
   it('with no file: off, this build\'s ports, nothing listed', async () => {
     const { c } = hub()
     expect(await c.view()).toEqual({
-      available: true, enabled: false, host: null, port: 4320, viewerPort: 4319, logins: [], devices: [], guests: [], unreadableDevices: 0, problem: null,
+      available: true, enabled: false, host: null, port: 4320, viewerPort: 4319, logins: [], devices: [], guests: [], ownerName: null, unreadableDevices: 0, problem: null,
     })
     expect((await hub({ isPackaged: false }).c.view())).toMatchObject({ port: 4393, viewerPort: 4392 })
   })
@@ -233,7 +237,7 @@ describe('view(): what the Settings page may be given', () => {
     const view = await c.view()
     expect(view).toEqual({
       available: true, enabled: true, host: HOST, port: 4320, viewerPort: 4319, logins: [LOGIN], unreadableDevices: 0, problem: null,
-      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }, { id: B, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], guests: [],
+      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }, { id: B, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], guests: [], ownerName: null,
     })
     const text = JSON.stringify(view)
     for (const entry of entries) expect(text).not.toContain(entry.secretSha256)
@@ -473,7 +477,7 @@ describe('turnOff() and removeDevice()', () => {
     const { c } = hub()
     expect(Object.keys(c).sort()).toEqual([
       'acknowledge', 'clearUnreadable', 'entryStatus', 'file', 'port', 'recheckHint', 'refresh', 'removeDevice', 'repairPermissions', 'requestCode', 'review', 'selfTest',
-      'serveState', 'setGuestProjects', 'settled', 'start', 'state', 'stop', 'tailnetSelf', 'tick', 'turnOff', 'turnOn', 'view', 'viewerPort',
+      'serveState', 'setGuestAgents', 'setGuestName', 'setGuestProjects', 'setOwnerName', 'settled', 'start', 'state', 'stop', 'tailnetSelf', 'tick', 'turnOff', 'turnOn', 'view', 'viewerPort',
     ])
   })
 })
@@ -2035,15 +2039,15 @@ describe('guests count as paired Macs (#701)', () => {
     }
     const none = { guestsAdded: [], guestsRemoved: [], guestsChanged: [], added: [], removed: [], keyChanged: [] }
     expect(await step((doc) => { doc.guests.push({ ...guest(C, ['kitchen']), label: 'shed', login: 'Friend@Example.com' }) }))
-      .toEqual({ ...none, guestsAdded: [{ label: 'shed', account: 'friend@example.com', projects: ['kitchen'] }] })
+      .toEqual({ ...none, guestsAdded: [{ label: 'shed', account: 'friend@example.com', projects: ['kitchen'], agents: [] }] })
     expect(await step((doc) => { (doc.guests[0]!.projects as string[]).push('kitchen') }))
-      .toEqual({ ...none, guestsChanged: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }] })
+      .toEqual({ ...none, guestsChanged: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'], agents: [] }] })
     expect(await step((doc) => { doc.guests[1]!.login = 'other@example.com' }))
-      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'] }] })
+      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'], agents: [] }] })
     expect(await step((doc) => { doc.guests[1]!.secretSha256 = 'e'.repeat(64) }))
-      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'] }] })
+      .toEqual({ ...none, guestsChanged: [{ label: 'shed', account: 'other@example.com', projects: ['kitchen'], agents: [] }] })
     expect(await step((doc) => { doc.guests.splice(0, 1) }))
-      .toEqual({ ...none, guestsRemoved: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'] }] })
+      .toEqual({ ...none, guestsRemoved: [{ label: 'lab', account: 'friend@example.com', projects: ['garden', 'kitchen'], agents: [] }] })
   })
 
   it('a guest added beside an expected pairing is still an outside change', async () => {
@@ -2070,7 +2074,7 @@ describe('main makes guests and changes their projects (#701, slice 4)', () => {
     writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { guests: [guest(B, ['kitchen', 'garden']), { id: C, label: 'x' }] }))
     const view = await h.c.view()
     expect(view.devices.map((d: { id: string }) => d.id)).toEqual([A])
-    expect(view.guests).toEqual([{ id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', login: 'friend@example.com', projects: ['garden', 'kitchen'] }])
+    expect(view.guests).toEqual([{ id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', login: 'friend@example.com', projects: ['garden', 'kitchen'], name: null, agents: [] }])
   })
 
   it('requestCode(guest) asks the viewer for a guest code with exactly that login and those projects', async () => {
@@ -2166,5 +2170,256 @@ describe('main makes guests and changes their projects (#701, slice 4)', () => {
     expect(h.events.outside).toBe(0)
     expect(h.events.paired).toEqual(['lab'])
     expect((await h.c.state()).flag).toBe(false)
+  })
+})
+
+// ── shared project: names, and the per-project switch ──────────────────────
+
+describe('names and the agents switch (shared project)', () => {
+  const guest = (id: string, projects = ['garden', 'kitchen'], extra: Record<string, unknown> = {}) =>
+    ({ ...device(newSecret(), id, 'lab'), login: 'friend@example.com', projects, pairedAt: '2026-12-05T09:00:00.000Z', ...extra })
+  const session = (project: string, server_version: string | null | undefined) =>
+    ({ session: `s-${project}-${server_version}`, project, ...(server_version === undefined ? {} : { server_version }) })
+  const guestsOf = (file: string) => (fileJson(file) as { guests: Array<Record<string, unknown>> }).guests
+
+  function withGuests(guests: unknown[], extra: Record<string, unknown> = {}) {
+    const h = hub()
+    writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { guests, ...extra }))
+    return h
+  }
+
+  it('setGuestName writes one name to every entry with that login, trimmed, and clearing it clears the switch', async () => {
+    const h = withGuests([guest(B, ['garden'], { agents: ['garden'] }), guest(C, ['kitchen'], { login: 'Friend@Example.com' }), { ...guest('dddddddddddddddd'), login: 'other@example.com' }])
+    expect(await h.c.setGuestName(B, '  Friend ')).toMatchObject({ ok: true })
+    expect(guestsOf(h.file).map((g) => g.name)).toEqual(['Friend', 'Friend', undefined])
+    expect((await h.c.view()).guests.map((g: { name: string | null }) => g.name)).toEqual(['Friend', 'Friend', null])
+    // a blank name clears the name everywhere, and the switch with it
+    expect(await h.c.setGuestName(C, '   ')).toMatchObject({ ok: true })
+    const after = guestsOf(h.file)
+    expect(after.map((g) => ['name' in g, 'agents' in g])).toEqual([[false, false], [false, false], [false, false]])
+    expect(after[2]).toEqual(guest('dddddddddddddddd', ['garden', 'kitchen'], { login: 'other@example.com', secretSha256: after[2]!.secretSha256 }))
+  })
+
+  it('setGuestName refuses what is not a name, an unknown guest and a bad id, and writes nothing', async () => {
+    const h = withGuests([guest(B)])
+    const before = readFileSync(h.file, 'utf8')
+    for (const bad of ['x'.repeat(41), 'Fri\u0007end', 'a\nb', 7, null, undefined]) {
+      expect(await h.c.setGuestName(B, bad), String(bad)).toEqual({ ok: false, reason: 'bad_name' })
+    }
+    expect(await h.c.setGuestName(C, 'Friend')).toEqual({ ok: false, reason: 'not_found' })
+    expect(await h.c.setGuestName(A, 'Friend')).toEqual({ ok: false, reason: 'not_found' })
+    expect(await h.c.setGuestName('nope', 'Friend')).toEqual({ ok: false, reason: 'bad_id' })
+    expect(readFileSync(h.file, 'utf8')).toBe(before)
+    expect((await h.c.setGuestName(B, '🌱'.repeat(40))).ok).toBe(true)
+  })
+
+  it('setOwnerName round-trips through the file, keeps everything else, and a blank name forgets it', async () => {
+    const h = withGuests([guest(B)], { note: 'kept' })
+    const before = fileJson(h.file)
+    expect(await h.c.setOwnerName(' Owner ')).toMatchObject({ ok: true })
+    expect(fileJson(h.file)).toEqual({ ...before, ownerName: 'Owner' })
+    expect((await h.c.view()).ownerName).toBe('Owner')
+    expect(await h.c.setOwnerName('')).toMatchObject({ ok: true })
+    expect(fileJson(h.file)).toEqual(before)
+    for (const bad of ['x'.repeat(41), 'a\u0000b', 3]) expect(await h.c.setOwnerName(bad)).toEqual({ ok: false, reason: 'bad_name' })
+    expect(await hub().c.setOwnerName('Owner')).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('the setters are the owner\'s own writes: nothing is flagged as an outside change', async () => {
+    const h = withGuests([guest(B)])
+    expect((await h.c.turnOn()).ok).toBe(true)
+    h.c.start()
+    await h.c.tick()
+    await h.c.setOwnerName('Owner')
+    await h.c.setGuestName(B, 'Friend')
+    await h.c.setGuestAgents(B, 'garden', true)
+    await h.c.tick()
+    expect(h.events.outside).toBe(0)
+    expect((await h.c.state()).flag).toBe(false)
+  })
+
+  it('setGuestAgents turns a project on for every entry with that login that has it, and off again', async () => {
+    const h = withGuests([guest(B, ['garden', 'kitchen'], { name: 'Friend' }), guest(C, ['kitchen'], { name: 'Friend' }), guest('dddddddddddddddd', ['garden'], { login: 'other@example.com', name: 'Other' })])
+    expect(await h.c.setGuestAgents(B, 'kitchen', true)).toMatchObject({ ok: true })
+    expect(guestsOf(h.file).map((g) => g.agents)).toEqual([['kitchen'], ['kitchen'], undefined])
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+    expect(guestsOf(h.file).map((g) => g.agents)).toEqual([['garden', 'kitchen'], ['kitchen'], undefined])
+    expect((await h.c.view()).guests.map((g: { agents: string[] }) => g.agents)).toEqual([['garden', 'kitchen'], ['kitchen'], []])
+    expect(await h.c.setGuestAgents(C, 'kitchen', false)).toMatchObject({ ok: true })
+    expect(guestsOf(h.file).map((g) => g.agents)).toEqual([['garden'], [], undefined])
+  })
+
+  it('setGuestAgents refuses a project the guest does not have, and a guest with no name', async () => {
+    const h = withGuests([guest(B, ['garden'], { name: 'Friend' }), guest(C, ['garden'], { login: 'other@example.com' })])
+    const before = readFileSync(h.file, 'utf8')
+    expect(await h.c.setGuestAgents(B, 'kitchen', true)).toEqual({ ok: false, reason: 'not_shared' })
+    expect(await h.c.setGuestAgents(B, 'kitchen', false)).toEqual({ ok: false, reason: 'not_shared' })
+    expect(await h.c.setGuestAgents(C, 'garden', true)).toEqual({ ok: false, reason: 'no_name' })
+    expect(await h.c.setGuestAgents(A, 'garden', true)).toEqual({ ok: false, reason: 'not_found' })
+    expect(await h.c.setGuestAgents('nope', 'garden', true)).toEqual({ ok: false, reason: 'bad_id' })
+    expect(await h.c.setGuestAgents(B, '@mesh', true)).toEqual({ ok: false, reason: 'bad_project' })
+    expect(await h.c.setGuestAgents(B, 'garden', 'yes')).toEqual({ ok: false, reason: 'bad_agents' })
+    expect(readFileSync(h.file, 'utf8')).toBe(before)
+    // no_name comes before the sessions are even asked for
+    expect(h.v.calls.filter((call) => call.url.includes('/api/remote-entry/sessions'))).toEqual([])
+  })
+
+  // final review, finding 6: one friend's agents per project
+  it('setGuestAgents refuses other_guest while another login\'s agents are on in that project, and writes nothing', async () => {
+    const h = withGuests([
+      guest(B, ['garden', 'kitchen'], { name: 'Friend' }),
+      guest(C, ['garden', 'kitchen'], { login: 'other@example.com', name: 'Other', agents: ['garden'] }),
+    ])
+    const before = readFileSync(h.file, 'utf8')
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'other_guest' })
+    expect(readFileSync(h.file, 'utf8')).toBe(before)
+    // another project is free, and so is garden once the other guest's agents are off there
+    expect(await h.c.setGuestAgents(B, 'kitchen', true)).toMatchObject({ ok: true })
+    expect(await h.c.setGuestAgents(C, 'garden', false)).toMatchObject({ ok: true })
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+    expect(guestsOf(h.file).map((g) => g.agents)).toEqual([['garden', 'kitchen'], []])
+    // the guest whose agents are on may turn it on again, and turning off is never refused
+    expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+    expect(await h.c.setGuestAgents(C, 'garden', true)).toEqual({ ok: false, reason: 'other_guest' })
+    expect(await h.c.setGuestAgents(C, 'kitchen', false)).toMatchObject({ ok: true })
+  })
+
+  it('setGuestProjects takes a project out of the switch, so giving it back leaves it off', async () => {
+    const h = withGuests([guest(B, ['garden', 'kitchen'], { name: 'Friend', agents: ['garden', 'kitchen'] })])
+    expect(await h.c.setGuestProjects(B, ['garden'])).toMatchObject({ ok: true })
+    expect(guestsOf(h.file)[0]!.agents).toEqual(['garden'])
+    expect(await h.c.setGuestProjects(B, ['garden', 'kitchen'])).toMatchObject({ ok: true })
+    expect((await h.c.view()).guests[0]!.agents).toEqual(['garden'])
+  })
+
+  describe('old_sessions: turning a project on while a live session is older than 3.8.0', () => {
+    const named = () => withGuests([guest(B, ['garden', 'kitchen'], { name: 'Friend' })])
+
+    it('is refused with the count when a live 3.7.1 session is in that project, and nothing is written', async () => {
+      const h = named()
+      const before = readFileSync(h.file, 'utf8')
+      h.v.activity = () => Response.json([session('garden', '3.7.1'), session('garden', '3.8.0'), session('garden', '3.7.9'), session('kitchen', '3.7.1')])
+      expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 2 })
+      expect(readFileSync(h.file, 'utf8')).toBe(before)
+      // only sessions in that project count
+      expect(await h.c.setGuestAgents(B, 'kitchen', true)).toEqual({ ok: false, reason: 'old_sessions', count: 1 })
+    })
+
+    it.each([
+      ['no version', session('garden', null)],
+      ['a missing version', session('garden', undefined)],
+      ['a version that is not dotted numbers', session('garden', 'dev')],
+    ])('counts a session with %s', async (_why, row) => {
+      const h = named()
+      h.v.activity = () => Response.json([row])
+      expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 1 })
+    })
+
+    it('is allowed when every session there is 3.8.0 or newer (compared by number: 3.10.0 is newer), or none is there', async () => {
+      const h = named()
+      h.v.activity = () => Response.json([session('garden', '3.8.0'), session('garden', '4.0.0'), session('garden', '3.10.0'), session('kitchen', '3.7.1')])
+      expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+      expect(guestsOf(h.file)[0]!.agents).toEqual(['garden'])
+      h.v.activity = () => Response.json([])
+      expect(await h.c.setGuestAgents(B, 'kitchen', true)).toMatchObject({ ok: true })
+    })
+
+    it('reads the loopback viewer\'s own open sessions of the project, with the owner token, and never under the file\'s lock', async () => {
+      const h = named()
+      await h.c.setGuestAgents(B, 'garden', true)
+      const call = h.v.calls.find((each) => each.url.includes('/api/remote-entry/sessions'))!
+      expect(call.url).toBe('http://127.0.0.1:4319/api/remote-entry/sessions?project=garden')
+      expect((call.init.headers as Record<string, string>)['X-Agent-Inbox-Owner']).toBe(TOKEN)
+      expect(lockViolations).toEqual([])
+    })
+
+    it.each([
+      ['the viewer is down', () => { throw new TypeError('fetch failed') }],
+      ['it answers an error', () => new Response('', { status: 500 })],
+      ['it answers something that is not JSON', () => new Response('<html>', { status: 200 })],
+      ['it answers an object', () => Response.json({ sessions: [] })],
+      ['it answers a row with no project', () => Response.json([{ session: 's' }])],
+    ])('refuses to turn on, writing nothing, when %s', async (_why, answer) => {
+      const h = named()
+      const before = readFileSync(h.file, 'utf8')
+      h.v.activity = answer as () => Response
+      expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'unreachable' })
+      expect(readFileSync(h.file, 'utf8')).toBe(before)
+    })
+
+    // final review, finding 2: an old session left idle in a terminal still counts. Every open row of the
+    // project is read with no staleness cutoff; on this Mac a recorded server pid decides, elsewhere (or
+    // with no pid) a row updated in the last 24 hours counts.
+    describe('idle sessions', () => {
+      const here = () => {
+        const h = hub({ env: { AGENT_INBOX_MACHINE: 'studio' } })
+        writeSetting(h.dir, setting(4320, [device(newSecret(), A, 'laptop')], { guests: [guest(B, ['garden', 'kitchen'], { name: 'Friend' })] }))
+        return h
+      }
+      const ago = (h: { clock: { now: number } }, ms: number) => new Date(h.clock.now - ms).toISOString()
+      const MIN = 60_000
+      const HOUR = 60 * MIN
+      const deadPid = () => {
+        const child = spawnSync(process.execPath, ['-e', ''])
+        expect(child.status).toBe(0)
+        return child.pid!
+      }
+
+      it('a 3.7.1 session on this Mac, idle for 16 minutes, with a live server pid is refused', async () => {
+        const h = here()
+        h.v.activity = () => Response.json([{ ...session('garden', '3.7.1'), machine: 'studio', server_pid: process.pid, updated_at: ago(h, 16 * MIN) }])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 1 })
+      })
+
+      it('the same row with a dead server pid is not counted, however recently it was updated', async () => {
+        const h = here()
+        const pid = deadPid()
+        h.v.activity = () => Response.json([{ ...session('garden', '3.7.1'), machine: 'studio', server_pid: pid, updated_at: ago(h, 16 * MIN) }])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toMatchObject({ ok: true })
+      })
+
+      it('a live pid counts on this Mac even after 24 hours', async () => {
+        const h = here()
+        h.v.activity = () => Response.json([{ ...session('garden', '3.7.1'), machine: 'studio', server_pid: process.pid, updated_at: ago(h, 30 * HOUR) }])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 1 })
+      })
+
+      it('a row with no pid, or from another Mac, counts when updated in the last 24 hours and not after', async () => {
+        const h = here()
+        const dead = deadPid()
+        h.v.activity = () => Response.json([
+          { ...session('garden', '3.7.1'), session: 'no-pid-fresh', machine: 'studio', server_pid: null, updated_at: ago(h, 23 * HOUR) },
+          { ...session('garden', '3.7.1'), session: 'no-pid-old', machine: 'studio', updated_at: ago(h, 25 * HOUR) },
+          // another Mac's pid is never signalled here: only its time counts
+          { ...session('garden', '3.7.1'), session: 'laptop-fresh', machine: 'laptop', server_pid: dead, updated_at: ago(h, 2 * HOUR) },
+          { ...session('garden', '3.7.1'), session: 'laptop-old', machine: 'laptop', server_pid: process.pid, updated_at: ago(h, 25 * HOUR) },
+          { ...session('garden', '3.7.1'), session: 'nowhere-fresh', updated_at: ago(h, 20 * MIN) },
+        ])
+        expect(await h.c.setGuestAgents(B, 'garden', true)).toEqual({ ok: false, reason: 'old_sessions', count: 3 })
+      })
+    })
+
+    it('turning it off never asks for the sessions', async () => {
+      const h = withGuests([guest(B, ['garden'], { name: 'Friend', agents: ['garden'] })])
+      h.v.activity = () => { throw new TypeError('fetch failed') }
+      expect(await h.c.setGuestAgents(B, 'garden', false)).toMatchObject({ ok: true })
+      expect(guestsOf(h.file)[0]!.agents).toEqual([])
+      expect(h.v.calls.filter((call) => call.url.includes('/api/remote-entry/sessions'))).toEqual([])
+    })
+  })
+
+  it('a hand edit that switches a project on is an outside change that names the switch', async () => {
+    const h = withGuests([guest(B, ['garden'], { name: 'Friend' })], { enabled: false })
+    expect((await h.c.turnOn()).ok).toBe(true)
+    h.c.start()
+    await h.c.tick()
+    const doc = fileJson(h.file) as { guests: Array<Record<string, unknown>> }
+    doc.guests[0]!.agents = ['garden']
+    writeFileSync(h.file, JSON.stringify(doc, null, 2), { mode: 0o600 })
+    await h.c.tick()
+    await h.c.tick()
+    const review = await h.c.review()
+    expect(review.flag).toBe(true)
+    expect(review.changes!.guestsChanged).toEqual([{ label: 'lab', account: 'friend@example.com', projects: ['garden'], agents: ['garden'] }])
   })
 })

@@ -394,6 +394,44 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   address counts guests in its question and voids them with the devices; the outside-change watch
   digests `guests` (only when present, so a file with none keeps its digest), and an expected pairing
   never hides a guest change made with it.
+- **Names and the agents switch (shared project, dormant).** A guest entry may also hold `name`
+  and `agents`, and the file `ownerName`. A name is trimmed, 1 to 40 characters, no control
+  characters; `agents` is a subset of that guest's `projects`, so a project taken away is off and stays
+  off when given back (`setGuestProjects` prunes it too). One that cannot be read is dropped, never the
+  guest. All entries with one login share the name and the switch: `setGuestName`, `setOwnerName` and
+  `setGuestAgents` in `electron/remote-entry.cjs` write every one (and a blank name clears the name and
+  the switch). Turning a project on needs a name (`no_name`), a project the guest has (`not_shared`),
+  and no live session in it older than `SHARED_MIN_SERVER_VERSION` (3.8.0, a fixed floor), read from
+  the loopback viewer's `/api/activity` before the write, never under the file's lock: a session with
+  no version counts as old (`old_sessions`, with a count), and a check that cannot be made refuses
+  (`unreachable`). Turning it off needs no check. The viewer's `people` table follows the file on every
+  re-read (`syncPeople`): a name removed from the file keeps the stored one, the owner's is forgotten.
+  No screen calls the bridge methods yet.
+- **A guest's agents (shared project, dormant).** `src/shared-calls.ts` serves `POST /api/shared/call`,
+  `POST /api/shared/leave` and `GET /api/shared/asks` on a scoped viewer only. They are on `GUEST_ROUTES`
+  and never on `REMOTE_ROUTES`, so an owner's paired device is refused them at step 9, and the loopback
+  app does not register them. A call runs one of the nine question and plan tools (`runInboxTool`) as the
+  person made from the gate's guest (`upsertPerson(login, name)`), never a person the body names; the body
+  is a strict object of at most 256 KiB. The project must be one of the guest's, never `@` (`not_shared`),
+  with its agents on (`agents_off`); a `project` argument must be the call's, and `answer` and `resolve`
+  reach only a card in it (any other reads as `not_found`). The caller's session and branch are stored as
+  `<person>/<value>`, so they never match an owner's session (UUIDs, the hooks' harness ids) or wake one,
+  and results echo them unprefixed. `repo` is kept only when an owner's card or plan in the project uses it
+  (`head_repo` likewise); otherwise it, `issue`, `issue_ref` and `head_repo` are dropped, and an explicit
+  issue in another repository is refused. `repo_root` is always NULL. Per person, in the viewer's memory:
+  60 writes and 120 reads a minute (every call counts, refused ones too), and each answered call id
+  replayed for 10 minutes (500 ids, 8 MiB). In the database: at most 50 open asks across all projects
+  (questions, hand-offs waiting for an acknowledge, blocked steps), checked against what a write may add
+  before it runs, and at most 200 rows in one `board_upsert`. The person is read first and written only
+  when it is missing or its name changed, so a poll takes no write lock. A session is woken or watched only
+  for asks of its own person: the driver's answer pings (`listAnsweredSessionAsks`) skip another person's
+  step on a plan the session wrote, and the stdio server's `board_get({watch:true})` watches only the
+  owner's steps. Refusals use fixed words:
+  a zod error gives its path and zod's message (never the unexpected keys), the core's own errors are
+  mapped to fixed sentences, and only `result` leaves the hub. `/api/version` for a guest adds `person`,
+  `agents` and `names` (the people of its projects, the owner under `owner`). Pairing a second Mac for a
+  login that already has a name copies that name and that login's `agents`, limited to the new entry's
+  projects.
 - **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
 

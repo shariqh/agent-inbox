@@ -61,7 +61,6 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
   // the shared project's release 1 builds the store first (docs/superpowers/specs/2026-12-10-shared-project-design.md, "Whose is it"); its routes and screens are the consumers
   ['store.ts:listPeople', 'the viewer lists who shares this project (shared project, a later task of release 1)'],
-  ['store.ts:setOwnerName', 'the owner sets the name guests see (shared project, a later task of release 1)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

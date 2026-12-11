@@ -94,6 +94,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   policy and grant as any file. A missing one reveals its nearest folder inside
   the repository, never one above it.
 
+- A card, plan or step with a `person` (shared project: another person's, never the owner's) draws no file
+  link: `textRepo` returns `files: false`, which `findPlainLinks` honours, so its paths are plain text inline,
+  in the Links strip and in `cardFilePaths` (what the file route serves). References and web links stay. The
+  hub's `linkedFiles`, `listSharedCandidates` and the shared-location link rules also skip such cards, so no
+  file of this Mac is copied or served for one, whatever its text names.
+
 ## Invariants in detail
 
 - **Links in agent text are found conservatively, drawn by `source.js`, and opened only by

@@ -1173,12 +1173,17 @@ function remoteDevice(value) {
 
 // #701: a guest, with the account the owner typed for it and its projects, never one starting `@`
 // counted in characters, as main and the hub count a name, never in UTF-16 units
+const isRemoteDisplayName = (value) => typeof value === 'string' && Array.from(value).length >= 1 && Array.from(value).length <= 40
 const isRemoteName = (value) => typeof value === 'string' && value.length >= 1 && Array.from(value).length <= 254
 function remoteGuest(value) {
   const device = remoteDevice(value)
   if (device === null || !isRemoteName(value.account) || !Array.isArray(value.projects) || value.projects.length > 256) return null
   if (!value.projects.every((name) => isRemoteName(name) && !name.startsWith('@'))) return null
-  return { ...device, account: value.account, projects: [...value.projects] }
+  // shared project: the name the owner gave it (1 to 40 characters, or none) and the projects its agents may work in
+  // one it cannot read is dropped, never the guest
+  const name = isRemoteDisplayName(value.name) ? value.name : null
+  const agents = Array.isArray(value.agents) && value.agents.length <= 256 && value.agents.every((entry) => isRemoteName(entry) && !entry.startsWith('@')) ? value.agents : []
+  return { ...device, account: value.account, projects: [...value.projects], name, agents: [...agents] }
 }
 
 const isRemoteLabels = (value) => Array.isArray(value) && value.length <= 16 && value.every(isRemoteLabel)
@@ -1188,7 +1193,8 @@ function remoteGuestFacts(value) {
   return (Array.isArray(value) ? value.slice(0, 64) : []).flatMap((fact) => {
     if (!isPlainObject(fact) || !isRemoteLabel(fact.label) || !isRemoteName(fact.account) || !Array.isArray(fact.projects) || fact.projects.length > 256) return []
     if (!fact.projects.every((name) => isRemoteName(name) && !name.startsWith('@'))) return []
-    return [{ label: fact.label, account: fact.account, projects: [...fact.projects] }]
+    const agents = Array.isArray(fact.agents) && fact.agents.length <= 256 && fact.agents.every((name) => isRemoteName(name) && !name.startsWith('@')) ? [...fact.agents] : []
+    return [{ label: fact.label, account: fact.account, projects: [...fact.projects], agents }]
   })
 }
 
@@ -1219,7 +1225,7 @@ function remoteView(value) {
   if (value.available === false) return remoteUnavailable(value)
   if (value.available !== true) return null
   const {
-    enabled, host, port, devices, guests, unreadableDevices, problem, flag, digest, wanted, stopped, resume, needsOwner, stateSaved, serve, removalHint, command, loginItem,
+    enabled, host, port, devices, guests, ownerName, unreadableDevices, problem, flag, digest, wanted, stopped, resume, needsOwner, stateSaved, serve, removalHint, command, loginItem,
     listening, listenError, changes, refusal, inboxUnreachable,
   } = value
   if (typeof enabled !== 'boolean' || typeof flag !== 'boolean' || typeof wanted !== 'boolean' || typeof listening !== 'boolean') return null
@@ -1241,7 +1247,7 @@ function remoteView(value) {
   const refused = refusal === null ? null : remoteRefusal(refusal)
   if ((changes !== null && changed === null) || (refusal !== null && refused === null)) return null
   return {
-    available: true, enabled, host, port, devices: listed, guests: guested, unreadableDevices, problem, flag, digest, wanted,
+    available: true, enabled, host, port, devices: listed, guests: guested, ownerName: isRemoteDisplayName(ownerName) ? ownerName : null, unreadableDevices, problem, flag, digest, wanted,
     stopped: stopped && { reason: stopped.reason, willResume: stopped.willResume },
     resume: resume && { waiting: resume.waiting, nextAt: resume.nextAt },
     needsOwner, stateSaved,
@@ -1264,6 +1270,7 @@ function remoteResult(value) {
     if (REMOTE_STEPS.has(value.step)) out.step = value.step
     if ('rose' in value && remoteOr(value.rose, isRemoteWord)) out.rose = value.rose
     if (isRemoteCount(value.devices)) out.devices = value.devices
+    if (isRemoteCount(value.count)) out.count = value.count
     return out
   }
   const out = { ok: true }
@@ -1340,6 +1347,19 @@ contextBridge.exposeInMainWorld('agentInboxRemoteEntry', {
   setGuestProjects(...args) {
     if (args.length !== 2 || typeof args[0] !== 'string' || !REMOTE_DEVICE_ID.test(args[0]) || !Array.isArray(args[1]) || !args[1].every(isRemoteName)) return remoteInvalid()
     return remoteCall('agent-inbox:remote-entry-set-guest-projects', args[0], [...args[1]])
+  },
+  // shared project: the name the owner gives a guest ('' clears it), the owner's own, and a guest's per-project agent switch
+  setGuestName(...args) {
+    if (args.length !== 2 || typeof args[0] !== 'string' || !REMOTE_DEVICE_ID.test(args[0]) || typeof args[1] !== 'string' || Array.from(args[1]).length > 254) return remoteInvalid()
+    return remoteCall('agent-inbox:remote-entry-set-guest-name', args[0], args[1])
+  },
+  setOwnerName(...args) {
+    if (args.length !== 1 || typeof args[0] !== 'string' || Array.from(args[0]).length > 254) return remoteInvalid()
+    return remoteCall('agent-inbox:remote-entry-set-owner-name', args[0])
+  },
+  setGuestAgents(...args) {
+    if (args.length !== 3 || typeof args[0] !== 'string' || !REMOTE_DEVICE_ID.test(args[0]) || !isRemoteName(args[1]) || args[1].startsWith('@') || typeof args[2] !== 'boolean') return remoteInvalid()
+    return remoteCall('agent-inbox:remote-entry-set-guest-agents', args[0], args[1], args[2])
   },
   // one listener at a time, called with nothing; null removes it
   onChange(...args) {

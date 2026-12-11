@@ -67,6 +67,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   there nulls only `dN.issue` or `hN.issue`, makes only that section
   unavailable, and leaves the issue and its parent chain in `rN` refreshing.
 
+- A friend's card (shared project: `person` set) is looked up with the owner's `gh` sign-in only where its
+  repository is one an owner card or plan in the same project uses. `listIssueEntities`, `listLinkTargets` and
+  `listSourceLinks` re-check that in SQL (`LOOKUP_OK` in `store.ts`: `repo` set, `head_repo` and a plan's pin
+  repository empty or the owner's, a step by its own issue link), so a repository the owner stops using stops
+  being looked up. A friend's card never gets a repository by being written.
+
 ## Invariants in detail
 
 - **`src/prstate.ts` is VIEWER-PROCESS-ONLY (issue #30).** It and `src/issue-poller.ts` (#103, below)

@@ -94,9 +94,9 @@ function stripLink(found, against) {
 export function cardLinks(entity, identity, index) {
   if (!entity || !identity) return []
   // the same repository and folder the inline text reads against (#588)
-  const { repo: against, root } = textRepo(entity, identity)
+  const { repo: against, root, files } = textRepo(entity, identity)
   const found = []
-  for (const text of linkSources(entity)) renderStructuredText(text, { repo: against, root, found })
+  for (const text of linkSources(entity)) renderStructuredText(text, { repo: against, root, files, found })
   const byKey = new Map()
   for (const link of [...ownLinks(entity, identity, index), ...found.map((one) => stripLink(one, against))]) {
     const seen = byKey.get(link.key)

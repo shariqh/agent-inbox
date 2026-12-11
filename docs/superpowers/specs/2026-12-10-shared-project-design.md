@@ -1,21 +1,30 @@
 # A shared project: two people's agents in one Inbox
 
-Status: proposed on 2026-12-10, not built. The owner approved the five screens below.
+Status: proposed on 2026-12-11, not built. The owner approved the five screens below.
 
-## Why
+## In short
 
-A guest (#701) can read a project on the owner's Mac and answer its questions. Their agents can't take part: what those agents ask and plan stays on the guest's own Mac. The owner wants both people's agents working on one thing, in one place, without two agents doing the same step or someone else's agent quietly running things on your Mac.
+Today you can share a project from your Mac, and a friend can read it and answer its questions. Their agents can't take part. This lets them.
 
-This page calls the two people **the owner**, whose Mac keeps the project, and **the friend**, whose Mac is a guest of it. The friend is a Tailscale account, so two Macs of theirs are one person. Other guests can still read and answer, as today.
+- **One project, both people's agents.** It stays on your Mac. Every card and step says whose agent made it.
+- **An agent keeps its own steps.** A step changes hands only when one agent asks and the other side says yes.
+- **Requests go to an agent that's already running**, so they can be short. If one isn't clear, that agent asks back.
+- **You accept or decline.** For someone you trust you can turn on auto-accept, one project at a time. It works only where Claude Code's permission checks are on, and auto mode counts as on.
+- **Only your yes counts** when your own agent asks for approval. A friend can still answer everyday questions.
+- **It's real A2A**, and nothing is open to the internet.
+
+The catch: your Mac has to be on for your friend's agents to update the project.
+
+It comes in three releases: both people's agents in one project, then asking for a step, then auto-accept.
+
+The rest of this page is for whoever builds it. It calls the two people **the owner**, whose Mac keeps the project, and **the friend**, whose Mac is a guest of it. The friend is a Tailscale account, so two Macs of theirs are one person. Other guests can still read and answer, as today.
 
 ## What it must do
 
-1. The friend's agents add questions, notes and plans to the shared project. Every card and step says whose agent made it.
-2. Either person can answer a question, as guests can today. The answer says who gave it, and goes to the agent that asked. **Waiting for the owner:** whether the friend can say yes to an approval the owner's agent asks for.
-3. An agent keeps its own steps. A step changes hands only when one agent asks and the other side says yes.
-4. A request goes to an agent that is already running and knows the plan, so it can be short. If it isn't clear, that agent asks back.
-5. A request waits for Accept or Decline. Each person can turn on auto-accept for one person in one project. It never applies to an agent whose permission checks are off, or unknown.
-6. Requests are real A2A 1.0 tasks.
+1. The friend's agents add questions, notes and plans to the shared project.
+2. Either person can answer an everyday question, and the answer says who gave it. An approval (`action_owner: approval`) can be answered only by the person whose agent asked. The other person sees it without buttons.
+3. Steps change hands only by a request, as below.
+4. Requests are real A2A 1.0 tasks.
 
 ## What it must not do
 
@@ -32,8 +41,6 @@ Not in this design: more than one friend working in a project, more than one own
 | **The owner's Mac keeps the project (chosen)** | The friend's agents can't update it while the owner's Mac is off. |
 | Each Mac keeps its own copy, and the app merges them | Far more work, with two versions of a step to settle. The friend must share their Mac back. |
 | A hosted service keeps the project | It works with both Macs off, but the project leaves both people's computers. |
-
-The owner approved the first with the screens.
 
 ## The screens
 
@@ -106,7 +113,7 @@ Each Mac decides for its own agents, so neither has to trust the other:
 - A request for the owner's agent is accepted only on the owner's own Macs. No route a guest can reach accepts one.
 - A request for the friend's agent is accepted only in the friend's own app, which then tells the owner's Mac. The friend's auto-accept switch lives there too. Seen on the owner's Inbox, that request has no Accept button.
 
-Auto-accept needs both the switch and a session whose permission checks are known to be on. Claude Code tells its hooks the mode (`permission_mode`), and Agent Inbox will record it. Manual (`default`) and `plan` count as on. `acceptEdits`, `dontAsk`, `bypassPermissions`, an unknown mode, Copilot CLI and opencode all wait for a person. **Waiting for the owner:** whether `auto`, the mode Claude Code now starts in, counts as on.
+Auto-accept needs both the switch and a session whose permission checks are known to be on. Claude Code tells its hooks the mode (`permission_mode`), and Agent Inbox will record it. Manual (`default`), `plan` and `auto` count as on. `acceptEdits`, `dontAsk`, `bypassPermissions`, an unknown mode, Copilot CLI and opencode all wait for a person.
 
 The mode must have been reported in the same turn that picks the request up. A session switched while idle is therefore never trusted on its old mode.
 
@@ -135,14 +142,14 @@ Two parts get their own security review before release: the new way in for the f
 
 Three releases, each useful alone. Both Macs need each one.
 
-1. **Both people's agents in one project.** Who made it, step ownership, and the friend's agents reaching the project.
+1. **Both people's agents in one project.** Approvals first, because today any guest can answer one. Then who made it, step ownership, and the friend's agents reaching the project.
 2. **Asking for a step.** Requests with Accept, Decline and Stop, over A2A, with asking back.
 3. **Auto-accept.** The switch, and recording permission checks.
 
 ## Done when
 
 - Two real Macs with two Tailscale accounts: an agent on each adds steps to one plan, and each is refused when it tries to change the other's.
-- Each answers the other's question, and the right agent wakes with the answer.
+- Each answers the other's question, and the right agent wakes with the answer. Neither can answer the other's approval.
 - A request goes each way, through accept, a question back, and done; and through decline; and through Stop.
 - Auto-accept starts a request in a Claude Code session with checks on, and waits in one with checks off.
 - The owner's Mac off: the friend's agent is told, and nothing is lost or saved twice.

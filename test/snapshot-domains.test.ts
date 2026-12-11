@@ -73,7 +73,7 @@ const REVIEWED_COLUMNS: Record<string, string[]> = {
     'annotation', 'annotation_by', 'annotation_kind', 'annotation_seen_at', 'annotation_seen_by', 'board_id', 'context',
     'created_at', 'handled_at', 'handled_by', 'handled_seen_at', 'handled_seen_by', 'history', 'id', 'impact', 'issue_number',
     'issue_repo', 'label', 'next_after', 'next_step', 'note', 'options', 'outcome', 'outcome_at', 'person', 'pinned_at',
-    'position', 'revision', 'snoozed_until', 'status', 'updated_at', 'waits_on', 'watch_issued_version',
+    'position', 'removing', 'revision', 'snoozed_until', 'status', 'updated_at', 'waits_on', 'watch_issued_version',
     'watch_stopped_at', 'watch_stopped_until',
   ],
   source_links_by_head: [

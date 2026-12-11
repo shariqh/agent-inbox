@@ -62,7 +62,6 @@ const ALLOWED = new Map<string, string>([
   // the shared project's release 1 builds the store first (docs/superpowers/specs/2026-12-10-shared-project-design.md, "Whose is it"); its routes and screens are the consumers
   ['store.ts:upsertPerson', 'a guest write names its person with it (shared project, a later task of release 1)'],
   ['store.ts:listPeople', 'the viewer lists who shares this project (shared project, a later task of release 1)'],
-  ['store.ts:personName', 'a card shows the name of the person it came from (shared project, a later task of release 1)'],
   ['store.ts:setOwnerName', 'the owner sets the name guests see (shared project, a later task of release 1)'],
 ])
 

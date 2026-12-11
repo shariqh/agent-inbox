@@ -113,9 +113,9 @@ describe('person on cards, plans and steps', () => {
   it('rewriting an existing plan does not change whose it is', () => {
     plan([{ label: 'dig', status: 'tracked' }], { person: FRIEND })
     const before = findBoard(db, 'garden', 'beds')!
-    plan([{ label: 'dig', status: 'partial', revision: 1 }], { expectedVersion: before.revision })
+    plan([{ label: 'dig', status: 'tracked', revision: 1 }, { label: 'sow', status: 'tracked' }], { expectedVersion: before.revision })
     expect(findBoard(db, 'garden', 'beds')!.person).toBe(FRIEND)
-    expect(firstBoard().rows[0]!.person).toBe(FRIEND)
+    expect(firstBoard().rows.map((r) => r.person)).toEqual([FRIEND, null])
   })
 })
 
@@ -150,10 +150,11 @@ describe('migrating a database made by the previous schema', () => {
     for (const trigger of legacy.prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'snapshot_%'`).pluck().all() as string[]) {
       legacy.exec(`DROP TRIGGER "${trigger}"`)
     }
+    legacy.exec(`DROP TRIGGER keep_other_persons_rows`)
     legacy.exec(`DROP TABLE people`)
     for (const [table, column] of [
       ['items', 'person'], ['items', 'reply_by'], ['boards', 'person'],
-      ['board_rows', 'person'], ['board_rows', 'annotation_by'], ['board_rows', 'handled_by'],
+      ['board_rows', 'person'], ['board_rows', 'annotation_by'], ['board_rows', 'handled_by'], ['board_rows', 'removing'],
     ] as const) legacy.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
     legacy.close()
 

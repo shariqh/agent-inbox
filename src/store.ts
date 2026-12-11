@@ -943,6 +943,15 @@ function migratePeople(db: Database.Database): void {
   ensureColumn(db, 'board_rows', 'person', 'TEXT')
   ensureColumn(db, 'board_rows', 'annotation_by', 'TEXT')
   ensureColumn(db, 'board_rows', 'handled_by', 'TEXT')
+  // An agent started before this update does not know whose a step is, and its whole-plan
+  // write deletes every step it did not send. The database keeps another person's step
+  // from a DELETE that is not the store's own: the store sets `removing` first, in the same
+  // transaction (see deleteRow). The trigger guards DELETE only; it cannot see who writes.
+  ensureColumn(db, 'board_rows', 'removing', 'INTEGER')
+  db.exec(`CREATE TRIGGER IF NOT EXISTS keep_other_persons_rows
+      BEFORE DELETE ON board_rows
+      WHEN OLD.person IS NOT NULL AND OLD.removing IS NOT 1
+      BEGIN SELECT RAISE(IGNORE); END`)
 }
 
 // The reserved row that keeps the owner's display name. A real login is an email or a
@@ -988,6 +997,25 @@ export function setOwnerName(db: Database.Database, name: string | null): void {
   db.prepare(`INSERT INTO people (id, login, name, updated_at) VALUES (?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`)
     .run(OWNER_PERSON_ID, OWNER_PERSON_LOGIN, name, new Date().toISOString())
+}
+
+/**
+ * A write that reaches for another person's step, card or plan. `owner` is whose it is
+ * (null is the owner); the message says so in words the other person's agent can pass on.
+ */
+export class NotYoursError extends Error {
+  readonly owner: string | null
+  constructor(message: string, owner: string | null) {
+    super(message)
+    this.name = 'NotYoursError'
+    this.owner = owner
+  }
+}
+
+function notYours(db: Database.Database, owner: string | null, what: 'step' | 'card' | 'plan'): NotYoursError {
+  const name = personName(db, owner) ?? (owner === null ? 'the owner' : 'another person')
+  const advice = what === 'step' ? ` Leave it, or ask ${name}.` : ''
+  return new NotYoursError(`This ${what} is ${name}'s.${advice}`, owner)
 }
 
 // Issue #479 — a launch's budgets are optional: NULL is no limit for that
@@ -1567,7 +1595,7 @@ export function markItemAnnotationDelivered(
   return info.changes > 0
 }
 
-export type AnswerRefusal = 'empty' | 'not_found' | 'not_a_question' | 'not_open' | 'unread_inbox_answer'
+export type AnswerRefusal = 'empty' | 'not_found' | 'not_a_question' | 'not_open' | 'unread_inbox_answer' | 'not_yours'
 
 export interface AnswerResult {
   ok: boolean
@@ -1597,7 +1625,10 @@ export function answerItem(
   text: string,
   context?: string,
   kind: ResponseKind = 'answer',
+  /** shared project: a `people.id`; null or omitted is the owner. Only that person's own card can be answered */
+  opts: { person?: string | null } = {},
 ): AnswerResult {
+  const person = opts.person ?? null
   const reply = text.trim()
   if (!reply) return { ok: false, reason: 'empty' }
   const now = new Date().toISOString()
@@ -1611,21 +1642,22 @@ export function answerItem(
       `UPDATE items
           SET reply = ?, reply_context = ?, replied_at = ?, reply_seen_at = ?,
               reply_source = 'agent', reply_kind = ?, snoozed_until = NULL, updated_at = ?
-       WHERE id = ? AND kind = 'question' AND status = 'open'
+       WHERE id = ? AND kind = 'question' AND status = 'open' AND person IS ?
          AND (reply IS NULL OR reply = '' OR reply_seen_at IS NOT NULL)
        RETURNING response_revision + 1 AS response_revision`,
     )
-    .get(reply, context?.trim() || null, now, now, kind, now, id) as { response_revision: number } | undefined
+    .get(reply, context?.trim() || null, now, now, kind, now, id, person) as { response_revision: number } | undefined
   // RETURNING sees the row before the response-revision AFTER trigger runs.
   if (written) return { ok: true, response_revision: written.response_revision }
   // Diagnosis is advisory and deliberately runs AFTER the write. Reading first to
   // decide would reopen exactly the TOCTOU window the conditioned UPDATE closes;
   // since nothing was written, a concurrent change here can only make the
   // explanation stale, never the stored state wrong.
-  const row = db.prepare(`SELECT kind, status, reply, reply_context, reply_kind FROM items WHERE id = ?`).get(id) as
-    | { kind: Kind; status: Status; reply: string | null; reply_context: string | null; reply_kind: ResponseKind | null }
+  const row = db.prepare(`SELECT kind, status, person, reply, reply_context, reply_kind FROM items WHERE id = ?`).get(id) as
+    | { kind: Kind; status: Status; person: string | null; reply: string | null; reply_context: string | null; reply_kind: ResponseKind | null }
     | undefined
   if (!row) return { ok: false, reason: 'not_found' }
+  if (row.person !== person) return { ok: false, reason: 'not_yours' }
   if (row.kind !== 'question') return { ok: false, reason: 'not_a_question' }
   if (row.status !== 'open') return { ok: false, reason: 'not_open' }
   return {
@@ -1640,14 +1672,14 @@ export function answerItem(
 export function listPending(
   db: Database.Database,
   project: string,
-  opts: { includeInformational?: boolean; itemId?: string } = {},
+  opts: { includeInformational?: boolean; itemId?: string; /** shared project: a `people.id`; null or omitted is the owner */ person?: string | null } = {},
 ): Item[] {
   // Hooks/backstops retain their question-only default. MCP explicitly opts in
   // to informational feedback, with a targeted recovery path after pickup.
   if (isReservedProject(project)) return []
   const rows = db
     .prepare(`SELECT * FROM items
-      WHERE status = 'open' AND project = @project
+      WHERE status = 'open' AND project = @project AND person IS @person
         AND ((@itemId IS NOT NULL AND id = @itemId)
              OR (@itemId IS NULL AND (
                kind = 'question'
@@ -1655,7 +1687,7 @@ export function listPending(
                    AND annotation_seen_at IS NULL
                    AND (annotated_at IS NOT NULL OR COALESCE(annotation, '') <> '')))))
       ORDER BY created_at ASC`)
-    .all({ project, itemId: opts.itemId ?? null, informational: opts.includeInformational ? 1 : 0 })
+    .all({ project, itemId: opts.itemId ?? null, informational: opts.includeInformational ? 1 : 0, person: opts.person ?? null })
   return (rows as Array<Omit<Item, 'options'> & { options: string | null }>).map(parseItem)
 }
 
@@ -1685,7 +1717,7 @@ export function getItem(db: Database.Database, id: string): Item | null {
 
 export type ResolveResult =
   | { ok: true }
-  | { ok: false; reason: 'not_found' | 'not_open' | 'response_revision_required' | 'response_changed' }
+  | { ok: false; reason: 'not_found' | 'not_open' | 'not_yours' | 'response_revision_required' | 'response_changed' }
 
 // Viewer/hook closures remain explicit. MCP always supplies a guard, even when
 // its caller omitted the revision; no shared-process read can authorize a sibling.
@@ -1694,7 +1726,10 @@ export function resolveItem(
   id: string,
   outcome?: string,
   responseGuard?: { expectedRevision?: number },
+  /** shared project: a `people.id`; null or omitted is the owner. Only that person's own card can be resolved */
+  opts: { person?: string | null } = {},
 ): ResolveResult {
+  const person = opts.person ?? null
   return db.transaction((): ResolveResult => {
     const now = new Date().toISOString()
     const text = outcome?.trim() ?? ''
@@ -1709,13 +1744,13 @@ export function resolveItem(
                      outcome_at = CASE
                        WHEN @text = '' OR outcome IS @text THEN outcome_at
                        ELSE @now END
-               WHERE id = @id
+               WHERE id = @id AND person IS @person
                  AND (@guarded = 0 OR status IN ('open', 'resolved'))
                  AND (@guarded = 0
                       OR response_revision = @expected
                       OR (@expected IS NULL AND response_revision = 0))`)
       .run({
-        now, text, id,
+        now, text, id, person,
         guarded: responseGuard === undefined ? 0 : 1,
         expected: responseGuard?.expectedRevision ?? null,
       })
@@ -1726,6 +1761,7 @@ export function resolveItem(
     }
     const current = getItem(db, id)
     if (!current) return { ok: false, reason: 'not_found' }
+    if ((current.person ?? null) !== person) return { ok: false, reason: 'not_yours' }
     if (current.status === 'dismissed') return { ok: false, reason: 'not_open' }
     if (responseGuard?.expectedRevision === undefined) {
       return { ok: false, reason: 'response_revision_required' }
@@ -2453,6 +2489,41 @@ export function findBoard(db: Database.Database, project: string, title: string)
   return db.prepare(`SELECT * FROM boards WHERE project = ? AND title = ?`).get(project, title) as Board | undefined
 }
 
+const samePerson = (a: string | null | undefined, b: string | null | undefined): boolean => (a ?? null) === (b ?? null)
+
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v)
+}
+
+// Another person's step in a whole-plan write is an echo, not an edit: older agents send
+// the whole table back. It passes when every field the write provides already holds what
+// is stored. Its revision is not compared, and a field left out is not compared either.
+function echoesStep(stored: BoardRow, r: NewBoardRow, waits: string[] | undefined): boolean {
+  const text = (sent: string | undefined, kept: string): boolean => sent === undefined || sent === kept
+  if (stored.status !== r.status) return false
+  if (!text(r.note, stored.note) || !text(r.next_step, stored.next_step) || !text(r.impact, stored.impact)
+    || !text(r.next_after, stored.next_after) || !text(r.context, stored.context)) return false
+  if (r.action_owner !== undefined && r.action_owner !== stored.action_owner) return false
+  if (r.options !== undefined && stableJson(r.options.length ? r.options : null) !== stableJson(stored.options)) return false
+  if (r.outcome !== undefined && r.outcome.trim() !== stored.outcome) return false
+  if (r.issue !== undefined) {
+    const link = issueLinkColumns(r.issue)
+    if (link.repo !== stored.issue_repo || link.number !== stored.issue_number) return false
+  }
+  return waits === undefined || waitsOnColumn(waits) === waitsOnColumn(stored.waits_on ?? undefined)
+}
+
+// The store's own delete of a step. Another person's step has a trigger that ignores any
+// DELETE (older agents delete what they did not send); setting `removing` first, in the
+// same transaction, is how the store lets its own delete through.
+function deleteRow(db: Database.Database, row: { id: string; person: string | null }): void {
+  if (row.person !== null) db.prepare(`UPDATE board_rows SET removing = 1 WHERE id = ?`).run(row.id)
+  db.prepare(`DELETE FROM board_rows WHERE id = ?`).run(row.id)
+}
+
 interface UpsertBoardInput {
   project: string
   stream: string
@@ -2488,16 +2559,23 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
     if (before && inp.expectedVersion !== before.revision) {
       throw new Error(`board version mismatch for "${inp.title}": expected ${String(inp.expectedVersion)}, found ${before.revision}`)
     }
+    // shared project: only the plan's own person restamps it or moves its pin
+    const writer = inp.person ?? null
+    const planMine = !before || samePerson(before.person, writer)
+    if (before && !planMine && inp.issuePin !== undefined) {
+      const pin = issueLinkColumns(inp.issuePin)
+      if (pin.repo !== before.issue_pin_repo || pin.number !== before.issue_pin_number) throw notYours(db, before.person, 'plan')
+    }
     let boardChanged = !before
-      || before.stream !== inp.stream
-      || before.agent !== inp.agent
-      || before.repo !== (inp.repo ?? null)
-      || before.issue_ref !== (inp.issueRef ?? null)
-      || before.head_repo !== (inp.headRepo ?? null)
-      || rootChanged(before, inp.repoRoot)
+      || (planMine && (before.stream !== inp.stream
+        || before.agent !== inp.agent
+        || before.repo !== (inp.repo ?? null)
+        || before.issue_ref !== (inp.issueRef ?? null)
+        || before.head_repo !== (inp.headRepo ?? null)
+        || rootChanged(before, inp.repoRoot)))
     const boardId = ensureBoard(db, inp, now)
-    boardChanged = setBoardIssuePin(db, boardId, inp.issuePin) || boardChanged
-    const existing = db.prepare(`SELECT id, label, status, note, position, action_version, revision, waits_on FROM board_rows WHERE board_id = ?`).all(boardId) as Array<{
+    if (planMine) boardChanged = setBoardIssuePin(db, boardId, inp.issuePin) || boardChanged
+    const existing = db.prepare(`SELECT id, label, status, note, position, action_version, revision, waits_on, person FROM board_rows WHERE board_id = ?`).all(boardId) as Array<{
       id: string
       label: string
       status: RowStatus
@@ -2506,13 +2584,28 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
       action_version: number
       revision: number
       waits_on: string | null
+      person: string | null
     }>
     const priorWaits: PlanWaits = new Map(existing.map((r) => [r.label, parseWaitsOn(r.waits_on) ?? []]))
     const idByLabel = new Map(existing.map((r) => [r.label, r]))
     const incoming = new Set<string>()
-    inp.rows.forEach((r, i) => {
+    // Another person's steps keep their slots; this writer's steps, in the order sent,
+    // take the slots left, and any beyond them go at the end.
+    const held = new Set(existing.filter((r) => !samePerson(r.person, writer)).map((r) => r.position))
+    let nextSlot = 0
+    const takeSlot = (): number => {
+      while (held.has(nextSlot)) nextSlot++
+      return nextSlot++
+    }
+    inp.rows.forEach((r) => {
       incoming.add(r.label)
       const prev = idByLabel.get(r.label)
+      if (prev && !samePerson(prev.person, writer)) {
+        const stored = withUnseen([db.prepare(`SELECT ${ROW_COLUMNS} FROM board_rows WHERE id = ?`).get(prev.id) as BoardRowRecord])[0]!
+        if (!echoesStep(stored, r, waits.get(r.label))) throw notYours(db, prev.person, 'step')
+        return
+      }
+      const i = takeSlot()
       if (prev) {
         const existingId = prev.id
         if (r.revision !== prev.revision) {
@@ -2612,8 +2705,9 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
       }
     })
     for (const r of existing) {
-      if (incoming.has(r.label)) continue
-      db.prepare(`DELETE FROM board_rows WHERE id = ?`).run(r.id)
+      // a write that leaves out another person's step leaves that step alone
+      if (incoming.has(r.label) || !samePerson(r.person, writer)) continue
+      deleteRow(db, r)
       boardChanged = true
     }
     // only a row this write gave waits_on can close a cycle: a returning row
@@ -2786,6 +2880,8 @@ export interface AdvanceBoardRowInput {
   next_after?: string
   options?: QuestionOption[]
   context?: string
+  /** shared project: a `people.id`; null or omitted is the owner. Only that person's own step can be advanced */
+  person?: string | null
 }
 
 export type AdvanceBoardRowResult =
@@ -2811,6 +2907,7 @@ export function advanceBoardRow(
       .get(board.id, inp.label) as BoardRowRecord | undefined
     if (!raw) return { ok: false, reason: 'not_found' }
     const row = withUnseen([raw])[0]!
+    if (!samePerson(row.person, inp.person)) throw notYours(db, row.person, 'step')
     if (row.revision !== inp.expectedRevision) {
       return { ok: false, reason: 'version_mismatch', revision: row.revision }
     }
@@ -2857,7 +2954,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
     if (before && inp.expectedBoardVersion !== before.revision) {
       throw new Error(`board version mismatch for "${inp.title}": expected ${String(inp.expectedBoardVersion)}, found ${before.revision}`)
     }
-    const metadataChanged = Boolean(before) && (
+    const metadataChanged = Boolean(before) && samePerson(before!.person, inp.person) && (
       before!.stream !== inp.stream
       || before!.agent !== inp.agent
       || before!.repo !== (inp.repo ?? null)
@@ -2867,13 +2964,15 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
     )
     const boardId = ensureBoard(db, inp, now)
     const priorWaits = waits === undefined ? undefined : planWaitsOn(db, boardId)
-    const existing = db.prepare(`SELECT id, status, action_version, revision FROM board_rows WHERE board_id = ? AND label = ?`).get(boardId, inp.label) as {
+    const existing = db.prepare(`SELECT id, status, action_version, revision, person FROM board_rows WHERE board_id = ? AND label = ?`).get(boardId, inp.label) as {
       id: string
       status: RowStatus
       action_version: number
       revision: number
+      person: string | null
     } | undefined
     if (existing) {
+      if (!samePerson(existing.person, inp.person)) throw notYours(db, existing.person, 'step')
       if (inp.expectedRevision !== existing.revision) {
         throw new Error(`board row revision mismatch for "${inp.label}": expected ${inp.expectedRevision}, found ${existing.revision}`)
       }
@@ -2991,6 +3090,8 @@ function ensureBoard(
   // in the callers, the board revision, so a sibling's board_version stays good.
   const session = inp.session === '' ? null : inp.session ?? undefined
   if (board) {
+    // shared project: another person's write adds steps; it does not restamp the plan
+    if (!samePerson(board.person, inp.person)) return board.id
     db.prepare(`UPDATE boards
                    SET stream = ?, agent = ?, repo = ?, issue_ref = ?, head_repo = ?, repo_root = COALESCE(?, repo_root),
                        session = CASE WHEN ? THEN ? ELSE session END,
@@ -3031,7 +3132,12 @@ function rootChanged(before: Board, repoRoot: string | null | undefined): boolea
   return repoRoot != null && before.repo_root !== repoRoot
 }
 
-export function archiveBoard(db: Database.Database, boardId: string, expectedRevision: number): boolean {
+/** The owner (person null) may archive any plan; anyone else only a plan of their own. */
+export function archiveBoard(db: Database.Database, boardId: string, expectedRevision: number, person: string | null = null): boolean {
+  if (person !== null) {
+    const plan = db.prepare(`SELECT person FROM boards WHERE id = ?`).get(boardId) as { person: string | null } | undefined
+    if (plan && plan.person !== person) throw notYours(db, plan.person, 'plan')
+  }
   const info = db.prepare(`UPDATE boards
                               SET status = 'archived', revision = revision + 1, updated_at = ?
                             WHERE id = ? AND revision = ?`)
@@ -3499,16 +3605,23 @@ export function getBoardRowWithPlan(db: Database.Database, rowId: string): { row
 export function listUnansweredBoardRows(
   db: Database.Database,
   project: string,
+  /** shared project: a `people.id`; null or omitted is the owner */
+  opts: { person?: string | null } = {},
 ): Array<Pick<BoardRow, 'id' | 'action_version'>> {
   if (isReservedProject(project)) return []
   return db.prepare(`SELECT r.id, r.action_version
     FROM board_rows r JOIN boards b ON b.id = r.board_id
     WHERE b.project = ? AND b.status = 'active' AND r.status = 'blocked'
       AND COALESCE(r.annotation, '') = '' AND r.annotation_kind IS NULL
-      AND r.handled_at IS NULL`).all(project) as Array<Pick<BoardRow, 'id' | 'action_version'>>
+      AND r.handled_at IS NULL AND r.person IS ?`).all(project, opts.person ?? null) as Array<Pick<BoardRow, 'id' | 'action_version'>>
 }
 
-export function listPendingRows(db: Database.Database, project: string): PendingRow[] {
+export function listPendingRows(
+  db: Database.Database,
+  project: string,
+  /** shared project: a `people.id`; null or omitted is the owner */
+  opts: { person?: string | null } = {},
+): PendingRow[] {
   if (isReservedProject(project)) return []
   const now = new Date().toISOString()
   const rows = db
@@ -3529,7 +3642,7 @@ export function listPendingRows(db: Database.Database, project: string): Pending
               r.revision AS revision,
               r.updated_at AS updated_at
          FROM board_rows r JOIN boards b ON b.id = r.board_id
-        WHERE b.project = ? AND b.status = 'active'
+        WHERE b.project = ? AND b.status = 'active' AND r.person IS ?
           AND (r.snoozed_until > ?
                OR (r.pinned_at IS NOT NULL AND r.status = 'blocked')
                OR r.annotation_kind IS NOT NULL
@@ -3542,7 +3655,7 @@ export function listPendingRows(db: Database.Database, project: string): Pending
                OR (r.handled_at IS NOT NULL AND r.handled_seen_at IS NULL))
         ORDER BY b.updated_at DESC, r.position ASC`,
     )
-    .all(project, now, now) as Array<Omit<PendingRow, 'options'> & { options: string | null }>
+    .all(project, opts.person ?? null, now, now) as Array<Omit<PendingRow, 'options'> & { options: string | null }>
   return rows.map((row) => ({ ...row, options: parseOptions(row.options) }))
 }
 

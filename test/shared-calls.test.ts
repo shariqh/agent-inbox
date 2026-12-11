@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  annotateBoardRow, annotateItem, getBoard, getItem, insertItem, listItems, markRowHandled, openDb, replyItem, upsertBoard, upsertPerson,
+  annotateBoardRow, annotateItem, getBoard, getBoardByTitle, getItem, insertItem, listBoardsWithBlockedRows, listItems, markRowHandled, openDb, replyItem,
+  upsertBoard, upsertPerson,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { remoteGuestOf, startRemoteEntry, syncPeople } from '../src/viewer-remote.js'
@@ -470,6 +471,46 @@ describe('POST /api/shared/call: at most 50 open asks of every kind', () => {
     const open = listItems(hub.db).find((it) => it.person === hub.friend && it.kind === 'question' && it.status === 'open')!
     expect((await call(hub, envelope('resolve', { id: open.id }))).json).toEqual({ ok: true, result: { ok: true } })
     expect((await call(hub, envelope('flag', question('Now there is room')))).status).toBe(200)
+  })
+})
+
+// Fix round 2: archiving a plan frees no room. An archived plan that is not complete comes back with any
+// write, so its blocked steps still count. The loop: 50 blocked steps on P1, archive it, 50 more on P2,
+// archive it, then re-send both, which would bring 100 blocked steps back into the owner's attention.
+describe('POST /api/shared/call: archiving a plan frees no room under the 50', () => {
+  let hub: Hub
+  const blocked = (label: string) => ({ label, status: 'blocked' as const, note: 'n', next_step: 'Do it', action_owner: 'task' as const, impact: 'i' })
+  const fifty = (prefix: string) => Array.from({ length: 50 }, (_, i) => blocked(`${prefix}${i}`))
+  const archive = (title: string) => call(hub, envelope('board_archive', { title, board_version: getBoard(hub.db, 'garden', title)!.revision }))
+  const resend = (title: string) => {
+    const plan = getBoardByTitle(hub.db, 'garden', title)!
+    return call(hub, envelope('board_upsert', {
+      title, board_version: plan.revision, rows: plan.rows.map((r) => ({ ...blocked(r.label), revision: r.revision })),
+    }))
+  }
+  beforeAll(async () => {
+    hub = await startHub()
+  })
+  afterAll(async () => {
+    await hub.entry.close()
+    hub.db.close()
+  })
+
+  it('refuses a second plan of blocked steps after the first is archived, and re-sending never passes 50', async () => {
+    expect((await call(hub, envelope('board_upsert', { title: 'P1', rows: fifty('a') }))).status).toBe(200)
+    expect((await archive('P1')).json).toEqual({ ok: true, result: { ok: true } })
+    expect(getBoardByTitle(hub.db, 'garden', 'P1')!.status).toBe('archived')
+
+    const p2 = await call(hub, envelope('board_upsert', { title: 'P2', rows: fifty('b') }))
+    expect([p2.status, p2.json['reason']]).toEqual([409, 'limit'])
+    expect(getBoardByTitle(hub.db, 'garden', 'P2')).toBeUndefined()
+    expect((await call(hub, envelope('flag', question('After archiving')))).json['reason']).toBe('limit')
+
+    // re-sending the archived plan adds no ask and brings it back; still 50 in the owner's attention
+    expect((await resend('P1')).status).toBe(200)
+    expect(getBoard(hub.db, 'garden', 'P1')!.status).toBe('active')
+    const theirs = listBoardsWithBlockedRows(hub.db, ['garden']).flatMap((b) => b.rows).filter((r) => r.person === hub.friend)
+    expect(theirs).toHaveLength(50)
   })
 })
 

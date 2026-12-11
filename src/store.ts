@@ -2021,12 +2021,13 @@ export function ownerUsesRepo(db: Database.Database, project: string, repo: stri
 
 /**
  * How many open asks this person has, in every project: open questions, hand-offs still waiting for an
- * acknowledge, and blocked steps of active plans.
+ * acknowledge, and blocked steps of plans of any status. An archived plan that is not complete comes back
+ * with any write, so its blocked steps are still possible asks; archiving frees no room.
  */
 export function countOpenAsks(db: Database.Database, person: string): number {
   return db.prepare(`SELECT
       (SELECT COUNT(*) FROM items WHERE person = @person AND status = 'open' AND (kind = 'question' OR (kind = 'done' AND handoff = 1)))
-    + (SELECT COUNT(*) FROM board_rows r JOIN boards b ON b.id = r.board_id WHERE r.person = @person AND r.status = 'blocked' AND b.status = 'active')`)
+    + (SELECT COUNT(*) FROM board_rows WHERE person = @person AND status = 'blocked')`)
     .pluck().get({ person }) as number
 }
 

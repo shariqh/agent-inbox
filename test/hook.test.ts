@@ -52,6 +52,7 @@ function q(over: Partial<Item> = {}): Item {
     session: null,
     person: null,
     reply_by: null,
+    annotation_by: null,
     kind: 'question',
     title: 'which storage?',
     detail: '',

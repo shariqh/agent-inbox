@@ -50,6 +50,9 @@ export interface Item {
   // shared project — who answered: a `people.id`, or NULL for the owner (and for
   // an ask not yet answered). Nothing reads it yet.
   reply_by: string | null
+  // shared project — who wrote the note on the card: a `people.id`, or NULL for the owner
+  // (and for a card with no note).
+  annotation_by: string | null
   kind: Kind
   title: string
   detail: string
@@ -926,7 +929,7 @@ function runMigrations(db: Database.Database): void {
 // Shared project — who is who. `people` holds each other person who writes into this
 // hub (and, in one reserved row, the owner's display name). The `person` columns say
 // whose a card, plan or step is, and `reply_by`, `annotation_by` and `handled_by` who
-// answered it. NULL is the owner, so every row written before this, and every row an
+// answered it (a card's note has `items.annotation_by`). NULL is the owner, so every row written before this, and every row an
 // older server writes, is the owner's with nothing to backfill. The snapshot triggers
 // of items, boards and board_rows watch every column, so migrateSnapshotDomains
 // (which runs after this) picks these up with no change to SNAPSHOT_DOMAINS.
@@ -939,6 +942,7 @@ function migratePeople(db: Database.Database): void {
     )`)
   ensureColumn(db, 'items', 'person', 'TEXT')
   ensureColumn(db, 'items', 'reply_by', 'TEXT')
+  ensureColumn(db, 'items', 'annotation_by', 'TEXT')
   ensureColumn(db, 'boards', 'person', 'TEXT')
   ensureColumn(db, 'board_rows', 'person', 'TEXT')
   ensureColumn(db, 'board_rows', 'annotation_by', 'TEXT')
@@ -948,6 +952,7 @@ function migratePeople(db: Database.Database): void {
   // from a DELETE that is not the store's own: the store sets `removing` first, in the same
   // transaction (see deleteRow). The trigger guards DELETE only; it cannot see who writes.
   ensureColumn(db, 'board_rows', 'removing', 'INTEGER')
+  // IF NOT EXISTS keeps a hub's existing trigger as it is: to change this definition, give it a new name.
   db.exec(`CREATE TRIGGER IF NOT EXISTS keep_other_persons_rows
       BEFORE DELETE ON board_rows
       WHEN OLD.person IS NOT NULL AND OLD.removing IS NOT 1
@@ -1857,7 +1862,8 @@ export function acknowledgeHandoff(db: Database.Database, id: string): Acknowled
     // #612: a review request's hand-off carries the request's outcome as its own, and the
     // request is settled as acknowledged (acked_at), which pending() tells its session once
     const request = db.prepare(`SELECT outcome FROM requests WHERE item = ? AND state = 'review'`).get(id) as { outcome: string } | undefined
-    const resolved = resolveItem(db, id, request?.outcome.trim() ? request.outcome : 'Acknowledged')
+    // Acknowledge is the human's action in the owner's Inbox, so it closes a friend's hand-off too
+    const resolved = resolveItem(db, id, request?.outcome.trim() ? request.outcome : 'Acknowledged', undefined, { anyone: true })
     if (request && resolved.ok) {
       const now = new Date().toISOString()
       db.prepare(`UPDATE requests SET acked_at = COALESCE(acked_at, @now) WHERE item = @id AND state = 'done'`).run({ id, now })
@@ -1868,7 +1874,9 @@ export function acknowledgeHandoff(db: Database.Database, id: string): Acknowled
 
 /** `by` is who writes the note (a `people.id`; null or omitted is the owner); throws NotYoursError on another person's approval. */
 export function annotateItem(db: Database.Database, id: string, text: string, by: string | null = null): boolean {
-  const info = db.prepare(`UPDATE items SET annotation = @text, updated_at = @now
+  const info = db.prepare(`UPDATE items SET annotation = @text,
+                                              annotation_by = CASE WHEN trim(@text) <> '' THEN @by ELSE NULL END,
+                                              updated_at = @now
                             WHERE id = @id AND status = 'open' AND (kind <> 'question' OR ${APPROVAL_RULE_SQL})`)
     .run({ text, now: new Date().toISOString(), id, by })
   if (info.changes > 0) return true

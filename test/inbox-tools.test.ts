@@ -2,10 +2,11 @@
 // server calls it with `person: null` (the owner); the hub's guest route will call it with a
 // guest's person id. These tests drive the core directly, as that second caller will.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { ZodError } from 'zod'
-import { annotateBoardRow, getItem, markRowHandled, openDb, replyItem, setOwnerName, upsertPerson } from '../src/store.js'
+import { annotateBoardRow, annotateItem, getItem, markRowHandled, openDb, replyItem, setOwnerName, upsertPerson } from '../src/store.js'
 import { makeContextLedger } from '../src/shape.js'
 import { runInboxTool } from '../src/inbox-tools.js'
 import type { ToolCaller } from '../src/inbox-tools.js'
@@ -142,6 +143,68 @@ describe('runInboxTool', () => {
     run(null, 'board_get', {})
     expect(seen('seed')).toEqual(unseen)
     expect(seen('rake')).toMatchObject({ annotation_seen_by: 'claude-code', handled_seen_at: expect.any(String) })
+  })
+
+  it('a note on a card is credited to who wrote it: the guest’s reaches the owner’s agent with answered_by, the owner’s does not', () => {
+    const note = { kind: 'note', title: 'Beds dug', detail: 'All dug.', next_step: 'No action' }
+    const owners = run(null, 'flag', note).result.id as string
+    annotateItem(db, owners, 'Looks good.', friend)
+    const first = run(null, 'pending', {}).result as { items: Array<Record<string, unknown>> }
+    expect(first.items.map((it) => [it.id, it.annotation, it.answered_by, 'by' in it])).toEqual([[owners, 'Looks good.', 'Friend', false]])
+    // a cleared note answers nothing, and the next note is credited to its own writer
+    annotateItem(db, owners, '', friend)
+    expect(db.prepare('SELECT annotation_by FROM items WHERE id = ?').pluck().get(owners)).toBeNull()
+    annotateItem(db, owners, 'Thanks.')
+    const second = run(null, 'pending', {}).result as { items: Array<Record<string, unknown>> }
+    expect(second.items.map((it) => [it.id, it.annotation, 'answered_by' in it, 'by' in it])).toEqual([[owners, 'Thanks.', false, false]])
+    // the friend's own card, noted by the owner: the friend's agent hears it from the owner
+    const theirs = run(friend, 'flag', note).result.id as string
+    annotateItem(db, theirs, 'Nice.')
+    const mine = run(friend, 'pending', {}).result as { items: Array<Record<string, unknown>> }
+    expect(mine.items.map((it) => [it.id, it.answered_by])).toEqual([[theirs, 'the owner']])
+  })
+
+  describe('an owner-only hub keeps the keys the owner’s agents had before shared projects', () => {
+    // sorted key sets, taken from the code at ed40344b (origin/main) on the same data
+    const BEFORE = JSON.parse(readFileSync(new URL('./fixtures/owner-tool-keys.json', import.meta.url), 'utf8')) as Record<string, string[]>
+    const keys = (o: object) => Object.keys(o).sort()
+
+    const seed = () => {
+      const q = run(null, 'flag', question).result.id as string
+      replyItem(db, q, 'Yes')
+      const n = run(null, 'flag', { kind: 'note', title: 'Note', detail: 'd', next_step: 'No action' }).result.id as string
+      annotateItem(db, n, 'thanks')
+      run(null, 'board_upsert', { title: 'beds', rows: [blockedRow, { label: 'rake', status: 'tracked' }] })
+      const dig = (run(null, 'board_get', { title: 'beds' }).result as { rows: Array<{ id: string; label: string }> }).rows.find((r) => r.label === 'dig')!
+      annotateBoardRow(db, dig.id, 'note')
+      markRowHandled(db, dig.id)
+    }
+
+    it('pending items and rows', () => {
+      seed()
+      const out = run(null, 'pending', {}).result as { items: Array<Record<string, unknown>>; rows: Array<Record<string, unknown>> }
+      const byKind = (kind: string) => out.items.find((it) => it.kind === kind)!
+      expect(keys(byKind('question'))).toEqual(BEFORE['pending item (question)'])
+      expect(keys(byKind('note'))).toEqual(BEFORE['pending item (note)'])
+      expect(keys(out.rows[0]!)).toEqual(BEFORE['pending row'])
+    })
+
+    it('board_get with a title: the plan and its rows', () => {
+      seed()
+      const board = run(null, 'board_get', { title: 'beds' }).result as { rows: Array<Record<string, unknown>> }
+      expect(keys(board)).toEqual(BEFORE['board_get plan'])
+      expect(keys(board.rows.find((r) => r.label === 'dig')!)).toEqual(BEFORE['board_get row (annotated, handled)'])
+      expect(keys(board.rows.find((r) => r.label === 'rake')!)).toEqual(BEFORE['board_get row (plain)'])
+    })
+
+    it('board_get with no title: the summary', () => {
+      seed()
+      const out = run(null, 'board_get', {}).result as { boards: Array<{ rows: Array<Record<string, unknown>> }> }
+      const board = out.boards[0]!
+      expect(keys(board)).toEqual(BEFORE['summary board'])
+      expect(keys(board.rows.find((r) => r.label === 'dig')!)).toEqual(BEFORE['summary row (annotated, handled)'])
+      expect(keys(board.rows.find((r) => r.label === 'rake')!)).toEqual(BEFORE['summary row (plain)'])
+    })
   })
 
   it('throws zod’s error on a bad args shape', () => {

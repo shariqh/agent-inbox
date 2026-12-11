@@ -288,7 +288,10 @@ function whose(
   return out
 }
 
-const itemAnswerers = (it: Item): Array<string | null> => it.reply != null ? [it.reply_by ?? null] : []
+const itemAnswerers = (it: Item): Array<string | null> => [
+  ...(it.reply != null ? [it.reply_by ?? null] : []),
+  ...(it.annotation ? [it.annotation_by ?? null] : []),
+]
 const rowAnswerers = (r: Pick<BoardRow, 'annotation' | 'annotation_kind' | 'annotation_by' | 'handled_at' | 'handled_by'>): Array<string | null> => [
   ...(r.annotation || r.annotation_kind ? [r.annotation_by ?? null] : []),
   ...(r.handled_at ? [r.handled_by ?? null] : []),

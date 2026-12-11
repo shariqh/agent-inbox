@@ -148,16 +148,22 @@ type RepoRoot = 'repo_root'
 
 // Issue #704 — whether a watcher's contract was issued for an ask is the viewer's
 // evidence; an agent read never carries it.
-export function agentItem<T extends { repo_root?: string | null; watch_issued_at?: string | null }>(item: T): Omit<T, RepoRoot | 'watch_issued_at'> {
-  const { repo_root: _root, watch_issued_at: _issued, ...rest } = item
-  return rest
+//
+// Shared project — whose a card is and who answered it reach an agent as the words `by` and
+// `answered_by`, added by the caller only where the people differ; the raw person columns
+// never do, so an owner-only hub's reads keep the keys they had.
+type PersonColumns = 'person' | 'reply_by' | 'annotation_by'
+export function agentItem<T extends { repo_root?: string | null; watch_issued_at?: string | null }>(item: T): Omit<T, RepoRoot | 'watch_issued_at' | PersonColumns> {
+  const { repo_root: _root, watch_issued_at: _issued, person: _person, reply_by: _replyBy, annotation_by: _annotationBy, ...rest } = item as T & Partial<Record<PersonColumns, unknown>>
+  return rest as Omit<T, RepoRoot | 'watch_issued_at' | PersonColumns>
 }
 
-type RowWithoutHistory = Omit<BoardRow, 'history' | RawRowLink | 'waits_on' | 'watch_issued_version'> & IssueEcho & { history_count?: number; waits_on?: string[] }
+type RowPersonColumns = 'person' | 'annotation_by' | 'handled_by'
+type RowWithoutHistory = Omit<BoardRow, 'history' | RawRowLink | 'waits_on' | 'watch_issued_version' | RowPersonColumns> & IssueEcho & { history_count?: number; waits_on?: string[] }
 export type ShapedRow = RowWithoutHistory | Trimmed<RowWithoutHistory>
 // Issue #306 — a plan's `session` is the writing server's own presence id, read
 // by the Dashboard to put the plan on that session's lane; no agent read carries it.
-export type ShapedBoard = Omit<BoardWithRows, 'rows' | RawPlanPin | RepoRoot | 'session'> & IssueEcho & { rows: ShapedRow[] }
+export type ShapedBoard = Omit<BoardWithRows, 'rows' | RawPlanPin | RepoRoot | 'session' | 'person'> & IssueEcho & { rows: ShapedRow[] }
 
 /** issue_rel for the plan and for rows by id, read from the cache by the caller (§10). */
 export interface BoardIssueRelations {
@@ -170,7 +176,7 @@ function issueText(repo: string | null, number: number | null): string | undefin
 }
 
 function shapeRow(row: BoardRow, full: boolean, rel: IssueRel | undefined): ShapedRow {
-  const { history, issue_repo, issue_number, waits_on, watch_issued_version: _issued, ...rest } = row
+  const { history, issue_repo, issue_number, waits_on, watch_issued_version: _issued, person: _person, annotation_by: _annotationBy, handled_by: _handledBy, ...rest } = row
   const issue = issueText(issue_repo, issue_number)
   const base: RowWithoutHistory = {
     ...rest,
@@ -196,7 +202,7 @@ export function shapeBoard(
 ): ShapedBoard {
   const full = opts.full === true
   if (full) for (const r of board.rows) opts.ledger.claim(rowKey(r.id), r.context)
-  const { issue_pin_repo, issue_pin_number, repo_root: _root, session: _session, ...rest } = board
+  const { issue_pin_repo, issue_pin_number, repo_root: _root, session: _session, person: _person, ...rest } = board
   const issue = issueText(issue_pin_repo, issue_pin_number)
   // overriding `rows` in place keeps every key where it was before PR2
   return {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import {
-  advanceBoardRow, answerItem, archiveBoard, findBoard, getItem, insertItem, listBoards, listPending, listPendingRows,
+  acknowledgeHandoff, advanceBoardRow, answerItem, archiveBoard, findBoard, getItem, insertItem, listBoards, listPending, listPendingRows,
   listUnansweredBoardRows, NotYoursError, openDb, resolveItem, updateBoardRow, upsertBoard, upsertPerson,
 } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -303,6 +303,13 @@ describe('cards', () => {
     expect(answerItem(db, theirs, 'yes', undefined, 'answer', { person: friend })).toMatchObject({ ok: true })
     expect(resolveItem(db, mine, 'done')).toEqual({ ok: true })
     expect(resolveItem(db, theirs, 'done', undefined, { person: friend })).toEqual({ ok: true })
+  })
+
+  it('Acknowledge closes a friend’s hand-off: it is the human’s action, so the person does not gate it', () => {
+    const handoff = insertItem(db, { project: 'garden', stream: '', agent: 'claude', kind: 'done', title: 'Beds dug', next_step: 'Check the beds.', person: friend })
+    expect(getItem(db, handoff)).toMatchObject({ status: 'open', handoff: 1 })
+    expect(acknowledgeHandoff(db, handoff)).toEqual({ ok: true })
+    expect(getItem(db, handoff)).toMatchObject({ status: 'resolved', outcome: 'Acknowledged' })
   })
 
   it('a missing card is still not_found, not not_yours', () => {

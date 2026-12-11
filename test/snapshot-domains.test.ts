@@ -57,7 +57,7 @@ const UNREAD: Record<string, string> = {
 // the domain: its triggers get new names, so existing hubs gain them too.
 const REVIEWED_COLUMNS: Record<string, string[]> = {
   items: [
-    'action_agent', 'action_owner', 'agent', 'annotated_at', 'annotation', 'annotation_seen_at',
+    'action_agent', 'action_owner', 'agent', 'annotated_at', 'annotation', 'annotation_by', 'annotation_seen_at',
     'annotation_seen_by', 'context', 'created_at', 'detail', 'handoff', 'head_repo', 'id', 'impact', 'issue_ref', 'kind',
     'next_after', 'next_step', 'options', 'outcome', 'outcome_at', 'person', 'pinned_at', 'project', 'relay_conn', 'replied_at',
     'reply', 'reply_by', 'reply_context', 'reply_kind', 'reply_seen_at', 'reply_source', 'repo', 'repo_root',

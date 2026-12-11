@@ -16,11 +16,14 @@ export const CHANNELS: Readonly<{
   recheck: 'agent-inbox:remote-entry-recheck'
   addGuest: 'agent-inbox:remote-entry-add-guest'
   setGuestProjects: 'agent-inbox:remote-entry-set-guest-projects'
+  setGuestName: 'agent-inbox:remote-entry-set-guest-name'
+  setOwnerName: 'agent-inbox:remote-entry-set-owner-name'
+  setGuestAgents: 'agent-inbox:remote-entry-set-guest-agents'
 }>
 export const CHANGED: 'agent-inbox:remote-entry-changed'
 
 export type Unavailable = { available: false; reason?: 'unsupported' | 'unowned' }
-export type Answer = { ok: true; [field: string]: unknown } | { ok: false; reason: string; step?: string; rose?: string | null; devices?: number }
+export type Answer = { ok: true; [field: string]: unknown } | { ok: false; reason: string; step?: string; rose?: string | null; devices?: number; count?: number }
 
 /** What the panel draws: never a login, a secret hash, the owner token, a code's id or a raw Tailscale answer. */
 export interface PanelView {
@@ -30,7 +33,9 @@ export interface PanelView {
   port: number
   devices: Array<{ id: string; label: string; pairedAt: string | null }>
   /** #701: `account` is the Tailscale account the owner typed for the guest */
-  guests: Array<{ id: string; label: string; pairedAt: string | null; account: string; projects: string[] }>
+  guests: Array<{ id: string; label: string; pairedAt: string | null; account: string; projects: string[]; name: string | null; agents: string[] }>
+  /** shared project: the owner's own display name */
+  ownerName: string | null
   unreadableDevices: number
   problem: string | null
   flag: boolean
@@ -76,6 +81,9 @@ export interface RemoteEntryPanel {
   recheck(): Promise<{ ok: true }>
   addGuest(account: string, projects: string[]): Promise<Answer>
   setGuestProjects(id: string, projects: string[]): Promise<Answer>
+  setGuestName(id: string, name: string): Promise<Answer>
+  setOwnerName(name: string): Promise<Answer>
+  setGuestAgents(id: string, project: string, on: boolean): Promise<Answer>
 }
 
 export function registerRemoteEntryIpc(options: {

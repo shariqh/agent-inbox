@@ -394,6 +394,19 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   address counts guests in its question and voids them with the devices; the outside-change watch
   digests `guests` (only when present, so a file with none keeps its digest), and an expected pairing
   never hides a guest change made with it.
+- **Names and the agents switch (shared project, dormant).** A guest entry may also hold `name`
+  and `agents`, and the file `ownerName`. A name is trimmed, 1 to 40 characters, no control
+  characters; `agents` is a subset of that guest's `projects`, so a project taken away is off and stays
+  off when given back (`setGuestProjects` prunes it too). One that cannot be read is dropped, never the
+  guest. All entries with one login share the name and the switch: `setGuestName`, `setOwnerName` and
+  `setGuestAgents` in `electron/remote-entry.cjs` write every one (and a blank name clears the name and
+  the switch). Turning a project on needs a name (`no_name`), a project the guest has (`not_shared`),
+  and no live session in it older than `SHARED_MIN_SERVER_VERSION` (3.8.0, a fixed floor), read from
+  the loopback viewer's `/api/activity` before the write, never under the file's lock: a session with
+  no version counts as old (`old_sessions`, with a count), and a check that cannot be made refuses
+  (`unreachable`). Turning it off needs no check. The viewer's `people` table follows the file on every
+  re-read (`syncPeople`): a name removed from the file keeps the stored one, the owner's is forgotten.
+  No screen calls the bridge methods yet.
 - **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
 

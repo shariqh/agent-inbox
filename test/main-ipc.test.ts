@@ -102,6 +102,10 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // #701: Add someone else's Mac and Change projects, on the hub's own page only
   'agent-inbox:remote-entry-add-guest': { allows: 'local page only', args: ['friend@example.com', ['garden']] },
   'agent-inbox:remote-entry-set-guest-projects': { allows: 'local page only', args: ['3f9c0a1b2d4e5f60', ['garden']] },
+  // shared project: a guest's name, the owner's own name and a guest's agent switch, on the hub's own page only
+  'agent-inbox:remote-entry-set-guest-name': { allows: 'local page only', args: ['3f9c0a1b2d4e5f60', 'Friend'] },
+  'agent-inbox:remote-entry-set-owner-name': { allows: 'local page only', args: ['Owner'] },
+  'agent-inbox:remote-entry-set-guest-agents': { allows: 'local page only', args: ['3f9c0a1b2d4e5f60', 'garden', true] },
   'agent-inbox:connect-view': { allows: 'local page only', args: [] },
   'agent-inbox:connect-connect': { allows: 'local page only', args: [{ address: 'hub.example.ts.net', code: '7K3QX-9M2PD' }] },
   'agent-inbox:connect-forget': { allows: 'local page only', args: [ID] },

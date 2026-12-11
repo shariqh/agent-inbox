@@ -166,6 +166,35 @@ const MAX_GUESTS = 64
 // a new guest's account, as Settings → Macs takes it: an account name with one @, like Tailscale's logins
 const NEW_LOGIN = /^[^\s@]+@[^\s@]+$/
 
+// Shared project: a display name (a guest's, or the owner's own), as the viewer's reader takes it
+// (displayName in src/viewer-remote.ts): trimmed, 1 to 40 characters, no control characters
+const NAME_MAX = 40
+function displayName(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return plainText(trimmed, NAME_MAX) ? trimmed : null
+}
+
+/**
+ * The first release with the person rules (PR 1 of the shared project) in the hub's own store:
+ * a session older than this could write to a shared project without them. A fixed floor, never the
+ * running build, so a hub's own update does not move it. Only main reads it, so it lives here.
+ */
+const SHARED_MIN_SERVER_VERSION = '3.8.0'
+
+/** `3.7.1` against `3.8.0`, numerically by dotted part; a version that is not dotted numbers is older than any. */
+function versionBelow(version, minimum) {
+  if (typeof version !== 'string' || !/^\d+(\.\d+)*$/.test(version)) return true
+  const have = version.split('.').map(Number)
+  const need = minimum.split('.').map(Number)
+  for (let i = 0; i < Math.max(have.length, need.length); i += 1) {
+    const a = have[i] ?? 0
+    const b = need[i] ?? 0
+    if (a !== b) return a < b
+  }
+  return false
+}
+
 /** #701: the guests the reader keeps, as the panel draws them: an id no device or earlier guest holds, a whole grant, the first MAX_GUESTS. */
 function readableGuests(doc, devices) {
   const seen = new Set(devices.map((entry) => entry.id))
@@ -175,7 +204,11 @@ function readableGuests(doc, devices) {
     const first = typeof id === 'string' && !seen.has(id)
     if (typeof id === 'string') seen.add(id)
     const grant = validDevice(entry) ? grantOf(entry.login, entry.projects) : null
-    if (first && grant) kept.push({ id, label: entry.label, pairedAt: typeof entry.pairedAt === 'string' && PAIRED_AT.test(entry.pairedAt) ? entry.pairedAt : null, ...grant })
+    // a name or switch the reader cannot read is dropped, never the guest; `agents` outside the guest's projects is dropped
+    const agents = grant && Array.isArray(entry.agents) && entry.agents.every(guestProject)
+      ? [...new Set(entry.agents)].filter((name) => grant.projects.includes(name)).sort()
+      : []
+    if (first && grant) kept.push({ id, label: entry.label, pairedAt: typeof entry.pairedAt === 'string' && PAIRED_AT.test(entry.pairedAt) ? entry.pairedAt : null, ...grant, name: displayName(entry.name), agents })
     if (kept.length === MAX_GUESTS) break
   }
   return kept
@@ -210,6 +243,7 @@ function parseSetting(doc) {
       unreadableDevices: listed.length - devices.length,
       // the device ids the reader saw, readable or not, are taken
       guests: readableGuests(doc, listed.filter(isObject)),
+      ownerName: displayName(doc.ownerName),
     },
   }
 }
@@ -333,7 +367,7 @@ function guestsIn(state) {
     .map((guest) => [guest.id, { ...guest, secretSha256: raw.find((entry) => isObject(entry) && entry.id === guest.id).secretSha256 }]))
 }
 
-const guestFact = ({ label, login, projects }) => ({ label, account: login, projects: [...projects] })
+const guestFact = ({ label, login, projects, agents }) => ({ label, account: login, projects: [...projects], agents: [...agents] })
 
 /**
  * What changed between the state the owner last accepted (`base`, with its labels) and the file as
@@ -369,13 +403,13 @@ function changesOf(base, current) {
   const dormant = entries(after.devices).length - now.size - (entries(before.devices).length - was.size)
   facts.unreadableAdded = Math.max(dormant, 0)
   facts.unreadableRemoved = Math.max(-dormant, 0)
-  // #701: a guest's account, projects or key, any of which changes what it reaches
+  // #701: a guest's account, projects, key or (shared project) agent switch, any of which changes what it reaches
   const guestsWas = guestsIn(before)
   const guestsNow = guestsIn(after)
   for (const [id, guest] of guestsNow) {
     const old = guestsWas.get(id)
     if (!old) facts.guestsAdded.push(guestFact(guest))
-    else if (old.login !== guest.login || old.secretSha256 !== guest.secretSha256 || canonical(old.projects) !== canonical(guest.projects)) facts.guestsChanged.push(guestFact(guest))
+    else if (old.login !== guest.login || old.secretSha256 !== guest.secretSha256 || canonical(old.projects) !== canonical(guest.projects) || canonical(old.agents) !== canonical(guest.agents)) facts.guestsChanged.push(guestFact(guest))
   }
   for (const [id, guest] of guestsWas) if (!guestsNow.has(id)) facts.guestsRemoved.push(guestFact(guest))
   return facts
@@ -579,7 +613,7 @@ function createRemoteEntry(options = {}) {
   }
 
   function viewOf(current) {
-    const base = { available: true, enabled: false, host: null, port, viewerPort, logins: [], devices: [], guests: [], unreadableDevices: 0, problem: null }
+    const base = { available: true, enabled: false, host: null, port, viewerPort, logins: [], devices: [], guests: [], ownerName: null, unreadableDevices: 0, problem: null }
     if (current.state === 'missing') return base
     if (current.state === 'refused') return { ...base, available: false, problem: current.reason }
     if (!current.setting) return { ...base, problem: current.problem }
@@ -595,7 +629,8 @@ function createRemoteEntry(options = {}) {
       // never a secretSha256, never anything else from the file
       devices: setting.devices.map(({ id, label, pairedAt }) => ({ id, label, pairedAt })),
       // #701: a guest's login is the account the owner typed for it
-      guests: setting.guests.map(({ id, label, pairedAt, login, projects }) => ({ id, label, pairedAt, login, projects: [...projects] })),
+      guests: setting.guests.map(({ id, label, pairedAt, login, projects, name, agents }) => ({ id, label, pairedAt, login, projects: [...projects], name, agents: [...agents] })),
+      ownerName: setting.ownerName,
       // entries the reader drops still count toward its limit of 16, so the panel says how many
       unreadableDevices: setting.unreadableDevices,
       problem: setting.enabled && !mine ? 'other_viewer' : null,
@@ -1067,7 +1102,143 @@ function createRemoteEntry(options = {}) {
     return write((current) => {
       if (current.state !== 'document' || !current.setting) return { refuse: 'not_found' }
       if (!current.setting.guests.some((entry) => entry.id === id)) return { refuse: 'not_found' }
-      return { doc: { ...current.doc, guests: current.doc.guests.map((entry) => (isObject(entry) && entry.id === id ? { ...entry, projects: grant.projects } : entry)) } }
+      // the switch follows the list: a project taken away is off, and off when given back
+      const prune = (entry) => (Array.isArray(entry.agents) ? { agents: entry.agents.filter((name) => grant.projects.includes(name)) } : {})
+      return { doc: { ...current.doc, guests: current.doc.guests.map((entry) => (isObject(entry) && entry.id === id ? { ...entry, projects: grant.projects, ...prune(entry) } : entry)) } }
+    })
+  }
+
+  /** The ids of the readable guests with this guest's login: they share one name and one switch. */
+  const sameLogin = (current, id) => {
+    const found = current.setting.guests.find((entry) => entry.id === id)
+    return found ? { found, ids: new Set(current.setting.guests.filter((entry) => entry.login === found.login).map((entry) => entry.id)) } : null
+  }
+
+  /** The doc's guests, with `change(entry, parsed)` applied to each entry of `ids`. */
+  const withGuests = (current, ids, change) => current.doc.guests.map((entry) => {
+    const parsed = isObject(entry) && ids.has(entry.id) ? current.setting.guests.find((guest) => guest.id === entry.id) : null
+    return parsed ? change(entry, parsed) : entry
+  })
+
+  /**
+   * Shared project: the display name the owner gives a guest, written to every entry with that
+   * guest's login. An empty or blank name clears it, and clearing it switches that guest's agents off.
+   */
+  async function setGuestName(id, name) {
+    if (typeof id !== 'string' || !DEVICE_ID.test(id)) return { ok: false, reason: 'bad_id' }
+    const blank = typeof name === 'string' && name.trim() === ''
+    const clean = blank ? null : displayName(name)
+    if (!blank && clean === null) return { ok: false, reason: 'bad_name' }
+    return write((current) => {
+      if (current.state !== 'document' || !current.setting) return { refuse: 'not_found' }
+      const group = sameLogin(current, id)
+      if (!group) return { refuse: 'not_found' }
+      return {
+        doc: {
+          ...current.doc,
+          guests: withGuests(current, group.ids, (entry) => {
+            const rest = { ...entry }
+            delete rest.name
+            if (clean === null) {
+              delete rest.agents
+              return rest
+            }
+            return { ...rest, name: clean }
+          }),
+        },
+      }
+    })
+  }
+
+  /** Shared project: the owner's own display name. An empty or blank name clears it. */
+  async function setOwnerName(name) {
+    const blank = typeof name === 'string' && name.trim() === ''
+    const clean = blank ? null : displayName(name)
+    if (!blank && clean === null) return { ok: false, reason: 'bad_name' }
+    return write((current) => {
+      if (current.state !== 'document') return { refuse: 'not_found' }
+      const doc = { ...current.doc }
+      delete doc.ownerName
+      return { doc: clean === null ? doc : { ...doc, ownerName: clean } }
+    })
+  }
+
+  /**
+   * Shared project, the check before turning the switch on: how many live sessions in `project`
+   * (the ones the Agents view lists, read from the loopback viewer's /api/activity) report a
+   * server_version below SHARED_MIN_SERVER_VERSION, none or unreadable included. Null when the
+   * check cannot be made: no answer, no 200, no JSON list. Never under the file's lock.
+   */
+  async function oldSessionsIn(project) {
+    const base = `http://127.0.0.1:${viewerPort}`
+    let response
+    try {
+      response = await fetchImpl(`${base}/api/activity`, {
+        headers: { Origin: base, ...(typeof ownerToken === 'string' && ownerToken !== '' ? { 'X-Agent-Inbox-Owner': ownerToken } : {}) },
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      })
+    } catch {
+      return null
+    }
+    if (response.status !== 200) {
+      await discard(response)
+      return null
+    }
+    let rows
+    try {
+      rows = await response.json()
+    } catch {
+      return null
+    }
+    if (!Array.isArray(rows) || !rows.every((row) => isObject(row) && typeof row.project === 'string')) return null
+    return rows.filter((row) => row.project === project && versionBelow(row.server_version, SHARED_MIN_SERVER_VERSION)).length
+  }
+
+  /**
+   * Shared project: the per-project switch for a guest's agents, written to every entry with that
+   * guest's login whose projects include it. Only a project the guest has (`not_shared`), only
+   * with a name (`no_name`), and only when no live session in the project is older than
+   * SHARED_MIN_SERVER_VERSION (`old_sessions`, with `count`); a check that cannot be made refuses
+   * (`unreachable`). Turning it off needs none of that but the project.
+   */
+  async function setGuestAgents(id, project, on) {
+    if (typeof id !== 'string' || !DEVICE_ID.test(id)) return { ok: false, reason: 'bad_id' }
+    if (!guestProject(project)) return { ok: false, reason: 'bad_project' }
+    if (typeof on !== 'boolean') return { ok: false, reason: 'bad_agents' }
+    // the rules that need only the file, in one place: before the check, and again under the lock
+    const rule = (current) => {
+      if (current.state !== 'document' || !current.setting) return 'not_found'
+      const group = sameLogin(current, id)
+      if (!group) return 'not_found'
+      if (!group.found.projects.includes(project)) return 'not_shared'
+      if (on && group.found.name === null) return 'no_name'
+      return null
+    }
+    if (on) {
+      await locked.settled()
+      const refused = rule(await read())
+      if (refused) return { ok: false, reason: refused }
+      const count = await oldSessionsIn(project)
+      if (count === null) return { ok: false, reason: 'unreachable' }
+      if (count > 0) return { ok: false, reason: 'old_sessions', count }
+    }
+    return write((current) => {
+      const refused = rule(current)
+      if (refused) return { refuse: refused }
+      const group = sameLogin(current, id)
+      return {
+        doc: {
+          ...current.doc,
+          guests: withGuests(current, group.ids, (entry, parsed) => {
+            const kept = parsed.agents.filter((name) => name !== project)
+            const agents = on && parsed.projects.includes(project) ? [...kept, project].sort() : kept
+            const rest = { ...entry }
+            delete rest.agents
+            return agents.length === 0 && entry.agents === undefined ? rest : { ...rest, agents }
+          }),
+        },
+      }
     })
   }
 
@@ -1512,6 +1683,9 @@ function createRemoteEntry(options = {}) {
     turnOff: safe(turnOff, failed),
     removeDevice: safe(removeDevice, failed),
     setGuestProjects: safe(setGuestProjects, failed),
+    setGuestName: safe(setGuestName, failed),
+    setOwnerName: safe(setOwnerName, failed),
+    setGuestAgents: safe(setGuestAgents, failed),
     clearUnreadable: safe(clearUnreadable, failed),
     repairPermissions: safe(repairPermissions, failed),
     requestCode: safe(requestCode, failed),
@@ -1568,6 +1742,7 @@ function createRemoteEntry(options = {}) {
 
 module.exports = {
   REMOVAL_HINT,
+  SHARED_MIN_SERVER_VERSION,
   TAILSCALE_ARGS,
   TAILSCALE_PATHS,
   createRemoteEntry,

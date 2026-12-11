@@ -12,6 +12,9 @@ export interface RemoteEntryBridge {
   setOpenAtLogin(on: boolean): Promise<unknown>
   addGuest(account: string, projects: string[]): Promise<unknown>
   setGuestProjects(id: string, projects: string[]): Promise<unknown>
+  setGuestName(id: string, name: string): Promise<unknown>
+  setOwnerName(name: string): Promise<unknown>
+  setGuestAgents(id: string, project: string, on: boolean): Promise<unknown>
   onChange(callback: (() => void) | null): boolean
 }
 

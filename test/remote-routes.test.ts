@@ -318,7 +318,7 @@ describe('the remote app', () => {
       "remoteApp.get('/*', staticFiles('./public'))",
       '// #701: a guest\'s requests are answered by a viewer scoped to its projects, with no owner token, mesh or',
       '// shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)',
-      'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects, opencodeSessions, guestOf: remoteGuestOf }) })',
+      'const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects, opencodeSessions, guestOf: remoteGuestOf }), people: (setting) => syncPeople(db, setting) })',
     ].join('\n'))
     // Hono copies the routes when the entry wraps the app: anything added to it later is never served
     expect(server.match(/\bremoteApp\b/g)).toHaveLength(3)

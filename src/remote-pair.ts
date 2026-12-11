@@ -157,7 +157,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 const plainText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && Array.from(value).length >= 1 && Array.from(value).length <= max && !CONTROL.test(value)
 /** #701: a project a guest may be given: any name the hub could hold, never a reserved `@` one. */
-const isGuestProject = (value: unknown): value is string => plainText(value, 254) && !value.startsWith('@')
+export const isGuestProject = (value: unknown): value is string => plainText(value, 254) && !value.startsWith('@')
 
 /** #701: a guest's grant as remote.json's reader keeps it, or null: a login, and projects by isGuestProject, sorted and once each. */
 export function guestGrant(login: unknown, projects: unknown): GuestGrant | null {

@@ -20,15 +20,17 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createAdaptorServer } from '@hono/node-server'
 import type { HttpBindings } from '@hono/node-server'
+import type Database from 'better-sqlite3'
 import { Hono } from 'hono'
 import type { ErrorHandler, Handler, MiddlewareHandler } from 'hono'
 import { compress } from 'hono/compress'
-import { MAX_GUESTS, PAIR_PATH, createPairing, guestGrant, isDeviceLabel } from './remote-pair.js'
+import { MAX_GUESTS, PAIR_PATH, createPairing, guestGrant, isDeviceLabel, isGuestProject } from './remote-pair.js'
 import type { GuestGrant, MadeCode, PairedDevice } from './remote-pair.js'
 import { UPDATE_PATH, remoteUpdateRoutes } from './remote-update.js'
 import type { RemoteUpdate } from './remote-update.js'
 import { FILE_PATH, remoteFileRoute } from './remote-file.js'
 import type { FileKind } from './remote-file.js'
+import { setOwnerName, upsertPerson } from './store.js'
 import { cacheControlFor } from './viewer-static.js'
 
 const LOOPBACK_HOST = '127.0.0.1'
@@ -79,6 +81,10 @@ export interface RemoteGuest extends RemoteDevice {
   login: string
   /** exact names, sorted, each once, never one starting `@`; empty means it sees nothing right now */
   projects: string[]
+  /** the display name the owner gave this person, trimmed, 1 to 40 characters; null until they do */
+  name: string | null
+  /** the projects (a subset of `projects`, sorted) where this person's agents may work too; empty by default */
+  agents: string[]
 }
 
 export interface RemoteSetting {
@@ -90,6 +96,8 @@ export interface RemoteSetting {
   logins: string[]
   devices: RemoteDevice[]
   guests: RemoteGuest[]
+  /** the owner's own display name, trimmed, 1 to 40 characters; null until set */
+  ownerName: string | null
 }
 
 type RemoteRefusal =
@@ -127,6 +135,13 @@ const chars = (text: string): number => Array.from(text).length
 const plainText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && chars(value) >= 1 && chars(value) <= max && !CONTROL.test(value)
 
+/** A display name (the owner's, or one the owner gave a guest): 1 to 40 characters once trimmed, no control characters; else null. */
+function displayName(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return plainText(trimmed, 40) ? trimmed : null
+}
+
 function parseDevice(value: unknown): RemoteDevice | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const { id, label, secretSha256 } = value as Record<string, unknown>
@@ -153,7 +168,12 @@ function parseGuests(value: unknown, taken: Set<string>): RemoteGuest[] {
     if (typeof fields['id'] === 'string') taken.add(fields['id'])
     const device = parseDevice(entry)
     const grant = guestGrant(fields['login'], fields['projects'])
-    if (device && grant && first) guests.push({ ...device, ...grant })
+    // a name or switch that cannot be read is dropped, never the guest; an `agents` entry outside
+    // the guest's projects is dropped too, so a project taken away and given back is off
+    const agents = Array.isArray(fields['agents']) && fields['agents'].every(isGuestProject)
+      ? [...new Set(fields['agents'] as string[])].filter((name) => grant?.projects.includes(name)).sort()
+      : []
+    if (device && grant && first) guests.push({ ...device, ...grant, name: displayName(fields['name']), agents })
     if (guests.length === MAX_GUESTS) break
   }
   return guests
@@ -204,6 +224,7 @@ function parseSetting(value: unknown): RemoteDocumentRead {
       logins: (logins as string[]).map((login) => login.toLowerCase()),
       devices,
       guests: parseGuests(doc['guests'], seen),
+      ownerName: displayName(doc['ownerName']),
     },
     doc,
   }
@@ -301,6 +322,20 @@ export function remoteSettingCache(
       return version
     },
   }
+}
+
+/**
+ * Shared project: the people table follows remote.json's names, on every re-read of the file. Each
+ * guest's login gets a row (the first name any entry for that login carries; none keeps the stored
+ * name, so a person's name survives on their old cards), and the owner's own name is set, or
+ * forgotten when the file has none.
+ */
+export function syncPeople(db: Database.Database, setting: RemoteSetting): void {
+  const names = new Map<string, string | null>()
+  for (const guest of setting.guests) names.set(guest.login, names.get(guest.login) ?? guest.name)
+  // a login that is not a person's (the store refuses one starting `@`) is skipped, never failing the rest
+  for (const [login, name] of names) if (!login.startsWith('@')) upsertPerson(db, login, name)
+  setOwnerName(db, setting.ownerName)
 }
 
 // ── what it serves ──────────────────────────────────────────────────────────
@@ -663,6 +698,8 @@ export function startRemoteEntry(opts: {
   files?: { linked: (kind: FileKind, id: string) => string[] | null; home: string }
   /** #701: a viewer scoped to these projects, for a guest; without it every guest is refused, as by a reader that does not know guests */
   scoped?: (projects: readonly string[]) => Hono
+  /** shared project: called with the setting each time remote.json is re-read and valid, to sync the people table (syncPeople); a failure is logged and tried again */
+  people?: (setting: RemoteSetting) => void
 }): RemoteEntry {
   const file = join(opts.dir, REMOTE_FILE)
   const cache = remoteSettingCache(file)
@@ -728,8 +765,22 @@ export function startRemoteEntry(opts: {
   // (the entry off and on again, a device added or removed, a hand edit), the code is void. Every
   // read of the setting goes through here, and the gate reads it before the pairing handler runs.
   let codeVersion: number | null = null
+  let peopleVersion = -1
+  let peopleFailed = -1
   function current(): RemoteRead {
     const read = cache.current()
+    if (opts.people && read.ok && peopleVersion !== cache.version) {
+      try {
+        opts.people(read.setting)
+        peopleVersion = cache.version
+      } catch (error) {
+        // tried again on the next read; said once per version of the file
+        if (peopleFailed !== cache.version) {
+          peopleFailed = cache.version
+          console.error(`agent-inbox could not sync people from remote.json (${error instanceof Error ? error.name : 'error'})`)
+        }
+      }
+    }
     if (codeVersion !== null && cache.version !== codeVersion) {
       pairing.voidCode()
       codeVersion = null

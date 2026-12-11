@@ -31,8 +31,8 @@ type Json = Record<string, unknown>
 const CHANGES = {
   unknown: false, missing: false, unreadable: false, switched: 'on', address: false, account: true, port: false,
   added: ['desk'], removed: [], keyChanged: ['laptop'], unreadableAdded: 0, unreadableRemoved: 1,
-  guestsAdded: [{ label: 'lab', account: 'friend@example.com', projects: ['garden'] }], guestsRemoved: [],
-  guestsChanged: [{ label: 'shed', account: 'friend@example.com', projects: [] }],
+  guestsAdded: [{ label: 'lab', account: 'friend@example.com', projects: ['garden'], agents: [] }], guestsRemoved: [],
+  guestsChanged: [{ label: 'shed', account: 'friend@example.com', projects: [], agents: [] }],
 }
 
 /** A controller stub whose every answer also carries what must never reach a page. */
@@ -40,7 +40,7 @@ function controllerStub(over: Json = {}) {
   const leak = { logins: [LOGIN], login: LOGIN, secretSha256: HASH, ownerToken: TOKEN, codeId: CODE_ID }
   const view = {
     available: true, enabled: true, host: HOST, port: 4320, viewerPort: 4319, logins: [LOGIN],
-    devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z', secretSha256: HASH }], unreadableDevices: 1, problem: null,
+    devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z', secretSha256: HASH }], ownerName: 'Owner', unreadableDevices: 1, problem: null,
   }
   const calls: string[] = []
   const state: Json = {
@@ -66,6 +66,12 @@ function controllerStub(over: Json = {}) {
     selfTest: vi.fn(async () => { calls.push('selfTest'); return { ok: false, reason: 'no_device_count', rose: 'login', ...leak } }),
     requestCode: vi.fn(async (guest?: unknown) => { calls.push(guest === undefined ? 'requestCode' : `requestCode ${JSON.stringify(guest)}`); return { ok: true, code: CODE, expiresAt: '2026-11-20T09:10:00.000Z', ...leak } }),
     setGuestProjects: vi.fn(async (id: unknown, projects: unknown) => { calls.push(`setGuestProjects ${String(id)} ${JSON.stringify(projects)}`); return { ok: true, view, voidedCode: false, ...leak } }),
+    setGuestName: vi.fn(async (id: unknown, name: unknown) => { calls.push(`setGuestName ${String(id)} ${JSON.stringify(name)}`); return { ok: true, view, voidedCode: false, ...leak } }),
+    setOwnerName: vi.fn(async (name: unknown) => { calls.push(`setOwnerName ${JSON.stringify(name)}`); return { ok: true, view, voidedCode: false, ...leak } }),
+    setGuestAgents: vi.fn(async (id: unknown, project: unknown, on: unknown) => {
+      calls.push(`setGuestAgents ${String(id)} ${JSON.stringify(project)} ${String(on)}`)
+      return project === 'old' ? { ok: false, reason: 'old_sessions', count: 2, ...leak } : { ok: true, view, voidedCode: false, ...leak }
+    }),
     recheckHint: vi.fn(async () => { calls.push('recheckHint') }),
     stop: vi.fn(() => { calls.push('stop') }),
     settled: vi.fn(async () => { calls.push('settled') }),
@@ -100,7 +106,7 @@ describe('what get() hands the panel', () => {
     expect(c.calls).toEqual(['entryStatus', 'review', 'state'])
     expect(view).toEqual({
       available: true, enabled: true, host: HOST, port: 4320,
-      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], guests: [], unreadableDevices: 1, problem: null,
+      devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }], guests: [], ownerName: 'Owner', unreadableDevices: 1, problem: null,
       flag: true, digest: DIGEST, wanted: true, stopped: { reason: 'funnel', willResume: false }, resume: { waiting: 'serve_not_ok:funnel', nextAt: 200 },
       needsOwner: null, stateSaved: false, serve: { ok: false, reason: 'no_handler' }, removalHint: 'tailscale serve --https=443 off',
       command: 'tailscale serve --bg 4320', loginItem: { available: true, openAtLogin: true, needsApproval: false }, listening: true,
@@ -111,12 +117,12 @@ describe('what get() hands the panel', () => {
   // #701 slice 4: a guest's account is the one the owner typed for it, never the owner's own login
   it('lists each guest with its account and projects, and nothing else of it', async () => {
     const c = controllerStub()
-    const guest = { id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', login: 'friend@example.com', projects: ['garden'], secretSha256: HASH }
+    const guest = { id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', login: 'friend@example.com', projects: ['garden'], name: 'Friend', agents: ['garden'], secretSha256: HASH }
     const reviewed = c.review as unknown as { (): Promise<Json & { view: Json }>; mockImplementation(fn: () => Promise<unknown>): void }
     const first = await reviewed()
     reviewed.mockImplementation(async () => ({ ...first, view: { ...first.view, guests: [guest] } }))
     const { panel } = panelOf(c)
-    expect((await panel.get()).guests).toEqual([{ id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'] }])
+    expect((await panel.get()).guests).toEqual([{ id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: 'Friend', agents: ['garden'] }])
   })
 
   it('asks the controller for a guest code, and to change a guest\'s projects, with exactly what the page sent', async () => {
@@ -124,6 +130,15 @@ describe('what get() hands the panel', () => {
     expect(await panel.addGuest('friend@example.com', ['garden'])).toEqual({ ok: true, code: CODE, expiresAt: '2026-11-20T09:10:00.000Z' })
     expect(await panel.setGuestProjects(A, ['kitchen'])).toEqual({ ok: true, voidedCode: false })
     expect(c.calls).toEqual(['requestCode {"login":"friend@example.com","projects":["garden"]}', `setGuestProjects ${A} ["kitchen"]`])
+  })
+
+  it('asks the controller to name a guest, name the owner and switch a guest\'s agents, and says how many sessions are too old', async () => {
+    const { panel, c } = panelOf()
+    expect(await panel.setGuestName(A, 'Friend')).toEqual({ ok: true, voidedCode: false })
+    expect(await panel.setOwnerName('Owner')).toEqual({ ok: true, voidedCode: false })
+    expect(await panel.setGuestAgents(A, 'garden', true)).toEqual({ ok: true, voidedCode: false })
+    expect(await panel.setGuestAgents(A, 'old', true)).toEqual({ ok: false, reason: 'old_sessions', count: 2 })
+    expect(c.calls).toEqual([`setGuestName ${A} "Friend"`, 'setOwnerName "Owner"', `setGuestAgents ${A} "garden" true`, `setGuestAgents ${A} "old" true`])
   })
 
   // review round 2, item 5
@@ -398,6 +413,9 @@ describe('the IPC channels', () => {
     ['agent-inbox:remote-entry-recheck', [], [['x']]],
     ['agent-inbox:remote-entry-add-guest', ['friend@example.com', ['garden']], [[], ['friend@example.com'], [7, ['garden']], ['friend@example.com', 'garden'], ['friend@example.com', [7]], ['x'.repeat(255), ['garden']]]],
     ['agent-inbox:remote-entry-set-guest-projects', [A, ['garden']], [[A], ['laptop', []], [A, 'garden'], [A, [null]], [A, ['garden'], 1]]],
+    ['agent-inbox:remote-entry-set-guest-name', [A, 'Friend'], [[A], ['laptop', 'Friend'], [A, 7], [A, 'Friend', 1], [A, 'x'.repeat(255)]]],
+    ['agent-inbox:remote-entry-set-owner-name', ['Owner'], [[], [7], ['Owner', 'x'], ['x'.repeat(255)]]],
+    ['agent-inbox:remote-entry-set-guest-agents', [A, 'garden', true], [[A, 'garden'], ['laptop', 'garden', true], [A, '', true], [A, 7, true], [A, 'garden', 'yes'], [A, 'garden', true, 1]]],
   ]
 
   function world({ platform = 'darwin', trusted = true, owned = true, panel = true, settled = Promise.resolve() as Promise<unknown> } = {}) {
@@ -480,6 +498,7 @@ describe('the IPC channels', () => {
     expect(w.p.c.calls).toEqual([
       'entryStatus', 'review', 'state', 'turnOn', 'turnOff', `removeDevice ${A}`, 'clearUnreadable', 'repairPermissions', `acknowledge ${DIGEST}`, 'selfTest', 'requestCode',
       'turnOn {"removeDevices":true}', 'recheckHint', 'requestCode {"login":"friend@example.com","projects":["garden"]}', `setGuestProjects ${A} ["garden"]`,
+      `setGuestName ${A} "Friend"`, 'setOwnerName "Owner"', `setGuestAgents ${A} "garden" true`,
     ])
   })
 })
@@ -1007,8 +1026,8 @@ function loadPreload(answer: (channel: string, ...args: unknown[]) => unknown) {
 const GOOD = {
   available: true, enabled: true, host: HOST, port: 4320,
   devices: [{ id: A, label: 'laptop', pairedAt: '2026-11-20T09:00:00.000Z' }],
-  guests: [{ id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'] }],
-  unreadableDevices: 1, problem: null,
+  guests: [{ id: 'bbbbbbbbbbbbbbbb', label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: 'Friend', agents: ['garden'] }],
+  ownerName: 'Owner', unreadableDevices: 1, problem: null,
   flag: true, digest: DIGEST, wanted: true, stopped: { reason: 'funnel', willResume: false }, resume: { waiting: 'serve_not_ok:funnel', nextAt: 200 },
   needsOwner: null, stateSaved: false, serve: { ok: false, reason: 'no_handler' }, removalHint: 'tailscale serve --https=443 off',
   command: 'tailscale serve --bg 4320', loginItem: { available: true, openAtLogin: true, needsApproval: false }, listening: true,
@@ -1019,7 +1038,7 @@ describe('the agentInboxRemoteEntry bridge', () => {
   it('has exactly its members, each sending its channel and checked arguments only', async () => {
     const { bridge, invoke } = loadPreload(() => ({ ok: true }))
     expect(Object.keys(bridge).sort()).toEqual([
-      'acknowledge', 'addDevice', 'addGuest', 'clearUnreadable', 'get', 'onChange', 'recheck', 'removeDevice', 'repairPermissions', 'setGuestProjects', 'setOpenAtLogin', 'test', 'turnOff', 'turnOn',
+      'acknowledge', 'addDevice', 'addGuest', 'clearUnreadable', 'get', 'onChange', 'recheck', 'removeDevice', 'repairPermissions', 'setGuestAgents', 'setGuestName', 'setGuestProjects', 'setOpenAtLogin', 'setOwnerName', 'test', 'turnOff', 'turnOn',
       'turnOnRemovingDevices',
     ])
     await bridge.get!()
@@ -1036,12 +1055,16 @@ describe('the agentInboxRemoteEntry bridge', () => {
     await bridge.recheck!()
     await bridge.addGuest!('friend@example.com', ['garden'])
     await bridge.setGuestProjects!(A, [])
+    await bridge.setGuestName!(A, 'Friend')
+    await bridge.setOwnerName!('')
+    await bridge.setGuestAgents!(A, 'garden', true)
     expect(invoke.mock.calls).toEqual([
       ['agent-inbox:remote-entry'], ['agent-inbox:remote-entry-turn-on'], ['agent-inbox:remote-entry-turn-off'], ['agent-inbox:remote-entry-remove-device', A],
       ['agent-inbox:remote-entry-clear-unreadable'], ['agent-inbox:remote-entry-repair'], ['agent-inbox:remote-entry-acknowledge', DIGEST],
       ['agent-inbox:remote-entry-test'], ['agent-inbox:remote-entry-add-device'], ['agent-inbox:remote-entry-open-at-login', true],
       ['agent-inbox:remote-entry-turn-on-remove-devices'], ['agent-inbox:remote-entry-recheck'],
       ['agent-inbox:remote-entry-add-guest', 'friend@example.com', ['garden']], ['agent-inbox:remote-entry-set-guest-projects', A, []],
+      ['agent-inbox:remote-entry-set-guest-name', A, 'Friend'], ['agent-inbox:remote-entry-set-owner-name', ''], ['agent-inbox:remote-entry-set-guest-agents', A, 'garden', true],
     ])
   })
 
@@ -1051,6 +1074,9 @@ describe('the agentInboxRemoteEntry bridge', () => {
     ['setOpenAtLogin', ['yes']], ['setOpenAtLogin', []], ['turnOnRemovingDevices', [true]], ['recheck', ['x']],
     ['addGuest', ['friend@example.com']], ['addGuest', [7, ['garden']]], ['addGuest', ['friend@example.com', 'garden']], ['setGuestProjects', [A]], ['setGuestProjects', ['laptop', []]],
     ['setGuestProjects', [A, [7]]],
+    ['setGuestName', [A]], ['setGuestName', ['laptop', 'Friend']], ['setGuestName', [A, 7]], ['setGuestName', [A, 'x'.repeat(255)]],
+    ['setOwnerName', []], ['setOwnerName', [7]], ['setOwnerName', ['a', 'b']],
+    ['setGuestAgents', [A, 'garden']], ['setGuestAgents', ['laptop', 'garden', true]], ['setGuestAgents', [A, '@mesh', true]], ['setGuestAgents', [A, 'garden', 'yes']],
   ] as const)('refuses %s(%j) without asking main', async (method, args) => {
     const { bridge, invoke } = loadPreload(() => GOOD)
     await expect(bridge[method]!(...args)).resolves.toEqual(method === 'get' ? { available: false, reason: 'invalid' } : { ok: false, reason: 'invalid' })
@@ -1074,6 +1100,24 @@ describe('the agentInboxRemoteEntry bridge', () => {
   })
 
   // #701 slice 4
+  it('reads a guest\'s name and switch and the owner\'s name, and drops what it cannot read, never the guest or the view', async () => {
+    const guest = GOOD.guests[0]!
+    const { bridge } = loadPreload(() => ({
+      ...GOOD,
+      ownerName: 'x'.repeat(41),
+      guests: [{ ...guest, name: 7, agents: 'garden' }, { ...guest, id: 'cccccccccccccccc', name: 'x'.repeat(41), agents: ['@mesh'] }, { ...guest, id: 'dddddddddddddddd', name: undefined, agents: undefined }],
+    }))
+    await expect(bridge.get!()).resolves.toEqual({
+      ...GOOD, ownerName: null,
+      guests: [{ ...guest, name: null, agents: [] }, { ...guest, id: 'cccccccccccccccc', name: null, agents: [] }, { ...guest, id: 'dddddddddddddddd', name: null, agents: [] }],
+    })
+  })
+
+  it('hands on how many sessions are too old, and nothing else of a refusal', async () => {
+    const { bridge } = loadPreload(() => ({ ok: false, reason: 'old_sessions', count: 2, login: LOGIN }))
+    await expect(bridge.setGuestAgents!(A, 'garden', true)).resolves.toEqual({ ok: false, reason: 'old_sessions', count: 2 })
+  })
+
   it('rebuilds each guest: one it cannot read is dropped, never a project starting @, and the rest of the view stays', async () => {
     const other = { ...GOOD.guests[0], id: 'cccccccccccccccc', label: 'kitchen' }
     for (const bad of [{ ...GOOD.guests[0], account: 7 }, { ...GOOD.guests[0], projects: ['@mesh'] }, { ...GOOD.guests[0], projects: 'garden' }, 'lab']) {

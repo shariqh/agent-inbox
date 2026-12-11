@@ -10,13 +10,14 @@ import type Database from 'better-sqlite3'
 import { Hono } from 'hono'
 import { createAdaptorServer } from '@hono/node-server'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openDb } from '../src/store.js'
+import { listPeople, openDb, personName } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
-import { readRemoteSetting, remoteGate, startRemoteEntry } from '../src/viewer-remote.js'
+import { readRemoteSetting, remoteGate, startRemoteEntry, syncPeople } from '../src/viewer-remote.js'
 import type { RemoteEntry, RemoteSetting } from '../src/viewer-remote.js'
 import { remoteCodeRoute } from '../src/remote-pair.js'
 import { staticFiles } from '../src/viewer-static.js'
+import remoteEntry from '../electron/remote-entry.cjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 import { HOST, LOGIN, ORIGIN, device, freePort, newSecret, rawRequest, secretSha256, setting, writeSetting } from './remote-fixtures.js'
@@ -401,5 +402,111 @@ describe('pairing a guest', () => {
     const hub = await startHub({ devices: [] })
     expect(hub.entry.makeCode(grant)).toBeNull()
     expect(hub.entry.status().codePending).toBe(false)
+  })
+})
+
+// Shared project: names, and the per-project switch for a guest's agents
+describe('remote.json: names and the agents switch (shared project)', () => {
+  const read = (extra: Record<string, unknown>, guests: unknown[]) => {
+    const dir = scratchDir('remote-guests-')
+    const file = writeSetting(dir, setting(4320, [device(owner, '1111111111111111')], { guests, ...extra }))
+    const result = readRemoteSetting(file)
+    expect(result.ok).toBe(true)
+    return (result as { setting: RemoteSetting }).setting
+  }
+  const named = (id: string, over: Record<string, unknown>, projects: unknown = ['garden', 'kitchen']) => ({ ...guest(lab, id, FRIEND, projects), ...over })
+
+  it('reads a guest\'s name and switch, and the owner\'s own name', () => {
+    const read1 = read({ ownerName: 'Owner' }, [named('2222222222222222', { name: 'Friend', agents: ['kitchen', 'garden'] })])
+    expect(read1.ownerName).toBe('Owner')
+    expect(read1.guests[0]).toMatchObject({ name: 'Friend', agents: ['garden', 'kitchen'] })
+  })
+
+  it('reads a file written by 3.7.1, with none of the new fields, as no name and no agents', () => {
+    const got = read({}, [guest(lab, '2222222222222222')])
+    expect(got.ownerName).toBeNull()
+    expect(got.guests[0]).toMatchObject({ name: null, agents: [] })
+  })
+
+  it('drops an agents entry outside the guest\'s projects, and a switch it cannot read, never the guest', () => {
+    const got = read({}, [
+      named('2222222222222222', { agents: ['garden', 'shed'] }),
+      named('3333333333333333', { agents: 'garden' }),
+      named('4444444444444444', { agents: ['garden', '@mesh'] }),
+      named('5555555555555555', { agents: ['garden', 7] }),
+    ])
+    expect(got.guests.map((g) => [g.id, g.agents])).toEqual([
+      ['2222222222222222', ['garden']], ['3333333333333333', []], ['4444444444444444', []], ['5555555555555555', []],
+    ])
+  })
+
+  it.each([
+    ['empty', ''], ['blank', '   '], ['too long', 'x'.repeat(41)], ['a control character', 'Fri\u0007end'], ['a line break inside', 'Fri\nend'], ['not text', 7],
+  ])('drops a name that is %s, never the guest or the file', (_why, bad) => {
+    const got = read({ ownerName: bad }, [named('2222222222222222', { name: bad })])
+    expect(got.ownerName).toBeNull()
+    expect(got.guests).toHaveLength(1)
+    expect(got.guests[0]!.name).toBeNull()
+  })
+
+  it('trims a name, and counts 40 characters, not UTF-16 units', () => {
+    const got = read({ ownerName: '  Owner \t' }, [named('2222222222222222', { name: `${'🌱'.repeat(40)}` })])
+    expect(got.ownerName).toBe('Owner')
+    expect(got.guests[0]!.name).toBe('🌱'.repeat(40))
+  })
+
+  it('pins the floor for the switch to 3.8.0, the first release with the person rules', () => {
+    expect(remoteEntry.SHARED_MIN_SERVER_VERSION).toBe('3.8.0')
+  })
+})
+
+describe('the people table follows remote.json (shared project)', () => {
+  const settingOf = (extra: Record<string, unknown>, guests: unknown[]) => {
+    const dir = scratchDir('remote-guests-')
+    const file = writeSetting(dir, setting(4320, [], { guests, ...extra }))
+    return { dir, file, setting: (readRemoteSetting(file) as { setting: RemoteSetting }).setting }
+  }
+  const db = () => openDb(join(scratchDir('remote-guests-'), 'inbox.db'))
+
+  it('gives each guest a person with its name, keeps the name when the file drops it, and follows the owner\'s name', () => {
+    const store = db()
+    const first = settingOf({ ownerName: 'Owner' }, [{ ...guest(lab, '2222222222222222'), name: 'Friend' }, guest(shed, '3333333333333333', FRIEND, ['kitchen'])])
+    syncPeople(store, first.setting)
+    const [person] = listPeople(store)
+    expect(listPeople(store)).toHaveLength(1)
+    expect(personName(store, person!.id)).toBe('Friend')
+    expect(personName(store, null)).toBe('Owner')
+    // the name is removed from the file: a person's name survives, for their old cards; the owner's does not
+    const second = settingOf({}, [guest(lab, '2222222222222222')])
+    syncPeople(store, second.setting)
+    expect(listPeople(store)).toEqual([person])
+    expect(personName(store, person!.id)).toBe('Friend')
+    expect(personName(store, null)).toBeNull()
+    // a new name replaces it
+    syncPeople(store, settingOf({}, [{ ...guest(lab, '2222222222222222'), name: 'Friend B' }]).setting)
+    expect(personName(store, person!.id)).toBe('Friend B')
+  })
+
+  it('syncs on every re-read of the file by the entry that reads it, and again after a failure', async () => {
+    const dir = scratchDir('remote-guests-')
+    const store = openDb(join(dir, 'inbox.db'))
+    const port = await freePort()
+    const file = writeSetting(dir, setting(port, [], { guests: [{ ...guest(lab, '2222222222222222'), name: 'Friend' }], ownerName: 'Owner' }))
+    let broken = true
+    const entry = startRemoteEntry({
+      app: new Hono(), dir, viewerPort: 4319, intervalMs: 3_600_000,
+      people: (read) => { if (broken) throw new Error('database is locked'); syncPeople(store, read) },
+    })
+    open.push(async () => { await entry.close(); store.close() })
+    expect(listPeople(store)).toEqual([])
+    broken = false
+    entry.status()
+    expect(personName(store, null)).toBe('Owner')
+    expect(personName(store, listPeople(store)[0]!.id)).toBe('Friend')
+    writeSetting(dir, setting(port, [], { guests: [{ ...guest(lab, '2222222222222222'), name: 'Friend C' }] }))
+    entry.status()
+    expect(personName(store, listPeople(store)[0]!.id)).toBe('Friend C')
+    expect(personName(store, null)).toBeNull()
+    expect(file).toContain('remote.json')
   })
 })

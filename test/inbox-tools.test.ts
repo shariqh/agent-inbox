@@ -164,6 +164,40 @@ describe('runInboxTool', () => {
     expect(mine.items.map((it) => [it.id, it.answered_by])).toEqual([[theirs, 'the owner']])
   })
 
+  // final review of PR 2, finding 4: a shared-location copy goes only to the person whose card or step names it
+  it('board_get and pending attach shared_files only to the caller’s own cards and steps', () => {
+    const link = (kind: 'item' | 'row', id: string, path: string) => {
+      db.prepare(`INSERT INTO shared_copies (real_path, project, name, state, link, updated_at) VALUES (?, 'garden', ?, 'shared', ?, ?)`)
+        .run(path, path.split('/').pop(), `https://drive.google.com/file/d/${path.split('/').pop()}/view`, new Date().toISOString())
+      db.prepare(`INSERT INTO shared_links (kind, entity_id, path, project, real_path) VALUES (?, ?, ?, 'garden', ?)`).run(kind, id, path, path)
+    }
+    run(null, 'board_upsert', { title: 'beds', rows: [{ label: 'rake', status: 'tracked' }] })
+    const first = run(friend, 'board_get', { title: 'beds' }).result as { revision: number }
+    run(friend, 'board_row', { title: 'beds', board_version: first.revision, ...blockedRow, label: 'seed' })
+    const ids = (run(null, 'board_get', { title: 'beds' }).result as { rows: Array<{ id: string; label: string }> }).rows
+    const idOf = (label: string) => ids.find((r) => r.label === label)!.id
+    link('row', idOf('rake'), '/Users/owner/rake.pdf')
+    link('row', idOf('seed'), '/Users/owner/seed.pdf')
+    const filesOf = (person: string | null) => Object.fromEntries((run(person, 'board_get', { title: 'beds' }).result as { rows: Array<Record<string, unknown>> }).rows
+      .map((r) => [r.label, (r.shared_files as Array<{ path: string }> | undefined)?.map((f) => f.path) ?? null]))
+    expect(filesOf(null)).toEqual({ rake: ['/Users/owner/rake.pdf'], seed: null })
+    expect(filesOf(friend)).toEqual({ rake: null, seed: ['/Users/owner/seed.pdf'] })
+
+    const owners = run(null, 'flag', { kind: 'note', title: 'Owner note', detail: 'd', next_step: 'No action' }).result.id as string
+    const theirs = run(friend, 'flag', { kind: 'note', title: 'Friend note', detail: 'd', next_step: 'No action' }).result.id as string
+    link('item', owners, '/Users/owner/owner-note.pdf')
+    link('item', theirs, '/Users/owner/friend-note.pdf')
+    annotateItem(db, owners, 'Seen.')
+    annotateItem(db, theirs, 'Seen.')
+    annotateBoardRow(db, idOf('seed'), 'In the shed.')
+    const pendingFiles = (person: string | null) => {
+      const out = run(person, 'pending', {}).result as { items: Array<Record<string, unknown>>; rows: Array<Record<string, unknown>> }
+      return [...out.items, ...out.rows].map((x) => [x.title ?? x.label, (x.shared_files as Array<{ path: string }> | undefined)?.map((f) => f.path) ?? null])
+    }
+    expect(pendingFiles(null)).toEqual([['Owner note', ['/Users/owner/owner-note.pdf']]])
+    expect(pendingFiles(friend)).toEqual([['Friend note', ['/Users/owner/friend-note.pdf']], ['seed', ['/Users/owner/seed.pdf']]])
+  })
+
   describe('an owner-only hub keeps the keys the owner’s agents had before shared projects', () => {
     // sorted key sets, taken from the code at ed40344b (origin/main) on the same data
     const BEFORE = JSON.parse(readFileSync(new URL('./fixtures/owner-tool-keys.json', import.meta.url), 'utf8')) as Record<string, string[]>

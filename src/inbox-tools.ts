@@ -444,11 +444,11 @@ export function runInboxTool(
       // than a delivery guarantee it cannot make.
       return {
         result: {
-          // the shared location's copies of each card's files, after the shaping
+          // the shared location's copies of each card's files, after the shaping; only the caller's own
           items: withSharedFiles(
             items.map((it) => withWhose(deliverContext(agentItem(it), itemKey(it.id), ledger, { full }), whose(db, caller, it.person ?? null, itemAnswerers(it)))),
             (it) => it.id,
-            listSharedFilesFor(db, 'item', items.map((it) => it.id)),
+            listSharedFilesFor(db, 'item', items.filter((it) => (it.person ?? null) === person).map((it) => it.id)),
           ),
           // a pending row's person columns are read for the names and not handed over
           rows: withSharedFiles(
@@ -457,7 +457,7 @@ export function runInboxTool(
               whose(db, caller, rowPerson ?? null, rowAnswerers({ ...r, annotation_by, handled_by })),
             )),
             (r) => r.row_id,
-            listSharedFilesFor(db, 'row', rows.map((r) => r.row_id)),
+            listSharedFilesFor(db, 'row', rows.filter((r) => (r.person ?? null) === person).map((r) => r.row_id)),
           ),
         },
       }
@@ -649,8 +649,10 @@ export function runInboxTool(
         if (!board) return { result: { found: false } }
         const shaped = shapeBoard(board, { full, ledger, issues: boardIssueRelations(db, board) })
         const rows = shaped.rows.map((row, i) => withWhose(row, rowWhose(board.rows[i]!)))
+        // the shared location's copies go only with the caller's own steps: another person's are theirs
+        const own = board.rows.filter((r) => (r.person ?? null) === person).map((r) => r.id)
         return {
-          result: { ...shaped, rows: withSharedFiles(rows, (r) => r.id, listSharedFilesFor(db, 'row', rows.map((r) => r.id))) },
+          result: { ...shaped, rows: withSharedFiles(rows, (r) => r.id, listSharedFilesFor(db, 'row', own)) },
           board,
         }
       }

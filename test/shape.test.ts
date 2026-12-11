@@ -486,7 +486,7 @@ describe('issue links and issue_rel — titled board_get only (#103 PR2)', () =>
 
   it('an unlinked board keeps its previous key order, rows where they always were', () => {
     const { board } = boardWith([{ label: 'Plain', status: 'tracked' }])
-    const { issue_pin_repo: _repo, issue_pin_number: _number, repo_root: _root, session: _session, ...before } = { ...board, rows: [] }
+    const { issue_pin_repo: _repo, issue_pin_number: _number, repo_root: _root, session: _session, person: _person, ...before } = { ...board, rows: [] }
     expect(Object.keys(shapeBoard(board, { ledger: makeContextLedger() }))).toEqual(Object.keys(before))
   })
 

@@ -4,7 +4,7 @@ import { createViewer } from './viewer.js'
 import { staticFiles } from './viewer-static.js'
 import { startGithubPoller } from './issue-poller.js'
 import { startLocalViewer } from './viewer-network.js'
-import { remoteDir, startRemoteEntry } from './viewer-remote.js'
+import { remoteDir, remoteGuestOf, startRemoteEntry } from './viewer-remote.js'
 import { remoteCodeRoute } from './remote-pair.js'
 import { createRemoteUpdate, remoteUpdateReportRoute } from './remote-update.js'
 import { linkedFiles } from './remote-file.js'
@@ -65,7 +65,7 @@ const remoteApp = createViewer(db, { mesh, shared, sharedPaired: true, opencodeS
 remoteApp.get('/*', staticFiles('./public'))
 // #701: a guest's requests are answered by a viewer scoped to its projects, with no owner token, mesh or
 // shared location: none of its routes reads them (src/viewer-remote.ts GUEST_ROUTES)
-const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects, opencodeSessions }) })
+const remote = startRemoteEntry({ app: remoteApp, dir: remoteDir(), viewerPort: port, update, files: { linked: linkedFiles(db), home: homedir() }, scoped: (projects) => createViewer(db, { scope: projects, opencodeSessions, guestOf: remoteGuestOf }) })
 // loopback only, and never on the remote allowlist: counts since start, no login or secret
 app.get('/api/remote-entry', (c) => c.json(remote.status()))
 // loopback only, and only for the desktop app that started this viewer with an owner token: a

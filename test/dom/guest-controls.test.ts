@@ -43,7 +43,7 @@ async function boot(d: Database.Database, scope: string[] | undefined) {
     configurable: true,
     value: { available: async () => ({ open: false }), connection: async () => ({ ...answer }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
   })
-  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope } : {}) })
+  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope, guestOf: () => ({ login: 'friend@example.com' }) } : {}) })
   const requests: Array<{ method: string; url: string }> = []
   await bootApp(d, {
     interceptFetch: async (input, init) => {

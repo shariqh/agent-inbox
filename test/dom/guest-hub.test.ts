@@ -23,7 +23,7 @@ const AGENT = { stream: '', agent: 'claude-code' }
 /** Boots the page on a guest's viewer whose list the test can change, recording every read. */
 async function bootGuest(d: Database.Database, first: string[]) {
   const home = scratchDir('guest-hub-home-')
-  let viewer = createViewer(d, { agentHome: home, scope: first })
+  let viewer = createViewer(d, { agentHome: home, scope: first, guestOf: () => ({ login: 'friend@example.com' }) })
   const urls: string[] = []
   // while this Mac's main checks the hub again it sends no device header, and the hub refuses
   let withheld = false
@@ -36,7 +36,7 @@ async function bootGuest(d: Database.Database, first: string[]) {
   })
   return {
     urls,
-    share(projects: string[]) { viewer = createViewer(d, { agentHome: home, scope: projects }) },
+    share(projects: string[]) { viewer = createViewer(d, { agentHome: home, scope: projects, guestOf: () => ({ login: 'friend@example.com' }) }) },
     withhold(on: boolean) { withheld = on },
   }
 }

@@ -479,6 +479,11 @@ export function remoteDeviceOf(incoming: IncomingMessage | undefined): string | 
   return incoming === undefined ? null : DEVICE_OF.get(incoming) ?? null
 }
 
+/** #701: the guest whose secret this request passed the gate with, or null (the loopback app, or a device of the owner's). */
+export function remoteGuestOf(incoming: IncomingMessage | undefined): RemoteGuest | null {
+  return incoming === undefined ? null : GUEST_OF.get(incoming) ?? null
+}
+
 /**
  * The gate, in the design's order (§3.2). `setting` answers the setting that is on for this
  * request's socket, or null; null refuses at step 1. Each refusal is a 403 `Forbidden` with no

@@ -1018,6 +1018,25 @@ function notYours(db: Database.Database, owner: string | null, what: 'step' | 'c
   return new NotYoursError(`This ${what} is ${name}'s.${advice}`, owner)
 }
 
+/**
+ * The approval rule (shared project): an approval is the asker's person's to give, so a reply or a
+ * note on an open question whose `action_owner` is `approval` comes only from the person the card
+ * belongs to (`by`, null for the owner). Run inside the write's own transaction, so a card that
+ * becomes an approval in between cannot slip through.
+ */
+function requireAsker(db: Database.Database, id: string, by: string | null): void {
+  const card = db.prepare(`SELECT person FROM items WHERE id = ? AND kind = 'question' AND status = 'open' AND action_owner = 'approval'`)
+    .get(id) as { person: string | null } | undefined
+  if (card && (card.person ?? null) !== by) throw notYours(db, card.person ?? null, 'card')
+}
+
+/** The same rule for a step: a blocked step whose `action_owner` is `approval` is answered only by its own person. */
+function requireRowAsker(db: Database.Database, rowId: string, by: string | null): void {
+  const step = db.prepare(`SELECT person FROM board_rows WHERE id = ? AND status = 'blocked' AND action_owner = 'approval'`)
+    .get(rowId) as { person: string | null } | undefined
+  if (step && (step.person ?? null) !== by) throw notYours(db, step.person ?? null, 'step')
+}
+
 // Issue #479 — a launch's budgets are optional: NULL is no limit for that
 // dimension. Hubs made before held both NOT NULL, which SQLite changes only by
 // rebuilding the table: its own CREATE text (column order kept, so the snapshot
@@ -1436,6 +1455,9 @@ const EXPECTED_ANSWER_SQL = `(@expect = 0
       AND reply_kind IS @expectedKind AND reply IS @expectedReply)
   OR (COALESCE(reply, '') = '' AND reply_kind IS NULL))`
 
+// The approval rule (requireAsker) as one more condition on the write itself
+const APPROVAL_RULE_SQL = `(action_owner IS NOT 'approval' OR person IS @by)`
+
 export function replyItem(
   db: Database.Database,
   id: string,
@@ -1444,6 +1466,8 @@ export function replyItem(
   kind: ResponseKind = 'answer',
   intent?: { clientId: string; sequence: number; actionId: string },
   expected?: ExpectedAnswer,
+  /** shared project: who gives this answer, a `people.id`; null or omitted is the owner. Throws NotYoursError on another person's approval */
+  by: string | null = null,
 ): ReplyResult {
   // a changed answer resets pickup — the agent must see the latest reply;
   // an empty answer reverts the question to unanswered (null, never '') — but
@@ -1462,6 +1486,7 @@ export function replyItem(
     replyContext: replyContext || null,
     kind,
     now,
+    by,
     expect: expected ? 1 : 0,
     expectedAt: expected?.replied_at ?? null,
     expectedSource: expected?.reply_source ?? null,
@@ -1477,19 +1502,19 @@ export function replyItem(
       const info = db
         .prepare(`UPDATE items
                      SET reply = NULL, reply_context = NULL, replied_at = @now, reply_seen_at = NULL,
-                         reply_source = NULL, reply_kind = NULL, updated_at = @now
+                         reply_source = NULL, reply_kind = NULL, reply_by = NULL, updated_at = @now
                    WHERE id = @id AND kind = 'question' AND status = 'open'
-                     AND reply_seen_at IS NULL AND ${EXPECTED_ANSWER_SQL}`)
+                     AND reply_seen_at IS NULL AND ${APPROVAL_RULE_SQL} AND ${EXPECTED_ANSWER_SQL}`)
         .run(params)
       return info.changes > 0
     }
     // Inbox replies remain higher precedence than agent-recorded chat answers.
     const info = db.prepare(`UPDATE items
                    SET reply = @reply, reply_context = @replyContext, replied_at = @now, reply_seen_at = NULL,
-                       reply_source = 'inbox', reply_kind = @kind,
+                       reply_source = 'inbox', reply_kind = @kind, reply_by = @by,
                        snoozed_until = NULL, pinned_at = NULL, updated_at = @now
                  WHERE id = @id AND kind = 'question' AND status = 'open'
-                   AND ${EXPECTED_ANSWER_SQL}`)
+                   AND ${APPROVAL_RULE_SQL} AND ${EXPECTED_ANSWER_SQL}`)
       .run(params)
     return info.changes > 0
   }
@@ -1511,10 +1536,14 @@ export function replyItem(
 
   if (!intent) {
     const wrote = applyReply()
+    // a refusal by the approval rule is told after the fact, like answerItem's: the write itself
+    // is the one conditioned statement, so no transaction (and no lock) wraps it
+    if (!wrote) requireAsker(db, id, by)
     const answer = currentAnswer()
     return { ok: wrote, wrote, replayed: false, answer, ...(!wrote && openQuestion() ? changed(answer) : {}) }
   }
   return db.transaction((): ReplyResult => {
+    requireAsker(db, id, by)
     if (!openQuestion()) return { ok: false, wrote: false, replayed: false, answer: currentAnswer() }
     const recorded = db.prepare(`
       SELECT applied
@@ -1641,12 +1670,12 @@ export function answerItem(
     .prepare(
       `UPDATE items
           SET reply = ?, reply_context = ?, replied_at = ?, reply_seen_at = ?,
-              reply_source = 'agent', reply_kind = ?, snoozed_until = NULL, updated_at = ?
+              reply_source = 'agent', reply_kind = ?, reply_by = ?, snoozed_until = NULL, updated_at = ?
        WHERE id = ? AND kind = 'question' AND status = 'open' AND person IS ?
          AND (reply IS NULL OR reply = '' OR reply_seen_at IS NOT NULL)
        RETURNING response_revision + 1 AS response_revision`,
     )
-    .get(reply, context?.trim() || null, now, now, kind, now, id, person) as { response_revision: number } | undefined
+    .get(reply, context?.trim() || null, now, now, kind, person, now, id, person) as { response_revision: number } | undefined
   // RETURNING sees the row before the response-revision AFTER trigger runs.
   if (written) return { ok: true, response_revision: written.response_revision }
   // Diagnosis is advisory and deliberately runs AFTER the write. Reading first to
@@ -1726,10 +1755,11 @@ export function resolveItem(
   id: string,
   outcome?: string,
   responseGuard?: { expectedRevision?: number },
-  /** shared project: a `people.id`; null or omitted is the owner. Only that person's own card can be resolved */
-  opts: { person?: string | null } = {},
+  /** shared project: a `people.id`; null or omitted is the owner. Only that person's own card can be resolved, unless `anyone`: the human's Resolve closes any card in the owner's Inbox */
+  opts: { person?: string | null; anyone?: boolean } = {},
 ): ResolveResult {
   const person = opts.person ?? null
+  const anyone = opts.anyone === true
   return db.transaction((): ResolveResult => {
     const now = new Date().toISOString()
     const text = outcome?.trim() ?? ''
@@ -1744,13 +1774,13 @@ export function resolveItem(
                      outcome_at = CASE
                        WHEN @text = '' OR outcome IS @text THEN outcome_at
                        ELSE @now END
-               WHERE id = @id AND person IS @person
+               WHERE id = @id AND (@anyone = 1 OR person IS @person)
                  AND (@guarded = 0 OR status IN ('open', 'resolved'))
                  AND (@guarded = 0
                       OR response_revision = @expected
                       OR (@expected IS NULL AND response_revision = 0))`)
       .run({
-        now, text, id, person,
+        now, text, id, person, anyone: anyone ? 1 : 0,
         guarded: responseGuard === undefined ? 0 : 1,
         expected: responseGuard?.expectedRevision ?? null,
       })
@@ -1761,7 +1791,7 @@ export function resolveItem(
     }
     const current = getItem(db, id)
     if (!current) return { ok: false, reason: 'not_found' }
-    if ((current.person ?? null) !== person) return { ok: false, reason: 'not_yours' }
+    if (!anyone && (current.person ?? null) !== person) return { ok: false, reason: 'not_yours' }
     if (current.status === 'dismissed') return { ok: false, reason: 'not_open' }
     if (responseGuard?.expectedRevision === undefined) {
       return { ok: false, reason: 'response_revision_required' }
@@ -1836,10 +1866,14 @@ export function acknowledgeHandoff(db: Database.Database, id: string): Acknowled
   }).immediate()
 }
 
-export function annotateItem(db: Database.Database, id: string, text: string): boolean {
-  const info = db.prepare(`UPDATE items SET annotation = ?, updated_at = ? WHERE id = ? AND status = 'open'`)
-    .run(text, new Date().toISOString(), id)
-  return info.changes > 0
+/** `by` is who writes the note (a `people.id`; null or omitted is the owner); throws NotYoursError on another person's approval. */
+export function annotateItem(db: Database.Database, id: string, text: string, by: string | null = null): boolean {
+  const info = db.prepare(`UPDATE items SET annotation = @text, updated_at = @now
+                            WHERE id = @id AND status = 'open' AND (kind <> 'question' OR ${APPROVAL_RULE_SQL})`)
+    .run({ text, now: new Date().toISOString(), id, by })
+  if (info.changes > 0) return true
+  requireAsker(db, id, by)
+  return false
 }
 
 // A snooze with a time replaces a pin (#247); waking (null) leaves one alone.
@@ -3163,15 +3197,18 @@ export function annotateBoardRow(
   kind: ResponseKind = 'answer',
   expectedRevision?: number,
   expectedBoardRevision?: number,
+  /** shared project: who writes the answer, a `people.id`; null or omitted is the owner. Throws NotYoursError on another person's approval */
+  by: string | null = null,
 ): boolean {
   const now = new Date().toISOString()
   const annotation = text.trim()
   const answerKind = annotation ? kind : null
   const run = db.transaction((): boolean => {
+    requireRowAsker(db, rowId, by)
     // An answer ends a pin (#247) exactly where clear_row_pin_when_ask_ends
     // would; a cleared note answers nothing and leaves it.
     const row = db.prepare(`UPDATE board_rows
-                               SET annotation = ?, annotation_kind = ?, annotated_at = ?,
+                               SET annotation = ?, annotation_kind = ?, annotated_at = ?, annotation_by = ?,
                                    annotation_seen_at = NULL, annotation_seen_by = NULL,
                                    snoozed_until = NULL,
                                    pinned_at = CASE WHEN ? IS NOT NULL THEN NULL ELSE pinned_at END,
@@ -3187,6 +3224,7 @@ export function annotateBoardRow(
         annotation,
         answerKind,
         now,
+        answerKind === null ? null : by,
         answerKind,
         now,
         rowId,
@@ -3338,14 +3376,17 @@ export function markRowHandled(
   rowId: string,
   expectedRevision?: number,
   expectedBoardRevision?: number,
+  /** shared project: who did their part, a `people.id`; null or omitted is the owner. Throws NotYoursError on another person's approval */
+  by: string | null = null,
 ): boolean {
   // New mark, new delivery — the same statement, for annotateBoardRow's reason:
   // split them and a re-mark on an already-delivered row inherits the old stamp
   // and reads "delivered" to the human before anyone has been told.
   const now = new Date().toISOString()
   const run = db.transaction((): boolean => {
+    requireRowAsker(db, rowId, by)
     const row = db.prepare(`UPDATE board_rows
-                 SET handled_at = ?, handled_seen_at = NULL, handled_seen_by = NULL,
+                 SET handled_at = ?, handled_by = ?, handled_seen_at = NULL, handled_seen_by = NULL,
                      snoozed_until = NULL, pinned_at = NULL, updated_at = ?, revision = revision + 1
                WHERE id = ? AND (? IS NULL OR revision = ?)
                  AND EXISTS (
@@ -3356,6 +3397,7 @@ export function markRowHandled(
                RETURNING board_id`)
       .get(
         now,
+        by,
         now,
         rowId,
         expectedRevision ?? null,
@@ -3385,11 +3427,14 @@ export function clearRowHandled(
   rowId: string,
   expectedRevision?: number,
   expectedBoardRevision?: number,
+  /** shared project: who takes the mark back, a `people.id`; null or omitted is the owner. Throws NotYoursError on another person's approval */
+  by: string | null = null,
 ): boolean {
   const now = new Date().toISOString()
   const run = db.transaction((): boolean => {
+    requireRowAsker(db, rowId, by)
     const row = db.prepare(`UPDATE board_rows
-                 SET handled_at = NULL, handled_seen_at = NULL, handled_seen_by = NULL,
+                 SET handled_at = NULL, handled_by = NULL, handled_seen_at = NULL, handled_seen_by = NULL,
                      updated_at = ?, revision = revision + 1
                WHERE id = ? AND handled_seen_at IS NULL
                  AND (? IS NULL OR revision = ?)

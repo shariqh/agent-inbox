@@ -11,7 +11,7 @@ import {
   sendSessionMessage, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
-import { startRemoteEntry } from '../src/viewer-remote.js'
+import { remoteGuestOf, startRemoteEntry } from '../src/viewer-remote.js'
 import type { RemoteEntry } from '../src/viewer-remote.js'
 import { staticFiles } from '../src/viewer-static.js'
 import { scratchDir } from './scratch.js'
@@ -41,7 +41,7 @@ async function startHub(seed: (db: Database.Database) => void): Promise<Hub> {
   remoteApp.get('/*', staticFiles('./public'))
   const entry = startRemoteEntry({
     app: remoteApp, dir, viewerPort: 4319, intervalMs: 3_600_000,
-    scoped: (projects) => createViewer(db, { ...viewerOpts(dir), scope: projects }),
+    scoped: (projects) => createViewer(db, { ...viewerOpts(dir), scope: projects, guestOf: remoteGuestOf }),
   })
   await waitUntil(() => entry.status().listening, 'the remote entry')
   return { dir, db, port, entry }
@@ -297,7 +297,11 @@ describe('a guest\'s answers', () => {
 
     const answered = await reply(ids['garden question']!)
     expect(JSON.parse(answered.body)).toMatchObject({ ok: true, wrote: true })
-    expect(getItem(hub.db, ids['garden question']!)).toMatchObject({ reply: 'Use the blue one', reply_source: 'inbox' })
+    expect(getItem(hub.db, ids['garden question']!)).toMatchObject({ reply: 'Use the blue one', reply_source: 'inbox', reply_by: expect.stringMatching(/^p_[0-9a-f]{16}$/) })
+    // the owner's own device answers as no one in particular
+    const viaOwner = await post(hub, `/api/items/${ids['garden question']}/reply`, { text: 'Use the red one' }, 'owner')
+    expect(JSON.parse(viaOwner.body)).toMatchObject({ ok: true, wrote: true })
+    expect(getItem(hub.db, ids['garden question']!)).toMatchObject({ reply: 'Use the red one', reply_by: null })
   })
 
   it('notes a garden card; kitchen\'s and `@` cards answer as unknown ids', async () => {

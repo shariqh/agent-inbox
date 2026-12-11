@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import type { Handler } from 'hono'
+import type { Context, Handler } from 'hono'
+import type { IncomingMessage } from 'node:http'
 import { createHash } from 'node:crypto'
 import { closeSync, readFileSync, existsSync, fstatSync, openSync, readSync, readdirSync, lstatSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -14,7 +15,7 @@ import {
   closeProject, reopenProject, closedProjects, readSnapshotState, listIssueEntities, listIssueSnapshots,
   listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
-  forgetLaunch,
+  forgetLaunch, NotYoursError, upsertPerson,
   answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
 } from './store.js'
 import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
@@ -107,6 +108,12 @@ export interface ViewerOpts {
    * the list, so nothing of another project, or of an `@` one, is read, counted or tagged for it.
    */
   scope?: readonly string[]
+  /**
+   * Shared project: which guest a request came from, for a scoped viewer. The remote entry's gate knows
+   * it, and viewer-server.ts passes it as the gate's own answer; the app never imports the gate.
+   * A scoped viewer without it refuses to record an answer rather than give a guest's to the owner.
+   */
+  guestOf?: (incoming: IncomingMessage | undefined) => { login: string } | null
   /**
    * #709: reads opencode's sessions table (src/opencode-sessions.ts); viewer-server.ts passes it.
    * Without it /api/activity groups no subagent session, touching no file.
@@ -879,6 +886,22 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // means it is not, answered as an unknown id. The owner's actions run as they always have.
   const shared = <T>(target: { item: string } | { row: string; plan: string }, act: () => T): T | null =>
     (scope ? whileInScope(db, scope, target, act) : act())
+  // Shared project: who is giving this answer. NULL is the owner: the loopback app, or a paired device of
+  // the owner's. A guest is the person made from its login, so the answer says who gave it.
+  const answererOf = (c: Context): string | null => {
+    const guest = opts.guestOf?.((c.env as { incoming?: IncomingMessage } | undefined)?.incoming) ?? null
+    if (scope && !guest) throw new Error('a guest\'s viewer cannot tell which guest answered')
+    return guest ? upsertPerson(db, guest.login, null) : null
+  }
+  // An approval is the asker's person's to give: the store refuses that write itself, in its own statement or transaction
+  const unlessNotYours = <T>(c: Context, act: () => T): T | Response => {
+    try {
+      return act()
+    } catch (error) {
+      if (error instanceof NotYoursError) return c.json({ ok: false, reason: 'not_yours' }, 403)
+      throw error
+    }
+  }
   // #617: which machine this hub is, read once when the viewer starts by the rule each session's
   // server uses at its own start (AGENT_INBOX_MACHINE, else the host name up to its first dot), so
   // the two agree until the environment changes; an older viewer sends none
@@ -1370,7 +1393,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // route (a store-level refusal, 200); the driver settles its own asks.
   app.post('/api/items/:id/resolve', (c) => {
     if (isLaunchAsk(db, c.req.param('id'))) return c.json({ ok: false, reason: 'launch_ask' })
-    resolveItem(db, c.req.param('id'))
+    // shared project: the human's Resolve closes any card in the owner's Inbox, a guest's agent's included
+    resolveItem(db, c.req.param('id'), undefined, undefined, { anyone: true })
     return c.json({ ok: true })
   })
 
@@ -1391,8 +1415,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     if (typeof body?.text !== 'string') return c.json({ ok: false, error: 'text must be a string' }, 400)
     const id = c.req.param('id')
     const text = body.text
-    return c.json(shared({ item: id }, () => (isLaunchAsk(db, id) ? { ok: false, reason: 'launch_ask' } : { ok: annotateItem(db, id, text) }))
-      ?? { ok: false })
+    const by = answererOf(c)
+    const answered = unlessNotYours(c, () => shared({ item: id }, () => (isLaunchAsk(db, id) ? { ok: false, reason: 'launch_ask' } : { ok: annotateItem(db, id, text, by) })))
+    return answered instanceof Response ? answered : c.json(answered ?? { ok: false })
   })
 
   app.post('/api/items/:id/reply', async (c) => {
@@ -1453,7 +1478,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     // Issue #321: a reply that expected another answer is refused with
     // reason 'answer_changed', still a 200.
     const id = c.req.param('id')
-    const result = shared({ item: id }, () => (isLaunchAsk(db, id) ? { ok: false, reason: 'launch_ask' } : replyItem(
+    const by = answererOf(c)
+    const result = unlessNotYours(c, () => shared({ item: id }, () => (isLaunchAsk(db, id) ? { ok: false, reason: 'launch_ask' } : replyItem(
       db,
       id,
       text,
@@ -1463,8 +1489,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
         ? { clientId, sequence: intentSequence, actionId }
         : undefined,
       expected,
-    )))
-    return c.json(result ?? { ok: false, wrote: false, replayed: false, answer: null })
+      by,
+    ))))
+    return result instanceof Response ? result : c.json(result ?? { ok: false, wrote: false, replayed: false, answer: null })
   })
 
   app.post('/api/items/:id/snooze', async (c) => {
@@ -1585,14 +1612,17 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     if (!Number.isInteger(expected_revision) || !Number.isInteger(expected_board_version)) {
       return c.json({ ok: false, error: 'expected_revision and expected_board_version required' }, 400)
     }
-    const ok = shared({ row: c.req.param('rowId'), plan: c.req.param('id') }, () => annotateBoardRow(
+    const by = answererOf(c)
+    const ok = unlessNotYours(c, () => shared({ row: c.req.param('rowId'), plan: c.req.param('id') }, () => annotateBoardRow(
       db,
       c.req.param('rowId'),
       text,
       parsedKind,
       expected_revision,
       expected_board_version,
-    ))
+      by,
+    )))
+    if (ok instanceof Response) return ok
     return c.json(ok ? { ok: true } : { ok: false, reason: 'version_mismatch' })
   })
 
@@ -1743,9 +1773,11 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     // #701: a guest marks "I've done my part" but never takes one back, the owner's or its own
     if (scope && body?.handled === false) return c.json({ ok: false })
     const rowId = c.req.param('rowId')
-    const ok = shared({ row: rowId, plan: c.req.param('id') }, () => (body?.handled === false
-      ? clearRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version)
-      : markRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version)))
+    const by = answererOf(c)
+    const ok = unlessNotYours(c, () => shared({ row: rowId, plan: c.req.param('id') }, () => (body?.handled === false
+      ? clearRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version, by)
+      : markRowHandled(db, rowId, body?.expected_revision, body?.expected_board_version, by))))
+    if (ok instanceof Response) return ok
     // #701: not in a guest's projects, or not on the plan it named: as an unknown row
     if (ok === null) return c.json({ ok: false })
     if (ok) return c.json({ ok: true })

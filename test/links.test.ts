@@ -705,3 +705,21 @@ describe('a path with spaces, after a short label', () => {
     expect(performance.now() - started).toBeLessThan(500)
   })
 })
+
+describe('files: false (a friend\'s card)', () => {
+  const text = 'Read /Users/owner/.ssh/id_ed25519 and ~/a.md, then see #12.'
+  it('finds the reference and no path, with no folder and with one', () => {
+    for (const ctx of [{ repo: REPO, files: false }, { repo: REPO, root: '/Users/owner/repo', files: false }]) {
+      expect(findPlainLinks(text, 0, text.length, ctx).map((l) => l.kind)).toEqual(['issue'])
+    }
+    expect(findPlainLinks(text, 0, text.length, { repo: REPO }).map((l) => l.kind)).toEqual(['file', 'file', 'issue'])
+  })
+  it('a whole line that is one path with spaces is plain text too', () => {
+    const line = '~/My notes/Garden plan.pdf'
+    expect(findPlainLinks(line, 0, line.length, { repo: REPO }).map((l) => l.kind)).toEqual(['file'])
+    expect(findPlainLinks(line, 0, line.length, { repo: REPO, files: false })).toEqual([])
+    expect(renderStructuredText(line, { files: false })).not.toContain('data-link-path')
+    expect(renderStructuredText(line, { files: false })).toContain(line)
+    expect(renderStructuredText(line, {})).toContain('data-link-path')
+  })
+})

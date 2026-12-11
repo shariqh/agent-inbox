@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { insertItem, listBoards, markRowHandled, replyItem, upsertBoard } from '../../src/store.js'
+import { insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
   answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
@@ -503,5 +503,60 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     expect(hints.getAttribute('aria-pressed')).toBe('true')
     click(hints)
     expect(keysShown()).toBe(false)
+  })
+})
+
+// Task 2.3 (shared project): a path on a friend's card means nothing on this Mac, so it is drawn as plain text
+describe('a friend\'s card shows paths as plain text', () => {
+  const KEY = '/Users/owner/.ssh/id_ed25519'
+  const TEXT = `Check ${KEY} and ~/notes/plan.md, then see #12.`
+  const links = (el: Element, kind: string) => el.querySelectorAll(`[data-link-kind="${kind}"]`)
+
+  it('an owner\'s ask links the path and a friend\'s ask, with the same words, does not, nor in its strip; its issue chip stays', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const base = { project: 'garden', agent: 'claude', kind: 'question' as const, repo: 'example/garden', detail: TEXT, context: `Background: ${KEY}`, next_step: `Open ${KEY}`, impact: TEXT, next_after: TEXT,
+      options: [{ label: 'Yes', detail: `Because of ${KEY}`, recommended: true }, { label: 'No' }] }
+    const mine = insertItem(db, { ...base, stream: 'main', title: `Owner asks about ${KEY}` })
+    const theirs = insertItem(db, { ...base, stream: `${friend}/main`, person: friend, title: `Friend asks about ${KEY}` })
+    await bootApp(db)
+    await showInbox()
+    click(row(mine))
+    await settle()
+    expect(links(row(mine)!, 'file').length).toBeGreaterThan(0)
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    expect(links(card, 'file')).toHaveLength(0)
+    expect(card.querySelectorAll('[data-link-path]')).toHaveLength(0)
+    // the words are all still there, as text
+    expect(card.textContent).toContain(`Friend asks about ${KEY}`)
+    expect(card.textContent).toContain('~/notes/plan.md')
+    expect(card.textContent).toContain(`Because of ${KEY}`)
+    // a reference is still a link, read against the owner's repository
+    expect(card.querySelector<HTMLAnchorElement>('.card-tldr-body a[data-link-kind="issue"]')?.href).toBe('https://github.com/example/garden/issues/12')
+  })
+
+  it('a friend\'s step draws its note, outcome and context as text, in the friend\'s plan and in the owner\'s', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const step = (label: string) => ({ label, status: 'blocked' as const, action_owner: 'decision' as const, next_step: `Open ${KEY}`, note: `See ${KEY}`, context: KEY, outcome: `Saw ${KEY}` })
+    upsertBoard(db, { project: 'garden', stream: `${friend}/x`, agent: 'claude', title: 'Friend plan', person: friend, rows: [step('theirs')] })
+    upsertBoard(db, { project: 'garden', stream: 'main', agent: 'claude', title: 'Owner plan', rows: [step('shared step')] })
+    db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'shared step'`).run(friend)
+    upsertBoard(db, { project: 'garden', stream: 'main2', agent: 'claude', title: 'Own plan', rows: [step('mine')] })
+    const rows = new Map(listBoards(db).flatMap((b) => b.rows.map((r) => [r.label, r.id] as const)))
+    await bootApp(db)
+    await showInbox()
+    for (const label of ['theirs', 'shared step']) {
+      click(row(rows.get(label)!))
+      await settle()
+      const card = row(rows.get(label)!)!
+      expect(card.querySelectorAll('[data-link-path]'), label).toHaveLength(0)
+      expect(card.textContent, label).toContain(KEY)
+    }
+    click(row(rows.get('mine')!))
+    await settle()
+    expect(row(rows.get('mine')!)!.querySelectorAll('[data-link-path]').length).toBeGreaterThan(0)
   })
 })

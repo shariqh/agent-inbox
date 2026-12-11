@@ -75,7 +75,7 @@ import { titleWithBadge, focusHashFor, parseFocusHash } from '/badge.js'
 import { layoutMode, railLabel, NARROW_MAX, PROJECT_DISCLOSURE_MAX } from '/layout.js'
 import {
   indexLinks, issueRelationsHtml, linkStripHtml, missionDepsHtml, missionOutsideHtml, planGroupHeadHtml, planWaitsChipHtml, PREVIEW_TTL_MS,
-  previewRef, rowIssueChipsHtml, rowParentHeadHtml, rowWaitsChipHtml, rowWaitsHtml, sourceChipsHtml, sourceBlockHtml, textLinkHtml, textRepo,
+  previewRef, rowIssueChipsHtml, rowParentHeadHtml, rowWaitsChipHtml, rowWaitsHtml, sourceChipsHtml, sourceBlockHtml, textLinkHtml, textRepo, plainFiles,
 } from '/source.js'
 import { attachCommand, claudeSessionUrl, placeLine } from '/place.js'
 import { OPEN_DESK, deskSession, installDeskOpen } from '/desk-open.js'
@@ -6063,11 +6063,13 @@ function relayCardEl(entry, lane) {
   }
   const summary = relaySummaryText(entry)
   const outcome = entity.outcome ?? ''
+  // shared project: another person's card or plan shows its paths as plain text
+  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : {}
   card.innerHTML = `
     <div class="relay-meta"><span>${esc(relayProject(entry))}</span><span class="relay-owner">${esc(actionOwnerLabel(entity))}</span></div>
     <h3>${esc(relayTitle(entry))}</h3>
-    ${summary ? `<div class="relay-summary-text">${renderStructuredText(summary)}</div>` : ''}
-    ${outcome ? `<div class="relay-result">${renderStructuredText(outcome)}</div>` : ''}
+    ${summary ? `<div class="relay-summary-text">${renderStructuredText(summary, plainText)}</div>` : ''}
+    ${outcome ? `<div class="relay-result">${renderStructuredText(outcome, plainText)}</div>` : ''}
     <div class="relay-state"><span class="relay-baton"></span><span class="relay-chip ${esc(status.tone)}">${esc(status.text)}</span></div>`
   const open = btn(lane === 'human' ? 'Open action' : lane === 'agent' ? 'Open receipt' : 'View outcome', () => {
     focusRelayEntry(entry, lane)
@@ -6287,12 +6289,14 @@ function missionPathEl(path, board) {
   const action = document.createElement('article')
   action.className = `mission-node mission-${row.status}`
   const owner = row.action_owner ? actionOwnerLabel(row) : (STATUS_LABEL[row.status] ?? row.status)
+  // shared project: another person's step or plan shows its paths as plain text
+  const plainText = plainFiles(row, board) ? { files: false } : {}
   action.innerHTML = `
     <span class="mission-node-meta">${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
-    ${row.note ? `<div class="mission-node-summary">${renderStructuredText(row.note)}</div>` : ''}
+    ${row.note ? `<div class="mission-node-summary">${renderStructuredText(row.note, plainText)}</div>` : ''}
     ${missionDepsHtml(path, board)}
-    ${row.impact ? `<div class="mission-node-impact"><span>Why now</span>${renderStructuredText(row.impact)}</div>` : ''}`
+    ${row.impact ? `<div class="mission-node-impact"><span>Why now</span>${renderStructuredText(row.impact, plainText)}</div>` : ''}`
   action.addEventListener('click', (event) => {
     if (event.target instanceof Element && event.target.closest('a, button')) return
     openMissionDetail(row)
@@ -6313,7 +6317,7 @@ function missionPathEl(path, board) {
   const result = document.createElement('div')
   result.className = `mission-result${path.result ? ` ${path.result.kind}` : ' empty'}`
   if (path.result) {
-    result.innerHTML = `<span>${path.result.kind === 'outcome' ? 'Outcome' : 'After this'}</span>${renderStructuredText(path.result.text)}`
+    result.innerHTML = `<span>${path.result.kind === 'outcome' ? 'Outcome' : 'After this'}</span>${renderStructuredText(path.result.text, plainText)}`
   } else {
     result.textContent = 'No next step recorded'
   }

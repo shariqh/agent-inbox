@@ -13,7 +13,7 @@ import type { Server } from 'node:http'
 import { extname, join } from 'node:path'
 import { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { archiveBoard, getBoardRowWithPlan, insertItem, listBoards, openDb, upsertBoard } from '../src/store.js'
+import { archiveBoard, getBoardRowWithPlan, insertItem, listBoards, openDb, upsertBoard, upsertPerson } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
 import { GUARDED_ROUTES, remoteRouteAllowed, startRemoteEntry } from '../src/viewer-remote.js'
@@ -430,6 +430,63 @@ describe('linkedFiles and getBoardRowWithPlan: the card from the store', () => {
     })
     const rowId = listBoards(db).find((plan) => plan.title === 'Rooted plan')!.rows[0]!.id
     expect(linkedFiles(db)('row', rowId)).toEqual(['/Users/owner/repo/docs/spec.md', '/Users/owner/d.md'])
+  })
+})
+
+describe('linkedFiles: a friend\'s card names no file on this Mac', () => {
+  const KEY = '/Users/owner/.ssh/id_ed25519.md'
+  let db: Database.Database
+  let friend: string
+  beforeAll(() => {
+    db = openDb(join(scratchDir('remote-file-friend-'), 'inbox.db'))
+    friend = upsertPerson(db, 'friend@example.com', 'Friend')
+  })
+  afterAll(() => db.close())
+
+  it('serves the owner\'s card and refuses a friend\'s item, with the same text', () => {
+    const text = { title: `Read ${KEY}`, context: 'and ~/notes.md and /Users/owner/spec.md:3' }
+    const mine = insertItem(db, { project: 'garden', stream: 's', agent: 'a', kind: 'note', ...text })
+    const theirs = insertItem(db, { project: 'garden', stream: `${friend}/s`, agent: 'a', kind: 'note', person: friend, ...text })
+    const read = linkedFiles(db)
+    expect(read('item', mine)).toEqual([KEY, '~/notes.md', '/Users/owner/spec.md'])
+    expect(read('item', theirs)).toEqual([])
+  })
+
+  it('refuses a friend\'s step, in the friend\'s plan or in the owner\'s, and still serves the owner\'s step beside it', () => {
+    upsertBoard(db, { project: 'garden', stream: 'main', agent: 'a', title: 'Owner plan', rows: [
+      { label: 'mine', status: 'tracked', note: `see ${KEY}` }, { label: 'theirs', status: 'tracked', note: `see ${KEY}` },
+    ] })
+    upsertBoard(db, { project: 'garden', stream: `${friend}/x`, agent: 'a', title: 'Friend plan', person: friend, rows: [{ label: 'own', status: 'tracked', note: `see ${KEY}` }] })
+    const plans = listBoards(db)
+    const owner = plans.find((p) => p.title === 'Owner plan')!
+    const guest = plans.find((p) => p.title === 'Friend plan')!
+    db.prepare(`UPDATE board_rows SET person = ? WHERE id = ?`).run(friend, owner.rows.find((r) => r.label === 'theirs')!.id)
+    const read = linkedFiles(db)
+    expect(read('row', owner.rows.find((r) => r.label === 'mine')!.id)).toEqual([KEY])
+    expect(read('row', owner.rows.find((r) => r.label === 'theirs')!.id)).toEqual([])
+    expect(read('row', guest.rows[0]!.id)).toEqual([])
+    // an owner's step in the friend's plan reads against a plan that is not the owner's
+    db.prepare(`UPDATE board_rows SET person = NULL WHERE id = ?`).run(guest.rows[0]!.id)
+    expect(read('row', guest.rows[0]!.id)).toEqual([])
+  })
+
+  it('the file route answers 404 for it, even for a file that exists and is named in the text, and 200 for the owner\'s card', async () => {
+    const dir = scratchDir('remote-file-friend-route-')
+    const file = join(dir, 'secret.md')
+    writeFileSync(file, 'owner only')
+    const text = `Read ${file}`
+    const mine = insertItem(db, { project: 'garden', stream: 't', agent: 'a', kind: 'note', title: text })
+    const theirs = insertItem(db, { project: 'garden', stream: `${friend}/t`, agent: 'a', kind: 'note', person: friend, title: text })
+    const app = new Hono()
+    app.get(FILE_PATH, remoteFileRoute({ linked: linkedFiles(db), deviceOf: () => '3f9c0a1b2d4e5f60', home: dir }))
+    const ask = (id: string) => {
+      const url = target('item', id, file)
+      return app.request(url, { method: 'GET' }, { incoming: { url, headers: {} } })
+    }
+    expect((await ask(mine)).status).toBe(200)
+    const refused = await ask(theirs)
+    expect(refused.status).toBe(404)
+    expect(await refused.text()).not.toContain('owner only')
   })
 })
 

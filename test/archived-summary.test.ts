@@ -26,7 +26,7 @@ const RECENT = 4
 // public/issues.js reads, and for one of its project's newest outcomes, the
 // outcome, the stamps public/relay.js orders it by and what a Handoffs outcome
 // card shows of its action.
-const ROW_IDENTITY = ['id', 'label', 'status', 'issue_repo', 'issue_number', 'created_at', 'updated_at'].sort()
+const ROW_IDENTITY = ['id', 'label', 'status', 'issue_repo', 'issue_number', 'person', 'created_at', 'updated_at'].sort()
 const ROW_OUTCOME = [
   ...ROW_IDENTITY, 'outcome', 'outcome_at', 'annotation_seen_at', 'handled_seen_at', 'annotated_at', 'handled_at',
   'note', 'next_step', 'action_owner', 'options',

@@ -9,7 +9,7 @@ import {
   archiveBoard, chooseSharedProjects, claimSharedLease, clearSharedAccount, dismissItem, findBoard, getSharedLocation, insertItem,
   listDueSharedCopies, listSharedCandidates, resolveItem, startSharedUpload, listSharedFiles, listSharedFilesFor, listSharedRecheck, openDb,
   recordSharedCards, setSharedConnection, setSharedFolders, sharedCounts, sharedDayLeft, sharedNameTaken, takeSharedDayToken,
-  updateSharedCopy, upsertBoard,
+  updateSharedCopy, upsertBoard, upsertPerson, listArchivedSummary, listBoards, listItemsPage, listIssueEntities, listLinkTargets, listSourceLinks, upsertSourceLink,
 } from '../src/store.js'
 import type { SharedCopy } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -539,5 +539,134 @@ describe('the cards scanned', () => {
     expect(some.rows.map((r) => [r.row.label, r.board.title, r.board.repo_root])).toEqual([['one', 'Active', '/Users/owner/dev/app']])
     chooseSharedProjects(db, { all: true, names: [] })
     expect(listSharedCandidates(db).items.map((i) => i.id)).toEqual([ids.app, ids.other])
+  })
+})
+
+// Task 2.3: a friend's cards never reach the owner's files or the owner's GitHub sign-in beyond the
+// repositories the owner's own cards use in the same project.
+describe('a friend\'s cards on the owner\'s Mac', () => {
+  const OWNER_REPO = 'example/garden'
+  const FOREIGN = 'example/secret'
+  const KEY = '/Users/owner/.ssh/id_ed25519'
+  let friend: string
+  beforeEach(() => {
+    friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    chooseSharedProjects(db, { all: true, names: [] })
+  })
+  const mine = (over: Partial<Parameters<typeof insertItem>[1]> = {}) =>
+    insertItem(db, { project: 'garden', stream: 'main', agent: 'claude', kind: 'question', title: 'owner card', repo: OWNER_REPO, ...over })
+  const theirs = (over: Partial<Parameters<typeof insertItem>[1]> = {}) =>
+    insertItem(db, { project: 'garden', stream: `${friend}/feature`, agent: 'claude', kind: 'question', title: 'friend card', person: friend, repo: OWNER_REPO, issue_ref: 7, ...over })
+
+  describe('the shared location', () => {
+    it('lists the owner\'s cards and never a friend\'s item, plan or step, whatever the text names', () => {
+      const own = mine({ detail: `see ${KEY}` })
+      theirs({ detail: `see ${KEY}` })
+      upsertBoard(db, { project: 'garden', stream: 'main', agent: 'claude', title: 'Owner plan', rows: [{ label: 'a', status: 'partial', note: '/Users/owner/a.md' }] })
+      upsertBoard(db, { project: 'garden', stream: `${friend}/x`, agent: 'claude', title: 'Friend plan', person: friend, rows: [{ label: 'b', status: 'partial', note: KEY }] })
+      const found = listSharedCandidates(db)
+      expect(found.items.map((i) => i.id)).toEqual([own])
+      expect(found.rows.map((r) => [r.board.title, r.row.label])).toEqual([['Owner plan', 'a']])
+    })
+
+    it('skips a friend\'s step in an owner\'s plan, and keeps the owner\'s step beside it', () => {
+      upsertBoard(db, { project: 'garden', stream: 'main', agent: 'claude', title: 'Shared plan', rows: [{ label: 'mine', status: 'partial' }, { label: 'theirs', status: 'partial', note: KEY }] })
+      db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'theirs'`).run(friend)
+      expect(listSharedCandidates(db).rows.map((r) => r.row.label)).toEqual(['mine'])
+    })
+
+    it('never lists, starts or rechecks a copy that only a friend\'s card names, even from a link written before', () => {
+      const id = theirs()
+      recordSharedCards(db, [{ kind: 'item', id, project: 'garden', links: [{ path: KEY, real_path: `/real${KEY}` }] }], T)
+      expect(listDueSharedCopies(db, Date.now() + 1000, 10)).toEqual([])
+      expect(startSharedUpload(db, `/real${KEY}`, 'waiting', T)).toBe(false)
+      expect(listSharedRecheck(db, Date.now() + 1000, 0)).toEqual([])
+      // the full pass drops the link, and with it the copy
+      recordSharedCards(db, [], T, { prune: true })
+      expect(links()).toEqual([])
+      expect(copy(`/real${KEY}`)).toBeUndefined()
+    })
+
+    it('still lists an owner\'s link beside it', () => {
+      const own = mine()
+      recordSharedCards(db, [{ kind: 'item', id: own, project: 'garden', links: [{ path: '/Users/owner/a.md', real_path: '/real/Users/owner/a.md' }] }], T, { prune: true })
+      expect(listDueSharedCopies(db, Date.now() + 1000, 10).map((c) => c.real_path)).toEqual(['/real/Users/owner/a.md'])
+    })
+  })
+
+  describe('GitHub', () => {
+    const entity = (kind: string) => listIssueEntities(db).filter((e) => e.kind === kind).map((e) => e.id)
+    const targets = () => listLinkTargets(db).map((t) => `${t.repo}@${t.branch}`)
+
+    it('a friend\'s card in a repository the owner\'s cards use in that project still gets its chip', () => {
+      mine()
+      const id = theirs()
+      expect(entity('item')).toContain(id)
+      expect(targets()).toContain(`${OWNER_REPO}@${friend}/feature`)
+    })
+
+    it('another repository, or a head repository, or a pin, or a step\'s issue link that the owner does not use gets none', () => {
+      mine()
+      const foreign = theirs({ repo: FOREIGN })
+      const head = theirs({ head_repo: FOREIGN })
+      const hole = theirs({ repo: null })
+      upsertBoard(db, { project: 'garden', stream: `${friend}/p`, agent: 'claude', title: 'Pinned', person: friend, repo: OWNER_REPO, issuePin: { repo: FOREIGN, number: 3 }, rows: [] })
+      upsertBoard(db, { project: 'garden', stream: `${friend}/q`, agent: 'claude', title: 'Foreign plan', person: friend, repo: FOREIGN, rows: [{ label: 'x', status: 'partial', issue: { repo: OWNER_REPO, number: 2 } }] })
+      upsertBoard(db, { project: 'garden', stream: `${friend}/r`, agent: 'claude', title: 'Linked step', person: friend, repo: OWNER_REPO, rows: [{ label: 'y', status: 'partial', issue: { repo: FOREIGN, number: 4 } }, { label: 'z', status: 'partial', issue: { repo: OWNER_REPO, number: 5 } }] })
+      const ids = listIssueEntities(db).map((e) => e.id)
+      for (const id of [foreign, head, hole]) expect(ids).not.toContain(id)
+      const plans = listIssueEntities(db).filter((e) => e.kind === 'plan').map((e) => e.stream)
+      expect(plans).toEqual([`${friend}/r`])
+      const rows = listIssueEntities(db).filter((e) => e.kind === 'row').map((e) => `${e.issue_repo}#${e.issue_number}`)
+      // a step is looked up by its own link: an owner repository's, not the foreign plan's
+      expect(rows.sort()).toEqual([`${OWNER_REPO}#2`, `${OWNER_REPO}#5`])
+      // branch lookups are of the plan's own repository: the pinned plan's is the owner's, so it stays
+      expect(targets()).toEqual([`${OWNER_REPO}@main`, `${OWNER_REPO}@${friend}/p`, `${OWNER_REPO}@${friend}/r`])
+    })
+
+    it('another project\'s repository does not count, and a repository the owner stops using stops counting', () => {
+      const own = mine({ project: 'other' })
+      const id = theirs()
+      expect(entity('item')).not.toContain(id)
+      expect(targets().some((t) => t.endsWith(`@${friend}/feature`))).toBe(false)
+      const later = mine()
+      expect(entity('item')).toContain(id)
+      db.prepare('DELETE FROM items WHERE id = ?').run(later)
+      expect(entity('item')).not.toContain(id)
+      expect(entity('item')).toContain(own)
+    })
+
+    it('a person\'s card of the owner\'s repository does not make that repository the owner\'s', () => {
+      const id = theirs()
+      theirs({ repo: FOREIGN })
+      expect(entity('item')).not.toContain(id)
+      expect(listIssueEntities(db).some((e) => e.repo === FOREIGN)).toBe(false)
+      expect(targets()).toEqual([])
+    })
+
+    it('a guest\'s own page lists cached branches only for the friend\'s cards in a repository the owner uses', () => {
+      mine()
+      theirs()
+      theirs({ repo: FOREIGN, stream: `${friend}/secret` })
+      upsertSourceLink(db, { repo: OWNER_REPO, branch: `${friend}/feature`, pr_number: 8, pr_state: 'OPEN', pr_title: 'Ok' })
+      upsertSourceLink(db, { repo: FOREIGN, branch: `${friend}/secret`, pr_number: 9, pr_state: 'OPEN', pr_title: 'Secret title' })
+      expect(listSourceLinks(db, ['garden']).map((l) => l.repo)).toEqual([OWNER_REPO])
+    })
+  })
+  describe('what the page reads', () => {
+    it('carries `person` on every item, plan, step and archived brief it draws, so the page can show paths as text', () => {
+      const own = mine()
+      const id = theirs({ title: `Closed ${KEY}` })
+      dismissItem(db, id)
+      upsertBoard(db, { project: 'garden', stream: 'main', agent: 'claude', title: 'Plan', rows: [{ label: 'mine', status: 'partial', outcome: 'ok' }, { label: 'theirs', status: 'partial', outcome: KEY }] })
+      db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'theirs'`).run(friend)
+      const page = listItemsPage(db, 10, 10).items
+      expect(page.filter((i) => [own, id].includes(i.id)).map((i) => [i.id === own, i.person ?? null])).toEqual(expect.arrayContaining([[true, null], [false, friend]]))
+      const plan = listBoards(db)[0]!
+      expect(plan.rows.map((r) => [r.label, r.person ?? null]).sort()).toEqual([['mine', null], ['theirs', friend]])
+      archiveBoard(db, plan.id, plan.revision)
+      const brief = listArchivedSummary(db, 10).plans[0]!
+      expect(brief.rows.map((r) => [r.label, r.person ?? null]).sort()).toEqual([['mine', null], ['theirs', friend]])
+    })
   })
 })

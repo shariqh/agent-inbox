@@ -42,6 +42,8 @@ export interface LinkContext {
   repo?: string | null
   /** issue #324 — the repository folder repo-relative paths resolve against; without one they stay plain */
   root?: string | null
+  /** false for another person's card (shared project): paths are plain text, only references link */
+  files?: boolean
   /** receives every link rendered, in order */
   found?: FoundLink[]
   /** a file link's click copies its path here, so its title says so */

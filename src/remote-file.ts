@@ -197,14 +197,20 @@ export function cardFilePaths(entity: CardEntity, identity: CardIdentity): strin
   return [...paths]
 }
 
-/** The file paths the card of the item or plan row with this id links, from the store; null when there is none. Every item and every row of an active or archived plan is one the remote routes show. */
+/**
+ * The file paths the card of the item or plan row with this id links, from the store; null when there is none. Every item and every row of
+ * an active or archived plan is one the remote routes show. A friend's card (an item, a step, or a step of a plan, with a `person`) links
+ * no file at all: a path it names means nothing on this Mac, whatever its text says.
+ */
 export function linkedFiles(db: Database.Database): (kind: FileKind, id: string) => string[] | null {
   return (kind, id) => {
     if (kind === 'item') {
       const item = getItem(db, id)
+      if (item && item.person !== null && item.person !== undefined) return []
       return item ? cardFilePaths(item as unknown as CardEntity, item as unknown as CardIdentity) : null
     }
     const found = getBoardRowWithPlan(db, id)
+    if (found && ((found.row.person ?? null) !== null || (found.board.person ?? null) !== null)) return []
     return found ? cardFilePaths(found.row as unknown as CardEntity, found.board as unknown as CardIdentity) : null
   }
 }

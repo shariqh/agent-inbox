@@ -178,3 +178,25 @@ describe('repo-relative files in the strip (issue #324)', () => {
     expect(performance.now() - started).toBeLessThan(500)
   })
 })
+
+// Task 2.3: a friend's card (an entity or its plan with a person) links no file, in any field
+describe('a friend\'s card links no file', () => {
+  const KEY = '/Users/owner/.ssh/id_ed25519'
+  const text = `Read ${KEY}, ~/a.md and docs/spec.md, see #12 and https://example.com/x`
+  const item = (person: string | null) => ({ id: 'i', person, repo: REPO, title: text, detail: text, next_step: text, context: text, options: [{ label: 'a', detail: text }] })
+
+  it('lists the references and the web link, never a file', () => {
+    const owner = cardLinks(item(null), { ...item(null), repo_root: '/Users/owner/repo' }, null)
+    expect(owner.some((l) => l.kind === 'file')).toBe(true)
+    const friend = cardLinks(item('p_1'), { ...item('p_1'), repo_root: '/Users/owner/repo' }, null)
+    expect(friend.map((l) => l.kind).sort()).toEqual(['issue', 'web'])
+  })
+
+  it('a step of the friend\'s, and an owner\'s step of the friend\'s plan, list no file either', () => {
+    const plan = (person: string | null) => ({ id: 'b', person, repo: REPO, repo_root: '/Users/owner/repo', title: 'Plan' })
+    const step = (person: string | null) => ({ id: 'r', label: 'step', person, note: text, next_step: text, context: text })
+    expect(cardLinks(step('p_1'), plan(null), null).some((l) => l.kind === 'file')).toBe(false)
+    expect(cardLinks(step(null), plan('p_1'), null).some((l) => l.kind === 'file')).toBe(false)
+    expect(cardLinks(step(null), plan(null), null).some((l) => l.kind === 'file')).toBe(true)
+  })
+})

@@ -932,7 +932,9 @@ function runMigrations(db: Database.Database): void {
 // mirror of the questions and blocked steps its agents made there: one row per ask, keyed by the
 // hub's `/api/shared/asks` key, answered and closed as the app reads that list, seen when an agent's
 // `pending` delivers it. Older processes never name these tables. Nothing here is a snapshot domain:
-// no viewer route reads them, only the stdio server, the hooks and Electron main.
+// no viewer route reads them, only the stdio server, the hooks and Electron main. A join's `pairing`
+// (PR 3b) is the id of the app's pairing file it was made under: another app instance sharing this
+// database has its own and never sweeps these. NULL, from a table made before the column, is never swept.
 function migrateSharedJoins(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS joined_projects (
@@ -940,7 +942,8 @@ function migrateSharedJoins(db: Database.Database): void {
       hub TEXT NOT NULL,
       hub_label TEXT NOT NULL,
       hub_project TEXT NOT NULL,
-      joined_at TEXT NOT NULL
+      joined_at TEXT NOT NULL,
+      pairing TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_joined_projects_hub ON joined_projects(hub);
     CREATE TABLE IF NOT EXISTS shared_asks (
@@ -954,6 +957,7 @@ function migrateSharedJoins(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_shared_asks_open ON shared_asks(project) WHERE closed_at IS NULL;
   `)
+  ensureColumn(db, 'joined_projects', 'pairing', 'TEXT')
 }
 
 // Shared project — who is who. `people` holds each other person who writes into this
@@ -6795,31 +6799,30 @@ export function pruneSourceLinks(db: Database.Database, opts: { nowMs?: number }
 
 export interface JoinedProjectRow { project: string; hub: string; hub_label: string; hub_project: string; joined_at: string }
 
-/** Joins `project` to `hubProject` on hub `hub`, replacing an earlier join of the same project. */
-export function putJoinedProject(db: Database.Database, row: JoinedProjectRow): void {
-  db.prepare(`INSERT INTO joined_projects (project, hub, hub_label, hub_project, joined_at)
-              VALUES (@project, @hub, @hub_label, @hub_project, @joined_at)
+/** Joins `project` to `hubProject` on hub `hub` under pairing `pairing`, replacing an earlier join of the same project. */
+export function putJoinedProject(db: Database.Database, row: JoinedProjectRow & { pairing: string }): void {
+  db.prepare(`INSERT INTO joined_projects (project, hub, hub_label, hub_project, joined_at, pairing)
+              VALUES (@project, @hub, @hub_label, @hub_project, @joined_at, @pairing)
               ON CONFLICT(project) DO UPDATE SET hub = excluded.hub, hub_label = excluded.hub_label,
-                hub_project = excluded.hub_project, joined_at = excluded.joined_at`).run(row)
+                hub_project = excluded.hub_project, joined_at = excluded.joined_at, pairing = excluded.pairing`).run(row)
 }
 
 export function getJoinedProject(db: Database.Database, project: string): JoinedProjectRow | null {
   return (db.prepare(`SELECT project, hub, hub_label, hub_project, joined_at FROM joined_projects WHERE project = ?`).get(project) as JoinedProjectRow | undefined) ?? null
 }
 
-/** The hubs projects are joined to, each once, in order. */
-export function listJoinedHubs(db: Database.Database): string[] {
-  return (db.prepare(`SELECT DISTINCT hub FROM joined_projects ORDER BY hub`).all() as Array<{ hub: string }>).map((row) => row.hub)
-}
-
-/** Drops the joins of `projects` (one project) or of hub `hub`, and closes their open asks; the number of joins dropped. */
-export function dropJoinedProjects(db: Database.Database, by: { project: string } | { hub: string }, now: string): number {
-  const where = 'project' in by ? 'project = @key' : 'hub = @key'
-  const key = 'project' in by ? by.project : by.hub
+/**
+ * Drops the join of one project, the joins of pairing `pairing` to hub `hub`, or those of `pairing` to any hub
+ * but `except` (every hub when null), and closes their open asks, in one transaction; the number of joins dropped.
+ */
+export function dropJoinedProjects(
+  db: Database.Database, by: { project: string } | { pairing: string; hub: string } | { pairing: string; except: string | null }, now: string,
+): number {
+  const where = 'project' in by ? 'project = @project' : 'hub' in by ? 'pairing = @pairing AND hub = @hub' : 'pairing = @pairing AND hub IS NOT @except'
   return db.transaction((): number => {
     db.prepare(`UPDATE shared_asks SET closed_at = @now
-                 WHERE closed_at IS NULL AND project IN (SELECT project FROM joined_projects WHERE ${where})`).run({ key, now })
-    return db.prepare(`DELETE FROM joined_projects WHERE ${where}`).run({ key }).changes
+                 WHERE closed_at IS NULL AND project IN (SELECT project FROM joined_projects WHERE ${where})`).run({ ...by, now })
+    return db.prepare(`DELETE FROM joined_projects WHERE ${where}`).run(by).changes
   }).immediate()
 }
 

@@ -11,7 +11,7 @@ export interface SharedAsksWatch {
   now(): void
   /** Posts /api/shared/leave when the join's hub is online (best-effort), then leaves the project here. */
   leave(project: string): Promise<{ ok: boolean; posted?: boolean; reason?: string }>
-  /** The hub was removed: its joins go and their open asks close. How many projects were joined to it. */
+  /** The hub was removed: this pairing's joins to it go and their open asks close. How many projects were joined to it. */
   forgetHub(id: string): number
   /** Ends it for good; a read in flight then writes nothing. */
   stop(): void
@@ -31,15 +31,17 @@ export function createSharedAsksWatch(options: {
     hasOpenAsks(hub: string): boolean
     markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): unknown
     leaveProject(project: string): boolean
-    leaveHub(hub: string): number
-    joinedHubs(): string[]
+    leaveHub(pairing: string, hub: string): number
+    sweepJoins(pairing: string, keep: string | null): number
   }
+  /** The id this app's joins are made under (remoteConnect.pairing); without a valid one nothing is swept or forgotten. */
+  pairing?: string
   /**
-   * The pairing file's active hub (remoteConnect.storedHubId): `{ id }`, id null when none is stored, or null
-   * when the file cannot be read. The joins of every other hub are dropped at start and on each sync; left
-   * out, nothing is swept.
+   * The pairing file's active hub, read synchronously (remoteConnect.storedHubIdSync): `{ id }`, id null when none
+   * is stored, or null when the file cannot be read. This pairing's joins to every other hub are dropped at start
+   * and on each sync; left out, nothing is swept.
    */
-  storedHub?: () => Promise<{ id: string | null } | null>
+  storedHub?: () => { id: string | null } | null
   log?: (line: string) => void
   now?: () => number
   setTimeout?: (fn: () => void, ms: number) => unknown

@@ -3,11 +3,12 @@
 // Real temp SQLite through openDb(); fixtures are the project "garden" and the hub "studio".
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import BetterSqlite3 from 'better-sqlite3'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  answeredSharedAsks, hasOpenSharedAsks, joinedHubs, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
-  seeSharedAnswers, sharedAsk,
+  answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
+  seeSharedAnswers, sharedAsk, sweepJoins,
 } from '../src/shared-local.js'
 import { SHARED_ASK_KEY } from '../src/shared-client.js'
 import { openDb } from '../src/store.js'
@@ -17,6 +18,9 @@ const HUB = 'a1b2c3d4'
 const OTHER_HUB = 'e5f6a7b8'
 const ITEM = 'item:11111111-2222-4333-8444-555555555555'
 const ROW = 'row:r-1:2'
+// the pairing a join was made under: a hash of this app's pairing-file location (remoteConnect.pairing)
+const PAIRING = '0123456789abcdef'
+const OTHER_PAIRING = 'fedcba9876543210'
 
 let db: Database.Database
 let dbPath: string
@@ -35,7 +39,7 @@ const openAsks = () => db.prepare(`SELECT key, answered_at, seen_at, closed_at F
 describe('joined projects', () => {
   it('joins, reads back and leaves a project', () => {
     expect(joinedProject(db, 'garden')).toBeNull()
-    expect(joinProject(db, 'garden', HUB, 'studio', 'garden-shared')).toBe(true)
+    expect(joinProject(db, 'garden', HUB, 'studio', 'garden-shared', PAIRING)).toBe(true)
     const joined = joinedProject(db, 'garden')
     expect(joined).toMatchObject({ project: 'garden', hub: HUB, hubLabel: 'studio', hubProject: 'garden-shared' })
     expect(typeof joined?.joinedAt).toBe('string')
@@ -45,50 +49,98 @@ describe('joined projects', () => {
   })
 
   it('refuses a reserved project, a bad hub id and an empty or control-character name', () => {
-    expect(joinProject(db, '@sessions', HUB, 'studio', 'garden')).toBe(false)
-    expect(joinProject(db, 'garden', HUB, 'studio', '@relay')).toBe(false)
-    expect(joinProject(db, 'garden', 'not-a-hub', 'studio', 'garden')).toBe(false)
-    expect(joinProject(db, '', HUB, 'studio', 'garden')).toBe(false)
-    expect(joinProject(db, 'garden', HUB, 'stu\ndio', 'garden')).toBe(false)
-    expect(joinProject(db, 'garden', HUB, 'studio', 'x'.repeat(255))).toBe(false)
+    expect(joinProject(db, '@sessions', HUB, 'studio', 'garden', PAIRING)).toBe(false)
+    expect(joinProject(db, 'garden', HUB, 'studio', '@relay', PAIRING)).toBe(false)
+    expect(joinProject(db, 'garden', 'not-a-hub', 'studio', 'garden', PAIRING)).toBe(false)
+    expect(joinProject(db, '', HUB, 'studio', 'garden', PAIRING)).toBe(false)
+    expect(joinProject(db, 'garden', HUB, 'stu\ndio', 'garden', PAIRING)).toBe(false)
+    expect(joinProject(db, 'garden', HUB, 'studio', 'x'.repeat(255), PAIRING)).toBe(false)
+    // PR 3b, ruling 1: a join is made under one pairing, named by its id
+    for (const pairing of ['', 'not-a-pairing', '0123456789ABCDEF', '/Users/friend/Library', undefined, 42]) {
+      expect(joinProject(db, 'garden', HUB, 'studio', 'garden', pairing as never), String(pairing)).toBe(false)
+    }
     expect(joinedProject(db, 'garden')).toBeNull()
     expect(joinedProject(db, '@sessions')).toBeNull()
   })
 
   it('leaving a project closes its open asks; leaving a hub drops its joins and closes theirs only', () => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
-    joinProject(db, 'shed', HUB, 'studio', 'shed')
-    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', PAIRING)
+    joinProject(db, 'shed', HUB, 'studio', 'shed', PAIRING)
+    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond', PAIRING)
     recordSharedAsk(db, ITEM, 'garden', 's1')
     recordSharedAsk(db, ROW, 'shed', 's1')
     recordSharedAsk(db, 'item:pond-1', 'pond', 's2')
     leaveProject(db, 'garden')
     expect(openAsks().find((a) => a.key === ITEM)?.closed_at).toEqual(expect.any(String))
     expect(openAsks().find((a) => a.key === ROW)?.closed_at).toBeNull()
-    expect(leaveHub(db, HUB)).toBe(1)
+    // a hub's joins are dropped for this pairing only
+    expect(leaveHub(db, OTHER_PAIRING, HUB)).toBe(0)
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(leaveHub(db, PAIRING, HUB)).toBe(1)
     expect(joinedProject(db, 'shed')).toBeNull()
     expect(openAsks().find((a) => a.key === ROW)?.closed_at).toEqual(expect.any(String))
     expect(joinedProject(db, 'pond')).not.toBeNull()
     expect(openAsks().find((a) => a.key === 'item:pond-1')?.closed_at).toBeNull()
   })
 
-  it('lists the hubs projects are joined to, each once', () => {
-    expect(joinedHubs(db)).toEqual([])
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
-    joinProject(db, 'shed', HUB, 'studio', 'shed')
-    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond')
-    expect(joinedHubs(db)).toEqual([HUB, OTHER_HUB].sort())
-    const opened = openSharedLocal(dbPath)
+  // PR 3b, ruling 1: joins belong to the pairing they were made under. Another app instance with its own
+  // pairing file (a dev or proof run) shares this database, and its sweep must never drop these joins.
+  it('records the pairing a join was made under, and sweeps only that pairing\'s joins to other hubs', () => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden', PAIRING)
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond', OTHER_PAIRING)
+    expect(db.prepare(`SELECT project, pairing FROM joined_projects ORDER BY project`).all()).toEqual([
+      { project: 'garden', pairing: PAIRING }, { project: 'pond', pairing: OTHER_PAIRING }, { project: 'shed', pairing: PAIRING },
+    ])
+    recordSharedAsk(db, ROW, 'shed', 's1')
+    recordSharedAsk(db, 'item:pond-1', 'pond', 's2')
+    // the file holds HUB: this pairing's join to OTHER_HUB goes, and its open ask closes
+    expect(sweepJoins(db, PAIRING, HUB)).toBe(1)
+    expect(joinedProject(db, 'shed')).toBeNull()
+    expect(openAsks().find((a) => a.key === ROW)?.closed_at).toEqual(expect.any(String))
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+    // another pairing's join to the same hub is not this pairing's to drop
+    expect(joinedProject(db, 'pond')).not.toBeNull()
+    expect(openAsks().find((a) => a.key === 'item:pond-1')?.closed_at).toBeNull()
+    // no hub stored: every join of this pairing goes, and only those
+    expect(sweepJoins(db, PAIRING, null)).toBe(1)
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinedProject(db, 'pond')).not.toBeNull()
+    // a value that is not a pairing id or a hub id drops nothing
+    expect(sweepJoins(db, 'not-a-pairing', null)).toBe(0)
+    expect(sweepJoins(db, OTHER_PAIRING, 'studio')).toBe(0)
+    expect(joinedProject(db, 'pond')).not.toBeNull()
+  })
+
+  it('never sweeps a join with no pairing (one made before the column existed)', () => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden', PAIRING)
+    db.prepare(`UPDATE joined_projects SET pairing = NULL`).run()
+    expect(sweepJoins(db, PAIRING, null)).toBe(0)
+    expect(leaveHub(db, PAIRING, HUB)).toBe(0)
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+  })
+
+  it('adds the pairing column to a joined_projects table made without it', () => {
+    const path = join(scratchDir('ai-'), 'inbox.db')
+    const old = new BetterSqlite3(path)
+    old.exec(`CREATE TABLE joined_projects (project TEXT PRIMARY KEY, hub TEXT NOT NULL, hub_label TEXT NOT NULL, hub_project TEXT NOT NULL, joined_at TEXT NOT NULL);
+              INSERT INTO joined_projects VALUES ('garden', '${HUB}', 'studio', 'garden', '2026-12-10T00:00:00.000Z')`)
+    old.close()
+    const migrated = openDb(path)
     try {
-      expect(opened.joinedHubs()).toEqual([HUB, OTHER_HUB].sort())
+      expect(migrated.prepare(`SELECT project, pairing FROM joined_projects`).all()).toEqual([{ project: 'garden', pairing: null }])
+      expect(sweepJoins(migrated, PAIRING, null)).toBe(0)
+      expect(joinProject(migrated, 'shed', HUB, 'studio', 'shed', PAIRING)).toBe(true)
+      expect(sweepJoins(migrated, PAIRING, null)).toBe(1)
+      expect(joinedProject(migrated, 'garden')).not.toBeNull()
     } finally {
-      opened.close()
+      migrated.close()
     }
   })
 
   it('opens its own connection for Electron main: joins, open asks, the hub\'s list and leaving', () => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden-shared')
-    joinProject(db, 'shed', HUB, 'studio', 'shed-shared')
+    joinProject(db, 'garden', HUB, 'studio', 'garden-shared', PAIRING)
+    joinProject(db, 'shed', HUB, 'studio', 'shed-shared', PAIRING)
     const local = openSharedLocal(dbPath)
     try {
       expect(local.joinedProject('garden')).toMatchObject({ hub: HUB, hubProject: 'garden-shared' })
@@ -103,7 +155,7 @@ describe('joined projects', () => {
       expect(local.leaveProject('garden')).toBe(true)
       expect(joinedProject(db, 'garden')).toBeNull()
       expect(sharedAsk(db, ITEM)?.closed_at).toEqual(expect.any(String))
-      expect(local.leaveHub(HUB)).toBe(1)
+      expect(local.leaveHub(PAIRING, HUB)).toBe(1)
       expect(joinedProject(db, 'shed')).toBeNull()
       expect(local.hasOpenAsks(HUB)).toBe(false)
     } finally {
@@ -113,8 +165,8 @@ describe('joined projects', () => {
 
   it('has open asks for a hub only while an open ask belongs to a project joined to that hub', () => {
     expect(hasOpenSharedAsks(db, HUB)).toBe(false)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', PAIRING)
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     // an ask of a project joined to another hub is that hub's
     recordSharedAsk(db, ITEM, 'shed', 's1')
     expect(hasOpenSharedAsks(db, HUB)).toBe(false)
@@ -135,7 +187,7 @@ describe('joined projects', () => {
 
 describe('the wake mirror of asks made on the hub', () => {
   beforeEach(() => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', PAIRING)
   })
 
   it('records an ask once; a repeat changes nothing', () => {
@@ -184,7 +236,7 @@ describe('the wake mirror of asks made on the hub', () => {
 
   // task 3.2, ruling 3: one session's pending never marks another session's answers seen
   it('lists the answered, unseen asks of the given sessions only, and marks seen only a session\'s own keys', () => {
-    joinProject(db, 'shed', HUB, 'studio', 'shed')
+    joinProject(db, 'shed', HUB, 'studio', 'shed', PAIRING)
     recordSharedAsk(db, ITEM, 'garden', 's1')
     recordSharedAsk(db, ROW, 'shed', 's2')
     recordSharedAsk(db, 'item:open-1', 'garden', 's1')

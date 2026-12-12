@@ -73,7 +73,7 @@ beforeEach(() => {
   app = null
   requests = []
   answer = () => ({ ok: false, reason: 'bad_request', message: 'no answer set' })
-  joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+  joinProject(db, 'garden', HUB, 'studio', 'garden-hub', 'ab12cd34ef567890')
   // the database a watch contract names: the one the server opened, as src/mcp-server.ts opens it
   vi.stubEnv('AGENT_INBOX_DB', join(dir, 'inbox.db'))
 })

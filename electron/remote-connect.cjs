@@ -20,7 +20,8 @@
 // ./remote-connect-rules.cjs, split from this file for size only. Tailscale is read only through
 // ./remote-tailscale.cjs, with the full peer list (`status --json`), never changed.
 const fsp = require('node:fs/promises')
-const { constants } = require('node:fs')
+const fs = require('node:fs')
+const { constants } = fs
 const os = require('node:os')
 const crypto = require('node:crypto')
 const { createLockedFile, resolveFilePath } = require('./update-preferences.cjs')
@@ -70,6 +71,8 @@ const TAILSCALE_UNREADABLE = new Set(['no_cli', 'failed', 'not_running'])
 function createRemoteConnect(options = {}) {
   const filePath = resolveFilePath(options, FILENAME)
   const fsImpl = options.fsImpl ?? fsp
+  // the shared project's sweep reads the file synchronously (storedHubIdSync)
+  const fsSync = options.fsSync ?? fs
   const uid = options.uid ?? process.getuid?.()
   const locked = createLockedFile(filePath, fsImpl)
   const safeStorage = options.safeStorage
@@ -201,13 +204,12 @@ function createRemoteConnect(options = {}) {
     try {
       handle = await fsImpl.open(filePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     } catch (error) {
-      if (error?.code === 'ENOENT') return { missing: true }
-      return { problem: error?.code === 'ELOOP' ? 'bad_file' : 'unreadable' }
+      return openProblem(error)
     }
     try {
       const stat = await handle.stat()
-      if (!stat.isFile() || uid === undefined || uid === null || stat.uid !== uid || (stat.mode & 0o077) !== 0) return { problem: 'bad_file' }
-      if (stat.size > FILE_MAX) return { problem: 'too_large' }
+      const problem = statProblem(stat)
+      if (problem !== null) return { problem }
       const buffer = Buffer.alloc(FILE_MAX + 1)
       let total = 0
       for (;;) {
@@ -218,8 +220,7 @@ function createRemoteConnect(options = {}) {
         }
         total += bytesRead
       }
-      if (total > FILE_MAX) return { problem: 'too_large' }
-      return { raw: buffer.subarray(0, total) }
+      return bytesOf(buffer, total)
     } catch {
       return { problem: 'unreadable' }
     } finally {
@@ -231,8 +232,56 @@ function createRemoteConnect(options = {}) {
     }
   }
 
+  /** readBytes, synchronously, with the same checks (shared project, PR 3b: main's join sweep). */
+  function readBytesSync() {
+    let fd
+    try {
+      fd = fsSync.openSync(filePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    } catch (error) {
+      return openProblem(error)
+    }
+    try {
+      const problem = statProblem(fsSync.fstatSync(fd))
+      if (problem !== null) return { problem }
+      const buffer = Buffer.alloc(FILE_MAX + 1)
+      let total = 0
+      for (;;) {
+        const bytesRead = fsSync.readSync(fd, buffer, total, buffer.length - total, null)
+        total += bytesRead
+        if (bytesRead === 0 || total === buffer.length) break
+      }
+      return bytesOf(buffer, total)
+    } catch {
+      return { problem: 'unreadable' }
+    } finally {
+      try {
+        fsSync.closeSync(fd)
+      } catch {
+        // a descriptor that will not close changes nothing that was read
+      }
+    }
+  }
+
+  function openProblem(error) {
+    return error?.code === 'ENOENT' ? { missing: true } : { problem: error?.code === 'ELOOP' ? 'bad_file' : 'unreadable' }
+  }
+
+  /** Null for a regular file this user owns, with no group or other bits and at most the cap; else the problem. */
+  function statProblem(stat) {
+    if (!stat.isFile() || uid === undefined || uid === null || stat.uid !== uid || (stat.mode & 0o077) !== 0) return 'bad_file'
+    return stat.size > FILE_MAX ? 'too_large' : null
+  }
+
+  function bytesOf(buffer, total) {
+    return total > FILE_MAX ? { problem: 'too_large' } : { raw: buffer.subarray(0, total) }
+  }
+
   async function readStore() {
-    const read = await readBytes()
+    return parseStore(await readBytes())
+  }
+
+  /** What readBytes' answer holds: `{ state: 'missing' }`, `{ state: 'problem', problem }` or `{ state: 'ok', doc, active }`. */
+  function parseStore(read) {
     if (read.missing) return { state: 'missing' }
     if (read.problem) return { state: 'problem', problem: read.problem }
     const raw = read.raw
@@ -768,14 +817,19 @@ function createRemoteConnect(options = {}) {
   /**
    * Shared project (final review of PR 3, finding 7): the stored active hub's id, `{ id: null }` when the file
    * holds none (or none was ever stored), and null when the file cannot be read, so a caller that drops what
-   * is not stored drops nothing then. From the file alone: no Keychain, nothing sent.
+   * is not stored drops nothing then. From the file alone: no Keychain, nothing sent. Synchronous (PR 3b,
+   * ruling 2), so main reads it and drops joins in one turn; every write replaces the file whole (a rename),
+   * so a write in flight is read as before or after it, never half done.
    */
-  async function storedHubId() {
-    await locked.settled()
-    const read = await readStore()
-    if (read.state === 'missing') return { id: null }
-    if (read.state !== 'ok') return null
-    return { id: read.active === null ? null : read.active.id }
+  function storedHubIdSync() {
+    try {
+      const read = parseStore(readBytesSync())
+      if (read.state === 'missing') return { id: null }
+      if (read.state !== 'ok') return null
+      return { id: read.active === null ? null : read.active.id }
+    } catch {
+      return null
+    }
   }
 
   /** The probes that are due, one after another, never two at once; a kick during one runs another after it. */
@@ -873,7 +927,9 @@ function createRemoteConnect(options = {}) {
     setDeskCommand: safe(setDeskCommand, () => ({ ok: false, reason: 'write_failed' })),
     setShown: safe(setShown, () => ({ ok: false, reason: 'write_failed' })),
     storedHub: safe(storedHub, null),
-    storedHubId: safe(storedHubId, null),
+    storedHubIdSync,
+    // shared project (PR 3b, ruling 1): the id joins are made under, a hash of this pairing file's path, never the path
+    pairing: crypto.createHash('sha256').update(filePath).digest('hex').slice(0, 16),
     connection: () => ({ ...current }),
     onConnection,
     start: safe(start, undefined),

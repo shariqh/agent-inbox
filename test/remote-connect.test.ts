@@ -10,7 +10,7 @@
 // is a scratch folder. Values are synthetic: `hub.example.ts.net`, `owner@example.com`, `laptop`.
 // The peer list is shaped like a real `tailscale status --json` (Tailscale 1.102.4): hundreds of
 // tagged peers with `Tags` and another user's `UserID`, and one user peer with no `Tags` key.
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -955,21 +955,24 @@ describe('forget', () => {
 })
 
 // shared project, final review of PR 3, finding 7: main drops the joins of every hub the file no longer holds,
-// so it must tell "no hub stored" from "the file cannot be read"
-describe('storedHubId', () => {
-  it('is the stored active hub\'s id, null when the file holds none, and null in place of an answer when it cannot be read', async () => {
+// so it must tell "no hub stored" from "the file cannot be read". PR 3b, ruling 2: read synchronously, so main's
+// sweep reads the file and drops the joins in one turn, with nothing between.
+describe('storedHubIdSync', () => {
+  it('is the stored active hub\'s id, null when the file holds none, and null in place of an answer when it cannot be read', () => {
     const h = harness()
-    expect(await h.connect.storedHubId()).toEqual({ id: null })
+    expect(h.connect.storedHubIdSync()).toEqual({ id: null })
     writeStore(h.filePath, { schema: 1, active: ID_A, hubs: { [ID_A]: entry() } })
-    expect(await h.connect.storedHubId()).toEqual({ id: ID_A })
+    expect(h.connect.storedHubIdSync()).toEqual({ id: ID_A })
     writeStore(h.filePath, { schema: 1, active: null, hubs: { [ID_A]: entry() } })
-    expect(await h.connect.storedHubId()).toEqual({ id: null })
+    expect(h.connect.storedHubIdSync()).toEqual({ id: null })
     for (const unreadable of ['{', JSON.stringify({ schema: 2, active: ID_A, hubs: {} }), JSON.stringify({ schema: 1, active: ID_A, hubs: { [ID_A]: entry({ device: 'bad' }) } })]) {
       writeStore(h.filePath, unreadable)
-      expect(await h.connect.storedHubId(), unreadable).toBeNull()
+      expect(h.connect.storedHubIdSync(), unreadable).toBeNull()
     }
-    const fsImpl = { ...(await import('node:fs/promises')).default, open: async () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }) } }
-    expect(await harness({ fsImpl }).connect.storedHubId()).toBeNull()
+    // a file others may read is not this Mac's pairing
+    writeStore(h.filePath, { schema: 1, active: ID_A, hubs: { [ID_A]: entry() } })
+    chmodSync(h.filePath, 0o644)
+    expect(h.connect.storedHubIdSync()).toBeNull()
     expect(h.safeStorage.calls).toEqual({ encrypt: 0, decrypt: 0 })
     expect(h.fetch.calls).toHaveLength(0)
   })
@@ -978,7 +981,20 @@ describe('storedHubId', () => {
     const h = harness()
     writeStore(h.filePath, { schema: 1, active: ID_A, hubs: { [ID_A]: entry() } })
     expect(await h.connect.forget(ID_A)).toEqual({ ok: true })
-    expect(await h.connect.storedHubId()).toEqual({ id: null })
+    expect(h.connect.storedHubIdSync()).toEqual({ id: null })
+  })
+})
+
+// PR 3b, ruling 1: each join records the pairing it was made under, as an id of this file's location
+describe('pairing', () => {
+  it('is a short hash of the pairing file\'s path: the same for one path, another for another, never the path', () => {
+    const one = harness()
+    const again = harness({ filePath: one.filePath })
+    const other = harness()
+    expect(one.connect.pairing).toMatch(/^[0-9a-f]{16}$/)
+    expect(again.connect.pairing).toBe(one.connect.pairing)
+    expect(other.connect.pairing).not.toBe(one.connect.pairing)
+    expect(one.connect.pairing).not.toContain('rc-')
   })
 })
 

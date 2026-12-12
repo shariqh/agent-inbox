@@ -3292,7 +3292,7 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   it('Stop blocks for this session\'s answered, unseen ask, and stops once its pending saw it', async () => {
     const { env, dbPath } = freshEnv()
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
     recordSharedAsk(db, KEY, 'garden', 'mcp-1')
     expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
@@ -3309,7 +3309,7 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   it('Stop does not block for another session\'s answered ask', async () => {
     const { env, dbPath } = freshEnv()
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
     recordSharedAsk(db, KEY, 'garden', 'mcp-other')
     answered(db, KEY)
@@ -3320,7 +3320,7 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   it('the watcher wakes when the app marks this session\'s ask answered after it armed', async () => {
     const { env, dbPath } = freshEnv(fast)
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
     recordSharedAsk(db, KEY, 'garden', 'mcp-1')
     const running = runHook(['watch'], ev(), env)
@@ -3336,7 +3336,7 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   it('the watcher wakes at once for an answer already waiting, and never for another session\'s', async () => {
     const { env, dbPath } = freshEnv(brief)
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
     recordSharedAsk(db, KEY, 'garden', 'mcp-other')
     const other = runHook(['watch'], ev(), env)

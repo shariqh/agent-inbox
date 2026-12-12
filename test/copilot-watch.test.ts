@@ -1073,7 +1073,7 @@ describe('watch-cli --shared <key> <db>', () => {
   const setup = () => {
     const dbPath = join(scratchDir('shared-watch-cli-'), 'inbox.db')
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     return { db, dbPath }
   }
   const later = () => new Date(Date.now() + 60_000).toISOString()

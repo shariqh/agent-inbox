@@ -25,6 +25,9 @@ const MARKER = { 'x-agent-inbox-remote-boundary': 'tailnet-v1', 'content-type': 
 const A = 'item:11111111-2222-4333-8444-555555555555'
 const B = 'row:33333333-2222-4333-8444-555555555555:2'
 const C = 'item:22222222-2222-4333-8444-555555555555'
+// the pairing this app's joins were made under (remoteConnect.pairing), and another app instance's
+const PAIRING = '0123456789abcdef'
+const OTHER_PAIRING = 'fedcba9876543210'
 
 interface Sent { url: string; init: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal } }
 interface Timer { fn: () => void; ms: number; at: number; cleared: boolean; fired: boolean }
@@ -64,6 +67,7 @@ const record = (key: string, project = 'garden', ago = 60_000) => insertSharedAs
 
 function make(options: Record<string, unknown> = {}) {
   watch = createSharedAsksWatch({
+    pairing: PAIRING,
     connect: () => fakeConnect,
     local: () => ({
       ...local,
@@ -111,7 +115,7 @@ beforeEach(() => {
   dbPath = join(scratchDir('ai-'), 'inbox.db')
   db = openDb(dbPath)
   local = openSharedLocal(dbPath)
-  joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+  joinProject(db, 'garden', HUB, 'studio', 'garden-hub', PAIRING)
   sent = []
   answers = []
   lines = []
@@ -187,7 +191,7 @@ describe('reading the hub\'s list', () => {
     make().sync(connection)
     await advance(120_000)
     // an ask of a project joined to another hub, and one of a project no longer joined
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     record(A, 'shed')
     record(B, 'pond')
     await advance(120_000)
@@ -342,7 +346,9 @@ describe('leaving', () => {
   })
 
   it('forgetHub drops the removed hub\'s joins and closes their asks, and the hub is read no more', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    // PR 3b, ruling 1: another app instance's join to the same hub is its own
+    joinProject(db, 'pond', HUB, 'studio', 'pond', OTHER_PAIRING)
     record(A)
     record(B, 'shed')
     answers.push(list([A, false]))
@@ -354,73 +360,105 @@ describe('leaving', () => {
     expect(joinedProject(db, 'shed')).not.toBeNull()
     expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
     expect(sharedAsk(db, B)?.closed_at).toBeNull()
+    expect(joinedProject(db, 'pond')).not.toBeNull()
     await advance(60_000)
     expect(sent).toHaveLength(1)
+  })
+
+  it('forgetHub drops nothing without a pairing id', () => {
+    make({ pairing: undefined })
+    expect(watch!.forgetHub(HUB)).toBe(0)
+    expect(joinedProject(db, 'garden')).not.toBeNull()
   })
 })
 
 // final review of PR 3, finding 7: joins left behind by a quit between a forget's file write and onForget, or
 // by a connect that failed after its write, are dropped at start and on each connection change. The stored
-// hub comes from the pairing file (remoteConnect.storedHubId), never the connection alone.
+// hub comes from the pairing file (remoteConnect.storedHubIdSync), never the connection alone.
+// PR 3b, rulings 1 and 2: only the joins of this app's pairing are swept, and the sweep is synchronous: the
+// file is read and the joins dropped in one call, so a join written to a newly stored hub cannot fall between.
 describe('the stranded joins sweep', () => {
   const stored = (answer: { id: string | null } | null | Error) => ({
-    storedHub: async () => {
+    storedHub: () => {
       if (answer instanceof Error) throw answer
       return answer
     },
   })
 
-  it('drops at start a join to a hub the file no longer holds, and closes its asks', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+  it('drops at start a join to a hub the file no longer holds, and closes its asks, before sync returns', () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     record(A, 'shed')
     // the file holds HUB: the join to OTHER_HUB was left behind
     make(stored({ id: HUB })).sync(connection)
-    await settle()
+    // no await: the sweep ran inside sync
     expect(joinedProject(db, 'shed')).toBeNull()
     expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
     expect(joinedProject(db, 'garden')).not.toBeNull()
   })
 
-  it('drops every join when the file holds no hub, whatever the connection says', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+  it('drops every join of this pairing when the file holds no hub, whatever the connection says', () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     make(stored({ id: null })).sync(connection)
-    await settle()
     expect(joinedProject(db, 'garden')).toBeNull()
     expect(joinedProject(db, 'shed')).toBeNull()
   })
 
-  it('drops nothing when the file cannot be read, or the read fails', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
-    make(stored(null)).sync(connection)
-    await settle()
-    watch!.stop()
-    make(stored(new Error('locked'))).sync({ mode: 'local' })
-    await settle()
-    watch!.stop()
-    make(stored({ id: 'not-a-hub' } as never)).sync({ mode: 'local' })
-    await settle()
+  // the bug: a second app instance with its own userData read "no hub stored" and dropped the real app's joins
+  it('never drops a join made under another pairing, or one with no pairing', () => {
+    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond', OTHER_PAIRING)
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    db.prepare(`UPDATE joined_projects SET pairing = NULL WHERE project = 'shed'`).run()
+    record(A, 'pond')
+    make(stored({ id: null })).sync({ mode: 'local' })
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinedProject(db, 'pond')).not.toBeNull()
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(sharedAsk(db, A)?.closed_at).toBeNull()
+  })
+
+  it('sweeps nothing without a pairing id', () => {
+    make({ ...stored({ id: null }), pairing: 'not-a-pairing' }).sync({ mode: 'local' })
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+  })
+
+  it('drops nothing when the file cannot be read, the read throws, or it answers something else', () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    for (const answer of [stored(null), stored(new Error('locked')), stored({ id: 'not-a-hub' } as never),
+      // an older, asynchronous reader: a promise is not the file's answer
+      { storedHub: async () => ({ id: null }) }]) {
+      make(answer).sync({ mode: 'local' })
+      watch!.stop()
+    }
     expect(joinedProject(db, 'garden')).not.toBeNull()
     expect(joinedProject(db, 'shed')).not.toBeNull()
   })
 
-  it('sweeps again on each connection change, this Mac\'s own Inbox included', async () => {
+  it('sweeps again on each connection change, this Mac\'s own Inbox included', () => {
     let file: { id: string | null } = { id: HUB }
-    make({ storedHub: async () => file }).sync(connection)
-    await settle()
+    make({ storedHub: () => file }).sync(connection)
     expect(joinedProject(db, 'garden')).not.toBeNull()
     // a connect to another hub wrote the file, then failed: the connection is back on this Mac
     file = { id: OTHER_HUB }
     watch!.sync({ mode: 'local' })
-    await settle()
     expect(joinedProject(db, 'garden')).toBeNull()
   })
 
-  it('a stopped watch sweeps nothing', async () => {
-    let release: (value: { id: string | null }) => void = () => {}
-    make({ storedHub: () => new Promise((resolve) => { release = resolve }) }).sync(connection)
+  it('a join written to the newly stored hub right after a sync is kept by the next sync', () => {
+    let file: { id: string | null } = { id: HUB }
+    make({ storedHub: () => file }).sync(connection)
+    // the friend connects to OTHER_HUB and joins one of its projects
+    file = { id: OTHER_HUB }
+    watch!.sync({ mode: 'hub', id: OTHER_HUB, state: 'retrying' })
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    watch!.sync({ mode: 'hub', id: OTHER_HUB, state: 'online' })
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(joinedProject(db, 'garden')).toBeNull()
+  })
+
+  it('a stopped watch sweeps nothing', () => {
+    make({ storedHub: () => ({ id: OTHER_HUB }) })
     watch!.stop()
-    release({ id: OTHER_HUB })
-    await settle()
+    watch!.sync(connection)
     expect(joinedProject(db, 'garden')).not.toBeNull()
   })
 })
@@ -440,7 +478,8 @@ describe('electron/main.cjs wires the watch (source)', () => {
     expect(main.indexOf('  startSharedAsksWatch()')).toBeGreaterThan(main.indexOf('  startRemoteConnect(win)\n'))
     const start = between('function startSharedAsksWatch() {', '\n}\n')
     expect(start).toContain('local: sharedLocalOps,')
-    expect(start).toContain('storedHub: () => remoteConnect.storedHubId(),')
+    expect(start).toContain('storedHub: () => remoteConnect.storedHubIdSync(),')
+    expect(start).toContain('pairing: remoteConnect.pairing,')
     expect(start).toContain('remoteConnect.onConnection((connection) => sharedAsksWatch?.sync(connection))')
     expect(start).toContain('sharedAsksWatch.sync(remoteConnect.connection())')
     // the database main reads the joins on is the viewer's own

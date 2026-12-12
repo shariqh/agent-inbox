@@ -513,19 +513,28 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
   online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
   gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
-  joins go and their open asks close. So does a connect that replaces the stored hub with another (the
+  joins made under this app's pairing go and their open asks close. So does a connect that replaces the stored hub with another (the
   file holds one hub, so the old one is forgotten): the stored hub's id is read before the connect, and
   once it succeeds with a different id, `onForget(old id)` runs, after the file write as on a forget. A
   connect that fails after its write (the new hub forgotten or changed during its probe) is decided by the
   file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
   forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
   keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
+- **Joins belong to one pairing (PR 3b).** Each join records `pairing`, `remoteConnect.pairing`: 16 hex
+  characters of a SHA-256 of the pairing file's absolute path, never the path (it holds a user name). The
+  pairing file is under Electron's userData while the database defaults to `~/.agent-inbox/inbox.db`, so
+  a second app instance with another userData (a dev or proof run) shares the database with its own
+  pairing. The sweep, `leaveHub` and `forgetHub` touch only this pairing's joins; a join with no pairing
+  (a table made before the column) is never swept.
 - **Stranded joins.** A quit between a forget's file write and its `onForget`, or a connect that fails
   after its write, could still leave joins to a hub the file no longer holds. So at start and on every
-  connection change the watch reads the pairing file's active hub through `remoteConnect.storedHubId()`
+  connection change the watch reads the pairing file's active hub through `remoteConnect.storedHubIdSync()`
   (`{ id }`, id null when none is stored, null when the file cannot be read; never the connection state
-  alone) and calls `leaveHub` for every joined hub that is not it (`joinedHubs()`). A file that cannot be
-  read drops nothing. One sweep runs at a time; a change during one runs one more after it.
+  alone) and runs one `DELETE … WHERE pairing = ? AND hub IS NOT ?` (`sweepJoins`), closing those joins'
+  open asks in the same transaction. Both are synchronous in main, the only writer of joins, so a join
+  written to a newly stored hub cannot fall between the read and the delete. Every write of the file is
+  an atomic rename, so the read sees it before or after a write in flight. A file that cannot be read
+  drops nothing.
 - **Wiring in main (pinned by source tests).** The watch starts after the viewer has loaded (so its
   database exists) and after `startRemoteConnect`; `will-quit` stops it before main's database connection
   closes; `onForget`, which the forget and replace paths both call, calls `forgetHub`; a wake's `kick`

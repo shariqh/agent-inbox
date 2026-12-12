@@ -20,7 +20,11 @@
 // and dropping a removed hub's joins (leaveHub). At start and on each connection change it drops the joins
 // of every hub the pairing file no longer holds (`storedHub()`, read from the file through remote-connect):
 // a quit between a forget's file write and its onForget, or a connect that failed after its write, leaves
-// them behind otherwise. A file that cannot be read drops nothing. Policy only: the connection, the database and the timers
+// them behind otherwise. A file that cannot be read drops nothing. Only the joins made under this app's
+// pairing (`pairing`, a hash of its pairing file's path) are ever dropped: another app instance with its own
+// userData shares the database (PR 3b, ruling 1). The sweep is synchronous, the file read and the joins
+// dropped in one turn of main, the only writer of joins, so no join can be written in between (ruling 2).
+// Policy only: the connection, the database and the timers
 // are injected, so test/shared-asks-watch.test.ts runs no Electron and no network.
 const { waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
@@ -34,6 +38,7 @@ const FETCH_TIMEOUT_MS = 15_000
 // the keys of the hub's GET /api/shared/asks (src/store.ts listPersonAsks; src/shared-client.ts SHARED_ASK_KEY)
 const ASK_KEY = /^(?:item:[0-9A-Za-z-]{1,64}|row:[0-9A-Za-z-]{1,64}:[1-9][0-9]{0,9})$/
 const HUB_ID = /^[0-9a-f]{8}$/
+const PAIRING = /^[0-9a-f]{16}$/
 
 const SHARED_ASKS_WORDS = Object.freeze({
   unreachable: 'shared asks: the other Mac could not be reached',
@@ -68,6 +73,7 @@ const statusCode = (status) => (Number.isSafeInteger(status) && status >= 100 &&
  */
 function createSharedAsksWatch(options) {
   const now = options.now ?? Date.now
+  const pairing = typeof options.pairing === 'string' && PAIRING.test(options.pairing) ? options.pairing : null
   const timers = { setTimeout: options.setTimeout ?? setTimeout, clearTimeout: options.clearTimeout ?? clearTimeout }
   let watched = null
   let stopped = false
@@ -166,49 +172,25 @@ function createSharedAsksWatch(options) {
     return { ok: true }
   }
 
-  // the sweep in flight, and whether a change came while it ran
-  let sweeping = null
-  let sweepAgain = false
-
-  /** Drops the joins of every hub the pairing file does not hold; nothing when it cannot be read. */
-  async function sweepOnce() {
-    if (typeof options.storedHub !== 'function') return
+  /** Drops this pairing's joins to every hub the pairing file does not hold; nothing when it cannot be read. */
+  function sweep() {
+    if (stopped || pairing === null || typeof options.storedHub !== 'function') return
     let stored
     try {
-      stored = await options.storedHub()
+      stored = options.storedHub()
     } catch {
       return
     }
-    if (stopped || !isObject(stored)) return
+    // a promise is not the file's answer (its `id` is undefined): only a synchronous read keeps a join's write out of the gap
+    if (!isObject(stored)) return
     const keep = stored.id
     if (keep !== null && (typeof keep !== 'string' || !HUB_ID.test(keep))) return
-    let hubs
     try {
-      hubs = options.local().joinedHubs()
+      options.local().sweepJoins(pairing, keep)
     } catch {
       log(SHARED_ASKS_WORDS.database)
-      return
     }
-    if (!Array.isArray(hubs)) return
-    for (const hub of hubs) {
-      if (typeof hub === 'string' && hub !== keep) forgetHub(hub)
-    }
-  }
-
-  /** One sweep at a time: a change during one runs one more after it. */
-  function sweep() {
-    if (sweeping !== null) {
-      sweepAgain = true
-      return
-    }
-    sweeping = (async () => {
-      do {
-        sweepAgain = false
-        await sweepOnce()
-      } while (sweepAgain && !stopped)
-    })().catch(() => {}).finally(() => {
-      sweeping = null
-    })
+    known = null
   }
 
   function drop() {
@@ -288,8 +270,9 @@ function createSharedAsksWatch(options) {
   /** The hub `id` was removed: its joins go and their open asks close. How many projects were joined to it. */
   function forgetHub(id) {
     let dropped = 0
+    if (pairing === null) return 0
     try {
-      dropped = options.local().leaveHub(id)
+      dropped = options.local().leaveHub(pairing, id)
     } catch {
       log(SHARED_ASKS_WORDS.database)
     }

@@ -11,7 +11,7 @@
 import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
-  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks, listJoinedHubs,
+  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks,
   markSharedAsksSeen, openDb, putJoinedProject,
 } from './store.js'
 
@@ -19,6 +19,8 @@ export interface JoinedProject { project: string; hub: string; hubLabel: string;
 
 // the connection's id for a hub (electron/remote-connect-rules.cjs HUB_ID)
 const HUB_ID = /^[0-9a-f]{8}$/
+// the pairing a join is made under: a hash of the app's pairing-file location (electron/remote-connect.cjs `pairing`)
+const PAIRING = /^[0-9a-f]{16}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 const PROJECT_MAX = 254
 const LABEL_MAX = 40
@@ -35,10 +37,15 @@ const line = (value: unknown, max: number): value is string =>
 const projectName = (value: unknown): value is string => line(value, PROJECT_MAX) && !isReservedProject(value)
 const now = (): string => new Date().toISOString()
 
-/** Joins this Mac's `project` to `hubProject` on hub `hub`; false, and nothing written, for a value that is not one. */
-export function joinProject(db: Database.Database, project: string, hub: string, hubLabel: string, hubProject: string): boolean {
-  if (!projectName(project) || !projectName(hubProject) || typeof hub !== 'string' || !HUB_ID.test(hub) || !line(hubLabel, LABEL_MAX)) return false
-  putJoinedProject(db, { project, hub, hub_label: hubLabel, hub_project: hubProject, joined_at: now() })
+const id = (value: unknown, rule: RegExp): value is string => typeof value === 'string' && rule.test(value)
+
+/**
+ * Joins this Mac's `project` to `hubProject` on hub `hub`, under the app's pairing `pairing`; false, and nothing
+ * written, for a value that is not one.
+ */
+export function joinProject(db: Database.Database, project: string, hub: string, hubLabel: string, hubProject: string, pairing: string): boolean {
+  if (!projectName(project) || !projectName(hubProject) || !id(hub, HUB_ID) || !line(hubLabel, LABEL_MAX) || !id(pairing, PAIRING)) return false
+  putJoinedProject(db, { project, hub, hub_label: hubLabel, hub_project: hubProject, joined_at: now(), pairing })
   return true
 }
 
@@ -48,15 +55,19 @@ export function leaveProject(db: Database.Database, project: string): boolean {
   return dropJoinedProjects(db, { project }, now()) > 0
 }
 
-/** Leaves every project joined to hub `hub` (disconnected or removed), closing their open asks; how many were joined. */
-export function leaveHub(db: Database.Database, hub: string): number {
-  if (typeof hub !== 'string' || !HUB_ID.test(hub)) return 0
-  return dropJoinedProjects(db, { hub }, now())
+/** Leaves every project joined to hub `hub` under pairing `pairing` (the hub was removed), closing their open asks; how many were joined. */
+export function leaveHub(db: Database.Database, pairing: string, hub: string): number {
+  return id(pairing, PAIRING) && id(hub, HUB_ID) ? dropJoinedProjects(db, { pairing, hub }, now()) : 0
 }
 
-/** The hubs this Mac's projects are joined to, each once (main drops those the pairing file no longer holds). */
-export function joinedHubs(db: Database.Database): string[] {
-  return listJoinedHubs(db).filter((hub) => HUB_ID.test(hub))
+/**
+ * Leaves every project joined under pairing `pairing` to a hub other than `keep`, the one its pairing file holds
+ * (every one when null), closing their open asks; how many were joined. Another pairing's joins, and joins with
+ * none, are never touched.
+ */
+export function sweepJoins(db: Database.Database, pairing: string, keep: string | null): number {
+  if (!id(pairing, PAIRING) || (keep !== null && !id(keep, HUB_ID))) return 0
+  return dropJoinedProjects(db, { pairing, except: keep }, now())
 }
 
 /** The join of this Mac's `project`, or null. */
@@ -124,8 +135,8 @@ export interface SharedLocal {
   hasOpenAsks(hub: string): boolean
   markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): { answered: number; closed: number }
   leaveProject(project: string): boolean
-  leaveHub(hub: string): number
-  joinedHubs(): string[]
+  leaveHub(pairing: string, hub: string): number
+  sweepJoins(pairing: string, keep: string | null): number
   close(): void
 }
 
@@ -140,8 +151,8 @@ export function openSharedLocal(path: string): SharedLocal {
     hasOpenAsks: (hub) => hasOpenSharedAsks(db, hub),
     markAsks: (hub, asks, options) => markSharedAsks(db, hub, asks, options),
     leaveProject: (project) => leaveProject(db, project),
-    leaveHub: (hub) => leaveHub(db, hub),
-    joinedHubs: () => joinedHubs(db),
+    leaveHub: (pairing, hub) => leaveHub(db, pairing, hub),
+    sweepJoins: (pairing, keep) => sweepJoins(db, pairing, keep),
     close: () => db.close(),
   }
 }

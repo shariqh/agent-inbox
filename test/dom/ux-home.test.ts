@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { installAgentsHome } from '../../public/agents-home.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, pollTick, row, rows,
+  advanceClock, answerInput, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
   searchFor, sendButton, settle, setViewport, showInbox, T0, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -745,5 +745,68 @@ describe('the stylesheet (step 4)', () => {
     expect(css).not.toMatch(/#needsYou(List)?\s*\{[^}]*min-height/)
     // an empty kicker draws nothing: its own display would beat the UA's [hidden]
     expect(css).toContain('.page-kicker[hidden] { display: none; }')
+  })
+})
+
+// Shared project (#701), task 4.1: a card names whose it is, and the owner's Mac does not know
+// the friend's sessions, so a friend's card says nothing about one.
+describe('whose card (task 4.1)', () => {
+  it('names "Friend · Claude Code" on the friend\'s card with no session state, and "You" on the owner\'s beside it', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = question(db, 'Which seeds?', { project: 'garden', agent: 'claude-code', stream: `${friend}/main`, session: `${friend}/s1`, person: friend })
+    const mine = question(db, 'Which pots?', { project: 'garden', agent: 'claude-code', session: 'gone' })
+    await bootApp(db)
+    await showInbox()
+    const who = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-who')
+    expect(who(theirs)?.textContent).toBe('Friend · Claude Code')
+    expect(who(theirs)?.querySelector('b')?.textContent).toBe('Friend')
+    expect(who(mine)?.textContent).toBe('You · Claude Code')
+    expect(row(theirs)?.querySelector('.nrow-session')).toBeNull()
+    expect(row(mine)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
+    click(row(theirs))
+    await settle()
+    expect(row(theirs)?.querySelector('.nrow-card-session')).toBeNull()
+    expect(row(theirs)?.querySelector('.card-meta')?.textContent).toBe('garden · Friend · Claude Code · main')
+  })
+
+  it('puts the person first on Find\'s origin line, and leaves an owner-only card\'s line as it was', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    // a note opens in place on Find; an open question opens on Home
+    const theirs = question(db, 'Sowed the seeds', { kind: 'note', project: 'garden', agent: 'claude-code', stream: `${friend}/main`, person: friend })
+    const own = question(db, 'Coiled the hose', { kind: 'note' })
+    await bootApp(db)
+    const origin = async (id: string, query: string) => (await openOnFind(id, query)).querySelector<HTMLElement>('.find-row-origin')!
+    const line = await origin(theirs, 'seeds')
+    expect(line.textContent).toBe('Friend · Claude Code · main')
+    expect(line.querySelector('b')?.textContent).toBe('Friend')
+    expect((await origin(own, 'hose')).innerHTML).toBe('copilot · main')
+  })
+
+  it('reads the names again when a friend it has no name for arrives after the page loaded', async () => {
+    db = freshDb()
+    question(db, 'Which pots?', { project: 'garden', agent: 'claude-code' })
+    await bootApp(db)
+    await showInbox()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = question(db, 'Which seeds?', { project: 'garden', agent: 'claude-code', stream: `${friend}/main`, person: friend })
+    await pollTick()
+    await settle()
+    await pollTick()
+    await settle()
+    expect(row(theirs)?.querySelector('.nrow-who')?.textContent).toBe('Friend · Claude Code')
+  })
+
+  it('draws an owner-only project as it did: no person, and its session state', async () => {
+    db = freshDb()
+    const own = question(db, 'Ended one', { session: 'gone' })
+    await bootApp(db)
+    await showInbox()
+    expect(row(own)?.querySelector('.nrow-who')).toBeNull()
+    expect(row(own)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
+    click(row(own))
+    await settle()
+    expect(row(own)?.querySelector('.card-meta')?.textContent).toBe('atlas · copilot · main')
   })
 })

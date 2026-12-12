@@ -15,7 +15,7 @@ import {
   closeProject, reopenProject, closedProjects, readSnapshotState, listIssueEntities, listIssueSnapshots,
   listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
-  forgetLaunch, NotYoursError, upsertPerson,
+  forgetLaunch, NotYoursError, upsertPerson, listPeople,
   answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
 } from './store.js'
 import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
@@ -567,6 +567,8 @@ interface AgentVersion {
   /** #617 — this viewer's own machine (the short host name, or AGENT_INBOX_MACHINE), only when it is a valid name */
   machine?: string
   mesh?: { agents: number }
+  /** shared project: the other people's display names by person id, only when the hub knows one */
+  names?: Record<string, string>
 }
 
 type HostVersion = Pick<HostRegistration, 'kind' | 'version'>
@@ -1162,8 +1164,11 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const hosts = { claude: hostVersion(registered.claude), copilot: hostVersion(registered.copilot), opencode: hostVersion(registered.opencode) }
     const meshKey = opts.mesh?.version()
     const mesh = meshKey ? { mesh: meshKey } : {}
+    // Shared project: the names the page draws on a friend's cards and steps; ids only, never a login
+    const named = listPeople(db).filter((person): person is { id: string; name: string } => person.name !== null)
+    const names = named.length ? { names: Object.fromEntries(named.map((person) => [person.id, person.name])) } : {}
     if (baked?.schema !== 2) {
-      return c.json({ current: AGENT_INBOX_VERSION, mode: 'dev', runtimeInstalled: null, updatable: false, hosts, ...where, ...mesh } satisfies AgentVersion)
+      return c.json({ current: AGENT_INBOX_VERSION, mode: 'dev', runtimeInstalled: null, updatable: false, hosts, ...where, ...mesh, ...names } satisfies AgentVersion)
     }
     const lookup = releaseRuntime(baked)
     return c.json({
@@ -1174,6 +1179,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
       hosts,
       ...where,
       ...mesh,
+      ...names,
     } satisfies AgentVersion)
   })
 

@@ -6,7 +6,7 @@
 // synthetic: garden and kitchen, someone's made-up files.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { archiveBoard, getItem, insertItem, listBoards, markRowHandled, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { bootApp, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
@@ -226,5 +226,44 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} shows`).toBe(false)
     }
+  })
+})
+
+// Shared project (#701), task 4.1: on the friend's page "You" is the friend, and the owner goes
+// by the name they set; the owner's approval is the owner's to give.
+describe('the friend\'s page names whose each thing is (task 4.1)', () => {
+  it('draws "You" on the friend\'s own step and the owner\'s name on the owner\'s, and shares the plan with the owner', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    setOwnerName(db, 'Sam')
+    upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [
+      { label: 'Write the descriptions', status: 'partial' }, { label: 'Check the prices', status: 'partial' },
+    ] } as never)
+    db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'Check the prices'`).run(friend)
+    const b = getBoard(db, 'garden', 'Seed catalogue')!
+    await boot(db, ['garden'])
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector(`#boards [data-card-id="${b.id}"] > summary`))
+    await settle()
+    const who = (label: string) => document.querySelector(`#boards tr.board-row[data-row-id="${b.rows.find((r) => r.label === label)!.id}"] .row-who`)
+    expect(who('Check the prices')?.textContent).toBe('You · Claude Code')
+    expect(who('Write the descriptions')?.textContent).toBe('Sam · Claude Code')
+    expect(document.querySelector(`#boards [data-card-id="${b.id}"] > .board-meta`)?.textContent).toContain('shared with Sam')
+  })
+
+  it('shows the owner\'s approval waiting for the owner, with no answers, and a card in a project with only the owner\'s things names the owner too', async () => {
+    db = freshDb()
+    upsertPerson(db, 'friend@example.com', 'Friend')
+    const ask = insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Approve the prices?', action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    await boot(db, ['garden'])
+    expect(row(ask)?.querySelector('.nrow-who')?.textContent).toBe('the owner · Claude Code')
+    expect(row(ask)?.querySelector('.star-btn')).toBeNull()
+    click(row(ask))
+    await settle()
+    const card = row(ask)!
+    expect(card.querySelector('.option button, .opt-pill, .reply-input')).toBeNull()
+    expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for the owner to approve')
   })
 })

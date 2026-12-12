@@ -79,6 +79,8 @@ export type Entry =
 export interface RowModel {
   kind: 'item' | 'row'
   id: string
+  /** shared project: whose card or step it is, a person id; null is the hub's owner */
+  person: string | null
   project: string
   projectLabel: string
   stream: string

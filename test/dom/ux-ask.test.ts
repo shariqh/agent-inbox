@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { advanceBoardRow, getBoard, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
+import { advanceBoardRow, annotateBoardRow, getBoard, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
   answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
@@ -584,5 +584,74 @@ describe('a friend\'s card shows paths as plain text', () => {
       expect(history.textContent, id).toContain(KEY)
       expect(history.querySelectorAll('[data-link-path]').length > 0, id).toBe(linked)
     }
+  })
+})
+
+// Shared project (#701), task 4.1: an approval is its asker's person's to give (the server's
+// approval rule), and an answer says who gave it when someone else did.
+describe('whose approval, and who answered (task 4.1)', () => {
+  const GARDEN = { project: 'garden', stream: 'main', agent: 'claude-code' } as const
+  const approval = (d: Database.Database, person: string | null, title: string) => insertItem(d, {
+    ...GARDEN, ...(person ? { stream: `${person}/main`, person } : {}), kind: 'question', title, action_owner: 'approval',
+    options: [{ label: 'Approve', recommended: true, detail: 'Publish the prices.' }, { label: 'Hold' }],
+  })
+
+  it('the friend\'s approval has no .option button, box, Note or star on the owner\'s page, and says who it waits for', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = approval(db, friend, 'Approve the prices?')
+    const mine = approval(db, null, 'Approve the photos?')
+    await bootApp(db)
+    await showInbox()
+    expect(row(theirs)!.querySelector('.star-btn')).toBeNull()
+    expect(row(mine)!.querySelector('.star-btn')).not.toBeNull()
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    expect(card.querySelector('.option button, .opt-pill')).toBeNull()
+    expect(card.querySelector('.reply-input, [data-note-item]')).toBeNull()
+    const waiting = card.querySelector<HTMLElement>('.not-yours')!
+    expect(waiting.textContent).toContain('Waiting for Friend to approve')
+    expect(waiting.textContent).toContain('Approve')
+    expect(waiting.textContent).toContain('Publish the prices.')
+    // the owner's own approval in the same project keeps its answers
+    click(row(mine))
+    await settle()
+    expect(row(mine)!.querySelectorAll('.option button.opt-pill')).toHaveLength(2)
+    expect(row(mine)!.querySelector('.not-yours')).toBeNull()
+  })
+
+  it('says "Friend answered" over the friend\'s answer, and keeps "You answered" for the owner\'s', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = insertItem(db, { ...GARDEN, stream: `${friend}/main`, person: friend, kind: 'question', title: 'Which seeds?', action_owner: 'decision' })
+    const mine = insertItem(db, { ...GARDEN, kind: 'question', title: 'Which pots?', action_owner: 'decision' })
+    replyItem(db, theirs, 'Tomatoes', undefined, 'answer', undefined, undefined, friend)
+    replyItem(db, mine, 'Clay', undefined, 'answer')
+    await bootApp(db)
+    await showInbox()
+    for (const [id, label] of [[theirs, 'Friend answered'], [mine, 'You answered:']] as const) {
+      click(row(id))
+      await settle()
+      expect(row(id)!.querySelector('.reply-block')?.textContent, id).toContain(label)
+    }
+  })
+
+  it('says "Friend answered" over the friend\'s answer on a step of the owner\'s plan', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    upsertBoard(db, { ...GARDEN, title: 'Seed catalogue', rows: [
+      { label: 'Pick the seeds', status: 'blocked', note: 'Pick.', next_step: 'Pick the seeds', action_owner: 'decision' },
+    ] })
+    const step = getBoard(db, 'garden', 'Seed catalogue')!.rows[0]!
+    db.prepare(`UPDATE board_rows SET person = ? WHERE id = ?`).run(friend, step.id)
+    annotateBoardRow(db, step.id, 'Tomatoes', 'answer', undefined, undefined, friend)
+    await bootApp(db)
+    await showInbox()
+    click(row(step.id))
+    await settle()
+    const said = row(step.id)!.querySelector('.annotation')
+    expect(said?.textContent).toContain('Friend answered')
+    expect(said?.textContent).toContain('Tomatoes')
   })
 })

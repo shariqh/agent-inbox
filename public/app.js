@@ -57,6 +57,10 @@ import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
 import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
 import { guestWriteAllowed, setGuestView } from '/guest-view.js'
+// shared project (#701): whose each card, plan and step is, and who answered
+import {
+  answeredBy, isMine, knowsName, namesPeople, othersApproval, ownStream, peopleOf, sharedProjects, sharedWith, whoAgentHtml, whoLabel,
+} from '/people.js'
 import { hubSharedFetch } from '/hub-shared-fetch.js'
 import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
@@ -3965,6 +3969,9 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
 // item's, a plan's stamp): "live · <branch>" while it is listed, else "session
 // ended". An ask naming no session has none.
 function askSessionToken(entry) {
+  // shared project: a card or step with a person is another person's (or, on a guest's page, its
+  // own), and this hub knows nothing of that person's sessions
+  if (entry.kind === 'row' ? entry.row?.person ?? entry.board?.person : entry.item?.person) return null
   const session = entry.kind === 'row' ? entry.board?.session : entry.item?.session
   if (!session) return null
   const row = activityRow(session)
@@ -5235,6 +5242,8 @@ function bindReplyEditor(editor, submit) {
 // (Snooze and Pin are on the
 // host).
 function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
+  // shared project: the step's own person alone may give its approval (the server's approval rule)
+  if (othersApproval(people(), r)) return othersApprovalEl(r, textContext(b, r))
   recoverMismatchedRenderedRowDraft(b, r)
   const wrap = document.createElement('div')
   wrap.className = 'row-answer'
@@ -5720,14 +5729,26 @@ function itemAnnotationHtml(receipt) {
 // One function, so the matrix, the accordion card and the triage card cannot
 // drift apart about what any of this means; and every branch is gated on the
 // field it describes, so no marker can be printed for a fact that is not there.
-function rowHumanStateHtml(r) {
+function rowHumanStateHtml(r, project) {
   const parts = []
   if (r.annotation || r.annotation_kind) {
     const label = responseLabel(r) || 'You answered'
-    parts.push(`<div class="annotation"><strong>${esc(label)}:</strong> ${esc(r.annotation ?? '')}${pickupMarkHtml(r.annotation_seen_at, r.annotation_seen_by)}</div>`)
+    parts.push(`<div class="annotation">${replyLabelHtml(project, r.annotation_by, r.annotation_kind, label)} ${esc(r.annotation ?? '')}${pickupMarkHtml(r.annotation_seen_at, r.annotation_seen_by)}</div>`)
   }
-  if (r.handled_at) parts.push(`<div class="annotation handled-mark">✓ You marked your part done ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
+  const handledBy = handledByLabel(project, r.handled_by)
+  if (r.handled_at) parts.push(`<div class="annotation handled-mark">✓ ${esc(handledBy ?? 'You marked your part done')} ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
   return parts.join('')
+}
+
+// Shared project: the label over an answer. Someone else's says who gave it, on its own line above
+// the words ("Friend answered"); the page's own keeps its words ("You answered:").
+function replyLabelHtml(project, by, kind, own) {
+  const theirs = showsPeople(project) ? answeredBy(people(by ?? null), by, kind) : null
+  return theirs === null ? `<strong>${esc(own)}:</strong>` : `<strong class="reply-by">${esc(theirs)}</strong>`
+}
+function handledByLabel(project, by) {
+  const view = people(by ?? null)
+  return showsPeople(project) && !isMine(view, by) ? `${whoLabel(view, by)} marked their part done` : null
 }
 
 function sourceOptions(entity, identity = entity) {
@@ -5746,13 +5767,16 @@ function sourceOptions(entity, identity = entity) {
 // the PR, issue and waits chips, then the tracking record.
 function cardDetailsHtml(entity, identity, key, presentation, { includeAsked = true } = {}) {
   const metadata = [identity.project, identity.agent, identity.stream].filter(Boolean)
+  // shared project: whose card or step, before its agent, where the page names people
+  const who = whoHtml(identity.project, entity.person, entity === identity ? identity.agent : entity.action_agent ?? identity.agent)
+  const meta = who === null ? metadata.map(esc).join(' · ') : [esc(identity.project), `<span class="card-who">${who}</span>`, esc(ownStream(identity))].filter(Boolean).join(' · ')
   return `<details class="card-context" data-context-key="${esc(key)}"${openContexts.has(key) ? ' open' : ''}>
     <summary class="card-context-label">Details</summary>
     ${actionWhyHtml(presentation, textContext(identity, entity))}
     ${cardSourcesHtml(entity, identity)}
     <div class="card-tracking-label">Original ${entity.label === undefined ? 'title' : 'label'}</div>
     <div class="card-original-title">${esc(presentation.originalTitle)}</div>
-    <div class="meta card-meta">${metadata.map(esc).join(' · ')}</div>
+    <div class="meta card-meta">${meta}</div>
     ${identity.title && entity.label !== undefined ? `<div class="meta">Plan · ${esc(identity.title)} <span class="board-id">#${esc(identity.id.slice(0, 6))}</span></div>` : ''}
     ${entity.next_step && entity.next_step !== presentation.headline ? `<div class="card-recorded-request"><span class="card-tracking-label">Recorded request</span>${renderStructuredText(entity.next_step, textContext(identity, entity))}</div>` : ''}
     ${entity.context ? `<div class="card-context-body">${renderStructuredText(entity.context, textContext(identity, entity))}</div>` : ''}
@@ -5899,7 +5923,7 @@ function rowPanelEl(b, r, readOnly = false) {
     ${cardOriginHtml(r, b)}
     ${actionBlocksHtml(presentation, textContext(b, r))}
     ${cardLinksHtml(r, b)}
-    ${rowHumanStateHtml(r)}
+    ${rowHumanStateHtml(r, b.project)}
     ${outcomeHtml(r.outcome, r.outcome_at, textContext(b, r))}
     ${rowWaitsHtml(r, b, Date.now(), { issues: issueView })}
     ${cardDetailsHtml(r, b, `row:${r.id}`, presentation)}`
@@ -5923,7 +5947,7 @@ function rowCardEl(b, r, onSaved, { includeAsked = true, header = true } = {}) {
     ${cardOriginHtml(r, b, { showProject: header })}
     ${actionBlocksHtml(presentation, textContext(b, r))}
     ${cardLinksHtml(r, b)}
-    ${rowHumanStateHtml(r)}
+    ${rowHumanStateHtml(r, b.project)}
     ${outcomeHtml(r.outcome, r.outcome_at, textContext(b, r))}
     ${cardDetailsHtml(r, b, `row:${r.id}`, presentation, { includeAsked })}`
   bindContextDisclosures(wrap)
@@ -7629,6 +7653,64 @@ function refreshLiveVersion() {
   return read
 }
 
+// ── shared project (#701): whose each thing is ───────────────────────────────
+// Who this page is and the names it knows come from the last /api/version (in frameInputs()).
+// A person id it has no name for once the boot's read is in reads the version again, once per id,
+// after the frame.
+const namesAsked = new Set()
+function people(person = null) {
+  const view = peopleOf(liveVersion)
+  if (person !== null && versionSettled && !knowsName(view, person) && !namesAsked.has(person)) {
+    namesAsked.add(person)
+    setTimeout(() => { refreshLiveVersion() }, 0)
+  }
+  return view
+}
+let sharedMemo = { data: null, projects: new Set() }
+/**
+ * Whether the page names people on `project`'s things: on a guest's page always, on the owner's only
+ * where another person has a card, plan, step or answer, so an owner-only project looks as it did.
+ */
+function showsPeople(project) {
+  if (lastData && sharedMemo.data !== lastData) {
+    sharedMemo = { data: lastData, projects: sharedProjects(allItems(lastData.g), [...lastData.boards, ...(lastData.archived ?? [])]) }
+  }
+  return namesPeople(people(), sharedMemo.projects, project)
+}
+/** "<b>Friend</b> · Claude Code" where the page names people on `project`; null where it does not. */
+function whoHtml(project, person, agent) {
+  return showsPeople(project) ? whoAgentHtml(people(person ?? null), person, agent) : null
+}
+/** An approval someone else must give, waiting on them: its answers as text, and nothing to press or type. */
+function othersApprovalEl(ask, ctx) {
+  const wrap = document.createElement('div')
+  wrap.className = `${ask.label === undefined ? 'options' : 'row-answer'} not-yours`
+  const waiting = document.createElement('p')
+  waiting.className = 'not-yours-wait'
+  waiting.textContent = `Waiting for ${whoLabel(people(ask.person ?? null), ask.person)} to approve`
+  const list = document.createElement('ul')
+  list.className = 'not-yours-options'
+  for (const o of optionOrder(ask.options)) {
+    const item = document.createElement('li')
+    const label = document.createElement('span')
+    label.className = 'not-yours-label'
+    label.textContent = o.label
+    item.appendChild(label)
+    if (o.detail) {
+      const detail = document.createElement('div')
+      detail.className = 'opt-detail'
+      detail.innerHTML = renderStructuredText(o.detail, ctx)
+      item.appendChild(detail)
+    }
+    list.appendChild(item)
+  }
+  wrap.appendChild(waiting)
+  if (list.childElementCount) wrap.appendChild(list)
+  // with no answer area of its own, the card's Resolve and Dismiss report here (#669)
+  wrap.appendChild(writeErrorEl(ask.id))
+  return wrap
+}
+
 // ── messages to a running session (#411, design §5) ─────────────────────────
 // One composer per session, in the Dashboard's session panel (#454: the Live
 // drawer that also held one is retired). The composer is
@@ -8848,7 +8930,9 @@ function needsRowEl(m, entry, nowMs) {
     ? `<button class="nrow-wake" title="Return to Needs you now">${m.later === 'pinned' || laterSection ? 'Back to inbox' : 'Wake now'}</button>`
     : ''
   const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(m.project)}">${esc(m.projectLabel)}</span>` : ''
-  const agentBit = m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
+  // shared project: whose card or step, then its agent, where the page names people
+  const who = whoHtml(m.project, m.person, entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent)
+  const agentBit = who !== null ? `<span class="nrow-who">${who}</span>` : m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
   const ownerBit = `<span class="nrow-owner owner-${esc(m.actionCategory)}">${esc(m.ownerLabel)}</span>`
   const changeBit = m.changeKind ? `<span class="nrow-change">${esc(m.changeKind)}</span>` : ''
   const session = askSessionToken(entry)
@@ -8935,7 +9019,8 @@ function needsRowEl(m, entry, nowMs) {
   })
   const slot = el.querySelector('.nrow-star')
   const staged = stagedStars.get(m.id)
-  const opt = m.kind === 'item' ? rowStarOption(m, entry.item) : null
+  // shared project: no one-tap answer to an approval only someone else may give
+  const opt = m.kind === 'item' && !othersApproval(people(), entry.item) ? rowStarOption(m, entry.item) : null
   if (staged) {
     el.classList.add('staged')
     const label = document.createElement('span')
@@ -9537,16 +9622,20 @@ function updateFindRow(el, row, nowMs) {
   }
   // the card is built only while the row is open, and rebuilt only when what it shows changed
   const it = row.entity
+  // shared project: whose card, and (only where the page names people) the names its answers use
+  const who = whoHtml(it.project, it.person, it.agent)
   const cardSignature = JSON.stringify([it, Boolean(itemNoteEditors[it.id]), itemNoteDrafts[it.id]?.pending ?? null,
-    itemNoteDrafts[it.id]?.error ?? null, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available()])
+    itemNoteDrafts[it.id]?.error ?? null, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(), who, who === null ? null : peopleOf(liveVersion)])
   if (body.dataset.signature !== cardSignature || !sameRead(body.findLinks, lastData.links) || !sameRead(body.findIssues, lastData.issues)
     || body.findShared !== lastData.sharedFiles) {
-    // agent and stream are no longer on the row: one quiet line above the card says them (agent text: textContent)
+    // agent and stream are no longer on the row: one quiet line above the card says them (agent text: textContent).
+    // Shared project: the person first, in bold, then the agent, as a card names them.
     const from = [it.agent, it.stream].filter(Boolean).join(' · ')
     const origin = document.createElement('p')
     origin.className = 'find-row-origin'
-    origin.textContent = from
-    origin.hidden = !from
+    if (who === null) origin.textContent = from
+    else origin.innerHTML = [who, esc(ownStream(it))].filter(Boolean).join(' · ')
+    origin.hidden = !from && who === null
     const parts = [origin, itemCardEl(it, { done: it.status !== 'open', header: false })]
     const problem = itemNoteDrafts[it.id]?.error
     if (problem) {
@@ -10581,7 +10670,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   if (section) el.dataset.section = section
   el.open = form !== 'closed'
   const brief = form === 'brief'
-  const stream = b.stream ? ` · ${esc(b.stream)}` : ''
+  const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
   const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts } = planStepStates(b, Date.now())
@@ -10603,7 +10692,9 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const meta = document.createElement('div')
   meta.className = 'board-meta'
   meta.hidden = brief
-  meta.innerHTML = `<span class="board-id" title="board id">#${esc(b.id.slice(0, 6))}</span> · <span>${esc(b.project)}${stream} · ${esc(b.agent)}</span> · <span class="prog-secondary">${p.secondary} weighted</span>`
+  // shared project: whom the plan is shared with, by name, where the page names people
+  const shared = showsPeople(b.project) ? sharedWith(people(), b) : ''
+  meta.innerHTML = `<span class="board-id" title="board id">#${esc(b.id.slice(0, 6))}</span> · <span>${esc(b.project)}${stream} · ${esc(b.agent)}</span>${shared ? ` · <span class="board-shared">${esc(shared)}</span>` : ''} · <span class="prog-secondary">${p.secondary} weighted</span>`
   if (hidden) {
     const hint = btn(`${hidden} done hidden — show`, () => {
       showDoneBoards.has(b.id) ? showDoneBoards.delete(b.id) : showDoneBoards.add(b.id)
@@ -10669,11 +10760,13 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     // linked to its own issue (#103) names it first, where a long note cannot hide it.
     // slice 2 §9.1: what the row waits on, after its issue chip
     const rowSrc = rowIssueChipsHtml(r, b, Date.now(), { issues: issueView }) + rowWaitsChipHtml(r, b, Date.now(), { issues: issueView })
+    // shared project (1-plan.png): whose step and its agent, at the right, in the note cell (no sixth column)
+    const who = whoHtml(b.project, r.person, r.action_agent ?? b.agent)
     tr.innerHTML = `
       <td class="row-num">${num}</td>
       <td class="row-glyph ${r.status} step-${mark.state}"><span class="step-mark" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.glyph}</span></td>
       <td class="row-label">${esc(r.label)}</td>
-      <td class="row-note">${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">✓${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
+      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">✓${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'
     const toggle = () => {
@@ -12249,6 +12342,8 @@ function optionPillHtml(option, surface = null) {
 // `surface: 'compact'`: the session panel's ask (#454), whose options start
 // alone and whose Compare toggle stacks the details; see rowAnswerEl.
 function answerEl(it, { surface = null } = {}) {
+  // shared project: the asker's person alone may give an approval (the server's approval rule)
+  if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)
@@ -12543,7 +12638,7 @@ function itemCardEl(it, {
     ${cardLinksHtml(it, it)}
     ${itemAnnotationHtml(s.annotationReceipt)}
     ${s.recWarning ? `<div class="rec-warning">Review: ${esc(s.recWarning)}</div>` : ''}
-    ${s.reply || it.reply_kind ? `<div class="reply-block"><strong>${esc(responseLabel(it) || 'You answered')}:</strong> ${esc(s.reply ?? '')}${it.reply_context ? `<div class="reply-context">Context: ${esc(it.reply_context)}</div>` : ''}${it.reply_source === 'agent' ? '<span class="reply-source">via chat</span>' : ''}${s.showPickup ? `<span class="pickup ${it.reply_seen_at ? 'picked' : 'awaiting'}"${it.reply_seen_at ? ' title="Delivery does not confirm the asking agent has resumed."' : ''}>${it.reply_seen_at ? 'Delivered to an agent' : 'Saved · waiting for delivery'}</span>` : ''}</div>` : ''}
+    ${s.reply || it.reply_kind ? `<div class="reply-block">${replyLabelHtml(it.project, it.reply_by, it.reply_kind, responseLabel(it) || 'You answered')} ${esc(s.reply ?? '')}${it.reply_context ? `<div class="reply-context">Context: ${esc(it.reply_context)}</div>` : ''}${it.reply_source === 'agent' ? '<span class="reply-source">via chat</span>' : ''}${s.showPickup ? `<span class="pickup ${it.reply_seen_at ? 'picked' : 'awaiting'}"${it.reply_seen_at ? ' title="Delivery does not confirm the asking agent has resumed."' : ''}>${it.reply_seen_at ? 'Delivered to an agent' : 'Saved · waiting for delivery'}</span>` : ''}</div>` : ''}
     ${outcomeHtml(s.outcome, it.outcome_at, textContext(it))}
     ${cardDetailsHtml(it, it, `item:${it.id}`, presentation, { includeAsked })}`
   // issue #612: a hand-off's title names the finished work; agent text, so textContent only
@@ -12578,7 +12673,9 @@ function itemCardEl(it, {
       actions.appendChild(pressBtn('Resolve', it.id, 'resolve', () => act(it.id, 'resolve'), 'resolve'))
       actions.appendChild(pressBtn('Dismiss', it.id, 'dismiss', () => act(it.id, 'dismiss')))
     }
-    if (s.answered && !s.showAnswer) {
+    // shared project: someone else's approval takes no answer and no note from this page
+    const theirs = othersApproval(people(), it)
+    if (s.answered && !s.showAnswer && !theirs) {
       // fix round 1 (hardening): a small inline slot beside the button for the
       // refusal message changeAnswer() surfaces when the server refuses (spec req #2)
       const msg = document.createElement('span')
@@ -12586,11 +12683,11 @@ function itemCardEl(it, {
       actions.appendChild(btn('Change answer', () => changeAnswer(it, msg)))
       actions.appendChild(msg)
     }
-    actions.appendChild(itemNoteAction(it))
+    if (!theirs) actions.appendChild(itemNoteAction(it))
     // #669: the answer area holds the failure slot; without one it sits beside Resolve and Dismiss
     if (!s.showAnswer && !isLaunchAskItem(it)) actions.appendChild(writeErrorEl(it.id, { pressOnly: true }))
     el.appendChild(actions)
-    if (itemNoteEditors[it.id]) el.appendChild(itemNoteEditorEl(it))
+    if (itemNoteEditors[it.id] && !theirs) el.appendChild(itemNoteEditorEl(it))
   }
   return el
 }
@@ -12781,7 +12878,7 @@ function runIntent(intent) {
       const o = optionOrder(entity?.options)[intent.index]
       if (o && target?.kind === 'row') {
         document.querySelectorAll('#lightbox .lb-card .row-options .opt-pill')[intent.index]?.click()
-      } else if (o && it) {
+      } else if (o && it && !othersApproval(people(), it)) {
         // the same press as its pill (#669)
         press(itemPressScope(it), `option:${o.label}`, () => sendOption(it, o.label))
       }

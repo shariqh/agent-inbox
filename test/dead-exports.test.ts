@@ -63,7 +63,6 @@ const ALLOWED = new Map<string, string>([
   // the shared project's PR 3: the socket's task (3.1) builds the friend's Mac's store; the stdio server (3.2), the app's wake
   // mirror (3.3, electron/shared-asks-watch.cjs through openSharedLocal) and the join screen (PR 4) are its consumers
   ['shared-local.ts:joinProject', 'the join screen writes a join (shared project, PR 4)'],
-  ['store.ts:listPeople', 'the viewer lists who shares this project (shared project, a later task of release 1)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

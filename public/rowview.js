@@ -194,6 +194,8 @@ export function rowModel(entry, {
     return {
       kind: 'row',
       id: row.id,
+      // shared project: whose step it is, a person id, or null for the hub's owner
+      person: row.person ?? null,
       project: board.project,
       projectLabel: showProject ? projectMonogram(board.project) : '',
       stream: (streams.get(board.project) ?? 0) > 1 ? (board.stream ?? '') : '',
@@ -232,6 +234,8 @@ export function rowModel(entry, {
   return {
     kind: 'item',
     id: it.id,
+    // shared project: whose card it is, a person id, or null for the hub's owner
+    person: it.person ?? null,
     project: it.project,
     projectLabel: showProject ? projectMonogram(it.project) : '',
     stream: (streams.get(it.project) ?? 0) > 1 ? (it.stream ?? '') : '',

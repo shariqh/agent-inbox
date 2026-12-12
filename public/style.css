@@ -2950,6 +2950,10 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
   .board-table.matrix col.col-glyph { width: 30px; }
   .board-table.matrix col.col-4 { width: 72px; }
   .board-table.matrix col.col-5 { width: 0; }
+  /* Shared project (#701): a plan whose steps name their person shows the note cell, so it takes the
+     fourth column and the action the fifth */
+  .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 10em; }
+  .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 72px; }
 
   /* triage lightbox: use the narrow viewport instead of a fixed 660px panel */
   .lb-panel { width: 96vw; max-height: 92vh; }
@@ -3739,3 +3743,23 @@ body.hub-reconnecting #status { display: none; }
   /* the Chats line wraps here: Refresh follows the other controls instead of sitting alone at the right */
   .find-chats .chats-refresh { margin-left: 0; }
 }
+
+/* Shared project (#701, task 4.1): whose each card, plan and step is (1-plan.png). A step names its
+   person in bold and its agent at the right of its line, in the note cell, so the five-column
+   colgroup stays; nothing else of that cell shows on a plan's line. */
+.board-table.matrix .row-note.has-who { display: table-cell; width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
+.board-table.matrix .row-note.has-who[hidden] { display: none; }
+.board-table.matrix .row-note.has-who > :not(.row-who) { display: none; }
+:is(.row-who, .nrow-who, .card-who, .find-row-origin) b { color: var(--app-text); font-weight: 650; }
+.nrow-who { flex-shrink: 0; color: var(--app-text-soft); }
+/* an answer someone else gave: who gave it, on its own line above the words */
+.reply-by { display: block; }
+.reply-by[hidden] { display: none; }
+/* an approval only someone else may give: who it waits for, and its answers as text, dimmed as a
+   control that cannot be pressed */
+.options.not-yours { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.options.not-yours[hidden] { display: none; }
+.not-yours-wait { margin: 0 0 var(--sp-2); color: var(--app-text-soft); font-weight: 600; }
+.not-yours-options { margin: 0; padding: 0; list-style: none; opacity: .55; }
+.not-yours-options > li + li { margin-top: var(--sp-2); }
+.not-yours-label { font-weight: 600; }

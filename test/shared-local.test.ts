@@ -1,6 +1,7 @@
 // A joined project on the friend's Mac (shared project, PR 3): which of this Mac's projects is joined
 // to a project on another Mac's Inbox, and the wake mirror of the asks its agents made there.
 // Real temp SQLite through openDb(); fixtures are the project "garden" and the hub "studio".
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -8,13 +9,14 @@ import {
   answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
   seeSharedAnswers, sharedAsk,
 } from '../src/shared-local.js'
+import { SHARED_ASK_KEY } from '../src/shared-client.js'
 import { openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const HUB = 'a1b2c3d4'
 const OTHER_HUB = 'e5f6a7b8'
 const ITEM = 'item:11111111-2222-4333-8444-555555555555'
-const ROW = 'row:r_1:2'
+const ROW = 'row:r-1:2'
 
 let db: Database.Database
 let dbPath: string
@@ -128,6 +130,23 @@ describe('the wake mirror of asks made on the hub', () => {
     expect(db.prepare(`SELECT session FROM shared_asks WHERE key = ?`).get(ITEM)).toEqual({ session: 's1' })
     expect(recordSharedAsk(db, '', 'garden', 's1')).toBe(false)
     expect(recordSharedAsk(db, ROW, 'garden', '')).toBe(false)
+  })
+
+  // final review, finding 2: a key reaches a watch's shell_id, so only an ask key's shape is recorded
+  it('records only a key of an ask\'s shape: item:<id> or row:<id>:<positive action_version>', () => {
+    const hostile = "x' $(touch /tmp/ai-pwned) '"
+    for (const key of [`row:${hostile}:7`, `item:${hostile}`, 'row:abc:0', 'row:abc:-1', 'row:abc:', 'row:a_b:2', 'item:', 'thing:abc', `item:${'a'.repeat(65)}`]) {
+      expect(recordSharedAsk(db, key, 'garden', 's1'), key).toBe(false)
+    }
+    expect(openAsks()).toEqual([])
+    expect(recordSharedAsk(db, 'row:abc:1', 'garden', 's1')).toBe(true)
+    expect(recordSharedAsk(db, `item:${'a'.repeat(64)}`, 'garden', 's1')).toBe(true)
+  })
+
+  it('checks the same key shape the client and the watcher check', () => {
+    // src/shared-local.ts keeps its own copy (it imports only the store); the two must stay one rule
+    const local = readFileSync(join(import.meta.dirname, '..', 'src', 'shared-local.ts'), 'utf8')
+    expect(local).toContain(SHARED_ASK_KEY.source)
   })
 
   it('marks listed answers, closes asks the hub no longer lists, and leaves an ask newer than the list', () => {

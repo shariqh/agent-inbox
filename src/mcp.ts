@@ -26,7 +26,7 @@ import { realPlaceSource, startPlaceRefresh } from './session-place.js'
 import type { PlaceSource } from './session-place.js'
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, namesChannel, startChannelPush } from './channel.js'
 import { joinedProject, recordSharedAsk, seeSharedAnswers, sharedAsk } from './shared-local.js'
-import { callShared } from './shared-client.js'
+import { callShared, SHARED_ASK_KEY } from './shared-client.js'
 
 // The 5-minute liveness tick, hoisted OUT of its setInterval callback on purpose
 // (#45). This is the line the two-stamp distinction rests on — it moves
@@ -847,8 +847,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
         const watches = watch && wake && result['status'] === 'active'
           ? records(result['rows'])
             .filter((row) => row['status'] === 'blocked' && row['by'] === undefined && !(row['watch_stopped_at'] != null && row['watch_stopped_until'] == null))
-            .map((row) => {
-              const key = `row:${String(row['id'])}:${String(row['action_version'])}`
+            // the hub's text: a row whose id or action_version does not make an ask's key gets no watch, and
+            // its id and label go nowhere (a key reaches the shell_id and the mirror)
+            .map((row) => ({ row, key: `row:${String(row['id'])}:${String(row['action_version'])}` }))
+            .filter(({ key }) => SHARED_ASK_KEY.test(key))
+            .map(({ row, key }) => {
               recordSharedAsk(db, key, s.project, me.id)
               return sharedWatch(wake, key, s.project, typeof row['label'] === 'string' ? row['label'] : undefined)
             })

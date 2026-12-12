@@ -25,6 +25,10 @@ const LABEL_MAX = 40
 const KEY_MAX = 200
 const SESSION_MAX = 128
 const ASKS_MAX = 1000
+// The key of an ask made on the hub, as its GET /api/shared/asks names it: `item:<id>` or
+// `row:<id>:<action_version>`. The same rule as src/shared-client.ts SHARED_ASK_KEY (a test pins the two),
+// kept here so this module imports only the store. A key reaches a watch's shell_id: nothing else is recorded.
+const ASK_KEY = /^(?:item:[0-9A-Za-z-]{1,64}|row:[0-9A-Za-z-]{1,64}:[1-9][0-9]{0,9})$/
 
 const line = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length >= 1 && value.length <= max && !CONTROL.test(value)
@@ -57,9 +61,12 @@ export function joinedProject(db: Database.Database, project: string): JoinedPro
   return row === null ? null : { project: row.project, hub: row.hub, hubLabel: row.hub_label, hubProject: row.hub_project, joinedAt: row.joined_at }
 }
 
-/** Records a question or blocked step a session of this Mac made on the hub; false when not recorded (a repeat, or a bad value). */
+/**
+ * Records a question or blocked step a session of this Mac made on the hub; false when not recorded (a repeat,
+ * a key that is not an ask's, or a bad value).
+ */
 export function recordSharedAsk(db: Database.Database, key: string, project: string, session: string): boolean {
-  if (!line(key, KEY_MAX) || !projectName(project) || !line(session, SESSION_MAX)) return false
+  if (typeof key !== 'string' || !ASK_KEY.test(key) || !projectName(project) || !line(session, SESSION_MAX)) return false
   return insertSharedAsk(db, key, project, session, now())
 }
 

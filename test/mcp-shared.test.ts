@@ -274,6 +274,28 @@ describe('a joined project: the question and plan tools go to the hub', () => {
     expect(sharedAsks().map((ask) => ask['key'])).toEqual([`row:${R1}:3`])
   })
 
+  // final review, finding 2: the hub's row ids and action versions reach a shell_id, a label and shared_asks
+  it('board_get({watch:true}) skips a hub row whose id or action_version is not an ask key\'s, and still answers', async () => {
+    await startApp()
+    const hostile = `x' $(touch ${dir}/pwned) '`
+    const row = (id: string, label: string, actionVersion: unknown) => ({
+      id, label, status: 'blocked', action_version: actionVersion, watch_stopped_at: null, watch_stopped_until: null,
+    })
+    answer = () => ({
+      ok: true, asks: [], result: {
+        title: 'Paths', status: 'active', revision: 4,
+        rows: [row(hostile, 'Crafted', 7), row(R2, 'Zero', 0), row(Q1, 'Negative', -1), row(Q2, 'Text', '2; touch x'), row(R1, 'Mine', 3)],
+      },
+    })
+    await withServer('copilot', async ({ call }) => {
+      const read = await call('board_get', { title: 'Paths', watch: true })
+      const watches = read['watches'] as Array<Record<string, unknown>>
+      expect(watches.map((watch) => [watch['row_id'], watch['label'], watch['action_version']])).toEqual([[R1, 'Mine', 3]])
+      expect(JSON.stringify(watches)).not.toContain('pwned')
+    })
+    expect(sharedAsks().map((ask) => ask['key'])).toEqual([`row:${R1}:3`])
+  })
+
   it('a project that is not joined never reaches the socket', async () => {
     await startApp()
     await withServer('copilot', async ({ call }) => {

@@ -6826,13 +6826,20 @@ export function insertSharedAsk(db: Database.Database, key: string, project: str
 /**
  * The hub's list of a person's open asks, applied to the open asks of the projects joined to `hub`:
  * a listed answer is marked answered once, and an ask the list leaves out is closed, unless it was
- * recorded at or after `listedAt` (the list was read before it existed).
+ * recorded at or after `listedAt` (the list was read before it existed). Read first: the write lock is
+ * taken only when an ask would change, as main applies the list every 5 s and it mostly changes nothing.
  */
 export function applySharedAsks(db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, listedAt: string, now: string): { answered: number; closed: number } {
   const listed = new Map(asks.map((ask) => [ask.key, ask.answered]))
+  const readOpen = () => db.prepare(`SELECT a.key, a.asked_at, a.answered_at FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                                      WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Array<{ key: string; asked_at: string; answered_at: string | null }>
+  const changes = (ask: { key: string; asked_at: string; answered_at: string | null }) => {
+    const state = listed.get(ask.key)
+    return (state === true && ask.answered_at === null) || (state === undefined && ask.asked_at < listedAt)
+  }
+  if (!readOpen().some(changes)) return { answered: 0, closed: 0 }
   return db.transaction(() => {
-    const open = db.prepare(`SELECT a.key, a.asked_at, a.answered_at FROM shared_asks a JOIN joined_projects j ON j.project = a.project
-                              WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Array<{ key: string; asked_at: string; answered_at: string | null }>
+    const open = readOpen()
     const answer = db.prepare(`UPDATE shared_asks SET answered_at = ? WHERE key = ? AND closed_at IS NULL AND answered_at IS NULL`)
     const close = db.prepare(`UPDATE shared_asks SET closed_at = ? WHERE key = ? AND closed_at IS NULL AND asked_at < ?`)
     let answered = 0

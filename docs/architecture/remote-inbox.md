@@ -456,7 +456,9 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   (main loads it from `dist/`, as it does `relay-ops`). It is in the stdio graph and imports only the
   store and `public/reserved-projects.js`. Neither table is a snapshot domain: no page reads them.
   `markSharedAsks` closes an ask the hub no longer lists only when it was recorded before the list was
-  asked for (`listedAt`), so a poll never closes an ask made while it ran.
+  asked for (`listedAt`), so a poll never closes an ask made while it ran. It reads first and takes the
+  write lock (an IMMEDIATE transaction, which reads again) only when an ask would change, so main's pass
+  every 5 s writes nothing while nothing changes.
 - **Who may connect.** Only this user's processes. Before binding: the path is under 104 bytes, the folder
   (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
   whatever is at the path is either nothing or this user's socket that no app answers on (a one-second

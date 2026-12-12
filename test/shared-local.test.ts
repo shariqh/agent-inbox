@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
   seeSharedAnswers, sharedAsk,
@@ -198,6 +198,32 @@ describe('the wake mirror of asks made on the hub', () => {
     expect(answeredSharedAsks(db, ['s1'])).toEqual([])
     expect(sharedAsk(db, 'item:missing')).toBeNull()
     expect(seeSharedAnswers(db, 's1', ['', 5 as never])).toBe(0)
+  })
+
+  // final review, finding 4: main applies the list every 5 s; a pass that changes nothing takes no write lock
+  it('takes the write lock only when the list would change an ask', () => {
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    recordSharedAsk(db, ROW, 'garden', 's1')
+    const listedAt = new Date(Date.now() + 1000).toISOString()
+    const transaction = vi.spyOn(db, 'transaction')
+    try {
+      // both still open and unanswered on the hub: nothing changes, nothing is written
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false }, { key: ROW, answered: false }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+      // an ask left out, but recorded after the list was asked for: nothing changes either
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false }], { listedAt: '2000-01-01T00:00:00.000Z' })).toEqual({ answered: 0, closed: 0 })
+      expect(transaction).not.toHaveBeenCalled()
+      // an answer: written, in one transaction
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: false }], { listedAt })).toEqual({ answered: 1, closed: 0 })
+      expect(transaction).toHaveBeenCalledTimes(1)
+      // the same list again changes nothing, and takes no lock
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: false }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+      expect(transaction).toHaveBeenCalledTimes(1)
+      // an ask the hub no longer lists is closed, in one transaction
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt })).toEqual({ answered: 0, closed: 1 })
+      expect(transaction).toHaveBeenCalledTimes(2)
+    } finally {
+      transaction.mockRestore()
+    }
   })
 
   it('ignores a list that is not one of { key, answered }', () => {

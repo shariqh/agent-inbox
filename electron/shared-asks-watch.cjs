@@ -50,6 +50,7 @@ const SHARED_ASKS_WORDS = Object.freeze({
   unreadable: "shared asks: the other Mac's list could not be read",
   database: "shared asks: this Mac's database could not be read",
   leave: 'shared asks: the other Mac did not confirm leaving the project',
+  older: 'shared asks: the other Mac may need a newer Agent Inbox',
 })
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -176,7 +177,10 @@ function createSharedAsksWatch(options) {
     const body = await readJson(response, BODY_MAX)
     const asks = carried ? readList(body) : null
     if (asks === null) {
-      log(SHARED_ASKS_WORDS.unreadable)
+      // a list whose every ask lacks a revision is an older hub's (before PR 3b)
+      const older = carried && isObject(body) && Array.isArray(body.asks) && body.asks.length > 0
+        && body.asks.every((ask) => isObject(ask) && !Object.hasOwn(ask, 'revision'))
+      log(older ? SHARED_ASKS_WORDS.older : SHARED_ASKS_WORDS.unreadable)
       return { ok: false }
     }
     if (stopped) return { ok: false, held: true }

@@ -2,7 +2,7 @@
 // the wake mirror of its agents' asks on the hub current, and leaves joined projects.
 
 /** The fixed lines it logs; a refusal adds ` (<status>)`. */
-export const SHARED_ASKS_WORDS: Readonly<Record<'unreachable' | 'refused' | 'unreadable' | 'database' | 'leave', string>>
+export const SHARED_ASKS_WORDS: Readonly<Record<'unreachable' | 'refused' | 'unreadable' | 'database' | 'leave' | 'older', string>>
 
 export interface SharedAsksWatch {
   /** Follows a connection change: reads the hub's list at once when it is live. */

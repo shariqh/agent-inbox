@@ -345,6 +345,26 @@ describe('failing closed', () => {
   })
 })
 
+// review of PR 3b, Minor 5: a friend's app newer than the hub reads a list with no revisions
+describe('an older hub', () => {
+  it('fails closed, and the log says the other Mac may need a newer Agent Inbox', async () => {
+    record(A)
+    answers.push(respond(200, { asks: [{ key: A, answered: true }] }))
+    make().sync(connection)
+    await settle()
+    expect(sharedAsk(db, A)?.answered_at).toBeNull()
+    expect(lines).toEqual([SHARED_ASKS_WORDS.older])
+  })
+
+  it('says it only when no ask carries a revision', async () => {
+    record(A)
+    answers.push(respond(200, { asks: [{ key: A, answered: true, revision: -1 }] }))
+    make().sync(connection)
+    await settle()
+    expect(lines).toEqual([SHARED_ASKS_WORDS.unreadable])
+  })
+})
+
 describe('leaving', () => {
   it('posts /api/shared/leave with the hub\'s project, then leaves here: the join goes and its asks close', async () => {
     record(A)

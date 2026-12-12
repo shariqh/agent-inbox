@@ -6843,7 +6843,8 @@ export function insertSharedAsk(db: Database.Database, key: string, project: str
  * a listed answer is marked answered once, and an ask the list leaves out is closed, unless it was
  * recorded at or after `listedAt` (the list was read before it existed). Each ask's `revision` is kept;
  * one that differs from the kept one on an answer already seen marks it unseen again, so its session is
- * woken for the changed answer (PR 3b). The first revision read is only kept. Read first: the write lock is
+ * woken for the changed answer (PR 3b); an unseen answer listed unanswered under a new revision was undone, so
+ * it is unanswered again. The first revision read is only kept. Read first: the write lock is
  * taken only when an ask would change, as main applies the list every few seconds and it mostly changes nothing.
  */
 export function applySharedAsks(
@@ -6853,11 +6854,13 @@ export function applySharedAsks(
   const listed = new Map(asks.map((ask) => [ask.key, ask]))
   const readOpen = () => db.prepare(`SELECT a.key, a.asked_at, a.answered_at, a.seen_at, a.revision FROM shared_asks a JOIN joined_projects j ON j.project = a.project
                                       WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Open[]
-  const change = (ask: Open): 'answer' | 'revision' | 'close' | null => {
+  const change = (ask: Open): 'answer' | 'unanswer' | 'revision' | 'close' | null => {
     const state = listed.get(ask.key)
     if (state === undefined) return ask.asked_at < listedAt ? 'close' : null
     const changed = ask.revision !== null && ask.revision !== state.revision
     if (state.answered && (ask.answered_at === null || (changed && ask.seen_at !== null))) return 'answer'
+    // an answer undone before any session saw it ("I've done my part" taken back): nothing is left to wake for
+    if (!state.answered && changed && ask.answered_at !== null && ask.seen_at === null) return 'unanswer'
     return ask.revision !== state.revision ? 'revision' : null
   }
   if (!readOpen().some((ask) => change(ask) !== null)) return { answered: 0, closed: 0 }
@@ -6865,6 +6868,7 @@ export function applySharedAsks(
     const answer = db.prepare(`UPDATE shared_asks SET answered_at = COALESCE(answered_at, @now), seen_at = NULL, revision = @revision
                                 WHERE key = @key AND closed_at IS NULL`)
     const keep = db.prepare(`UPDATE shared_asks SET revision = @revision WHERE key = @key AND closed_at IS NULL`)
+    const unanswer = db.prepare(`UPDATE shared_asks SET answered_at = NULL, revision = @revision WHERE key = @key AND closed_at IS NULL AND seen_at IS NULL`)
     const close = db.prepare(`UPDATE shared_asks SET closed_at = ? WHERE key = ? AND closed_at IS NULL AND asked_at < ?`)
     let answered = 0
     let closed = 0
@@ -6872,6 +6876,7 @@ export function applySharedAsks(
       const what = change(ask)
       const revision = listed.get(ask.key)?.revision
       if (what === 'answer') answered += answer.run({ key: ask.key, now, revision }).changes
+      else if (what === 'unanswer') unanswer.run({ key: ask.key, revision })
       else if (what === 'revision') keep.run({ key: ask.key, revision })
       else if (what === 'close') closed += close.run(now, ask.key, listedAt).changes
     }

@@ -3360,6 +3360,23 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
     // a session of an earlier run of this Claude Code: its row is there, its server is not
     const gone = (db: ReturnType<typeof openDb>, session: string) => linkServer(db, session, 'garden', { host_pid: GONE_PID, server_pid: GONE_PID })
 
+    // review of PR 3b, Minor 1: "I've done my part" undone before it was delivered is no answer to wake for
+    it('Stop stops blocking once the answer is undone on the other Mac', async () => {
+      const { env, dbPath } = freshEnv()
+      const db = openDb(dbPath)
+      joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
+      linkServer(db, 'mcp-1', 'garden')
+      recordSharedAsk(db, KEY, 'garden', 'mcp-1')
+      recordSharedAsk(db, 'item:old-1', 'garden', 'mcp-old')
+      const list = (answered: boolean, revision: number) => markSharedAsks(db, HUB,
+        [{ key: KEY, answered, revision }, { key: 'item:old-1', answered, revision }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
+      list(true, 1)
+      expect(JSON.parse((await runHook(['stop'], ev(), env)).stdout).reason).toContain('2 response(s) in project garden')
+      list(false, 2)
+      expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+      db.close()
+    })
+
     it('Stop blocks a resumed session for it, and stops once that session\'s pending saw it', async () => {
       const { env, dbPath } = freshEnv()
       const db = openDb(dbPath)

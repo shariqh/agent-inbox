@@ -468,6 +468,13 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   `pending` delivered before the app ever read the ask does not wake twice). A revision that changes on
   an unanswered ask (a note cleared) is kept and wakes nothing. "Different", not "greater": a step's time
   can step back with the clock, and passes are serial, so a list is never older than the one before.
+  An unseen answer listed unanswered under a new revision was undone on the hub ("I've done my part"
+  taken back, allowed only while undelivered), so `answered_at` is cleared: it wakes no one and is
+  polled as an open, unanswered ask. A list whose every ask lacks a revision is an older hub's: it
+  fails closed, and the log says the other Mac may need a newer Agent Inbox.
+- **Known limits (PR 3b).** A Copilot watcher (`watch-cli --shared`) is not woken again by a changed
+  answer; the next `pending` shows the new text.
+  Moving the app's data folder changes the pairing id, so older joins are no longer swept or left by forget.
 - **Who may connect.** Only this user's processes. Before binding: the path is under 104 bytes, the folder
   (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
   whatever is at the path is either nothing or this user's socket that no app answers on (a one-second

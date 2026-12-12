@@ -397,6 +397,23 @@ describe('the wake mirror of asks made on the hub', () => {
     expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ROW, project: 'garden', session: 's1' }])
   })
 
+  // review of PR 3b, Minor 1: the hub allows undoing "I've done my part" only while it is undelivered, which is
+  // when the mirror holds it answered and unseen; the undo must clear the answer, or it wakes for nothing forever
+  it('an answer undone before it was seen is unanswered again, and counts as an open, unanswered ask', () => {
+    const listedAt = new Date(Date.now() + 1000).toISOString()
+    recordSharedAsk(db, ROW, 'garden', 's1')
+    markSharedAsks(db, HUB, [{ key: ROW, answered: true, revision: 1765400000000 }], { listedAt })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ROW, project: 'garden', session: 's1' }])
+    expect(markSharedAsks(db, HUB, [{ key: ROW, answered: false, revision: 1765400003000 }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+    expect(sharedAsk(db, ROW)).toMatchObject({ answered_at: null, seen_at: null, closed_at: null })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
+    expect(orphanSharedAsks(db, ['garden'], [])).toEqual([{ key: ROW, project: 'garden', session: 's1', answered: false }])
+    expect(openSharedAsks(db, HUB)).toBe('unseen')
+    // answered again: it wakes again
+    expect(markSharedAsks(db, HUB, [{ key: ROW, answered: true, revision: 1765400009000 }], { listedAt })).toEqual({ answered: 1, closed: 0 })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ROW, project: 'garden', session: 's1' }])
+  })
+
   it('an answer pending saw before the app read any revision of it is not woken again by the first one read', () => {
     recordSharedAsk(db, ITEM, 'garden', 's1')
     expect(seeSharedAnswers(db, 's1', [ITEM])).toBe(1)

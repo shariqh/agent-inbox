@@ -12,7 +12,7 @@
 // "any open asks?" from the database, at most every 15 s while there are none, and nothing is sent then.
 //
 // Fail closed: a status other than 200, an answer without the hub's marker, a body over 256 KiB or one that
-// is not `{ asks: [{ key, answered }] }` changes nothing. The list's time is when it was asked for, so an
+// is not `{ asks: [{ key, answered, revision }] }` changes nothing. The list's time is when it was asked for, so an
 // ask recorded while it was on its way is never closed. Logs carry fixed words and at most a status or a
 // sanitised error code, never a body, a key, a project or the hub.
 //
@@ -50,13 +50,17 @@ const SHARED_ASKS_WORDS = Object.freeze({
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** `{ asks }` when the body is the hub's list, every entry `{ key, answered }` with a key of an ask; else null. */
+/**
+ * `{ asks }` when the body is the hub's list, every entry `{ key, answered, revision }` with a key of an ask and
+ * its answer's revision a whole number from 0 (PR 3b); else null.
+ */
 function readList(body) {
   if (!isObject(body) || !Array.isArray(body.asks) || body.asks.length > ASKS_MAX) return null
   const asks = []
   for (const ask of body.asks) {
     if (!isObject(ask) || typeof ask.key !== 'string' || !ASK_KEY.test(ask.key) || typeof ask.answered !== 'boolean') return null
-    asks.push({ key: ask.key, answered: ask.answered })
+    if (!Number.isSafeInteger(ask.revision) || ask.revision < 0) return null
+    asks.push({ key: ask.key, answered: ask.answered, revision: ask.revision })
   }
   return asks
 }

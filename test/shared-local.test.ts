@@ -149,7 +149,7 @@ describe('joined projects', () => {
       recordSharedAsk(db, ITEM, 'garden', 's1')
       recordSharedAsk(db, ROW, 'shed', 's1')
       expect(local.hasOpenAsks(HUB)).toBe(true)
-      expect(local.markAsks(HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: false }], { listedAt: new Date(Date.now() + 1_000).toISOString() }))
+      expect(local.markAsks(HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: false, revision: 0 }], { listedAt: new Date(Date.now() + 1_000).toISOString() }))
         .toEqual({ answered: 1, closed: 0 })
       expect(sharedAsk(db, ITEM)?.answered_at).toEqual(expect.any(String))
       expect(local.leaveProject('garden')).toBe(true)
@@ -219,13 +219,13 @@ describe('the wake mirror of asks made on the hub', () => {
     recordSharedAsk(db, ITEM, 'garden', 's1')
     recordSharedAsk(db, ROW, 'garden', 's1')
     const listedAt = new Date(Date.now() + 1000).toISOString()
-    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt })).toEqual({ answered: 1, closed: 1 })
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }], { listedAt })).toEqual({ answered: 1, closed: 1 })
     const [item, row] = [openAsks().find((a) => a.key === ITEM)!, openAsks().find((a) => a.key === ROW)!]
     expect(item.answered_at).toEqual(expect.any(String))
     expect(item.closed_at).toBeNull()
     expect(row.closed_at).toEqual(expect.any(String))
     // an answer already marked is not marked again
-    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }], { listedAt })).toEqual({ answered: 0, closed: 0 })
     // an ask recorded after the list was read is not closed by that list
     recordSharedAsk(db, 'item:new', 'garden', 's1')
     expect(markSharedAsks(db, HUB, [], { listedAt: '2000-01-01T00:00:00.000Z' })).toEqual({ answered: 0, closed: 0 })
@@ -240,7 +240,7 @@ describe('the wake mirror of asks made on the hub', () => {
     recordSharedAsk(db, ITEM, 'garden', 's1')
     recordSharedAsk(db, ROW, 'shed', 's2')
     recordSharedAsk(db, 'item:open-1', 'garden', 's1')
-    markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: true }, { key: 'item:open-1', answered: false }],
+    markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: true, revision: 1 }, { key: 'item:open-1', answered: false, revision: 0 }],
       { listedAt: new Date(Date.now() + 1000).toISOString() })
     expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ITEM, project: 'garden', session: 's1' }])
     expect(answeredSharedAsks(db, ['s1', 's2']).map((a) => a.key).sort()).toEqual([ITEM, ROW].sort())
@@ -260,7 +260,7 @@ describe('the wake mirror of asks made on the hub', () => {
     expect(ask).toMatchObject({ key: ITEM, project: 'garden', session: 's1', closed_at: null })
     expect([typeof ask.answered_at, typeof ask.seen_at]).toEqual(['string', 'string'])
     // the app's list then marks nothing new, and no session sees it as unseen
-    markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt: new Date(Date.now() + 1000).toISOString() })
+    markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }], { listedAt: new Date(Date.now() + 1000).toISOString() })
     expect(answeredSharedAsks(db, ['s1'])).toEqual([])
     expect(sharedAsk(db, 'item:missing')).toBeNull()
     expect(seeSharedAnswers(db, 's1', ['', 5 as never])).toBe(0)
@@ -273,29 +273,78 @@ describe('the wake mirror of asks made on the hub', () => {
     const listedAt = new Date(Date.now() + 1000).toISOString()
     const transaction = vi.spyOn(db, 'transaction')
     try {
+      // the first list keeps each ask's revision (PR 3b), in one transaction
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false, revision: 0 }, { key: ROW, answered: false, revision: 0 }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+      expect(transaction).toHaveBeenCalledTimes(1)
       // both still open and unanswered on the hub: nothing changes, nothing is written
-      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false }, { key: ROW, answered: false }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false, revision: 0 }, { key: ROW, answered: false, revision: 0 }], { listedAt })).toEqual({ answered: 0, closed: 0 })
       // an ask left out, but recorded after the list was asked for: nothing changes either
-      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false }], { listedAt: '2000-01-01T00:00:00.000Z' })).toEqual({ answered: 0, closed: 0 })
-      expect(transaction).not.toHaveBeenCalled()
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: false, revision: 0 }], { listedAt: '2000-01-01T00:00:00.000Z' })).toEqual({ answered: 0, closed: 0 })
+      expect(transaction).toHaveBeenCalledTimes(1)
       // an answer: written, in one transaction
-      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: false }], { listedAt })).toEqual({ answered: 1, closed: 0 })
-      expect(transaction).toHaveBeenCalledTimes(1)
-      // the same list again changes nothing, and takes no lock
-      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: false }], { listedAt })).toEqual({ answered: 0, closed: 0 })
-      expect(transaction).toHaveBeenCalledTimes(1)
-      // an ask the hub no longer lists is closed, in one transaction
-      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt })).toEqual({ answered: 0, closed: 1 })
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: false, revision: 0 }], { listedAt })).toEqual({ answered: 1, closed: 0 })
       expect(transaction).toHaveBeenCalledTimes(2)
+      // the same list again changes nothing, and takes no lock
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: false, revision: 0 }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+      expect(transaction).toHaveBeenCalledTimes(2)
+      // an ask the hub no longer lists is closed, in one transaction
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }], { listedAt })).toEqual({ answered: 0, closed: 1 })
+      expect(transaction).toHaveBeenCalledTimes(3)
     } finally {
       transaction.mockRestore()
     }
   })
 
-  it('ignores a list that is not one of { key, answered }', () => {
+  it('ignores a list that is not one of { key, answered, revision }', () => {
     recordSharedAsk(db, ITEM, 'garden', 's1')
     expect(markSharedAsks(db, HUB, 'nope' as never, {})).toEqual({ answered: 0, closed: 0 })
     expect(markSharedAsks(db, HUB, [{ key: 5, answered: 'yes' }] as never, {})).toEqual({ answered: 0, closed: 0 })
-    expect(openAsks()[0]?.closed_at).toBeNull()
+    // PR 3b, ruling 3: a missing or invalid revision fails the whole list closed
+    for (const revision of [undefined, null, -1, 1.5, '2', Number.MAX_SAFE_INTEGER + 1]) {
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision }] as never, {}), String(revision)).toEqual({ answered: 0, closed: 0 })
+    }
+    expect(openAsks()[0]).toMatchObject({ answered_at: null, closed_at: null })
+  })
+
+  // PR 3b, ruling 3: the person changed an answer the agent had already seen, so the agent is woken again
+  it('a newer revision of an answer already seen marks it unseen again; an unchanged one, or an unanswered one, does not', () => {
+    const listedAt = new Date(Date.now() + 1000).toISOString()
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    recordSharedAsk(db, ROW, 'garden', 's1')
+    markSharedAsks(db, HUB, [{ key: ITEM, answered: false, revision: 0 }, { key: ROW, answered: false, revision: 0 }], { listedAt })
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: true, revision: 1765400000000 }], { listedAt }))
+      .toEqual({ answered: 2, closed: 0 })
+    expect(seeSharedAnswers(db, 's1', [ITEM, ROW])).toBe(2)
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
+    // the same revisions again: nothing changes, and no write lock is taken
+    const transaction = vi.spyOn(db, 'transaction')
+    try {
+      expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: true, revision: 1765400000000 }], { listedAt }))
+        .toEqual({ answered: 0, closed: 0 })
+      expect(transaction).not.toHaveBeenCalled()
+    } finally {
+      transaction.mockRestore()
+    }
+    // the person changes the question's answer: it is unseen again, and its session wakes for it
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 2 }, { key: ROW, answered: true, revision: 1765400000000 }], { listedAt }))
+      .toEqual({ answered: 1, closed: 0 })
+    expect(sharedAsk(db, ITEM)).toMatchObject({ seen_at: null, answered_at: expect.any(String) })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ITEM, project: 'garden', session: 's1' }])
+    expect(seeSharedAnswers(db, 's1', [ITEM])).toBe(1)
+    // the step's note is cleared: nothing to wake for, but the revision is kept, so a new note wakes it
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 2 }, { key: ROW, answered: false, revision: 1765400005000 }], { listedAt }))
+      .toEqual({ answered: 0, closed: 0 })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 2 }, { key: ROW, answered: true, revision: 1765400009000 }], { listedAt }))
+      .toEqual({ answered: 1, closed: 0 })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ROW, project: 'garden', session: 's1' }])
+  })
+
+  it('an answer pending saw before the app read any revision of it is not woken again by the first one read', () => {
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    expect(seeSharedAnswers(db, 's1', [ITEM])).toBe(1)
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }], { listedAt: new Date(Date.now() + 1000).toISOString() }))
+      .toEqual({ answered: 0, closed: 0 })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
   })
 })

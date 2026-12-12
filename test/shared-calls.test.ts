@@ -599,7 +599,10 @@ describe('GET /api/shared/asks and POST /api/shared/leave', () => {
     const row = getBoard(hub.db, 'garden', 'Friend plan')!.rows[0]!
     const before = await send(hub, 'GET', '/api/shared/asks')
     expect(before.status).toBe(200)
-    expect(before.json).toEqual({ asks: expect.arrayContaining([{ key: `item:${id}`, answered: false }, { key: `row:${row.id}:${row.action_version}`, answered: false }]) })
+    // PR 3b, ruling 3: each ask carries the revision of its answer, 0 while it has none
+    expect(before.json).toEqual({ asks: expect.arrayContaining([
+      { key: `item:${id}`, answered: false, revision: 0 }, { key: `row:${row.id}:${row.action_version}`, answered: false, revision: 0 },
+    ]) })
     const keys = (before.json['asks'] as Array<{ key: string }>).map((a) => a.key)
     // never the owner's, never one where the switch is off
     expect(keys).not.toContain(`item:${ownerQuestion}`)
@@ -609,7 +612,42 @@ describe('GET /api/shared/asks and POST /api/shared/leave', () => {
     replyItem(hub.db, id, 'Green')
     annotateBoardRow(hub.db, row.id, 'Done that', 'answer')
     const after = await send(hub, 'GET', '/api/shared/asks')
-    expect(after.json).toEqual({ asks: expect.arrayContaining([{ key: `item:${id}`, answered: true }, { key: `row:${row.id}:${row.action_version}`, answered: true }]) })
+    const answeredRow = getBoard(hub.db, 'garden', 'Friend plan')!.rows[0]!
+    expect(after.json).toEqual({ asks: expect.arrayContaining([
+      { key: `item:${id}`, answered: true, revision: getItem(hub.db, id)!.response_revision },
+      { key: `row:${row.id}:${row.action_version}`, answered: true, revision: Date.parse(answeredRow.annotated_at!) },
+    ]) })
+  })
+
+  // PR 3b, ruling 3: a changed answer moves its revision, so the friend's Mac wakes its agent again
+  it('moves an ask\'s revision when the person\'s answer changes, and only then', async () => {
+    const flagged = await call(hub, envelope('flag', question('Fence height')))
+    const id = (flagged.json['result'] as { id: string }).id
+    await call(hub, envelope('board_upsert', { title: 'Fence plan', rows: [{ label: 'Post', status: 'blocked', note: 'n', next_step: 'Do it', action_owner: 'task', impact: 'i' }] }))
+    const rowId = getBoard(hub.db, 'garden', 'Fence plan')!.rows[0]!.id
+    const revisions = async () => {
+      const asks = (await send(hub, 'GET', '/api/shared/asks')).json['asks'] as Array<{ key: string; revision: number }>
+      return [asks.find((a) => a.key === `item:${id}`)!.revision, asks.find((a) => a.key.startsWith(`row:${rowId}:`))!.revision]
+    }
+    replyItem(hub.db, id, 'Low')
+    annotateBoardRow(hub.db, rowId, 'Oak', 'answer')
+    const first = await revisions()
+    // the agent edits its own step and reads its answers: no answer changed, no revision moved
+    const board = getBoard(hub.db, 'garden', 'Fence plan')!
+    await call(hub, envelope('board_row', { title: 'Fence plan', label: 'Post', status: 'blocked', note: 'edited', next_step: 'Do it', action_owner: 'task', impact: 'i',
+      board_version: board.revision, expected_revision: board.rows[0]!.revision }))
+    await call(hub, envelope('pending', {}))
+    expect(await revisions()).toEqual(first)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    replyItem(hub.db, id, 'High')
+    annotateBoardRow(hub.db, rowId, 'Pine', 'answer')
+    const second = await revisions()
+    expect(second[0]).toBeGreaterThan(first[0]!)
+    expect(second[1]).toBeGreaterThan(first[1]!)
+    // "I've done my part" is an answer too
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    markRowHandled(hub.db, rowId)
+    expect((await revisions())[1]).toBeGreaterThan(second[1]!)
   })
 
   it('leave resolves only the friend\'s open questions in that project, as no longer shared', async () => {

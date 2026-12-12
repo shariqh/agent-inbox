@@ -88,18 +88,22 @@ export function recordSharedAsk(db: Database.Database, key: string, project: str
 
 /**
  * Applies the hub's `GET /api/shared/asks` list to the open asks of the projects joined to `hub`:
- * answered ones are marked, ones it no longer lists are closed. `listedAt` is when the list was asked
- * for (default now): an ask recorded since is kept. A list that is not all `{ key, answered }` changes nothing.
+ * answered ones are marked, ones it no longer lists are closed, and an answer seen before is unseen again when
+ * its revision moved. `listedAt` is when the list was asked for (default now): an ask recorded since is kept.
+ * A list that is not all `{ key, answered, revision }` (a whole number from 0) changes nothing.
  */
 export function markSharedAsks(
-  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options: { listedAt?: string } = {},
+  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options: { listedAt?: string } = {},
 ): { answered: number; closed: number } {
   const none = { answered: 0, closed: 0 }
   if (typeof hub !== 'string' || !HUB_ID.test(hub) || !Array.isArray(asks) || asks.length > ASKS_MAX) return none
-  if (!asks.every((ask: unknown) => ask !== null && typeof ask === 'object' && line((ask as { key?: unknown }).key, KEY_MAX)
-    && typeof (ask as { answered?: unknown }).answered === 'boolean')) return none
+  const valid = (ask: unknown): ask is { key: string; answered: boolean; revision: number } => {
+    const { key, answered, revision } = (ask ?? {}) as Record<string, unknown>
+    return typeof ask === 'object' && line(key, KEY_MAX) && typeof answered === 'boolean' && Number.isSafeInteger(revision) && (revision as number) >= 0
+  }
+  if (!asks.every(valid)) return none
   const listedAt = options.listedAt !== undefined && !Number.isNaN(Date.parse(options.listedAt)) ? new Date(options.listedAt).toISOString() : now()
-  return applySharedAsks(db, hub, asks.map(({ key, answered }) => ({ key, answered })), listedAt, now())
+  return applySharedAsks(db, hub, asks.map(({ key, answered, revision }) => ({ key, answered, revision })), listedAt, now())
 }
 
 /** Whether an open ask belongs to a project joined to hub `hub`; false for a value that is not a hub id. */
@@ -133,7 +137,7 @@ export function seeSharedAnswers(db: Database.Database, session: string, keys: r
 export interface SharedLocal {
   joinedProject(project: string): JoinedProject | null
   hasOpenAsks(hub: string): boolean
-  markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): { answered: number; closed: number }
+  markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options?: { listedAt?: string }): { answered: number; closed: number }
   leaveProject(project: string): boolean
   leaveHub(pairing: string, hub: string): number
   sweepJoins(pairing: string, keep: string | null): number

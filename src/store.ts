@@ -953,11 +953,14 @@ function migrateSharedJoins(db: Database.Database): void {
       asked_at TEXT NOT NULL,
       answered_at TEXT,
       seen_at TEXT,
-      closed_at TEXT
+      closed_at TEXT,
+      revision INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_shared_asks_open ON shared_asks(project) WHERE closed_at IS NULL;
   `)
   ensureColumn(db, 'joined_projects', 'pairing', 'TEXT')
+  // PR 3b: the revision of the hub's answer last applied, so a changed answer wakes its agent again
+  ensureColumn(db, 'shared_asks', 'revision', 'INTEGER')
 }
 
 // Shared project — who is who. `people` holds each other person who writes into this
@@ -2091,20 +2094,24 @@ export function resolvePersonQuestions(db: Database.Database, person: string, pr
 /**
  * This person's asks in `projects` (never an `@` one): each open question as `item:<id>`, and each
  * blocked step of an active plan as `row:<id>:<action_version>`. `answered` once the question has a
- * reply, or the step a note or "I've done my part".
+ * reply, or the step a note or "I've done my part". `revision` moves whenever the person's answer does
+ * (shared project, PR 3b), so the friend's Mac wakes its agent again: a question's `response_revision`, and
+ * for a step the later of its note's and its handled mark's times in ms (0 for neither). Not the row's own
+ * `revision`, which an agent's edit of its step also moves.
  */
-export function listPersonAsks(db: Database.Database, person: string, projects: readonly string[]): Array<{ key: string; answered: boolean }> {
-  const items = db.prepare(`SELECT id, COALESCE(trim(reply), '') <> '' AS answered FROM items
+export function listPersonAsks(db: Database.Database, person: string, projects: readonly string[]): Array<{ key: string; answered: boolean; revision: number }> {
+  const items = db.prepare(`SELECT id, COALESCE(trim(reply), '') <> '' AS answered, response_revision FROM items
                              WHERE person = ? AND kind = 'question' AND status = 'open'${scopeClause('project', projects)}
-                             ORDER BY created_at ASC, rowid ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; answered: number }>
-  const rows = db.prepare(`SELECT r.id, r.action_version,
+                             ORDER BY created_at ASC, rowid ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; answered: number; response_revision: number }>
+  const rows = db.prepare(`SELECT r.id, r.action_version, r.annotated_at, r.handled_at,
                                   (COALESCE(trim(r.annotation), '') <> '' OR r.annotation_kind IS NOT NULL OR r.handled_at IS NOT NULL) AS answered
                              FROM board_rows r JOIN boards b ON b.id = r.board_id
                             WHERE r.person = ? AND r.status = 'blocked' AND b.status = 'active'${scopeClause('b.project', projects)}
-                            ORDER BY r.updated_at ASC, r.id ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; action_version: number; answered: number }>
+                            ORDER BY r.updated_at ASC, r.id ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; action_version: number; annotated_at: string | null; handled_at: string | null; answered: number }>
+  const ms = (at: string | null): number => (at === null ? 0 : Date.parse(at) || 0)
   return [
-    ...items.map((it) => ({ key: `item:${it.id}`, answered: it.answered === 1 })),
-    ...rows.map((r) => ({ key: `row:${r.id}:${r.action_version}`, answered: r.answered === 1 })),
+    ...items.map((it) => ({ key: `item:${it.id}`, answered: it.answered === 1, revision: it.response_revision })),
+    ...rows.map((r) => ({ key: `row:${r.id}:${r.action_version}`, answered: r.answered === 1, revision: Math.max(ms(r.annotated_at), ms(r.handled_at)) })),
   ]
 }
 
@@ -6834,28 +6841,39 @@ export function insertSharedAsk(db: Database.Database, key: string, project: str
 /**
  * The hub's list of a person's open asks, applied to the open asks of the projects joined to `hub`:
  * a listed answer is marked answered once, and an ask the list leaves out is closed, unless it was
- * recorded at or after `listedAt` (the list was read before it existed). Read first: the write lock is
- * taken only when an ask would change, as main applies the list every 5 s and it mostly changes nothing.
+ * recorded at or after `listedAt` (the list was read before it existed). Each ask's `revision` is kept;
+ * one that differs from the kept one on an answer already seen marks it unseen again, so its session is
+ * woken for the changed answer (PR 3b). The first revision read is only kept. Read first: the write lock is
+ * taken only when an ask would change, as main applies the list every few seconds and it mostly changes nothing.
  */
-export function applySharedAsks(db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, listedAt: string, now: string): { answered: number; closed: number } {
-  const listed = new Map(asks.map((ask) => [ask.key, ask.answered]))
-  const readOpen = () => db.prepare(`SELECT a.key, a.asked_at, a.answered_at FROM shared_asks a JOIN joined_projects j ON j.project = a.project
-                                      WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Array<{ key: string; asked_at: string; answered_at: string | null }>
-  const changes = (ask: { key: string; asked_at: string; answered_at: string | null }) => {
+export function applySharedAsks(
+  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, listedAt: string, now: string,
+): { answered: number; closed: number } {
+  type Open = { key: string; asked_at: string; answered_at: string | null; seen_at: string | null; revision: number | null }
+  const listed = new Map(asks.map((ask) => [ask.key, ask]))
+  const readOpen = () => db.prepare(`SELECT a.key, a.asked_at, a.answered_at, a.seen_at, a.revision FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                                      WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Open[]
+  const change = (ask: Open): 'answer' | 'revision' | 'close' | null => {
     const state = listed.get(ask.key)
-    return (state === true && ask.answered_at === null) || (state === undefined && ask.asked_at < listedAt)
+    if (state === undefined) return ask.asked_at < listedAt ? 'close' : null
+    const changed = ask.revision !== null && ask.revision !== state.revision
+    if (state.answered && (ask.answered_at === null || (changed && ask.seen_at !== null))) return 'answer'
+    return ask.revision !== state.revision ? 'revision' : null
   }
-  if (!readOpen().some(changes)) return { answered: 0, closed: 0 }
+  if (!readOpen().some((ask) => change(ask) !== null)) return { answered: 0, closed: 0 }
   return db.transaction(() => {
-    const open = readOpen()
-    const answer = db.prepare(`UPDATE shared_asks SET answered_at = ? WHERE key = ? AND closed_at IS NULL AND answered_at IS NULL`)
+    const answer = db.prepare(`UPDATE shared_asks SET answered_at = COALESCE(answered_at, @now), seen_at = NULL, revision = @revision
+                                WHERE key = @key AND closed_at IS NULL`)
+    const keep = db.prepare(`UPDATE shared_asks SET revision = @revision WHERE key = @key AND closed_at IS NULL`)
     const close = db.prepare(`UPDATE shared_asks SET closed_at = ? WHERE key = ? AND closed_at IS NULL AND asked_at < ?`)
     let answered = 0
     let closed = 0
-    for (const ask of open) {
-      const state = listed.get(ask.key)
-      if (state === true && ask.answered_at === null) answered += answer.run(now, ask.key).changes
-      else if (state === undefined) closed += close.run(now, ask.key, listedAt).changes
+    for (const ask of readOpen()) {
+      const what = change(ask)
+      const revision = listed.get(ask.key)?.revision
+      if (what === 'answer') answered += answer.run({ key: ask.key, now, revision }).changes
+      else if (what === 'revision') keep.run({ key: ask.key, revision })
+      else if (what === 'close') closed += close.run(now, ask.key, listedAt).changes
     }
     return { answered, closed }
   }).immediate()

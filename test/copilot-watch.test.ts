@@ -1082,7 +1082,7 @@ describe('watch-cli --shared <key> <db>', () => {
     const { db, dbPath } = setup()
     recordSharedAsk(db, ITEM_KEY, 'garden', 's1')
     const result = await runWatchCli(['--shared', ITEM_KEY, dbPath], {}, () => {
-      setTimeout(() => markSharedAsks(db, HUB, [{ key: ITEM_KEY, answered: true }], { listedAt: later() }), 200)
+      setTimeout(() => markSharedAsks(db, HUB, [{ key: ITEM_KEY, answered: true, revision: 1 }], { listedAt: later() }), 200)
     })
     expect(result).toMatchObject({ code: 0, stdout: 'Agent Inbox reply ready. Call pending().\n' })
     db.close()

@@ -3287,7 +3287,7 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   const HUB = 'a1b2c3d4'
   const KEY = 'item:0b6c3f2e-4a5d-4e7f-8a9b-0c1d2e3f4a5b'
   const answered = (db: ReturnType<typeof openDb>, key: string) =>
-    markSharedAsks(db, HUB, [{ key, answered: true }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
+    markSharedAsks(db, HUB, [{ key, answered: true, revision: 1 }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
 
   it('Stop blocks for this session\'s answered, unseen ask, and stops once its pending saw it', async () => {
     const { env, dbPath } = freshEnv()

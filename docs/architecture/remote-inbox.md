@@ -459,6 +459,15 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   asked for (`listedAt`), so a poll never closes an ask made while it ran. It reads first and takes the
   write lock (an IMMEDIATE transaction, which reads again) only when an ask would change, so main's pass
   every 5 s writes nothing while nothing changes.
+- **A changed answer wakes again (PR 3b).** The hub's list gives each ask a `revision` that moves when the
+  person's answer does: a question's `response_revision`, and for a step the later of `annotated_at` and
+  `handled_at` in ms (0 for neither). Not the row's own `revision`: an agent's edit or re-upsert of its
+  step moves that, and would wake the agent for an answer it has seen, in a loop. `shared_asks.revision`
+  keeps the last one applied; a different one on an answer already seen clears `seen_at`, so the hooks
+  and `watch-cli --shared` wake the session again. The first revision read is only kept (an answer
+  `pending` delivered before the app ever read the ask does not wake twice). A revision that changes on
+  an unanswered ask (a note cleared) is kept and wakes nothing. "Different", not "greater": a step's time
+  can step back with the clock, and passes are serial, so a list is never older than the one before.
 - **Who may connect.** Only this user's processes. Before binding: the path is under 104 bytes, the folder
   (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
   whatever is at the path is either nothing or this user's socket that no app answers on (a one-second
@@ -506,8 +515,8 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   15 s and nothing is sent, so an ask the stdio server records is noticed without a restart. A wake, an
   unlock or the network coming back reads at once, as for the attention watch. The list's time
   (`listedAt`) is when the request was sent. Fail closed: a status other than 200, no marker, a body over
-  256 KiB or not JSON, or one that is not `{ asks: [{ key, answered }] }` (at most 1000, every key an
-  ask's) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
+  256 KiB or not JSON, or one that is not `{ asks: [{ key, answered, revision }] }` (at most 1000, every key an
+  ask's, every revision a whole number from 0) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
   row of failures.
 - **Leaving.** `leaveSharedProject(project)` in main (PR 4's join screen calls it) posts
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,

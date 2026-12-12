@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import sharedAsksWatchModule from '../electron/shared-asks-watch.cjs'
-import { joinedProject, joinProject, openSharedLocal, sharedAsk } from '../src/shared-local.js'
+import { answeredSharedAsks, joinedProject, joinProject, openSharedLocal, seeSharedAnswers, sharedAsk } from '../src/shared-local.js'
 import { insertSharedAsk, openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -47,7 +47,9 @@ let watch: ReturnType<typeof createSharedAsksWatch> | null
 const respond = (status: number, body: unknown, headers: Record<string, string> = MARKER) =>
   () => Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers }))
 const networkError = () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }))
-const list = (...asks: Array<[string, boolean]>) => respond(200, { asks: asks.map(([key, answered]) => ({ key, answered })) })
+// each ask's answer revision: 1 once answered, 0 before, unless the test names one
+const list = (...asks: Array<[string, boolean, number?]>) =>
+  respond(200, { asks: asks.map(([key, answered, revision]) => ({ key, answered, revision: revision ?? (answered ? 1 : 0) })) })
 
 const fakeConnect = {
   connection: () => ({ ...connection }),
@@ -150,6 +152,20 @@ describe('reading the hub\'s list', () => {
     // nothing open is left: no more reads of the hub
     await advance(120_000)
     expect(sent).toHaveLength(2)
+  })
+
+  // PR 3b, ruling 3: the person changed an answer the agent had already seen
+  it('marks an answer seen before unseen again when its revision moves, so the hooks wake the agent again', async () => {
+    record(A)
+    answers.push(list([A, true, 1]))
+    make().sync(connection)
+    await settle()
+    expect(seeSharedAnswers(db, 's1', [A])).toBe(1)
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
+    answers.push(list([A, true, 2]))
+    await advance(30_000)
+    expect(sharedAsk(db, A)).toMatchObject({ seen_at: null, closed_at: null })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: A, project: 'garden', session: 's1' }])
   })
 
   it('keeps an ask recorded after the list was asked for', async () => {
@@ -274,9 +290,13 @@ describe('failing closed', () => {
     ['a body with no list', respond(200, { ok: true })],
     ['a list that is not one', respond(200, { asks: SECRET_BODY })],
     ['a key that is not an ask\'s', respond(200, { asks: [{ key: SECRET_BODY, answered: true }] })],
-    ['an answered flag that is not a boolean', respond(200, { asks: [{ key: A, answered: 'yes' }] })],
+    ['an answered flag that is not a boolean', respond(200, { asks: [{ key: A, answered: 'yes', revision: 1 }] })],
+    // PR 3b, ruling 3: every ask carries its answer's revision, a whole number from 0
+    ['an ask with no revision', respond(200, { asks: [{ key: A, answered: true, revision: 1 }, { key: B, answered: true }] })],
+    ['a revision that is not a whole number from 0', respond(200, { asks: [{ key: A, answered: true, revision: -1 }] })],
+    ['a revision that is text', respond(200, { asks: [{ key: A, answered: true, revision: '1' }] })],
     ['a redirect', () => Promise.reject(Object.assign(new Error('the hub answered with a redirect'), { code: 'redirect' }))],
-    ['a list of more than 1000', respond(200, { asks: Array.from({ length: 1001 }, (_, i) => ({ key: `row:r_${i}:1`, answered: false })) })],
+    ['a list of more than 1000', respond(200, { asks: Array.from({ length: 1001 }, (_, i) => ({ key: `row:r_${i}:1`, answered: false, revision: 0 })) })],
   ])('%s changes nothing, and the log has fixed words only', async (_label, answer) => {
     record(A)
     record(B)

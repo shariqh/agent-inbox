@@ -29,7 +29,7 @@ export function createSharedAsksWatch(options: {
   local: () => {
     joinedProject(project: string): { hub: string; hubProject: string } | null
     hasOpenAsks(hub: string): boolean
-    markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): unknown
+    markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options?: { listedAt?: string }): unknown
     leaveProject(project: string): boolean
     leaveHub(pairing: string, hub: string): number
     sweepJoins(pairing: string, keep: string | null): number

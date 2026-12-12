@@ -65,9 +65,7 @@ const ALLOWED = new Map<string, string>([
   ['shared-local.ts:joinProject', 'the join screen writes a join (shared project, PR 4)'],
   ['shared-local.ts:leaveProject', 'the app leaves a project after posting /api/shared/leave (shared project, task 3.3)'],
   ['shared-local.ts:leaveHub', 'the app drops a removed or disconnected hub’s joins (shared project, task 3.3)'],
-  ['shared-local.ts:recordSharedAsk', 'the stdio server records each new hub question or blocked step (shared project, task 3.2)'],
   ['shared-local.ts:markSharedAsks', 'the app applies the hub’s /api/shared/asks list (shared project, task 3.3)'],
-  ['shared-local.ts:takeAnsweredShared', 'the stdio server’s pending takes the hub’s answers (shared project, task 3.2)'],
   ['store.ts:listPeople', 'the viewer lists who shares this project (shared project, a later task of release 1)'],
 ])
 

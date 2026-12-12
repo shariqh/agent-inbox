@@ -16,6 +16,7 @@ import {
   updateBoardRow, archiveBoard, advanceBoardRow, upsertActivity, endActivity,
   sendSessionMessage, markMessageDelivered, ackMessage, listActivity, claimHookWatch, refreshHookWatch,
 } from '../src/store.js'
+import { joinProject, markSharedAsks, recordSharedAsk, seeSharedAnswers } from '../src/shared-local.js'
 import type { Item } from '../src/store.js'
 import { installRuntimeVersion } from './release-runtime.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -3274,5 +3275,77 @@ describe('hook: a fixed project (--project, #641)', () => {
     expect(await runHook(['--project', 'two words', 'stop'], ev(), env)).toEqual({ stdout: '' })
     expect(await runHook(fixed('stop'), ev(), env)).toEqual({ stdout: '' })
     expect(logLines(dbPath)).toEqual([])
+  })
+})
+
+// Shared project, task 3.2: a joined project's questions and steps live on the other Mac. This Mac keeps
+// a wake mirror (shared_asks), marked answered by the app (task 3.3; here, directly), and seen when this
+// session's pending delivers it. The hooks wake a session for its own answered, unseen asks only.
+describe('hook: asks in a joined project (shared project, task 3.2)', () => {
+  const fast = { AGENT_INBOX_WATCH_SECS: '4', AGENT_INBOX_WATCH_POLL_MS: '20' }
+  const brief = { AGENT_INBOX_WATCH_SECS: '1', AGENT_INBOX_WATCH_POLL_MS: '20' }
+  const HUB = 'a1b2c3d4'
+  const KEY = 'item:0b6c3f2e-4a5d-4e7f-8a9b-0c1d2e3f4a5b'
+  const answered = (db: ReturnType<typeof openDb>, key: string) =>
+    markSharedAsks(db, HUB, [{ key, answered: true }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
+
+  it('Stop blocks for this session\'s answered, unseen ask, and stops once its pending saw it', async () => {
+    const { env, dbPath } = freshEnv()
+    const db = openDb(dbPath)
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    linkServer(db, 'mcp-1', 'garden')
+    recordSharedAsk(db, KEY, 'garden', 'mcp-1')
+    expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+    answered(db, KEY)
+    const out = JSON.parse((await runHook(['stop'], ev(), env)).stdout)
+    expect(out.decision).toBe('block')
+    expect(out.reason).toContain('1 response(s) in project garden')
+    expect(await runHook(['stop'], ev({ stop_hook_active: true }), env)).toEqual({ stdout: '' })
+    seeSharedAnswers(db, 'mcp-1', [KEY])
+    expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+    db.close()
+  })
+
+  it('Stop does not block for another session\'s answered ask', async () => {
+    const { env, dbPath } = freshEnv()
+    const db = openDb(dbPath)
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    linkServer(db, 'mcp-1', 'garden')
+    recordSharedAsk(db, KEY, 'garden', 'mcp-other')
+    answered(db, KEY)
+    expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+    db.close()
+  })
+
+  it('the watcher wakes when the app marks this session\'s ask answered after it armed', async () => {
+    const { env, dbPath } = freshEnv(fast)
+    const db = openDb(dbPath)
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    linkServer(db, 'mcp-1', 'garden')
+    recordSharedAsk(db, KEY, 'garden', 'mcp-1')
+    const running = runHook(['watch'], ev(), env)
+    await armed(dbPath)
+    await sleep(60)
+    answered(db, KEY)
+    const result = await running
+    expect(result).toMatchObject({ stdout: '', exitCode: 2 })
+    expect(result.stderr).toContain('project garden')
+    db.close()
+  })
+
+  it('the watcher wakes at once for an answer already waiting, and never for another session\'s', async () => {
+    const { env, dbPath } = freshEnv(brief)
+    const db = openDb(dbPath)
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    linkServer(db, 'mcp-1', 'garden')
+    recordSharedAsk(db, KEY, 'garden', 'mcp-other')
+    const other = runHook(['watch'], ev(), env)
+    await armed(dbPath)
+    answered(db, KEY)
+    expect(await other).toEqual({ stdout: '' })
+    recordSharedAsk(db, 'item:mine', 'garden', 'mcp-1')
+    answered(db, 'item:mine')
+    expect(await runHook(['watch'], ev(), env)).toMatchObject({ stdout: '', exitCode: 2, stderr: expect.stringContaining('project garden') })
+    db.close()
   })
 })

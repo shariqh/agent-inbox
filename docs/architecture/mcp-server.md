@@ -43,6 +43,18 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `flag`, the board writes and `board_get({watch:true})`, in the shape each host runs
   (opencode: `{shell_command, background: true, on_completion}`). Details in
   `hooks-and-watcher.md`.
+- A project joined to another Mac's project (shared project, task 3.2; `joined_projects`,
+  `src/shared-local.ts`) runs its nine question and plan tools there: each call is checked
+  against `TOOL_SCHEMAS`, then sent over the Agent Inbox app's Unix socket beside the database
+  (`src/shared-client.ts`, Node's `net` only; a local socket, not the network), and nothing of
+  it is written here. A refusal is a tool error with the hub's or the app's message; no socket
+  says the app must be open; a lost or unreadable answer says the call may have run. `resolve`
+  and `answer` act here when the id is a card of this Mac's. `pending` returns this Mac's items
+  and rows with the hub's appended, or `shared_error` when it cannot reach the hub, and marks
+  seen only the keys of the answers it delivered to its own session. Each new ask's key is
+  recorded in `shared_asks` with the session; Copilot and opencode get `watch-cli --shared`.
+  `whoami` adds `shared_with`. Messages, requests, status and register never go there, and a
+  project that is not joined is untouched.
 - `request` (#612) tracks the work the human asked this session to do. Its `action` is `file`,
   `open`, `update` or `close`; it takes no session, project or stream argument, and every write
   is scoped to this server's own session, so another session's request reads `not_found`. It

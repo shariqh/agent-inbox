@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk, takeAnsweredShared,
+  answeredSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk, seeSharedAnswers, sharedAsk,
 } from '../src/shared-local.js'
 import { openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -113,14 +113,36 @@ describe('the wake mirror of asks made on the hub', () => {
     expect(openAsks().find((a) => a.key === 'item:new')?.closed_at).toBeNull()
   })
 
-  it('takes answered, unseen asks once, for one project', () => {
+  // task 3.2, ruling 3: one session's pending never marks another session's answers seen
+  it('lists the answered, unseen asks of the given sessions only, and marks seen only a session\'s own keys', () => {
     joinProject(db, 'shed', HUB, 'studio', 'shed')
     recordSharedAsk(db, ITEM, 'garden', 's1')
     recordSharedAsk(db, ROW, 'shed', 's2')
-    markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: true }], { listedAt: new Date(Date.now() + 1000).toISOString() })
-    expect(takeAnsweredShared(db, 'garden')).toEqual([{ key: ITEM, session: 's1' }])
-    expect(takeAnsweredShared(db, 'garden')).toEqual([])
-    expect(takeAnsweredShared(db, 'shed')).toEqual([{ key: ROW, session: 's2' }])
+    recordSharedAsk(db, 'item:open-1', 'garden', 's1')
+    markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: true }, { key: 'item:open-1', answered: false }],
+      { listedAt: new Date(Date.now() + 1000).toISOString() })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: ITEM, project: 'garden', session: 's1' }])
+    expect(answeredSharedAsks(db, ['s1', 's2']).map((a) => a.key).sort()).toEqual([ITEM, ROW].sort())
+    expect(answeredSharedAsks(db, [])).toEqual([])
+    // s1 cannot mark s2's answer seen, even when it names the key
+    expect(seeSharedAnswers(db, 's1', [ITEM, ROW])).toBe(1)
+    expect(answeredSharedAsks(db, ['s1', 's2'])).toEqual([{ key: ROW, project: 'shed', session: 's2' }])
+    expect(seeSharedAnswers(db, 's1', [ITEM])).toBe(0)
+    expect(seeSharedAnswers(db, 's2', [ROW])).toBe(1)
+    expect(answeredSharedAsks(db, ['s1', 's2'])).toEqual([])
+  })
+
+  it('an answer pending delivered before the app marked it is marked answered and seen together, so it never wakes later', () => {
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    expect(seeSharedAnswers(db, 's1', [ITEM])).toBe(1)
+    const ask = sharedAsk(db, ITEM)!
+    expect(ask).toMatchObject({ key: ITEM, project: 'garden', session: 's1', closed_at: null })
+    expect([typeof ask.answered_at, typeof ask.seen_at]).toEqual(['string', 'string'])
+    // the app's list then marks nothing new, and no session sees it as unseen
+    markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt: new Date(Date.now() + 1000).toISOString() })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
+    expect(sharedAsk(db, 'item:missing')).toBeNull()
+    expect(seeSharedAnswers(db, 's1', ['', 5 as never])).toBe(0)
   })
 
   it('ignores a list that is not one of { key, answered }', () => {

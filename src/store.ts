@@ -6846,16 +6846,30 @@ export function applySharedAsks(db: Database.Database, hub: string, asks: Readon
   }).immediate()
 }
 
-/** The answered, unseen, open asks of `project`, marked seen in the same transaction. */
-export function takeAnsweredSharedAsks(db: Database.Database, project: string, now: string): Array<{ key: string; session: string }> {
-  return db.transaction(() => {
-    const rows = db.prepare(`SELECT key, session FROM shared_asks
-                              WHERE project = ? AND answered_at IS NOT NULL AND seen_at IS NULL AND closed_at IS NULL
-                              ORDER BY asked_at, key`).all(project) as Array<{ key: string; session: string }>
-    const seen = db.prepare(`UPDATE shared_asks SET seen_at = ? WHERE key = ?`)
-    for (const row of rows) seen.run(now, row.key)
-    return rows
-  }).immediate()
+export interface SharedAskRow {
+  key: string; project: string; session: string; asked_at: string; answered_at: string | null; seen_at: string | null; closed_at: string | null
+}
+
+export function getSharedAsk(db: Database.Database, key: string): SharedAskRow | null {
+  return (db.prepare(`SELECT key, project, session, asked_at, answered_at, seen_at, closed_at FROM shared_asks WHERE key = ?`).get(key) as SharedAskRow | undefined) ?? null
+}
+
+/** The answered, unseen, open asks the sessions `sessions` made, oldest first. */
+export function listAnsweredSharedAsks(db: Database.Database, sessions: readonly string[]): Array<{ key: string; project: string; session: string }> {
+  if (sessions.length === 0) return []
+  return db.prepare(`SELECT key, project, session FROM shared_asks
+                      WHERE session IN (SELECT value FROM json_each(?)) AND answered_at IS NOT NULL AND seen_at IS NULL AND closed_at IS NULL
+                      ORDER BY asked_at, key`).all(JSON.stringify(sessions)) as Array<{ key: string; project: string; session: string }>
+}
+
+/**
+ * Marks seen the open asks of `keys` that session `session` made, and answered too where the app had not
+ * marked them yet (the answer was delivered first). One statement per key; the number marked.
+ */
+export function markSharedAsksSeen(db: Database.Database, session: string, keys: readonly string[], now: string): number {
+  const seen = db.prepare(`UPDATE shared_asks SET answered_at = COALESCE(answered_at, @now), seen_at = @now
+                            WHERE key = @key AND session = @session AND seen_at IS NULL AND closed_at IS NULL`)
+  return db.transaction((): number => keys.reduce((n, key) => n + seen.run({ key, session, now }).changes, 0)).immediate()
 }
 
 // ── GitHub issue snapshots: the sub-issue cache (issue #103, PR1a) ──────────

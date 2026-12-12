@@ -17,8 +17,10 @@
 // hub is the connection's active, online hub, swaps in the hub's project and posts the rest unchanged
 // to `/api/shared/call`. It adds no identity: the hub takes the person from the pairing. A network
 // error or timeout is sent once more with the same call id, which the hub replays if it already ran;
-// an answer is never sent again. The hub's own `{ ok: false, reason, message }` is passed through, a
-// 403 without it is `refused`, and anything else it answers is `bad_answer`.
+// an answer is never sent again. A 200 answers `{ ok: true, result, asks }`, `asks` being the keys of the
+// asks the call made there (checked, at most 200; none named is none). The hub's own
+// `{ ok: false, reason, message }` is passed through, a 403 without it is `refused`, and anything else it
+// answers is `bad_answer`.
 //
 // Policy only, with the connection, the join lookup, the platform and the log injected, so
 // test/shared-socket.test.ts runs no Electron and no network. Architecture notes:
@@ -42,6 +44,9 @@ const GRACE_MS = 2_000
 const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REASON = /^[a-z_]{1,40}$/
 const MESSAGE_MAX = 2_000
+// the keys of the asks a call made on the hub, as its GET /api/shared/asks names them (src/shared-client.ts)
+const ASK_KEY = /^(?:item:[0-9A-Za-z-]{1,64}|row:[0-9A-Za-z-]{1,64}:[1-9][0-9]{0,9})$/
+const ASKS_MAX = 200
 
 // The lines a start that did not happen logs, and the words an agent reads. Fixed: no path, no project,
 // no hub, nothing from the caller.
@@ -359,7 +364,10 @@ function createSharedSocket(options) {
     const value = await readJson(response, LINE_MAX)
     if (status === 200) {
       if (!carried || !isObject(value) || value.ok !== true || !Object.hasOwn(value, 'result')) return refusal('bad_answer')
-      return { ok: true, result: value.result }
+      // the keys of the asks the call made, passed on for the agent's server to wake on; none named is none
+      const asks = Object.hasOwn(value, 'asks') ? value.asks : []
+      if (!Array.isArray(asks) || asks.length > ASKS_MAX || !asks.every((key) => typeof key === 'string' && ASK_KEY.test(key))) return refusal('bad_answer')
+      return { ok: true, result: value.result, asks }
     }
     const theirs = carried ? envelope(value) : null
     if (theirs !== null) return theirs

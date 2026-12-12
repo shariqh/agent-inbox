@@ -217,7 +217,7 @@ describe('one call through the socket', () => {
   it('forwards a joined call to the hub with the hub project and nothing else changed', async () => {
     answers.push(() => respond(200, { ok: true, result: { id: 'q1' } }))
     const req = request()
-    expect(await askJson(req)).toEqual({ ok: true, result: { id: 'q1' } })
+    expect(await askJson(req)).toEqual({ ok: true, result: { id: 'q1' }, asks: [] })
     expect(sent).toHaveLength(1)
     const [call] = sent
     expect(call!.url).toBe(`${ORIGIN}/api/shared/call`)
@@ -244,7 +244,7 @@ describe('one call through the socket', () => {
 
   it('sends once more with the same call id after a network error', async () => {
     answers.push(networkError, () => respond(200, { ok: true, result: { id: 'q1' } }))
-    expect(await askJson(request())).toEqual({ ok: true, result: { id: 'q1' } })
+    expect(await askJson(request())).toEqual({ ok: true, result: { id: 'q1' }, asks: [] })
     expect(sent).toHaveLength(2)
     expect(sent[1]!.init.body).toBe(sent[0]!.init.body)
     expect(JSON.parse(sent[1]!.init.body!).call).toBe(CALL)
@@ -319,7 +319,21 @@ describe('one call through the socket', () => {
       client.on('close', () => resolve(Buffer.concat(chunks).toString('utf8')))
       client.end(JSON.stringify(request()))
     })
-    expect(JSON.parse(answer)).toEqual({ ok: true, result: 2 })
+    expect(JSON.parse(answer)).toEqual({ ok: true, result: 2, asks: [] })
+  })
+
+  // task 3.2, ruling 2: the keys of the asks the call made on the hub reach the agent's server unchanged
+  it('passes the hub\'s ask keys through, and answers bad_answer for keys that are not ask keys', async () => {
+    const ITEM_KEY = 'item:0b6c3f2e-4a5d-4e7f-8a9b-0c1d2e3f4a5b'
+    const ROW_KEY = 'row:1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f:3'
+    answers.push(() => respond(200, { ok: true, result: { id: 'q1' }, asks: [ITEM_KEY, ROW_KEY] }))
+    expect(await askJson(request())).toEqual({ ok: true, result: { id: 'q1' }, asks: [ITEM_KEY, ROW_KEY] })
+    for (const asks of [ITEM_KEY, [1], ['item:'], ['row:abc:0'], ['row:abc'], ['note:abc'], ['item:a b'], Array.from({ length: 201 }, (_, i) => `item:k${i}`)]) {
+      answers.push(() => respond(200, { ok: true, result: { id: 'q1' }, asks }))
+      expect(await askJson(request())).toMatchObject({ ok: false, reason: 'bad_answer' })
+    }
+    answers.push(() => respond(200, { ok: true, result: {}, asks: Array.from({ length: 200 }, (_, i) => `item:k${i}`) }))
+    expect(((await askJson(request()))['asks'] as string[])).toHaveLength(200)
   })
 })
 

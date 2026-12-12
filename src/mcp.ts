@@ -4,9 +4,10 @@ import type { InitializeRequest, InitializeResult } from '@modelcontextprotocol/
 import { z } from 'zod'
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { markItemWatchIssued, markRowWatchIssued, upsertActivity, endActivity, touchActivity, recordActivityCall, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, isDrivenSession, messageWatchRunning } from './store.js'
+import { dirname, join } from 'node:path'
+import { getItem, markItemWatchIssued, markRowWatchIssued, upsertActivity, endActivity, touchActivity, recordActivityCall, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, isDrivenSession, messageWatchRunning } from './store.js'
 import type { BoardRow } from './store.js'
-import { makeContextLedger } from './shape.js'
+import { deliverContext, itemKey, makeContextLedger, rowKey } from './shape.js'
 import { ISSUE_FORMS, NOT_BLOCKED_BY_DEPENDENCY, TOOL_SCHEMAS, normalizeIssue, refuseReserved, runInboxTool } from './inbox-tools.js'
 import type { NewRowAsk, SharedTool, ToolCaller } from './inbox-tools.js'
 import { makeScope } from './scope.js'
@@ -14,7 +15,7 @@ import type { Scope } from './scope.js'
 import { hostSessionOf, makeHostSessions } from './host-session.js'
 import {
   copilotMessageWatchLaunch, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, rowWatchedAsk, sessionServerLive,
-  wakeHost, watchStoppedForGood,
+  sharedWatchedAsk, wakeHost, watchStoppedForGood,
 } from './watch.js'
 import type { WakeHost, WatchLaunchOptions } from './watch.js'
 import type { WatchedAsk } from './watch.js'
@@ -24,6 +25,8 @@ import { inferAgent, inferProcessArgs, OPENCODE_AGENT } from './infer.js'
 import { realPlaceSource, startPlaceRefresh } from './session-place.js'
 import type { PlaceSource } from './session-place.js'
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, namesChannel, startChannelPush } from './channel.js'
+import { joinedProject, recordSharedAsk, seeSharedAnswers, sharedAsk } from './shared-local.js'
+import { callShared } from './shared-client.js'
 
 // The 5-minute liveness tick, hoisted OUT of its setInterval callback on purpose
 // (#45). This is the line the two-stamp distinction rests on — it moves
@@ -344,6 +347,71 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   const textResult = (result: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(result) }] })
   const rowWatchFor = (wake: WakeHost, ask: NewRowAsk, project: string) =>
     rowWatch(wake, { id: ask.id, label: ask.label, action_version: ask.actionVersion }, project)
+
+  // ── shared project, the friend's Mac (task 3.2) ──────────────────────────────
+  // docs/superpowers/specs/2026-12-10-shared-project-design.md, "The friend's agents reach the project".
+  // A project of this Mac joined to a project on another Mac's Inbox (src/shared-local.ts) has its
+  // question and plan tools run there: each call goes to the Agent Inbox app over its Unix socket beside
+  // the database (src/shared-client.ts, electron/shared-socket.cjs), and nothing of it is written here.
+  // This Mac keeps only the wake mirror of the asks the hub says a call made (shared_asks), for the hooks
+  // and the watchers. Messages, requests, status and register never go there. A project that is not
+  // joined runs exactly as before.
+  const sharedSocket = join(dirname(db.name), 'shared.sock')
+  const REPO_NAME = /^[\w.-]+\/[\w.-]+$/
+  const HUB_WRITES: ReadonlySet<SharedTool> = new Set(['flag', 'board_upsert', 'board_row', 'board_advance'])
+  /** The join of `project`, when its question and plan tools run on another Mac; null otherwise. */
+  const joinOf = (project: string) => joinedProject(db, project)
+  // One call on the hub, for `project` (this Mac's): the hub's or the app's refusal is a tool error with
+  // its message, and nothing is written. Arguments are checked here first, so a bad one sends nothing.
+  const callHub = async (me: CallSession, tool: SharedTool, args: unknown, s: Scope, project: string) => {
+    const parsed = z.object(TOOL_SCHEMAS[tool] as z.ZodRawShape).parse(args) as Record<string, unknown>
+    // the hub reads the call's own project (the app swaps in the hub's); pending's argument names this Mac's
+    const { project: _project, ...sent } = parsed
+    const writes = HUB_WRITES.has(tool)
+    const repo = s.repo !== null && REPO_NAME.test(s.repo) ? s.repo : null
+    const head = writes && repo !== null ? me.scope.headFor(s.stream) : null
+    const caller = {
+      stream: s.stream, agent: s.agent, session: me.id, repo, issue: s.issue,
+      ...(writes ? { issue_ref: me.scope.issueFor(s.stream), head_repo: head !== null && REPO_NAME.test(head) ? head : null } : {}),
+    }
+    const answer = await callShared(sharedSocket, { call: randomUUID(), tool, project, args: sent, caller })
+    if (!answer.ok) throw new Error(answer.message)
+    for (const key of answer.asks) recordSharedAsk(db, key, project, me.id)
+    return answer
+  }
+  // A watch contract for an ask on the hub: the host's own shape, watching this Mac's mirror (`--shared`).
+  const sharedWatch = (host: WakeHost, key: string, project: string, label?: string) => {
+    const recorded = sharedAsk(db, key)
+    const ask = recorded === null ? undefined : sharedWatchedAsk(recorded.asked_at)
+    const row = /^row:([^:]+):(\d+)$/.exec(key)
+    if (row === null) return askWatch(host, key, { shared: true, project, ask })
+    const actionVersion = Number(row[2])
+    return { row_id: row[1], ...(label === undefined ? {} : { label }), action_version: actionVersion, ...askWatch(host, key, { shared: true, rowActionVersion: actionVersion, project, ask }) }
+  }
+  const hubRowWatch = (s: Scope, asks: readonly string[], label?: string) => {
+    const wake = wakeHost(s.agent)
+    const key = asks.find((each) => each.startsWith('row:'))
+    return wake && key !== undefined ? sharedWatch(wake, key, s.project, label) : undefined
+  }
+  // whether the hub's pending entry carries the human's answer, as GET /api/shared/asks decides it
+  const text = (value: unknown): boolean => typeof value === 'string' && value.trim() !== ''
+  const hubItemAnswered = (item: Record<string, unknown>): boolean => text(item['reply'])
+  const hubRowAnswered = (row: Record<string, unknown>): boolean =>
+    text(row['annotation']) || (row['annotation_kind'] ?? null) !== null || (row['handled_at'] ?? null) !== null
+  // resolve and answer act here when the card is here (one from before the join), and on the hub
+  // otherwise; only then is the scope read, as the core reads none for them
+  const hubById = (me: CallSession, id: string): Scope | null => {
+    if (getItem(db, id) !== null) return null
+    const s = me.scope.get(clientName())
+    return joinOf(s.project) ? s : null
+  }
+  // the hub hands over every context in full; this Mac's ledger decides what its agent sees again
+  const handOver = (entry: Record<string, unknown>, key: string, full: boolean | undefined): Record<string, unknown> => {
+    const context = entry['context']
+    return typeof context === 'string' ? deliverContext({ ...entry, context }, key, ledger, { full }) : entry
+  }
+  const records = (value: unknown): Array<Record<string, unknown>> =>
+    Array.isArray(value) ? value.filter((each): each is Record<string, unknown> => each !== null && typeof each === 'object' && !Array.isArray(each)) : []
   // Issue #412 (§5.3) — a session an Agent Inbox driver runs gets each answer
   // and message pushed as a new turn, so it is told so in the response and is
   // handed no watch contract. Read fresh on every call: the lease is the driver's.
@@ -390,7 +458,14 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const { caller, result, newAsk } = runTool(me, 'flag', args)
+      const s = me.scope.get(clientName())
+      if (joinOf(s.project)) {
+        const { result, asks } = await callHub(me, 'flag', args, s, s.project)
+        const wake = wakeHost(s.agent)
+        const key = asks.find((each) => each.startsWith('item:'))
+        return textResult(wake && key !== undefined ? { id: result['id'], watch: sharedWatch(wake, key, s.project) } : result)
+      }
+      const { caller, result, newAsk } = runTool(me, 'flag', args, s)
       const pushed = newAsk !== undefined && pushedWake(me)
       const wake = wakeHost(caller.agent)
       return textResult(pushed
@@ -410,6 +485,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
+      const hub = hubById(me, args.id)
+      if (hub) return textResult((await callHub(me, 'resolve', args, hub, hub.project)).result)
       return textResult(runTool(me, 'resolve', args).result)
     },
   )
@@ -518,6 +595,28 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       }
       // the items and board rows, their delivery stamps and their shaping (issues #37, #42)
       const { result: answers } = runTool(me, 'pending', args, s)
+      // shared project (task 3.2): a joined project's own questions and steps are on the hub. Its items and
+      // rows follow this Mac's, its agent context handed over once per process as this Mac's is, and the
+      // answers delivered to this session are marked seen here: this session's only, so another session's
+      // wake is kept. Unreachable, the local parts still go, with the reason.
+      let hub: { items: Array<Record<string, unknown>>; rows: Array<Record<string, unknown>> } | { error: string } | undefined
+      if (joinOf(responseProject)) {
+        try {
+          const { result } = await callHub(me, 'pending', args, s, responseProject)
+          const items = records(result['items'])
+          const rows = records(result['rows'])
+          seeSharedAnswers(db, me.id, [
+            ...items.filter(hubItemAnswered).map((item) => `item:${String(item['id'])}`),
+            ...rows.filter(hubRowAnswered).map((row) => `row:${String(row['row_id'])}:${String(row['action_version'])}`),
+          ])
+          hub = {
+            items: items.map((item) => handOver(item, itemKey(String(item['id'])), args.full)),
+            rows: rows.map((row) => handOver(row, rowKey(String(row['row_id'])), args.full)),
+          }
+        } catch (error) {
+          hub = { error: error instanceof Error ? error.message : String(error) }
+        }
+      }
       // issue #411 — the human's messages to THIS server's session, and only
       // its own: the session is never an argument. Stamped before they are
       // read back, so delivered_at is the first delivery, and a message
@@ -539,10 +638,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       })() : {}
       return {
         content: [{ type: 'text', text: JSON.stringify({
-          items: answers.items,
-          rows: answers.rows,
+          items: hub !== undefined && 'items' in hub ? [...(answers.items as unknown[]), ...hub.items] : answers.items,
+          rows: hub !== undefined && 'rows' in hub ? [...(answers.rows as unknown[]), ...hub.rows] : answers.rows,
           messages,
           ...requestKeys,
+          ...(hub !== undefined && 'error' in hub ? { shared_error: hub.error } : {}),
           ...(pushedWake(me) ? { woken: 'pushed' } : {}),
           ...(item_id === undefined && messages.length === 0 ? messageWatch(s.agent, me) : {}),
         }) }],
@@ -564,6 +664,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       const me = callSession(extra)
       heartbeat(me)
       // no project scope check on purpose (see src/inbox-tools.ts)
+      const hub = hubById(me, args.id)
+      if (hub) return textResult((await callHub(me, 'answer', args, hub, hub.project)).result)
       return textResult(runTool(me, 'answer', args).result)
     },
   )
@@ -627,7 +729,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (_args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      return { content: [{ type: 'text', text: scopeReport(me) }] }
+      // shared project (task 3.2): a joined project names the other Mac its questions and plans live on
+      const joined = joinOf(me.scope.get(clientName()).project)
+      const report = scopeReport(me)
+      return { content: [{ type: 'text', text: joined === null ? report : JSON.stringify({ ...JSON.parse(report) as object, shared_with: joined.hubLabel }) }] }
     },
   )
 
@@ -641,7 +746,14 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const { caller, result, newAsks } = runTool(me, 'board_upsert', args)
+      const s = me.scope.get(clientName())
+      if (joinOf(s.project)) {
+        const { result, asks } = await callHub(me, 'board_upsert', args, s, s.project)
+        const wake = wakeHost(s.agent)
+        const watches = wake ? asks.filter((key) => key.startsWith('row:')).map((key) => sharedWatch(wake, key, s.project)) : []
+        return textResult({ ...result, ...(watches.length ? { watches } : {}) })
+      }
+      const { caller, result, newAsks } = runTool(me, 'board_upsert', args, s)
       const pushed = newAsks !== undefined && pushedWake(me)
       const wake = wakeHost(caller.agent)
       const watches = wake && newAsks?.length && !pushed ? newAsks.map((ask) => rowWatchFor(wake, ask, caller.project)) : []
@@ -659,7 +771,12 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const { caller, result, newAsk } = runTool(me, 'board_row', args)
+      const s = me.scope.get(clientName())
+      if (joinOf(s.project)) {
+        const { result, asks } = await callHub(me, 'board_row', args, s, s.project)
+        return textResult({ ...result, watch: hubRowWatch(s, asks, args.label) })
+      }
+      const { caller, result, newAsk } = runTool(me, 'board_row', args, s)
       const pushed = newAsk !== undefined && pushedWake(me)
       const wake = wakeHost(caller.agent)
       const watch = wake && newAsk?.kind === 'row' && !pushed ? rowWatchFor(wake, newAsk, caller.project) : undefined
@@ -677,7 +794,12 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      const { caller, result, newAsk, board } = runTool(me, 'board_advance', args)
+      const s = me.scope.get(clientName())
+      if (joinOf(s.project)) {
+        const { result, asks } = await callHub(me, 'board_advance', args, s, s.project)
+        return textResult({ ...result, watch: hubRowWatch(s, asks, args.label) })
+      }
+      const { caller, result, newAsk, board } = runTool(me, 'board_advance', args, s)
       // board_advance never restamps the plan's session (#306), so the driver
       // pings this answer only when this session already wrote the plan
       const pushed = result.ok === true && board?.session === me.id && pushedWake(me)
@@ -696,7 +818,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     async (args, extra) => {
       const me = callSession(extra)
       heartbeat(me)
-      return textResult(runTool(me, 'board_archive', args).result)
+      const s = me.scope.get(clientName())
+      if (joinOf(s.project)) return textResult((await callHub(me, 'board_archive', args, s, s.project)).result)
+      return textResult(runTool(me, 'board_archive', args, s).result)
     },
   )
 
@@ -715,6 +839,20 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       const wake = wakeHost(s.agent)
       if (watch && (title === undefined || wake === null)) {
         throw new Error('watch requires a board title and a Copilot or OpenCode client; other hosts use their hook adapter')
+      }
+      if (joinOf(s.project)) {
+        const { result } = await callHub(me, 'board_get', args, s, s.project)
+        // a re-arm watches this person's own blocked steps (no `by`), as the owner's server watches the owner's
+        const watches = watch && wake && result['status'] === 'active'
+          ? records(result['rows'])
+            .filter((row) => row['status'] === 'blocked' && row['by'] === undefined && !(row['watch_stopped_at'] != null && row['watch_stopped_until'] == null))
+            .map((row) => {
+              const key = `row:${String(row['id'])}:${String(row['action_version'])}`
+              recordSharedAsk(db, key, s.project, me.id)
+              return sharedWatch(wake, key, s.project, typeof row['label'] === 'string' ? row['label'] : undefined)
+            })
+          : undefined
+        return textResult({ ...result, ...(watches ? { watches } : {}) })
       }
       // the delivery stamps, the retried snapshot and its shaping (issues #37, #42)
       const { result, board } = runTool(me, 'board_get', args, s)

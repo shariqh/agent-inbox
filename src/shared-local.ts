@@ -11,7 +11,8 @@
 import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
-  applySharedAsks, dropJoinedProjects, getJoinedProject, insertSharedAsk, openDb, putJoinedProject, takeAnsweredSharedAsks,
+  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, insertSharedAsk, listAnsweredSharedAsks, markSharedAsksSeen, openDb,
+  putJoinedProject,
 } from './store.js'
 
 export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
@@ -78,10 +79,26 @@ export function markSharedAsks(
   return applySharedAsks(db, hub, asks.map(({ key, answered }) => ({ key, answered })), listedAt, now())
 }
 
-/** The asks of `project` the hub has answered and no agent here has seen, each marked seen as it is taken. */
-export function takeAnsweredShared(db: Database.Database, project: string): Array<{ key: string; session: string }> {
-  if (!projectName(project)) return []
-  return takeAnsweredSharedAsks(db, project, now())
+/** The recorded ask `key`, or null. */
+export function sharedAsk(db: Database.Database, key: string): ReturnType<typeof getSharedAsk> {
+  return line(key, KEY_MAX) ? getSharedAsk(db, key) : null
+}
+
+/** The asks the sessions `sessions` made that the hub has answered and none of them has seen yet, oldest first. */
+export function answeredSharedAsks(db: Database.Database, sessions: readonly string[]): Array<{ key: string; project: string; session: string }> {
+  const valid = sessions.filter((session) => line(session, SESSION_MAX))
+  return valid.length === 0 ? [] : listAnsweredSharedAsks(db, valid)
+}
+
+/**
+ * Marks seen the asks of `keys` that session `session` made: the answers its `pending` delivered. Another
+ * session's ask is never marked, so its own wake is kept. An answer delivered before the app marked it is
+ * marked answered too, so it cannot wake a session later. How many were marked.
+ */
+export function seeSharedAnswers(db: Database.Database, session: string, keys: readonly string[]): number {
+  if (!line(session, SESSION_MAX)) return 0
+  const valid = keys.filter((key) => line(key, KEY_MAX))
+  return valid.length === 0 ? 0 : markSharedAsksSeen(db, session, valid, now())
 }
 
 /** Electron main's own connection to this Mac's database, for the socket's join lookups only. */

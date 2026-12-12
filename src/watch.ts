@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  defaultDbPath, getActiveBoardRow, getItem, holdMessageWatch, listOpenMessages, liveSessionServer, releaseMessageWatch,
+  defaultDbPath, getActiveBoardRow, getItem, getSharedAsk, holdMessageWatch, listOpenMessages, liveSessionServer, releaseMessageWatch,
 } from './store.js'
 import type { BoardRow } from './store.js'
 
@@ -136,6 +136,22 @@ export async function waitForBoardResponse(
   return waitForResponse(() => boardAskState(db, rowId, actionVersion), options)
 }
 
+// Shared project, task 3.2 — an ask in a joined project lives on the other Mac, so its watcher reads this
+// Mac's wake mirror, which the app marks answered or closed from the hub's list. The human's snooze and stop
+// are the hub's, so only the #217 backoff from when the ask was made sizes the wait.
+export function sharedWatchedAsk(askedAt: string): WatchedAsk {
+  return { startedAt: askedAt, snoozed_until: null, watch_stopped_at: null, watch_stopped_until: null }
+}
+
+export async function waitForSharedResponse(db: Database.Database, key: string, options: WatchOptions = {}): Promise<WatchResult> {
+  return waitForResponse((): AskState => {
+    const ask = getSharedAsk(db, key)
+    if (!ask || ask.closed_at !== null) return { result: 'closed' }
+    if (ask.answered_at !== null) return { result: 'reply' }
+    return { ask: sharedWatchedAsk(ask.asked_at) }
+  }, options)
+}
+
 // An answer or a closed ask always ends the wait first. A stop for good ends it
 // next; otherwise the human's quiet time can only push the deadline out, up to a
 // day past the later of launch and the moment they chose it.
@@ -229,6 +245,8 @@ export interface WatchLaunchOptions {
   moduleUrl?: string
   dbPath?: string
   rowActionVersion?: number
+  /** shared project: `id` is a joined project's ask key, watched through this Mac's wake mirror (`--shared`) */
+  shared?: boolean
   project?: string
   // The ask being re-armed, which sizes timeout_seconds; a brand-new ask has none.
   ask?: WatchedAsk
@@ -293,7 +311,7 @@ function askTarget(id: string, options: WatchLaunchOptions) {
   const pending = options.project === undefined ? 'pending()' : `pending({project:${JSON.stringify(options.project)}})`
   return {
     version,
-    targetArgs: version === undefined ? [id] : ['--row', id, String(version)],
+    targetArgs: options.shared === true ? ['--shared', id] : version === undefined ? [id] : ['--row', id, String(version)],
     pending,
     stopped: `Exit ${WATCH_STOPPED_EXIT} means the human asked you to stop waiting: do not re-arm; their answer still arrives through ${pending} or chat.`,
   }
@@ -306,7 +324,8 @@ export function copilotWatchLaunch(id: string, options: WatchLaunchOptions = {})
     shell_command: watchCommand((dbPath) => [...targetArgs, dbPath], options),
     mode: 'async' as const,
     detach: true,
-    shell_id: freshShellId(version === undefined ? `agent-inbox-${id}` : `agent-inbox-row-${id}-${version}`),
+    shell_id: freshShellId(options.shared === true ? `agent-inbox-shared-${id.replaceAll(':', '-')}`
+      : version === undefined ? `agent-inbox-${id}` : `agent-inbox-row-${id}-${version}`),
     // The wait the watcher itself will take: it re-derives the same backoff from
     // the ask at launch, so relaunching this exact command also waits longer.
     timeout_seconds: Math.ceil(watchWaitMs(options.ask, options.nowMs ?? Date.now()) / 1_000),

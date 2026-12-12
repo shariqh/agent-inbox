@@ -157,8 +157,10 @@ describe('POST /api/shared/call: the switch, the project and the person', () => 
     hub.setAgents(['garden'])
     const response = await call(hub, envelope('flag', question('Shed colour')))
     expect(response.status).toBe(200)
-    expect(response.json).toEqual({ ok: true, result: { id: expect.any(String) } })
+    expect(response.json).toEqual({ ok: true, result: { id: expect.any(String) }, asks: [expect.any(String)] })
     const id = (response.json['result'] as { id: string }).id
+    // the key of the ask this call made, for the friend's Mac to wake on
+    expect(response.json['asks']).toEqual([`item:${id}`])
     expect(getItem(hub.db, id)).toMatchObject({
       project: 'garden', person: hub.friend, session: `${hub.friend}/sess-1`, stream: `${hub.friend}/feature`, agent: 'claude-code', repo_root: null,
     })
@@ -216,7 +218,7 @@ describe('POST /api/shared/call: the switch, the project and the person', () => 
   it('answer and resolve reach no card outside the body\'s project: it reads as unknown', async () => {
     for (const [tool, args] of [['resolve', { id: kitchenQuestion }], ['answer', { id: kitchenQuestion, text: 'x' }]] as const) {
       const response = await call(hub, envelope(tool, args))
-      expect([tool, response.status, response.json]).toEqual([tool, 200, { ok: true, result: { ok: false, reason: 'not_found' } }])
+      expect([tool, response.status, response.json]).toEqual([tool, 200, { ok: true, result: { ok: false, reason: 'not_found' }, asks: [] }])
     }
     expect(getItem(hub.db, kitchenQuestion)).toMatchObject({ status: 'open', reply: null })
   })
@@ -286,9 +288,10 @@ describe('POST /api/shared/call: the switch, the project and the person', () => 
     expect([after.person ?? null, after.stream]).toEqual([null, 'main'])
   })
 
-  it('only `result` leaves the hub: never the plan the core read', async () => {
+  it('only `result` and the new asks\' keys leave the hub: never the plan the core read', async () => {
     const read = await call(hub, envelope('board_get', { title: 'Paths' }))
-    expect(Object.keys(read.json).sort()).toEqual(['ok', 'result'])
+    expect(Object.keys(read.json).sort()).toEqual(['asks', 'ok', 'result'])
+    expect(read.json['asks']).toEqual([])
     const board = getBoard(hub.db, 'garden', 'Paths')!
     const mine = board.rows.find((r) => r.label === 'Stepping stones')!
     const advanced = await call(hub, envelope('board_advance', {
@@ -296,8 +299,38 @@ describe('POST /api/shared/call: the switch, the project and the person', () => 
       note: 'Pick a stone', next_step: 'Choose one', action_owner: 'decision', impact: 'Path gets laid', options: [{ label: 'Slate' }, { label: 'Sandstone' }],
     }))
     expect(advanced.status).toBe(200)
-    expect(Object.keys(advanced.json).sort()).toEqual(['ok', 'result'])
-    expect(advanced.body).not.toMatch(/newAsk|"board"/)
+    expect(Object.keys(advanced.json).sort()).toEqual(['asks', 'ok', 'result'])
+    expect(advanced.json['asks']).toEqual([`row:${mine.id}:${mine.action_version + 1}`])
+    expect(advanced.body).not.toMatch(/newAsk|"board"|"label"/)
+  })
+
+  // task 3.2, ruling 2: the keys of the asks a call made, as GET /api/shared/asks names them
+  it('names each ask a call made by its /api/shared/asks key: a question, newly blocked steps, none for a note', async () => {
+    const noted = await call(hub, envelope('flag', note('Compost')))
+    expect(noted.json['asks']).toEqual([])
+    const blocked = (label: string) => ({ label, status: 'blocked', note: 'Pick one.', next_step: 'Pick one', action_owner: 'task', impact: 'Beds get dug' })
+    const upsert = await call(hub, envelope('board_upsert', { title: 'Beds 3.2', rows: [blocked('Dig'), blocked('Rake'), { label: 'Hoe', status: 'tracked' }] }))
+    expect(upsert.status).toBe(200)
+    const board = getBoard(hub.db, 'garden', 'Beds 3.2')!
+    const key = (label: string) => {
+      const row = board.rows.find((r) => r.label === label)!
+      return `row:${row.id}:${row.action_version}`
+    }
+    expect([...(upsert.json['asks'] as string[])].sort()).toEqual([key('Dig'), key('Rake')].sort())
+    const hoe = board.rows.find((r) => r.label === 'Hoe')!
+    const row = await call(hub, envelope('board_row', { ...blocked('Hoe'), title: 'Beds 3.2', board_version: board.revision, expected_revision: hoe.revision }))
+    expect(row.status).toBe(200)
+    const after = getBoard(hub.db, 'garden', 'Beds 3.2')!.rows.find((r) => r.label === 'Hoe')!
+    expect(row.json['asks']).toEqual([`row:${after.id}:${after.action_version}`])
+    // the same list GET /api/shared/asks gives, so the friend's Mac can match its answers
+    const listed = await send(hub, 'GET', '/api/shared/asks')
+    const keys = (listed.json['asks'] as Array<{ key: string }>).map((ask) => ask.key)
+    for (const each of [key('Dig'), key('Rake'), `row:${after.id}:${after.action_version}`]) expect(keys).toContain(each)
+    // a replayed call gives the same keys
+    const value = envelope('flag', question('Trellis'))
+    const first = await call(hub, value)
+    expect((first.json['asks'] as string[])).toHaveLength(1)
+    expect((await call(hub, value)).json).toEqual(first.json)
   })
 })
 
@@ -474,7 +507,7 @@ describe('POST /api/shared/call: at most 50 open asks of every kind', () => {
     expect((await call(hub, envelope('flag', note('fine')))).status).toBe(200)
     // closing one makes room
     const open = listItems(hub.db).find((it) => it.person === hub.friend && it.kind === 'question' && it.status === 'open')!
-    expect((await call(hub, envelope('resolve', { id: open.id }))).json).toEqual({ ok: true, result: { ok: true } })
+    expect((await call(hub, envelope('resolve', { id: open.id }))).json).toEqual({ ok: true, result: { ok: true }, asks: [] })
     expect((await call(hub, envelope('flag', question('Now there is room')))).status).toBe(200)
   })
 })
@@ -503,7 +536,7 @@ describe('POST /api/shared/call: archiving a plan frees no room under the 50', (
 
   it('refuses a second plan of blocked steps after the first is archived, and re-sending never passes 50', async () => {
     expect((await call(hub, envelope('board_upsert', { title: 'P1', rows: fifty('a') }))).status).toBe(200)
-    expect((await archive('P1')).json).toEqual({ ok: true, result: { ok: true } })
+    expect((await archive('P1')).json).toEqual({ ok: true, result: { ok: true }, asks: [] })
     expect(getBoardByTitle(hub.db, 'garden', 'P1')!.status).toBe('archived')
 
     const p2 = await call(hub, envelope('board_upsert', { title: 'P2', rows: fifty('b') }))

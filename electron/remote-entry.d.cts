@@ -185,7 +185,7 @@ export interface RemoteEntryController {
   setOwnerName(name: unknown): Promise<WriteResult | { ok: false; reason: 'bad_name' | 'not_found' }>
   /** shared project: the per-project switch for a guest's agents; `old_sessions` says how many live sessions there are too old, `unreachable` that they could not be asked */
   setGuestAgents(id: unknown, project: unknown, on: unknown): Promise<
-    WriteResult | { ok: false; reason: 'bad_project' | 'bad_agents' | 'not_found' | 'not_shared' | 'no_name' | 'unreachable' } | { ok: false; reason: 'old_sessions'; count: number }
+    WriteResult | { ok: false; reason: 'bad_project' | 'bad_agents' | 'not_found' | 'not_shared' | 'no_name' | 'other_guest' | 'unreachable' } | { ok: false; reason: 'old_sessions'; count: number }
   >
   entryStatus(): Promise<{ ok: true; status: EntryStatus } | { ok: false; reason: 'unreachable' | 'bad_status' | 'bad_shape' }>
   selfTest(): Promise<SelfTestResult>

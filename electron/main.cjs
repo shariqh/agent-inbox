@@ -1003,6 +1003,13 @@ registerHubIpc({
   // shared project (task 3.3): a removed or replaced hub's joins go, and their asks close here (switching
   // to This Mac or losing the link never does this)
   onForget: (id) => { sharedAsksWatch?.forgetHub(id) },
+  // shared project (task 4.2): the friend's Settings joins one of this Mac's projects to a hub project, or leaves it;
+  // main is the only writer of joins
+  shared: () => (sharedAsksWatch === null ? null : {
+    join: (id, project, hubProject) => sharedAsksWatch?.join(id, project, hubProject) ?? { ok: false, reason: 'unavailable' },
+    leave: (project) => leaveSharedProject(project),
+    joins: (id) => sharedAsksWatch?.joins(id) ?? [],
+  }),
 })
 
 // ── remote access through a relay (docs/relay.md) ──────────────────────────
@@ -1160,7 +1167,7 @@ function startRemoteConnect(win) {
 // process), so main listens on shared.sock beside the database and forwards its calls through the
 // connection's hub fetch (electron/shared-socket.cjs). macOS only, beside startRemoteConnect. The joins
 // are read on main's own connection to the database (src/shared-local.ts, required from dist/ only when
-// first needed, as relay-ops is). Nothing writes a join yet, so every call is refused as not joined.
+// first needed, as relay-ops is). Joins are written only by main, from the friend's Settings (task 4.2).
 let sharedSocket = null
 let sharedLocal = null
 
@@ -1207,7 +1214,7 @@ function startSharedAsksWatch() {
 
 /**
  * The friend leaves a joined project (shared project, task 3.3): its questions on the hub are closed
- * (POST /api/shared/leave, best-effort) and the join goes here. PR 4's join screen calls it.
+ * (POST /api/shared/leave, best-effort) and the join goes here. Settings' join choice calls it (task 4.2).
  */
 async function leaveSharedProject(project) {
   if (sharedAsksWatch === null) return { ok: false, reason: 'unavailable' }

@@ -15,7 +15,7 @@
 // (review round 2, item 1), gone when main drops it and after 2 minutes at the latest. While an operation runs every control is disabled and
 // the status line says what is happening; the switch shows what the file says, never what was
 // clicked (item 5). A message lasts until what it speaks of changes, and 2 minutes at most (item 10).
-import { codeWords, familyWords, reasonFamily, testWords } from '/remote-words.js'
+import { agentsWords, codeWords, familyWords, nameWords, reasonFamily, testWords } from '/remote-words.js'
 import { switchRow } from '/settings-rows.js'
 
 const RISK = 'A paired Mac can read everything here and send messages to your sessions, which may act without asking.'
@@ -37,6 +37,8 @@ const BUSY = {
   turnOn: 'Switching on…', turnOff: 'Switching off…', remove: 'Removing…', addDevice: 'Making a code…', test: 'Testing…', other: 'Saving…',
 }
 const MESSAGE_MS = 2 * 60_000
+// shared project (task 4.2): the longest name main keeps (electron/remote-entry.cjs displayName)
+const NAME_MAX = 40
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const unreadable = (n) => `${plural(n, 'paired Mac', 'paired Macs')} that can’t be read (${n === 1 ? 'it' : 'they'} can no longer connect)`
@@ -91,6 +93,12 @@ export function renderRemoteSettings(host, {
   let focusKey = null
   // #701: Add someone else's Mac ({ step, account, picked }) or Change projects ({ id, label, picked }), or null
   let guest = null
+  // shared project (task 4.2): what is typed in a name field and not yet saved, by field ('owner' or a guest's id),
+  // so a repaint never replaces it; the last refusal of a name or an agents switch ({ id, text, at }); and a
+  // field's blur while a paint replaces it is not the person leaving it
+  const drafts = new Map()
+  let shareSaid = null
+  let painting = false
 
   const note = (slot, text) => {
     notes[slot] = text ? { text, key: null, at: Date.now() } : null
@@ -228,6 +236,7 @@ export function renderRemoteSettings(host, {
     busy = kind
     section.setAttribute('aria-busy', 'true')
     note('general', '')
+    shareSaid = null
     paint()
     let result
     try {
@@ -442,6 +451,103 @@ export function renderRemoteSettings(host, {
     return box
   }
 
+  // ── shared project (task 4.2): names, and a guest's agents ───────────────
+
+  const shareText = (id) => (shareSaid && shareSaid.id === id && Date.now() - shareSaid.at <= MESSAGE_MS ? shareSaid.text : '')
+  const shareMessage = (id) => {
+    const said = shareText(id)
+    if (!said) return null
+    const line = make('p', 'remote-share-message', said)
+    line.setAttribute('role', 'status')
+    return line
+  }
+  const refused = (id, text) => {
+    shareSaid = { id, text, at: Date.now() }
+    setTimeout(paint, MESSAGE_MS + 1)
+  }
+
+  /**
+   * A name field: `saved` is what main holds; it saves on Enter or when left, only when the text changed. What is
+   * typed stays across a repaint until main has it.
+   */
+  function nameRow(id, label, key, saved, save) {
+    const row = make('div', 'settings-row remote-name-row')
+    const name = make('label', 'settings-row-label', label)
+    const input = make('input')
+    input.id = id
+    input.type = 'text'
+    input.maxLength = NAME_MAX
+    input.autocomplete = 'off'
+    input.spellcheck = false
+    input.dataset.remoteFocus = id
+    name.htmlFor = id
+    input.value = drafts.has(key) ? drafts.get(key) : saved ?? ''
+    input.addEventListener('input', () => { drafts.set(key, input.value) })
+    const typed = () => {
+      const text = drafts.has(key) ? drafts.get(key) : null
+      if (text === null || text.trim() === (saved ?? '')) {
+        drafts.delete(key)
+        return null
+      }
+      return text
+    }
+    const after = (r) => {
+      if (r.ok === true) drafts.delete(key)
+      else refused(key, nameWords(r.reason))
+    }
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      const text = busy === null ? typed() : null
+      if (text !== null) void act('other', () => save(text), after)
+    })
+    // Leaving the field saves it without drawing the section again first: the press that moved focus (a switch,
+    // Remove) must land on the control it went down on. What the call answers is drawn once it is back.
+    input.addEventListener('blur', () => {
+      if (painting) return
+      const text = typed()
+      if (text === null) return
+      void (async () => {
+        let result
+        try {
+          result = await save(text)
+        } catch {
+          result = null
+        }
+        after(result && typeof result === 'object' ? result : { ok: false, reason: 'failed' })
+        if (busy === null) await refresh()
+      })()
+    })
+    row.append(name, input)
+    return row
+  }
+
+  /** A guest's name, then one switch per project it sees: "Let <name>’s agents work in <project>", off until named. */
+  function sharePart(device) {
+    const box = make('div', 'remote-guest-share')
+    box.append(nameRow(`remote-guest-name-${device.id}`, 'Name', device.id, device.name, (typed) => api.setGuestName(device.id, typed)))
+    const who = device.name ?? device.label
+    const agents = Array.isArray(device.agents) ? device.agents : []
+    const projects = [...device.projects].sort()
+    for (const project of projects) {
+      const on = agents.includes(project)
+      // turning off is never refused, so a switch that is on stays enabled
+      const named = typeof device.name === 'string' && device.name !== ''
+      const { row, input } = checkbox(`remote-agents-${device.id}-${projects.indexOf(project)}`, `Let ${who}’s agents work in ${project}`, on, (next) => {
+        void act('other', () => api.setGuestAgents(device.id, project, next), (r) => {
+          if (r.ok !== true) refused(device.id, agentsWords(r.reason, { guest: who, project, count: r.count }))
+        })
+      }, named || on ? '' : `Give ${who} a name first.`)
+      row.classList.add('remote-agents')
+      input.setAttribute('role', 'switch')
+      input.disabled = !named && !on
+      box.append(row)
+    }
+    const said = shareMessage(device.id)
+    if (said) box.append(said)
+    return box
+  }
+
   /** Paired Macs, with Add a Mac and Test beside the heading while sharing is on, the list, and a code being shown. */
   function devicesPart(v) {
     if (!v.enabled && v.devices.length === 0 && v.unreadableDevices === 0) return null
@@ -514,9 +620,16 @@ export function renderRemoteSettings(host, {
         }
         item.append(remove)
       }
+      if (device.projects) item.append(sharePart(device))
       list.append(item)
     }
     if (v.devices.length + v.guests.length > 0) box.append(list)
+    // shared project: the owner's own name, which his guests see, while one is paired
+    if (v.guests.length > 0) {
+      box.append(nameRow('remote-owner-name', 'Your name', 'owner', v.ownerName ?? null, (typed) => api.setOwnerName(typed)))
+      const said = shareMessage('owner')
+      if (said) box.append(said)
+    }
     if (code && v.enabled) {
       box.append(
         make('p', 'remote-code', code.code),
@@ -671,13 +784,30 @@ export function renderRemoteSettings(host, {
     if (!view) return
     const active = documentRef.activeElement
     const kept = active && section.contains(active) ? active.dataset?.remoteFocus : undefined
-    section.replaceChildren(...parts(view))
+    // a text field keeps its caret across the repaint
+    const caret = active && kept && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null
+    painting = true
+    try {
+      section.replaceChildren(...parts(view))
+    } finally {
+      painting = false
+    }
     section.querySelector('.remote-message')?.setAttribute('role', 'status')
     // while an operation runs, nothing can be pressed
     if (busy !== null) for (const control of section.querySelectorAll('button, input')) control.disabled = true
     const key = busy === null ? focusKey ?? kept : null
     if (busy === null) focusKey = null
-    if (key) section.querySelector(`[data-remote-focus="${key}"]`)?.focus({ preventScroll: true })
+    if (key) {
+      const target = section.querySelector(`[data-remote-focus="${key}"]`)
+      target?.focus({ preventScroll: true })
+      if (caret && key === kept && target && typeof target.setSelectionRange === 'function' && target.type === 'text') {
+        try {
+          target.setSelectionRange(...caret)
+        } catch {
+          // a field that takes no selection keeps its own
+        }
+      }
+    }
   }
 
   api.onChange?.(() => { void refresh() })

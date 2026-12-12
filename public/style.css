@@ -1665,6 +1665,15 @@ a.link-file-action { text-decoration: none; }
 .remote-project-list { max-width: 720px; }
 .remote-guest-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
 .remote-settings .remote-guest-actions .remote-primary { border-color: var(--app-accent); background: var(--app-accent); color: #fff; }
+/* Shared project (task 4.2): on the owner's Mac, a guest's name and its agents' switches under its line, and the
+   owner's own name under the list; on the friend's, which project joins each shared one */
+.remote-guest-share { flex: 1 0 100%; min-width: 0; padding-left: var(--sp-4); }
+.remote-name-row input { flex: none; width: min(100%, 240px); padding: 7px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
+.remote-name-row input:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
+.remote-share-message { margin: var(--sp-1) 0 0; color: var(--app-danger); }
+.connect-join-project { margin: var(--sp-2) 0 0; }
+.connect-join-project .settings-row-label { cursor: default; }
+.connect-join p.connect-join-note, .connect-join p.connect-join-message { margin: var(--sp-1) 0 0; }
 .shared-account-row .shared-actions { margin: 0; }
 .shared-project-list .settings-row { margin-left: var(--sp-4); }
 .shared-project-list .settings-row-label { font-weight: 500; }

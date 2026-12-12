@@ -14494,10 +14494,10 @@ async function renderSetup() {
   pane('files').appendChild(never)
   // #617 PR 2d and 3c: sharing this Inbox, then using another Mac's; drawn only in the desktop app
   // #701: a guest's checklist offers the projects this Inbox shows in its rail
-  renderRemoteSettings(pane('macs'), {
-    projects: () => (lastData ? railProjects({ items: allItems(lastData.g), boards: lastData.boards, archived: lastData.archived, activity: lastData.activity ?? [], older: lastData.older?.older ?? [] }) : []),
-  })
-  renderConnectSettings(pane('macs'))
+  const ownProjects = () => (lastData ? railProjects({ items: allItems(lastData.g), boards: lastData.boards, archived: lastData.archived, activity: lastData.activity ?? [], older: lastData.older?.older ?? [] }) : [])
+  renderRemoteSettings(pane('macs'), { projects: ownProjects })
+  // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
+  renderConnectSettings(pane('macs'), { projects: ownProjects })
   renderRelaySettings(pane('macs'))
   // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
   const agentsHost = document.createElement('div')

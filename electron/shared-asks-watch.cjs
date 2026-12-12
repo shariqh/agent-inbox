@@ -54,6 +54,8 @@ const SHARED_ASKS_WORDS = Object.freeze({
 })
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+// a project name as src/shared-local.ts takes one: 1 to 254 characters, no control character, never an `@` one
+const projectName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 254 && !/[\u0000-\u001f\u007f]/.test(value) && !value.startsWith('@')
 
 /**
  * `{ asks }` when the body is the hub's list, every entry `{ key, answered, revision }` with a key of an ask and
@@ -290,6 +292,59 @@ function createSharedAsksWatch(options) {
     return { ok: left, posted }
   }
 
+  /**
+   * Task 4.2: joins this Mac's `project` to `hubProject` on hub `id`, the friend's choice in Settings. Only while
+   * `id` is the active hub, online, and its last answer lets this Mac's agents work in `hubProject` (`offline`,
+   * `not_shared`); only when the pairing file holds `id`, read synchronously as the sweep reads it, so no sweep
+   * drops the join (`changed`); never a project joined to another hub project (`joined`) or a hub project
+   * another project joins (`taken`). Synchronous: main is the only writer of joins, so nothing comes between
+   * these checks and the write.
+   */
+  function join(id, project, hubProject) {
+    if (stopped || pairing === null || typeof options.storedHub !== 'function') return { ok: false, reason: 'unavailable' }
+    if (!projectName(project) || !projectName(hubProject)) return { ok: false, reason: 'bad_project' }
+    let current = null
+    try {
+      current = options.connect()?.connection() ?? null
+    } catch {
+      current = null
+    }
+    if (!isObject(current) || current.mode !== 'hub' || current.id !== id || current.state !== 'online' || typeof current.label !== 'string') {
+      return { ok: false, reason: 'offline' }
+    }
+    if (!Array.isArray(current.agents) || !current.agents.includes(hubProject)) return { ok: false, reason: 'not_shared' }
+    let stored = null
+    try {
+      stored = options.storedHub()
+    } catch {
+      stored = null
+    }
+    if (!isObject(stored) || stored.id !== id) return { ok: false, reason: 'changed' }
+    try {
+      const local = options.local()
+      const mine = local.joinedProject(project)
+      if (isObject(mine)) return mine.hub === id && mine.hubProject === hubProject ? { ok: true } : { ok: false, reason: 'joined' }
+      if (local.joins(pairing).some((each) => each.hub === id && each.hubProject === hubProject)) return { ok: false, reason: 'taken' }
+      if (local.joinProject(project, id, current.label, hubProject, pairing) !== true) return { ok: false, reason: 'bad_project' }
+    } catch {
+      log(SHARED_ASKS_WORDS.database)
+      return { ok: false, reason: 'unavailable' }
+    }
+    known = null
+    return { ok: true }
+  }
+
+  /** Task 4.2: this pairing's joins to hub `id`, `{ project, hubProject }` by project; none when they cannot be read. */
+  function joins(id) {
+    if (pairing === null) return []
+    try {
+      const listed = options.local().joins(pairing)
+      return Array.isArray(listed) ? listed.filter((each) => isObject(each) && each.hub === id).map((each) => ({ project: each.project, hubProject: each.hubProject })) : []
+    } catch {
+      return []
+    }
+  }
+
   /** The hub `id` was removed: its joins go and their open asks close. How many projects were joined to it. */
   function forgetHub(id) {
     let dropped = 0
@@ -309,7 +364,7 @@ function createSharedAsksWatch(options) {
     drop()
   }
 
-  return Object.freeze({ sync, now: readNow, leave, forgetHub, stop })
+  return Object.freeze({ sync, now: readNow, leave, join, joins, forgetHub, stop })
 }
 
 module.exports = { SHARED_ASKS_WORDS, createSharedAsksWatch }

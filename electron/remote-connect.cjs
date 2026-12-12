@@ -469,7 +469,13 @@ function createRemoteConnect(options = {}) {
     // #701: the projects a hub shares with this Mac as its guest; none for a full-access pairing
     const listed = isObject(body.scope) && Array.isArray(body.scope.projects) ? body.scope.projects : null
     const scope = listed && listed.length <= 256 && listed.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? [...listed] : null
-    return { state: 'online', reason: null, version: body.current, machine, scope }
+    // Task 4.2: a 3.8.0 hub also says where this Mac's agents may work (only projects it shares), and the owner's name
+    const agentsListed = scope && Array.isArray(body.scope.agents) && body.scope.agents.length <= 256
+      && body.scope.agents.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? body.scope.agents : null
+    const agents = agentsListed ? agentsListed.filter((name) => scope.includes(name)) : null
+    const owner = scope && isObject(body.scope.names) ? body.scope.names.owner : null
+    const ownerName = typeof owner === 'string' && owner === owner.trim() && owner !== '' && Array.from(owner).length <= 40 && !/[\u0000-\u001f\u007f]/.test(owner) ? owner : null
+    return { state: 'online', reason: null, version: body.current, machine, scope, agents, ownerName }
   }
 
   /**
@@ -484,7 +490,12 @@ function createRemoteConnect(options = {}) {
       dueAt = t + ONLINE_EVERY_MS
       const changed = lastOnlineVersion !== null && outcome.version !== lastOnlineVersion
       lastOnlineVersion = outcome.version
-      setConnection({ ...hubConnection('online', null), ...(outcome.scope ? { scope: outcome.scope } : {}) })
+      setConnection({
+        ...hubConnection('online', null),
+        ...(outcome.scope ? { scope: outcome.scope } : {}),
+        ...(outcome.agents ? { agents: outcome.agents } : {}),
+        ...(outcome.ownerName ? { ownerName: outcome.ownerName } : {}),
+      })
       if (changed) call(options.onReload)
     } else if (outcome.state === 'refused') {
       distrust()
@@ -717,6 +728,9 @@ function createRemoteConnect(options = {}) {
         deskCommand: entry.deskCommand,
         // #701: what a hub shares with this Mac as its guest, from its last online answer; null for a full-access pairing
         scope: live && Array.isArray(live.scope) ? [...live.scope] : null,
+        // Task 4.2: where this Mac's agents may work there, null when that hub has not said (an older hub), and its owner's name
+        agents: live && Array.isArray(live.agents) ? [...live.agents] : null,
+        ownerName: live && typeof live.ownerName === 'string' ? live.ownerName : null,
         // #701: the stored pairing is a guest's, whatever the hub has said so far
         guest: entry.guest !== null,
       },

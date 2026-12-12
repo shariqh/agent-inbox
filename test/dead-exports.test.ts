@@ -59,10 +59,6 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:adoptChatRequests', 'session-start and prompt-submit move a resumed chat’s requests to its new session (PR 3, spec §3.8)'],
   ['store.ts:listRequests', 'GET /api/requests serves it (PR 4, spec §3.7)'],
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
-  // the shared project's release 1 builds the store first (docs/superpowers/specs/2026-12-10-shared-project-design.md, "Whose is it"); its routes and screens are the consumers
-  // the shared project's PR 3: the socket's task (3.1) builds the friend's Mac's store; the stdio server (3.2), the app's wake
-  // mirror (3.3, electron/shared-asks-watch.cjs through openSharedLocal) and the join screen (PR 4) are its consumers
-  ['shared-local.ts:joinProject', 'the join screen writes a join (shared project, PR 4)'],
 ])
 
 // Modules nothing imports because something outside JS starts them. Each one is

@@ -99,6 +99,9 @@ const CONNECT_CHANNELS = Object.freeze({
   hubShared: 'agent-inbox:connect-hub-shared',
   // Settings slice 2: the owned local page's six view preferences, kept by main in memory for the hub's page
   viewPreferences: 'agent-inbox:connect-view-preferences',
+  // Task 4.2 (shared project): the friend's Settings joins one of this Mac's projects to a hub project, or leaves it
+  joinProject: 'agent-inbox:connect-join-project',
+  leaveProject: 'agent-inbox:connect-leave-project',
   // main to the owned local page only, with nothing in it
   changed: 'agent-inbox:connect-changed',
 })
@@ -1100,6 +1103,9 @@ function viewPreferencesInput(args) {
   return Object.freeze(out)
 }
 
+// a project name as src/shared-local.ts takes one: 1 to 254 characters, no control character, never an `@` one
+const joinName = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 254 && !/[\u0000-\u001f\u007f]/.test(value) && !value.startsWith('@')
+
 /** `{ address, code, replace }` rebuilt from exactly one plain object with those keys and types, else null. */
 function connectInput(args) {
   if (args.length !== 1 || !isPlainObject(args[0])) return null
@@ -1127,9 +1133,11 @@ function connectInput(args) {
  * connect-view-preferences takes the owned local page's six view preferences, which desk-preferences and the
  * synchronous desk-preferences-seed hand to the hub's own page only. Shared project (task 3.3): once
  * connect-forget has forgotten a hub id, or connect-connect has replaced the stored hub with another,
- * `onForget(id)` tells main, which leaves the projects joined to the old one.
+ * `onForget(id)` tells main, which leaves the projects joined to the old one. Task 4.2: connect-join-project and
+ * connect-leave-project, for the owned local page only, pass one hub id and project names to `shared()` (main's join
+ * watch), which checks the hub and writes the join; view() adds that page's joins to the stored hub.
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {} }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {}, shared = () => null }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1140,10 +1148,29 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       return call(controller, input)
     })
   }
-  owned(CONNECT_CHANNELS.view, (args) => (args.length === 0 ? [] : null), async (controller) => ({
-    ...(await controller.view()),
-    showing: hubView()?.current() ?? null,
-  }))
+  owned(CONNECT_CHANNELS.view, (args) => (args.length === 0 ? [] : null), async (controller) => {
+    const view = await controller.view()
+    const id = typeof view?.hub?.id === 'string' ? view.hub.id : null
+    // Task 4.2: this Mac's projects joined to the stored hub, for the friend's join choices
+    let joins = []
+    try {
+      joins = id === null ? [] : shared()?.joins(id) ?? []
+    } catch {
+      joins = []
+    }
+    return { ...view, showing: hubView()?.current() ?? null, joins }
+  })
+  // Task 4.2: the friend's join choice: one hub id and two project names; main checks the hub and writes the join
+  // (electron/shared-asks-watch.cjs join). Leave closes the project's asks there, best-effort, and leaves here
+  owned(CONNECT_CHANNELS.joinProject, (args) => (args.length === 3 && typeof args[0] === 'string' && HUB_ID.test(args[0]) && joinName(args[1]) && joinName(args[2])
+    ? { id: args[0], project: args[1], hubProject: args[2] } : null), (_controller, { id, project, hubProject }) => {
+    const watch = shared()
+    return watch === null ? { ...UNAVAILABLE } : watch.join(id, project, hubProject)
+  })
+  owned(CONNECT_CHANNELS.leaveProject, (args) => (args.length === 1 && joinName(args[0]) ? { project: args[0] } : null), async (_controller, { project }) => {
+    const watch = shared()
+    return watch === null ? { ...UNAVAILABLE } : watch.leave(project)
+  })
   // Shared project (task 3.3, fix round 1): the file holds one hub, so a connect that pairs a new hub
   // forgets the one stored before. Once that connect has written the file, main is told as on a forget,
   // and leaves the old hub's joined projects; a connect that failed or kept the same id changes no join

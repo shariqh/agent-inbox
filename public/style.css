@@ -3578,6 +3578,8 @@ body.hub-reconnecting #status { display: none; }
 :is(.plan-seg, .pl-bar > i)[data-state="progress"], .sc-bar [data-seg="partial"] { background: var(--app-text); }
 :is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"] { min-width: 3px; background: var(--app-attention); }
 :is(.plan-seg, .pl-bar > i)[data-state="todo"] { background: var(--app-border); }
+/* #701: a step another person sees to: theirs, not the reader's, so a quiet tint of the ask colour */
+:is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"] { min-width: 3px; background: color-mix(in srgb, var(--app-attention) 35%, var(--app-border)); }
 .sc-bar { background: var(--app-border); }
 .pl-bar { display: flex; gap: var(--sp-1); background: none; }
 .pl-bar:empty, .pl-bar.runs { background: var(--app-border); }

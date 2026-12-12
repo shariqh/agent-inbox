@@ -66,6 +66,14 @@ export function isOthersApproval(viewer, ask) {
   return ask?.action_owner === 'approval' && !isViewerPerson(viewer, ask.person)
 }
 
+/**
+ * Whether this ask (a card or a step of `project`) counts for the reader: in its counts and Needs
+ * you, with the reader's own set-aside controls. With no reader, every ask does.
+ */
+export function countsForReader(viewer, ask, project) {
+  return countsFor(viewer, ask, project)
+}
+
 function countsFor(viewer, ask, project) {
   if (viewer === null || viewer === undefined || isViewerPerson(viewer, ask?.person)) return true
   if (!viewer.guest || (ask?.person ?? null) !== null || ask?.action_owner === 'approval') return false

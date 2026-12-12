@@ -72,7 +72,7 @@ export function buildDashboard({
   const visibleActivity = (activity ?? []).filter((row) => validProject(row, closed))
   const relay = buildRelay(items, boards, archived, nowMs, liveSessionIds, closedProjects, viewer)
   const railOrder = sortRail(relay.human, nowMs)
-  const lanes = buildLanes({ activity: visibleActivity, boards: visibleBoards, asks: railOrder, nowMs })
+  const lanes = buildLanes({ activity: visibleActivity, boards: visibleBoards, asks: railOrder, nowMs, viewer })
   const projects = new Set([
     ...visibleItems.map((item) => item.project),
     ...visibleBoards.map((board) => board.project),
@@ -148,6 +148,6 @@ export function buildDashboard({
     // the Needs you lane (dashboard lanes design §3.2): the attention set in rail order
     needsYou: railOrder,
     // the Plans in progress lane (§3.5): the lens's active plans with an open row, in lane order
-    plansInProgress: plansInProgress(visibleBoards, nowMs),
+    plansInProgress: plansInProgress(visibleBoards, nowMs, viewer),
   }
 }

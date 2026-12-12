@@ -7,7 +7,7 @@ import {
 } from '/rail.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, classifyLiveness, countsByProject,
-  humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
+  countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
 import { projectColor } from '/colors.js'
@@ -630,7 +630,7 @@ function syncAskFront() {
 function bringAskToFront({ fromPanel = false, steady = false } = {}) {
   frontWaitsOnLanes = false
   if (layout !== 'wide' || activeTab !== 'dashboard' || settingsOpen()) return
-  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people())
+  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
     .map(needsEntryId))
   // the person's close holds until nothing waits anywhere: a lens or a filter that shows no
   // waiting ask must not bring back, on the way out of it, the ask they closed
@@ -1673,7 +1673,7 @@ const BASE_TITLE = 'Agent Inbox'
 // and the triage deck cannot disagree about it (tenet 3).
 function applyBadge() {
   const live = new Set((lastData.activity ?? []).map((a) => a.session))
-  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [], people())
+  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [], countReader())
   document.title = titleWithBadge(BASE_TITLE, n)
 }
 
@@ -2260,7 +2260,7 @@ function searchStatusText(results, query) {
 // snooze ends.
 function markLaterResults(results) {
   if (!laterSection || !results.length) return results
-  const later = new Set(laterEntries(allItems(lastData.g), [], Date.now(), closedSet(), people()).map((entry) => entry.item.id))
+  const later = new Set(laterEntries(allItems(lastData.g), [], Date.now(), closedSet(), countReader()).map((entry) => entry.item.id))
   return results.map((result) => (
     result.section === 'open' && later.has(result.targetId) ? { ...result, later: true } : result
   ))
@@ -2274,7 +2274,7 @@ function markLaterResults(results) {
 const paletteHaystack = (...parts) => parts.filter(Boolean).join(' ').toLowerCase()
 
 function paletteAsks(nowMs = Date.now()) {
-  return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? [], people()), nowMs)
+  return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? [], countReader()), nowMs)
 }
 
 function paletteTargets() {
@@ -2785,7 +2785,7 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
   renderDashSince(host.querySelector('.dash-since'), model)
   // the cards first: the session panel shows one of them (#454), and the lane's session tags read them
   agentsHome.paint(host, {
-    activity: liveInLens(), boards: model.boards, attention: model.waitingEntries, closed: dashboardClosedProjects(),
+    activity: liveInLens(), boards: model.boards, attention: model.waitingEntries, closed: dashboardClosedProjects(), viewer: countReader(),
     // #454 A.1: answers not picked up yet (shown in the panel, never counted)
     answered: model.agentEntries,
     // #412 step 3: this app's launches, only with its switch on (§9: otherwise none is read or drawn)
@@ -2944,7 +2944,7 @@ const dashboardMotion = () => motion.activityMotion() && !document.getElementByI
 // pinned or dismissed, it is not.
 function waitingAskEntry(id) {
   if (!lastData) return null
-  return attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people())
+  return attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
     .find((entry) => needsEntryId(entry) === id) ?? null
 }
 
@@ -3267,9 +3267,13 @@ function panelAskEl(entry, nowMs) {
   }
   const actions = document.createElement('div')
   actions.className = 'sp-ask-actions'
-  actions.appendChild(pressControl(askIconButton('snooze', 'Snooze 4h', 'Snooze for 4 hours',
-    () => press(id, 'snooze-icon', () => snoozeAsk(entry, new Date(Date.now() + ASK_SNOOZE_MS).toISOString()))), id, 'snooze-icon'))
-  if (pinOffered(ask, entry.kind)) {
+  // #701: only an ask this page counts is set aside from here (the panel holds no other today)
+  const mine = countsHere(ask, entry.kind === 'row' ? entry.board.project : ask.project)
+  if (mine) {
+    actions.appendChild(pressControl(askIconButton('snooze', 'Snooze 4h', 'Snooze for 4 hours',
+      () => press(id, 'snooze-icon', () => snoozeAsk(entry, new Date(Date.now() + ASK_SNOOZE_MS).toISOString()))), id, 'snooze-icon'))
+  }
+  if (mine && pinOffered(ask, entry.kind)) {
     actions.appendChild(pressControl(askIconButton('pin', 'Pin', 'Pin for later: it waits in Later until you bring it back',
       () => press(id, 'pin-icon', () => pinAsk(entry))), id, 'pin-icon'))
   }
@@ -4089,7 +4093,7 @@ function paintAmbient() {
     boards: lastData.boards,
     archived: lastData.archived,
     links: linkIndex,
-    attention: attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people()),
+    attention: attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
     nowMs: Date.now(),
   })
   renderRail()
@@ -4162,7 +4166,7 @@ function dashboardModel({ g, boards, archived }, summary, activity) {
     nowMs: Date.now(),
     liveSessionIds: liveSessionIds(),
     closedProjects: dashboardClosedProjects(),
-    viewer: people(),
+    viewer: countReader(),
     history: { older: olderHistory(summary, olderLens()), archived: omittedOutcomes(archived), before: summary?.before ?? null },
     links: linkIndex,
   })
@@ -4172,7 +4176,7 @@ function paintTabCounts(g, boards) {
   // Needs-you counts the GLOBAL attention set; every other tab counts the
   // filtered view the user is actually looking at (spec §7).
   const counts = tabCounts({
-    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people()),
+    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
     unreadNotes: unreadNoteCount(g.notes.flatMap((gr) => gr.items), notesSeenAt, Date.now(), notesSeenIds),
     scoped: { boards },
   })
@@ -4631,7 +4635,7 @@ function restoreDraftFocus(bookmark) {
 // issue #32: the same suppressed set the badge reads. Tenet 3 names the deck
 // explicitly, so a closed project's items must not resurface here either.
 function buildDeck() {
-  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people())
+  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
   const qs = entries.filter((e) => e.kind === 'item')
     .sort((a, b) => (a.item.created_at < b.item.created_at ? -1 : 1))
   const rows = entries.filter((e) => e.kind === 'row')
@@ -4934,7 +4938,8 @@ const UNHANDLED_LABEL = 'Not done after all'
 // `label` names the menu: the compact surface (#303, #454) calls it "More…",
 // since its host already shows Snooze and Pin.
 // `press`: the ask whose controls these are (#669); each button is a press of it.
-function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More', press = null } = {}) {
+// `setAside: false` (#701, an ask another person sees to): its responses only, no snooze and no pin
+function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More', press = null, setAside = true } = {}) {
   const menu = document.createElement('details')
   menu.className = 'disposition-menu'
   // one that only sets the ask aside holds nothing a guest may use (public/guest-view.js)
@@ -4948,7 +4953,7 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
   summary.textContent = label
   const wrap = document.createElement('div')
   wrap.className = 'disposition-actions'
-  if (onPin) {
+  if (onPin && setAside) {
     const pin = pressBtn('Pin for later', press, 'pin', onPin)
     pin.className = 'disposition-btn'
     pin.title = 'Set this aside with no return time; it waits in Later until you bring it back.'
@@ -4959,9 +4964,11 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
     button.className = 'disposition-btn'
     wrap.appendChild(button)
   }
-  snooze('Not now · 4h', 4 * 60 * 60_000)
-  snooze('Tomorrow', 24 * 60 * 60_000)
-  snooze('Next week', 7 * 24 * 60 * 60_000)
+  if (setAside) {
+    snooze('Not now · 4h', 4 * 60 * 60_000)
+    snooze('Tomorrow', 24 * 60 * 60_000)
+    snooze('Next week', 7 * 24 * 60 * 60_000)
+  }
   // an ask answered only with its own options (#412 step 3) offers no other response
   if (onResponse) {
     // returns the send, so the press lasts as long as it does
@@ -5228,21 +5235,24 @@ function bindReplyEditor(editor, submit) {
 }
 
 // A blocked step's ways to set it aside, as rowAnswerEl draws them: More (its responses, the
-// snoozes, Pin) and "I'll take a while"; once answered, only the reminder.
+// snoozes, Pin) and "I'll take a while"; once answered, only the reminder. #701: a step another
+// person sees to keeps its responses only: a snooze, a pin or a stop is on the shared step, so it
+// would set it aside for them too.
 function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse } = {}) {
   const parts = []
   const keyPrefix = surface ? `${surface}:` : ''
   if (r.status === 'blocked' && !r.annotation && !r.annotation_kind && !r.handled_at) {
     const entry = { kind: 'row', row: r, board: b }
+    const mine = countsHere(r, b.project)
     const menu = dispositionEl(
       onResponse,
       (until) => snoozeAsk(entry, until, { onSaved }),
       `${keyPrefix}row:${r.id}`,
       surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
-      { ...(surface ? { label: 'More…' } : {}), press: r.id },
+      { ...(surface ? { label: 'More…' } : {}), press: r.id, setAside: mine },
     )
     parts.push(menu)
-    const waitStop = waitStopEl(r, {
+    const waitStop = mine && waitStopEl(r, {
       key: `${keyPrefix}wait:row:${r.id}`,
       press: r.id,
       onStop: async (until) => {
@@ -6151,7 +6161,7 @@ function renderRelay() {
     Date.now(),
     liveSessionIds(),
     [],
-    people(),
+    countReader(),
   )
   renderRelayLane(box, 'human', relay.human)
   renderRelayLane(box, 'agent', relay.agent)
@@ -7333,7 +7343,7 @@ function renderRail() {
   }
   // unsuppressed on purpose (see countsByProject in attention.js): the fold
   // relocates a closed project's number, it never destroys it
-  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), people())
+  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), countReader())
   const { open, closed } = splitClosed(projects, closedSet())
   // shouldShowRailFilter reads the OPEN list, so closing projects can drop the
   // count back under RAIL_FILTER_THRESHOLD and remove the input from the DOM.
@@ -7677,6 +7687,19 @@ function people(person = null) {
   }
   return view
 }
+/**
+ * The reader every count, Needs you and set-aside control is for (public/attention.js, #701): this
+ * page's person once its /api/version is read; until then none, so every ask counts, as before.
+ */
+function countReader() {
+  return versionSettled ? people() : null
+}
+/** Whether an ask of `project` counts for this page's reader, so it may also be set aside here. */
+function countsHere(ask, project) {
+  return countsForReader(countReader(), ask, project)
+}
+/** This page's name for a person (null: the owner), for "waiting on <name>". */
+const personName = (person) => whoLabel(people(person ?? null), person ?? null)
 let sharedMemo = { data: null, projects: new Set() }
 /**
  * Whether the page names people on `project`'s things: on a guest's page always, on the owner's only
@@ -8296,7 +8319,7 @@ function focusQueueControl(el) {
 // still keeps it current, as the badge and the tab count are.
 function paintQueueCount(g, boardsInView) {
   const items = g.needsYou.flatMap((gr) => gr.items)
-  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds(), [], people())).length
+  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds(), [], countReader())).length
   const count = needsYouHeaderNode?.querySelector('.queue-count')
   if (!count) return
   setText(count, queueWaitingCount ? String(queueWaitingCount) : '')
@@ -8549,7 +8572,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const awaiting = awaitingAgentRows(boardsInView, closedSet())
   // #247: deferred asks, in the Later section or, with it off, one fold per
   // reason (snoozed, then pinned). Either way they follow the current lens.
-  const reader = people()
+  const reader = countReader()
   const later = filterActionEntries(laterEntries(items, boardsInView, nowMs, closedSet(), reader))
   const unordered = filterActionEntries(needsYouEntries(items, boardsInView, nowMs, live, [...replied, ...awaiting], reader))
   // §10: pin existing order BEFORE paginating. New arrivals append at the foot,
@@ -9412,6 +9435,8 @@ function findModel() {
   const keep = findKeepKeys()
   if (pollPaint && findPointerIn) for (const key of findPainted) keep.add(key)
   const { rows, cut } = buildFindRows(data, {
+    viewer: countReader(),
+    nameOf: personName,
     chip: findChip,
     query,
     searchFn: fuzzySearch,
@@ -10281,7 +10306,7 @@ function pinnedSection(name, plans) {
 // hold may keep a plan drawn in the fold, but Archive all archives only plans that qualify.
 function meetsStalledRule(board) {
   const nowMs = Date.now()
-  return planSections([board], { nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs) }).stalled.length === 1
+  return planSections([board], { nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs), viewer: countReader() }).stalled.length === 1
 }
 
 const plansWord = (n) => (n === 1 ? '1 plan' : `${n} plans`)
@@ -10402,7 +10427,7 @@ function renderBoards(boards, archived) {
   const lingerWhole = new Map(wholeArchived().map((plan) => [plan.id, plan]))
   const drawn = lingering.flatMap((b) => lingerWhole.get(b.id) ?? [])
   const sections = planSections(boards, {
-    nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs), held: planHold,
+    nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs), held: planHold, viewer: countReader(),
   })
   const sectionOf = new Map()
   for (const name of ['needs', 'moving', 'stalled']) for (const b of sections[name]) sectionOf.set(b.id, name)
@@ -10417,7 +10442,7 @@ function renderBoards(boards, archived) {
   const needs = grouping ? [] : pinnedSection('needs', sections.needs)
   const moving = grouping ? [] : pinnedSection('moving', sections.moving)
   const stalled = grouping ? [] : pinnedSection('stalled', sections.stalled)
-  const asking = needs.filter((b) => (b.rows ?? []).some((r) => isBlockedRowAttention(r, nowMs))).length
+  const asking = needs.filter((b) => (b.rows ?? []).some((r) => isBlockedRowAttention(r, nowMs) && countsHere(r, b.project))).length
   const heads = []
   if (needs.length) heads.push(planSectionHead('needs', asking))
   if (moving.length) heads.push(planSectionHead('moving', 0))
@@ -10693,8 +10718,8 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
   const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
-  const { states, counts } = planStepStates(b, Date.now())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
+  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other
@@ -12358,18 +12383,19 @@ function optionPillHtml(option, surface = null) {
 }
 
 // A question's ways to set it aside, as answerEl draws them: More (its responses, the snoozes, Pin)
-// and "I'll take a while".
+// and "I'll take a while". #701: a question another person sees to keeps its responses only.
 function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
   const keyPrefix = surface ? `${surface}:` : ''
   const entry = { kind: 'item', item: it }
+  const mine = countsHere(it, it.project)
   const menu = dispositionEl(
     onResponse,
     (until) => snoozeAsk(entry, until),
     `${keyPrefix}item:${it.id}`,
     surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
-    { ...(surface ? { label: 'More…' } : {}), press: it.id },
+    { ...(surface ? { label: 'More…' } : {}), press: it.id, setAside: mine },
   )
-  const waitStop = waitStopEl(it, {
+  const waitStop = mine && waitStopEl(it, {
     // A chat-recorded answer reuses this surface as a correction form, but the
     // agent recorded it itself: nothing is waiting, so nothing can be stopped.
     answered: Boolean(it.reply || it.reply_kind),
@@ -12682,7 +12708,8 @@ function itemCardEl(it, {
     actions.className = 'actions'
     actions.appendChild(pressBtn('Acknowledge', it.id, 'acknowledge', () => act(it.id, 'acknowledge')))
     const entry = { kind: 'item', item: it }
-    actions.appendChild(dispositionEl(
+    // #701: another person's hand-off is not set aside from here
+    if (countsHere(it, it.project)) actions.appendChild(dispositionEl(
       null,
       (until) => snoozeAsk(entry, until),
       `item:${it.id}`,
@@ -14008,7 +14035,7 @@ function renderLaterSettings(host) {
 function paintLaterSectionHint() {
   const hint = document.getElementById('later-section-hint')
   if (!hint || !lastData) return
-  const pinned = laterSection ? 0 : laterEntries(allItems(lastData.g), lastData.boards, Date.now(), closedSet(), people())
+  const pinned = laterSection ? 0 : laterEntries(allItems(lastData.g), lastData.boards, Date.now(), closedSet(), countReader())
     .filter((entry) => entry.later === 'pinned').length
   const text = !pinned ? ''
     : pinned === 1 ? '1 ask is still pinned. It stays in a pinned fold until you bring it back.'

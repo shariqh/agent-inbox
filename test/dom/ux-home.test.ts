@@ -858,6 +858,51 @@ describe('whose asks count (task 4.3)', () => {
     expect(badgeCount()).toBe(1)
   })
 
+  it('the friend\'s question can be answered but not set aside: no snooze, pin or "I\'ll take a while" (fix round 1)', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    // a Copilot asker runs the answer watcher, so "I'll take a while" would apply to the owner's own
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, agent: 'copilot', stream: `${friend}/main`, person: friend })
+    const mine = question(db, 'Which pots?', { ...GARDEN, agent: 'copilot' })
+    await bootApp(db)
+    await showInbox()
+    click(othersFold()!.querySelector('summary'))
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    expect(answerInput(theirs)).not.toBeNull()
+    expect(card.querySelector('.wait-stop')).toBeNull()
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later']) expect(buttonLabelled(label, card), label).toBeNull()
+    expect(buttonLabelled('Needs clarification', card)).not.toBeNull()
+    // the owner's own question keeps them
+    click(row(mine))
+    await settle()
+    expect(buttonLabelled('Not now · 4h', row(mine)!)).not.toBeNull()
+    expect(row(mine)!.querySelector('.wait-stop')).not.toBeNull()
+  })
+
+  it('counts every ask, as before, until the page has read who it is (fix round 1)', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    question(db, 'Which pots?', GARDEN)
+    question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await bootApp(db, {
+      interceptFetch: async (input, _init, next) => {
+        if (String(input).includes('/api/version')) await held
+        return next()
+      },
+    })
+    await showInbox()
+    expect(badgeCount()).toBe(2)
+    release()
+    await settle()
+    await pollTick()
+    await settle()
+    expect(badgeCount()).toBe(1)
+  })
+
   it('draws an owner-only Home as it did: no fold apart, every count as before', async () => {
     db = freshDb()
     question(db, 'Which pots?', GARDEN)

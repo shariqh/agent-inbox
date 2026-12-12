@@ -293,6 +293,26 @@ describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
     expect(tabCount('dashboard')).toBe('2')
   })
 
+  it('with its agents off, the owner\'s question keeps today\'s shared snooze (fix round 1)', async () => {
+    db = freshDb()
+    const { owners } = seedGarden(db)
+    await boot(db, ['garden'])
+    click(row(owners))
+    await settle()
+    expect([...row(owners)!.querySelectorAll('button')].some((b) => b.textContent === 'Not now · 4h')).toBe(true)
+  })
+
+  it('with its agents on, the owner\'s question has no snooze (fix round 1)', async () => {
+    db = freshDb()
+    const again = seedGarden(db)
+    await boot(db, ['garden'], ['garden'])
+    const apart = document.querySelector<HTMLDetailsElement>('#needsYouList [data-deferred-fold="others"]')!
+    click(apart.querySelector('summary'))
+    click(row(again.owners))
+    await settle()
+    expect([...row(again.owners)!.querySelectorAll('button')].some((b) => b.textContent === 'Not now · 4h')).toBe(false)
+  })
+
   it('with its agents on, counts its own person\'s asks only', async () => {
     db = freshDb()
     const { owners, ownersOk, own } = seedGarden(db)

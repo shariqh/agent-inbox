@@ -99,6 +99,8 @@ export type Viewer = AttentionViewer | null | undefined
 
 /** #701: whether `person` (null: the owner) is the reader's own. */
 export function isViewerPerson(viewer: Viewer, person: string | null | undefined): boolean
+/** #701: whether an ask of `project` counts for the reader (every ask, with no reader). */
+export function countsForReader(viewer: Viewer, ask: { action_owner?: string | null; person?: string | null } | null | undefined, project: string): boolean
 /** #701: an approval only another person may give. */
 export function isOthersApproval(viewer: Viewer, ask: { action_owner?: string | null; person?: string | null } | null | undefined): boolean
 

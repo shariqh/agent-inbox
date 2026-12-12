@@ -91,9 +91,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   complement stays exact per reader. Electron's `known` set is still built with no reader, so a
   change of reader (a guest's agents turned off) announces nothing old. Someone else's approval is
   view-only everywhere: no snooze, pin or "I'll take a while", because those act on the shared ask,
-  and a notification for one offers no buttons (`answerableByNotification`'s guard). Plan bars and
-  step states (`public/lanes.js`, `public/boards.js`) still read the per-row predicate with no
-  reader, so another person's step stays answerable in Plans.
+  and a notification for one offers no buttons (`answerableByNotification`'s guard). Plans read for
+  the same reader (`countsForReader`): `planBar`, `planStepStates` and `planSections` take it, and a
+  blocked step another person sees to is the `others` state, "waiting on <name>", outside Needs you
+  and still answerable. Set-aside controls (snooze, pin, "I'll take a while") are drawn only on asks
+  the reader counts (`countsHere` in `public/app.js`); another person's ask keeps its responses. The
+  page reads with no reader until its `/api/version` has been read, so every ask counts until then.
 
 ## Invariants in detail
 

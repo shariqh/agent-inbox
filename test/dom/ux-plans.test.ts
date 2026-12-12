@@ -1593,4 +1593,42 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     expect(panel.querySelector('[data-press-control="clarify"], [data-press-control="decline"]')).toBeNull()
     for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later', 'Stop waiting']) expect(buttonLabelled(label, panel), label).toBeNull()
   })
+  // task 4.3, fix round 1: the plan reads for the owner, as Home and the badge do. The friend's step
+  // waits on Friend, outside Needs you, and stays answerable, with nothing that sets it aside.
+  it('the friend\'s blocked step waits on Friend: not in Needs you, its own bar state, answerable, no set-aside (task 4.3)', async () => {
+    db = freshDb()
+    const { b } = sharedPlan(db, {
+      label: 'Check the prices', status: 'blocked', note: 'Prices are ready.', next_step: 'Pick the prices', action_owner: 'decision',
+      options: [{ label: 'Keep', recommended: true }, { label: 'Lower' }],
+    })
+    const step = b.rows.find((r) => r.label === 'Check the prices')!.id
+    await bootApp(db)
+    await showPlans()
+    expect(document.querySelector('#boards .plan-section-head[data-section="needs"]')).toBeNull()
+    expect(card(b.id)!.dataset.section).not.toBe('needs')
+    const bar = summary(b.id).querySelector<HTMLElement>('.plan-bar')!
+    expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['done', 'progress', 'others', 'todo'])
+    expect(bar.getAttribute('aria-label')).toBe('1 of 4 steps done, 1 waiting on Friend, 1 in progress')
+    click(summary(b.id))
+    await settle()
+    click(stepRow(step)!.querySelector('.answer-btn, .row-expand'))
+    await settle()
+    const panel = panelRow(step)!
+    expect(panel.querySelector('.reply-input')).not.toBeNull()
+    expect(panel.querySelector('.wait-stop')).toBeNull()
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later']) expect(buttonLabelled(label, panel), label).toBeNull()
+    // a response is still an answer
+    expect(buttonLabelled('Needs clarification', panel)).not.toBeNull()
+  })
+
+  it('an owner-only plan draws its bar, label and Needs you as before (task 4.3)', async () => {
+    db = freshDb()
+    const own = plan(db, 'Own plan', [{ label: 'Pick', status: 'blocked', note: 'n', next_step: 'Pick it', action_owner: 'decision' }, tracked('Later')])
+    await bootApp(db)
+    await showPlans()
+    expect(document.querySelector('#boards .plan-section-head[data-section="needs"]')?.textContent).toContain('Needs you')
+    const bar = summary(own.id).querySelector<HTMLElement>('.plan-bar')!
+    expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['needs', 'todo'])
+    expect(bar.getAttribute('aria-label')).toBe('0 of 2 steps done, 1 needs you')
+  })
 })

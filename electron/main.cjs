@@ -1000,8 +1000,8 @@ registerHubIpc({
     showSettings(win)
     return true
   },
-  // shared project (task 3.3): a removed hub's joins go, and their asks close here (switching to This Mac
-  // or losing the link never does this)
+  // shared project (task 3.3): a removed or replaced hub's joins go, and their asks close here (switching
+  // to This Mac or losing the link never does this)
   onForget: (id) => { sharedAsksWatch?.forgetHub(id) },
 })
 

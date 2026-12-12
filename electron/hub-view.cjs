@@ -1126,7 +1126,8 @@ function connectInput(args) {
  * desk-open-settings the same way, with the hub on top and a press, runs `openSettings()` (main's Settings…);
  * connect-view-preferences takes the owned local page's six view preferences, which desk-preferences and the
  * synchronous desk-preferences-seed hand to the hub's own page only. Shared project (task 3.3): once
- * connect-forget has forgotten a hub id, `onForget(id)` tells main, which leaves the projects joined to it.
+ * connect-forget has forgotten a hub id, or connect-connect has replaced the stored hub with another,
+ * `onForget(id)` tells main, which leaves the projects joined to the old one.
  */
 function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {} }) {
   function owned(channel, read, call) {
@@ -1143,19 +1144,39 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     ...(await controller.view()),
     showing: hubView()?.current() ?? null,
   }))
-  owned(CONNECT_CHANNELS.connect, connectInput, (controller, input) => controller.connect(input))
+  // Shared project (task 3.3, fix round 1): the file holds one hub, so a connect that pairs a new hub
+  // forgets the one stored before. Once that connect has written the file, main is told as on a forget,
+  // and leaves the old hub's joined projects; a connect that failed or kept the same id changes no join
+  owned(CONNECT_CHANNELS.connect, connectInput, async (controller, input) => {
+    const before = await storedHubId(controller)
+    const result = await controller.connect(input)
+    if (before !== null && result?.ok === true && typeof result.id === 'string' && result.id !== before) forgot(before)
+    return result
+  })
+  // the active hub's id before a connect: the file's, else the connection's
+  async function storedHubId(controller) {
+    try {
+      const stored = await controller.storedHub?.()
+      if (typeof stored?.id === 'string' && HUB_ID.test(stored.id)) return stored.id
+      const current = controller.connection?.()
+      return current?.mode === 'hub' && typeof current.id === 'string' && HUB_ID.test(current.id) ? current.id : null
+    } catch {
+      return null
+    }
+  }
+  function forgot(id) {
+    try {
+      onForget(id)
+    } catch {
+      // the hub is forgotten either way
+    }
+  }
   // answered once the forgotten hub's partition is cleared, or after 5 seconds. Shared project (task 3.3):
   // a hub id the controller took is forgotten in memory whatever its file allowed, so main is told, and
   // leaves the projects joined to it
   owned(CONNECT_CHANNELS.forget, (args) => (args.length === 1 && shortText(args[0], 64) ? args[0] : null), async (controller, id) => {
     const result = await controller.forget(id)
-    if (HUB_ID.test(id)) {
-      try {
-        onForget(id)
-      } catch {
-        // the hub is forgotten either way
-      }
-    }
+    if (HUB_ID.test(id)) forgot(id)
     await hubView()?.cleared()
     return result
   })

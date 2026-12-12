@@ -504,8 +504,11 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
   online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
   gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
-  joins go and their open asks close. Switching to This Mac's Inbox or losing the link leaves every join
-  as it is; a hub replaced by connecting to another does not run `leaveHub` yet.
+  joins go and their open asks close. So does a connect that replaces the stored hub with another (the
+  file holds one hub, so the old one is forgotten): the stored hub's id is read before the connect, and
+  once it succeeds with a different id, `onForget(old id)` runs, after the file write as on a forget. The
+  joins are never re-pointed to the new hub. A connect that fails or keeps the same id, switching to This
+  Mac's Inbox, and losing the link leave every join as it is.
 
 ## Status, loopback only
 

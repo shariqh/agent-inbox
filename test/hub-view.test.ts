@@ -14,6 +14,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import hubViewModule from '../electron/hub-view.cjs'
 import remoteConnect from '../electron/remote-connect.cjs'
 import deskOpenModule from '../electron/desk-open.cjs'
+import sharedAsksWatchModule from '../electron/shared-asks-watch.cjs'
+import { joinedProject, joinProject, openSharedLocal, recordSharedAsk, sharedAsk } from '../src/shared-local.js'
+import { openDb } from '../src/store.js'
 import { cliExists, fakeTailscale } from './remote-entry-fixtures.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -2616,6 +2619,55 @@ describe('registerHubIpc', () => {
     const throwing = ipcWorld({ onForget: () => { throw new Error('boom') } })
     const again = await throwing.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
     expect(await throwing.call(CONNECT_CHANNELS.forget, throwing.local, again.id)).toEqual({ ok: true })
+  })
+
+  // fix round 1: connecting to a new hub replaces the stored pairing (one hub per file), so the old hub's
+  // joins are left as on a forget, through the same callback, once the controller's connect has written the file
+  it('a connect that replaces hub A with hub B leaves A’s joined projects and closes their open asks', async () => {
+    const dbPath = join(scratchDir('hv-db-'), 'inbox.db')
+    const db = openDb(dbPath)
+    const local = openSharedLocal(dbPath)
+    const watch = sharedAsksWatchModule.createSharedAsksWatch({ connect: () => null, local: () => local })
+    const forgotten: string[] = []
+    try {
+      const w = ipcWorld({ onForget: (id) => { forgotten.push(id); watch.forgetHub(id) } })
+      const first = await w.call(CONNECT_CHANNELS.connect, w.local, { address: HOST, code: '7K3QX-9M2PD' }) as { ok: boolean; id: string }
+      expect(first).toMatchObject({ ok: true })
+      joinProject(db, 'garden', first.id, 'studio', 'garden-hub')
+      recordSharedAsk(db, 'item:11111111-2222-4333-8444-555555555555', 'garden', 's1')
+      const second = await w.call(CONNECT_CHANNELS.connect, w.local, { address: HOST, code: '7K3QX-9M2PD', replace: true }) as { ok: boolean; id: string }
+      expect(second).toMatchObject({ ok: true, replacedHub: true })
+      expect(second.id).not.toBe(first.id)
+      expect(forgotten).toEqual([first.id])
+      expect(joinedProject(db, 'garden')).toBeNull()
+      expect(sharedAsk(db, 'item:11111111-2222-4333-8444-555555555555')?.closed_at).toEqual(expect.any(String))
+    } finally {
+      watch.stop()
+      local.close()
+      db.close()
+    }
+  })
+
+  it('a connect that fails, or names the same hub again, leaves every join alone', async () => {
+    const forgotten: string[] = []
+    // the real controller: a second connect without replace is refused before anything is written
+    const w = ipcWorld({ onForget: (id) => { forgotten.push(id) } })
+    const first = await w.call(CONNECT_CHANNELS.connect, w.local, { address: HOST, code: '7K3QX-9M2PD' }) as { ok: boolean; id: string }
+    expect(first).toMatchObject({ ok: true })
+    expect(await w.call(CONNECT_CHANNELS.connect, w.local, { address: HOST, code: '7K3QX-9M2PD' })).toMatchObject({ ok: false, reason: 'hub_exists' })
+    expect(forgotten).toEqual([])
+    // a controller whose connect fails after the code, or answers with the hub already stored
+    const stored = { id: 'a1b2c3d4' }
+    for (const answer of [{ ok: false, reason: 'write_failed', pairedOnHub: true }, { ok: true, id: 'a1b2c3d4', label: 'studio', state: 'online' }]) {
+      const fake = {
+        storedHub: async () => ({ ...stored }),
+        connection: () => ({ mode: 'hub', id: stored.id, state: 'online' }),
+        connect: async () => answer,
+      }
+      const f = ipcWorld({ connect: fake as never, onForget: (id) => { forgotten.push(id) } })
+      expect(await f.call(CONNECT_CHANNELS.connect, f.local, { address: HOST, code: '7K3QX-9M2PD', replace: true })).toEqual(answer)
+    }
+    expect(forgotten).toEqual([])
   })
 
   it('agentInboxDesk answers the hub view’s top frame only, and retry only from the offline file', async () => {

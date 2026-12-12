@@ -7,7 +7,8 @@
 //
 // Who may connect: only this user's processes. The folder must be this user's, with no group or other
 // write bit, and the socket is born owner-only and set to 0600 (macOS checks write permission on
-// connect). Anything at the path that is not this user's socket is left alone, and nothing starts; the
+// connect), and the folder is checked again after the bind to be the same one. Anything at the path that is
+// not this user's socket is left alone, and nothing starts; the
 // path is only ever read with lstat, so a symlink there is seen as one. A stale socket of this user's is replaced, one another app still
 // serves is not. Each refusal at start logs one fixed line.
 //
@@ -56,6 +57,7 @@ const SHARED_SOCKET_WORDS = Object.freeze({
   occupied: 'shared socket: not started, something else is at its path',
   in_use: 'shared socket: not started, another Agent Inbox is serving it',
   mode: 'shared socket: not started, its mode could not be set',
+  moved: 'shared socket: not started, its folder changed while it started',
   failed: 'shared socket: not started',
   bad_request: 'The call must be one JSON object of at most 256 KiB, with a call id and a project.',
   not_joined: 'This project is not joined to a project on another Mac.',
@@ -194,6 +196,13 @@ function createSharedSocket(options) {
       }
       server = listening.server
       server.on('error', () => {})
+      // the folder checked before the bind must be the one it is in now: same directory, still this user's alone
+      const after = lstat(path.dirname(socketPath))
+      if (after === null || !after.isDirectory() || after.ino !== folder.ino || after.dev !== folder.dev || after.uid !== myUid()
+        || (after.mode & 0o022) !== 0) {
+        closeServer()
+        return notStarted('moved')
+      }
       // macOS cannot lchmod a socket (EOPNOTSUPP), so the path is checked to be this user's socket just
       // before chmod, and the same socket, at 0600, just after: only this user can change the folder
       const bound = lstat(socketPath)
@@ -349,8 +358,9 @@ function createSharedSocket(options) {
         response = await connect.hubFetch()(url, init)
         break
       } catch (error) {
-        // a redirect is an answer from the other side: never sent again
-        if (error?.code === 'redirect') return refusal('bad_answer')
+        // a redirect is an answer from the other side: never sent again. The hub fetch asks for
+        // `redirect: 'error'`, so a real one rejects as fetch's TypeError whose cause says so
+        if (error?.code === 'redirect' || error?.cause?.message === 'unexpected redirect') return refusal('bad_answer')
         if (attempt >= 1 || signal.aborted) return refusal('unreachable')
       }
     }

@@ -5,12 +5,14 @@
 // Nothing here starts Electron or reaches a network: the connection is a stand-in with a recording
 // fetch, the socket is a real Unix socket in a short scratch folder, and joins are real rows in a
 // scratch database. Fixtures: the hub "studio", this Mac "laptop", the project "garden".
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { createConnection, createServer } from 'node:net'
 import type { Server } from 'node:net'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import sharedSocketModule from '../electron/shared-socket.cjs'
 import { joinedProject, joinProject } from '../src/shared-local.js'
 import { openDb } from '../src/store.js'
@@ -126,6 +128,34 @@ describe('the socket path and its folder', () => {
     socket!.stop()
     expect(existsSync(join(dir, 'shared.sock'))).toBe(false)
     expect(lines).toEqual([])
+  })
+
+  it('closes and serves nothing when its folder is swapped while it binds, with one fixed line', async () => {
+    const real = fs.lstatSync
+    let folderChecks = 0
+    // the folder is replaced by another one of the same name between the first check and the bind's end
+    const spy = vi.spyOn(fs, 'lstatSync').mockImplementation(((file: string, ...rest: never[]) => {
+      if (file === dir && ++folderChecks === 2) {
+        renameSync(dir, `${dir}-was`)
+        dirs.push(`${dir}-was`)
+        mkdirSync(dir, { mode: 0o700 })
+      }
+      return (real as (...args: unknown[]) => unknown)(file, ...rest)
+    }) as typeof fs.lstatSync)
+    try {
+      expect(await make().start()).toEqual({ ok: false, reason: 'moved' })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(folderChecks).toBe(2)
+    expect(lines).toEqual([SHARED_SOCKET_WORDS.moved])
+    // nothing answers on the socket that was bound in the old folder
+    await expect(new Promise((resolve, reject) => {
+      const client = createConnection(join(`${dir}-was`, 'shared.sock'))
+      client.on('connect', () => { client.destroy(); resolve('connected') })
+      client.on('error', reject)
+    })).rejects.toMatchObject({ code: expect.stringMatching(/^(ECONNREFUSED|ENOENT)$/) })
+    expect(existsSync(join(dir, 'shared.sock'))).toBe(false)
   })
 
   it('refuses a folder with a group or other write bit, with one fixed line', async () => {
@@ -286,6 +316,41 @@ describe('one call through the socket', () => {
     answers.push(() => Promise.reject(Object.assign(new Error('the hub answered with a redirect'), { code: 'redirect' })))
     expect(await askJson(request())).toMatchObject({ ok: false, reason: 'bad_answer' })
     expect(sent).toHaveLength(4)
+  })
+
+  it('a real redirect from the hub is bad_answer, sent once and never again', async () => {
+    // the hub fetch's own way: fetch with redirect: 'error' (electron/remote-connect.cjs), against a real server
+    let hits = 0
+    const server = createHttpServer((_request, response) => {
+      hits += 1
+      response.writeHead(302, { location: '/elsewhere' })
+      response.end()
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    const realFetch = {
+      connection: () => ({ ...connection }),
+      hubBase: (id: string) => (id === HUB ? base : null),
+      hubFetch: () => (url: string, init: Sent['init']) => fetch(url, {
+        method: init.method, headers: init.headers, body: init.body, redirect: 'error', signal: init.signal,
+      }),
+    }
+    const other = createSharedSocket({
+      socketPath: join(dir, 'real.sock'),
+      platform: 'darwin',
+      connect: () => realFetch,
+      joined: (project: string) => joinedProject(db, project),
+      log: (line: string) => lines.push(line),
+    })
+    try {
+      expect(await other.start()).toEqual({ ok: true })
+      const answer = JSON.parse(await ask(`${JSON.stringify(request())}\n`, join(dir, 'real.sock'))) as Record<string, unknown>
+      expect(answer).toMatchObject({ ok: false, reason: 'bad_answer' })
+      expect(hits).toBe(1)
+    } finally {
+      other.stop()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   it('refuses a line over 256 KiB, and sends nothing', async () => {

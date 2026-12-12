@@ -463,7 +463,9 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   probe), which is then removed. A regular file, a symlink, another user's socket and a live socket are
   left alone. Each refusal logs one fixed line (`SHARED_SOCKET_WORDS`) and nothing starts. The bind runs
   under `umask(0o077)`, so the socket is never group- or other-accessible, then it is set to 0600 and
-  checked by `lstat` to be the same socket, this user's, at 0600 (macOS cannot `lchmod` a socket). The
+  checked by `lstat` to be the same socket, this user's, at 0600 (macOS cannot `lchmod` a socket). Right
+  after the bind the folder is read again by `lstat`: if it is not the same directory (inode and device),
+  or no longer this user's alone, the listener closes and nothing is served (`moved`, one fixed line). The
   path is never read with `stat`.
 - **The protocol.** One JSON line in, one out, at most 256 KiB each way, 25 seconds for the connection,
   at most 16 connections at once. The answer goes out at the latest a second before the time runs out;
@@ -481,7 +483,9 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   the marker and the route's `{ ok: false, reason, message }` passes through as it is; any other 403 (the
   gate's bare one: an older hub, or this Mac no longer paired) is `refused`, whose words say the other
   Mac may need a newer Agent Inbox or no longer shares the project; anything else (another status, no
-  marker, a body over 256 KiB or not JSON, a redirect) is `bad_answer`. Every refusal the app makes
+  marker, a body over 256 KiB or not JSON, a redirect) is `bad_answer`. A redirect is never sent again:
+  the hub fetch asks for `redirect: 'error'`, so a real one rejects as fetch's `TypeError` whose cause says
+  "unexpected redirect", which is read as the hub's answer, not the link's failure. Every refusal the app makes
   itself carries fixed words in `message`.
 - **The wake mirror, kept current (task 3.3).** `electron/shared-asks-watch.cjs`, started by
   `startSharedAsksWatch()` right after the socket and following `remoteConnect.onConnection` itself, beside

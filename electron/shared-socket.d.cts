@@ -3,7 +3,7 @@
 
 /** The fixed lines a start that did not happen logs, and the fixed words an agent reads. */
 export const SHARED_SOCKET_WORDS: Readonly<Record<
-  'too_long' | 'folder' | 'occupied' | 'in_use' | 'mode' | 'failed' | 'bad_request' | 'not_joined' | 'hub_not_connected'
+  'too_long' | 'folder' | 'occupied' | 'in_use' | 'mode' | 'moved' | 'failed' | 'bad_request' | 'not_joined' | 'hub_not_connected'
   | 'unavailable' | 'unreachable' | 'refused' | 'bad_answer',
   string
 >>

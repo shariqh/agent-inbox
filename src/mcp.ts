@@ -643,7 +643,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
           messages,
           ...requestKeys,
           ...(hub !== undefined && 'error' in hub ? { shared_error: hub.error } : {}),
-          ...(pushedWake(me) ? { woken: 'pushed' } : {}),
+          // a driver pings only this Mac's answers: one on the hub never reaches it, so a joined project is not "pushed"
+          ...(hub === undefined && pushedWake(me) ? { woken: 'pushed' } : {}),
           ...(item_id === undefined && messages.length === 0 ? messageWatch(s.agent, me) : {}),
         }) }],
       }

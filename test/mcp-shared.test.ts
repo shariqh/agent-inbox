@@ -4,7 +4,7 @@
 // of the call locally; it keeps only the wake mirror (`shared_asks`) of the asks the hub says the call made.
 // The app is faked here by a real Unix socket server in a short /tmp root (macOS keeps a socket path under
 // 104 bytes), beside a real scratch database. Fixtures: the hub "studio", the project "garden".
-import { chmodSync, renameSync, rmSync } from 'node:fs'
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { Server } from 'node:net'
@@ -17,7 +17,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildMcpServer } from '../src/mcp.js'
 import { callShared } from '../src/shared-client.js'
 import { joinProject } from '../src/shared-local.js'
-import { getBoard, insertItem, listItems, openDb, replyItem } from '../src/store.js'
+import { claimHookWatch, getBoard, insertItem, listItems, openDb, replyItem } from '../src/store.js'
 import { quietPlace } from './quiet-place.js'
 
 const HUB = 'a1b2c3d4'
@@ -299,6 +299,16 @@ describe('a joined project: the question and plan tools go to the hub', () => {
     })
   })
 
+  it('board_get with no title reads the hub\'s summary of the joined project', async () => {
+    await startApp()
+    answer = () => ({ ok: true, result: { boards: [{ title: 'Paths', status: 'active', rows: 3 }] }, asks: [] })
+    await withServer('claude-code', async ({ call }) => {
+      expect(await call('board_get', {})).toEqual({ boards: [{ title: 'Paths', status: 'active', rows: 3 }] })
+    })
+    expect(requests.map((request) => [request.tool, request.project, request.args])).toEqual([['board_get', 'garden', {}]])
+    expect(localWrites()).toEqual({ items: 0, boards: 0 })
+  })
+
   it('messages, requests, status and register stay on this Mac', async () => {
     await startApp()
     await withServer('claude-code', async ({ call }) => {
@@ -385,6 +395,48 @@ describe('pending in a joined project', () => {
     })
   })
 
+  it('reads a joined project named by its argument from a session scoped to a project that is not joined', async () => {
+    await startApp()
+    answer = () => hubPending([{ id: Q1, kind: 'question', title: 'Which bed?', reply: null }])
+    await withServer('claude-code', async ({ call }) => {
+      await call('register', { project: 'shed' })
+      const out = await call('pending', { project: 'garden' })
+      expect((out['items'] as Array<{ id: string }>).map((it) => it.id)).toEqual([Q1])
+      expect(out).not.toHaveProperty('shared_error')
+      // its own project is this Mac's alone
+      const own = await call('pending', {})
+      expect(own['items']).toEqual([])
+    })
+    // the call names this Mac's joined project; the argument itself is never sent
+    expect(requests.map((request) => [request.tool, request.project, request.args])).toEqual([['pending', 'garden', {}]])
+  })
+
+  it('reads one card on the hub by item_id', async () => {
+    await startApp()
+    answer = () => hubPending([{ id: Q1, kind: 'question', title: 'Which bed?', reply: 'North' }])
+    await withServer('claude-code', async ({ call }) => {
+      const out = await call('pending', { item_id: Q1 })
+      expect((out['items'] as Array<{ id: string; reply: string }>).map((it) => [it.id, it.reply])).toEqual([[Q1, 'North']])
+      expect(out).not.toHaveProperty('shared_error')
+    })
+    expect(requests.map((request) => [request.tool, request.args])).toEqual([['pending', { item_id: Q1 }]])
+  })
+
+  it('never says woken: pushed to a driven session in a joined project, whose driver cannot see the hub\'s answers', async () => {
+    await startApp()
+    answer = () => hubPending([])
+    await withServer('claude-code', async ({ call }) => {
+      await call('pending', {})
+      const session = String(requests[0]!.caller['session'])
+      claimHookWatch(db, `driven:${session}`, 'launch:1:n1')
+      const joined = await call('pending', {})
+      expect(joined).not.toHaveProperty('woken')
+      // a project that is not joined still says so: its driver pushes the answers
+      await call('register', { project: 'shed' })
+      expect(await call('pending', {})).toMatchObject({ woken: 'pushed' })
+    })
+  })
+
   it('an unanswered ask it delivered stays unseen', async () => {
     await startApp()
     answer = (request) => request.tool === 'flag'
@@ -417,6 +469,39 @@ describe('callShared', () => {
       call: Q1, tool: 'flag', project: 'garden', args: { context: 'x'.repeat(300 * 1024) }, caller: { stream: 'main', agent: 'claude-code', session: 's1' },
     })
     expect(out).toMatchObject({ ok: false, reason: 'bad_request' })
+    expect(requests).toEqual([])
+  })
+
+  it('counts the chunk that holds the newline against the 256 KiB answer limit', async () => {
+    await startApp()
+    // one line just over the limit, its newline in the last chunk read
+    answer = () => JSON.stringify({ ok: true, result: { pad: 'x'.repeat(256 * 1024) }, asks: [] })
+    const out = await callShared(join(dir, 'shared.sock'), {
+      call: Q1, tool: 'pending', project: 'garden', args: {}, caller: { stream: 'main', agent: 'claude-code', session: 's1' },
+    })
+    expect(out).toMatchObject({ ok: false, reason: 'bad_answer' })
+    // and one just under it passes
+    answer = () => JSON.stringify({ ok: true, result: { pad: 'x'.repeat(256 * 1024 - 64) }, asks: [] })
+    const fits = await callShared(join(dir, 'shared.sock'), {
+      call: Q1, tool: 'pending', project: 'garden', args: {}, caller: { stream: 'main', agent: 'claude-code', session: 's1' },
+    })
+    expect(fits).toMatchObject({ ok: true })
+  })
+
+  it('an error before the connection is made means nothing was sent', async () => {
+    const request = { call: Q1, tool: 'pending', project: 'garden', args: {}, caller: { stream: 'main', agent: 'claude-code', session: 's1' } }
+    // ENOTSOCK: a regular file where the socket should be
+    writeFileSync(join(dir, 'file.sock'), 'not a socket')
+    // EACCES: a socket this process may not write to
+    await startApp(join(dir, 'closed.sock'))
+    chmodSync(join(dir, 'closed.sock'), 0o000)
+    // ENOTDIR: a path through a file
+    for (const path of [join(dir, 'file.sock'), join(dir, 'closed.sock'), join(dir, 'file.sock', 'shared.sock')]) {
+      const out = await callShared(path, request)
+      expect(out, path).toMatchObject({ ok: false })
+      expect(out.ok === false && out.message, path).toMatch(/Nothing was sent/)
+      expect(out.ok === false && out.message, path).not.toMatch(/may or may not/)
+    }
     expect(requests).toEqual([])
   })
 

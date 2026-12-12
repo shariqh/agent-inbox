@@ -1611,6 +1611,14 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     expect(bar.getAttribute('aria-label')).toBe('1 of 4 steps done, 1 waiting on Friend, 1 in progress')
     click(summary(b.id))
     await settle()
+    // fix round 2: the step's own mark agrees with the bar: it waits on Friend, not on the owner,
+    // with a quieter tint, and keeps its Answer button
+    const mark = stepRow(step)!.querySelector<HTMLElement>('.step-mark')!
+    expect(mark.getAttribute('aria-label')).toBe('Waiting on Friend')
+    expect(mark.closest('td')!.classList.contains('step-others')).toBe(true)
+    expect(stepRow(step)!.classList.contains('needs-answer')).toBe(false)
+    expect(stepRow(step)!.classList.contains('waits-other')).toBe(true)
+    expect(stepRow(step)!.querySelector('.answer-btn')?.textContent).toBe('Answer')
     click(stepRow(step)!.querySelector('.answer-btn, .row-expand'))
     await settle()
     const panel = panelRow(step)!
@@ -1630,5 +1638,13 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     const bar = summary(own.id).querySelector<HTMLElement>('.plan-bar')!
     expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['needs', 'todo'])
     expect(bar.getAttribute('aria-label')).toBe('0 of 2 steps done, 1 needs you')
+    // fix round 2: the owner's step mark is as it was
+    click(summary(own.id))
+    await settle()
+    const step = stepRow(own.rows[0]!.id)!
+    expect(step.className).toBe('board-row needs-answer')
+    expect(step.querySelector('td.row-glyph')!.outerHTML)
+      .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" role="img" aria-label="Needs you" title="Needs you">●</span></td>')
+    expect(step.querySelector('.answer-btn')?.textContent).toBe('Answer')
   })
 })

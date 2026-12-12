@@ -293,13 +293,17 @@ describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
     expect(tabCount('dashboard')).toBe('2')
   })
 
-  it('with its agents off, the owner\'s question keeps today\'s shared snooze (fix round 1)', async () => {
+  // the hub answers a guest's snooze with 403 (GUEST_ROUTES has no snooze route), so the page hides it
+  it('with its agents off, the owner\'s question draws its snooze but hides it (GUEST_HIDDEN), and the hub refuses it (fix round 1)', async () => {
     db = freshDb()
     const { owners } = seedGarden(db)
     await boot(db, ['garden'])
     click(row(owners))
     await settle()
-    expect([...row(owners)!.querySelectorAll('button')].some((b) => b.textContent === 'Not now · 4h')).toBe(true)
+    const snooze = [...row(owners)!.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === 'Not now · 4h')
+    expect(snooze).toBeDefined()
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+    expect(getComputedStyle(snooze!).display).toBe('none')
   })
 
   it('with its agents on, the owner\'s question has no snooze (fix round 1)', async () => {

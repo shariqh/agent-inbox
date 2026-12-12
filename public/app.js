@@ -10193,8 +10193,10 @@ const STATUS_LABEL = {
 // (done, in progress, needs you, to do). Missing and not applicable keep their
 // marks. A blocked step that does not need the person (answered, set aside,
 // pinned) is a ring that says why; on an archived plan it is to do.
-function stepMark(r, needs, archived) {
+// waitingOn names another person whose ask this is (task 4.3): the step asks, but not this reader
+function stepMark(r, needs, archived, waitingOn = null) {
   if (r.status === 'blocked' && !archived) {
+    if (needs && waitingOn !== null) return { glyph: '●', state: 'others', label: `Waiting on ${waitingOn}` }
     if (needs) return { glyph: '●', state: 'needs', label: 'Needs you' }
     const later = laterReason(r)
     const why = later === 'pinned' ? 'Pinned for later'
@@ -10794,13 +10796,15 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     }
     // the tint, the bold label and Answer belong to a step that waits on the person now
     const needs = needsAnswer && !archived
+    // another person's ask stays answerable (Answer) but is not marked or tinted as this reader's
+    const others = needs && !countsHere(r, b.project)
     const away = brief && !kept.has(r.id)
     if (runHead && !away) runHead.hidden = false
     const tr = document.createElement('tr')
-    tr.className = `board-row${needs ? ' needs-answer' : ''}${openRows.has(r.id) ? ' open' : ''}`
+    tr.className = `board-row${others ? ' waits-other' : needs ? ' needs-answer' : ''}${openRows.has(r.id) ? ' open' : ''}`
     tr.dataset.rowId = r.id
     tr.hidden = away
-    const mark = stepMark(r, needs, archived)
+    const mark = stepMark(r, needs, archived, others ? personName(r.person) : null)
     // one-line note only; the long context lives behind the row click. A row
     // linked to its own issue (#103) names it first, where a long note cannot hide it.
     // slice 2 §9.1: what the row waits on, after its issue chip

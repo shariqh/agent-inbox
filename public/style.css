@@ -3600,6 +3600,8 @@ body.hub-reconnecting #status { display: none; }
 .board-table.matrix .row-glyph.step-done, .board-table.matrix .row-glyph.step-todo { color: var(--app-text-soft); }
 .board-table.matrix .row-glyph.step-progress { color: var(--app-text); }
 .board-table.matrix .row-glyph.step-needs, #boards .board:not(.archived) .row-glyph.blocked { color: var(--app-attention); }
+/* another person's step (task 4.3): the plan bar's quieter "others" tint, not this reader's attention */
+.board-table.matrix .row-glyph.step-others, #boards .board:not(.archived) .row-glyph.blocked.step-others { color: color-mix(in srgb, var(--app-attention) 35%, var(--app-text-soft)); }
 /* steps sit under the plan's title, with no rules between them and no tinted rows: the mark, the bold
    label and the filled Answer button say which step waits on the person. Done steps step back. */
 #boards .board > :not(summary) { margin-left: calc(var(--sp-2) + var(--sp-4)); }

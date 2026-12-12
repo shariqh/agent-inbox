@@ -22,7 +22,7 @@ import {
 } from './store.js'
 import { ownerTokenMatches } from './remote-pair.js'
 import { ISSUE_FORMS, normalizeIssue, runInboxTool } from './inbox-tools.js'
-import type { SharedTool, ToolCaller } from './inbox-tools.js'
+import type { InboxToolResult, NewAsk, SharedTool, ToolCaller } from './inbox-tools.js'
 import type { ContextLedger } from './shape.js'
 import { isReservedProject } from '../public/reserved-projects.js'
 
@@ -212,6 +212,12 @@ function issueArgs(tool: SharedTool, args: Record<string, unknown>): unknown[] {
   return [args['issue'], ...rows.map((row: unknown) => (row && typeof row === 'object' ? (row as Record<string, unknown>)['issue'] : undefined))]
 }
 
+/** The `/api/shared/asks` keys of the asks a call made: a new question, and each step it moved into blocked. */
+function askKeys(out: Pick<InboxToolResult, 'newAsk' | 'newAsks'>): string[] {
+  const key = (ask: NewAsk): string => (ask.kind === 'item' ? `item:${ask.id}` : `row:${ask.id}:${ask.actionVersion}`)
+  return [...(out.newAsk ? [key(out.newAsk)] : []), ...(out.newAsks ?? []).map(key)]
+}
+
 /** The friend's own session and branch in what the core answers, where it echoes them. */
 function unprefixed(value: unknown, prefix: string): unknown {
   if (Array.isArray(value)) return value.map((each) => unprefixed(each, prefix))
@@ -290,18 +296,20 @@ function runCall(db: Database.Database, guest: SharedGuest, person: string, body
     repoRoot: null,
   }
   try {
-    const run = () => runInboxTool(db, toolCaller, tool, args, EVERY_TIME).result
+    const run = () => runInboxTool(db, toolCaller, tool, args, EVERY_TIME)
     // a card named by id is answered only in the call's project; any other reads as unknown
     const id = args['id']
-    const result = (tool === 'answer' || tool === 'resolve') && typeof id === 'string'
-      ? whileInScope(db, [project], { item: id }, run) ?? { ok: false, reason: 'not_found' }
+    const out = (tool === 'answer' || tool === 'resolve') && typeof id === 'string'
+      ? whileInScope(db, [project], { item: id }, run) ?? { result: { ok: false, reason: 'not_found' } }
       : run()
+    const result = out.result
     // every not_yours leaves in one shape: the refusal a thrown NotYoursError gives
     if (typeof id === 'string' && (result as { ok?: unknown; reason?: unknown }).ok === false && (result as { reason?: unknown }).reason === 'not_yours') {
       return refusal('not_yours', notYours(db, getItem(db, id)?.person ?? null, 'card').message)
     }
-    // only the result leaves the hub: never the plan the core read or the asks it made
-    return { status: 200, body: { ok: true, result: unprefixed(result, prefix) } }
+    // only the result leaves the hub, with the keys of the asks the call made (as GET /api/shared/asks names
+    // them) so the guest's Mac can wake its agent: never the plan the core read or the asks themselves
+    return { status: 200, body: { ok: true, result: unprefixed(result, prefix), asks: askKeys(out) } }
   } catch (error) {
     const refused = refusalFor(error)
     if (refused) return refused

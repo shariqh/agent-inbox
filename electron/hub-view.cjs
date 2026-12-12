@@ -1125,9 +1125,11 @@ function connectInput(args) {
  * webContents as the owner; begin also spends the view's fresh press (`takeGesture`). Settings slice 2:
  * desk-open-settings the same way, with the hub on top and a press, runs `openSettings()` (main's Settings…);
  * connect-view-preferences takes the owned local page's six view preferences, which desk-preferences and the
- * synchronous desk-preferences-seed hand to the hub's own page only.
+ * synchronous desk-preferences-seed hand to the hub's own page only. Shared project (task 3.3): once
+ * connect-forget has forgotten a hub id, or connect-connect has replaced the stored hub with another,
+ * `onForget(id)` tells main, which leaves the projects joined to the old one.
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {} }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1142,10 +1144,56 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     ...(await controller.view()),
     showing: hubView()?.current() ?? null,
   }))
-  owned(CONNECT_CHANNELS.connect, connectInput, (controller, input) => controller.connect(input))
-  // answered once the forgotten hub's partition is cleared, or after 5 seconds
+  // Shared project (task 3.3, fix round 1): the file holds one hub, so a connect that pairs a new hub
+  // forgets the one stored before. Once that connect has written the file, main is told as on a forget,
+  // and leaves the old hub's joined projects; a connect that failed or kept the same id changes no join
+  owned(CONNECT_CHANNELS.connect, connectInput, async (controller, input) => {
+    const before = await storedHubId(controller)
+    const result = await controller.connect(input)
+    if (before === null) return result
+    if (result?.ok === true && typeof result.id === 'string' && result.id !== before) {
+      forgot(before)
+      return result
+    }
+    // a connect may fail after its file write (the new hub forgotten or changed during its probe): the file
+    // decides. Another hub stored there replaced this one; a file that cannot be read forgets nothing
+    const after = await fileHubId(controller)
+    if (after !== null && after !== before) forgot(before)
+    return result
+  })
+  // the stored active hub's id, or null when there is none or the file cannot be read
+  async function fileHubId(controller) {
+    try {
+      const stored = await controller.storedHub?.()
+      return typeof stored?.id === 'string' && HUB_ID.test(stored.id) ? stored.id : null
+    } catch {
+      return null
+    }
+  }
+  // the active hub's id before a connect: the file's, else the connection's
+  async function storedHubId(controller) {
+    const stored = await fileHubId(controller)
+    if (stored !== null) return stored
+    try {
+      const current = controller.connection?.()
+      return current?.mode === 'hub' && typeof current.id === 'string' && HUB_ID.test(current.id) ? current.id : null
+    } catch {
+      return null
+    }
+  }
+  function forgot(id) {
+    try {
+      onForget(id)
+    } catch {
+      // the hub is forgotten either way
+    }
+  }
+  // answered once the forgotten hub's partition is cleared, or after 5 seconds. Shared project (task 3.3):
+  // a hub id the controller took is forgotten in memory whatever its file allowed, so main is told, and
+  // leaves the projects joined to it
   owned(CONNECT_CHANNELS.forget, (args) => (args.length === 1 && shortText(args[0], 64) ? args[0] : null), async (controller, id) => {
     const result = await controller.forget(id)
+    if (HUB_ID.test(id)) forgot(id)
     await hubView()?.cleared()
     return result
   })

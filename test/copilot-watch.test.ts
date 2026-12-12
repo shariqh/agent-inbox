@@ -10,6 +10,7 @@ import {
   boardResponseState, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, wakeHost, waitForQuestionResponse, waitForBoardResponse, watchTimeoutMs, waitForSessionMessage,
 } from '../src/watch.js'
 import { inferAgent } from '../src/infer.js'
+import { joinProject, markSharedAsks, recordSharedAsk } from '../src/shared-local.js'
 import Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -1060,5 +1061,63 @@ describe('opencode watch contracts (#704)', () => {
       expect(tools.get('board_get')!.inputSchema.properties!['watch']).toMatchObject({ description: expect.stringContaining('OpenCode') })
       expect(opencodeMessageWatchLaunch('s', []).background).toBe(true)
     })
+  })
+})
+
+// Shared project, task 3.2: an ask in a joined project lives on the other Mac, so its watcher waits on
+// this Mac's wake mirror (shared_asks), which the app marks answered or closed (task 3.3; here, directly).
+describe('watch-cli --shared <key> <db>', () => {
+  const HUB = 'a1b2c3d4'
+  const ITEM_KEY = 'item:0b6c3f2e-4a5d-4e7f-8a9b-0c1d2e3f4a5b'
+  const ROW_KEY = 'row:1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f:2'
+  const setup = () => {
+    const dbPath = join(scratchDir('shared-watch-cli-'), 'inbox.db')
+    const db = openDb(dbPath)
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    return { db, dbPath }
+  }
+  const later = () => new Date(Date.now() + 60_000).toISOString()
+
+  it('exits 0 with the reply line when the app marks the ask answered', async () => {
+    const { db, dbPath } = setup()
+    recordSharedAsk(db, ITEM_KEY, 'garden', 's1')
+    const result = await runWatchCli(['--shared', ITEM_KEY, dbPath], {}, () => {
+      setTimeout(() => markSharedAsks(db, HUB, [{ key: ITEM_KEY, answered: true }], { listedAt: later() }), 200)
+    })
+    expect(result).toMatchObject({ code: 0, stdout: 'Agent Inbox reply ready. Call pending().\n' })
+    db.close()
+  })
+
+  it('exits with the closed code when the ask closes, or is not here at all', async () => {
+    const { db, dbPath } = setup()
+    recordSharedAsk(db, ROW_KEY, 'garden', 's1')
+    const closed = await runWatchCli(['--shared', ROW_KEY, dbPath], {}, () => {
+      setTimeout(() => markSharedAsks(db, HUB, [], { listedAt: later() }), 200)
+    })
+    expect(closed).toMatchObject({ code: 0, stdout: 'Agent Inbox row action closed.\n' })
+    const missing = await runWatchCli(['--shared', ITEM_KEY, dbPath], {})
+    expect(missing).toMatchObject({ code: 0, stdout: 'Agent Inbox question closed.\n' })
+    db.close()
+  })
+
+  it('times out with 124 like the other watchers, and refuses a bad key with 64', async () => {
+    const { db, dbPath } = setup()
+    recordSharedAsk(db, ITEM_KEY, 'garden', 's1')
+    const timedOut = await runWatchCli(['--shared', ITEM_KEY, dbPath], { AGENT_INBOX_WATCH_TIMEOUT_MS: '1000' })
+    expect(timedOut).toMatchObject({ code: 124, stdout: '', stderr: 'Agent Inbox watcher timed out.\n' })
+    for (const bad of [['--shared', 'note:1', dbPath], ['--shared', ITEM_KEY], ['--shared', 'row:abc', dbPath], ['--shared', ITEM_KEY, dbPath, 'extra']]) {
+      expect(spawnSync(process.execPath, ['--import', 'tsx', WATCH_CLI, ...bad], { encoding: 'utf8', timeout: 5_000 }).status).toBe(64)
+    }
+    db.close()
+  })
+
+  it('the launch contracts name --shared with the key, for Copilot and opencode', () => {
+    const copilot = copilotWatchLaunch(ROW_KEY, { shared: true, rowActionVersion: 2, project: 'garden', execPath: '/node', execArgv: [], moduleUrl: 'file:///repo/dist/watch.js', dbPath: '/db/inbox.db' })
+    expect(copilot.shell_command).toBe(`'/node' '/repo/dist/watch-cli.js' '--shared' '${ROW_KEY}' '/db/inbox.db'`)
+    expect(copilot.shell_id).toMatch(/^agent-inbox-shared-row-1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f-2-[0-9a-f]{8}$/)
+    expect(copilot.on_completion).toContain('pending({project:"garden"})')
+    const opencode = opencodeWatchLaunch(ITEM_KEY, { shared: true, execPath: '/node', execArgv: [], moduleUrl: 'file:///repo/dist/watch.js', dbPath: '/db/inbox.db' })
+    expect(opencode).toMatchObject({ background: true, shell_command: `'/node' '/repo/dist/watch-cli.js' '--shared' '${ITEM_KEY}' '/db/inbox.db'` })
+    expect(opencode.on_completion).toContain('resolve the question')
   })
 })

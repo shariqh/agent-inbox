@@ -136,6 +136,8 @@ export interface RemoteConnect {
   setShown(id: string, shown: boolean): Promise<{ ok: true } | { ok: false; reason: 'bad_request' | 'not_found' | 'too_large' | 'write_failed' }>
   /** The stored active hub's id, machine, valid Open desk command and whether its Inbox was on top (#635), from the file; null for none. */
   storedHub(): Promise<{ id: string; machine: string | null; deskCommand: string | null; shown: boolean; guest: boolean } | null>
+  /** Shared project: the stored active hub's id, `{ id: null }` when the file holds none, null when it cannot be read. */
+  storedHubId(): Promise<{ id: string | null } | null>
   connection(): Connection
   /** Called with the new answer each time it changes; returns the unsubscribe function. */
   onConnection(callback: unknown): () => void

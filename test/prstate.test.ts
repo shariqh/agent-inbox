@@ -651,6 +651,8 @@ describe('the poller runs in the viewer process only', () => {
     'src/hook.ts', 'src/hook-cli.ts', 'src/shape.ts', 'src/watch.ts', 'src/watch-cli.ts', 'src/version.ts',
     'src/server-source.ts', 'src/channel.ts', 'src/issue-graph.ts', 'public/issue-key.js', 'public/source.js', 'public/esc.js',
     'public/reserved-projects.js', 'src/session-place.ts', 'public/place.js', 'src/inbox-tools.ts',
+    // the shared project's joins and wake mirror (PR 3), and the call to the app's local socket (task 3.2)
+    'src/shared-local.ts', 'src/shared-client.ts',
   ]
   // Every relative module a file names, in either quote style: static
   // (`from '…'`), side-effect (`import '…'`), dynamic `import('…')` and
@@ -701,6 +703,17 @@ describe('the poller runs in the viewer process only', () => {
     // the page's module has no import at all, no DOM and no network
     expect(read('public/place.js')).not.toMatch(/^import |\bdocument\b|\bwindow\b|\bfetch\(|node:/m)
     expect(code).not.toMatch(/\bfetch\(|node:(?:https?|net|tls|dgram|dns)\b|from 'undici'|\bWebSocket\b|new Socket/)
+  })
+
+  // shared project, task 3.2: the stdio server reaches the other Mac only through the app's Unix socket
+  it('src/shared-client.ts is in the stdio graph on node:net alone, for a local Unix socket: no other network module', () => {
+    const code = read('src/shared-client.ts')
+    expect(specifiers(code)).toEqual([])
+    const imports = [...code.matchAll(/^import .* from '([^']+)'$/gm)].map((m) => m[1])
+    expect(imports).toEqual(['node:net'])
+    expect(code).not.toMatch(/\bfetch\(|node:(?:https?|tls|dgram|dns)\b|from 'undici'|\bWebSocket\b|\.connect\(\s*\d|port:/)
+    // the server's only use of it names the socket beside the database
+    expect(read('src/mcp.ts')).toContain("join(dirname(db.name), 'shared.sock')")
   })
 
   it('src/prstate.ts and src/issue-poller.ts open with a header saying so', () => {
@@ -755,7 +768,11 @@ describe('the poller runs in the viewer process only', () => {
 
   // the shared location: its modules talk to Google and read the person's files, so only the viewer process holds them
   it('the shared location never enters the stdio MCP import graph, keeps its SQL in the store, and only the viewer starts its job', () => {
-    const SHARED = readdirSync(join(REPO, 'src')).filter((name) => /^shared-.*\.ts$/.test(name)).map((name) => `src/${name}`)
+    // src/shared-local.ts is the shared PROJECT's store on the friend's Mac, not the shared location: the stdio
+    // server reads it, and its SQL is in the store (pinned below). src/shared-client.ts is the shared project's
+    // call to the app's local socket (task 3.2), pinned on its own above.
+    const PROJECT_FILES = new Set(['shared-local.ts', 'shared-client.ts'])
+    const SHARED = readdirSync(join(REPO, 'src')).filter((name) => /^shared-.*\.ts$/.test(name) && !PROJECT_FILES.has(name)).map((name) => `src/${name}`)
     expect(SHARED).toEqual(expect.arrayContaining(['src/shared-location.ts', 'src/shared-uploader.ts', 'src/shared-google.ts', 'src/shared-vault.ts']))
     for (const file of SHARED) {
       expect(STDIO_GRAPH, `${file} is in the stdio graph`).not.toContain(file)
@@ -764,8 +781,12 @@ describe('the poller runs in the viewer process only', () => {
     }
     for (const file of STDIO_GRAPH) {
       const reached = specifiers(read(file)).map((spec) => resolveSpec(file, spec))
-      expect(reached.filter((target) => /\/shared-/.test(target)), `${file} pulls the shared location into MCP`).toEqual([])
+      expect(reached.filter((target) => /\/shared-/.test(target) && !PROJECT_FILES.has(target.slice('src/'.length))), `${file} pulls the shared location into MCP`).toEqual([])
     }
+    // the shared project's store on the friend's Mac: Node core and the store only, no SQL of its own
+    const local = read('src/shared-local.ts')
+    expect(specifiers(local).sort()).toEqual(['../public/reserved-projects.js', './store.js'])
+    expect(local).not.toMatch(/\b(SELECT|INSERT|UPDATE|DELETE)\s|\bdb\.(prepare|exec|transaction)\(|\bfetch\(|node:(?:https?|net|tls|dgram|dns)\b/)
     const starters = readdirSync(join(REPO, 'src')).filter((name) => name.endsWith('.ts') && name !== 'shared-uploader.ts')
       .filter((name) => /startSharedUploader\(/.test(read(`src/${name}`)))
     expect(starters).toEqual(['viewer-server.ts'])

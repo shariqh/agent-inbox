@@ -53,6 +53,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   loopback listener with its own gate, off unless `remote.json` turns it on (`remote-inbox.md`).
   `src/shared-calls.ts` (a guest's agents' calls, served only by a guest's scoped viewer) is
   viewer-only too, and runs the same tool core, `src/inbox-tools.ts`, as the stdio server.
+  `src/shared-local.ts` (the shared project's joins and wake mirror on the friend's Mac) is in the
+  stdio graph on the store alone; Electron main loads it from `dist/` for `electron/shared-socket.cjs`
+  (`remote-inbox.md`).
   `src/shape.ts` trims agent-facing MCP read payloads and must not affect viewer
   API payloads. `src/hook.ts`/`hook-cli.ts` and `src/watch.ts`/`watch-cli.ts` are
   separate host adapters that still access data through `store.ts`.

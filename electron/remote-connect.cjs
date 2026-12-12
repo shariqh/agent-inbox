@@ -765,6 +765,19 @@ function createRemoteConnect(options = {}) {
     return entry === null ? null : { id: entry.id, machine: entry.machine, deskCommand: entry.deskCommand, shown: entry.shown, guest: entry.guest !== null }
   }
 
+  /**
+   * Shared project (final review of PR 3, finding 7): the stored active hub's id, `{ id: null }` when the file
+   * holds none (or none was ever stored), and null when the file cannot be read, so a caller that drops what
+   * is not stored drops nothing then. From the file alone: no Keychain, nothing sent.
+   */
+  async function storedHubId() {
+    await locked.settled()
+    const read = await readStore()
+    if (read.state === 'missing') return { id: null }
+    if (read.state !== 'ok') return null
+    return { id: read.active === null ? null : read.active.id }
+  }
+
   /** The probes that are due, one after another, never two at once; a kick during one runs another after it. */
   function runTick() {
     if (ticking !== null) return ticking
@@ -860,6 +873,7 @@ function createRemoteConnect(options = {}) {
     setDeskCommand: safe(setDeskCommand, () => ({ ok: false, reason: 'write_failed' })),
     setShown: safe(setShown, () => ({ ok: false, reason: 'write_failed' })),
     storedHub: safe(storedHub, null),
+    storedHubId: safe(storedHubId, null),
     connection: () => ({ ...current }),
     onConnection,
     start: safe(start, undefined),

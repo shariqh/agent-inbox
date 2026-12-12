@@ -26,6 +26,16 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (`watchTimeoutMs`) that both the contract and the watcher evaluate (#217).
   opencode gets the same watcher in its own contract shape (#704, below).
 
+- A joined project's asks live on the other Mac (shared project, task 3.2), so their
+  wake is this Mac's mirror, `shared_asks`, which the app marks answered or closed. Copilot
+  and opencode get the usual contract for `watch-cli --shared <key> <db>`: one fixed line and
+  exit 0 when the ask is answered or closed (the same lines as an item or a row), 124 on
+  timeout, 64 for a key that is not `item:<id>` or `row:<id>:<action_version>`; it never
+  exits 3, as the human's stop lives on the other Mac. The Claude hooks count only the hook's
+  own linked servers' answered, unseen asks (`stop` blocks, `watch` wakes for one answered
+  after it armed); another session's are never this one's. `pending` marks seen only the
+  keys it delivered to its own session.
+
 - Hooks never read a reserved project (#412): a driver's `@sessions` approval
   alerts carry the driven agent's MCP session, yet no hook reports, wakes on or
   watches one, and a folder named `@sessions` or `@mesh` gets no hook behaviour.

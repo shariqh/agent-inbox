@@ -51,7 +51,12 @@ paths:
   - "electron/shared-vault.cjs"
   - "public/shared-*.js"
   - "test/remote-guest*.test.ts"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts"
+  - "electron/shared-socket.cjs"
+  - "test/shared-socket.test.ts"
+  - "test/shared-local.test.ts"
+  - "electron/shared-asks-watch.cjs"
+  - "test/shared-asks-watch.test.ts"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts,electron/shared-socket.cjs,test/shared-socket.test.ts,test/shared-local.test.ts,electron/shared-asks-watch.cjs,test/shared-asks-watch.test.ts"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -434,6 +439,97 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   projects.
 - **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
+
+## The friend's Mac: a socket for its own agents (shared project, PR 3, dormant)
+
+An agent's stdio server on the friend's Mac cannot reach the hub: the device secret lives only in main's
+memory (`electron/remote-connect.cjs`). So main listens on a Unix socket, `shared.sock` beside the
+database (`join(dirname(dbPath), 'shared.sock')`), and forwards each call through the connection's hub
+fetch (`electron/shared-socket.cjs`, started by `startSharedSocket()` right after `startRemoteConnect`,
+macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen is PR 4), so every call is
+`not_joined`, and the wake mirror below has nothing to read.
+
+- **The store.** `joined_projects` (this Mac's project, the hub's connection id, its label and the hub's
+  project) and `shared_asks` (the wake mirror: one row per question or blocked step its agents made on
+  the hub, keyed by the hub's `/api/shared/asks` key, with answered, seen and closed stamps) are in
+  `src/store.ts`; `src/shared-local.ts` checks every value and is what the stdio server and main call
+  (main loads it from `dist/`, as it does `relay-ops`). It is in the stdio graph and imports only the
+  store and `public/reserved-projects.js`. Neither table is a snapshot domain: no page reads them.
+  `markSharedAsks` closes an ask the hub no longer lists only when it was recorded before the list was
+  asked for (`listedAt`), so a poll never closes an ask made while it ran. It reads first and takes the
+  write lock (an IMMEDIATE transaction, which reads again) only when an ask would change, so main's pass
+  every 5 s writes nothing while nothing changes.
+- **Who may connect.** Only this user's processes. Before binding: the path is under 104 bytes, the folder
+  (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
+  whatever is at the path is either nothing or this user's socket that no app answers on (a one-second
+  probe), which is then removed. A regular file, a symlink, another user's socket and a live socket are
+  left alone. Each refusal logs one fixed line (`SHARED_SOCKET_WORDS`) and nothing starts. Main starts it
+  with `keepStarting()`: after `in_use` (another app still serves the path) or `no_folder` (the folder is
+  not made yet) it tries again every 5 s, at most 12 times, logging the line once; every other refusal
+  (the folder's owner or mode, something else at the path) is final, and `stop()` at quit ends the tries. The bind runs
+  under `umask(0o077)`, so the socket is never group- or other-accessible, then it is set to 0600 and
+  checked by `lstat` to be the same socket, this user's, at 0600 (macOS cannot `lchmod` a socket). Right
+  after the bind the folder is read again by `lstat`: if it is not the same directory (inode and device),
+  or no longer this user's alone, the listener closes and nothing is served (`moved`, one fixed line). The
+  path is never read with `stat`.
+- **The protocol.** One JSON line in, one out, at most 256 KiB each way, 25 seconds for the connection,
+  at most 16 calls at once: one more is answered `{ ok: false, reason: 'busy' }` unread and closed, which
+  the agent's server reads as nothing sent (past 32 connections in all Node drops them). The answer goes out at the latest a second before the time runs out;
+  then this side ends, whatever else comes is dropped, and the connection is closed two seconds later.
+  The line is `{ call, tool, project, args, caller }` with this Mac's project; main checks only that it
+  is an object with a UUID `call` and a project, swaps the project for the join's `hub_project`, and posts
+  the rest unchanged to `/api/shared/call` with `Origin` and `Content-Type`, `timeoutMs: 20_000` and the
+  connection's deadline as the signal. It adds no identity: the hub takes the person from the pairing.
+- **Answers.** `not_joined`; `hub_not_connected` unless the join's hub is the connection's active hub and
+  `online`, or when the hub fetch refuses the first try before sending (`not_hub_origin`, while the
+  connection checks the hub again; on the second try it stays `unreachable`, since the first may have run); `bad_request` for a line that is not a call or is too long; `unavailable` when the join cannot
+  be read. A network error or timeout is sent once more with the same `call` (the hub replays a call id it
+  already answered); both failing is `unreachable`, whose words say the call may or may not have reached
+  the other Mac and to read with `pending` or `board_get` first. A response is never sent again. A 200
+  with the hub's marker and `{ ok: true, result }` passes as `{ ok: true, result }`; a 403 or 409 with
+  the marker and the route's `{ ok: false, reason, message }` passes through as it is; any other 403 (the
+  gate's bare one: an older hub, or this Mac no longer paired) is `refused`, whose words say the other
+  Mac may need a newer Agent Inbox or no longer shares the project; anything else (another status, no
+  marker, a body over 256 KiB or not JSON, a redirect) is `bad_answer`. A redirect is never sent again:
+  the hub fetch asks for `redirect: 'error'`, so a real one rejects as fetch's `TypeError` whose cause says
+  "unexpected redirect", which is read as the hub's answer, not the link's failure. Every refusal the app makes
+  itself carries fixed words in `message`. An answer that cannot be written (a result that parses but is
+  nested too deep to stringify) is `bad_answer`, at once; nothing in a connection's handling can reject
+  unhandled in main.
+- **The wake mirror, kept current (task 3.3).** `electron/shared-asks-watch.cjs`, started by
+  `startSharedAsksWatch()` right after the socket and following `remoteConnect.onConnection` itself, beside
+  the hub's attention watch and not through it: it reads whether or not the hub's view is shown. It reads
+  the hub's `GET /api/shared/asks` only while an open `shared_asks` row belongs to a project joined to the
+  active hub (`hasOpenSharedAsks`) and that hub is online (the socket's test), through `createPacedPoll`:
+  every 5 s, 10, 20, 40 then 60 s after failures, and 5 s after a pass the connection held back
+  (`not_hub_origin`). While nothing is open, "any open asks?" is read from the database at most every
+  15 s and nothing is sent, so an ask the stdio server records is noticed without a restart. A wake, an
+  unlock or the network coming back reads at once, as for the attention watch. The list's time
+  (`listedAt`) is when the request was sent. Fail closed: a status other than 200, no marker, a body over
+  256 KiB or not JSON, or one that is not `{ asks: [{ key, answered }] }` (at most 1000, every key an
+  ask's) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
+  row of failures.
+- **Leaving.** `leaveSharedProject(project)` in main (PR 4's join screen calls it) posts
+  `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
+  online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
+  gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
+  joins go and their open asks close. So does a connect that replaces the stored hub with another (the
+  file holds one hub, so the old one is forgotten): the stored hub's id is read before the connect, and
+  once it succeeds with a different id, `onForget(old id)` runs, after the file write as on a forget. A
+  connect that fails after its write (the new hub forgotten or changed during its probe) is decided by the
+  file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
+  forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
+  keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
+- **Stranded joins.** A quit between a forget's file write and its `onForget`, or a connect that fails
+  after its write, could still leave joins to a hub the file no longer holds. So at start and on every
+  connection change the watch reads the pairing file's active hub through `remoteConnect.storedHubId()`
+  (`{ id }`, id null when none is stored, null when the file cannot be read; never the connection state
+  alone) and calls `leaveHub` for every joined hub that is not it (`joinedHubs()`). A file that cannot be
+  read drops nothing. One sweep runs at a time; a change during one runs one more after it.
+- **Wiring in main (pinned by source tests).** The watch starts after the viewer has loaded (so its
+  database exists) and after `startRemoteConnect`; `will-quit` stops it before main's database connection
+  closes; `onForget`, which the forget and replace paths both call, calls `forgetHub`; a wake's `kick`
+  reads the shared asks even when the hub's own `readHubNow()` throws.
 
 ## Status, loopback only
 

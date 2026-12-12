@@ -11,8 +11,8 @@
 import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
-  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks, markSharedAsksSeen,
-  openDb, putJoinedProject,
+  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks, listJoinedHubs,
+  markSharedAsksSeen, openDb, putJoinedProject,
 } from './store.js'
 
 export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
@@ -52,6 +52,11 @@ export function leaveProject(db: Database.Database, project: string): boolean {
 export function leaveHub(db: Database.Database, hub: string): number {
   if (typeof hub !== 'string' || !HUB_ID.test(hub)) return 0
   return dropJoinedProjects(db, { hub }, now())
+}
+
+/** The hubs this Mac's projects are joined to, each once (main drops those the pairing file no longer holds). */
+export function joinedHubs(db: Database.Database): string[] {
+  return listJoinedHubs(db).filter((hub) => HUB_ID.test(hub))
 }
 
 /** The join of this Mac's `project`, or null. */
@@ -120,6 +125,7 @@ export interface SharedLocal {
   markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): { answered: number; closed: number }
   leaveProject(project: string): boolean
   leaveHub(hub: string): number
+  joinedHubs(): string[]
   close(): void
 }
 
@@ -135,6 +141,7 @@ export function openSharedLocal(path: string): SharedLocal {
     markAsks: (hub, asks, options) => markSharedAsks(db, hub, asks, options),
     leaveProject: (project) => leaveProject(db, project),
     leaveHub: (hub) => leaveHub(db, hub),
+    joinedHubs: () => joinedHubs(db),
     close: () => db.close(),
   }
 }

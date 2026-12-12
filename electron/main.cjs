@@ -1131,7 +1131,12 @@ function startRemoteConnect(win) {
   // fires when the state was and stays online, so a backed-off watch would wait out its pace
   const kick = () => {
     Promise.resolve(remoteConnect?.kick()).then(() => {
-      readHubNow()
+      // the shared asks are read whatever the hub's own read does
+      try {
+        readHubNow()
+      } catch {
+        // its own watch reads again at its pace
+      }
       sharedAsksWatch?.now()
     }, () => {})
   }
@@ -1190,6 +1195,8 @@ function startSharedAsksWatch() {
   sharedAsksWatch = createSharedAsksWatch({
     connect: () => remoteConnect,
     local: sharedLocalOps,
+    // the joins of a hub the pairing file no longer holds are dropped (a quit after a forget's write)
+    storedHub: () => remoteConnect.storedHubId(),
     log: (line) => console.log(`[agent-inbox] ${line}`),
   })
   remoteConnect.onConnection((connection) => sharedAsksWatch?.sync(connection))

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
+  answeredSharedAsks, hasOpenSharedAsks, joinedHubs, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
   seeSharedAnswers, sharedAsk,
 } from '../src/shared-local.js'
 import { SHARED_ASK_KEY } from '../src/shared-client.js'
@@ -70,6 +70,20 @@ describe('joined projects', () => {
     expect(openAsks().find((a) => a.key === ROW)?.closed_at).toEqual(expect.any(String))
     expect(joinedProject(db, 'pond')).not.toBeNull()
     expect(openAsks().find((a) => a.key === 'item:pond-1')?.closed_at).toBeNull()
+  })
+
+  it('lists the hubs projects are joined to, each once', () => {
+    expect(joinedHubs(db)).toEqual([])
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'shed', HUB, 'studio', 'shed')
+    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond')
+    expect(joinedHubs(db)).toEqual([HUB, OTHER_HUB].sort())
+    const opened = openSharedLocal(dbPath)
+    try {
+      expect(opened.joinedHubs()).toEqual([HUB, OTHER_HUB].sort())
+    } finally {
+      opened.close()
+    }
   })
 
   it('opens its own connection for Electron main: joins, open asks, the hub\'s list and leaving', () => {

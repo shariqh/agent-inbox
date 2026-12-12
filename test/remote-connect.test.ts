@@ -954,6 +954,34 @@ describe('forget', () => {
   })
 })
 
+// shared project, final review of PR 3, finding 7: main drops the joins of every hub the file no longer holds,
+// so it must tell "no hub stored" from "the file cannot be read"
+describe('storedHubId', () => {
+  it('is the stored active hub\'s id, null when the file holds none, and null in place of an answer when it cannot be read', async () => {
+    const h = harness()
+    expect(await h.connect.storedHubId()).toEqual({ id: null })
+    writeStore(h.filePath, { schema: 1, active: ID_A, hubs: { [ID_A]: entry() } })
+    expect(await h.connect.storedHubId()).toEqual({ id: ID_A })
+    writeStore(h.filePath, { schema: 1, active: null, hubs: { [ID_A]: entry() } })
+    expect(await h.connect.storedHubId()).toEqual({ id: null })
+    for (const unreadable of ['{', JSON.stringify({ schema: 2, active: ID_A, hubs: {} }), JSON.stringify({ schema: 1, active: ID_A, hubs: { [ID_A]: entry({ device: 'bad' }) } })]) {
+      writeStore(h.filePath, unreadable)
+      expect(await h.connect.storedHubId(), unreadable).toBeNull()
+    }
+    const fsImpl = { ...(await import('node:fs/promises')).default, open: async () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }) } }
+    expect(await harness({ fsImpl }).connect.storedHubId()).toBeNull()
+    expect(h.safeStorage.calls).toEqual({ encrypt: 0, decrypt: 0 })
+    expect(h.fetch.calls).toHaveLength(0)
+  })
+
+  it('a forgotten hub is no longer the stored one', async () => {
+    const h = harness()
+    writeStore(h.filePath, { schema: 1, active: ID_A, hubs: { [ID_A]: entry() } })
+    expect(await h.connect.forget(ID_A)).toEqual({ ok: true })
+    expect(await h.connect.storedHubId()).toEqual({ id: null })
+  })
+})
+
 // ── using the secret ───────────────────────────────────────────────────────────
 
 /** The id of a connect that succeeded. */

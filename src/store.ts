@@ -6807,6 +6807,11 @@ export function getJoinedProject(db: Database.Database, project: string): Joined
   return (db.prepare(`SELECT project, hub, hub_label, hub_project, joined_at FROM joined_projects WHERE project = ?`).get(project) as JoinedProjectRow | undefined) ?? null
 }
 
+/** The hubs projects are joined to, each once, in order. */
+export function listJoinedHubs(db: Database.Database): string[] {
+  return (db.prepare(`SELECT DISTINCT hub FROM joined_projects ORDER BY hub`).all() as Array<{ hub: string }>).map((row) => row.hub)
+}
+
 /** Drops the joins of `projects` (one project) or of hub `hub`, and closes their open asks; the number of joins dropped. */
 export function dropJoinedProjects(db: Database.Database, by: { project: string } | { hub: string }, now: string): number {
   const where = 'project' in by ? 'project = @key' : 'hub = @key'

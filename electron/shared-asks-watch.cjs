@@ -17,7 +17,10 @@
 // sanitised error code, never a body, a key, a project or the hub.
 //
 // Also: leaving a project (POST /api/shared/leave with the hub's project, best-effort, then leaveProject)
-// and dropping a removed hub's joins (leaveHub). Policy only: the connection, the database and the timers
+// and dropping a removed hub's joins (leaveHub). At start and on each connection change it drops the joins
+// of every hub the pairing file no longer holds (`storedHub()`, read from the file through remote-connect):
+// a quit between a forget's file write and its onForget, or a connect that failed after its write, leaves
+// them behind otherwise. A file that cannot be read drops nothing. Policy only: the connection, the database and the timers
 // are injected, so test/shared-asks-watch.test.ts runs no Electron and no network.
 const { waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
@@ -58,7 +61,8 @@ const statusCode = (status) => (Number.isSafeInteger(status) && status >= 100 &&
 
 /**
  * The watch. Options: `connect()` (the connection controller: `connection()`, `hubBase(id)`, `hubFetch()`,
- * `tick()`, or null), `local()` (src/shared-local.ts openSharedLocal's object), `log(line)`, and for tests
+ * `tick()`, or null), `local()` (src/shared-local.ts openSharedLocal's object), `storedHub()` (the pairing
+ * file's `{ id }`, id null for none, or null when it cannot be read: remoteConnect.storedHubId), `log(line)`, and for tests
  * `now`, `setTimeout`, `clearTimeout`. `sync(connection)` follows a connection change; `now()` reads at once
  * when live; `leave(project)` and `forgetHub(id)` change the joins; `stop()` ends it for good.
  */
@@ -162,6 +166,51 @@ function createSharedAsksWatch(options) {
     return { ok: true }
   }
 
+  // the sweep in flight, and whether a change came while it ran
+  let sweeping = null
+  let sweepAgain = false
+
+  /** Drops the joins of every hub the pairing file does not hold; nothing when it cannot be read. */
+  async function sweepOnce() {
+    if (typeof options.storedHub !== 'function') return
+    let stored
+    try {
+      stored = await options.storedHub()
+    } catch {
+      return
+    }
+    if (stopped || !isObject(stored)) return
+    const keep = stored.id
+    if (keep !== null && (typeof keep !== 'string' || !HUB_ID.test(keep))) return
+    let hubs
+    try {
+      hubs = options.local().joinedHubs()
+    } catch {
+      log(SHARED_ASKS_WORDS.database)
+      return
+    }
+    if (!Array.isArray(hubs)) return
+    for (const hub of hubs) {
+      if (typeof hub === 'string' && hub !== keep) forgetHub(hub)
+    }
+  }
+
+  /** One sweep at a time: a change during one runs one more after it. */
+  function sweep() {
+    if (sweeping !== null) {
+      sweepAgain = true
+      return
+    }
+    sweeping = (async () => {
+      do {
+        sweepAgain = false
+        await sweepOnce()
+      } while (sweepAgain && !stopped)
+    })().catch(() => {}).finally(() => {
+      sweeping = null
+    })
+  }
+
   function drop() {
     if (watched === null) return
     watched.pace.stop()
@@ -171,6 +220,7 @@ function createSharedAsksWatch(options) {
   /** Follows a connection change: one paced read per hub, made when the connection first names it. */
   function sync(connection) {
     if (stopped) return
+    sweep()
     const id = isObject(connection) && connection.mode === 'hub' && typeof connection.id === 'string' && HUB_ID.test(connection.id) ? connection.id : null
     if (watched !== null && watched.id !== id) drop()
     if (id === null) return

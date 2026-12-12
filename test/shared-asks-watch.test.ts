@@ -7,6 +7,7 @@
 // Nothing here starts Electron or reaches a network: the connection is a stand-in with a recording fetch,
 // the timers are recorded and the clock is moved by the test, and the asks are real rows in a scratch
 // database. Fixtures: the hub "studio", the project "garden".
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -355,5 +356,118 @@ describe('leaving', () => {
     expect(sharedAsk(db, B)?.closed_at).toBeNull()
     await advance(60_000)
     expect(sent).toHaveLength(1)
+  })
+})
+
+// final review of PR 3, finding 7: joins left behind by a quit between a forget's file write and onForget, or
+// by a connect that failed after its write, are dropped at start and on each connection change. The stored
+// hub comes from the pairing file (remoteConnect.storedHubId), never the connection alone.
+describe('the stranded joins sweep', () => {
+  const stored = (answer: { id: string | null } | null | Error) => ({
+    storedHub: async () => {
+      if (answer instanceof Error) throw answer
+      return answer
+    },
+  })
+
+  it('drops at start a join to a hub the file no longer holds, and closes its asks', async () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    record(A, 'shed')
+    // the file holds HUB: the join to OTHER_HUB was left behind
+    make(stored({ id: HUB })).sync(connection)
+    await settle()
+    expect(joinedProject(db, 'shed')).toBeNull()
+    expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+  })
+
+  it('drops every join when the file holds no hub, whatever the connection says', async () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    make(stored({ id: null })).sync(connection)
+    await settle()
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinedProject(db, 'shed')).toBeNull()
+  })
+
+  it('drops nothing when the file cannot be read, or the read fails', async () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    make(stored(null)).sync(connection)
+    await settle()
+    watch!.stop()
+    make(stored(new Error('locked'))).sync({ mode: 'local' })
+    await settle()
+    watch!.stop()
+    make(stored({ id: 'not-a-hub' } as never)).sync({ mode: 'local' })
+    await settle()
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+  })
+
+  it('sweeps again on each connection change, this Mac\'s own Inbox included', async () => {
+    let file: { id: string | null } = { id: HUB }
+    make({ storedHub: async () => file }).sync(connection)
+    await settle()
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+    // a connect to another hub wrote the file, then failed: the connection is back on this Mac
+    file = { id: OTHER_HUB }
+    watch!.sync({ mode: 'local' })
+    await settle()
+    expect(joinedProject(db, 'garden')).toBeNull()
+  })
+
+  it('a stopped watch sweeps nothing', async () => {
+    let release: (value: { id: string | null }) => void = () => {}
+    make({ storedHub: () => new Promise((resolve) => { release = resolve }) }).sync(connection)
+    watch!.stop()
+    release({ id: OTHER_HUB })
+    await settle()
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+  })
+})
+
+describe('electron/main.cjs wires the watch (source)', () => {
+  const main = readFileSync(join(import.meta.dirname, '..', 'electron', 'main.cjs'), 'utf8')
+  const between = (from: string, to: string) => {
+    const start = main.indexOf(from)
+    expect(start, from).toBeGreaterThan(-1)
+    return main.slice(start, main.indexOf(to, start))
+  }
+
+  it('starts after the viewer and its database are up, with the stored hub read from the pairing file', () => {
+    const ready = main.indexOf('    await loadViewer(win, URL_BASE)')
+    expect(ready).toBeGreaterThan(-1)
+    expect(main.indexOf('  startSharedAsksWatch()')).toBeGreaterThan(ready)
+    expect(main.indexOf('  startSharedAsksWatch()')).toBeGreaterThan(main.indexOf('  startRemoteConnect(win)\n'))
+    const start = between('function startSharedAsksWatch() {', '\n}\n')
+    expect(start).toContain('local: sharedLocalOps,')
+    expect(start).toContain('storedHub: () => remoteConnect.storedHubId(),')
+    expect(start).toContain('remoteConnect.onConnection((connection) => sharedAsksWatch?.sync(connection))')
+    expect(start).toContain('sharedAsksWatch.sync(remoteConnect.connection())')
+    // the database main reads the joins on is the viewer's own
+    expect(between('function sharedLocalOps() {', '\n}\n')).toContain('openSharedLocal(launchHubPath())')
+  })
+
+  it('stops in will-quit, before the database closes', () => {
+    const quit = between("app.on('will-quit', () => {", '\n})')
+    expect(quit).toContain('stopSharedSocket()')
+    const stop = between('function stopSharedSocket() {', '\n}\n')
+    expect(stop.indexOf('sharedAsksWatch?.stop()')).toBeGreaterThan(-1)
+    expect(stop.indexOf('sharedAsksWatch?.stop()')).toBeLessThan(stop.indexOf('sharedLocal?.close()'))
+  })
+
+  it('a forgotten or replaced hub\'s joins go through forgetHub (onForget serves both)', () => {
+    expect(main).toContain('onForget: (id) => { sharedAsksWatch?.forgetHub(id) },')
+    // the replace path in registerHubIpc calls the same onForget
+    const ipc = readFileSync(join(import.meta.dirname, '..', 'electron', 'hub-view.cjs'), 'utf8')
+    const connect = ipc.slice(ipc.indexOf('owned(CONNECT_CHANNELS.connect,'), ipc.indexOf('owned(CONNECT_CHANNELS.forget,'))
+    expect(connect.match(/forgot\(before\)/g)).toHaveLength(2)
+    expect(ipc).toMatch(/function forgot\(id\) \{\n\s+try \{\n\s+onForget\(id\)/)
+  })
+
+  it('a wake reads the shared asks even when the hub\'s own read throws', () => {
+    const kick = between('  const kick = () => {', '\n  }\n')
+    expect(kick).toMatch(/try \{\n\s+readHubNow\(\)\n\s+\} catch \{/)
+    expect(kick.indexOf('sharedAsksWatch?.now()')).toBeGreaterThan(kick.indexOf('readHubNow()'))
+    expect(kick).not.toMatch(/try \{\n\s+readHubNow\(\)\n\s+sharedAsksWatch/)
   })
 })

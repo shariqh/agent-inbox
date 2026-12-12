@@ -32,7 +32,14 @@ export function createSharedAsksWatch(options: {
     markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): unknown
     leaveProject(project: string): boolean
     leaveHub(hub: string): number
+    joinedHubs(): string[]
   }
+  /**
+   * The pairing file's active hub (remoteConnect.storedHubId): `{ id }`, id null when none is stored, or null
+   * when the file cannot be read. The joins of every other hub are dropped at start and on each sync; left
+   * out, nothing is swept.
+   */
+  storedHub?: () => Promise<{ id: string | null } | null>
   log?: (line: string) => void
   now?: () => number
   setTimeout?: (fn: () => void, ms: number) => unknown

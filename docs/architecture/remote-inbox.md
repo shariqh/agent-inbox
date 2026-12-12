@@ -520,6 +520,16 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
   forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
   keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
+- **Stranded joins.** A quit between a forget's file write and its `onForget`, or a connect that fails
+  after its write, could still leave joins to a hub the file no longer holds. So at start and on every
+  connection change the watch reads the pairing file's active hub through `remoteConnect.storedHubId()`
+  (`{ id }`, id null when none is stored, null when the file cannot be read; never the connection state
+  alone) and calls `leaveHub` for every joined hub that is not it (`joinedHubs()`). A file that cannot be
+  read drops nothing. One sweep runs at a time; a change during one runs one more after it.
+- **Wiring in main (pinned by source tests).** The watch starts after the viewer has loaded (so its
+  database exists) and after `startRemoteConnect`; `will-quit` stops it before main's database connection
+  closes; `onForget`, which the forget and replace paths both call, calls `forgetHub`; a wake's `kick`
+  reads the shared asks even when the hub's own `readHubNow()` throws.
 
 ## Status, loopback only
 

@@ -31,6 +31,22 @@ const {
 } = require('./reply-watch.cjs')
 
 const APP_NAME = 'Agent Inbox'
+// #701: who reads an Inbox, as public/attention.js takes it: This Mac's own Inbox is its owner's
+const OWNER = Object.freeze({ guest: false, self: null, agents: Object.freeze([]) })
+
+/**
+ * #701: who this Mac is on a source, from its connection: a hub that shares only some projects
+ * with it (`scope`) reads it as a guest, with its own person and the projects where its agents are
+ * on, both from the hub's last /api/version (remote-connect.cjs); anything else as the owner.
+ */
+function viewerOf(connection) {
+  if (connection?.mode !== 'hub' || !Array.isArray(connection.scope)) return OWNER
+  return {
+    guest: true,
+    self: typeof connection.person === 'string' ? connection.person : null,
+    agents: Array.isArray(connection.agents) ? [...connection.agents] : [],
+  }
+}
 // how long a hub may stay out of reach, in awake time with a network, before one notice says so
 const LOST_HUB_AFTER_MS = 2 * 60_000
 
@@ -100,7 +116,9 @@ function badgeTotal({ local, hubs = [], connection = null, canShow = false }) {
 /**
  * One source's watch. Options: `base` (the source's origin with a trailing slash; paths are joined
  * to it with no slash), `fetchImpl` (every request of this source goes through it), `label` (null
- * for This Mac; for a hub, its stored label or a function that reads it), `show(hash | null)` (bring this source's view
+ * for This Mac; for a hub, its stored label or a function that reads it), `viewer` (#701: a
+ * function giving who this Mac is on the source, read at each pass; This Mac's owner by default),
+ * `show(hash | null)` (bring this source's view
  * forward and land on the hash), `mods` (the promise of the shared attention modules), the
  * `Notification` class and the `retainer`, `onCount(n)` (this source's visible count after each
  * successful poll), an optional `wake(due)` (This Mac only), `now` and `logger`.
@@ -121,6 +139,7 @@ function createAttentionWatch(options) {
   }
   const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init))
   const onCount = typeof options.onCount === 'function' ? options.onCount : () => {}
+  const viewer = typeof options.viewer === 'function' ? options.viewer : () => OWNER
   const now = options.now ?? Date.now
   const logger = options.logger ?? console
   const isHub = label !== null
@@ -174,7 +193,7 @@ function createAttentionWatch(options) {
     } catch {
       return FAILED // main owns the (loud) reporting of a failed import
     }
-    const { attentionEntries, laterEntries, focusHashFor, optionOrder } = shared
+    const { attentionEntries, isOthersApproval, laterEntries, focusHashFor, optionOrder } = shared
     // #669: the three reads came back, so this pass succeeded, whatever follows
     let read3 = false
     let held = false
@@ -224,20 +243,26 @@ function createAttentionWatch(options) {
         retainer.show(note)
       }
       const liveSessions = new Set(activity.map((a) => a.session))
+      // #701: the reader the shared module counts for, and its rule for an approval that is not theirs
+      let reader = OWNER
+      try {
+        reader = viewer() ?? OWNER
+      } catch { /* the owner's reading */ }
+      const othersApproval = (ask) => typeof isOthersApproval === 'function' && isOthersApproval(reader, ask)
       // THE §7 attention set: the exact same call the viewer's badge, rail, tab count and triage
       // deck all read from (spec §7 / tenet 3). No inline re-derivation, and no local copy of the
       // rule: whatever the shared module includes or drops, the dock follows for free.
       // `attn` is the VISIBLE set (closed projects suppressed): it sizes this source's share of the
       // dock badge and fills the notification body. It is computed on every tick, 304s or not
       // (#287): what the shared module decides can change with the clock alone.
-      const attn = attentionEntries(items, boards, at, liveSessions, closed)
+      const attn = attentionEntries(items, boards, at, liveSessions, closed, reader)
       onCount(attn.length)
       const entries = attn.map(attentionNotification)
       // …but `known` is maintained from the UNSUPPRESSED set. If it tracked only what is visible,
       // closing a project would drop its items from `known` and reopening would re-announce every
       // one of them as new. `known` tracks what EXISTS; the badge and the notification body track
       // what is VISIBLE. It also keeps the asks the human pinned for later (#247), so bringing one
-      // back announces nothing.
+      // back announces nothing, and every reader's (#701), so a change of reader announces nothing old.
       const everything = attentionEntries(items, boards, at, liveSessions)
       const fresh = freshAttentionNotifications(known, entries)
       known = knownNotificationIds(everything, laterEntries(items, boards, at))
@@ -247,7 +272,7 @@ function createAttentionWatch(options) {
         if (isHub) logger.log(`[agent-inbox] notifying: ${fresh.length} new from the connected hub`)
         else logger.log(`[agent-inbox] notifying: ${fresh.length} new (${fresh[0].text})`)
         // #412 step 3: an app launch's approval gets no buttons; a click opens its card
-        const actionable = fresh.length === 1 && answerableByNotification(fresh[0]) ? fresh[0] : null
+        const actionable = fresh.length === 1 && answerableByNotification(fresh[0], othersApproval) ? fresh[0] : null
         const canned = cannedResponseActions(actionable ? optionOrder(actionable.item.options) : [])
         const note = new Notification({
           title: title(fresh.length === 1 ? 'Agent Inbox — needs you' : `Agent Inbox — ${fresh.length} new need you`),
@@ -437,5 +462,6 @@ module.exports = {
   hubLive,
   lostHubText,
   sourceTitle,
+  viewerOf,
   waitingHubFetch,
 }

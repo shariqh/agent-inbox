@@ -335,8 +335,8 @@ export function freshnessTone(ageMs) {
 // actually looking at, plus any extra entries (Task 12's awaiting-pickup foot),
 // through the one ordering rule. The tab count deliberately uses the UNFILTERED
 // data instead — see Task 8's tabCounts (§7 filter-blindness).
-export function needsYouEntries(items, boards, nowMs, liveSessionIds, extra = []) {
-  return sortNeedsYou([...attentionEntries(items, boards, nowMs, liveSessionIds), ...extra], nowMs)
+export function needsYouEntries(items, boards, nowMs, liveSessionIds, extra = [], viewer = null) {
+  return sortNeedsYou([...attentionEntries(items, boards, nowMs, liveSessionIds, [], viewer), ...extra], nowMs)
 }
 
 // Stale = nobody is listening and it is older than STALE_MS. It must stay

@@ -475,7 +475,9 @@ function createRemoteConnect(options = {}) {
     const agents = agentsListed ? agentsListed.filter((name) => scope.includes(name)) : null
     const owner = scope && isObject(body.scope.names) ? body.scope.names.owner : null
     const ownerName = typeof owner === 'string' && owner === owner.trim() && owner !== '' && Array.from(owner).length <= 40 && !/[\u0000-\u001f\u007f]/.test(owner) ? owner : null
-    return { state: 'online', reason: null, version: body.current, machine, scope, agents, ownerName }
+    // Task 4.3: this Mac's own person there, so the hub's attention watch counts its asks
+    const person = scope && typeof body.scope.person === 'string' && /^p_[0-9a-f]{16}$/.test(body.scope.person) ? body.scope.person : null
+    return { state: 'online', reason: null, version: body.current, machine, scope, agents, ownerName, person }
   }
 
   /**
@@ -495,6 +497,7 @@ function createRemoteConnect(options = {}) {
         ...(outcome.scope ? { scope: outcome.scope } : {}),
         ...(outcome.agents ? { agents: outcome.agents } : {}),
         ...(outcome.ownerName ? { ownerName: outcome.ownerName } : {}),
+        ...(outcome.person ? { person: outcome.person } : {}),
       })
       if (changed) call(options.onReload)
     } else if (outcome.state === 'refused') {

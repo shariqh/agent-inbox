@@ -79,6 +79,21 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   with a real next step stays among Find's finished things.
 - The agent tab (cards view V5) never carries a count, and nothing in the strip or Run history
   reaches attention.
+- **Whose asks count (#701, shared project task 4.3).** Every accessor (`attentionEntries`,
+  `attentionCount`, `countsByProject`, `staleEntries`, `laterEntries`) takes the reader last:
+  `{ guest, self, agents }`, the page's `peopleOf(/api/version)` or, in Electron, This Mac's owner
+  and `viewerOf(connection)` for a hub (the person and agents come from the hub's last
+  `/api/version`, through remote-connect). The owner counts asks with no `person`; a guest counts
+  its own person's and the owner's in projects where its agents are off; nobody counts an approval
+  that is not their person's (`isOthersApproval`). Omitted, every ask counts, so an owner-only
+  Inbox reads exactly as before. The asks a reader does not count are `othersEntries`, drawn at the
+  foot of Home's list in a "for others (N)" fold (keyed `'others'` in `openDeferredFolds`), so the
+  complement stays exact per reader. Electron's `known` set is still built with no reader, so a
+  change of reader (a guest's agents turned off) announces nothing old. Someone else's approval is
+  view-only everywhere: no snooze, pin or "I'll take a while", because those act on the shared ask,
+  and a notification for one offers no buttons (`answerableByNotification`'s guard). Plan bars and
+  step states (`public/lanes.js`, `public/boards.js`) still read the per-row predicate with no
+  reader, so another person's step stays answerable in Plans.
 
 ## Invariants in detail
 

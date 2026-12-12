@@ -3,6 +3,7 @@
 // owner. On the owner's page "You" is the owner; on a guest's page (a hub's scoped viewer) "You"
 // is the guest, and the owner goes by the name they set. Pure: the page passes its last
 // /api/version, its cards and its plans.
+import { isOthersApproval, isViewerPerson } from './attention.js'
 import { esc } from './esc.js'
 import { hostLabel } from './sessions.js'
 
@@ -10,21 +11,22 @@ const named = (names, key) => (Object.hasOwn(names, key) && typeof names[key] ==
 const plainNames = (names) => (names && typeof names === 'object' && !Array.isArray(names) ? names : {})
 
 /**
- * Who this page is, from its last /api/version: a guest's carries `scope` with its own person and
- * the names of its projects' people (the owner's under `owner`); the owner's carries `names`.
+ * Who this page is, from its last /api/version: a guest's carries `scope` with its own person, the
+ * projects where its agents are on and the names of its projects' people (the owner's under
+ * `owner`); the owner's carries `names`. It is also the reader public/attention.js counts for.
  */
 export function peopleOf(version) {
   const scope = version?.scope
   if (Array.isArray(scope?.projects)) {
-    return { guest: true, self: typeof scope.person === 'string' ? scope.person : undefined, names: plainNames(scope.names) }
+    const agents = Array.isArray(scope.agents) ? scope.agents.filter((name) => typeof name === 'string') : []
+    return { guest: true, self: typeof scope.person === 'string' ? scope.person : undefined, agents, names: plainNames(scope.names) }
   }
-  return { guest: false, self: null, names: plainNames(version?.names) }
+  return { guest: false, self: null, agents: [], names: plainNames(version?.names) }
 }
 
 /** Whether `person` (null: the owner) is the one this page belongs to. */
 export function isMine(people, person) {
-  const id = person ?? null
-  return people.guest ? id !== null && id === people.self : id === null
+  return isViewerPerson(people, person)
 }
 
 /** "You", or the person's display name: a friend with no name is "a friend", an owner with none "the owner". */
@@ -75,9 +77,8 @@ export function namesPeople(people, shared, project) {
 
 /** An approval waiting on another person: only the asker's own person may give it. */
 export function othersApproval(people, ask) {
-  if (ask?.action_owner !== 'approval') return false
-  const open = ask.label !== undefined ? ask.status === 'blocked' : ask.kind === 'question' && ask.status === 'open'
-  return open && !isMine(people, ask.person)
+  if (!isOthersApproval(people, ask)) return false
+  return ask.label !== undefined ? ask.status === 'blocked' : ask.kind === 'question' && ask.status === 'open'
 }
 
 /** "shared with Friend" for a plan that holds another person's steps (or is theirs); '' otherwise. */

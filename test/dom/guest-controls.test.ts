@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { bootApp, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
+import { badgeCount, bootApp, click, freshDb, pollTick, row, rows, settle, tabCount, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -36,14 +36,14 @@ function shownIn(selector: string): Element | undefined {
 }
 
 /** A guest's (or with `scope` undefined, the owner's paired Mac's) view of the hub's page on `d`, recording every request. */
-async function boot(d: Database.Database, scope: string[] | undefined) {
+async function boot(d: Database.Database, scope: string[] | undefined, agents: string[] = []) {
   // the hub view's bridge, as electron/remote-preload.cjs exposes it
   const answer = { mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }
   Object.defineProperty(window, 'agentInboxDesk', {
     configurable: true,
     value: { available: async () => ({ open: false }), connection: async () => ({ ...answer }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
   })
-  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope, guestOf: () => ({ login: 'friend@example.com', name: null, projects: scope, agents: [] }) } : {}) })
+  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope, guestOf: () => ({ login: 'friend@example.com', name: null, projects: scope, agents }) } : {}) })
   const requests: Array<{ method: string; url: string }> = []
   await bootApp(d, {
     interceptFetch: async (input, init) => {
@@ -265,5 +265,41 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
     const card = row(ask)!
     expect(card.querySelector('.option button, .opt-pill, .reply-input')).toBeNull()
     expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for the owner to approve')
+  })
+})
+
+// Shared project (#701), task 4.3: a guest's page counts its own person's asks, and the owner's
+// where its agents are off (there it reads and answers for the owner, as before); never the owner's
+// approval. The rest are listed apart. The hub stamps the guest's own asks with its person.
+describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
+  const listed = () => rows().filter((el) => !el.closest('[data-deferred-fold]')).map((el) => el.dataset.cardId)
+  const apart = () => [...document.querySelectorAll<HTMLElement>('#needsYouList [data-deferred-fold="others"] .nrow[data-card-id]')].map((el) => el.dataset.cardId)
+  const seedGarden = (d: Database.Database) => {
+    const friend = upsertPerson(d, 'friend@example.com', null)
+    const owners = insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
+    const ownersOk = insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Approve the prices?', action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    const own = insertItem(d, { project: 'garden', ...A, stream: `${friend}/main`, person: friend, kind: 'question', title: 'Which seeds?' })
+    return { owners, ownersOk, own }
+  }
+
+  it('with its agents off, counts the owner\'s question as before, and lists the owner\'s approval apart', async () => {
+    db = freshDb()
+    const { owners, ownersOk, own } = seedGarden(db)
+    await boot(db, ['garden'])
+    expect(listed().sort()).toEqual([owners, own].sort())
+    expect(apart()).toEqual([ownersOk])
+    expect(badgeCount()).toBe(2)
+    expect(tabCount('dashboard')).toBe('2')
+  })
+
+  it('with its agents on, counts its own person\'s asks only', async () => {
+    db = freshDb()
+    const { owners, ownersOk, own } = seedGarden(db)
+    await boot(db, ['garden'], ['garden'])
+    expect(listed()).toEqual([own])
+    expect(apart().sort()).toEqual([owners, ownersOk].sort())
+    expect(badgeCount()).toBe(1)
+    expect(tabCount('dashboard')).toBe('1')
   })
 })

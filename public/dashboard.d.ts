@@ -1,3 +1,4 @@
+import type { Viewer } from './attention.js'
 import type { RelayBoard, RelayEntry, RelayItem } from './relay.js'
 import type { Lane, LaneBoard } from './lanes.js'
 import type { PlanInProgress } from './plans-lane.js'
@@ -30,6 +31,8 @@ export interface DashboardInput {
   nowMs: number
   liveSessionIds: Set<string> | string[]
   closedProjects?: Set<string> | string[]
+  /** #701: who reads this Inbox (public/attention.js); omitted, every ask counts */
+  viewer?: Viewer
   /**
    * issue #184: what the paged item snapshot omitted within this lens; #299:
    * the outcomes archived plans carried in brief omit (omittedOutcomes)

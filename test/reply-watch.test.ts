@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import conditionalRead from '../electron/conditional-read.cjs'
 import replyWatch from '../electron/reply-watch.cjs'
-import { attentionEntries, laterEntries } from '../public/attention.js'
+import { attentionEntries, isOthersApproval, laterEntries } from '../public/attention.js'
 import type { AttentionBoard, AttentionEntry, AttentionItem, LaterEntry } from '../public/attention.js'
 import { optionOrder } from '../public/card.js'
 import type { CardOption } from '../public/card.js'
@@ -119,6 +119,30 @@ describe('canned notification responses', () => {
     expect(replyWatch.answerableByNotification(row)).toBe(true)
   })
 
+  // #701 task 4.3: only the asker's person may give an approval, and the hub refuses anyone else's
+  // answer, so a notification for someone else's approval offers no buttons (the predicate keeps such
+  // a notification from being made at all; this is the guard behind it)
+  it('offers no buttons on an approval that is not this Mac\'s person\'s, and keeps them on a question', () => {
+    const FRIEND = 'p_0123456789abcdef'
+    const options = [{ label: 'Approve' }, { label: 'Hold' }]
+    const owner = (ask: unknown) => isOthersApproval({ guest: false, self: null, agents: [] }, ask as never)
+    const guest = (ask: unknown) => isOthersApproval({ guest: true, self: FRIEND, agents: [] }, ask as never)
+    const item = (person: string | null, action_owner: string) =>
+      replyWatch.attentionNotification({ kind: 'item', item: { id: 'i', title: 'Approve?', project: 'garden', action_owner, person, options } as never })
+    const row = (person: string | null) =>
+      replyWatch.attentionNotification({ kind: 'row', row: { id: 'r', label: 'Approve?', revision: 1, action_owner: 'approval', person } as never, board: { id: 'p', title: 'Plan', revision: 1 } as never })
+    expect(replyWatch.answerableByNotification(item(FRIEND, 'approval'), owner)).toBe(false)
+    expect(replyWatch.answerableByNotification(row(FRIEND), owner)).toBe(false)
+    expect(replyWatch.answerableByNotification(item(null, 'approval'), guest)).toBe(false)
+    expect(replyWatch.answerableByNotification(row(null), guest)).toBe(false)
+    expect(replyWatch.answerableByNotification(item(null, 'approval'), owner)).toBe(true)
+    expect(replyWatch.answerableByNotification(row(FRIEND), guest)).toBe(true)
+    expect(replyWatch.answerableByNotification(item(FRIEND, 'decision'), owner)).toBe(true)
+    expect(replyWatch.answerableByNotification(item(null, 'decision'), guest)).toBe(true)
+    // with no reader's rule, as before
+    expect(replyWatch.answerableByNotification(item(FRIEND, 'approval'))).toBe(true)
+  })
+
   it('maps both current and legacy Electron action events without guessing invalid indexes', () => {
     const responses = ['Recommended', 'Alternative']
     expect(replyWatch.responseForNotificationAction(responses, { actionIndex: 1 })).toBe('Alternative')
@@ -214,7 +238,7 @@ describe('canned notification responses', () => {
     const watch = readFileSync(new URL('../electron/attention-watch.cjs', import.meta.url), 'utf8')
     expect(watch).toContain('cannedResponseActions(actionable ? optionOrder(actionable.item.options) : [])')
     // an app launch's approval is never answered from a notification (#412 step 3)
-    expect(watch).toContain('const actionable = fresh.length === 1 && answerableByNotification(fresh[0]) ? fresh[0] : null')
+    expect(watch).toContain('const actionable = fresh.length === 1 && answerableByNotification(fresh[0], othersApproval) ? fresh[0] : null')
     expect(watch).toContain('const hash = fresh.length === 1 ? focusHashFor(fresh[0].itemId) : null')
     expect(watch).toContain('const entries = attn.map(attentionNotification)')
     expect(watch).toContain('const fresh = freshAttentionNotifications(known, entries)')

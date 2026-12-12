@@ -65,7 +65,7 @@ const { runOutcome } = require('./terminal-launch.cjs')
 const { defaultWindowSize } = require('./window-size.cjs')
 const { quitWhenRestartManagerAsks, setWindowsAppIdentity } = require('./windows-app.cjs')
 const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdapterPayload } = require('./reply-watch.cjs')
-const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, waitingHubFetch } = require('./attention-watch.cjs')
+const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, viewerOf, waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
 const { VAULT_KEY, createSharedHandOver } = require('./shared-vault.cjs')
 const { appClient } = require('./google-client.cjs')
@@ -1234,11 +1234,12 @@ function stopSharedSocket() {
 }
 // ── end of a shared project's socket ─────────────────────────────────────────
 
-// #617 PR 4a: the connected hub's attention watch, { id, base, count, watch, pace }, or null. One per hub:
+// #617 PR 4a: the connected hub's attention watch, { id, base, count, watch, pace, viewer }, or null. One per hub:
 // made when the connection first names that hub, dropped (its count and what it announced with it)
 // when the hub changes or the mode returns to local. It survives the hub's offline stretches, so asks
 // that arrived meanwhile are announced once when it is back. #669: its passes keep the pace of
-// electron/poll-pace.cjs (5 s, slower after a slow or failed pass), not a fixed interval.
+// electron/poll-pace.cjs (5 s, slower after a slow or failed pass), not a fixed interval. #701: `viewer`
+// is who this Mac is there, from the hub's last online answer (a check in progress keeps the last one).
 let hubAttention = null
 
 /** The hub's watch polls and counts only while that hub is online and its view may be shown. */
@@ -1262,7 +1263,7 @@ function syncHubAttention(win, connection) {
   if (hubAttention === null && hub !== null && base !== null) {
     const id = hub.id
     const firstLabel = hub.label
-    const entry = { id, base, count: 0, watch: null, pace: null }
+    const entry = { id, base, count: 0, watch: null, pace: null, viewer: viewerOf(hub) }
     entry.watch = createAttentionWatch({
       base,
       // the hub's origin only, with the device header, no redirect and a timeout; an answer refused
@@ -1278,6 +1279,7 @@ function syncHubAttention(win, connection) {
         bringWindowForward(win)
         if (hash) hubView?.land(id, hash)
       },
+      viewer: () => entry.viewer,
       mods: attentionMods,
       Notification,
       retainer: notificationRetainer,
@@ -1291,6 +1293,7 @@ function syncHubAttention(win, connection) {
     entry.pace = createPacedPoll({ run: () => entry.watch.poll(), live: () => hubAttention === entry && hubAttentionLive() })
     hubAttention = entry
   }
+  if (hubAttention !== null && hub !== null && hub.state === 'online') hubAttention.viewer = viewerOf(hub)
   // a hub that is not live counts 0 at once; one that is live is read now, and that pass sets the pace
   if (hubAttention !== null) {
     if (hubAttentionLive()) hubAttention.pace.now()

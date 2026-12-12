@@ -40,7 +40,7 @@ export type ConnectReason =
 export type ConnectionState = 'online' | 'retrying' | 'refused'
 export type Connection =
   | { mode: 'local' }
-  | { mode: 'hub'; id: string; label: string; state: ConnectionState; reason: string | null; version: string | null; scope?: string[]; agents?: string[]; ownerName?: string }
+  | { mode: 'hub'; id: string; label: string; state: ConnectionState; reason: string | null; version: string | null; scope?: string[]; agents?: string[]; ownerName?: string; person?: string }
 
 export type ConnectAnswer =
   /** `replacedHub`: a hub was replaced, and this Mac stays paired on it until the device is removed there. */

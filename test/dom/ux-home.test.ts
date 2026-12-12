@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { installAgentsHome } from '../../public/agents-home.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
   searchFor, sendButton, settle, setViewport, showInbox, T0, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -808,5 +808,66 @@ describe('whose card (task 4.1)', () => {
     click(row(own))
     await settle()
     expect(row(own)?.querySelector('.card-meta')?.textContent).toBe('atlas · copilot · main')
+  })
+})
+
+// Shared project (#701), task 4.3: one predicate decides both the counts and Home's list. On the
+// owner's page a friend's ask counts nowhere: not the title, the tab, the list's count or the rail.
+// It is listed apart at the foot of the list ("for others"), where a question stays answerable and
+// an approval only says whom it waits for.
+describe('whose asks count (task 4.3)', () => {
+  const GARDEN = { project: 'garden', agent: 'claude-code' } as const
+  const othersFold = () => document.querySelector<HTMLDetailsElement>('#needsYouList [data-deferred-fold="others"]')
+  const queueCount = () => document.querySelector('#needsYouList .queue-count')?.textContent ?? ''
+  const railBadge = (project: string) =>
+    document.querySelector(`#rail button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
+
+  it('counts only the owner\'s asks, and lists the friend\'s apart, where a question is answered as ever', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const mine = question(db, 'Which pots?', GARDEN)
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    const theirsOk = question(db, 'Approve the prices?', { ...GARDEN, stream: `${friend}/main`, person: friend, action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    await bootApp(db)
+    await showInbox()
+    expect(badgeCount()).toBe(1)
+    expect(document.title).toBe('(1) Agent Inbox')
+    expect(tabCount('dashboard')).toBe('1')
+    expect(queueCount()).toBe('1')
+    expect(railBadge('garden')).toBe('1')
+    // the list holds the owner's ask; the friend's sit in the fold apart, collapsed
+    const listed = rows().filter((el) => !el.closest('[data-deferred-fold]')).map((el) => el.dataset.cardId)
+    expect(listed).toEqual([mine])
+    const fold = othersFold()!
+    expect(fold, 'the friend\'s asks are listed apart').not.toBeNull()
+    expect(fold.open).toBe(false)
+    expect(fold.querySelector('summary')?.textContent).toBe('for others (2)')
+    expect([...fold.querySelectorAll<HTMLElement>('.nrow[data-card-id]')].map((el) => el.dataset.cardId).sort()).toEqual([theirs, theirsOk].sort())
+    // the friend's question opens there and is answered as ever
+    click(fold.querySelector('summary'))
+    click(row(theirs))
+    await settle()
+    expect(row(theirs)?.closest('[data-deferred-fold="others"]')).not.toBeNull()
+    type(answerInput(theirs)!, 'Tomatoes')
+    click(sendButton(theirs))
+    await settle()
+    await settle()
+    expect(getItem(db, theirs)?.reply).toBe('Tomatoes')
+    // answering it changes no count of the owner's
+    expect(badgeCount()).toBe(1)
+  })
+
+  it('draws an owner-only Home as it did: no fold apart, every count as before', async () => {
+    db = freshDb()
+    question(db, 'Which pots?', GARDEN)
+    question(db, 'Approve the photos?', { ...GARDEN, action_owner: 'approval', options: [{ label: 'Approve' }, { label: 'Hold' }] })
+    await bootApp(db)
+    await showInbox()
+    expect(othersFold()).toBeNull()
+    expect(badgeCount()).toBe(2)
+    expect(tabCount('dashboard')).toBe('2')
+    expect(queueCount()).toBe('2')
+    expect(railBadge('garden')).toBe('2')
   })
 })

@@ -106,3 +106,15 @@ describe('approvals and answers', () => {
     expect(answeredBy(guest, FRIEND, 'answer')).toBeNull()
   })
 })
+
+// task 4.3: the page is the reader its counts are for, so it carries where a guest's agents are on
+describe('the page as a reader (task 4.3)', () => {
+  it('a guest\'s page carries the projects where its agents are on; the owner\'s and an older hub\'s, none', () => {
+    expect(guest.agents).toEqual(['garden'])
+    expect(owner.agents).toEqual([])
+    expect(peopleOf({ scope: { projects: ['garden'], person: FRIEND } }).agents).toEqual([])
+    expect(peopleOf({ scope: { projects: ['garden'], agents: 'garden' } }).agents).toEqual([])
+    expect(peopleOf({ scope: { projects: ['garden'], agents: ['garden', 7] } }).agents).toEqual(['garden'])
+    expect(peopleOf(null).agents).toEqual([])
+  })
+})

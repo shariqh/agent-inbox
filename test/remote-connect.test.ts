@@ -2806,6 +2806,23 @@ describe('a hub shared in from another account (#701)', () => {
     }
   })
 
+  // Task 4.3: this Mac's own person there, for the hub's attention watch (whose asks it counts)
+  it('passes on this Mac\'s person on the hub, from the same answer; one it cannot read, or an older hub\'s, is none', async () => {
+    const version = (scope: unknown): Route => () => json({ current: '3.8.0', mode: 'release', machine: 'studio', scope })
+    const connectionOf = async (scope: unknown) => {
+      const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: version(scope) }) })
+      await h.connect.connect({ address: HOST, code: CODE })
+      return h.connect.connection() as { person?: string }
+    }
+    expect(await connectionOf({ projects: ['garden'], person: 'p_0123456789abcdef', agents: ['garden'] }))
+      .toMatchObject({ scope: ['garden'], agents: ['garden'], person: 'p_0123456789abcdef' })
+    for (const person of [undefined, 7, 'friend@example.com', 'p_0123', 'p_0123456789ABCDEF', 'p_0123456789abcdef0']) {
+      expect((await connectionOf({ projects: ['garden'], agents: [], person })).person, JSON.stringify(person)).toBeUndefined()
+    }
+    // a full-access pairing has no scope, so no person either
+    expect((await connectionOf({ person: 'p_0123456789abcdef' })).person).toBeUndefined()
+  })
+
   it('an emptied scope reads as an empty list, and a scope it cannot read as none', async () => {
     for (const [projects, scope] of [[[], []], [['@mesh'], null], ['garden', null]] as const) {
       const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: versionGuest(projects) }) })

@@ -1,4 +1,4 @@
-import type { AttentionBoard, AttentionEntry, AttentionItem, LiveSessionIds } from './attention.js'
+import type { AttentionBoard, AttentionEntry, AttentionItem, LiveSessionIds, Viewer } from './attention.js'
 
 export interface RowOption { label: string; detail?: string; recommended?: boolean }
 
@@ -171,6 +171,7 @@ export function needsYouEntries(
   nowMs: number,
   liveSessionIds: LiveSessionIds,
   extra?: AttentionEntry[],
+  viewer?: Viewer,
 ): AttentionEntry[]
 export function staleFoldLabel(n: number): string
 export const SECONDARY_BUDGET: number

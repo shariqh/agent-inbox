@@ -621,7 +621,7 @@ describe('whose approval, and who answered (task 4.1)', () => {
     expect(row(mine)!.querySelector('.not-yours')).toBeNull()
   })
 
-  it('keeps the friend\'s approval\'s More (snooze, pin) and "I\'ll take a while", with no answer in them, and a snooze lands (fix round 1)', async () => {
+  it('draws the friend\'s approval view-only: no More (snooze, pin) and no "I\'ll take a while" (task 4.3)', async () => {
     db = freshDb()
     const friend = upsertPerson(db, 'friend@example.com', 'Friend')
     // a Copilot asker runs the answer watcher, so "I'll take a while" applies
@@ -632,16 +632,12 @@ describe('whose approval, and who answered (task 4.1)', () => {
     click(row(theirs))
     await settle()
     const card = row(theirs)!
-    const more = card.querySelector<HTMLDetailsElement>('.not-yours .disposition-menu[data-dispositions="set-aside"]')
-    expect(more, 'More is drawn').not.toBeNull()
-    for (const label of ['Pin for later', 'Not now · 4h', 'Tomorrow', 'Next week']) expect(buttonLabelled(label, more!), label).not.toBeNull()
+    expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for Friend to approve')
+    // a snooze, a pin or a stop would set the shared ask aside for Friend too
+    expect(card.querySelector('.disposition-menu, .wait-stop')).toBeNull()
     expect(card.querySelector('[data-press-control="clarify"], [data-press-control="decline"], .opt-pill, .reply-input')).toBeNull()
-    expect(buttonLabelled('Stop waiting', card.querySelector('.not-yours')!)).not.toBeNull()
-    click(more!.querySelector('summary'))
-    click(buttonLabelled('Not now · 4h', row(theirs)!.querySelector('.not-yours')!))
-    await settle()
-    await settle()
-    expect(getItem(db, theirs)?.snoozed_until).toBeTruthy()
+    for (const label of ['Pin for later', 'Not now · 4h', 'Tomorrow', 'Next week', 'Stop waiting']) expect(buttonLabelled(label, card), label).toBeNull()
+    expect(getItem(db, theirs)?.snoozed_until ?? null).toBeNull()
   })
 
   it('says "Friend answered" over the friend\'s answer, and keeps "You answered" for the owner\'s', async () => {

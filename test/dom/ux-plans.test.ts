@@ -1587,16 +1587,10 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     expect(panel.querySelector('.not-yours')?.textContent).toContain('Waiting for Friend to approve')
     expect(panel.textContent).toContain('Approve')
     expect(panel.textContent).toContain('Publish them as they are.')
-    // fix round 1: setting it aside is the owner's to do, so More (snooze, pin) and "I'll take a while" stay
-    const more = panel.querySelector<HTMLElement>('.not-yours .disposition-menu[data-dispositions="set-aside"]')
-    expect(more, 'More is drawn').not.toBeNull()
-    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week']) expect(buttonLabelled(label, more!), label).not.toBeNull()
+    // task 4.3: someone else's approval is view-only: a snooze, a pin or a stop would set the shared
+    // step aside for Friend too, so no More, no snooze and no "I'll take a while"
+    expect(panel.querySelector('.disposition-menu, .wait-stop')).toBeNull()
     expect(panel.querySelector('[data-press-control="clarify"], [data-press-control="decline"]')).toBeNull()
-    expect(buttonLabelled('Stop waiting', panel.querySelector('.not-yours')!)).not.toBeNull()
-    click(more!.querySelector('summary'))
-    click(buttonLabelled('Not now · 4h', panelRow(step)!.querySelector('.not-yours')!))
-    await settle()
-    await settle()
-    expect(getBoard(db, 'garden', 'Seed catalogue')!.rows.find((r) => r.id === step)?.snoozed_until).toBeTruthy()
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later', 'Stop waiting']) expect(buttonLabelled(label, panel), label).toBeNull()
   })
 })

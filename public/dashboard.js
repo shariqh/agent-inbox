@@ -62,6 +62,7 @@ export function buildDashboard({
   nowMs,
   liveSessionIds,
   closedProjects = [],
+  viewer = null,
   history = NO_OLDER_HISTORY,
   links = null,
 }) {
@@ -69,7 +70,7 @@ export function buildDashboard({
   const visibleItems = (items ?? []).filter((item) => validProject(item, closed))
   const visibleBoards = (boards ?? []).filter((board) => validProject(board, closed))
   const visibleActivity = (activity ?? []).filter((row) => validProject(row, closed))
-  const relay = buildRelay(items, boards, archived, nowMs, liveSessionIds, closedProjects)
+  const relay = buildRelay(items, boards, archived, nowMs, liveSessionIds, closedProjects, viewer)
   const railOrder = sortRail(relay.human, nowMs)
   const lanes = buildLanes({ activity: visibleActivity, boards: visibleBoards, asks: railOrder, nowMs })
   const projects = new Set([
@@ -78,7 +79,7 @@ export function buildDashboard({
     ...visibleActivity.map((row) => row.project),
     ...history.older.projects,
   ])
-  const later = laterEntries(visibleItems, visibleBoards, nowMs)
+  const later = laterEntries(visibleItems, visibleBoards, nowMs, [], viewer)
   // Omitted outcomes still count; a recent one is listed only once nothing
   // omitted could outrank it: older closed history (#184), archived plans (#299).
   const archivedOlder = history.archived ?? NO_OMITTED_OUTCOMES

@@ -7,7 +7,7 @@ import {
 } from '/rail.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, classifyLiveness, countsByProject,
-  humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, sortRail, staleEntries,
+  humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
 import { projectColor } from '/colors.js'
@@ -630,7 +630,7 @@ function syncAskFront() {
 function bringAskToFront({ fromPanel = false, steady = false } = {}) {
   frontWaitsOnLanes = false
   if (layout !== 'wide' || activeTab !== 'dashboard' || settingsOpen()) return
-  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [])
+  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people())
     .map(needsEntryId))
   // the person's close holds until nothing waits anywhere: a lens or a filter that shows no
   // waiting ask must not bring back, on the way out of it, the ask they closed
@@ -1673,7 +1673,7 @@ const BASE_TITLE = 'Agent Inbox'
 // and the triage deck cannot disagree about it (tenet 3).
 function applyBadge() {
   const live = new Set((lastData.activity ?? []).map((a) => a.session))
-  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [])
+  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [], people())
   document.title = titleWithBadge(BASE_TITLE, n)
 }
 
@@ -2260,7 +2260,7 @@ function searchStatusText(results, query) {
 // snooze ends.
 function markLaterResults(results) {
   if (!laterSection || !results.length) return results
-  const later = new Set(laterEntries(allItems(lastData.g), [], Date.now(), closedSet()).map((entry) => entry.item.id))
+  const later = new Set(laterEntries(allItems(lastData.g), [], Date.now(), closedSet(), people()).map((entry) => entry.item.id))
   return results.map((result) => (
     result.section === 'open' && later.has(result.targetId) ? { ...result, later: true } : result
   ))
@@ -2274,7 +2274,7 @@ function markLaterResults(results) {
 const paletteHaystack = (...parts) => parts.filter(Boolean).join(' ').toLowerCase()
 
 function paletteAsks(nowMs = Date.now()) {
-  return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? []), nowMs)
+  return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? [], people()), nowMs)
 }
 
 function paletteTargets() {
@@ -2944,7 +2944,7 @@ const dashboardMotion = () => motion.activityMotion() && !document.getElementByI
 // pinned or dismissed, it is not.
 function waitingAskEntry(id) {
   if (!lastData) return null
-  return attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [])
+  return attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people())
     .find((entry) => needsEntryId(entry) === id) ?? null
 }
 
@@ -4089,7 +4089,7 @@ function paintAmbient() {
     boards: lastData.boards,
     archived: lastData.archived,
     links: linkIndex,
-    attention: attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? []),
+    attention: attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people()),
     nowMs: Date.now(),
   })
   renderRail()
@@ -4162,6 +4162,7 @@ function dashboardModel({ g, boards, archived }, summary, activity) {
     nowMs: Date.now(),
     liveSessionIds: liveSessionIds(),
     closedProjects: dashboardClosedProjects(),
+    viewer: people(),
     history: { older: olderHistory(summary, olderLens()), archived: omittedOutcomes(archived), before: summary?.before ?? null },
     links: linkIndex,
   })
@@ -4171,7 +4172,7 @@ function paintTabCounts(g, boards) {
   // Needs-you counts the GLOBAL attention set; every other tab counts the
   // filtered view the user is actually looking at (spec §7).
   const counts = tabCounts({
-    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? []),
+    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people()),
     unreadNotes: unreadNoteCount(g.notes.flatMap((gr) => gr.items), notesSeenAt, Date.now(), notesSeenIds),
     scoped: { boards },
   })
@@ -4630,7 +4631,7 @@ function restoreDraftFocus(bookmark) {
 // issue #32: the same suppressed set the badge reads. Tenet 3 names the deck
 // explicitly, so a closed project's items must not resurface here either.
 function buildDeck() {
-  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [])
+  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], people())
   const qs = entries.filter((e) => e.kind === 'item')
     .sort((a, b) => (a.item.created_at < b.item.created_at ? -1 : 1))
   const rows = entries.filter((e) => e.kind === 'row')
@@ -5226,11 +5227,9 @@ function bindReplyEditor(editor, submit) {
   })
 }
 
-// A blocked step's ways to set it aside, as rowAnswerEl draws them: More (its responses when
-// `onResponse` is given, the snoozes, Pin) and "I'll take a while"; once answered, only the reminder.
-// Someone else's approval (shared project) gets them with no responses: setting it aside is the
-// owner's to do, and the server takes it.
-function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse = null } = {}) {
+// A blocked step's ways to set it aside, as rowAnswerEl draws them: More (its responses, the
+// snoozes, Pin) and "I'll take a while"; once answered, only the reminder.
+function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse } = {}) {
   const parts = []
   const keyPrefix = surface ? `${surface}:` : ''
   if (r.status === 'blocked' && !r.annotation && !r.annotation_kind && !r.handled_at) {
@@ -5289,7 +5288,7 @@ function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse = null } = {
 // host).
 function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   // shared project: the step's own person alone may give its approval (the server's approval rule)
-  if (othersApproval(people(), r)) return othersApprovalEl(r, textContext(b, r), rowSetAsideEls(b, r, { surface, onSaved }))
+  if (othersApproval(people(), r)) return othersApprovalEl(r, textContext(b, r))
   recoverMismatchedRenderedRowDraft(b, r)
   const wrap = document.createElement('div')
   wrap.className = 'row-answer'
@@ -6151,6 +6150,8 @@ function renderRelay() {
     scoped.archived,
     Date.now(),
     liveSessionIds(),
+    [],
+    people(),
   )
   renderRelayLane(box, 'human', relay.human)
   renderRelayLane(box, 'agent', relay.agent)
@@ -7332,7 +7333,7 @@ function renderRail() {
   }
   // unsuppressed on purpose (see countsByProject in attention.js): the fold
   // relocates a closed project's number, it never destroys it
-  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds())
+  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), people())
   const { open, closed } = splitClosed(projects, closedSet())
   // shouldShowRailFilter reads the OPEN list, so closing projects can drop the
   // count back under RAIL_FILTER_THRESHOLD and remove the input from the DOM.
@@ -7692,10 +7693,11 @@ function whoHtml(project, person, agent) {
   return showsPeople(project) ? whoAgentHtml(people(person ?? null), person, agent) : null
 }
 /**
- * An approval someone else must give, waiting on them: its answers as text, nothing to answer with,
- * and `setAside`, the ask's own More (snooze, pin) and "I'll take a while" with no responses in them.
+ * An approval someone else must give, waiting on them: its answers as text, and nothing to press.
+ * No snooze, pin or "I'll take a while" either (task 4.3): they act on the shared ask, so they would
+ * set it aside for its person too, and it counts nowhere on this page, so there is nothing to clear.
  */
-function othersApprovalEl(ask, ctx, setAside = []) {
+function othersApprovalEl(ask, ctx) {
   const wrap = document.createElement('div')
   wrap.className = `${ask.label === undefined ? 'options' : 'row-answer'} not-yours`
   const waiting = document.createElement('p')
@@ -7721,7 +7723,6 @@ function othersApprovalEl(ask, ctx, setAside = []) {
   if (list.childElementCount) wrap.appendChild(list)
   // with no answer area of its own, the card's Resolve and Dismiss report here (#669)
   wrap.appendChild(writeErrorEl(ask.id))
-  wrap.append(...setAside)
   return wrap
 }
 
@@ -8295,7 +8296,7 @@ function focusQueueControl(el) {
 // still keeps it current, as the badge and the tab count are.
 function paintQueueCount(g, boardsInView) {
   const items = g.needsYou.flatMap((gr) => gr.items)
-  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds())).length
+  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds(), [], people())).length
   const count = needsYouHeaderNode?.querySelector('.queue-count')
   if (!count) return
   setText(count, queueWaitingCount ? String(queueWaitingCount) : '')
@@ -8548,8 +8549,9 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const awaiting = awaitingAgentRows(boardsInView, closedSet())
   // #247: deferred asks, in the Later section or, with it off, one fold per
   // reason (snoozed, then pinned). Either way they follow the current lens.
-  const later = filterActionEntries(laterEntries(items, boardsInView, nowMs, closedSet()))
-  const unordered = filterActionEntries(needsYouEntries(items, boardsInView, nowMs, live, [...replied, ...awaiting]))
+  const reader = people()
+  const later = filterActionEntries(laterEntries(items, boardsInView, nowMs, closedSet(), reader))
+  const unordered = filterActionEntries(needsYouEntries(items, boardsInView, nowMs, live, [...replied, ...awaiting], reader))
   // §10: pin existing order BEFORE paginating. New arrivals append at the foot,
   // so they appear live without moving the row the human is reading.
   const entries = askSort === 'priority'
@@ -8566,7 +8568,9 @@ function renderNeedsYou(g, boardsInView, nowMs) {
     lastVisitAt,
   }
   const { visible, remaining } = paginateNeedsYou(entries, protectedIds)
-  const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live)))
+  const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live, reader)))
+  // #701: another person's asks, out of every count, listed apart at the foot (none on an owner-only Inbox)
+  const others = filterActionEntries(othersEntries(items, boardsInView, nowMs, live, closedSet(), reader))
   const header = needsYouHeader()
   replaceNeedsYouBody(host, header)
   if (!entries.length) {
@@ -8595,6 +8599,8 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       if (deferred.length) host.appendChild(deferredFoldEl(reason, deferred, opts, nowMs))
     }
   }
+  if (reveals(others)) openDeferredFolds.add('others')
+  if (others.length) host.appendChild(deferredFoldEl('others', sortDeferredEntries(others), opts, nowMs, `for others (${others.length})`))
   if (reveals(stale)) staleFoldOpen = true
   revealDraftIds.clear()
   if (stale.length) host.appendChild(staleFoldEl(stale, opts, nowMs))
@@ -8850,7 +8856,7 @@ function closeCardIn(fold) {
 
 // Asks the human set aside: out of every count, but one click away, each with
 // its own way back (Wake now, Back to inbox) on the row.
-function deferredFoldEl(reason, entries, opts, nowMs) {
+function deferredFoldEl(reason, entries, opts, nowMs, label = `${reason} (${entries.length})`) {
   const fold = document.createElement('details')
   fold.className = `stale-fold ${reason}-fold`
   fold.dataset.deferredFold = reason
@@ -8864,7 +8870,7 @@ function deferredFoldEl(reason, entries, opts, nowMs) {
     restoreRowSelection(false)
   })
   const summary = document.createElement('summary')
-  summary.textContent = `${reason} (${entries.length})`
+  summary.textContent = label
   fold.appendChild(summary)
   for (const entry of entries) fold.appendChild(needsRowEl(rowModel(entry, opts), entry, nowMs))
   return fold
@@ -12351,10 +12357,9 @@ function optionPillHtml(option, surface = null) {
     : `${esc(option.label)}<span class="rec-tag">recommended</span>`
 }
 
-// A question's ways to set it aside, as answerEl draws them: More (its responses when `onResponse`
-// is given, the snoozes, Pin) and "I'll take a while". Someone else's approval (shared project) gets
-// them with no responses: setting it aside is the owner's to do, and the server takes it.
-function itemSetAsideEls(it, { surface = null, onResponse = null } = {}) {
+// A question's ways to set it aside, as answerEl draws them: More (its responses, the snoozes, Pin)
+// and "I'll take a while".
+function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
   const keyPrefix = surface ? `${surface}:` : ''
   const entry = { kind: 'item', item: it }
   const menu = dispositionEl(
@@ -12395,7 +12400,7 @@ function itemSetAsideEls(it, { surface = null, onResponse = null } = {}) {
 // alone and whose Compare toggle stacks the details; see rowAnswerEl.
 function answerEl(it, { surface = null } = {}) {
   // shared project: the asker's person alone may give an approval (the server's approval rule)
-  if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it), itemSetAsideEls(it, { surface }))
+  if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)
@@ -14003,7 +14008,7 @@ function renderLaterSettings(host) {
 function paintLaterSectionHint() {
   const hint = document.getElementById('later-section-hint')
   if (!hint || !lastData) return
-  const pinned = laterSection ? 0 : laterEntries(allItems(lastData.g), lastData.boards, Date.now(), closedSet())
+  const pinned = laterSection ? 0 : laterEntries(allItems(lastData.g), lastData.boards, Date.now(), closedSet(), people())
     .filter((entry) => entry.later === 'pinned').length
   const text = !pinned ? ''
     : pinned === 1 ? '1 ask is still pinned. It stays in a pinned fold until you bring it back.'

@@ -3,6 +3,8 @@ export interface People {
   guest: boolean
   /** this page's own person: null on the owner's page; the guest's person id, or undefined when unknown */
   self: string | null | undefined
+  /** a guest's projects where its agents are on (public/attention.js's reader); empty otherwise */
+  agents: string[]
   /** person id → display name; a guest's also holds the owner's under `owner` */
   names: Record<string, unknown>
 }

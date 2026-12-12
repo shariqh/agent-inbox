@@ -459,6 +459,22 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   asked for (`listedAt`), so a poll never closes an ask made while it ran. It reads first and takes the
   write lock (an IMMEDIATE transaction, which reads again) only when an ask would change, so main's pass
   every 5 s writes nothing while nothing changes.
+- **A changed answer wakes again (PR 3b).** The hub's list gives each ask a `revision` that moves when the
+  person's answer does: a question's `response_revision`, and for a step the later of `annotated_at` and
+  `handled_at` in ms (0 for neither). Not the row's own `revision`: an agent's edit or re-upsert of its
+  step moves that, and would wake the agent for an answer it has seen, in a loop. `shared_asks.revision`
+  keeps the last one applied; a different one on an answer already seen clears `seen_at`, so the hooks
+  and `watch-cli --shared` wake the session again. The first revision read is only kept (an answer
+  `pending` delivered before the app ever read the ask does not wake twice). A revision that changes on
+  an unanswered ask (a note cleared) is kept and wakes nothing. "Different", not "greater": a step's time
+  can step back with the clock, and passes are serial, so a list is never older than the one before.
+  An unseen answer listed unanswered under a new revision was undone on the hub ("I've done my part"
+  taken back, allowed only while undelivered), so `answered_at` is cleared: it wakes no one and is
+  polled as an open, unanswered ask. A list whose every ask lacks a revision is an older hub's: it
+  fails closed, and the log says the other Mac may need a newer Agent Inbox.
+- **Known limits (PR 3b).** A Copilot watcher (`watch-cli --shared`) is not woken again by a changed
+  answer; the next `pending` shows the new text.
+  Moving the app's data folder changes the pairing id, so older joins are no longer swept or left by forget.
 - **Who may connect.** Only this user's processes. Before binding: the path is under 104 bytes, the folder
   (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
   whatever is at the path is either nothing or this user's socket that no app answers on (a one-second
@@ -500,32 +516,44 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   `startSharedAsksWatch()` right after the socket and following `remoteConnect.onConnection` itself, beside
   the hub's attention watch and not through it: it reads whether or not the hub's view is shown. It reads
   the hub's `GET /api/shared/asks` only while an open `shared_asks` row belongs to a project joined to the
-  active hub (`hasOpenSharedAsks`) and that hub is online (the socket's test), through `createPacedPoll`:
-  every 5 s, 10, 20, 40 then 60 s after failures, and 5 s after a pass the connection held back
-  (`not_hub_origin`). While nothing is open, "any open asks?" is read from the database at most every
-  15 s and nothing is sent, so an ask the stdio server records is noticed without a restart. A wake, an
+  active hub (`openSharedAsks`) and that hub is online (the socket's test), through `createPacedPoll`:
+  every 5 s while one is unseen (unanswered, or answered and not yet delivered), 10, 20, 40 then 60 s
+  after failures, and 5 s after a pass the connection held back (`not_hub_origin`). While every open ask
+  is answered and seen (PR 3b) it reads every 30 s, to catch a changed answer or a close cheaply: the
+  paced poll still looks every 5 s, and `live()` is false until 30 s have passed since the last request.
+  The open asks' state (`none`, `unseen`, `seen`) is read from the database at most every 15 s, and
+  nothing is sent while there are none, so an ask the stdio server records is noticed without a restart. A wake, an
   unlock or the network coming back reads at once, as for the attention watch. The list's time
   (`listedAt`) is when the request was sent. Fail closed: a status other than 200, no marker, a body over
-  256 KiB or not JSON, or one that is not `{ asks: [{ key, answered }] }` (at most 1000, every key an
-  ask's) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
+  256 KiB or not JSON, or one that is not `{ asks: [{ key, answered, revision }] }` (at most 1000, every key an
+  ask's, every revision a whole number from 0) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
   row of failures.
 - **Leaving.** `leaveSharedProject(project)` in main (PR 4's join screen calls it) posts
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
   online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
   gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
-  joins go and their open asks close. So does a connect that replaces the stored hub with another (the
+  joins made under this app's pairing go and their open asks close. So does a connect that replaces the stored hub with another (the
   file holds one hub, so the old one is forgotten): the stored hub's id is read before the connect, and
   once it succeeds with a different id, `onForget(old id)` runs, after the file write as on a forget. A
   connect that fails after its write (the new hub forgotten or changed during its probe) is decided by the
   file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
   forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
   keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
+- **Joins belong to one pairing (PR 3b).** Each join records `pairing`, `remoteConnect.pairing`: 16 hex
+  characters of a SHA-256 of the pairing file's absolute path, never the path (it holds a user name). The
+  pairing file is under Electron's userData while the database defaults to `~/.agent-inbox/inbox.db`, so
+  a second app instance with another userData (a dev or proof run) shares the database with its own
+  pairing. The sweep, `leaveHub` and `forgetHub` touch only this pairing's joins; a join with no pairing
+  (a table made before the column) is never swept.
 - **Stranded joins.** A quit between a forget's file write and its `onForget`, or a connect that fails
   after its write, could still leave joins to a hub the file no longer holds. So at start and on every
-  connection change the watch reads the pairing file's active hub through `remoteConnect.storedHubId()`
+  connection change the watch reads the pairing file's active hub through `remoteConnect.storedHubIdSync()`
   (`{ id }`, id null when none is stored, null when the file cannot be read; never the connection state
-  alone) and calls `leaveHub` for every joined hub that is not it (`joinedHubs()`). A file that cannot be
-  read drops nothing. One sweep runs at a time; a change during one runs one more after it.
+  alone) and runs one `DELETE … WHERE pairing = ? AND hub IS NOT ?` (`sweepJoins`), closing those joins'
+  open asks in the same transaction. Both are synchronous in main, the only writer of joins, so a join
+  written to a newly stored hub cannot fall between the read and the delete. Every write of the file is
+  an atomic rename, so the read sees it before or after a write in flight. A file that cannot be read
+  drops nothing.
 - **Wiring in main (pinned by source tests).** The watch starts after the viewer has loaded (so its
   database exists) and after `startRemoteConnect`; `will-quit` stops it before main's database connection
   closes; `onForget`, which the forget and replace paths both call, calls `forgetHub`; a wake's `kick`

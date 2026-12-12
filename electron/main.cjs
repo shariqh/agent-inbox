@@ -1195,8 +1195,10 @@ function startSharedAsksWatch() {
   sharedAsksWatch = createSharedAsksWatch({
     connect: () => remoteConnect,
     local: sharedLocalOps,
-    // the joins of a hub the pairing file no longer holds are dropped (a quit after a forget's write)
-    storedHub: () => remoteConnect.storedHubId(),
+    // this pairing's joins to a hub the pairing file no longer holds are dropped (a quit after a forget's write),
+    // the file read synchronously; another app instance's joins, under its own pairing, are never touched
+    pairing: remoteConnect.pairing,
+    storedHub: () => remoteConnect.storedHubIdSync(),
     log: (line) => console.log(`[agent-inbox] ${line}`),
   })
   remoteConnect.onConnection((connection) => sharedAsksWatch?.sync(connection))

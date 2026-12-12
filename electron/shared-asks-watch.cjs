@@ -7,12 +7,14 @@
 // lives in electron/remote-connect.cjs), so main reads the hub's `GET /api/shared/asks` and applies it.
 //
 // When: only while an open ask belongs to a project joined to the active hub, and that hub is online (the
-// socket's test). Every 5 s, slower after failures (electron/poll-pace.cjs). Never because the hub view is
-// shown: the hub's attention watch is separate. An ask recorded by another process is noticed by reading
-// "any open asks?" from the database, at most every 15 s while there are none, and nothing is sent then.
+// socket's test). Every 5 s while one is unseen (unanswered, or answered and not yet delivered), slower after
+// failures (electron/poll-pace.cjs); every 30 s while all are answered and seen, for a changed answer or a
+// close (PR 3b). Never because the hub view is shown: the hub's attention watch is separate. An ask recorded by
+// another process is noticed by reading the open asks' state from the database, at most every 15 s, and
+// nothing is sent while there are none.
 //
 // Fail closed: a status other than 200, an answer without the hub's marker, a body over 256 KiB or one that
-// is not `{ asks: [{ key, answered }] }` changes nothing. The list's time is when it was asked for, so an
+// is not `{ asks: [{ key, answered, revision }] }` changes nothing. The list's time is when it was asked for, so an
 // ask recorded while it was on its way is never closed. Logs carry fixed words and at most a status or a
 // sanitised error code, never a body, a key, a project or the hub.
 //
@@ -20,7 +22,11 @@
 // and dropping a removed hub's joins (leaveHub). At start and on each connection change it drops the joins
 // of every hub the pairing file no longer holds (`storedHub()`, read from the file through remote-connect):
 // a quit between a forget's file write and its onForget, or a connect that failed after its write, leaves
-// them behind otherwise. A file that cannot be read drops nothing. Policy only: the connection, the database and the timers
+// them behind otherwise. A file that cannot be read drops nothing. Only the joins made under this app's
+// pairing (`pairing`, a hash of its pairing file's path) are ever dropped: another app instance with its own
+// userData shares the database (PR 3b, ruling 1). The sweep is synchronous, the file read and the joins
+// dropped in one turn of main, the only writer of joins, so no join can be written in between (ruling 2).
+// Policy only: the connection, the database and the timers
 // are injected, so test/shared-asks-watch.test.ts runs no Electron and no network.
 const { waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
@@ -30,10 +36,13 @@ const BODY_MAX = 256 * 1024
 const ASKS_MAX = 1000
 // how long "no open asks" is believed while there is nothing to poll for
 const IDLE_MS = 15_000
+// how often the list is read while every open ask is answered and seen
+const SEEN_MS = 30_000
 const FETCH_TIMEOUT_MS = 15_000
 // the keys of the hub's GET /api/shared/asks (src/store.ts listPersonAsks; src/shared-client.ts SHARED_ASK_KEY)
 const ASK_KEY = /^(?:item:[0-9A-Za-z-]{1,64}|row:[0-9A-Za-z-]{1,64}:[1-9][0-9]{0,9})$/
 const HUB_ID = /^[0-9a-f]{8}$/
+const PAIRING = /^[0-9a-f]{16}$/
 
 const SHARED_ASKS_WORDS = Object.freeze({
   unreachable: 'shared asks: the other Mac could not be reached',
@@ -41,17 +50,22 @@ const SHARED_ASKS_WORDS = Object.freeze({
   unreadable: "shared asks: the other Mac's list could not be read",
   database: "shared asks: this Mac's database could not be read",
   leave: 'shared asks: the other Mac did not confirm leaving the project',
+  older: 'shared asks: the other Mac may need a newer Agent Inbox',
 })
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** `{ asks }` when the body is the hub's list, every entry `{ key, answered }` with a key of an ask; else null. */
+/**
+ * `{ asks }` when the body is the hub's list, every entry `{ key, answered, revision }` with a key of an ask and
+ * its answer's revision a whole number from 0 (PR 3b); else null.
+ */
 function readList(body) {
   if (!isObject(body) || !Array.isArray(body.asks) || body.asks.length > ASKS_MAX) return null
   const asks = []
   for (const ask of body.asks) {
     if (!isObject(ask) || typeof ask.key !== 'string' || !ASK_KEY.test(ask.key) || typeof ask.answered !== 'boolean') return null
-    asks.push({ key: ask.key, answered: ask.answered })
+    if (!Number.isSafeInteger(ask.revision) || ask.revision < 0) return null
+    asks.push({ key: ask.key, answered: ask.answered, revision: ask.revision })
   }
   return asks
 }
@@ -68,11 +82,14 @@ const statusCode = (status) => (Number.isSafeInteger(status) && status >= 100 &&
  */
 function createSharedAsksWatch(options) {
   const now = options.now ?? Date.now
+  const pairing = typeof options.pairing === 'string' && PAIRING.test(options.pairing) ? options.pairing : null
   const timers = { setTimeout: options.setTimeout ?? setTimeout, clearTimeout: options.clearTimeout ?? clearTimeout }
   let watched = null
   let stopped = false
-  // the last "any open asks?" answer, for one hub, and when it was read
+  // the last open asks' state for one hub ('none', 'unseen' or 'seen'), and when it was read
   let known = null
+  // when the list was last asked for, and of which hub
+  let listed = null
   // the last failure logged in a row of them, so a hub that stays out of reach logs once
   let lastLogged = null
   const ending = new AbortController()
@@ -108,28 +125,37 @@ function createSharedAsksWatch(options) {
     }
   }
 
-  /** Whether an open ask belongs to a project joined to `id`: read again once the last answer is 15 s old. */
+  /** The open asks' state of the projects joined to `id`: read again once the last answer is 15 s old. */
   function openAsks(id, fresh = false) {
     const t = clock()
-    if (!fresh && known !== null && known.hub === id && t - known.at < IDLE_MS && t >= known.at) return known.open
-    let open = false
+    if (!fresh && known !== null && known.hub === id && t - known.at < IDLE_MS && t >= known.at) return known.state
+    let state = 'none'
     try {
-      open = options.local().hasOpenAsks(id) === true
+      const read = options.local().openAsks(id)
+      if (read === 'unseen' || read === 'seen') state = read
     } catch {
       log(SHARED_ASKS_WORDS.database)
     }
-    known = { hub: id, open, at: t }
-    return open
+    known = { hub: id, state, at: t }
+    return state
   }
 
-  const live = (id) => !stopped && onlineHub(id) !== null && openAsks(id)
+  /** Online, with an unseen open ask, or only seen ones and the list last asked for 30 s ago or more. */
+  function live(id) {
+    if (stopped || onlineHub(id) === null) return false
+    const state = openAsks(id)
+    if (state !== 'seen') return state === 'unseen'
+    const since = listed !== null && listed.hub === id ? clock() - listed.at : Infinity
+    return !(since >= 0 && since < SEEN_MS)
+  }
 
   /** One read of the hub's list, applied: `{ ok }`, or `{ ok: false, held: true }` when nothing was sent. */
   async function pass(id) {
     const hub = stopped ? null : onlineHub(id)
     if (hub === null) return { ok: false, held: true }
     // the list's time: an ask recorded after this is never closed by it
-    const listedAt = new Date(clock()).toISOString()
+    listed = { hub: id, at: clock() }
+    const listedAt = new Date(listed.at).toISOString()
     let response
     try {
       response = await hub.connect.hubFetch()(`${hub.base}api/shared/asks`, { method: 'GET', timeoutMs: FETCH_TIMEOUT_MS, signal: ending.signal })
@@ -151,7 +177,10 @@ function createSharedAsksWatch(options) {
     const body = await readJson(response, BODY_MAX)
     const asks = carried ? readList(body) : null
     if (asks === null) {
-      log(SHARED_ASKS_WORDS.unreadable)
+      // a list whose every ask lacks a revision is an older hub's (before PR 3b)
+      const older = carried && isObject(body) && Array.isArray(body.asks) && body.asks.length > 0
+        && body.asks.every((ask) => isObject(ask) && !Object.hasOwn(ask, 'revision'))
+      log(older ? SHARED_ASKS_WORDS.older : SHARED_ASKS_WORDS.unreadable)
       return { ok: false }
     }
     if (stopped) return { ok: false, held: true }
@@ -166,49 +195,25 @@ function createSharedAsksWatch(options) {
     return { ok: true }
   }
 
-  // the sweep in flight, and whether a change came while it ran
-  let sweeping = null
-  let sweepAgain = false
-
-  /** Drops the joins of every hub the pairing file does not hold; nothing when it cannot be read. */
-  async function sweepOnce() {
-    if (typeof options.storedHub !== 'function') return
+  /** Drops this pairing's joins to every hub the pairing file does not hold; nothing when it cannot be read. */
+  function sweep() {
+    if (stopped || pairing === null || typeof options.storedHub !== 'function') return
     let stored
     try {
-      stored = await options.storedHub()
+      stored = options.storedHub()
     } catch {
       return
     }
-    if (stopped || !isObject(stored)) return
+    // a promise is not the file's answer (its `id` is undefined): only a synchronous read keeps a join's write out of the gap
+    if (!isObject(stored)) return
     const keep = stored.id
     if (keep !== null && (typeof keep !== 'string' || !HUB_ID.test(keep))) return
-    let hubs
     try {
-      hubs = options.local().joinedHubs()
+      options.local().sweepJoins(pairing, keep)
     } catch {
       log(SHARED_ASKS_WORDS.database)
-      return
     }
-    if (!Array.isArray(hubs)) return
-    for (const hub of hubs) {
-      if (typeof hub === 'string' && hub !== keep) forgetHub(hub)
-    }
-  }
-
-  /** One sweep at a time: a change during one runs one more after it. */
-  function sweep() {
-    if (sweeping !== null) {
-      sweepAgain = true
-      return
-    }
-    sweeping = (async () => {
-      do {
-        sweepAgain = false
-        await sweepOnce()
-      } while (sweepAgain && !stopped)
-    })().catch(() => {}).finally(() => {
-      sweeping = null
-    })
+    known = null
   }
 
   function drop() {
@@ -288,8 +293,9 @@ function createSharedAsksWatch(options) {
   /** The hub `id` was removed: its joins go and their open asks close. How many projects were joined to it. */
   function forgetHub(id) {
     let dropped = 0
+    if (pairing === null) return 0
     try {
-      dropped = options.local().leaveHub(id)
+      dropped = options.local().leaveHub(pairing, id)
     } catch {
       log(SHARED_ASKS_WORDS.database)
     }

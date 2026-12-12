@@ -3286,13 +3286,15 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   const brief = { AGENT_INBOX_WATCH_SECS: '1', AGENT_INBOX_WATCH_POLL_MS: '20' }
   const HUB = 'a1b2c3d4'
   const KEY = 'item:0b6c3f2e-4a5d-4e7f-8a9b-0c1d2e3f4a5b'
+  // a process id nothing holds (above macOS's largest), for a host or server that is gone
+  const GONE_PID = 2 ** 30
   const answered = (db: ReturnType<typeof openDb>, key: string) =>
-    markSharedAsks(db, HUB, [{ key, answered: true }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
+    markSharedAsks(db, HUB, [{ key, answered: true, revision: 1 }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
 
   it('Stop blocks for this session\'s answered, unseen ask, and stops once its pending saw it', async () => {
     const { env, dbPath } = freshEnv()
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
     recordSharedAsk(db, KEY, 'garden', 'mcp-1')
     expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
@@ -3306,11 +3308,13 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
     db.close()
   })
 
-  it('Stop does not block for another session\'s answered ask', async () => {
+  it('Stop does not block for another live session\'s answered ask', async () => {
     const { env, dbPath } = freshEnv()
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
+    // another Claude Code's session, whose server still runs
+    linkServer(db, 'mcp-other', 'garden', { host_pid: GONE_PID })
     recordSharedAsk(db, KEY, 'garden', 'mcp-other')
     answered(db, KEY)
     expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
@@ -3320,7 +3324,7 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
   it('the watcher wakes when the app marks this session\'s ask answered after it armed', async () => {
     const { env, dbPath } = freshEnv(fast)
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
     recordSharedAsk(db, KEY, 'garden', 'mcp-1')
     const running = runHook(['watch'], ev(), env)
@@ -3333,11 +3337,12 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
     db.close()
   })
 
-  it('the watcher wakes at once for an answer already waiting, and never for another session\'s', async () => {
+  it('the watcher wakes at once for an answer already waiting, and never for another live session\'s', async () => {
     const { env, dbPath } = freshEnv(brief)
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     linkServer(db, 'mcp-1', 'garden')
+    linkServer(db, 'mcp-other', 'garden', { host_pid: GONE_PID })
     recordSharedAsk(db, KEY, 'garden', 'mcp-other')
     const other = runHook(['watch'], ev(), env)
     await armed(dbPath)
@@ -3347,5 +3352,93 @@ describe('hook: asks in a joined project (shared project, task 3.2)', () => {
     answered(db, 'item:mine')
     expect(await runHook(['watch'], ev(), env)).toMatchObject({ stdout: '', exitCode: 2, stderr: expect.stringContaining('project garden') })
     db.close()
+  })
+
+  // PR 3b, ruling 4: a resumed Claude Code session has a new server, and an unlinked one none this hook can see;
+  // an answered ask its earlier server made wakes it, once that server is gone. Never another live session's.
+  describe('an ask whose session\'s server is gone', () => {
+    // a session of an earlier run of this Claude Code: its row is there, its server is not
+    const gone = (db: ReturnType<typeof openDb>, session: string) => linkServer(db, session, 'garden', { host_pid: GONE_PID, server_pid: GONE_PID })
+
+    // review of PR 3b, Minor 1: "I've done my part" undone before it was delivered is no answer to wake for
+    it('Stop stops blocking once the answer is undone on the other Mac', async () => {
+      const { env, dbPath } = freshEnv()
+      const db = openDb(dbPath)
+      joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
+      linkServer(db, 'mcp-1', 'garden')
+      recordSharedAsk(db, KEY, 'garden', 'mcp-1')
+      recordSharedAsk(db, 'item:old-1', 'garden', 'mcp-old')
+      const list = (answered: boolean, revision: number) => markSharedAsks(db, HUB,
+        [{ key: KEY, answered, revision }, { key: 'item:old-1', answered, revision }], { listedAt: new Date(Date.now() + 60_000).toISOString() })
+      list(true, 1)
+      expect(JSON.parse((await runHook(['stop'], ev(), env)).stdout).reason).toContain('2 response(s) in project garden')
+      list(false, 2)
+      expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+      db.close()
+    })
+
+    it('Stop blocks a resumed session for it, and stops once that session\'s pending saw it', async () => {
+      const { env, dbPath } = freshEnv()
+      const db = openDb(dbPath)
+      joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
+      gone(db, 'mcp-old')
+      linkServer(db, 'mcp-new', 'garden')
+      recordSharedAsk(db, KEY, 'garden', 'mcp-old')
+      // and one whose session left no row at all
+      recordSharedAsk(db, 'item:no-row', 'garden', 'mcp-unknown')
+      expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+      markSharedAsks(db, HUB, [{ key: KEY, answered: true, revision: 1 }, { key: 'item:no-row', answered: true, revision: 1 }],
+        { listedAt: new Date(Date.now() + 60_000).toISOString() })
+      const out = JSON.parse((await runHook(['stop'], ev(), env)).stdout)
+      expect(out.decision).toBe('block')
+      expect(out.reason).toContain('2 response(s) in project garden')
+      seeSharedAnswers(db, 'mcp-new', [KEY, 'item:no-row'])
+      expect(await runHook(['stop'], ev(), env)).toEqual({ stdout: '' })
+      db.close()
+    })
+
+    it('Stop blocks an unlinked session for one in its project', async () => {
+      const { env, dbPath } = freshEnv()
+      const db = openDb(dbPath)
+      joinProject(db, PROJECT, HUB, 'studio', 'garden', 'ab12cd34ef567890')
+      recordSharedAsk(db, KEY, PROJECT, 'mcp-old')
+      answered(db, KEY)
+      const out = JSON.parse((await runHook(['stop'], ev(), env)).stdout)
+      expect(out.decision).toBe('block')
+      expect(out.reason).toContain(`project ${PROJECT}`)
+      db.close()
+    })
+
+    it('the watcher of a resumed session wakes when it is answered after it armed', async () => {
+      const { env, dbPath } = freshEnv(fast)
+      const db = openDb(dbPath)
+      joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
+      gone(db, 'mcp-old')
+      linkServer(db, 'mcp-new', 'garden')
+      recordSharedAsk(db, KEY, 'garden', 'mcp-old')
+      const running = runHook(['watch'], ev(), env)
+      await armed(dbPath)
+      await sleep(60)
+      answered(db, KEY)
+      const result = await running
+      expect(result).toMatchObject({ stdout: '', exitCode: 2 })
+      expect(result.stderr).toContain('project garden')
+      db.close()
+    })
+
+    it('an unlinked watcher waits on it, and wakes when it is answered', async () => {
+      const { env, dbPath } = freshEnv(fast)
+      const db = openDb(dbPath)
+      joinProject(db, PROJECT, HUB, 'studio', 'garden', 'ab12cd34ef567890')
+      recordSharedAsk(db, KEY, PROJECT, 'mcp-old')
+      const running = runHook(['watch'], ev(), env)
+      await armed(dbPath)
+      await sleep(60)
+      answered(db, KEY)
+      const result = await running
+      expect(result).toMatchObject({ stdout: '', exitCode: 2 })
+      expect(result.stderr).toContain(`project ${PROJECT}`)
+      db.close()
+    })
   })
 })

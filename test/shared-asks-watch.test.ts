@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import sharedAsksWatchModule from '../electron/shared-asks-watch.cjs'
-import { joinedProject, joinProject, openSharedLocal, sharedAsk } from '../src/shared-local.js'
+import { answeredSharedAsks, joinedProject, joinProject, openSharedLocal, seeSharedAnswers, sharedAsk } from '../src/shared-local.js'
 import { insertSharedAsk, openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -25,6 +25,9 @@ const MARKER = { 'x-agent-inbox-remote-boundary': 'tailnet-v1', 'content-type': 
 const A = 'item:11111111-2222-4333-8444-555555555555'
 const B = 'row:33333333-2222-4333-8444-555555555555:2'
 const C = 'item:22222222-2222-4333-8444-555555555555'
+// the pairing this app's joins were made under (remoteConnect.pairing), and another app instance's
+const PAIRING = '0123456789abcdef'
+const OTHER_PAIRING = 'fedcba9876543210'
 
 interface Sent { url: string; init: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal } }
 interface Timer { fn: () => void; ms: number; at: number; cleared: boolean; fired: boolean }
@@ -44,7 +47,9 @@ let watch: ReturnType<typeof createSharedAsksWatch> | null
 const respond = (status: number, body: unknown, headers: Record<string, string> = MARKER) =>
   () => Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers }))
 const networkError = () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }))
-const list = (...asks: Array<[string, boolean]>) => respond(200, { asks: asks.map(([key, answered]) => ({ key, answered })) })
+// each ask's answer revision: 1 once answered, 0 before, unless the test names one
+const list = (...asks: Array<[string, boolean, number?]>) =>
+  respond(200, { asks: asks.map(([key, answered, revision]) => ({ key, answered, revision: revision ?? (answered ? 1 : 0) })) })
 
 const fakeConnect = {
   connection: () => ({ ...connection }),
@@ -64,12 +69,13 @@ const record = (key: string, project = 'garden', ago = 60_000) => insertSharedAs
 
 function make(options: Record<string, unknown> = {}) {
   watch = createSharedAsksWatch({
+    pairing: PAIRING,
     connect: () => fakeConnect,
     local: () => ({
       ...local,
-      hasOpenAsks: (hub: string) => {
+      openAsks: (hub: string) => {
         openReads += 1
-        return local.hasOpenAsks(hub)
+        return local.openAsks(hub)
       },
     }),
     log: (line: string) => lines.push(line),
@@ -111,7 +117,7 @@ beforeEach(() => {
   dbPath = join(scratchDir('ai-'), 'inbox.db')
   db = openDb(dbPath)
   local = openSharedLocal(dbPath)
-  joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+  joinProject(db, 'garden', HUB, 'studio', 'garden-hub', PAIRING)
   sent = []
   answers = []
   lines = []
@@ -148,6 +154,20 @@ describe('reading the hub\'s list', () => {
     expect(sent).toHaveLength(2)
   })
 
+  // PR 3b, ruling 3: the person changed an answer the agent had already seen
+  it('marks an answer seen before unseen again when its revision moves, so the hooks wake the agent again', async () => {
+    record(A)
+    answers.push(list([A, true, 1]))
+    make().sync(connection)
+    await settle()
+    expect(seeSharedAnswers(db, 's1', [A])).toBe(1)
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([])
+    answers.push(list([A, true, 2]))
+    await advance(30_000)
+    expect(sharedAsk(db, A)).toMatchObject({ seen_at: null, closed_at: null })
+    expect(answeredSharedAsks(db, ['s1'])).toEqual([{ key: A, project: 'garden', session: 's1' }])
+  })
+
   it('keeps an ask recorded after the list was asked for', async () => {
     // the list's time is the watch's clock, not the moment the answer is applied
     clock.t = Date.now() - 5_000
@@ -174,6 +194,33 @@ describe('reading the hub\'s list', () => {
     expect(sharedAsk(db, A)).toMatchObject({ answered_at: null, closed_at: null })
   })
 
+  // PR 3b, ruling 5: answered and seen asks stay open until the agent acts; they are read slowly, for a
+  // changed answer or a close, and quickly again as soon as one is unseen
+  it('reads every 30 s while every open ask is answered and seen, and every 5 s again once one is not', async () => {
+    record(A)
+    seeSharedAnswers(db, 's1', [A])
+    answers.push(list([A, true]), list([A, true]), list([A, true]), list([A, true, 2]), list([A, true, 2]))
+    make().sync(connection)
+    await advance(30_000 + 30_000 + 30_000 + 5_000)
+    expect(gaps()).toEqual([30_000, 30_000, 30_000, 5_000])
+    // the changed answer is unseen: read every 5 s until the agent sees it
+    expect(sharedAsk(db, A)?.seen_at).toBeNull()
+  })
+
+  it('a new ask recorded while the others are seen is read within 20 s, then every 5 s', async () => {
+    record(A)
+    seeSharedAnswers(db, 's1', [A])
+    answers.push(list([A, true]), list([A, true], [B, false]), list([A, true], [B, false]))
+    make().sync(connection)
+    await advance(1_000)
+    const asked = clock.t
+    record(B, 'garden', 0)
+    await advance(20_000)
+    expect(sent).toHaveLength(3)
+    expect(sent[1]!.at - asked).toBeLessThanOrEqual(20_000)
+    expect(gaps()[1]).toBe(5_000)
+  })
+
   it('holds a pass the connection refuses while it checks the hub again: 5 s later, not a failure', async () => {
     record(A)
     answers.push(() => Promise.reject(Object.assign(new Error('not the hub origin'), { code: 'not_hub_origin' })), list([A, false]))
@@ -187,7 +234,7 @@ describe('reading the hub\'s list', () => {
     make().sync(connection)
     await advance(120_000)
     // an ask of a project joined to another hub, and one of a project no longer joined
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     record(A, 'shed')
     record(B, 'pond')
     await advance(120_000)
@@ -270,9 +317,13 @@ describe('failing closed', () => {
     ['a body with no list', respond(200, { ok: true })],
     ['a list that is not one', respond(200, { asks: SECRET_BODY })],
     ['a key that is not an ask\'s', respond(200, { asks: [{ key: SECRET_BODY, answered: true }] })],
-    ['an answered flag that is not a boolean', respond(200, { asks: [{ key: A, answered: 'yes' }] })],
+    ['an answered flag that is not a boolean', respond(200, { asks: [{ key: A, answered: 'yes', revision: 1 }] })],
+    // PR 3b, ruling 3: every ask carries its answer's revision, a whole number from 0
+    ['an ask with no revision', respond(200, { asks: [{ key: A, answered: true, revision: 1 }, { key: B, answered: true }] })],
+    ['a revision that is not a whole number from 0', respond(200, { asks: [{ key: A, answered: true, revision: -1 }] })],
+    ['a revision that is text', respond(200, { asks: [{ key: A, answered: true, revision: '1' }] })],
     ['a redirect', () => Promise.reject(Object.assign(new Error('the hub answered with a redirect'), { code: 'redirect' }))],
-    ['a list of more than 1000', respond(200, { asks: Array.from({ length: 1001 }, (_, i) => ({ key: `row:r_${i}:1`, answered: false })) })],
+    ['a list of more than 1000', respond(200, { asks: Array.from({ length: 1001 }, (_, i) => ({ key: `row:r_${i}:1`, answered: false, revision: 0 })) })],
   ])('%s changes nothing, and the log has fixed words only', async (_label, answer) => {
     record(A)
     record(B)
@@ -291,6 +342,26 @@ describe('failing closed', () => {
     expect(sent).toHaveLength(1)
     await advance(1)
     expect(sent).toHaveLength(2)
+  })
+})
+
+// review of PR 3b, Minor 5: a friend's app newer than the hub reads a list with no revisions
+describe('an older hub', () => {
+  it('fails closed, and the log says the other Mac may need a newer Agent Inbox', async () => {
+    record(A)
+    answers.push(respond(200, { asks: [{ key: A, answered: true }] }))
+    make().sync(connection)
+    await settle()
+    expect(sharedAsk(db, A)?.answered_at).toBeNull()
+    expect(lines).toEqual([SHARED_ASKS_WORDS.older])
+  })
+
+  it('says it only when no ask carries a revision', async () => {
+    record(A)
+    answers.push(respond(200, { asks: [{ key: A, answered: true, revision: -1 }] }))
+    make().sync(connection)
+    await settle()
+    expect(lines).toEqual([SHARED_ASKS_WORDS.unreadable])
   })
 })
 
@@ -342,7 +413,9 @@ describe('leaving', () => {
   })
 
   it('forgetHub drops the removed hub\'s joins and closes their asks, and the hub is read no more', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    // PR 3b, ruling 1: another app instance's join to the same hub is its own
+    joinProject(db, 'pond', HUB, 'studio', 'pond', OTHER_PAIRING)
     record(A)
     record(B, 'shed')
     answers.push(list([A, false]))
@@ -354,73 +427,105 @@ describe('leaving', () => {
     expect(joinedProject(db, 'shed')).not.toBeNull()
     expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
     expect(sharedAsk(db, B)?.closed_at).toBeNull()
+    expect(joinedProject(db, 'pond')).not.toBeNull()
     await advance(60_000)
     expect(sent).toHaveLength(1)
+  })
+
+  it('forgetHub drops nothing without a pairing id', () => {
+    make({ pairing: undefined })
+    expect(watch!.forgetHub(HUB)).toBe(0)
+    expect(joinedProject(db, 'garden')).not.toBeNull()
   })
 })
 
 // final review of PR 3, finding 7: joins left behind by a quit between a forget's file write and onForget, or
 // by a connect that failed after its write, are dropped at start and on each connection change. The stored
-// hub comes from the pairing file (remoteConnect.storedHubId), never the connection alone.
+// hub comes from the pairing file (remoteConnect.storedHubIdSync), never the connection alone.
+// PR 3b, rulings 1 and 2: only the joins of this app's pairing are swept, and the sweep is synchronous: the
+// file is read and the joins dropped in one call, so a join written to a newly stored hub cannot fall between.
 describe('the stranded joins sweep', () => {
   const stored = (answer: { id: string | null } | null | Error) => ({
-    storedHub: async () => {
+    storedHub: () => {
       if (answer instanceof Error) throw answer
       return answer
     },
   })
 
-  it('drops at start a join to a hub the file no longer holds, and closes its asks', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+  it('drops at start a join to a hub the file no longer holds, and closes its asks, before sync returns', () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     record(A, 'shed')
     // the file holds HUB: the join to OTHER_HUB was left behind
     make(stored({ id: HUB })).sync(connection)
-    await settle()
+    // no await: the sweep ran inside sync
     expect(joinedProject(db, 'shed')).toBeNull()
     expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
     expect(joinedProject(db, 'garden')).not.toBeNull()
   })
 
-  it('drops every join when the file holds no hub, whatever the connection says', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+  it('drops every join of this pairing when the file holds no hub, whatever the connection says', () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     make(stored({ id: null })).sync(connection)
-    await settle()
     expect(joinedProject(db, 'garden')).toBeNull()
     expect(joinedProject(db, 'shed')).toBeNull()
   })
 
-  it('drops nothing when the file cannot be read, or the read fails', async () => {
-    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
-    make(stored(null)).sync(connection)
-    await settle()
-    watch!.stop()
-    make(stored(new Error('locked'))).sync({ mode: 'local' })
-    await settle()
-    watch!.stop()
-    make(stored({ id: 'not-a-hub' } as never)).sync({ mode: 'local' })
-    await settle()
+  // the bug: a second app instance with its own userData read "no hub stored" and dropped the real app's joins
+  it('never drops a join made under another pairing, or one with no pairing', () => {
+    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond', OTHER_PAIRING)
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    db.prepare(`UPDATE joined_projects SET pairing = NULL WHERE project = 'shed'`).run()
+    record(A, 'pond')
+    make(stored({ id: null })).sync({ mode: 'local' })
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinedProject(db, 'pond')).not.toBeNull()
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(sharedAsk(db, A)?.closed_at).toBeNull()
+  })
+
+  it('sweeps nothing without a pairing id', () => {
+    make({ ...stored({ id: null }), pairing: 'not-a-pairing' }).sync({ mode: 'local' })
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+  })
+
+  it('drops nothing when the file cannot be read, the read throws, or it answers something else', () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    for (const answer of [stored(null), stored(new Error('locked')), stored({ id: 'not-a-hub' } as never),
+      // an older, asynchronous reader: a promise is not the file's answer
+      { storedHub: async () => ({ id: null }) }]) {
+      make(answer).sync({ mode: 'local' })
+      watch!.stop()
+    }
     expect(joinedProject(db, 'garden')).not.toBeNull()
     expect(joinedProject(db, 'shed')).not.toBeNull()
   })
 
-  it('sweeps again on each connection change, this Mac\'s own Inbox included', async () => {
+  it('sweeps again on each connection change, this Mac\'s own Inbox included', () => {
     let file: { id: string | null } = { id: HUB }
-    make({ storedHub: async () => file }).sync(connection)
-    await settle()
+    make({ storedHub: () => file }).sync(connection)
     expect(joinedProject(db, 'garden')).not.toBeNull()
     // a connect to another hub wrote the file, then failed: the connection is back on this Mac
     file = { id: OTHER_HUB }
     watch!.sync({ mode: 'local' })
-    await settle()
     expect(joinedProject(db, 'garden')).toBeNull()
   })
 
-  it('a stopped watch sweeps nothing', async () => {
-    let release: (value: { id: string | null }) => void = () => {}
-    make({ storedHub: () => new Promise((resolve) => { release = resolve }) }).sync(connection)
+  it('a join written to the newly stored hub right after a sync is kept by the next sync', () => {
+    let file: { id: string | null } = { id: HUB }
+    make({ storedHub: () => file }).sync(connection)
+    // the friend connects to OTHER_HUB and joins one of its projects
+    file = { id: OTHER_HUB }
+    watch!.sync({ mode: 'hub', id: OTHER_HUB, state: 'retrying' })
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    watch!.sync({ mode: 'hub', id: OTHER_HUB, state: 'online' })
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(joinedProject(db, 'garden')).toBeNull()
+  })
+
+  it('a stopped watch sweeps nothing', () => {
+    make({ storedHub: () => ({ id: OTHER_HUB }) })
     watch!.stop()
-    release({ id: OTHER_HUB })
-    await settle()
+    watch!.sync(connection)
     expect(joinedProject(db, 'garden')).not.toBeNull()
   })
 })
@@ -440,7 +545,8 @@ describe('electron/main.cjs wires the watch (source)', () => {
     expect(main.indexOf('  startSharedAsksWatch()')).toBeGreaterThan(main.indexOf('  startRemoteConnect(win)\n'))
     const start = between('function startSharedAsksWatch() {', '\n}\n')
     expect(start).toContain('local: sharedLocalOps,')
-    expect(start).toContain('storedHub: () => remoteConnect.storedHubId(),')
+    expect(start).toContain('storedHub: () => remoteConnect.storedHubIdSync(),')
+    expect(start).toContain('pairing: remoteConnect.pairing,')
     expect(start).toContain('remoteConnect.onConnection((connection) => sharedAsksWatch?.sync(connection))')
     expect(start).toContain('sharedAsksWatch.sync(remoteConnect.connection())')
     // the database main reads the joins on is the viewer's own

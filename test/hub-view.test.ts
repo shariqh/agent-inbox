@@ -2627,13 +2627,13 @@ describe('registerHubIpc', () => {
     const dbPath = join(scratchDir('hv-db-'), 'inbox.db')
     const db = openDb(dbPath)
     const local = openSharedLocal(dbPath)
-    const watch = sharedAsksWatchModule.createSharedAsksWatch({ connect: () => null, local: () => local })
+    const watch = sharedAsksWatchModule.createSharedAsksWatch({ connect: () => null, local: () => local, pairing: 'ab12cd34ef567890' })
     const forgotten: string[] = []
     try {
       const w = ipcWorld({ onForget: (id) => { forgotten.push(id); watch.forgetHub(id) } })
       const first = await w.call(CONNECT_CHANNELS.connect, w.local, { address: HOST, code: '7K3QX-9M2PD' }) as { ok: boolean; id: string }
       expect(first).toMatchObject({ ok: true })
-      joinProject(db, 'garden', first.id, 'studio', 'garden-hub')
+      joinProject(db, 'garden', first.id, 'studio', 'garden-hub', 'ab12cd34ef567890')
       recordSharedAsk(db, 'item:11111111-2222-4333-8444-555555555555', 'garden', 's1')
       const second = await w.call(CONNECT_CHANNELS.connect, w.local, { address: HOST, code: '7K3QX-9M2PD', replace: true }) as { ok: boolean; id: string }
       expect(second).toMatchObject({ ok: true, replacedHub: true })

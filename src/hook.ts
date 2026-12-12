@@ -23,7 +23,7 @@ import { isReservedProject } from '../public/reserved-projects.js'
 import { inferProject, inferStream } from './infer.js'
 import { parseServerArgs } from './scope.js'
 import { boardResponseState } from './watch.js'
-import { answeredSharedAsks } from './shared-local.js'
+import { answeredSharedAsks, orphanSharedAsks } from './shared-local.js'
 
 // Every subcommand the dispatcher answers to. docs/hooks.md is checked against
 // this list by test/hook.test.ts so the reference cannot drift from the code.
@@ -443,7 +443,9 @@ function unpickedBoardRows(db: Database.Database, project: string): Set<string> 
 
 // the responses nobody has picked up yet, per project, in scope order. Shared project (task 3.2): plus
 // this session's own answered, unseen asks in a joined project, whose answers wait on the other Mac;
-// another session's are its own to wake for. A project outside the scope goes last.
+// another live session's are its own to wake for. PR 3b: plus those in the scope's projects whose
+// session's server is gone (a resumed session's earlier one, or any for an unlinked hook), as the
+// project's local replies are. A project outside the scope goes last.
 function unpickedResponses(db: Database.Database, projects: readonly string[], servers: ReadonlySet<string>): Array<[string, number]> {
   const counts = new Map<string, number>()
   for (const project of projects) {
@@ -452,6 +454,9 @@ function unpickedResponses(db: Database.Database, projects: readonly string[], s
   }
   for (const ask of answeredSharedAsks(db, [...servers])) {
     if (!isReservedProject(ask.project)) respond(counts, ask.project)
+  }
+  for (const ask of orphanSharedAsks(db, projects, [...servers])) {
+    if (ask.answered) respond(counts, ask.project)
   }
   const rank = (p: string): number => {
     const at = projects.indexOf(p)
@@ -985,12 +990,14 @@ async function cmdWatch(ctx: Ctx): Promise<HookResult> {
     // #411: messages open now are `stop`'s (it runs on this same Stop), so only
     // a message that arrives later wakes this watcher
     const seenMessages = new Set(scope.host === null ? [] : listOpenMessages(db, [...scope.servers]).map((message) => message.id))
-    // shared project (task 3.2): this session's asks in a joined project already answered at arming
-    const sharedAnswered = new Set(answeredSharedAsks(db, [...scope.servers]).map((ask) => ask.key))
+    // shared project (task 3.2): this session's asks in a joined project already answered at arming, and
+    // (PR 3b) those in its projects whose session's server is gone
+    const orphans = orphanSharedAsks(db, scope.projects, [...scope.servers])
+    const sharedAnswered = new Set([...answeredSharedAsks(db, [...scope.servers]), ...orphans.filter((ask) => ask.answered)].map((ask) => ask.key))
     const ready = unpickedResponses(db, scope.projects, scope.servers)
     if (ready.length && ctx.ev.stop_hook_active !== true) return woke(wake(ready))
     // a linked watcher stays for the session's later questions, even with nothing waiting yet
-    if (scope.host === null && !awaited.size && !watchedRows.length) return EMPTY
+    if (scope.host === null && !awaited.size && !watchedRows.length && !orphans.some((ask) => !ask.answered)) return EMPTY
     claim()
     const armedAt = Date.now()
     const deadline = armedAt + ctx.opts.watchSecs * 1000
@@ -1013,11 +1020,15 @@ async function cmdWatch(ctx: Ctx): Promise<HookResult> {
         if (state === 'reply') respond(responses, row.project)
         if (state === undefined) waiting = true
       }
-      // and this session's asks in a joined project, answered on the other Mac since it armed
-      if (scope.host !== null) {
-        for (const ask of answeredSharedAsks(db, liveServers(db, scope.host))) {
-          if (!sharedAnswered.has(ask.key) && !isReservedProject(ask.project)) respond(responses, ask.project)
-        }
+      // and this session's asks in a joined project, answered on the other Mac since it armed, and (PR 3b)
+      // those in its projects whose session's server is gone, which an unlinked watcher waits on too
+      const servers = scope.host === null ? [] : liveServers(db, scope.host)
+      for (const ask of answeredSharedAsks(db, servers)) {
+        if (!sharedAnswered.has(ask.key) && !isReservedProject(ask.project)) respond(responses, ask.project)
+      }
+      for (const ask of orphanSharedAsks(db, scope.projects, servers)) {
+        if (!ask.answered) waiting = true
+        else if (!sharedAnswered.has(ask.key)) respond(responses, ask.project)
       }
       // A newer watcher covers the session's messages; an unlinked one cannot see them.
       const messages = superseded || scope.host === null ? 0

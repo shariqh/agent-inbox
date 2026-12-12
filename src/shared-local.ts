@@ -11,14 +11,16 @@
 import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
-  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks, listJoinedHubs,
-  markSharedAsksSeen, openDb, putJoinedProject,
+  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubSharedAskState, insertSharedAsk, listAnsweredSharedAsks,
+  listUnseenSharedAsksIn, markSharedAsksSeen, openDb, putJoinedProject, sessionServerLive,
 } from './store.js'
 
 export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
 
 // the connection's id for a hub (electron/remote-connect-rules.cjs HUB_ID)
 const HUB_ID = /^[0-9a-f]{8}$/
+// the pairing a join is made under: a hash of the app's pairing-file location (electron/remote-connect.cjs `pairing`)
+const PAIRING = /^[0-9a-f]{16}$/
 const CONTROL = /[\u0000-\u001f\u007f]/
 const PROJECT_MAX = 254
 const LABEL_MAX = 40
@@ -35,10 +37,15 @@ const line = (value: unknown, max: number): value is string =>
 const projectName = (value: unknown): value is string => line(value, PROJECT_MAX) && !isReservedProject(value)
 const now = (): string => new Date().toISOString()
 
-/** Joins this Mac's `project` to `hubProject` on hub `hub`; false, and nothing written, for a value that is not one. */
-export function joinProject(db: Database.Database, project: string, hub: string, hubLabel: string, hubProject: string): boolean {
-  if (!projectName(project) || !projectName(hubProject) || typeof hub !== 'string' || !HUB_ID.test(hub) || !line(hubLabel, LABEL_MAX)) return false
-  putJoinedProject(db, { project, hub, hub_label: hubLabel, hub_project: hubProject, joined_at: now() })
+const id = (value: unknown, rule: RegExp): value is string => typeof value === 'string' && rule.test(value)
+
+/**
+ * Joins this Mac's `project` to `hubProject` on hub `hub`, under the app's pairing `pairing`; false, and nothing
+ * written, for a value that is not one.
+ */
+export function joinProject(db: Database.Database, project: string, hub: string, hubLabel: string, hubProject: string, pairing: string): boolean {
+  if (!projectName(project) || !projectName(hubProject) || !id(hub, HUB_ID) || !line(hubLabel, LABEL_MAX) || !id(pairing, PAIRING)) return false
+  putJoinedProject(db, { project, hub, hub_label: hubLabel, hub_project: hubProject, joined_at: now(), pairing })
   return true
 }
 
@@ -48,15 +55,19 @@ export function leaveProject(db: Database.Database, project: string): boolean {
   return dropJoinedProjects(db, { project }, now()) > 0
 }
 
-/** Leaves every project joined to hub `hub` (disconnected or removed), closing their open asks; how many were joined. */
-export function leaveHub(db: Database.Database, hub: string): number {
-  if (typeof hub !== 'string' || !HUB_ID.test(hub)) return 0
-  return dropJoinedProjects(db, { hub }, now())
+/** Leaves every project joined to hub `hub` under pairing `pairing` (the hub was removed), closing their open asks; how many were joined. */
+export function leaveHub(db: Database.Database, pairing: string, hub: string): number {
+  return id(pairing, PAIRING) && id(hub, HUB_ID) ? dropJoinedProjects(db, { pairing, hub }, now()) : 0
 }
 
-/** The hubs this Mac's projects are joined to, each once (main drops those the pairing file no longer holds). */
-export function joinedHubs(db: Database.Database): string[] {
-  return listJoinedHubs(db).filter((hub) => HUB_ID.test(hub))
+/**
+ * Leaves every project joined under pairing `pairing` to a hub other than `keep`, the one its pairing file holds
+ * (every one when null), closing their open asks; how many were joined. Another pairing's joins, and joins with
+ * none, are never touched.
+ */
+export function sweepJoins(db: Database.Database, pairing: string, keep: string | null): number {
+  if (!id(pairing, PAIRING) || (keep !== null && !id(keep, HUB_ID))) return 0
+  return dropJoinedProjects(db, { pairing, except: keep }, now())
 }
 
 /** The join of this Mac's `project`, or null. */
@@ -77,23 +88,30 @@ export function recordSharedAsk(db: Database.Database, key: string, project: str
 
 /**
  * Applies the hub's `GET /api/shared/asks` list to the open asks of the projects joined to `hub`:
- * answered ones are marked, ones it no longer lists are closed. `listedAt` is when the list was asked
- * for (default now): an ask recorded since is kept. A list that is not all `{ key, answered }` changes nothing.
+ * answered ones are marked, ones it no longer lists are closed, and an answer seen before is unseen again when
+ * its revision moved. `listedAt` is when the list was asked for (default now): an ask recorded since is kept.
+ * A list that is not all `{ key, answered, revision }` (a whole number from 0) changes nothing.
  */
 export function markSharedAsks(
-  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options: { listedAt?: string } = {},
+  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options: { listedAt?: string } = {},
 ): { answered: number; closed: number } {
   const none = { answered: 0, closed: 0 }
   if (typeof hub !== 'string' || !HUB_ID.test(hub) || !Array.isArray(asks) || asks.length > ASKS_MAX) return none
-  if (!asks.every((ask: unknown) => ask !== null && typeof ask === 'object' && line((ask as { key?: unknown }).key, KEY_MAX)
-    && typeof (ask as { answered?: unknown }).answered === 'boolean')) return none
+  const valid = (ask: unknown): ask is { key: string; answered: boolean; revision: number } => {
+    const { key, answered, revision } = (ask ?? {}) as Record<string, unknown>
+    return typeof ask === 'object' && line(key, KEY_MAX) && typeof answered === 'boolean' && Number.isSafeInteger(revision) && (revision as number) >= 0
+  }
+  if (!asks.every(valid)) return none
   const listedAt = options.listedAt !== undefined && !Number.isNaN(Date.parse(options.listedAt)) ? new Date(options.listedAt).toISOString() : now()
-  return applySharedAsks(db, hub, asks.map(({ key, answered }) => ({ key, answered })), listedAt, now())
+  return applySharedAsks(db, hub, asks.map(({ key, answered, revision }) => ({ key, answered, revision })), listedAt, now())
 }
 
-/** Whether an open ask belongs to a project joined to hub `hub`; false for a value that is not a hub id. */
-export function hasOpenSharedAsks(db: Database.Database, hub: string): boolean {
-  return typeof hub === 'string' && HUB_ID.test(hub) && hubHasOpenSharedAsks(db, hub)
+/**
+ * The open asks of the projects joined to hub `hub`: 'none', 'unseen' while one is not yet seen, or 'seen' when
+ * all are answered and seen; 'none' for a value that is not a hub id.
+ */
+export function openSharedAsks(db: Database.Database, hub: string): 'none' | 'unseen' | 'seen' {
+  return id(hub, HUB_ID) ? hubSharedAskState(db, hub) : 'none'
 }
 
 /** The recorded ask `key`, or null. */
@@ -108,24 +126,42 @@ export function answeredSharedAsks(db: Database.Database, sessions: readonly str
 }
 
 /**
- * Marks seen the asks of `keys` that session `session` made: the answers its `pending` delivered. Another
- * session's ask is never marked, so its own wake is kept. An answer delivered before the app marked it is
- * marked answered too, so it cannot wake a session later. How many were marked.
+ * The unseen open asks in `projects` (never an `@` one) made by a session that is not one of `servers` and whose
+ * server is gone: a resumed or unlinked session in the project is woken for their answers instead (PR 3b). A
+ * session whose server still runs is never in it: its asks are its own to wake for.
+ */
+export function orphanSharedAsks(db: Database.Database, projects: readonly string[], servers: readonly string[]): Array<{ key: string; project: string; session: string; answered: boolean }> {
+  const own = new Set(servers)
+  const live = new Map<string, boolean>()
+  const gone = (session: string): boolean => {
+    if (!live.has(session)) live.set(session, sessionServerLive(db, session))
+    return live.get(session) === false
+  }
+  return listUnseenSharedAsksIn(db, projects.filter(projectName)).filter((ask) => !own.has(ask.session) && gone(ask.session))
+}
+
+/**
+ * Marks seen the asks of `keys` that session `session` delivered: those it made, and those of a session whose
+ * server is gone (a resumed session's earlier one, PR 3b). A live session's ask is never marked, so its own wake
+ * is kept. An answer delivered before the app marked it is marked answered too, so it cannot wake a session
+ * later. How many were marked.
  */
 export function seeSharedAnswers(db: Database.Database, session: string, keys: readonly string[]): number {
   if (!line(session, SESSION_MAX)) return 0
-  const valid = keys.filter((key) => line(key, KEY_MAX))
-  return valid.length === 0 ? 0 : markSharedAsksSeen(db, session, valid, now())
+  const asks = keys.filter((key) => line(key, KEY_MAX)).map((key) => getSharedAsk(db, key))
+    .filter((ask) => ask !== null && ask.seen_at === null && (ask.session === session || !sessionServerLive(db, ask.session)))
+    .map((ask) => ({ key: ask!.key, session: ask!.session }))
+  return asks.length === 0 ? 0 : markSharedAsksSeen(db, asks, now())
 }
 
 /** What Electron main does with this Mac's joins and its wake mirror (electron/shared-socket.cjs, electron/shared-asks-watch.cjs). */
 export interface SharedLocal {
   joinedProject(project: string): JoinedProject | null
-  hasOpenAsks(hub: string): boolean
-  markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): { answered: number; closed: number }
+  openAsks(hub: string): 'none' | 'unseen' | 'seen'
+  markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options?: { listedAt?: string }): { answered: number; closed: number }
   leaveProject(project: string): boolean
-  leaveHub(hub: string): number
-  joinedHubs(): string[]
+  leaveHub(pairing: string, hub: string): number
+  sweepJoins(pairing: string, keep: string | null): number
   close(): void
 }
 
@@ -137,11 +173,11 @@ export function openSharedLocal(path: string): SharedLocal {
   const db = openDb(path)
   return {
     joinedProject: (project) => joinedProject(db, project),
-    hasOpenAsks: (hub) => hasOpenSharedAsks(db, hub),
+    openAsks: (hub) => openSharedAsks(db, hub),
     markAsks: (hub, asks, options) => markSharedAsks(db, hub, asks, options),
     leaveProject: (project) => leaveProject(db, project),
-    leaveHub: (hub) => leaveHub(db, hub),
-    joinedHubs: () => joinedHubs(db),
+    leaveHub: (pairing, hub) => leaveHub(db, pairing, hub),
+    sweepJoins: (pairing, keep) => sweepJoins(db, pairing, keep),
     close: () => db.close(),
   }
 }

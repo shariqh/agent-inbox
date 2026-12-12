@@ -1073,7 +1073,7 @@ describe('watch-cli --shared <key> <db>', () => {
   const setup = () => {
     const dbPath = join(scratchDir('shared-watch-cli-'), 'inbox.db')
     const db = openDb(dbPath)
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     return { db, dbPath }
   }
   const later = () => new Date(Date.now() + 60_000).toISOString()
@@ -1082,7 +1082,7 @@ describe('watch-cli --shared <key> <db>', () => {
     const { db, dbPath } = setup()
     recordSharedAsk(db, ITEM_KEY, 'garden', 's1')
     const result = await runWatchCli(['--shared', ITEM_KEY, dbPath], {}, () => {
-      setTimeout(() => markSharedAsks(db, HUB, [{ key: ITEM_KEY, answered: true }], { listedAt: later() }), 200)
+      setTimeout(() => markSharedAsks(db, HUB, [{ key: ITEM_KEY, answered: true, revision: 1 }], { listedAt: later() }), 200)
     })
     expect(result).toMatchObject({ code: 0, stdout: 'Agent Inbox reply ready. Call pending().\n' })
     db.close()

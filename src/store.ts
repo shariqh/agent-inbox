@@ -932,7 +932,9 @@ function runMigrations(db: Database.Database): void {
 // mirror of the questions and blocked steps its agents made there: one row per ask, keyed by the
 // hub's `/api/shared/asks` key, answered and closed as the app reads that list, seen when an agent's
 // `pending` delivers it. Older processes never name these tables. Nothing here is a snapshot domain:
-// no viewer route reads them, only the stdio server, the hooks and Electron main.
+// no viewer route reads them, only the stdio server, the hooks and Electron main. A join's `pairing`
+// (PR 3b) is the id of the app's pairing file it was made under: another app instance sharing this
+// database has its own and never sweeps these. NULL, from a table made before the column, is never swept.
 function migrateSharedJoins(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS joined_projects (
@@ -940,7 +942,8 @@ function migrateSharedJoins(db: Database.Database): void {
       hub TEXT NOT NULL,
       hub_label TEXT NOT NULL,
       hub_project TEXT NOT NULL,
-      joined_at TEXT NOT NULL
+      joined_at TEXT NOT NULL,
+      pairing TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_joined_projects_hub ON joined_projects(hub);
     CREATE TABLE IF NOT EXISTS shared_asks (
@@ -950,10 +953,14 @@ function migrateSharedJoins(db: Database.Database): void {
       asked_at TEXT NOT NULL,
       answered_at TEXT,
       seen_at TEXT,
-      closed_at TEXT
+      closed_at TEXT,
+      revision INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_shared_asks_open ON shared_asks(project) WHERE closed_at IS NULL;
   `)
+  ensureColumn(db, 'joined_projects', 'pairing', 'TEXT')
+  // PR 3b: the revision of the hub's answer last applied, so a changed answer wakes its agent again
+  ensureColumn(db, 'shared_asks', 'revision', 'INTEGER')
 }
 
 // Shared project — who is who. `people` holds each other person who writes into this
@@ -2087,20 +2094,24 @@ export function resolvePersonQuestions(db: Database.Database, person: string, pr
 /**
  * This person's asks in `projects` (never an `@` one): each open question as `item:<id>`, and each
  * blocked step of an active plan as `row:<id>:<action_version>`. `answered` once the question has a
- * reply, or the step a note or "I've done my part".
+ * reply, or the step a note or "I've done my part". `revision` moves whenever the person's answer does
+ * (shared project, PR 3b), so the friend's Mac wakes its agent again: a question's `response_revision`, and
+ * for a step the later of its note's and its handled mark's times in ms (0 for neither). Not the row's own
+ * `revision`, which an agent's edit of its step also moves.
  */
-export function listPersonAsks(db: Database.Database, person: string, projects: readonly string[]): Array<{ key: string; answered: boolean }> {
-  const items = db.prepare(`SELECT id, COALESCE(trim(reply), '') <> '' AS answered FROM items
+export function listPersonAsks(db: Database.Database, person: string, projects: readonly string[]): Array<{ key: string; answered: boolean; revision: number }> {
+  const items = db.prepare(`SELECT id, COALESCE(trim(reply), '') <> '' AS answered, response_revision FROM items
                              WHERE person = ? AND kind = 'question' AND status = 'open'${scopeClause('project', projects)}
-                             ORDER BY created_at ASC, rowid ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; answered: number }>
-  const rows = db.prepare(`SELECT r.id, r.action_version,
+                             ORDER BY created_at ASC, rowid ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; answered: number; response_revision: number }>
+  const rows = db.prepare(`SELECT r.id, r.action_version, r.annotated_at, r.handled_at,
                                   (COALESCE(trim(r.annotation), '') <> '' OR r.annotation_kind IS NOT NULL OR r.handled_at IS NOT NULL) AS answered
                              FROM board_rows r JOIN boards b ON b.id = r.board_id
                             WHERE r.person = ? AND r.status = 'blocked' AND b.status = 'active'${scopeClause('b.project', projects)}
-                            ORDER BY r.updated_at ASC, r.id ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; action_version: number; answered: number }>
+                            ORDER BY r.updated_at ASC, r.id ASC`).all(person, ...scopeParam(projects)) as Array<{ id: string; action_version: number; annotated_at: string | null; handled_at: string | null; answered: number }>
+  const ms = (at: string | null): number => (at === null ? 0 : Date.parse(at) || 0)
   return [
-    ...items.map((it) => ({ key: `item:${it.id}`, answered: it.answered === 1 })),
-    ...rows.map((r) => ({ key: `row:${r.id}:${r.action_version}`, answered: r.answered === 1 })),
+    ...items.map((it) => ({ key: `item:${it.id}`, answered: it.answered === 1, revision: it.response_revision })),
+    ...rows.map((r) => ({ key: `row:${r.id}:${r.action_version}`, answered: r.answered === 1, revision: Math.max(ms(r.annotated_at), ms(r.handled_at)) })),
   ]
 }
 
@@ -6795,31 +6806,30 @@ export function pruneSourceLinks(db: Database.Database, opts: { nowMs?: number }
 
 export interface JoinedProjectRow { project: string; hub: string; hub_label: string; hub_project: string; joined_at: string }
 
-/** Joins `project` to `hubProject` on hub `hub`, replacing an earlier join of the same project. */
-export function putJoinedProject(db: Database.Database, row: JoinedProjectRow): void {
-  db.prepare(`INSERT INTO joined_projects (project, hub, hub_label, hub_project, joined_at)
-              VALUES (@project, @hub, @hub_label, @hub_project, @joined_at)
+/** Joins `project` to `hubProject` on hub `hub` under pairing `pairing`, replacing an earlier join of the same project. */
+export function putJoinedProject(db: Database.Database, row: JoinedProjectRow & { pairing: string }): void {
+  db.prepare(`INSERT INTO joined_projects (project, hub, hub_label, hub_project, joined_at, pairing)
+              VALUES (@project, @hub, @hub_label, @hub_project, @joined_at, @pairing)
               ON CONFLICT(project) DO UPDATE SET hub = excluded.hub, hub_label = excluded.hub_label,
-                hub_project = excluded.hub_project, joined_at = excluded.joined_at`).run(row)
+                hub_project = excluded.hub_project, joined_at = excluded.joined_at, pairing = excluded.pairing`).run(row)
 }
 
 export function getJoinedProject(db: Database.Database, project: string): JoinedProjectRow | null {
   return (db.prepare(`SELECT project, hub, hub_label, hub_project, joined_at FROM joined_projects WHERE project = ?`).get(project) as JoinedProjectRow | undefined) ?? null
 }
 
-/** The hubs projects are joined to, each once, in order. */
-export function listJoinedHubs(db: Database.Database): string[] {
-  return (db.prepare(`SELECT DISTINCT hub FROM joined_projects ORDER BY hub`).all() as Array<{ hub: string }>).map((row) => row.hub)
-}
-
-/** Drops the joins of `projects` (one project) or of hub `hub`, and closes their open asks; the number of joins dropped. */
-export function dropJoinedProjects(db: Database.Database, by: { project: string } | { hub: string }, now: string): number {
-  const where = 'project' in by ? 'project = @key' : 'hub = @key'
-  const key = 'project' in by ? by.project : by.hub
+/**
+ * Drops the join of one project, the joins of pairing `pairing` to hub `hub`, or those of `pairing` to any hub
+ * but `except` (every hub when null), and closes their open asks, in one transaction; the number of joins dropped.
+ */
+export function dropJoinedProjects(
+  db: Database.Database, by: { project: string } | { pairing: string; hub: string } | { pairing: string; except: string | null }, now: string,
+): number {
+  const where = 'project' in by ? 'project = @project' : 'hub' in by ? 'pairing = @pairing AND hub = @hub' : 'pairing = @pairing AND hub IS NOT @except'
   return db.transaction((): number => {
     db.prepare(`UPDATE shared_asks SET closed_at = @now
-                 WHERE closed_at IS NULL AND project IN (SELECT project FROM joined_projects WHERE ${where})`).run({ key, now })
-    return db.prepare(`DELETE FROM joined_projects WHERE ${where}`).run({ key }).changes
+                 WHERE closed_at IS NULL AND project IN (SELECT project FROM joined_projects WHERE ${where})`).run({ ...by, now })
+    return db.prepare(`DELETE FROM joined_projects WHERE ${where}`).run(by).changes
   }).immediate()
 }
 
@@ -6831,37 +6841,58 @@ export function insertSharedAsk(db: Database.Database, key: string, project: str
 /**
  * The hub's list of a person's open asks, applied to the open asks of the projects joined to `hub`:
  * a listed answer is marked answered once, and an ask the list leaves out is closed, unless it was
- * recorded at or after `listedAt` (the list was read before it existed). Read first: the write lock is
- * taken only when an ask would change, as main applies the list every 5 s and it mostly changes nothing.
+ * recorded at or after `listedAt` (the list was read before it existed). Each ask's `revision` is kept;
+ * one that differs from the kept one on an answer already seen marks it unseen again, so its session is
+ * woken for the changed answer (PR 3b); an unseen answer listed unanswered under a new revision was undone, so
+ * it is unanswered again. The first revision read is only kept. Read first: the write lock is
+ * taken only when an ask would change, as main applies the list every few seconds and it mostly changes nothing.
  */
-export function applySharedAsks(db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, listedAt: string, now: string): { answered: number; closed: number } {
-  const listed = new Map(asks.map((ask) => [ask.key, ask.answered]))
-  const readOpen = () => db.prepare(`SELECT a.key, a.asked_at, a.answered_at FROM shared_asks a JOIN joined_projects j ON j.project = a.project
-                                      WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Array<{ key: string; asked_at: string; answered_at: string | null }>
-  const changes = (ask: { key: string; asked_at: string; answered_at: string | null }) => {
+export function applySharedAsks(
+  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, listedAt: string, now: string,
+): { answered: number; closed: number } {
+  type Open = { key: string; asked_at: string; answered_at: string | null; seen_at: string | null; revision: number | null }
+  const listed = new Map(asks.map((ask) => [ask.key, ask]))
+  const readOpen = () => db.prepare(`SELECT a.key, a.asked_at, a.answered_at, a.seen_at, a.revision FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                                      WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Open[]
+  const change = (ask: Open): 'answer' | 'unanswer' | 'revision' | 'close' | null => {
     const state = listed.get(ask.key)
-    return (state === true && ask.answered_at === null) || (state === undefined && ask.asked_at < listedAt)
+    if (state === undefined) return ask.asked_at < listedAt ? 'close' : null
+    const changed = ask.revision !== null && ask.revision !== state.revision
+    if (state.answered && (ask.answered_at === null || (changed && ask.seen_at !== null))) return 'answer'
+    // an answer undone before any session saw it ("I've done my part" taken back): nothing is left to wake for
+    if (!state.answered && changed && ask.answered_at !== null && ask.seen_at === null) return 'unanswer'
+    return ask.revision !== state.revision ? 'revision' : null
   }
-  if (!readOpen().some(changes)) return { answered: 0, closed: 0 }
+  if (!readOpen().some((ask) => change(ask) !== null)) return { answered: 0, closed: 0 }
   return db.transaction(() => {
-    const open = readOpen()
-    const answer = db.prepare(`UPDATE shared_asks SET answered_at = ? WHERE key = ? AND closed_at IS NULL AND answered_at IS NULL`)
+    const answer = db.prepare(`UPDATE shared_asks SET answered_at = COALESCE(answered_at, @now), seen_at = NULL, revision = @revision
+                                WHERE key = @key AND closed_at IS NULL`)
+    const keep = db.prepare(`UPDATE shared_asks SET revision = @revision WHERE key = @key AND closed_at IS NULL`)
+    const unanswer = db.prepare(`UPDATE shared_asks SET answered_at = NULL, revision = @revision WHERE key = @key AND closed_at IS NULL AND seen_at IS NULL`)
     const close = db.prepare(`UPDATE shared_asks SET closed_at = ? WHERE key = ? AND closed_at IS NULL AND asked_at < ?`)
     let answered = 0
     let closed = 0
-    for (const ask of open) {
-      const state = listed.get(ask.key)
-      if (state === true && ask.answered_at === null) answered += answer.run(now, ask.key).changes
-      else if (state === undefined) closed += close.run(now, ask.key, listedAt).changes
+    for (const ask of readOpen()) {
+      const what = change(ask)
+      const revision = listed.get(ask.key)?.revision
+      if (what === 'answer') answered += answer.run({ key: ask.key, now, revision }).changes
+      else if (what === 'unanswer') unanswer.run({ key: ask.key, revision })
+      else if (what === 'revision') keep.run({ key: ask.key, revision })
+      else if (what === 'close') closed += close.run(now, ask.key, listedAt).changes
     }
     return { answered, closed }
   }).immediate()
 }
 
-/** Whether an open ask belongs to a project joined to hub `hub`: the app reads the hub's list only while one does. */
-export function hubHasOpenSharedAsks(db: Database.Database, hub: string): boolean {
-  return db.prepare(`SELECT 1 FROM shared_asks a JOIN joined_projects j ON j.project = a.project
-                      WHERE j.hub = ? AND a.closed_at IS NULL LIMIT 1`).get(hub) !== undefined
+/**
+ * The open asks of the projects joined to hub `hub`: 'none', 'unseen' while one is not yet seen (unanswered,
+ * or answered and not delivered), or 'seen' when every one is answered and seen. The app reads the hub's list
+ * quickly while one is unseen, slowly while all are seen, and not at all while there are none (PR 3b).
+ */
+export function hubSharedAskState(db: Database.Database, hub: string): 'none' | 'unseen' | 'seen' {
+  const row = db.prepare(`SELECT COUNT(*) AS open, COALESCE(SUM(a.seen_at IS NULL), 0) AS unseen FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                           WHERE j.hub = ? AND a.closed_at IS NULL`).get(hub) as { open: number; unseen: number }
+  return row.open === 0 ? 'none' : row.unseen > 0 ? 'unseen' : 'seen'
 }
 
 export interface SharedAskRow {
@@ -6881,13 +6912,30 @@ export function listAnsweredSharedAsks(db: Database.Database, sessions: readonly
 }
 
 /**
- * Marks seen the open asks of `keys` that session `session` made, and answered too where the app had not
- * marked them yet (the answer was delivered first). One statement per key; the number marked.
+ * The open asks in `projects` no session has seen yet, oldest first, with each one's session and whether it is
+ * answered: the hooks pick out those whose session's server is gone (PR 3b).
  */
-export function markSharedAsksSeen(db: Database.Database, session: string, keys: readonly string[], now: string): number {
+export function listUnseenSharedAsksIn(db: Database.Database, projects: readonly string[]): Array<{ key: string; project: string; session: string; answered: boolean }> {
+  if (projects.length === 0) return []
+  return (db.prepare(`SELECT key, project, session, answered_at IS NOT NULL AS answered FROM shared_asks
+                       WHERE project IN (SELECT value FROM json_each(?)) AND seen_at IS NULL AND closed_at IS NULL
+                       ORDER BY asked_at, rowid`).all(JSON.stringify(projects)) as Array<{ key: string; project: string; session: string; answered: number }>)
+    .map((ask) => ({ ...ask, answered: ask.answered === 1 }))
+}
+
+/**
+ * Marks seen each open ask of `asks` (its key and the session that made it), and answered too where the app had
+ * not marked it yet (the answer was delivered first). One statement per ask; the number marked.
+ */
+export function markSharedAsksSeen(db: Database.Database, asks: ReadonlyArray<{ key: string; session: string }>, now: string): number {
   const seen = db.prepare(`UPDATE shared_asks SET answered_at = COALESCE(answered_at, @now), seen_at = @now
                             WHERE key = @key AND session = @session AND seen_at IS NULL AND closed_at IS NULL`)
-  return db.transaction((): number => keys.reduce((n, key) => n + seen.run({ key, session, now }).changes, 0)).immediate()
+  return db.transaction((): number => asks.reduce((n, { key, session }) => n + seen.run({ key, session, now }).changes, 0)).immediate()
+}
+
+/** Whether session `session`'s server still runs: its presence is live and its process, when named, is there (PR 3b). */
+export function sessionServerLive(db: Database.Database, session: string): boolean {
+  return sessionLive(db, session, true)
 }
 
 // ── GitHub issue snapshots: the sub-issue cache (issue #103, PR1a) ──────────

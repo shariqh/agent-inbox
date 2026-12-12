@@ -286,7 +286,7 @@ function seed(db: Hub): Fixture {
   acknowledgeHandoff(db, db.prepare(`SELECT item FROM requests WHERE id = ?`).pluck().get(acked) as string)
   markAcksDelivered(db, 'mcp-1')
   // the shared project's PR 3, on the friend's Mac: a join to another Mac's project, and an ask made there
-  joinProject(db, 'alpha', 'a1b2c3d4', 'studio', 'garden')
+  joinProject(db, 'alpha', 'a1b2c3d4', 'studio', 'garden', 'ab12cd34ef567890')
   recordSharedAsk(db, 'item:shared-1', 'alpha', 'mcp-1')
 
   const release = getBoard(db, 'alpha', 'Release')!

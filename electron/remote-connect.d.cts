@@ -94,6 +94,8 @@ export interface RemoteConnectOptions {
   filePath?: string
   app?: { getPath(name: 'userData'): string }
   fsImpl?: unknown
+  /** Shared project (PR 3b): the synchronous file calls storedHubIdSync reads with (openSync, fstatSync, readSync, closeSync); node:fs by default. */
+  fsSync?: unknown
   /** The user the store must belong to; process.getuid() by default. */
   uid?: number
   execFile?: unknown
@@ -136,8 +138,10 @@ export interface RemoteConnect {
   setShown(id: string, shown: boolean): Promise<{ ok: true } | { ok: false; reason: 'bad_request' | 'not_found' | 'too_large' | 'write_failed' }>
   /** The stored active hub's id, machine, valid Open desk command and whether its Inbox was on top (#635), from the file; null for none. */
   storedHub(): Promise<{ id: string; machine: string | null; deskCommand: string | null; shown: boolean; guest: boolean } | null>
-  /** Shared project: the stored active hub's id, `{ id: null }` when the file holds none, null when it cannot be read. */
-  storedHubId(): Promise<{ id: string | null } | null>
+  /** Shared project: the stored active hub's id, `{ id: null }` when the file holds none, null when it cannot be read; read synchronously. */
+  storedHubIdSync(): { id: string | null } | null
+  /** Shared project (PR 3b): the id joins are made under, 16 hex characters of a hash of this pairing file's path. */
+  readonly pairing: string
   connection(): Connection
   /** Called with the new answer each time it changes; returns the unsubscribe function. */
   onConnection(callback: unknown): () => void

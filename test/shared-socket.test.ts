@@ -242,7 +242,7 @@ describe('the socket path and its folder', () => {
 
 describe('one call through the socket', () => {
   beforeEach(async () => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+    joinProject(db, 'garden', HUB, 'studio', 'garden-hub', 'ab12cd34ef567890')
     expect(await make().start()).toEqual({ ok: true })
   })
 
@@ -407,7 +407,7 @@ describe('one call through the socket', () => {
 // final review, finding 1: a hostile hub's answer must never become an unhandled rejection in main
 describe('an answer that cannot be sent on', () => {
   it('answers bad_answer at once for a result nested too deep to write, with no unhandled rejection', async () => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+    joinProject(db, 'garden', HUB, 'studio', 'garden-hub', 'ab12cd34ef567890')
     expect(await make({ totalMs: 4_000, answerMarginMs: 500 }).start()).toEqual({ ok: true })
     const unhandled: unknown[] = []
     const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
@@ -433,7 +433,7 @@ describe('an answer that cannot be sent on', () => {
 // final review, finding 3: two refusals where nothing was sent must say so
 describe('refusals where nothing was sent', () => {
   beforeEach(async () => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+    joinProject(db, 'garden', HUB, 'studio', 'garden-hub', 'ab12cd34ef567890')
     expect(await make().start()).toEqual({ ok: true })
   })
 
@@ -581,7 +581,7 @@ describe('time limits', () => {
   })
 
   it('answers unreachable when the hub does not answer before the time runs out', async () => {
-    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'garden', HUB, 'studio', 'garden', 'ab12cd34ef567890')
     expect(await make({ totalMs: 400, answerMarginMs: 100 }).start()).toEqual({ ok: true })
     answers.push(({ init }) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(init.signal?.reason))

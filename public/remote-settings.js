@@ -97,6 +97,8 @@ export function renderRemoteSettings(host, {
   // so a repaint never replaces it; and the last refusal of a name or an agents switch ({ id, text, at })
   const drafts = new Map()
   let shareSaid = null
+  // the guest whose emptied name waits on Clear or Keep: clearing it turns its agents off everywhere
+  let clearing = null
 
   const note = (slot, text) => {
     notes[slot] = text ? { text, key: null, at: Date.now() } : null
@@ -203,6 +205,7 @@ export function renderRemoteSettings(host, {
         }
       }
       if (confirmId && ![...next.devices, ...next.guests].some((device) => device.id === confirmId)) confirmId = null
+      if (clearing && !next.guests.some((each) => each.id === clearing)) clearing = null
       if (guest?.id && !next.guests.some((each) => each.id === guest.id)) guest = null
     }
     // each message lasts while what it speaks of stays as it was
@@ -235,6 +238,7 @@ export function renderRemoteSettings(host, {
     section.setAttribute('aria-busy', 'true')
     note('general', '')
     shareSaid = null
+    clearing = null
     paint()
     let result
     try {
@@ -467,9 +471,9 @@ export function renderRemoteSettings(host, {
   /**
    * A name field: `saved` is what main holds; it saves on Enter or its Save button, only when the text changed, and
    * never when the field is left (a stray blur must not send a half-typed or emptied name). What is typed stays
-   * across a repaint until main has it.
+   * across a repaint until main has it. `askToClear`, when it answers true, holds an emptied name for Clear or Keep.
    */
-  function nameRow(id, label, key, saved, save) {
+  function nameRow(id, label, key, saved, save, askToClear = () => false) {
     const row = make('form', 'settings-row remote-name-row')
     row.noValidate = true
     const name = make('label', 'settings-row-label', label)
@@ -497,7 +501,14 @@ export function renderRemoteSettings(host, {
     }
     const send = () => {
       const text = busy === null ? typed() : null
-      if (text !== null) void act('other', () => save(text), after)
+      if (text === null) return
+      if (text.trim() === '' && askToClear()) {
+        clearing = key
+        focusKey = `name-clear-keep-${key}`
+        paint()
+        return
+      }
+      void act('other', () => save(text), after)
     }
     input.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return
@@ -512,16 +523,42 @@ export function renderRemoteSettings(host, {
       event.preventDefault()
       send()
     })
-    row.append(name, input, saveButton)
+    // the field and its Save button sit together on the right of the label
+    const field = make('span', 'remote-name-field')
+    field.append(input, saveButton)
+    row.append(name, field)
     return row
   }
 
   /** A guest's name, then one switch per project it sees: "Let <name>’s agents work in <project>", off until named. */
   function sharePart(device) {
     const box = make('div', 'remote-guest-share')
-    box.append(nameRow(`remote-guest-name-${device.id}`, 'Name', device.id, device.name, (typed) => api.setGuestName(device.id, typed)))
-    const who = device.name ?? device.label
     const agents = Array.isArray(device.agents) ? device.agents : []
+    const save = (typed) => api.setGuestName(device.id, typed)
+    box.append(nameRow(`remote-guest-name-${device.id}`, 'Name', device.id, device.name, save, () => agents.length > 0))
+    if (clearing === device.id) {
+      const confirm = make('div', 'remote-confirm')
+      confirm.append(
+        make('p', '', `Clear ${device.label}’s name? Their agents stop working in your projects.`),
+        button('Clear', `name-clear-${device.id}`, () => {
+          const typed = drafts.get(device.id) ?? ''
+          clearing = null
+          focusKey = `remote-guest-name-${device.id}`
+          void act('other', () => save(typed), (r) => {
+            if (r.ok === true) drafts.delete(device.id)
+            else refused(device.id, nameWords(r.reason))
+          })
+        }),
+        button('Keep', `name-clear-keep-${device.id}`, () => {
+          clearing = null
+          drafts.delete(device.id)
+          focusKey = `remote-guest-name-${device.id}`
+          paint()
+        }),
+      )
+      box.append(confirm)
+    }
+    const who = device.name ?? device.label
     const projects = [...device.projects].sort()
     for (const project of projects) {
       const on = agents.includes(project)

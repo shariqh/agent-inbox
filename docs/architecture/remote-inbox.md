@@ -416,7 +416,8 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   a name first." until named, never disabled while on), and "Your name" under the list while a guest is
   paired. A name field saves on Enter or its small Save button (as an operation, everything disabled while it
   runs), never when left, so a stray blur cannot send a half-typed or emptied name; what is typed survives a
-  repaint. A
+  repaint. Emptying the name of a guest with any project switched on asks first ("Clear <label>’s name? Their
+  agents stop working in your projects.", Clear or Keep, as Remove does); Keep puts the saved name back. A
   refusal is one line under that guest (`agentsWords`, `nameWords` in `public/remote-words.js`).
 - **A guest's agents (shared project, dormant).** `src/shared-calls.ts` serves `POST /api/shared/call`,
   `POST /api/shared/leave` and `GET /api/shared/asks` on a scoped viewer only. They are on `GUEST_ROUTES`

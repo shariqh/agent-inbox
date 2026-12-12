@@ -300,6 +300,19 @@ describe('Macs', () => {
     expect([input.checked, input.disabled]).toEqual([false, false])
   })
 
+  it('on the owner’s Mac, emptying the name of a guest whose agents work asks first, in these words', async () => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend', agents: ['garden'] }], ownerName: 'Sam' })
+    connect(null)
+    const host = await draw()
+    const field = host.querySelector<HTMLInputElement>(`#remote-guest-name-${GUEST.id}`)!
+    field.value = ''
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    click(host.querySelector<HTMLButtonElement>(`#remote-guest-name-${GUEST.id}-save`))
+    await settle()
+    expect(visibleText(host.querySelector('.remote-guest-share .remote-confirm')!)).toBe('Clear lab’s name? Their agents stop working in your projects. Clear Keep')
+  })
+
   it.each([
     ['old_sessions', 2, '2 sessions in garden run an older Agent Inbox. Restart them first.'],
     ['old_sessions', 1, '1 session in garden runs an older Agent Inbox. Restart it first.'],

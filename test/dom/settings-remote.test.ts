@@ -1324,6 +1324,47 @@ describe('a shared project on the owner\u2019s Mac: names and agents', () => {
     expect(ownerName()?.value).toBe('Sam')
   })
 
+  it('the name row keeps its label on the left and the field with its Save button together on the right', async () => {
+    bridge(HUB_ON)
+    await draw()
+    for (const id of [`remote-guest-name-${B}`, 'remote-owner-name']) {
+      const row = $(`#${id}`)!.closest('.remote-name-row')!
+      expect([...row.children].map((el) => el.className)).toEqual(['settings-row-label', 'remote-name-field'])
+      expect([...row.querySelector('.remote-name-field')!.children].map((el) => el.id)).toEqual([id, `${id}-save`])
+    }
+  })
+
+  it('emptying the name of a guest whose agents work in a project asks first; Clear sends it', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend', agents: ['garden'] }] })
+    await draw()
+    guestName()!.focus()
+    typeInto(guestName(), '  ')
+    enter(guestName())
+    await settle()
+    expect(api.setGuestName).not.toHaveBeenCalled()
+    const confirm = document.querySelector<HTMLElement>(`[data-device="${B}"] .remote-guest-share .remote-confirm`)!
+    expect(confirm.querySelector('p')?.textContent).toBe('Clear lab’s name? Their agents stop working in your projects.')
+    expect([...confirm.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Clear', 'Keep'])
+    click(button('Clear', confirm))
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, '  ')
+    expect(document.querySelector('.remote-guest-share .remote-confirm')).toBeNull()
+  })
+
+  it('Keep puts the saved name back and sends nothing', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend', agents: ['garden'] }] })
+    await draw()
+    typeInto(guestName(), '')
+    click($(`#remote-guest-name-${B}-save`))
+    await settle()
+    click(button('Keep', document.querySelector('.remote-guest-share .remote-confirm')!))
+    await settle()
+    expect(api.setGuestName).not.toHaveBeenCalled()
+    expect(document.querySelector('.remote-guest-share .remote-confirm')).toBeNull()
+    expect(guestName()?.value).toBe('Friend')
+    expect(document.activeElement).toBe(guestName())
+  })
+
   it('emptying a name clears it', async () => {
     const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend' }], ownerName: 'Sam' })
     await draw()

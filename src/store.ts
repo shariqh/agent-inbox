@@ -6846,6 +6846,12 @@ export function applySharedAsks(db: Database.Database, hub: string, asks: Readon
   }).immediate()
 }
 
+/** Whether an open ask belongs to a project joined to hub `hub`: the app reads the hub's list only while one does. */
+export function hubHasOpenSharedAsks(db: Database.Database, hub: string): boolean {
+  return db.prepare(`SELECT 1 FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                      WHERE j.hub = ? AND a.closed_at IS NULL LIMIT 1`).get(hub) !== undefined
+}
+
 export interface SharedAskRow {
   key: string; project: string; session: string; asked_at: string; answered_at: string | null; seen_at: string | null; closed_at: string | null
 }

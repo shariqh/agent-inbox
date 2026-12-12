@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  answeredSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk, seeSharedAnswers, sharedAsk,
+  answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
+  seeSharedAnswers, sharedAsk,
 } from '../src/shared-local.js'
 import { openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -69,15 +70,50 @@ describe('joined projects', () => {
     expect(openAsks().find((a) => a.key === 'item:pond-1')?.closed_at).toBeNull()
   })
 
-  it('opens its own connection for Electron main, which reads joins only', () => {
+  it('opens its own connection for Electron main: joins, open asks, the hub\'s list and leaving', () => {
     joinProject(db, 'garden', HUB, 'studio', 'garden-shared')
+    joinProject(db, 'shed', HUB, 'studio', 'shed-shared')
     const local = openSharedLocal(dbPath)
     try {
       expect(local.joinedProject('garden')).toMatchObject({ hub: HUB, hubProject: 'garden-shared' })
-      expect(local.joinedProject('shed')).toBeNull()
+      expect(local.joinedProject('pond')).toBeNull()
+      expect(local.hasOpenAsks(HUB)).toBe(false)
+      recordSharedAsk(db, ITEM, 'garden', 's1')
+      recordSharedAsk(db, ROW, 'shed', 's1')
+      expect(local.hasOpenAsks(HUB)).toBe(true)
+      expect(local.markAsks(HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: false }], { listedAt: new Date(Date.now() + 1_000).toISOString() }))
+        .toEqual({ answered: 1, closed: 0 })
+      expect(sharedAsk(db, ITEM)?.answered_at).toEqual(expect.any(String))
+      expect(local.leaveProject('garden')).toBe(true)
+      expect(joinedProject(db, 'garden')).toBeNull()
+      expect(sharedAsk(db, ITEM)?.closed_at).toEqual(expect.any(String))
+      expect(local.leaveHub(HUB)).toBe(1)
+      expect(joinedProject(db, 'shed')).toBeNull()
+      expect(local.hasOpenAsks(HUB)).toBe(false)
     } finally {
       local.close()
     }
+  })
+
+  it('has open asks for a hub only while an open ask belongs to a project joined to that hub', () => {
+    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    // an ask of a project joined to another hub is that hub's
+    recordSharedAsk(db, ITEM, 'shed', 's1')
+    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    expect(hasOpenSharedAsks(db, OTHER_HUB)).toBe(true)
+    // an ask of a project no longer joined counts for no hub
+    recordSharedAsk(db, ROW, 'pond', 's1')
+    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    recordSharedAsk(db, 'item:22222222-2222-4333-8444-555555555555', 'garden', 's1')
+    expect(hasOpenSharedAsks(db, HUB)).toBe(true)
+    // a closed ask is not open
+    markSharedAsks(db, HUB, [], { listedAt: new Date(Date.now() + 1_000).toISOString() })
+    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    // a value that is not a hub id has none
+    expect(hasOpenSharedAsks(db, 'studio')).toBe(false)
+    expect(hasOpenSharedAsks(db, 42 as unknown as string)).toBe(false)
   })
 })
 

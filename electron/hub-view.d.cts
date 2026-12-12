@@ -189,5 +189,7 @@ export interface HubIpcOptions {
   signIn?: () => SignIn | null
   /** Settings slice 2: Settings… on This Mac's page; false when there is no window to bring forward. Unavailable when left out. */
   openSettings?: (() => boolean) | null
+  /** Shared project, task 3.3: told the hub id once the controller has forgotten it (main leaves its joins). */
+  onForget?: (id: string) => void
 }
 export function registerHubIpc(options: HubIpcOptions): void

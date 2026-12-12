@@ -1959,7 +1959,7 @@ function realConnect(confirmDeskCommand?: (command: string) => boolean) {
   })
 }
 
-function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown } = {}) {
+function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown; onForget?: (id: string) => void } = {}) {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
   // Settings slice 2: the one synchronous channel (ipcMain.on), the view preferences the hub view's preload seeds
   const syncHandlers = new Map<string, (event: { returnValue?: unknown }, ...args: unknown[]) => void>()
@@ -1998,6 +1998,7 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     ...(options.hubFiles === undefined ? {} : { hubFiles: () => options.hubFiles as never }),
     ...(options.signIn === undefined ? {} : { signIn: () => options.signIn as never }),
     ...(options.openSettings === undefined ? {} : { openSettings: options.openSettings as never }),
+    ...(options.onForget === undefined ? {} : { onForget: options.onForget }),
   })
   const local = { sender: owner, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
   const hubEvent = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
@@ -2598,6 +2599,23 @@ describe('registerHubIpc', () => {
     expect(answer).toBe('pending')
     release()
     await vi.waitFor(() => expect(answer).toEqual({ ok: true }))
+  })
+
+  // shared project, task 3.3: removing the hub leaves the projects joined to it (src/shared-local.ts leaveHub)
+  it('forget tells main which hub was removed, once the controller has forgotten it, and only from the owned page', async () => {
+    const forgotten: string[] = []
+    const w = ipcWorld({ onForget: (id) => { forgotten.push(id) } })
+    const connected = await w.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
+    expect(await w.call(CONNECT_CHANNELS.forget, w.hubEvent, connected.id)).toEqual(UNAVAILABLE)
+    expect(await w.call(CONNECT_CHANNELS.forget, w.local, 'not-a-hub')).toMatchObject({ ok: false })
+    expect(forgotten).toEqual([])
+    expect(await w.call(CONNECT_CHANNELS.forget, w.local, connected.id)).toEqual({ ok: true })
+    expect(forgotten).toEqual([connected.id])
+    expect(w.connect!.connection()).toEqual({ mode: 'local' })
+    // a callback that throws changes no answer
+    const throwing = ipcWorld({ onForget: () => { throw new Error('boom') } })
+    const again = await throwing.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
+    expect(await throwing.call(CONNECT_CHANNELS.forget, throwing.local, again.id)).toEqual({ ok: true })
   })
 
   it('agentInboxDesk answers the hub view’s top frame only, and retry only from the offline file', async () => {

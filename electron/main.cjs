@@ -51,6 +51,7 @@ const { createHubUpdate } = require('./hub-update.cjs')
 const { createHubShared } = require('./hub-shared.cjs')
 const { createHubFiles, scheduleCopySweep } = require('./hub-files.cjs')
 const { createSharedSocket } = require('./shared-socket.cjs')
+const { createSharedAsksWatch } = require('./shared-asks-watch.cjs')
 const { MANUAL_RELEASES_URL, createUpdateController, reviewReleaseOffered } = require('./update-controller.cjs')
 const { createUpdateDownloader } = require('./update-download.cjs')
 const { createInstallAttemptStore } = require('./update-install.cjs')
@@ -999,6 +1000,9 @@ registerHubIpc({
     showSettings(win)
     return true
   },
+  // shared project (task 3.3): a removed hub's joins go, and their asks close here (switching to This Mac
+  // or losing the link never does this)
+  onForget: (id) => { sharedAsksWatch?.forgetHub(id) },
 })
 
 // ── remote access through a relay (docs/relay.md) ──────────────────────────
@@ -1126,7 +1130,10 @@ function startRemoteConnect(win) {
   // when the check is done, the hub's watch is read at once if the hub is live: no connection change
   // fires when the state was and stays online, so a backed-off watch would wait out its pace
   const kick = () => {
-    Promise.resolve(remoteConnect?.kick()).then(readHubNow, () => {})
+    Promise.resolve(remoteConnect?.kick()).then(() => {
+      readHubNow()
+      sharedAsksWatch?.now()
+    }, () => {})
   }
   const woke = () => {
     lostHub.awake()
@@ -1171,7 +1178,35 @@ function startSharedSocket() {
   sharedSocket.start().catch(() => {})
 }
 
+// Shared project (task 3.3): the wake mirror kept current. While an open ask of a project joined to the
+// active hub is recorded and that hub is online, the hub's GET /api/shared/asks is read (every 5 s, slower
+// after failures) and applied (electron/shared-asks-watch.cjs). It follows the connection itself, beside
+// the hub's attention watch and not through it, so it reads whether or not the hub's view is shown.
+let sharedAsksWatch = null
+
+function startSharedAsksWatch() {
+  if (process.platform !== 'darwin' || remoteConnect === null || sharedAsksWatch !== null) return
+  sharedAsksWatch = createSharedAsksWatch({
+    connect: () => remoteConnect,
+    local: sharedLocalOps,
+    log: (line) => console.log(`[agent-inbox] ${line}`),
+  })
+  remoteConnect.onConnection((connection) => sharedAsksWatch?.sync(connection))
+  sharedAsksWatch.sync(remoteConnect.connection())
+}
+
+/**
+ * The friend leaves a joined project (shared project, task 3.3): its questions on the hub are closed
+ * (POST /api/shared/leave, best-effort) and the join goes here. PR 4's join screen calls it.
+ */
+async function leaveSharedProject(project) {
+  if (sharedAsksWatch === null) return { ok: false, reason: 'unavailable' }
+  return sharedAsksWatch.leave(project)
+}
+
 function stopSharedSocket() {
+  sharedAsksWatch?.stop()
+  sharedAsksWatch = null
   sharedSocket?.stop()
   try {
     sharedLocal?.close()
@@ -1927,8 +1962,10 @@ app.whenReady().then(async () => {
   startRemoteEntry()
   // #617 PR 3b: another Mac's Inbox, when one is connected (macOS only)
   startRemoteConnect(win)
-  // the shared project's socket for this Mac's own agents (macOS only, needs the connection above)
+  // the shared project's socket for this Mac's own agents, and the wake mirror of their asks (macOS
+  // only, both need the connection above)
   startSharedSocket()
+  startSharedAsksWatch()
   // remote access through a relay, when it is on (the owned viewer only)
   startRelay()
   // #645: copies of a hub's files are swept soon after start and hourly (macOS only), whether or not a
@@ -2002,7 +2039,7 @@ app.on('will-quit', () => {
   if (app.isReady()) session.defaultSession.flushStorageData()
   // and the hub page's, in its own partition (#617 PR 3b)
   hubView?.flush()
-  // the shared project's socket closes, and its file goes
+  // the shared project's wake mirror stops, and its socket closes and its file goes
   stopSharedSocket()
   updateController?.dispose()
   if (spawnedViewer && spawnedViewer.exitCode === null) {

@@ -1,0 +1,359 @@
+// The friend's app keeps the wake mirror current (shared project, task 3.3): electron/shared-asks-watch.cjs.
+// While an open ask of a project joined to the active hub is recorded here and that hub is online, main
+// reads the hub's GET /api/shared/asks and marks answered the asks it lists as answered, and closed the
+// ones it no longer lists. It also leaves a project (POST /api/shared/leave, then leaveProject) and drops a
+// removed hub's joins (leaveHub).
+//
+// Nothing here starts Electron or reaches a network: the connection is a stand-in with a recording fetch,
+// the timers are recorded and the clock is moved by the test, and the asks are real rows in a scratch
+// database. Fixtures: the hub "studio", the project "garden".
+import { join } from 'node:path'
+import type Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import sharedAsksWatchModule from '../electron/shared-asks-watch.cjs'
+import { joinedProject, joinProject, openSharedLocal, sharedAsk } from '../src/shared-local.js'
+import { insertSharedAsk, openDb } from '../src/store.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+const { SHARED_ASKS_WORDS, createSharedAsksWatch } = sharedAsksWatchModule
+
+const HUB = 'a1b2c3d4'
+const OTHER_HUB = 'e5f6a7b8'
+const ORIGIN = 'https://studio.example.ts.net'
+const MARKER = { 'x-agent-inbox-remote-boundary': 'tailnet-v1', 'content-type': 'application/json' }
+const A = 'item:11111111-2222-4333-8444-555555555555'
+const B = 'row:33333333-2222-4333-8444-555555555555:2'
+const C = 'item:22222222-2222-4333-8444-555555555555'
+
+interface Sent { url: string; init: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal } }
+interface Timer { fn: () => void; ms: number; at: number; cleared: boolean; fired: boolean }
+
+let dbPath: string
+let db: Database.Database
+let local: ReturnType<typeof openSharedLocal>
+let sent: Array<Sent & { at: number }>
+let answers: Array<(sent: Sent) => Promise<Response>>
+let connection: { mode: string; id?: string; state?: string; label?: string }
+let lines: string[]
+let clock: { t: number }
+let timers: Timer[]
+let openReads: number
+let watch: ReturnType<typeof createSharedAsksWatch> | null
+
+const respond = (status: number, body: unknown, headers: Record<string, string> = MARKER) =>
+  () => Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers }))
+const networkError = () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }))
+const list = (...asks: Array<[string, boolean]>) => respond(200, { asks: asks.map(([key, answered]) => ({ key, answered })) })
+
+const fakeConnect = {
+  connection: () => ({ ...connection }),
+  hubBase: (id: string) => (id === HUB || id === OTHER_HUB ? `${ORIGIN}/` : null),
+  hubFetch: () => async (url: string, init: Sent['init']) => {
+    const call = { url, init }
+    sent.push({ ...call, at: clock.t })
+    const next = answers.shift()
+    if (!next) throw new Error('no answer queued')
+    return next(call)
+  },
+  tick: async () => {},
+}
+
+/** An ask recorded `ago` ms before the test's clock (its own time, so the list's time decides). */
+const record = (key: string, project = 'garden', ago = 60_000) => insertSharedAsk(db, key, project, 's1', new Date(clock.t - ago).toISOString())
+
+function make(options: Record<string, unknown> = {}) {
+  watch = createSharedAsksWatch({
+    connect: () => fakeConnect,
+    local: () => ({
+      ...local,
+      hasOpenAsks: (hub: string) => {
+        openReads += 1
+        return local.hasOpenAsks(hub)
+      },
+    }),
+    log: (line: string) => lines.push(line),
+    now: () => clock.t,
+    setTimeout: (fn: () => void, ms: number) => {
+      const timer = { fn, ms, at: clock.t, cleared: false, fired: false }
+      timers.push(timer)
+      return timer
+    },
+    clearTimeout: (timer: Timer) => { timer.cleared = true },
+    ...options,
+  })
+  return watch
+}
+
+/** Lets promises, stream reads and the database settle. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve))
+}
+
+/** Moves the clock `ms` forward, firing each timer that falls due on the way, in order. */
+async function advance(ms: number): Promise<void> {
+  const end = clock.t + ms
+  for (;;) {
+    await settle()
+    const due = timers.filter((t) => !t.cleared && !t.fired && t.at + t.ms <= end).sort((x, y) => (x.at + x.ms) - (y.at + y.ms))[0]
+    if (!due) break
+    clock.t = Math.max(clock.t, due.at + due.ms)
+    due.fired = true
+    due.fn()
+  }
+  clock.t = end
+  await settle()
+}
+
+const gaps = () => sent.slice(1).map((each, i) => each.at - sent[i]!.at)
+
+beforeEach(() => {
+  dbPath = join(scratchDir('ai-'), 'inbox.db')
+  db = openDb(dbPath)
+  local = openSharedLocal(dbPath)
+  joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+  sent = []
+  answers = []
+  lines = []
+  clock = { t: Date.now() }
+  timers = []
+  openReads = 0
+  watch = null
+  connection = { mode: 'hub', id: HUB, state: 'online', label: 'studio' }
+})
+afterEach(() => {
+  watch?.stop()
+  local.close()
+  db.close()
+  removeScratchDirs()
+})
+
+describe('reading the hub\'s list', () => {
+  it('marks the asks it lists as answered, and closes the ones it no longer lists', async () => {
+    record(A)
+    record(B)
+    answers.push(list([A, true]))
+    make().sync(connection)
+    await settle()
+    expect(sent.map((each) => [each.url, each.init.method ?? 'GET'])).toEqual([[`${ORIGIN}/api/shared/asks`, 'GET']])
+    expect(sharedAsk(db, A)).toMatchObject({ answered_at: expect.any(String), closed_at: null })
+    expect(sharedAsk(db, B)).toMatchObject({ answered_at: null, closed_at: expect.any(String) })
+    // an answered ask stays open until the hub stops listing it, so the list is read again in 5 s
+    answers.push(list())
+    await advance(5_000)
+    expect(sent).toHaveLength(2)
+    expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
+    // nothing open is left: no more reads of the hub
+    await advance(120_000)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('keeps an ask recorded after the list was asked for', async () => {
+    // the list's time is the watch's clock, not the moment the answer is applied
+    clock.t = Date.now() - 5_000
+    record(A)
+    answers.push(() => {
+      // the agent's server records a new ask while the list is on its way
+      insertSharedAsk(db, C, 'garden', 's1', new Date(clock.t).toISOString())
+      return list()()
+    })
+    make().sync(connection)
+    await settle()
+    expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
+    expect(sharedAsk(db, C)?.closed_at).toBeNull()
+  })
+
+  it('reads every 5 s while asks are open, and backs off after failures: 10, 20, 40, then 60 s', async () => {
+    record(A)
+    answers.push(list([A, false]), list([A, false]), networkError, networkError, networkError, networkError, networkError, list([A, false]), list([A, false]))
+    make().sync(connection)
+    await advance(10_000 + 10_000 + 20_000 + 40_000 + 60_000 + 60_000 + 5_000)
+    expect(gaps()).toEqual([5_000, 5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 5_000])
+    // one line for the row of failures, not one per pass
+    expect(lines).toEqual([SHARED_ASKS_WORDS.unreachable])
+    expect(sharedAsk(db, A)).toMatchObject({ answered_at: null, closed_at: null })
+  })
+
+  it('holds a pass the connection refuses while it checks the hub again: 5 s later, not a failure', async () => {
+    record(A)
+    answers.push(() => Promise.reject(Object.assign(new Error('not the hub origin'), { code: 'not_hub_origin' })), list([A, false]))
+    make().sync(connection)
+    await advance(5_000)
+    expect(gaps()).toEqual([5_000])
+    expect(lines).toEqual([])
+  })
+
+  it('sends nothing while no open ask belongs to a project joined to the active hub', async () => {
+    make().sync(connection)
+    await advance(120_000)
+    // an ask of a project joined to another hub, and one of a project no longer joined
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    record(A, 'shed')
+    record(B, 'pond')
+    await advance(120_000)
+    expect(sent).toEqual([])
+    // and the database is read at a slow pace while there is nothing to poll for
+    expect(openReads).toBeLessThanOrEqual(2 * (120_000 / 15_000) + 2)
+  })
+
+  it('sends nothing while the hub is offline, another hub is active or this Mac shows its own Inbox', async () => {
+    record(A)
+    for (const state of [
+      { mode: 'hub', id: HUB, state: 'retrying', label: 'studio' },
+      { mode: 'hub', id: HUB, state: 'refused', label: 'studio' },
+      { mode: 'hub', id: OTHER_HUB, state: 'online', label: 'laptop' },
+      { mode: 'local' },
+    ]) {
+      connection = state
+      ;(watch ?? make()).sync(connection)
+      await advance(60_000)
+    }
+    expect(sent).toEqual([])
+    // back online: read at once, and then every 5 s
+    connection = { mode: 'hub', id: HUB, state: 'online', label: 'studio' }
+    answers.push(list([A, false]), list([A, false]))
+    watch!.sync(connection)
+    await settle()
+    expect(sent).toHaveLength(1)
+    await advance(5_000)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('does not need the hub view: only the connection and the open asks decide', async () => {
+    record(A)
+    answers.push(list([A, true]))
+    // no view, no attention watch: the connection alone
+    make().sync({ mode: 'hub', id: HUB, state: 'online', label: 'studio' })
+    await settle()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('notices a new ask an agent\'s server recorded, without a restart, and only then reads the hub', async () => {
+    make().sync(connection)
+    await advance(30_000)
+    expect(sent).toEqual([])
+    const asked = clock.t
+    record(A, 'garden', 0)
+    answers.push(list([A, true]), list())
+    await advance(25_000)
+    expect(sent[0]!.at - asked).toBeLessThanOrEqual(20_000)
+    expect(sharedAsk(db, A)).toMatchObject({ answered_at: expect.any(String), closed_at: expect.any(String) })
+    // closed: the hub is read no more
+    await advance(60_000)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('stop() ends it: nothing is sent after, and a pass in flight writes nothing', async () => {
+    record(A)
+    let release!: () => void
+    answers.push(() => new Promise<Response>((resolve) => { release = () => resolve(new Response(JSON.stringify({ asks: [] }), { status: 200, headers: MARKER })) }))
+    make().sync(connection)
+    await settle()
+    expect(sent).toHaveLength(1)
+    watch!.stop()
+    release()
+    await advance(120_000)
+    expect(sent).toHaveLength(1)
+    expect(sharedAsk(db, A)?.closed_at).toBeNull()
+  })
+})
+
+describe('failing closed', () => {
+  const SECRET_BODY = 'the-body-must-never-be-logged'
+  it.each([
+    ['a refusal', respond(403, { ok: false, secret: SECRET_BODY })],
+    ['a server error', respond(500, SECRET_BODY)],
+    ['a missing route on an older hub', respond(404, SECRET_BODY)],
+    ['an answer without the hub\'s marker', respond(200, { asks: [] }, { 'content-type': 'application/json' })],
+    ['a body that is not JSON', respond(200, `${SECRET_BODY}{`)],
+    ['a body over 256 KiB', respond(200, { asks: [], pad: 'x'.repeat(260 * 1024) })],
+    ['a body with no list', respond(200, { ok: true })],
+    ['a list that is not one', respond(200, { asks: SECRET_BODY })],
+    ['a key that is not an ask\'s', respond(200, { asks: [{ key: SECRET_BODY, answered: true }] })],
+    ['an answered flag that is not a boolean', respond(200, { asks: [{ key: A, answered: 'yes' }] })],
+    ['a redirect', () => Promise.reject(Object.assign(new Error('the hub answered with a redirect'), { code: 'redirect' }))],
+    ['a list of more than 1000', respond(200, { asks: Array.from({ length: 1001 }, (_, i) => ({ key: `row:r_${i}:1`, answered: false })) })],
+  ])('%s changes nothing, and the log has fixed words only', async (_label, answer) => {
+    record(A)
+    record(B)
+    answers.push(answer)
+    make().sync(connection)
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(sharedAsk(db, A)).toMatchObject({ answered_at: null, closed_at: null })
+    expect(sharedAsk(db, B)).toMatchObject({ answered_at: null, closed_at: null })
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^shared asks: [A-Za-z' ]+(?: \([0-9A-Za-z_]{1,32}\))?$/)
+    expect(lines.join('\n')).not.toContain(SECRET_BODY)
+    // a failure: the next read waits 10 s
+    answers.push(list([A, false], [B, false]))
+    await advance(9_999)
+    expect(sent).toHaveLength(1)
+    await advance(1)
+    expect(sent).toHaveLength(2)
+  })
+})
+
+describe('leaving', () => {
+  it('posts /api/shared/leave with the hub\'s project, then leaves here: the join goes and its asks close', async () => {
+    record(A)
+    answers.push(respond(200, { ok: true, resolved: 1 }))
+    const out = await make().leave('garden')
+    expect(out).toEqual({ ok: true, posted: true })
+    expect(sent).toHaveLength(1)
+    const [leave] = sent
+    expect(leave!.url).toBe(`${ORIGIN}/api/shared/leave`)
+    expect(leave!.init.method).toBe('POST')
+    expect(leave!.init.headers).toMatchObject({ 'Content-Type': 'application/json', Origin: ORIGIN })
+    expect(JSON.parse(leave!.init.body!)).toEqual({ project: 'garden-hub' })
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
+    // nothing open is left, so the hub is not read
+    watch!.sync(connection)
+    await advance(60_000)
+    expect(sent).toHaveLength(1)
+  })
+
+  it.each([
+    ['the post fails', [networkError]],
+    ['the hub refuses it', [respond(409, { ok: false, reason: 'not_shared', message: 'This project is not shared with you.' })]],
+    ['the hub answers without its marker', [respond(200, { ok: true }, { 'content-type': 'application/json' })]],
+  ])('leaves here even when %s', async (_label, queued) => {
+    record(A)
+    answers.push(...(queued as Array<(sent: Sent) => Promise<Response>>))
+    expect(await make().leave('garden')).toEqual({ ok: true, posted: false })
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
+    expect(lines.every((line) => line.startsWith('shared asks: '))).toBe(true)
+  })
+
+  it('leaves here without a post while the hub is not online', async () => {
+    connection = { mode: 'hub', id: HUB, state: 'retrying', label: 'studio' }
+    expect(await make().leave('garden')).toEqual({ ok: true, posted: false })
+    expect(sent).toEqual([])
+    expect(joinedProject(db, 'garden')).toBeNull()
+  })
+
+  it('a project that is not joined sends nothing', async () => {
+    expect(await make().leave('shed')).toEqual({ ok: false, reason: 'not_joined' })
+    expect(await make().leave('@sessions')).toEqual({ ok: false, reason: 'not_joined' })
+    expect(sent).toEqual([])
+    expect(joinedProject(db, 'garden')).not.toBeNull()
+  })
+
+  it('forgetHub drops the removed hub\'s joins and closes their asks, and the hub is read no more', async () => {
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed')
+    record(A)
+    record(B, 'shed')
+    answers.push(list([A, false]))
+    make().sync(connection)
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(watch!.forgetHub(HUB)).toBe(1)
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(sharedAsk(db, A)?.closed_at).toEqual(expect.any(String))
+    expect(sharedAsk(db, B)?.closed_at).toBeNull()
+    await advance(60_000)
+    expect(sent).toHaveLength(1)
+  })
+})

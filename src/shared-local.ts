@@ -11,8 +11,8 @@
 import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
-  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, insertSharedAsk, listAnsweredSharedAsks, markSharedAsksSeen, openDb,
-  putJoinedProject,
+  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks, markSharedAsksSeen,
+  openDb, putJoinedProject,
 } from './store.js'
 
 export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
@@ -79,6 +79,11 @@ export function markSharedAsks(
   return applySharedAsks(db, hub, asks.map(({ key, answered }) => ({ key, answered })), listedAt, now())
 }
 
+/** Whether an open ask belongs to a project joined to hub `hub`; false for a value that is not a hub id. */
+export function hasOpenSharedAsks(db: Database.Database, hub: string): boolean {
+  return typeof hub === 'string' && HUB_ID.test(hub) && hubHasOpenSharedAsks(db, hub)
+}
+
 /** The recorded ask `key`, or null. */
 export function sharedAsk(db: Database.Database, key: string): ReturnType<typeof getSharedAsk> {
   return line(key, KEY_MAX) ? getSharedAsk(db, key) : null
@@ -101,8 +106,28 @@ export function seeSharedAnswers(db: Database.Database, session: string, keys: r
   return valid.length === 0 ? 0 : markSharedAsksSeen(db, session, valid, now())
 }
 
-/** Electron main's own connection to this Mac's database, for the socket's join lookups only. */
-export function openSharedLocal(path: string): { joinedProject(project: string): JoinedProject | null; close(): void } {
+/** What Electron main does with this Mac's joins and its wake mirror (electron/shared-socket.cjs, electron/shared-asks-watch.cjs). */
+export interface SharedLocal {
+  joinedProject(project: string): JoinedProject | null
+  hasOpenAsks(hub: string): boolean
+  markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options?: { listedAt?: string }): { answered: number; closed: number }
+  leaveProject(project: string): boolean
+  leaveHub(hub: string): number
+  close(): void
+}
+
+/**
+ * Electron main's own connection to this Mac's database: the socket's join lookups, and the app's wake
+ * mirror (the hub's list applied, a project left, a removed hub's joins dropped).
+ */
+export function openSharedLocal(path: string): SharedLocal {
   const db = openDb(path)
-  return { joinedProject: (project) => joinedProject(db, project), close: () => db.close() }
+  return {
+    joinedProject: (project) => joinedProject(db, project),
+    hasOpenAsks: (hub) => hasOpenSharedAsks(db, hub),
+    markAsks: (hub, asks, options) => markSharedAsks(db, hub, asks, options),
+    leaveProject: (project) => leaveProject(db, project),
+    leaveHub: (hub) => leaveHub(db, hub),
+    close: () => db.close(),
+  }
 }

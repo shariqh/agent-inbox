@@ -54,7 +54,9 @@ paths:
   - "electron/shared-socket.cjs"
   - "test/shared-socket.test.ts"
   - "test/shared-local.test.ts"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts,electron/shared-socket.cjs,test/shared-socket.test.ts,test/shared-local.test.ts"
+  - "electron/shared-asks-watch.cjs"
+  - "test/shared-asks-watch.test.ts"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts,electron/shared-socket.cjs,test/shared-socket.test.ts,test/shared-local.test.ts,electron/shared-asks-watch.cjs,test/shared-asks-watch.test.ts"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -445,7 +447,7 @@ memory (`electron/remote-connect.cjs`). So main listens on a Unix socket, `share
 database (`join(dirname(dbPath), 'shared.sock')`), and forwards each call through the connection's hub
 fetch (`electron/shared-socket.cjs`, started by `startSharedSocket()` right after `startRemoteConnect`,
 macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen is PR 4), so every call is
-`not_joined`.
+`not_joined`, and the wake mirror below has nothing to read.
 
 - **The store.** `joined_projects` (this Mac's project, the hub's connection id, its label and the hub's
   project) and `shared_asks` (the wake mirror: one row per question or blocked step its agents made on
@@ -481,6 +483,25 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   Mac may need a newer Agent Inbox or no longer shares the project; anything else (another status, no
   marker, a body over 256 KiB or not JSON, a redirect) is `bad_answer`. Every refusal the app makes
   itself carries fixed words in `message`.
+- **The wake mirror, kept current (task 3.3).** `electron/shared-asks-watch.cjs`, started by
+  `startSharedAsksWatch()` right after the socket and following `remoteConnect.onConnection` itself, beside
+  the hub's attention watch and not through it: it reads whether or not the hub's view is shown. It reads
+  the hub's `GET /api/shared/asks` only while an open `shared_asks` row belongs to a project joined to the
+  active hub (`hasOpenSharedAsks`) and that hub is online (the socket's test), through `createPacedPoll`:
+  every 5 s, 10, 20, 40 then 60 s after failures, and 5 s after a pass the connection held back
+  (`not_hub_origin`). While nothing is open, "any open asks?" is read from the database at most every
+  15 s and nothing is sent, so an ask the stdio server records is noticed without a restart. A wake, an
+  unlock or the network coming back reads at once, as for the attention watch. The list's time
+  (`listedAt`) is when the request was sent. Fail closed: a status other than 200, no marker, a body over
+  256 KiB or not JSON, or one that is not `{ asks: [{ key, answered }] }` (at most 1000, every key an
+  ask's) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
+  row of failures.
+- **Leaving.** `leaveSharedProject(project)` in main (PR 4's join screen calls it) posts
+  `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
+  online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
+  gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
+  joins go and their open asks close. Switching to This Mac's Inbox or losing the link leaves every join
+  as it is; a hub replaced by connecting to another does not run `leaveHub` yet.
 
 ## Status, loopback only
 

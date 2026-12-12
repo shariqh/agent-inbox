@@ -61,11 +61,8 @@ const ALLOWED = new Map<string, string>([
   ['store.ts:dropOrphanRequest', 'POST /api/requests/:id/close calls it (PR 4, spec §3.7)'],
   // the shared project's release 1 builds the store first (docs/superpowers/specs/2026-12-10-shared-project-design.md, "Whose is it"); its routes and screens are the consumers
   // the shared project's PR 3: the socket's task (3.1) builds the friend's Mac's store; the stdio server (3.2), the app's wake
-  // mirror (3.3) and the join screen (PR 4) are its consumers
+  // mirror (3.3, electron/shared-asks-watch.cjs through openSharedLocal) and the join screen (PR 4) are its consumers
   ['shared-local.ts:joinProject', 'the join screen writes a join (shared project, PR 4)'],
-  ['shared-local.ts:leaveProject', 'the app leaves a project after posting /api/shared/leave (shared project, task 3.3)'],
-  ['shared-local.ts:leaveHub', 'the app drops a removed or disconnected hub’s joins (shared project, task 3.3)'],
-  ['shared-local.ts:markSharedAsks', 'the app applies the hub’s /api/shared/asks list (shared project, task 3.3)'],
   ['store.ts:listPeople', 'the viewer lists who shares this project (shared project, a later task of release 1)'],
 ])
 
@@ -279,8 +276,9 @@ describe('public/*.js and src/*.ts have no dead exports', () => {
     // …and the analyser rates real consumers alive rather than flagging everything
     expect(analysis.dead).not.toContain('esc.js:esc')
     expect(analysis.dead).not.toContain('store.ts:insertItem')
-    // ALLOWED's entries count here too; the shared project's PR 3 added six built ahead of their consumers
-    expect(analysis.dead.length).toBeLessThan(17)
+    // ALLOWED's entries count here too; the shared project's PR 3 added six built ahead of their consumers,
+    // and its task 3.3 wired three of them
+    expect(analysis.dead.length).toBeLessThan(14)
   })
 
   it('every export has a consumer that ships — an import or a call, not a word match', () => {

@@ -1125,9 +1125,10 @@ function connectInput(args) {
  * webContents as the owner; begin also spends the view's fresh press (`takeGesture`). Settings slice 2:
  * desk-open-settings the same way, with the hub on top and a press, runs `openSettings()` (main's Settings…);
  * connect-view-preferences takes the owned local page's six view preferences, which desk-preferences and the
- * synchronous desk-preferences-seed hand to the hub's own page only.
+ * synchronous desk-preferences-seed hand to the hub's own page only. Shared project (task 3.3): once
+ * connect-forget has forgotten a hub id, `onForget(id)` tells main, which leaves the projects joined to it.
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {} }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1143,9 +1144,18 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     showing: hubView()?.current() ?? null,
   }))
   owned(CONNECT_CHANNELS.connect, connectInput, (controller, input) => controller.connect(input))
-  // answered once the forgotten hub's partition is cleared, or after 5 seconds
+  // answered once the forgotten hub's partition is cleared, or after 5 seconds. Shared project (task 3.3):
+  // a hub id the controller took is forgotten in memory whatever its file allowed, so main is told, and
+  // leaves the projects joined to it
   owned(CONNECT_CHANNELS.forget, (args) => (args.length === 1 && shortText(args[0], 64) ? args[0] : null), async (controller, id) => {
     const result = await controller.forget(id)
+    if (HUB_ID.test(id)) {
+      try {
+        onForget(id)
+      } catch {
+        // the hub is forgotten either way
+      }
+    }
     await hubView()?.cleared()
     return result
   })

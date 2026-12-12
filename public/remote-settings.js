@@ -94,11 +94,9 @@ export function renderRemoteSettings(host, {
   // #701: Add someone else's Mac ({ step, account, picked }) or Change projects ({ id, label, picked }), or null
   let guest = null
   // shared project (task 4.2): what is typed in a name field and not yet saved, by field ('owner' or a guest's id),
-  // so a repaint never replaces it; the last refusal of a name or an agents switch ({ id, text, at }); and a
-  // field's blur while a paint replaces it is not the person leaving it
+  // so a repaint never replaces it; and the last refusal of a name or an agents switch ({ id, text, at })
   const drafts = new Map()
   let shareSaid = null
-  let painting = false
 
   const note = (slot, text) => {
     notes[slot] = text ? { text, key: null, at: Date.now() } : null
@@ -467,11 +465,13 @@ export function renderRemoteSettings(host, {
   }
 
   /**
-   * A name field: `saved` is what main holds; it saves on Enter or when left, only when the text changed. What is
-   * typed stays across a repaint until main has it.
+   * A name field: `saved` is what main holds; it saves on Enter or its Save button, only when the text changed, and
+   * never when the field is left (a stray blur must not send a half-typed or emptied name). What is typed stays
+   * across a repaint until main has it.
    */
   function nameRow(id, label, key, saved, save) {
-    const row = make('div', 'settings-row remote-name-row')
+    const row = make('form', 'settings-row remote-name-row')
+    row.noValidate = true
     const name = make('label', 'settings-row-label', label)
     const input = make('input')
     input.id = id
@@ -495,30 +495,24 @@ export function renderRemoteSettings(host, {
       if (r.ok === true) drafts.delete(key)
       else refused(key, nameWords(r.reason))
     }
+    const send = () => {
+      const text = busy === null ? typed() : null
+      if (text !== null) void act('other', () => save(text), after)
+    }
     input.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return
       event.preventDefault()
-      const text = busy === null ? typed() : null
-      if (text !== null) void act('other', () => save(text), after)
+      send()
     })
-    // Leaving the field saves it without drawing the section again first: the press that moved focus (a switch,
-    // Remove) must land on the control it went down on. What the call answers is drawn once it is back.
-    input.addEventListener('blur', () => {
-      if (painting) return
-      const text = typed()
-      if (text === null) return
-      void (async () => {
-        let result
-        try {
-          result = await save(text)
-        } catch {
-          result = null
-        }
-        after(result && typeof result === 'object' ? result : { ok: false, reason: 'failed' })
-        if (busy === null) await refresh()
-      })()
+    const saveButton = make('button', 'remote-name-save', 'Save')
+    saveButton.type = 'submit'
+    saveButton.id = `${id}-save`
+    saveButton.dataset.remoteFocus = saveButton.id
+    row.addEventListener('submit', (event) => {
+      event.preventDefault()
+      send()
     })
-    row.append(name, input)
+    row.append(name, input, saveButton)
     return row
   }
 
@@ -786,12 +780,7 @@ export function renderRemoteSettings(host, {
     const kept = active && section.contains(active) ? active.dataset?.remoteFocus : undefined
     // a text field keeps its caret across the repaint
     const caret = active && kept && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null
-    painting = true
-    try {
-      section.replaceChildren(...parts(view))
-    } finally {
-      painting = false
-    }
+    section.replaceChildren(...parts(view))
     section.querySelector('.remote-message')?.setAttribute('role', 'status')
     // while an operation runs, nothing can be pressed
     if (busy !== null) for (const control of section.querySelectorAll('button, input')) control.disabled = true

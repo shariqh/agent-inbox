@@ -285,7 +285,7 @@ describe('Macs', () => {
     remote({ ...ON, devices: [LAPTOP], guests: [GUEST], ownerName: null })
     connect(null)
     const host = await draw()
-    expect(visibleText(host)).toBe(`${OWNER_START} Name Let lab’s agents work in garden Give lab a name first. Your name Connect to another Mac`)
+    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let lab’s agents work in garden Give lab a name first. Your name Save Connect to another Mac`)
     const input = expectSwitch('Let lab’s agents work in garden', host)
     expect([input.checked, input.disabled]).toEqual([false, true])
   })
@@ -295,7 +295,7 @@ describe('Macs', () => {
     remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend' }], ownerName: 'Sam' })
     connect(null)
     const host = await draw()
-    expect(visibleText(host)).toBe(`${OWNER_START} Name Let Friend’s agents work in garden Your name Connect to another Mac`)
+    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let Friend’s agents work in garden Your name Save Connect to another Mac`)
     const input = expectSwitch('Let Friend’s agents work in garden', host)
     expect([input.checked, input.disabled]).toEqual([false, false])
   })
@@ -348,6 +348,28 @@ describe('Macs', () => {
     await settle()
     await settle()
     expect(host.querySelector('.connect-join-message')?.textContent).toBe('Left here. Sam’s Mac wasn’t told; its open questions stay until it’s back.')
+  })
+
+  it.each([
+    ['joined', 'shed already joins a shared project.'],
+    ['taken', 'Another of your projects already joins this one.'],
+    ['changed', 'The connection changed. Pick again.'],
+    ['offline', 'studio isn’t online. Try again when it is.'],
+    ['not_shared', 'Sam hasn’t let your agents work in garden.'],
+    ['failed', 'Couldn’t join. Try again.'],
+  ])('on the friend’s Mac, a join refused as %s says it in one line', async (reason, words) => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' })
+    const bridge = (window as unknown as { agentInboxConnect: Record<string, unknown> }).agentInboxConnect
+    bridge.joinProject = vi.fn(async () => ({ ok: false, reason }))
+    const host = await draw()
+    const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
+    select.value = 'shed'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    await settle()
+    expect(host.querySelector('.connect-join-message')?.textContent).toBe(words)
   })
 
   it('on the friend’s Mac, an older owner’s Mac: one line to update it', async () => {

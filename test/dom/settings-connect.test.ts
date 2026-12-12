@@ -1348,6 +1348,38 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     expect(choices()[0]!.value).toBe('garden')
   })
 
+  it('while the hub isn\u2019t online, only Don\u2019t join can be chosen, so switching never leaves nothing joined', async () => {
+    const view = (state: State) => ({ ...NONE, hub: GUEST({ state, reason: state === 'online' ? null : 'connecting' }), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    const api = connectBridge(view('retrying'))
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    const select = choices()[0]!
+    expect(select.disabled).toBe(false)
+    expect([...select.options].map((option) => [option.value, option.disabled])).toEqual([['', false], ['garden', true], ['shed', true]])
+    choose(select, '')
+    await flush()
+    expect(api.leaveProject).toHaveBeenCalledWith('shed')
+    expect(api.joinProject).not.toHaveBeenCalled()
+    // back online, the projects are on offer again
+    api.set({ ...view('online'), joins: [] })
+    await flush()
+    expect([...choices()[0]!.options].map((option) => option.disabled)).toEqual([false, false, false])
+  })
+
+  it.each([
+    ['joined', 'shed already joins a shared project.'],
+    ['taken', 'Another of your projects already joins this one.'],
+    ['changed', 'The connection changed. Pick again.'],
+  ])('a join refused as %s says what to do instead of trying again', async (reason, words) => {
+    const api = connectBridge({ ...NONE, hub: GUEST() })
+    api.joinProject.mockImplementationOnce(async () => ({ ok: false, reason }))
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    choose(choices()[0], 'shed')
+    await flush()
+    expect(document.querySelector('#connect-join .connect-join-message')?.textContent).toBe(words)
+  })
+
   it('a project already joined to another of the hub\u2019s projects can\u2019t be chosen twice', async () => {
     const api = connectBridge({ ...NONE, hub: GUEST({ agents: ['garden', 'kitchen'] }), joins: [{ project: 'shed', hubProject: 'kitchen' }] })
     draw(api, localDesk(), 'MacIntel', LOCAL)

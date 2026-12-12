@@ -414,8 +414,9 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   Settings → Macs (task 4.2, `public/remote-settings.js`) calls them: under each guest's line a Name field and
   one switch per project it sees ("Let <name>’s agents work in <project>", off, disabled with "Give <name>
   a name first." until named, never disabled while on), and "Your name" under the list while a guest is
-  paired. A name field saves on Enter (as an operation, everything disabled while it runs) or when left
-  (without a repaint first, so the press that moved focus lands); what is typed survives a repaint. A
+  paired. A name field saves on Enter or its small Save button (as an operation, everything disabled while it
+  runs), never when left, so a stray blur cannot send a half-typed or emptied name; what is typed survives a
+  repaint. A
   refusal is one line under that guest (`agentsWords`, `nameWords` in `public/remote-words.js`).
 - **A guest's agents (shared project, dormant).** `src/shared-calls.ts` serves `POST /api/shared/call`,
   `POST /api/shared/leave` and `GET /api/shared/asks` on a scoped viewer only. They are on `GUEST_ROUTES`
@@ -540,7 +541,8 @@ macOS only, stopped in `will-quit`). A join is written only by main, from the fr
   project in `agents` (and per project still joined there, so it can be left): "Don't join", then this Mac's
   own projects, the one with the same name marked suggested, never chosen for the person. Choosing one sends
   `connect-join-project` (the hub id and both names, checked again in `registerHubIpc`, owned local page
-  only) to the watch's `join`, which writes the join only while that hub is active and online, lists the
+  only; while the hub is not online only "Don't join" is on offer, so a switch never leaves first and then
+  fails to join) to the watch's `join`, which writes the join only while that hub is active and online, lists the
   project in `agents`, and is the hub the pairing file holds (read synchronously, as the sweep reads it, so
   no sweep drops it), never for a project joined elsewhere (`joined`) or a hub project another project joins
   (`taken`). Choosing "Don't join" sends `connect-leave-project`; choosing another project leaves the first,

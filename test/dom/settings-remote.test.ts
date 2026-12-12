@@ -1210,7 +1210,8 @@ describe('guests: Settings → Macs on the hub', () => {
 })
 
 // Task 4.2 (shared project): the owner names each guest and himself, and lets a named guest's agents work in a
-// shared project. The fields save on Enter or when left, as the group has no Save button for them.
+// shared project. A name saves on Enter or its small Save button, as the desk command does; never when the field is
+// left (fix round 1): a stray blur, switching apps, must not send a half-typed or emptied name.
 describe('a shared project on the owner\u2019s Mac: names and agents', () => {
   const STUDIO = 'studio.tail1234.ts.net'
   const C = 'cccccccccccccccc'
@@ -1270,38 +1271,57 @@ describe('a shared project on the owner\u2019s Mac: names and agents', () => {
     expect(ownerName()?.value).toBe('Sam')
   })
 
-  it('a field saves when it is left, and focus goes where it was going', async () => {
+  it('each name field has a small Save button that saves it', async () => {
     const api = bridge(HUB_ON)
     await draw()
-    ownerName()!.focus()
+    const save = (id: string) => $<HTMLButtonElement>(`#${id}-save`)
+    expect(save(`remote-guest-name-${B}`)?.textContent).toBe('Save')
+    expect(save('remote-owner-name')?.textContent).toBe('Save')
+    typeInto(guestName(), 'Friend')
+    click(save(`remote-guest-name-${B}`))
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, 'Friend')
+    expect(guestName()?.value).toBe('Friend')
     typeInto(ownerName(), 'Sam')
-    guestName()!.focus()
+    click(save('remote-owner-name'))
     await settle()
-    expect(api.setOwnerName).toHaveBeenCalledTimes(1)
     expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
-    expect(document.activeElement).toBe(guestName())
-    // left with nothing changed: nothing sent
-    ownerName()!.focus()
-    guestName()!.focus()
+    // Save with nothing changed sends nothing
+    click(save('remote-owner-name'))
     await settle()
     expect(api.setOwnerName).toHaveBeenCalledTimes(1)
-    expect(api.setGuestName).not.toHaveBeenCalled()
   })
 
-  it('leaving a field for a switch saves the name and still lands the press on that switch', async () => {
+  it('leaving a field saves nothing, half-typed or emptied, and what was typed stays', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend', agents: ['garden'] }], ownerName: 'Sam' })
+    await draw()
+    guestName()!.focus()
+    typeInto(guestName(), 'Fri')
+    // switching to another app blurs the field
+    guestName()!.blur()
+    ownerName()!.focus()
+    typeInto(ownerName(), '')
+    guestName()!.focus()
+    await settle()
+    expect(api.setGuestName).not.toHaveBeenCalled()
+    expect(api.setOwnerName).not.toHaveBeenCalled()
+    expect(guestName()?.value).toBe('Fri')
+    expect(ownerName()?.value).toBe('')
+  })
+
+  it('pressing a switch after typing a name lands on that switch and saves no name', async () => {
     const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend' }] })
     await draw()
     ownerName()!.focus()
     typeInto(ownerName(), 'Sam')
-    // a press moves focus first (the field is left), then clicks; the switch must still be the one on the page
     const target = agentSwitches()[0]!
     target.focus()
     click(target)
     await settle()
-    expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
+    expect(api.setOwnerName).not.toHaveBeenCalled()
     expect(api.setGuestAgents).toHaveBeenCalledWith(B, 'garden', true)
-    expect(ownerName()?.value).toBe('Sam')
     expect(agentSwitches()[0]!.checked).toBe(true)
+    expect(ownerName()?.value).toBe('Sam')
   })
 
   it('emptying a name clears it', async () => {

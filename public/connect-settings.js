@@ -226,9 +226,13 @@ const ownerOf = (hub) => (typeof hub.ownerName === 'string' && hub.ownerName !==
 const JOIN_NOTE = (owner) => `Your agents’ questions and plans in this project go to ${owner ?? 'the owner'}’s Mac. It must be on, and this app open.`
 const LEFT_UNTOLD = (owner) => `Left here. ${owner ?? 'The owner'}’s Mac wasn’t told; its open questions stay until it’s back.`
 const JOIN_UPDATE = (name) => `Update Agent Inbox on ${name} to let your agents join.`
+// `project` is the hub's project, `chosen` this Mac's; joined, taken and changed are not helped by trying again
 const JOIN_REFUSALS = {
   offline: (hub) => `${hub.label} isn’t online. Try again when it is.`,
   not_shared: (hub, project) => `${ownerOf(hub) ?? 'The owner'} hasn’t let your agents work in ${project}.`,
+  joined: (_hub, _project, chosen) => `${chosen} already joins a shared project.`,
+  taken: () => 'Another of your projects already joins this one.',
+  changed: () => 'The connection changed. Pick again.',
 }
 const JOIN_FAILED = 'Couldn’t join. Try again.'
 const LEAVE_FAILED = 'Couldn’t leave. Try again.'
@@ -541,7 +545,9 @@ export function renderConnectSettings(host, {
       local = []
     }
     const mine = [...new Set([...local.filter(localProject), ...joins.map((join) => join.project)])].sort()
-    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, older, hubProjects, joins, mine, joinSaid])
+    // while the hub isn't online a join is refused, and a switch would leave first: only Don't join is on offer
+    const online = hub?.state === 'online'
+    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, online, older, hubProjects, joins, mine, joinSaid])
     joinBlock.hidden = !older && hubProjects.length === 0
     if (key === joinDrawn) return
     joinDrawn = key
@@ -570,7 +576,7 @@ export function renderConnectSettings(host, {
       for (const project of mine) {
         const option = make('option', '', project === suggested ? `${project} (suggested)` : project)
         option.value = project
-        option.disabled = taken.has(project)
+        option.disabled = !online || taken.has(project)
         select.append(option)
       }
       select.value = joined ?? ''
@@ -620,7 +626,7 @@ export function renderConnectSettings(host, {
       const answer = await ask(() => api.joinProject(hub.id, chosen, hubProject))
       if (answer.ok !== true && answer.available !== false) {
         const reason = typeof answer.reason === 'string' && Object.hasOwn(JOIN_REFUSALS, answer.reason) ? answer.reason : null
-        text = reason === null ? JOIN_FAILED : JOIN_REFUSALS[reason](hub, hubProject)
+        text = reason === null ? JOIN_FAILED : JOIN_REFUSALS[reason](hub, hubProject, chosen)
       }
     }
     joinBusy = false

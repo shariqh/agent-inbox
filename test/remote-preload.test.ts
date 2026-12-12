@@ -540,7 +540,10 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     for (const bad of ['garden', [7], ['@sessions'], [''], Array(257).fill('a'), null, undefined]) {
       expect((await hubOf({ agents: bad })).hub.agents, JSON.stringify(bad)).toBeNull()
     }
-    for (const bad of [7, '', 'x'.repeat(41), null]) expect((await hubOf({ ownerName: bad })).hub.ownerName, JSON.stringify(bad)).toBeNull()
+    for (const bad of [7, '', 'x'.repeat(41), null, ' Sam', 'S\u0007m', '🌱'.repeat(41)]) expect((await hubOf({ ownerName: bad })).hub.ownerName, JSON.stringify(bad)).toBeNull()
+    // main counts a name in code points (electron/remote-connect.cjs), so 40 emoji, 80 UTF-16 units, is a name
+    expect((await hubOf({ ownerName: '🌱'.repeat(40) })).hub.ownerName).toBe('🌱'.repeat(40))
+    expect((await hubOf({ ownerName: `${'x'.repeat(39)}🌱` })).hub.ownerName).toBe(`${'x'.repeat(39)}🌱`)
     expect((await hubOf({}, [{ project: 'shed', hubProject: 'garden', hub: 'x' }])).joins).toEqual([{ project: 'shed', hubProject: 'garden' }])
     for (const bad of ['shed', [{ project: '@mesh', hubProject: 'garden' }], [{ project: 'shed' }], [7], null]) {
       expect((await hubOf({}, bad)).joins, JSON.stringify(bad)).toEqual([])

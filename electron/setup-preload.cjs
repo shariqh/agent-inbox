@@ -687,12 +687,16 @@ function connectHub(value) {
       && value.scope.every((name) => shortTextOf(name, 254) !== null && !name.startsWith('@')) ? [...value.scope] : null,
     // Task 4.2: the projects where this Mac's agents may work there (null: the hub has not said), and its owner's name
     agents: connectNames(value.agents),
-    ownerName: shortTextOf(value.ownerName, 40),
+    ownerName: personNameOf(value.ownerName),
     // #701: the stored pairing is a guest's, before the hub has said what it shares
     guest: value.guest === true,
   }
 }
 
+// Task 4.2: a person's name as main keeps one (electron/remote-connect.cjs): trimmed, 1 to 40 code points (not UTF-16
+// units), no control character
+const personNameOf = (value) => (typeof value === 'string' && value !== '' && value === value.trim() && Array.from(value).length <= 40
+  && !/[\u0000-\u001f\u007f]/.test(value) ? value : null)
 // Task 4.2: a project name as main takes one (electron/hub-view.cjs joinName)
 const joinNameOf = (value) => (typeof value === 'string' && value.length >= 1 && value.length <= 254 && !/[\u0000-\u001f\u007f]/.test(value) && !value.startsWith('@') ? value : null)
 const connectNames = (value) => (Array.isArray(value) && value.length <= 256 && value.every((name) => joinNameOf(name) !== null) ? [...value] : null)

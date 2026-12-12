@@ -11,7 +11,7 @@
 import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
-  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks,
+  applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubSharedAskState, insertSharedAsk, listAnsweredSharedAsks,
   listUnseenSharedAsksIn, markSharedAsksSeen, openDb, putJoinedProject, sessionServerLive,
 } from './store.js'
 
@@ -106,9 +106,12 @@ export function markSharedAsks(
   return applySharedAsks(db, hub, asks.map(({ key, answered, revision }) => ({ key, answered, revision })), listedAt, now())
 }
 
-/** Whether an open ask belongs to a project joined to hub `hub`; false for a value that is not a hub id. */
-export function hasOpenSharedAsks(db: Database.Database, hub: string): boolean {
-  return typeof hub === 'string' && HUB_ID.test(hub) && hubHasOpenSharedAsks(db, hub)
+/**
+ * The open asks of the projects joined to hub `hub`: 'none', 'unseen' while one is not yet seen, or 'seen' when
+ * all are answered and seen; 'none' for a value that is not a hub id.
+ */
+export function openSharedAsks(db: Database.Database, hub: string): 'none' | 'unseen' | 'seen' {
+  return id(hub, HUB_ID) ? hubSharedAskState(db, hub) : 'none'
 }
 
 /** The recorded ask `key`, or null. */
@@ -154,7 +157,7 @@ export function seeSharedAnswers(db: Database.Database, session: string, keys: r
 /** What Electron main does with this Mac's joins and its wake mirror (electron/shared-socket.cjs, electron/shared-asks-watch.cjs). */
 export interface SharedLocal {
   joinedProject(project: string): JoinedProject | null
-  hasOpenAsks(hub: string): boolean
+  openAsks(hub: string): 'none' | 'unseen' | 'seen'
   markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options?: { listedAt?: string }): { answered: number; closed: number }
   leaveProject(project: string): boolean
   leaveHub(pairing: string, hub: string): number
@@ -170,7 +173,7 @@ export function openSharedLocal(path: string): SharedLocal {
   const db = openDb(path)
   return {
     joinedProject: (project) => joinedProject(db, project),
-    hasOpenAsks: (hub) => hasOpenSharedAsks(db, hub),
+    openAsks: (hub) => openSharedAsks(db, hub),
     markAsks: (hub, asks, options) => markSharedAsks(db, hub, asks, options),
     leaveProject: (project) => leaveProject(db, project),
     leaveHub: (pairing, hub) => leaveHub(db, pairing, hub),

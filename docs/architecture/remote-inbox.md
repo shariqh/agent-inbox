@@ -509,10 +509,13 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   `startSharedAsksWatch()` right after the socket and following `remoteConnect.onConnection` itself, beside
   the hub's attention watch and not through it: it reads whether or not the hub's view is shown. It reads
   the hub's `GET /api/shared/asks` only while an open `shared_asks` row belongs to a project joined to the
-  active hub (`hasOpenSharedAsks`) and that hub is online (the socket's test), through `createPacedPoll`:
-  every 5 s, 10, 20, 40 then 60 s after failures, and 5 s after a pass the connection held back
-  (`not_hub_origin`). While nothing is open, "any open asks?" is read from the database at most every
-  15 s and nothing is sent, so an ask the stdio server records is noticed without a restart. A wake, an
+  active hub (`openSharedAsks`) and that hub is online (the socket's test), through `createPacedPoll`:
+  every 5 s while one is unseen (unanswered, or answered and not yet delivered), 10, 20, 40 then 60 s
+  after failures, and 5 s after a pass the connection held back (`not_hub_origin`). While every open ask
+  is answered and seen (PR 3b) it reads every 30 s, to catch a changed answer or a close cheaply: the
+  paced poll still looks every 5 s, and `live()` is false until 30 s have passed since the last request.
+  The open asks' state (`none`, `unseen`, `seen`) is read from the database at most every 15 s, and
+  nothing is sent while there are none, so an ask the stdio server records is noticed without a restart. A wake, an
   unlock or the network coming back reads at once, as for the attention watch. The list's time
   (`listedAt`) is when the request was sent. Fail closed: a status other than 200, no marker, a body over
   256 KiB or not JSON, or one that is not `{ asks: [{ key, answered, revision }] }` (at most 1000, every key an

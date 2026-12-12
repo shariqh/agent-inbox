@@ -28,7 +28,7 @@ export function createSharedAsksWatch(options: {
   /** Main's own connection to this Mac's database (src/shared-local.ts openSharedLocal). */
   local: () => {
     joinedProject(project: string): { hub: string; hubProject: string } | null
-    hasOpenAsks(hub: string): boolean
+    openAsks(hub: string): 'none' | 'unseen' | 'seen'
     markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options?: { listedAt?: string }): unknown
     leaveProject(project: string): boolean
     leaveHub(pairing: string, hub: string): number

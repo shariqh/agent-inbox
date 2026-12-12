@@ -7,9 +7,11 @@
 // lives in electron/remote-connect.cjs), so main reads the hub's `GET /api/shared/asks` and applies it.
 //
 // When: only while an open ask belongs to a project joined to the active hub, and that hub is online (the
-// socket's test). Every 5 s, slower after failures (electron/poll-pace.cjs). Never because the hub view is
-// shown: the hub's attention watch is separate. An ask recorded by another process is noticed by reading
-// "any open asks?" from the database, at most every 15 s while there are none, and nothing is sent then.
+// socket's test). Every 5 s while one is unseen (unanswered, or answered and not yet delivered), slower after
+// failures (electron/poll-pace.cjs); every 30 s while all are answered and seen, for a changed answer or a
+// close (PR 3b). Never because the hub view is shown: the hub's attention watch is separate. An ask recorded by
+// another process is noticed by reading the open asks' state from the database, at most every 15 s, and
+// nothing is sent while there are none.
 //
 // Fail closed: a status other than 200, an answer without the hub's marker, a body over 256 KiB or one that
 // is not `{ asks: [{ key, answered, revision }] }` changes nothing. The list's time is when it was asked for, so an
@@ -34,6 +36,8 @@ const BODY_MAX = 256 * 1024
 const ASKS_MAX = 1000
 // how long "no open asks" is believed while there is nothing to poll for
 const IDLE_MS = 15_000
+// how often the list is read while every open ask is answered and seen
+const SEEN_MS = 30_000
 const FETCH_TIMEOUT_MS = 15_000
 // the keys of the hub's GET /api/shared/asks (src/store.ts listPersonAsks; src/shared-client.ts SHARED_ASK_KEY)
 const ASK_KEY = /^(?:item:[0-9A-Za-z-]{1,64}|row:[0-9A-Za-z-]{1,64}:[1-9][0-9]{0,9})$/
@@ -81,8 +85,10 @@ function createSharedAsksWatch(options) {
   const timers = { setTimeout: options.setTimeout ?? setTimeout, clearTimeout: options.clearTimeout ?? clearTimeout }
   let watched = null
   let stopped = false
-  // the last "any open asks?" answer, for one hub, and when it was read
+  // the last open asks' state for one hub ('none', 'unseen' or 'seen'), and when it was read
   let known = null
+  // when the list was last asked for, and of which hub
+  let listed = null
   // the last failure logged in a row of them, so a hub that stays out of reach logs once
   let lastLogged = null
   const ending = new AbortController()
@@ -118,28 +124,37 @@ function createSharedAsksWatch(options) {
     }
   }
 
-  /** Whether an open ask belongs to a project joined to `id`: read again once the last answer is 15 s old. */
+  /** The open asks' state of the projects joined to `id`: read again once the last answer is 15 s old. */
   function openAsks(id, fresh = false) {
     const t = clock()
-    if (!fresh && known !== null && known.hub === id && t - known.at < IDLE_MS && t >= known.at) return known.open
-    let open = false
+    if (!fresh && known !== null && known.hub === id && t - known.at < IDLE_MS && t >= known.at) return known.state
+    let state = 'none'
     try {
-      open = options.local().hasOpenAsks(id) === true
+      const read = options.local().openAsks(id)
+      if (read === 'unseen' || read === 'seen') state = read
     } catch {
       log(SHARED_ASKS_WORDS.database)
     }
-    known = { hub: id, open, at: t }
-    return open
+    known = { hub: id, state, at: t }
+    return state
   }
 
-  const live = (id) => !stopped && onlineHub(id) !== null && openAsks(id)
+  /** Online, with an unseen open ask, or only seen ones and the list last asked for 30 s ago or more. */
+  function live(id) {
+    if (stopped || onlineHub(id) === null) return false
+    const state = openAsks(id)
+    if (state !== 'seen') return state === 'unseen'
+    const since = listed !== null && listed.hub === id ? clock() - listed.at : Infinity
+    return !(since >= 0 && since < SEEN_MS)
+  }
 
   /** One read of the hub's list, applied: `{ ok }`, or `{ ok: false, held: true }` when nothing was sent. */
   async function pass(id) {
     const hub = stopped ? null : onlineHub(id)
     if (hub === null) return { ok: false, held: true }
     // the list's time: an ask recorded after this is never closed by it
-    const listedAt = new Date(clock()).toISOString()
+    listed = { hub: id, at: clock() }
+    const listedAt = new Date(listed.at).toISOString()
     let response
     try {
       response = await hub.connect.hubFetch()(`${hub.base}api/shared/asks`, { method: 'GET', timeoutMs: FETCH_TIMEOUT_MS, signal: ending.signal })

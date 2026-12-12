@@ -7,7 +7,7 @@ import BetterSqlite3 from 'better-sqlite3'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, orphanSharedAsks, recordSharedAsk,
+  answeredSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedAsks, openSharedLocal, orphanSharedAsks, recordSharedAsk,
   seeSharedAnswers, sharedAsk, sweepJoins,
 } from '../src/shared-local.js'
 import { SHARED_ASK_KEY } from '../src/shared-client.js'
@@ -145,10 +145,10 @@ describe('joined projects', () => {
     try {
       expect(local.joinedProject('garden')).toMatchObject({ hub: HUB, hubProject: 'garden-shared' })
       expect(local.joinedProject('pond')).toBeNull()
-      expect(local.hasOpenAsks(HUB)).toBe(false)
+      expect(local.openAsks(HUB)).toBe('none')
       recordSharedAsk(db, ITEM, 'garden', 's1')
       recordSharedAsk(db, ROW, 'shed', 's1')
-      expect(local.hasOpenAsks(HUB)).toBe(true)
+      expect(local.openAsks(HUB)).toBe('unseen')
       expect(local.markAsks(HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: false, revision: 0 }], { listedAt: new Date(Date.now() + 1_000).toISOString() }))
         .toEqual({ answered: 1, closed: 0 })
       expect(sharedAsk(db, ITEM)?.answered_at).toEqual(expect.any(String))
@@ -157,31 +157,39 @@ describe('joined projects', () => {
       expect(sharedAsk(db, ITEM)?.closed_at).toEqual(expect.any(String))
       expect(local.leaveHub(PAIRING, HUB)).toBe(1)
       expect(joinedProject(db, 'shed')).toBeNull()
-      expect(local.hasOpenAsks(HUB)).toBe(false)
+      expect(local.openAsks(HUB)).toBe('none')
     } finally {
       local.close()
     }
   })
 
   it('has open asks for a hub only while an open ask belongs to a project joined to that hub', () => {
-    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    expect(openSharedAsks(db, HUB)).toBe('none')
     joinProject(db, 'garden', HUB, 'studio', 'garden', PAIRING)
     joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
     // an ask of a project joined to another hub is that hub's
     recordSharedAsk(db, ITEM, 'shed', 's1')
-    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
-    expect(hasOpenSharedAsks(db, OTHER_HUB)).toBe(true)
+    expect(openSharedAsks(db, HUB)).toBe('none')
+    expect(openSharedAsks(db, OTHER_HUB)).toBe('unseen')
     // an ask of a project no longer joined counts for no hub
     recordSharedAsk(db, ROW, 'pond', 's1')
-    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    expect(openSharedAsks(db, HUB)).toBe('none')
     recordSharedAsk(db, 'item:22222222-2222-4333-8444-555555555555', 'garden', 's1')
-    expect(hasOpenSharedAsks(db, HUB)).toBe(true)
+    expect(openSharedAsks(db, HUB)).toBe('unseen')
     // a closed ask is not open
     markSharedAsks(db, HUB, [], { listedAt: new Date(Date.now() + 1_000).toISOString() })
-    expect(hasOpenSharedAsks(db, HUB)).toBe(false)
+    expect(openSharedAsks(db, HUB)).toBe('none')
+    // PR 3b, ruling 5: 'seen' once every open ask is answered and seen, 'unseen' while one is not
+    recordSharedAsk(db, 'item:33333333-2222-4333-8444-555555555555', 'garden', 's1')
+    markSharedAsks(db, HUB, [{ key: 'item:33333333-2222-4333-8444-555555555555', answered: true, revision: 1 }], { listedAt: new Date(Date.now() + 1_000).toISOString() })
+    expect(openSharedAsks(db, HUB)).toBe('unseen')
+    seeSharedAnswers(db, 's1', ['item:33333333-2222-4333-8444-555555555555'])
+    expect(openSharedAsks(db, HUB)).toBe('seen')
+    recordSharedAsk(db, 'item:44444444-2222-4333-8444-555555555555', 'garden', 's1')
+    expect(openSharedAsks(db, HUB)).toBe('unseen')
     // a value that is not a hub id has none
-    expect(hasOpenSharedAsks(db, 'studio')).toBe(false)
-    expect(hasOpenSharedAsks(db, 42 as unknown as string)).toBe(false)
+    expect(openSharedAsks(db, 'studio')).toBe('none')
+    expect(openSharedAsks(db, 42 as unknown as string)).toBe('none')
   })
 })
 

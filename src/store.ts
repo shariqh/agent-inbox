@@ -6879,10 +6879,15 @@ export function applySharedAsks(
   }).immediate()
 }
 
-/** Whether an open ask belongs to a project joined to hub `hub`: the app reads the hub's list only while one does. */
-export function hubHasOpenSharedAsks(db: Database.Database, hub: string): boolean {
-  return db.prepare(`SELECT 1 FROM shared_asks a JOIN joined_projects j ON j.project = a.project
-                      WHERE j.hub = ? AND a.closed_at IS NULL LIMIT 1`).get(hub) !== undefined
+/**
+ * The open asks of the projects joined to hub `hub`: 'none', 'unseen' while one is not yet seen (unanswered,
+ * or answered and not delivered), or 'seen' when every one is answered and seen. The app reads the hub's list
+ * quickly while one is unseen, slowly while all are seen, and not at all while there are none (PR 3b).
+ */
+export function hubSharedAskState(db: Database.Database, hub: string): 'none' | 'unseen' | 'seen' {
+  const row = db.prepare(`SELECT COUNT(*) AS open, COALESCE(SUM(a.seen_at IS NULL), 0) AS unseen FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                           WHERE j.hub = ? AND a.closed_at IS NULL`).get(hub) as { open: number; unseen: number }
+  return row.open === 0 ? 'none' : row.unseen > 0 ? 'unseen' : 'seen'
 }
 
 export interface SharedAskRow {

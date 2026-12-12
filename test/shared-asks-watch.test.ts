@@ -73,9 +73,9 @@ function make(options: Record<string, unknown> = {}) {
     connect: () => fakeConnect,
     local: () => ({
       ...local,
-      hasOpenAsks: (hub: string) => {
+      openAsks: (hub: string) => {
         openReads += 1
-        return local.hasOpenAsks(hub)
+        return local.openAsks(hub)
       },
     }),
     log: (line: string) => lines.push(line),
@@ -192,6 +192,33 @@ describe('reading the hub\'s list', () => {
     // one line for the row of failures, not one per pass
     expect(lines).toEqual([SHARED_ASKS_WORDS.unreachable])
     expect(sharedAsk(db, A)).toMatchObject({ answered_at: null, closed_at: null })
+  })
+
+  // PR 3b, ruling 5: answered and seen asks stay open until the agent acts; they are read slowly, for a
+  // changed answer or a close, and quickly again as soon as one is unseen
+  it('reads every 30 s while every open ask is answered and seen, and every 5 s again once one is not', async () => {
+    record(A)
+    seeSharedAnswers(db, 's1', [A])
+    answers.push(list([A, true]), list([A, true]), list([A, true]), list([A, true, 2]), list([A, true, 2]))
+    make().sync(connection)
+    await advance(30_000 + 30_000 + 30_000 + 5_000)
+    expect(gaps()).toEqual([30_000, 30_000, 30_000, 5_000])
+    // the changed answer is unseen: read every 5 s until the agent sees it
+    expect(sharedAsk(db, A)?.seen_at).toBeNull()
+  })
+
+  it('a new ask recorded while the others are seen is read within 20 s, then every 5 s', async () => {
+    record(A)
+    seeSharedAnswers(db, 's1', [A])
+    answers.push(list([A, true]), list([A, true], [B, false]), list([A, true], [B, false]))
+    make().sync(connection)
+    await advance(1_000)
+    const asked = clock.t
+    record(B, 'garden', 0)
+    await advance(20_000)
+    expect(sent).toHaveLength(3)
+    expect(sent[1]!.at - asked).toBeLessThanOrEqual(20_000)
+    expect(gaps()[1]).toBe(5_000)
   })
 
   it('holds a pass the connection refuses while it checks the hub again: 5 s later, not a failure', async () => {

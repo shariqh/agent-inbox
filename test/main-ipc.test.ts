@@ -868,7 +868,8 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     // #669: when the kick is done the hub's watch is read at once if the hub is live (no connection change
     // fires when the state was and stays online, so a backed-off watch would wait out its 60 s)
     // shared project (task 3.3): and so is the shared project's wake mirror, by its own pace
-    expect(startRemote).toMatch(/const kick = \(\) => \{\s*Promise\.resolve\(remoteConnect\?\.kick\(\)\)\.then\(\(\) => \{\s*readHubNow\(\)\s*sharedAsksWatch\?\.now\(\)\s*\}, \(\) => \{\}\)\s*\}/)
+    // (final review of PR 3, finding 6: even when the hub's own read throws)
+    expect(startRemote).toMatch(/const kick = \(\) => \{\s*Promise\.resolve\(remoteConnect\?\.kick\(\)\)\.then\(\(\) => \{[^]*?try \{\s*readHubNow\(\)\s*\} catch \{[^}]*\}\s*sharedAsksWatch\?\.now\(\)\s*\}, \(\) => \{\}\)\s*\}/)
     expect(main).toMatch(/function readHubNow\(\) \{\s*if \(hubAttention !== null && hubAttentionLive\(\)\) hubAttention\.pace\.now\(\)\s*\}/)
     expect(startRemote).toContain("powerMonitor.on('resume', woke)")
     expect(startRemote).toContain("powerMonitor.on('unlock-screen', woke)")

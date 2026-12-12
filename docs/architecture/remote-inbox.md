@@ -506,9 +506,11 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
   joins go and their open asks close. So does a connect that replaces the stored hub with another (the
   file holds one hub, so the old one is forgotten): the stored hub's id is read before the connect, and
-  once it succeeds with a different id, `onForget(old id)` runs, after the file write as on a forget. The
-  joins are never re-pointed to the new hub. A connect that fails or keeps the same id, switching to This
-  Mac's Inbox, and losing the link leave every join as it is.
+  once it succeeds with a different id, `onForget(old id)` runs, after the file write as on a forget. A
+  connect that fails after its write (the new hub forgotten or changed during its probe) is decided by the
+  file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
+  forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
+  keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
 
 ## Status, loopback only
 

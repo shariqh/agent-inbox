@@ -1150,14 +1150,31 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
   owned(CONNECT_CHANNELS.connect, connectInput, async (controller, input) => {
     const before = await storedHubId(controller)
     const result = await controller.connect(input)
-    if (before !== null && result?.ok === true && typeof result.id === 'string' && result.id !== before) forgot(before)
+    if (before === null) return result
+    if (result?.ok === true && typeof result.id === 'string' && result.id !== before) {
+      forgot(before)
+      return result
+    }
+    // a connect may fail after its file write (the new hub forgotten or changed during its probe): the file
+    // decides. Another hub stored there replaced this one; a file that cannot be read forgets nothing
+    const after = await fileHubId(controller)
+    if (after !== null && after !== before) forgot(before)
     return result
   })
-  // the active hub's id before a connect: the file's, else the connection's
-  async function storedHubId(controller) {
+  // the stored active hub's id, or null when there is none or the file cannot be read
+  async function fileHubId(controller) {
     try {
       const stored = await controller.storedHub?.()
-      if (typeof stored?.id === 'string' && HUB_ID.test(stored.id)) return stored.id
+      return typeof stored?.id === 'string' && HUB_ID.test(stored.id) ? stored.id : null
+    } catch {
+      return null
+    }
+  }
+  // the active hub's id before a connect: the file's, else the connection's
+  async function storedHubId(controller) {
+    const stored = await fileHubId(controller)
+    if (stored !== null) return stored
+    try {
       const current = controller.connection?.()
       return current?.mode === 'hub' && typeof current.id === 'string' && HUB_ID.test(current.id) ? current.id : null
     } catch {

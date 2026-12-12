@@ -2648,6 +2648,25 @@ describe('registerHubIpc', () => {
     }
   })
 
+  it('a connect that wrote the new hub and then failed still leaves the old hub’s joins; an unreadable file forgets nothing', async () => {
+    // the controller replaced the file, then answered ok:false ('forgotten' or 'changed') after its probe
+    for (const [after, expected] of [[{ id: 'e5f6a7b8' }, ['a1b2c3d4']], [null, []]] as const) {
+      const forgotten: string[] = []
+      let written = false
+      const fake = {
+        storedHub: async () => (written ? after : { id: 'a1b2c3d4' }),
+        connection: () => ({ mode: 'hub', id: written ? 'e5f6a7b8' : 'a1b2c3d4', state: 'online' }),
+        connect: async () => {
+          written = true
+          return { ok: false, reason: 'forgotten' }
+        },
+      }
+      const f = ipcWorld({ connect: fake as never, onForget: (id) => { forgotten.push(id) } })
+      expect(await f.call(CONNECT_CHANNELS.connect, f.local, { address: HOST, code: '7K3QX-9M2PD', replace: true })).toEqual({ ok: false, reason: 'forgotten' })
+      expect(forgotten).toEqual(expected)
+    }
+  })
+
   it('a connect that fails, or names the same hub again, leaves every join alone', async () => {
     const forgotten: string[] = []
     // the real controller: a second connect without replace is refused before anything is written

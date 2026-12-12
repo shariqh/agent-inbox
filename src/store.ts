@@ -919,11 +919,41 @@ function runMigrations(db: Database.Database): void {
   ensureColumn(db, 'launches', 'chat_id', 'TEXT')
   migrateOptionalBudgets(db)
   migratePeople(db)
+  migrateSharedJoins(db)
   // #586 phase 2 — one chat, one launch: at most one running, parked, or stopped-with-its-session
   // launch per chat. A row with no chat_id is never in it, so no older driver's write can hit it.
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_launches_chat ON launches(chat_id) WHERE ${CHAT_HELD}`)
   // issue #297 — keep this last: its triggers name the columns added above
   migrateSnapshotDomains(db)
+}
+
+// Shared project, the friend's Mac — which of this Mac's projects is joined to a project on another
+// Mac's Inbox (`hub` is the connection's id for that Mac, electron/remote-connect.cjs), and the wake
+// mirror of the questions and blocked steps its agents made there: one row per ask, keyed by the
+// hub's `/api/shared/asks` key, answered and closed as the app reads that list, seen when an agent's
+// `pending` delivers it. Older processes never name these tables. Nothing here is a snapshot domain:
+// no viewer route reads them, only the stdio server, the hooks and Electron main.
+function migrateSharedJoins(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS joined_projects (
+      project TEXT PRIMARY KEY,
+      hub TEXT NOT NULL,
+      hub_label TEXT NOT NULL,
+      hub_project TEXT NOT NULL,
+      joined_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_joined_projects_hub ON joined_projects(hub);
+    CREATE TABLE IF NOT EXISTS shared_asks (
+      key TEXT PRIMARY KEY,
+      project TEXT NOT NULL,
+      session TEXT NOT NULL,
+      asked_at TEXT NOT NULL,
+      answered_at TEXT,
+      seen_at TEXT,
+      closed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_shared_asks_open ON shared_asks(project) WHERE closed_at IS NULL;
+  `)
 }
 
 // Shared project — who is who. `people` holds each other person who writes into this
@@ -6758,6 +6788,74 @@ export function listLinkTargets(db: Database.Database): LinkTarget[] {
 export function pruneSourceLinks(db: Database.Database, opts: { nowMs?: number } = {}): void {
   const cutoff = new Date((opts.nowMs ?? Date.now()) - LINK_TTL_DAYS * 24 * 60 * 60000).toISOString()
   db.prepare(`DELETE FROM source_links_by_head WHERE checked_at < ?`).run(cutoff)
+}
+
+// ── a joined project on the friend's Mac (shared project, PR 3) ────────────────
+// The SQL of src/shared-local.ts, which checks every value before it reaches these.
+
+export interface JoinedProjectRow { project: string; hub: string; hub_label: string; hub_project: string; joined_at: string }
+
+/** Joins `project` to `hubProject` on hub `hub`, replacing an earlier join of the same project. */
+export function putJoinedProject(db: Database.Database, row: JoinedProjectRow): void {
+  db.prepare(`INSERT INTO joined_projects (project, hub, hub_label, hub_project, joined_at)
+              VALUES (@project, @hub, @hub_label, @hub_project, @joined_at)
+              ON CONFLICT(project) DO UPDATE SET hub = excluded.hub, hub_label = excluded.hub_label,
+                hub_project = excluded.hub_project, joined_at = excluded.joined_at`).run(row)
+}
+
+export function getJoinedProject(db: Database.Database, project: string): JoinedProjectRow | null {
+  return (db.prepare(`SELECT project, hub, hub_label, hub_project, joined_at FROM joined_projects WHERE project = ?`).get(project) as JoinedProjectRow | undefined) ?? null
+}
+
+/** Drops the joins of `projects` (one project) or of hub `hub`, and closes their open asks; the number of joins dropped. */
+export function dropJoinedProjects(db: Database.Database, by: { project: string } | { hub: string }, now: string): number {
+  const where = 'project' in by ? 'project = @key' : 'hub = @key'
+  const key = 'project' in by ? by.project : by.hub
+  return db.transaction((): number => {
+    db.prepare(`UPDATE shared_asks SET closed_at = @now
+                 WHERE closed_at IS NULL AND project IN (SELECT project FROM joined_projects WHERE ${where})`).run({ key, now })
+    return db.prepare(`DELETE FROM joined_projects WHERE ${where}`).run({ key }).changes
+  }).immediate()
+}
+
+/** Records an ask made on the hub; false when its key is already recorded. */
+export function insertSharedAsk(db: Database.Database, key: string, project: string, session: string, now: string): boolean {
+  return db.prepare(`INSERT OR IGNORE INTO shared_asks (key, project, session, asked_at) VALUES (?, ?, ?, ?)`).run(key, project, session, now).changes === 1
+}
+
+/**
+ * The hub's list of a person's open asks, applied to the open asks of the projects joined to `hub`:
+ * a listed answer is marked answered once, and an ask the list leaves out is closed, unless it was
+ * recorded at or after `listedAt` (the list was read before it existed).
+ */
+export function applySharedAsks(db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, listedAt: string, now: string): { answered: number; closed: number } {
+  const listed = new Map(asks.map((ask) => [ask.key, ask.answered]))
+  return db.transaction(() => {
+    const open = db.prepare(`SELECT a.key, a.asked_at, a.answered_at FROM shared_asks a JOIN joined_projects j ON j.project = a.project
+                              WHERE j.hub = ? AND a.closed_at IS NULL`).all(hub) as Array<{ key: string; asked_at: string; answered_at: string | null }>
+    const answer = db.prepare(`UPDATE shared_asks SET answered_at = ? WHERE key = ? AND closed_at IS NULL AND answered_at IS NULL`)
+    const close = db.prepare(`UPDATE shared_asks SET closed_at = ? WHERE key = ? AND closed_at IS NULL AND asked_at < ?`)
+    let answered = 0
+    let closed = 0
+    for (const ask of open) {
+      const state = listed.get(ask.key)
+      if (state === true && ask.answered_at === null) answered += answer.run(now, ask.key).changes
+      else if (state === undefined) closed += close.run(now, ask.key, listedAt).changes
+    }
+    return { answered, closed }
+  }).immediate()
+}
+
+/** The answered, unseen, open asks of `project`, marked seen in the same transaction. */
+export function takeAnsweredSharedAsks(db: Database.Database, project: string, now: string): Array<{ key: string; session: string }> {
+  return db.transaction(() => {
+    const rows = db.prepare(`SELECT key, session FROM shared_asks
+                              WHERE project = ? AND answered_at IS NOT NULL AND seen_at IS NULL AND closed_at IS NULL
+                              ORDER BY asked_at, key`).all(project) as Array<{ key: string; session: string }>
+    const seen = db.prepare(`UPDATE shared_asks SET seen_at = ? WHERE key = ?`)
+    for (const row of rows) seen.run(now, row.key)
+    return rows
+  }).immediate()
 }
 
 // ── GitHub issue snapshots: the sub-issue cache (issue #103, PR1a) ──────────

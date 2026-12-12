@@ -22,6 +22,7 @@ import {
   acknowledgeHandoff, adoptChatRequests, closeRequest, dropOrphanRequest, fileRequest, markAcksDelivered, openAgentRequest, openPromptRequest,
   updateRequest, chooseSharedProjects, recordSharedCards,
 } from '../src/store.js'
+import { joinProject, recordSharedAsk } from '../src/shared-local.js'
 import { SNAPSHOT_SOURCES, createViewer } from '../src/viewer.js'
 import { snapshot } from './issue-fixtures.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -41,12 +42,14 @@ const UNREAD: Record<string, string> = {
   hook_watch_claims: "the Claude hook watcher's leases (#253)",
   issue_refresh_claims: "the issue poller's leases (#103 PR1b): listIssueSnapshots never reads them",
   item_reply_intents: "replyItem's replay ledger (#322)",
+  joined_projects: "the friend's Mac's joins to another Mac's shared project (PR 3): the stdio server and Electron main read them fresh, no page does",
   launch_asks: "which launch filed each @sessions approval (#412 step 3): its driver and Electron main read it, never a page",
   people: "who is who in a shared project, and the owner's name: no snapshot reads it yet",
   shared_copies: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_links: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_location: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   source_links: 'the pre-#157 PR cache, kept only for older processes; nothing in this build reads it',
+  shared_asks: "the friend's Mac's wake mirror of its asks on the hub (PR 3): hooks, watchers and Electron main read it fresh, no page does",
   snapshot_domains: 'the domain versions themselves',
   sqlite_sequence: "SQLite's AUTOINCREMENT counter for activity_spans",
 }
@@ -282,6 +285,9 @@ function seed(db: Hub): Fixture {
   tick()
   acknowledgeHandoff(db, db.prepare(`SELECT item FROM requests WHERE id = ?`).pluck().get(acked) as string)
   markAcksDelivered(db, 'mcp-1')
+  // the shared project's PR 3, on the friend's Mac: a join to another Mac's project, and an ask made there
+  joinProject(db, 'alpha', 'a1b2c3d4', 'studio', 'garden')
+  recordSharedAsk(db, 'item:shared-1', 'alpha', 'mcp-1')
 
   const release = getBoard(db, 'alpha', 'Release')!
   return {

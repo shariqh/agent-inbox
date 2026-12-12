@@ -1,0 +1,132 @@
+// A joined project on the friend's Mac (shared project, PR 3): which of this Mac's projects is joined
+// to a project on another Mac's Inbox, and the wake mirror of the asks its agents made there.
+// Real temp SQLite through openDb(); fixtures are the project "garden" and the hub "studio".
+import { join } from 'node:path'
+import type Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk, takeAnsweredShared,
+} from '../src/shared-local.js'
+import { openDb } from '../src/store.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+const HUB = 'a1b2c3d4'
+const OTHER_HUB = 'e5f6a7b8'
+const ITEM = 'item:11111111-2222-4333-8444-555555555555'
+const ROW = 'row:r_1:2'
+
+let db: Database.Database
+let dbPath: string
+
+beforeEach(() => {
+  dbPath = join(scratchDir('ai-'), 'inbox.db')
+  db = openDb(dbPath)
+})
+afterEach(() => {
+  db.close()
+  removeScratchDirs()
+})
+
+const openAsks = () => db.prepare(`SELECT key, answered_at, seen_at, closed_at FROM shared_asks ORDER BY key`).all() as Array<Record<string, string | null>>
+
+describe('joined projects', () => {
+  it('joins, reads back and leaves a project', () => {
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinProject(db, 'garden', HUB, 'studio', 'garden-shared')).toBe(true)
+    const joined = joinedProject(db, 'garden')
+    expect(joined).toMatchObject({ project: 'garden', hub: HUB, hubLabel: 'studio', hubProject: 'garden-shared' })
+    expect(typeof joined?.joinedAt).toBe('string')
+    expect(leaveProject(db, 'garden')).toBe(true)
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(leaveProject(db, 'garden')).toBe(false)
+  })
+
+  it('refuses a reserved project, a bad hub id and an empty or control-character name', () => {
+    expect(joinProject(db, '@sessions', HUB, 'studio', 'garden')).toBe(false)
+    expect(joinProject(db, 'garden', HUB, 'studio', '@relay')).toBe(false)
+    expect(joinProject(db, 'garden', 'not-a-hub', 'studio', 'garden')).toBe(false)
+    expect(joinProject(db, '', HUB, 'studio', 'garden')).toBe(false)
+    expect(joinProject(db, 'garden', HUB, 'stu\ndio', 'garden')).toBe(false)
+    expect(joinProject(db, 'garden', HUB, 'studio', 'x'.repeat(255))).toBe(false)
+    expect(joinedProject(db, 'garden')).toBeNull()
+    expect(joinedProject(db, '@sessions')).toBeNull()
+  })
+
+  it('leaving a project closes its open asks; leaving a hub drops its joins and closes theirs only', () => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+    joinProject(db, 'shed', HUB, 'studio', 'shed')
+    joinProject(db, 'pond', OTHER_HUB, 'laptop', 'pond')
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    recordSharedAsk(db, ROW, 'shed', 's1')
+    recordSharedAsk(db, 'item:pond-1', 'pond', 's2')
+    leaveProject(db, 'garden')
+    expect(openAsks().find((a) => a.key === ITEM)?.closed_at).toEqual(expect.any(String))
+    expect(openAsks().find((a) => a.key === ROW)?.closed_at).toBeNull()
+    expect(leaveHub(db, HUB)).toBe(1)
+    expect(joinedProject(db, 'shed')).toBeNull()
+    expect(openAsks().find((a) => a.key === ROW)?.closed_at).toEqual(expect.any(String))
+    expect(joinedProject(db, 'pond')).not.toBeNull()
+    expect(openAsks().find((a) => a.key === 'item:pond-1')?.closed_at).toBeNull()
+  })
+
+  it('opens its own connection for Electron main, which reads joins only', () => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden-shared')
+    const local = openSharedLocal(dbPath)
+    try {
+      expect(local.joinedProject('garden')).toMatchObject({ hub: HUB, hubProject: 'garden-shared' })
+      expect(local.joinedProject('shed')).toBeNull()
+    } finally {
+      local.close()
+    }
+  })
+})
+
+describe('the wake mirror of asks made on the hub', () => {
+  beforeEach(() => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden')
+  })
+
+  it('records an ask once; a repeat changes nothing', () => {
+    expect(recordSharedAsk(db, ITEM, 'garden', 's1')).toBe(true)
+    expect(recordSharedAsk(db, ITEM, 'garden', 's2')).toBe(false)
+    expect(db.prepare(`SELECT session FROM shared_asks WHERE key = ?`).get(ITEM)).toEqual({ session: 's1' })
+    expect(recordSharedAsk(db, '', 'garden', 's1')).toBe(false)
+    expect(recordSharedAsk(db, ROW, 'garden', '')).toBe(false)
+  })
+
+  it('marks listed answers, closes asks the hub no longer lists, and leaves an ask newer than the list', () => {
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    recordSharedAsk(db, ROW, 'garden', 's1')
+    const listedAt = new Date(Date.now() + 1000).toISOString()
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt })).toEqual({ answered: 1, closed: 1 })
+    const [item, row] = [openAsks().find((a) => a.key === ITEM)!, openAsks().find((a) => a.key === ROW)!]
+    expect(item.answered_at).toEqual(expect.any(String))
+    expect(item.closed_at).toBeNull()
+    expect(row.closed_at).toEqual(expect.any(String))
+    // an answer already marked is not marked again
+    expect(markSharedAsks(db, HUB, [{ key: ITEM, answered: true }], { listedAt })).toEqual({ answered: 0, closed: 0 })
+    // an ask recorded after the list was read is not closed by that list
+    recordSharedAsk(db, 'item:new', 'garden', 's1')
+    expect(markSharedAsks(db, HUB, [], { listedAt: '2000-01-01T00:00:00.000Z' })).toEqual({ answered: 0, closed: 0 })
+    // another hub's list touches nothing here
+    expect(markSharedAsks(db, OTHER_HUB, [], {})).toEqual({ answered: 0, closed: 0 })
+    expect(openAsks().find((a) => a.key === 'item:new')?.closed_at).toBeNull()
+  })
+
+  it('takes answered, unseen asks once, for one project', () => {
+    joinProject(db, 'shed', HUB, 'studio', 'shed')
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    recordSharedAsk(db, ROW, 'shed', 's2')
+    markSharedAsks(db, HUB, [{ key: ITEM, answered: true }, { key: ROW, answered: true }], { listedAt: new Date(Date.now() + 1000).toISOString() })
+    expect(takeAnsweredShared(db, 'garden')).toEqual([{ key: ITEM, session: 's1' }])
+    expect(takeAnsweredShared(db, 'garden')).toEqual([])
+    expect(takeAnsweredShared(db, 'shed')).toEqual([{ key: ROW, session: 's2' }])
+  })
+
+  it('ignores a list that is not one of { key, answered }', () => {
+    recordSharedAsk(db, ITEM, 'garden', 's1')
+    expect(markSharedAsks(db, HUB, 'nope' as never, {})).toEqual({ answered: 0, closed: 0 })
+    expect(markSharedAsks(db, HUB, [{ key: 5, answered: 'yes' }] as never, {})).toEqual({ answered: 0, closed: 0 })
+    expect(openAsks()[0]?.closed_at).toBeNull()
+  })
+})

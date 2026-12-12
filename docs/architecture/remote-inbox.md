@@ -51,7 +51,10 @@ paths:
   - "electron/shared-vault.cjs"
   - "public/shared-*.js"
   - "test/remote-guest*.test.ts"
-applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts"
+  - "electron/shared-socket.cjs"
+  - "test/shared-socket.test.ts"
+  - "test/shared-local.test.ts"
+applyTo: "src/viewer-remote.ts,src/remote-pair.ts,test/viewer-remote.test.ts,test/remote-routes.test.ts,test/remote-setting.test.ts,test/remote-pair.test.ts,electron/remote-*.cjs,test/serve-state.test.ts,test/remote-entry-settings.test.ts,test/remote-entry-restart.test.ts,test/remote-connect.test.ts,electron/hub-view.cjs,electron/remote-offline.*,test/hub-view.test.ts,test/remote-preload.test.ts,test/remote-offline.test.ts,test/main-ipc.test.ts,test/remote-entry-ipc.test.ts,test/remote-words.test.ts,public/remote-settings.js,public/remote-words.js,test/dom/settings-remote.test.ts,public/connect-settings.js,public/hub-strip.js,public/hub-mode.js,test/dom/settings-connect.test.ts,test/dom/hub-strip.test.ts,test/dom/hub-strip-keys.test.ts,test/dom/hub-strip-deck-keys.test.ts,test/dom/hub-mode.test.ts,electron/attention-watch.cjs,test/attention-watch.test.ts,electron/desk-open.cjs,test/desk-open.test.ts,public/desk-open.js,test/dom/desk-open.test.ts,src/remote-update.ts,test/remote-update.test.ts,test/remote-update-link.test.ts,electron/hub-update.cjs,test/hub-update.test.ts,src/remote-file.ts,test/remote-file.test.ts,electron/hub-files.cjs,test/hub-files.test.ts,public/hub-files.js,test/dom/hub-files.test.ts,src/shared-*.ts,electron/shared-vault.cjs,public/shared-*.js,test/remote-guest*.test.ts,electron/shared-socket.cjs,test/shared-socket.test.ts,test/shared-local.test.ts"
 ---
 
 # Remote entry: one Inbox from every device (#617)
@@ -434,6 +437,50 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   projects.
 - **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
+
+## The friend's Mac: a socket for its own agents (shared project, PR 3, dormant)
+
+An agent's stdio server on the friend's Mac cannot reach the hub: the device secret lives only in main's
+memory (`electron/remote-connect.cjs`). So main listens on a Unix socket, `shared.sock` beside the
+database (`join(dirname(dbPath), 'shared.sock')`), and forwards each call through the connection's hub
+fetch (`electron/shared-socket.cjs`, started by `startSharedSocket()` right after `startRemoteConnect`,
+macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen is PR 4), so every call is
+`not_joined`.
+
+- **The store.** `joined_projects` (this Mac's project, the hub's connection id, its label and the hub's
+  project) and `shared_asks` (the wake mirror: one row per question or blocked step its agents made on
+  the hub, keyed by the hub's `/api/shared/asks` key, with answered, seen and closed stamps) are in
+  `src/store.ts`; `src/shared-local.ts` checks every value and is what the stdio server and main call
+  (main loads it from `dist/`, as it does `relay-ops`). It is in the stdio graph and imports only the
+  store and `public/reserved-projects.js`. Neither table is a snapshot domain: no page reads them.
+  `markSharedAsks` closes an ask the hub no longer lists only when it was recorded before the list was
+  asked for (`listedAt`), so a poll never closes an ask made while it ran.
+- **Who may connect.** Only this user's processes. Before binding: the path is under 104 bytes, the folder
+  (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
+  whatever is at the path is either nothing or this user's socket that no app answers on (a one-second
+  probe), which is then removed. A regular file, a symlink, another user's socket and a live socket are
+  left alone. Each refusal logs one fixed line (`SHARED_SOCKET_WORDS`) and nothing starts. The bind runs
+  under `umask(0o077)`, so the socket is never group- or other-accessible, then it is set to 0600 and
+  checked by `lstat` to be the same socket, this user's, at 0600 (macOS cannot `lchmod` a socket). The
+  path is never read with `stat`.
+- **The protocol.** One JSON line in, one out, at most 256 KiB each way, 25 seconds for the connection,
+  at most 16 connections at once. The answer goes out at the latest a second before the time runs out;
+  then this side ends, whatever else comes is dropped, and the connection is closed two seconds later.
+  The line is `{ call, tool, project, args, caller }` with this Mac's project; main checks only that it
+  is an object with a UUID `call` and a project, swaps the project for the join's `hub_project`, and posts
+  the rest unchanged to `/api/shared/call` with `Origin` and `Content-Type`, `timeoutMs: 20_000` and the
+  connection's deadline as the signal. It adds no identity: the hub takes the person from the pairing.
+- **Answers.** `not_joined`; `hub_not_connected` unless the join's hub is the connection's active hub and
+  `online`; `bad_request` for a line that is not a call or is too long; `unavailable` when the join cannot
+  be read. A network error or timeout is sent once more with the same `call` (the hub replays a call id it
+  already answered); both failing is `unreachable`, whose words say the call may or may not have reached
+  the other Mac and to read with `pending` or `board_get` first. A response is never sent again. A 200
+  with the hub's marker and `{ ok: true, result }` passes as `{ ok: true, result }`; a 403 or 409 with
+  the marker and the route's `{ ok: false, reason, message }` passes through as it is; any other 403 (the
+  gate's bare one: an older hub, or this Mac no longer paired) is `refused`, whose words say the other
+  Mac may need a newer Agent Inbox or no longer shares the project; anything else (another status, no
+  marker, a body over 256 KiB or not JSON, a redirect) is `bad_answer`. Every refusal the app makes
+  itself carries fixed words in `message`.
 
 ## Status, loopback only
 

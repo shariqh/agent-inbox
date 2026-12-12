@@ -142,24 +142,28 @@ describe('Electron keeps browser storage through a quit', () => {
   const willQuit = main.slice(start + OPEN.length, main.indexOf('\n})', start))
 
   // #617 PR 3b: the hub page's drafts live in the hub view's own partition, written the same way
+  // the shared project's PR 3: the socket for this Mac's own agents closes there too, and its file goes
   function quit(ready: boolean, hubView: { flush: () => void } | null = null) {
     const flushStorageData = vi.fn()
     const dispose = vi.fn()
-    new Function('app', 'session', 'updateController', 'spawnedViewer', 'hubView', willQuit)(
+    const stopSharedSocket = vi.fn()
+    new Function('app', 'session', 'updateController', 'spawnedViewer', 'hubView', 'stopSharedSocket', willQuit)(
       { isReady: () => ready },
       { defaultSession: { flushStorageData } },
       { dispose },
       null,
       hubView,
+      stopSharedSocket,
     )
-    return { flushStorageData, dispose }
+    return { flushStorageData, dispose, stopSharedSocket }
   }
 
   it('commits DOM storage to disk on every quit, update restarts included', () => {
     expect(start).toBeGreaterThan(-1)
-    const { flushStorageData, dispose } = quit(true)
+    const { flushStorageData, dispose, stopSharedSocket } = quit(true)
     expect(flushStorageData).toHaveBeenCalledExactlyOnceWith()
     expect(dispose).toHaveBeenCalledOnce()
+    expect(stopSharedSocket).toHaveBeenCalledOnce()
     const flush = vi.fn()
     quit(true, { flush })
     expect(flush).toHaveBeenCalledExactlyOnceWith()

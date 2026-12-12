@@ -50,6 +50,7 @@ const { createDeskOpen, deskConfirmation } = require('./desk-open.cjs')
 const { createHubUpdate } = require('./hub-update.cjs')
 const { createHubShared } = require('./hub-shared.cjs')
 const { createHubFiles, scheduleCopySweep } = require('./hub-files.cjs')
+const { createSharedSocket } = require('./shared-socket.cjs')
 const { MANUAL_RELEASES_URL, createUpdateController, reviewReleaseOffered } = require('./update-controller.cjs')
 const { createUpdateDownloader } = require('./update-download.cjs')
 const { createInstallAttemptStore } = require('./update-install.cjs')
@@ -1142,6 +1143,45 @@ function startRemoteConnect(win) {
   remoteConnect.start()
 }
 
+// ── a shared project: this Mac's own agents reach the hub (shared project, PR 3) ─────────────
+// An agent's stdio server cannot reach the hub (the device secret lives only in remoteConnect, in this
+// process), so main listens on shared.sock beside the database and forwards its calls through the
+// connection's hub fetch (electron/shared-socket.cjs). macOS only, beside startRemoteConnect. The joins
+// are read on main's own connection to the database (src/shared-local.ts, required from dist/ only when
+// first needed, as relay-ops is). Nothing writes a join yet, so every call is refused as not joined.
+let sharedSocket = null
+let sharedLocal = null
+
+function sharedLocalOps() {
+  if (sharedLocal === null) {
+    const { openSharedLocal } = require('../dist/shared-local.js')
+    sharedLocal = openSharedLocal(launchHubPath())
+  }
+  return sharedLocal
+}
+
+function startSharedSocket() {
+  if (process.platform !== 'darwin' || remoteConnect === null || sharedSocket !== null) return
+  sharedSocket = createSharedSocket({
+    socketPath: path.join(path.dirname(launchHubPath()), 'shared.sock'),
+    connect: () => remoteConnect,
+    joined: (project) => sharedLocalOps().joinedProject(project),
+    log: (line) => console.log(`[agent-inbox] ${line}`),
+  })
+  sharedSocket.start().catch(() => {})
+}
+
+function stopSharedSocket() {
+  sharedSocket?.stop()
+  try {
+    sharedLocal?.close()
+  } catch {
+    // already closed
+  }
+  sharedLocal = null
+}
+// ── end of a shared project's socket ─────────────────────────────────────────
+
 // #617 PR 4a: the connected hub's attention watch, { id, base, count, watch, pace }, or null. One per hub:
 // made when the connection first names that hub, dropped (its count and what it announced with it)
 // when the hub changes or the mode returns to local. It survives the hub's offline stretches, so asks
@@ -1887,6 +1927,8 @@ app.whenReady().then(async () => {
   startRemoteEntry()
   // #617 PR 3b: another Mac's Inbox, when one is connected (macOS only)
   startRemoteConnect(win)
+  // the shared project's socket for this Mac's own agents (macOS only, needs the connection above)
+  startSharedSocket()
   // remote access through a relay, when it is on (the owned viewer only)
   startRelay()
   // #645: copies of a hub's files are swept soon after start and hourly (macOS only), whether or not a
@@ -1960,6 +2002,8 @@ app.on('will-quit', () => {
   if (app.isReady()) session.defaultSession.flushStorageData()
   // and the hub page's, in its own partition (#617 PR 3b)
   hubView?.flush()
+  // the shared project's socket closes, and its file goes
+  stopSharedSocket()
   updateController?.dispose()
   if (spawnedViewer && spawnedViewer.exitCode === null) {
     spawnedViewer.kill()

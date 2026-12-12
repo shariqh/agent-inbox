@@ -1,0 +1,91 @@
+// A joined project on the friend's Mac (shared project, PR 3;
+// docs/superpowers/specs/2026-12-10-shared-project-design.md, "The friend's agents reach the project").
+// One of this Mac's projects may be joined to a project on another Mac's Inbox (the hub). Its agents'
+// questions and plans then live on the hub, and this Mac keeps two things: the join, and a wake mirror
+// of the asks its agents made there, so the hooks and watchers here can wake a session when the hub
+// answers.
+//
+// Read by Electron main (from dist/, as src/relay-ops.ts is: the socket in electron/shared-socket.cjs
+// looks joins up) and by the stdio MCP server, so it imports only the store and the pure reserved-name
+// list: no network, nothing viewer-only. Every value is checked here; the SQL is in src/store.ts.
+import type Database from 'better-sqlite3'
+import { isReservedProject } from '../public/reserved-projects.js'
+import {
+  applySharedAsks, dropJoinedProjects, getJoinedProject, insertSharedAsk, openDb, putJoinedProject, takeAnsweredSharedAsks,
+} from './store.js'
+
+export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
+
+// the connection's id for a hub (electron/remote-connect-rules.cjs HUB_ID)
+const HUB_ID = /^[0-9a-f]{8}$/
+const CONTROL = /[\u0000-\u001f\u007f]/
+const PROJECT_MAX = 254
+const LABEL_MAX = 40
+const KEY_MAX = 200
+const SESSION_MAX = 128
+const ASKS_MAX = 1000
+
+const line = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.length >= 1 && value.length <= max && !CONTROL.test(value)
+const projectName = (value: unknown): value is string => line(value, PROJECT_MAX) && !isReservedProject(value)
+const now = (): string => new Date().toISOString()
+
+/** Joins this Mac's `project` to `hubProject` on hub `hub`; false, and nothing written, for a value that is not one. */
+export function joinProject(db: Database.Database, project: string, hub: string, hubLabel: string, hubProject: string): boolean {
+  if (!projectName(project) || !projectName(hubProject) || typeof hub !== 'string' || !HUB_ID.test(hub) || !line(hubLabel, LABEL_MAX)) return false
+  putJoinedProject(db, { project, hub, hub_label: hubLabel, hub_project: hubProject, joined_at: now() })
+  return true
+}
+
+/** Leaves the project: the join goes, and its open asks close. False when it was not joined. */
+export function leaveProject(db: Database.Database, project: string): boolean {
+  if (!projectName(project)) return false
+  return dropJoinedProjects(db, { project }, now()) > 0
+}
+
+/** Leaves every project joined to hub `hub` (disconnected or removed), closing their open asks; how many were joined. */
+export function leaveHub(db: Database.Database, hub: string): number {
+  if (typeof hub !== 'string' || !HUB_ID.test(hub)) return 0
+  return dropJoinedProjects(db, { hub }, now())
+}
+
+/** The join of this Mac's `project`, or null. */
+export function joinedProject(db: Database.Database, project: string): JoinedProject | null {
+  if (!projectName(project)) return null
+  const row = getJoinedProject(db, project)
+  return row === null ? null : { project: row.project, hub: row.hub, hubLabel: row.hub_label, hubProject: row.hub_project, joinedAt: row.joined_at }
+}
+
+/** Records a question or blocked step a session of this Mac made on the hub; false when not recorded (a repeat, or a bad value). */
+export function recordSharedAsk(db: Database.Database, key: string, project: string, session: string): boolean {
+  if (!line(key, KEY_MAX) || !projectName(project) || !line(session, SESSION_MAX)) return false
+  return insertSharedAsk(db, key, project, session, now())
+}
+
+/**
+ * Applies the hub's `GET /api/shared/asks` list to the open asks of the projects joined to `hub`:
+ * answered ones are marked, ones it no longer lists are closed. `listedAt` is when the list was asked
+ * for (default now): an ask recorded since is kept. A list that is not all `{ key, answered }` changes nothing.
+ */
+export function markSharedAsks(
+  db: Database.Database, hub: string, asks: ReadonlyArray<{ key: string; answered: boolean }>, options: { listedAt?: string } = {},
+): { answered: number; closed: number } {
+  const none = { answered: 0, closed: 0 }
+  if (typeof hub !== 'string' || !HUB_ID.test(hub) || !Array.isArray(asks) || asks.length > ASKS_MAX) return none
+  if (!asks.every((ask: unknown) => ask !== null && typeof ask === 'object' && line((ask as { key?: unknown }).key, KEY_MAX)
+    && typeof (ask as { answered?: unknown }).answered === 'boolean')) return none
+  const listedAt = options.listedAt !== undefined && !Number.isNaN(Date.parse(options.listedAt)) ? new Date(options.listedAt).toISOString() : now()
+  return applySharedAsks(db, hub, asks.map(({ key, answered }) => ({ key, answered })), listedAt, now())
+}
+
+/** The asks of `project` the hub has answered and no agent here has seen, each marked seen as it is taken. */
+export function takeAnsweredShared(db: Database.Database, project: string): Array<{ key: string; session: string }> {
+  if (!projectName(project)) return []
+  return takeAnsweredSharedAsks(db, project, now())
+}
+
+/** Electron main's own connection to this Mac's database, for the socket's join lookups only. */
+export function openSharedLocal(path: string): { joinedProject(project: string): JoinedProject | null; close(): void } {
+  const db = openDb(path)
+  return { joinedProject: (project) => joinedProject(db, project), close: () => db.close() }
+}

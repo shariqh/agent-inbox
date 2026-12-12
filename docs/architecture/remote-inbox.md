@@ -461,21 +461,26 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   (by `lstat`, so a symlinked folder is refused) is this user's with no group or other write bit, and
   whatever is at the path is either nothing or this user's socket that no app answers on (a one-second
   probe), which is then removed. A regular file, a symlink, another user's socket and a live socket are
-  left alone. Each refusal logs one fixed line (`SHARED_SOCKET_WORDS`) and nothing starts. The bind runs
+  left alone. Each refusal logs one fixed line (`SHARED_SOCKET_WORDS`) and nothing starts. Main starts it
+  with `keepStarting()`: after `in_use` (another app still serves the path) or `no_folder` (the folder is
+  not made yet) it tries again every 5 s, at most 12 times, logging the line once; every other refusal
+  (the folder's owner or mode, something else at the path) is final, and `stop()` at quit ends the tries. The bind runs
   under `umask(0o077)`, so the socket is never group- or other-accessible, then it is set to 0600 and
   checked by `lstat` to be the same socket, this user's, at 0600 (macOS cannot `lchmod` a socket). Right
   after the bind the folder is read again by `lstat`: if it is not the same directory (inode and device),
   or no longer this user's alone, the listener closes and nothing is served (`moved`, one fixed line). The
   path is never read with `stat`.
 - **The protocol.** One JSON line in, one out, at most 256 KiB each way, 25 seconds for the connection,
-  at most 16 connections at once. The answer goes out at the latest a second before the time runs out;
+  at most 16 calls at once: one more is answered `{ ok: false, reason: 'busy' }` unread and closed, which
+  the agent's server reads as nothing sent (past 32 connections in all Node drops them). The answer goes out at the latest a second before the time runs out;
   then this side ends, whatever else comes is dropped, and the connection is closed two seconds later.
   The line is `{ call, tool, project, args, caller }` with this Mac's project; main checks only that it
   is an object with a UUID `call` and a project, swaps the project for the join's `hub_project`, and posts
   the rest unchanged to `/api/shared/call` with `Origin` and `Content-Type`, `timeoutMs: 20_000` and the
   connection's deadline as the signal. It adds no identity: the hub takes the person from the pairing.
 - **Answers.** `not_joined`; `hub_not_connected` unless the join's hub is the connection's active hub and
-  `online`; `bad_request` for a line that is not a call or is too long; `unavailable` when the join cannot
+  `online`, or when the hub fetch refuses the first try before sending (`not_hub_origin`, while the
+  connection checks the hub again; on the second try it stays `unreachable`, since the first may have run); `bad_request` for a line that is not a call or is too long; `unavailable` when the join cannot
   be read. A network error or timeout is sent once more with the same `call` (the hub replays a call id it
   already answered); both failing is `unreachable`, whose words say the call may or may not have reached
   the other Mac and to read with `pending` or `board_get` first. A response is never sent again. A 200
@@ -486,7 +491,9 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   marker, a body over 256 KiB or not JSON, a redirect) is `bad_answer`. A redirect is never sent again:
   the hub fetch asks for `redirect: 'error'`, so a real one rejects as fetch's `TypeError` whose cause says
   "unexpected redirect", which is read as the hub's answer, not the link's failure. Every refusal the app makes
-  itself carries fixed words in `message`.
+  itself carries fixed words in `message`. An answer that cannot be written (a result that parses but is
+  nested too deep to stringify) is `bad_answer`, at once; nothing in a connection's handling can reject
+  unhandled in main.
 - **The wake mirror, kept current (task 3.3).** `electron/shared-asks-watch.cjs`, started by
   `startSharedAsksWatch()` right after the socket and following `remoteConnect.onConnection` itself, beside
   the hub's attention watch and not through it: it reads whether or not the hub's view is shown. It reads

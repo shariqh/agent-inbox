@@ -1175,7 +1175,8 @@ function startSharedSocket() {
     joined: (project) => sharedLocalOps().joinedProject(project),
     log: (line) => console.log(`[agent-inbox] ${line}`),
   })
-  sharedSocket.start().catch(() => {})
+  // a start that may yet succeed (another app still serving, the folder not made yet) is tried again
+  sharedSocket.keepStarting().catch(() => {})
 }
 
 // Shared project (task 3.3): the wake mirror kept current. While an open ask of a project joined to the

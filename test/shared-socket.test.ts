@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import sharedSocketModule from '../electron/shared-socket.cjs'
+import { callShared } from '../src/shared-client.js'
 import { joinedProject, joinProject } from '../src/shared-local.js'
 import { openDb } from '../src/store.js'
 import { removeScratchDirs } from './scratch.js'
@@ -175,7 +176,8 @@ describe('the socket path and its folder', () => {
     const link = join(dir, 'link')
     symlinkSync(real, link)
     expect(await make({ socketPath: join(link, 'shared.sock') }).start()).toEqual({ ok: false, reason: 'folder' })
-    expect(await make({ socketPath: join(dir, 'missing', 'shared.sock') }).start()).toEqual({ ok: false, reason: 'folder' })
+    // a missing folder has its own reason: keepStarting() tries again while it may yet be made
+    expect(await make({ socketPath: join(dir, 'missing', 'shared.sock') }).start()).toEqual({ ok: false, reason: 'no_folder' })
     expect(existsSync(join(real, 'shared.sock'))).toBe(false)
   })
 
@@ -402,6 +404,166 @@ describe('one call through the socket', () => {
   })
 })
 
+// final review, finding 1: a hostile hub's answer must never become an unhandled rejection in main
+describe('an answer that cannot be sent on', () => {
+  it('answers bad_answer at once for a result nested too deep to write, with no unhandled rejection', async () => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+    expect(await make({ totalMs: 4_000, answerMarginMs: 500 }).start()).toEqual({ ok: true })
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      // fits in 256 KiB and parses, but JSON.stringify of it throws a RangeError
+      const depth = 120_000
+      const body = `{"ok":true,"result":${'['.repeat(depth)}${']'.repeat(depth)},"asks":[]}`
+      expect(body.length).toBeLessThan(256 * 1024)
+      answers.push(() => respond(200, body))
+      const started = Date.now()
+      expect(await askJson(request())).toEqual({ ok: false, reason: 'bad_answer', message: SHARED_SOCKET_WORDS.bad_answer })
+      expect(Date.now() - started).toBeLessThan(2_000)
+      expect(sent).toHaveLength(1)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+})
+
+// final review, finding 3: two refusals where nothing was sent must say so
+describe('refusals where nothing was sent', () => {
+  beforeEach(async () => {
+    joinProject(db, 'garden', HUB, 'studio', 'garden-hub')
+    expect(await make().start()).toEqual({ ok: true })
+  })
+
+  it('a hub fetch that refuses the origin before sending is hub_not_connected, sent once', async () => {
+    answers.push(() => Promise.reject(Object.assign(new Error('not the hub origin'), { code: 'not_hub_origin' })))
+    expect(await askJson(request())).toEqual({ ok: false, reason: 'hub_not_connected', message: SHARED_SOCKET_WORDS.hub_not_connected })
+    expect(sent).toHaveLength(1)
+    // and the agent reads that nothing was sent
+    answers.push(() => Promise.reject(Object.assign(new Error('not the hub origin'), { code: 'not_hub_origin' })))
+    const out = await callShared(join(dir, 'shared.sock'), request() as never)
+    expect(out).toMatchObject({ ok: false, reason: 'hub_not_connected' })
+    expect(out.ok === false && out.message).toMatch(/Nothing was sent/)
+  })
+
+  it('after a network error, a refused origin on the second try is still unreachable: the first may have run', async () => {
+    answers.push(networkError, () => Promise.reject(Object.assign(new Error('not the hub origin'), { code: 'not_hub_origin' })))
+    expect(await askJson(request())).toEqual({ ok: false, reason: 'unreachable', message: SHARED_SOCKET_WORDS.unreachable })
+    expect(sent).toHaveLength(2)
+  })
+
+  it('a socket already serving 16 calls answers busy, and the agent reads that nothing was sent', async () => {
+    // sixteen calls held at the hub until their connection ends
+    for (let i = 0; i < 16; i += 1) {
+      answers.push(({ init }) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      }))
+    }
+    const held = Array.from({ length: 16 }, () => ask(`${JSON.stringify(request())}\n`))
+    await vi.waitFor(() => expect(sent).toHaveLength(16))
+    expect(JSON.parse(await ask(`${JSON.stringify(request())}\n`))).toEqual({ ok: false, reason: 'busy', message: SHARED_SOCKET_WORDS.busy })
+    const out = await callShared(join(dir, 'shared.sock'), request() as never)
+    expect(out).toMatchObject({ ok: false, reason: 'busy' })
+    expect(out.ok === false && out.message).toMatch(/Nothing was sent/)
+    expect(out.ok === false && out.message).not.toMatch(/may or may not/)
+    // nothing more reached the hub
+    expect(sent).toHaveLength(16)
+    socket!.stop()
+    await Promise.all(held)
+  })
+})
+
+// final review, finding 5: a start that may yet succeed is tried again, every 5 s, at most 12 times
+describe('keepStarting', () => {
+  interface Timer { fn: () => void; ms: number; cleared: boolean }
+  let timers: Timer[]
+  const timerOptions = () => ({
+    setTimeout: (fn: () => void, ms: number) => {
+      const timer = { fn, ms, cleared: false }
+      timers.push(timer)
+      return timer
+    },
+    clearTimeout: (timer: Timer) => { timer.cleared = true },
+  })
+  /** Fires the one waiting retry. */
+  const fire = () => {
+    const due = timers.filter((t) => !t.cleared)
+    expect(due).toHaveLength(1)
+    due[0]!.cleared = true
+    due[0]!.fn()
+  }
+  beforeEach(() => {
+    timers = []
+  })
+
+  it('starts once the socket another app served goes away, trying again every 5 s', async () => {
+    const path = join(dir, 'shared.sock')
+    const live: Server = createServer((c) => c.end())
+    await new Promise<void>((resolve) => live.listen(path, resolve))
+    const started = make(timerOptions()).keepStarting()
+    await vi.waitFor(() => expect(timers).toHaveLength(1))
+    expect(timers[0]!.ms).toBe(5_000)
+    expect(lines).toEqual([SHARED_SOCKET_WORDS.in_use])
+    // the old app quits: its listener closes and its file goes
+    await new Promise<void>((resolve) => { live.close(() => resolve()) })
+    fire()
+    expect(await started).toEqual({ ok: true })
+    expect(lstatSync(path).mode & 0o777).toBe(0o600)
+    expect(JSON.parse(await ask('{}\n'))).toMatchObject({ ok: false, reason: 'bad_request' })
+  })
+
+  it('starts once a missing folder is made', async () => {
+    const folder = join(dir, 'later')
+    const started = make({ ...timerOptions(), socketPath: join(folder, 'shared.sock') }).keepStarting()
+    await vi.waitFor(() => expect(timers).toHaveLength(1))
+    mkdirSync(folder, { mode: 0o700 })
+    fire()
+    expect(await started).toEqual({ ok: true })
+  })
+
+  it('gives up after 12 tries more, logging the line once', async () => {
+    const live: Server = createServer((c) => c.end())
+    await new Promise<void>((resolve) => live.listen(join(dir, 'shared.sock'), resolve))
+    try {
+      const started = make(timerOptions()).keepStarting()
+      for (let i = 1; i <= 12; i += 1) {
+        await vi.waitFor(() => expect(timers).toHaveLength(i))
+        fire()
+      }
+      expect(await started).toEqual({ ok: false, reason: 'in_use' })
+      expect(timers).toHaveLength(12)
+      expect(lines).toEqual([SHARED_SOCKET_WORDS.in_use])
+    } finally {
+      await new Promise<void>((resolve) => { live.close(() => resolve()) })
+    }
+  })
+
+  it('never tries again after an occupied path or a folder others may write: those stay final', async () => {
+    writeFileSync(join(dir, 'shared.sock'), 'keep me')
+    expect(await make(timerOptions()).keepStarting()).toEqual({ ok: false, reason: 'occupied' })
+    chmodSync(dir, 0o770)
+    expect(await make(timerOptions()).keepStarting()).toEqual({ ok: false, reason: 'folder' })
+    expect(timers).toEqual([])
+  })
+
+  it('stops trying on stop(), at quit', async () => {
+    const live: Server = createServer((c) => c.end())
+    await new Promise<void>((resolve) => live.listen(join(dir, 'shared.sock'), resolve))
+    try {
+      const made = make(timerOptions())
+      const started = made.keepStarting()
+      await vi.waitFor(() => expect(timers).toHaveLength(1))
+      made.stop()
+      expect(timers[0]!.cleared).toBe(true)
+      expect(await started).toEqual({ ok: false, reason: 'stopped' })
+    } finally {
+      await new Promise<void>((resolve) => { live.close(() => resolve()) })
+    }
+  })
+})
+
 describe('time limits', () => {
   it('closes a connection that sends no line within the total time', async () => {
     expect(await make({ totalMs: 150 }).start()).toEqual({ ok: true })
@@ -439,6 +601,8 @@ describe('electron/main.cjs starts it beside the connection (source)', () => {
     expect(start).toContain("socketPath: path.join(path.dirname(launchHubPath()), 'shared.sock'),")
     // the hub is reached only through the connection's own hub fetch
     expect(start).toContain('connect: () => remoteConnect,')
+    // a start that may yet succeed (another app still serving, the folder not made yet) is tried again
+    expect(start).toContain('sharedSocket.keepStarting().catch(() => {})')
     expect(start).not.toMatch(/\bfetch\(|safeStorage|deviceHeaderFor/)
     expect(main.indexOf('  startSharedSocket()')).toBeGreaterThan(main.indexOf('  startRemoteConnect(win)\n'))
     expect(main).toContain("const { openSharedLocal } = require('../dist/shared-local.js')")

@@ -24,6 +24,8 @@ const NOT_REACHED = "Agent Inbox could not reach the app's socket on this Mac. N
 /** What it says when the call may have run on the other Mac: the answer was lost, late or unreadable. */
 const MAY_HAVE_RUN = 'The call may or may not have reached the other Mac. Read with pending or board_get before you try again.'
 const TOO_LARGE = 'The call is too large to send to the other Mac (at most 256 KiB). Nothing was sent.'
+/** What it says when the app turned the call away unread: it was already serving as many calls as it takes. */
+const BUSY = 'Agent Inbox is busy with other calls on this Mac. Nothing was sent: try again in a moment.'
 // the app's own reasons that leave the call's fate unknown read alike (task 3.2, ruling 1)
 const UNKNOWN_FATE = new Set(['unreachable', 'bad_answer', 'unavailable'])
 
@@ -67,14 +69,16 @@ function readAnswer(text: string): SharedAnswer {
   const message = answer['message']
   if (answer['ok'] !== false || typeof reason !== 'string' || !REASON.test(reason)
     || typeof message !== 'string' || message.length < 1 || message.length > MESSAGE_MAX) return unknownFate('bad_answer')
+  // the app answers `busy` before reading anything of the call: nothing was sent, whatever the connect wrote
+  if (reason === 'busy') return fail('busy', BUSY)
   return UNKNOWN_FATE.has(reason) ? unknownFate(reason) : { ok: false, reason, message }
 }
 
 /**
  * Sends one call to the app's socket at `socketPath` and reads its one answer: `{ ok: true, result, asks }`, or
  * `{ ok: false, reason, message }` with a message an agent can read. `app_closed` (no socket, or no app behind
- * it), `app_unreachable` (any other error before the connection was made) and `bad_request` (too large) mean
- * nothing was sent; `unreachable`, `bad_answer` and `unavailable` that the call may have run. Never rejects.
+ * it), `app_unreachable` (any other error before the connection was made), `busy` (the app turned it away
+ * unread) and `bad_request` (too large) mean nothing was sent; `unreachable`, `bad_answer` and `unavailable` that the call may have run. Never rejects.
  */
 export function callShared(socketPath: string, request: SharedRequest, options: { timeoutMs?: number } = {}): Promise<SharedAnswer> {
   const line = `${JSON.stringify(request)}\n`

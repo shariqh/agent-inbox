@@ -12,8 +12,12 @@
 // path is only ever read with lstat, so a symlink there is seen as one. A stale socket of this user's is replaced, one another app still
 // serves is not. Each refusal at start logs one fixed line.
 //
+// A start that may yet succeed (another app still serving the path, the folder not made yet) is tried
+// again by keepStarting(), every 5 s, at most 12 times; any other refusal is final.
+//
 // The protocol: one JSON line in, one JSON line out, at most 256 KiB each way, 25 s for the whole
-// connection, then it closes. The line is `{ call, tool, project, args, caller }` with the local
+// connection, then it closes. At most 16 calls at once: one more is answered `busy` and nothing of it is
+// read or sent. The line is `{ call, tool, project, args, caller }` with the local
 // project. Main looks the project up in `joined_projects` (src/shared-local.ts), refuses unless its
 // hub is the connection's active, online hub, swaps in the hub's project and posts the rest unchanged
 // to `/api/shared/call`. It adds no identity: the hub takes the person from the pairing. A network
@@ -39,6 +43,12 @@ const HUB_TIMEOUT_MS = 20_000
 // macOS keeps a Unix socket's path in 104 bytes, its terminating NUL included
 const PATH_MAX = 104
 const CONNECTIONS_MAX = 16
+// connections past the cap are answered `busy` and closed; past this many in all, Node drops them unanswered
+const OPEN_MAX = CONNECTIONS_MAX * 2
+const RETRY_MS = 5_000
+const RETRIES = 12
+// the refusals a later start may get past: another app still serving the path, the folder not made yet
+const RETRY_REASONS = new Set(['in_use', 'no_folder'])
 const PROBE_MS = 1_000
 // how long a connection may stay open after its answer
 const GRACE_MS = 2_000
@@ -54,6 +64,7 @@ const ASKS_MAX = 200
 const SHARED_SOCKET_WORDS = Object.freeze({
   too_long: 'shared socket: not started, its path is too long',
   folder: "shared socket: not started, its folder is not this user's alone",
+  no_folder: 'shared socket: not started, its folder does not exist yet',
   occupied: 'shared socket: not started, something else is at its path',
   in_use: 'shared socket: not started, another Agent Inbox is serving it',
   mode: 'shared socket: not started, its mode could not be set',
@@ -66,6 +77,7 @@ const SHARED_SOCKET_WORDS = Object.freeze({
   unreachable: 'The call may or may not have reached the other Mac. Read with pending or board_get before you try again.',
   refused: 'The other Mac refused the call. It may need a newer Agent Inbox, or it no longer shares this project.',
   bad_answer: "The other Mac's answer could not be read. The call may have run there: read with pending or board_get before you try again.",
+  busy: 'Agent Inbox is busy with other calls on this Mac. Nothing was sent: try again in a moment.',
 })
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -97,17 +109,27 @@ function envelope(body) {
 /**
  * The socket server. Options: `socketPath`, `connect()` (the connection controller: its `connection()`,
  * `hubBase(id)` and `hubFetch()`), `joined(project)` (the row of `joined_projects`, or null), `log(line)`,
- * and for tests `platform`, `totalMs` and `answerMarginMs`. `start()` resolves to `{ ok: true }` or
- * `{ ok: false, reason }` and never rejects; `stop()` closes every connection and removes the socket.
+ * and for tests `platform`, `totalMs`, `answerMarginMs`, `retryMs`, `setTimeout` and `clearTimeout`. `start()`
+ * resolves to `{ ok: true }` or `{ ok: false, reason }` and never rejects; `keepStarting()` does the same,
+ * trying again after `in_use` or `no_folder`; `stop()` ends the tries, closes every connection and removes
+ * the socket.
  */
 function createSharedSocket(options) {
   const socketPath = options.socketPath
   const platform = options.platform ?? process.platform
   const totalMs = options.totalMs ?? TOTAL_MS
   const answerMarginMs = options.answerMarginMs ?? ANSWER_MARGIN_MS
+  const retryMs = options.retryMs ?? RETRY_MS
+  const timers = { setTimeout: options.setTimeout ?? setTimeout, clearTimeout: options.clearTimeout ?? clearTimeout }
   const connections = new Set()
+  // connections answered `busy`, until they close
+  const turnedAway = new Set()
   let server = null
   let stopped = false
+  // keepStarting()'s waiting try, and how its promise ends early on stop()
+  let retry = null
+  // the last refusal logged, so tries that keep meeting the same one log it once
+  let lastRefusal = null
 
   const log = (line) => {
     try {
@@ -117,7 +139,9 @@ function createSharedSocket(options) {
     }
   }
   const notStarted = (reason) => {
-    log(SHARED_SOCKET_WORDS[reason] ?? SHARED_SOCKET_WORDS.failed)
+    const line = SHARED_SOCKET_WORDS[reason] ?? SHARED_SOCKET_WORDS.failed
+    if (line !== lastRefusal) log(line)
+    lastRefusal = line
     return { ok: false, reason }
   }
   const lstat = (file) => {
@@ -149,7 +173,7 @@ function createSharedSocket(options) {
   function listen(file) {
     return new Promise((resolve) => {
       const made = net.createServer({ allowHalfOpen: true }, (connection) => serve(connection))
-      made.maxConnections = CONNECTIONS_MAX
+      made.maxConnections = OPEN_MAX
       made.once('error', (error) => resolve({ error }))
       // the socket is born owner-only (0700 at most, never group or other), then set to 0600 below.
       // The bind is synchronous inside listen(), so the mask is back before anything else runs here.
@@ -176,7 +200,8 @@ function createSharedSocket(options) {
       if (typeof socketPath !== 'string' || !path.isAbsolute(socketPath)) return notStarted('failed')
       if (Buffer.byteLength(socketPath) >= PATH_MAX) return notStarted('too_long')
       const folder = lstat(path.dirname(socketPath))
-      if (folder === null || !folder.isDirectory() || folder.uid !== myUid() || (folder.mode & 0o022) !== 0) return notStarted('folder')
+      if (folder === null) return notStarted('no_folder')
+      if (!folder.isDirectory() || folder.uid !== myUid() || (folder.mode & 0o022) !== 0) return notStarted('folder')
       const there = lstat(socketPath)
       if (there !== null) {
         if (!there.isSocket() || there.uid !== myUid()) return notStarted('occupied')
@@ -232,9 +257,47 @@ function createSharedSocket(options) {
     }
   }
 
+  /**
+   * start(), tried again every 5 s while it meets a refusal a later try may get past (`in_use`, `no_folder`),
+   * at most 12 times more. Resolves to the last answer, or `stopped` when stop() ends the tries; never rejects.
+   */
+  function keepStarting() {
+    if (retry !== null) return retry.promise
+    let tries = 0
+    let settle
+    const promise = new Promise((resolve) => { settle = resolve })
+    const entry = { promise, timer: null, end: null }
+    const finish = (result) => {
+      if (retry === entry) retry = null
+      settle(result)
+    }
+    entry.end = () => finish({ ok: false, reason: 'stopped' })
+    const attempt = async () => {
+      entry.timer = null
+      const result = await start()
+      if (retry !== entry) return
+      if (result.ok || stopped || !RETRY_REASONS.has(result.reason) || tries >= RETRIES) {
+        finish(result)
+        return
+      }
+      tries += 1
+      try {
+        entry.timer = timers.setTimeout(() => { void attempt() }, retryMs)
+        entry.timer?.unref?.()
+      } catch {
+        finish(result)
+      }
+    }
+    retry = entry
+    void attempt()
+    return promise
+  }
+
   function closeServer() {
     for (const connection of connections) connection.destroy()
     connections.clear()
+    for (const connection of turnedAway) connection.destroy()
+    turnedAway.clear()
     if (server === null) return
     // closing the listener removes its socket file (libuv unlinks the path it bound)
     try {
@@ -247,13 +310,45 @@ function createSharedSocket(options) {
 
   function stop() {
     stopped = true
+    if (retry !== null) {
+      if (retry.timer !== null) {
+        try {
+          timers.clearTimeout(retry.timer)
+        } catch {
+          // gone already
+        }
+      }
+      retry.end()
+    }
     closeServer()
+  }
+
+  /** A connection past the cap: one fixed `busy` line, nothing read, closed soon after. */
+  function turnAway(connection) {
+    turnedAway.add(connection)
+    const timer = setTimeout(() => connection.destroy(), GRACE_MS)
+    connection.on('close', () => {
+      clearTimeout(timer)
+      turnedAway.delete(connection)
+    })
+    connection.on('error', () => connection.destroy())
+    try {
+      connection.end(`${JSON.stringify(refusal('busy'))}\n`)
+      // whatever it sends is read and dropped, so its write finishes and it can read the answer
+      connection.resume()
+    } catch {
+      connection.destroy()
+    }
   }
 
   /** One connection: read one line, answer once, close. */
   function serve(connection) {
     if (stopped || server === null) {
       connection.destroy()
+      return
+    }
+    if (connections.size >= CONNECTIONS_MAX) {
+      turnAway(connection)
       return
     }
     connections.add(connection)
@@ -276,12 +371,23 @@ function createSharedSocket(options) {
 
     const reply = (answer) => {
       if (connection.destroyed) return
-      let text = JSON.stringify(answer)
-      if (Buffer.byteLength(text) > LINE_MAX) text = JSON.stringify(refusal('bad_answer'))
+      // a hub's result can parse and still not stringify (nested too deep): it is then no answer
+      let text
+      try {
+        text = JSON.stringify(answer)
+      } catch {
+        text = undefined
+      }
+      if (typeof text !== 'string' || Buffer.byteLength(text) > LINE_MAX) text = JSON.stringify(refusal('bad_answer'))
       // one answer, then this side ends. Whatever the other side still sends is read and dropped, so it
       // can finish its write and read the answer, and the connection is gone a moment later in any case.
-      connection.end(`${text}\n`)
-      connection.resume()
+      try {
+        connection.end(`${text}\n`)
+        connection.resume()
+      } catch {
+        connection.destroy()
+        return
+      }
       graceTimer = setTimeout(() => connection.destroy(), GRACE_MS)
     }
     const handle = (text) => {
@@ -290,7 +396,10 @@ function createSharedSocket(options) {
       received = []
       // nothing more is read until the answer is out
       connection.pause()
-      forward(text, deadline.signal).then(reply, () => reply(refusal('bad_answer')))
+      // nothing here may reject unhandled: a reply that throws is closed with no answer
+      forward(text, deadline.signal)
+        .then(reply, () => reply(refusal('bad_answer')))
+        .catch(() => connection.destroy())
     }
 
     connection.on('data', (chunk) => {
@@ -361,6 +470,9 @@ function createSharedSocket(options) {
         // a redirect is an answer from the other side: never sent again. The hub fetch asks for
         // `redirect: 'error'`, so a real one rejects as fetch's TypeError whose cause says so
         if (error?.code === 'redirect' || error?.cause?.message === 'unexpected redirect') return refusal('bad_answer')
+        // the hub fetch refused before sending (the connection checks the hub again): nothing went, unless
+        // an earlier try may have
+        if (error?.code === 'not_hub_origin' && attempt === 0) return refusal('hub_not_connected')
         if (attempt >= 1 || signal.aborted) return refusal('unreachable')
       }
     }
@@ -384,7 +496,7 @@ function createSharedSocket(options) {
     return status === 403 ? refusal('refused') : refusal('bad_answer')
   }
 
-  return { start, stop, path: socketPath }
+  return { start, keepStarting, stop, path: socketPath }
 }
 
 module.exports = {

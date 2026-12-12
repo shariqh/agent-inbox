@@ -5226,6 +5226,52 @@ function bindReplyEditor(editor, submit) {
   })
 }
 
+// A blocked step's ways to set it aside, as rowAnswerEl draws them: More (its responses when
+// `onResponse` is given, the snoozes, Pin) and "I'll take a while"; once answered, only the reminder.
+// Someone else's approval (shared project) gets them with no responses: setting it aside is the
+// owner's to do, and the server takes it.
+function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse = null } = {}) {
+  const parts = []
+  const keyPrefix = surface ? `${surface}:` : ''
+  if (r.status === 'blocked' && !r.annotation && !r.annotation_kind && !r.handled_at) {
+    const entry = { kind: 'row', row: r, board: b }
+    const menu = dispositionEl(
+      onResponse,
+      (until) => snoozeAsk(entry, until, { onSaved }),
+      `${keyPrefix}row:${r.id}`,
+      surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
+      { ...(surface ? { label: 'More…' } : {}), press: r.id },
+    )
+    parts.push(menu)
+    const waitStop = waitStopEl(r, {
+      key: `${keyPrefix}wait:row:${r.id}`,
+      press: r.id,
+      onStop: async (until) => {
+        const url = `/api/boards/${b.id}/rows/${r.id}/stop-waiting`
+        const pins = { expected_revision: r.revision, expected_board_version: b.revision }
+        const refusal = ROW_CHANGED_REFUSAL
+        if (laterSection) {
+          await deferWaitStop({ kind: 'row', row: r, board: b }, url, until, pins, { refusal, onSaved })
+          return
+        }
+        const res = await postJSON(url, { until, ...pins })
+        if (res === null) return
+        if (res.ok) showWriteError(r.id, '')
+        else showRefusal(r.id, refusal)
+        await reloadAndPaint()
+      },
+    })
+    if (waitStop) {
+      if (surface) menu.querySelector('.disposition-actions').appendChild(waitStop)
+      else parts.push(waitStop)
+    }
+  } else if (r.status === 'blocked') {
+    const reminder = waitStopEl(r, { answered: true, pickedUp: rowPickup(r).pickedUp })
+    if (reminder) parts.push(reminder)
+  }
+  return parts
+}
+
 // The ONE write path for a row annotation — multiline editor, no window.prompt.
 // Shared by the boards matrix and the triage card (spec §7).
 //
@@ -5243,7 +5289,7 @@ function bindReplyEditor(editor, submit) {
 // host).
 function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
   // shared project: the step's own person alone may give its approval (the server's approval rule)
-  if (othersApproval(people(), r)) return othersApprovalEl(r, textContext(b, r))
+  if (othersApproval(people(), r)) return othersApprovalEl(r, textContext(b, r), rowSetAsideEls(b, r, { surface, onSaved }))
   recoverMismatchedRenderedRowDraft(b, r)
   const wrap = document.createElement('div')
   wrap.className = 'row-answer'
@@ -5491,43 +5537,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       compare.className = 'compare-toggle'
     }
   }
-  const keyPrefix = surface ? `${surface}:` : ''
-  if (r.status === 'blocked' && !r.annotation && !r.annotation_kind && !r.handled_at) {
-    const entry = { kind: 'row', row: r, board: b }
-    const menu = dispositionEl(
-      (kind, text) => save({ text, kind }),
-      (until) => snoozeAsk(entry, until, { onSaved }),
-      `${keyPrefix}row:${r.id}`,
-      surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
-      { ...(surface ? { label: 'More…' } : {}), press: r.id },
-    )
-    more.push(menu)
-    const waitStop = waitStopEl(r, {
-      key: `${keyPrefix}wait:row:${r.id}`,
-      press: r.id,
-      onStop: async (until) => {
-        const url = `/api/boards/${b.id}/rows/${r.id}/stop-waiting`
-        const pins = { expected_revision: r.revision, expected_board_version: b.revision }
-        const refusal = ROW_CHANGED_REFUSAL
-        if (laterSection) {
-          await deferWaitStop({ kind: 'row', row: r, board: b }, url, until, pins, { refusal, onSaved })
-          return
-        }
-        const res = await postJSON(url, { until, ...pins })
-        if (res === null) return
-        if (res.ok) showWriteError(r.id, '')
-        else showRefusal(r.id, refusal)
-        await reloadAndPaint()
-      },
-    })
-    if (waitStop) {
-      if (surface) menu.querySelector('.disposition-actions').appendChild(waitStop)
-      else more.push(waitStop)
-    }
-  } else if (r.status === 'blocked') {
-    const reminder = waitStopEl(r, { answered: true, pickedUp: rowPickup(r).pickedUp })
-    if (reminder) more.push(reminder)
-  }
+  more.push(...rowSetAsideEls(b, r, { surface, onSaved, onResponse: (kind, text) => save({ text, kind }) }))
   // Ctrl/Cmd+Enter is the same press as Send (#669)
   const pressSend = () => pressTypedSend(r.id, input.value, () => save())
   bindReplyEditor(input, pressSend)
@@ -7681,8 +7691,11 @@ function showsPeople(project) {
 function whoHtml(project, person, agent) {
   return showsPeople(project) ? whoAgentHtml(people(person ?? null), person, agent) : null
 }
-/** An approval someone else must give, waiting on them: its answers as text, and nothing to press or type. */
-function othersApprovalEl(ask, ctx) {
+/**
+ * An approval someone else must give, waiting on them: its answers as text, nothing to answer with,
+ * and `setAside`, the ask's own More (snooze, pin) and "I'll take a while" with no responses in them.
+ */
+function othersApprovalEl(ask, ctx, setAside = []) {
   const wrap = document.createElement('div')
   wrap.className = `${ask.label === undefined ? 'options' : 'row-answer'} not-yours`
   const waiting = document.createElement('p')
@@ -7708,6 +7721,7 @@ function othersApprovalEl(ask, ctx) {
   if (list.childElementCount) wrap.appendChild(list)
   // with no answer area of its own, the card's Resolve and Dismiss report here (#669)
   wrap.appendChild(writeErrorEl(ask.id))
+  wrap.append(...setAside)
   return wrap
 }
 
@@ -12337,13 +12351,51 @@ function optionPillHtml(option, surface = null) {
     : `${esc(option.label)}<span class="rec-tag">recommended</span>`
 }
 
+// A question's ways to set it aside, as answerEl draws them: More (its responses when `onResponse`
+// is given, the snoozes, Pin) and "I'll take a while". Someone else's approval (shared project) gets
+// them with no responses: setting it aside is the owner's to do, and the server takes it.
+function itemSetAsideEls(it, { surface = null, onResponse = null } = {}) {
+  const keyPrefix = surface ? `${surface}:` : ''
+  const entry = { kind: 'item', item: it }
+  const menu = dispositionEl(
+    onResponse,
+    (until) => snoozeAsk(entry, until),
+    `${keyPrefix}item:${it.id}`,
+    surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
+    { ...(surface ? { label: 'More…' } : {}), press: it.id },
+  )
+  const waitStop = waitStopEl(it, {
+    // A chat-recorded answer reuses this surface as a correction form, but the
+    // agent recorded it itself: nothing is waiting, so nothing can be stopped.
+    answered: Boolean(it.reply || it.reply_kind),
+    pickedUp: Boolean(it.reply_seen_at),
+    key: `${keyPrefix}wait:item:${it.id}`,
+    press: it.id,
+    onStop: async (until) => {
+      const url = `/api/items/${it.id}/stop-waiting`
+      const refusal = ITEM_CHANGED_REFUSAL
+      if (laterSection) {
+        await deferWaitStop({ kind: 'item', item: it }, url, until, {}, { refusal })
+        return
+      }
+      const res = await postJSON(url, { until })
+      if (res === null) return
+      if (res.ok) showWriteError(it.id, '')
+      else showRefusal(it.id, refusal)
+      await reloadAndPaint()
+    },
+  })
+  if (waitStop && surface) menu.querySelector('.disposition-actions').appendChild(waitStop)
+  return waitStop && !surface ? [menu, waitStop] : [menu]
+}
+
 // the answer surface on an unanswered question: option pills (recommended
 // first) with their details in full, and a free-text answer
 // `surface: 'compact'`: the session panel's ask (#454), whose options start
 // alone and whose Compare toggle stacks the details; see rowAnswerEl.
 function answerEl(it, { surface = null } = {}) {
   // shared project: the asker's person alone may give an approval (the server's approval rule)
-  if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
+  if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it), itemSetAsideEls(it, { surface }))
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)
@@ -12465,40 +12517,9 @@ function answerEl(it, { surface = null } = {}) {
   // Change answer's prefill was not typed here: pin it to the question it is shown against.
   if (itemDraftMeta[it.id]?.answer === undefined
     && (draftReplies[it.id] !== undefined || draftReplyContexts[it.id] !== undefined)) rememberDraftOwner()
-  const keyPrefix = surface ? `${surface}:` : ''
-  const entry = { kind: 'item', item: it }
-  const menu = dispositionEl(
-    (kind, text) => sendReply(
-      it.id, text, effectiveReplyContext(it), kind, editorGeneration,
-    ),
-    (until) => snoozeAsk(entry, until),
-    `${keyPrefix}item:${it.id}`,
-    surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
-    { ...(surface ? { label: 'More…' } : {}), press: it.id },
-  )
-  wrap.appendChild(menu)
-  const waitStop = waitStopEl(it, {
-    // A chat-recorded answer reuses this surface as a correction form, but the
-    // agent recorded it itself: nothing is waiting, so nothing can be stopped.
-    answered: Boolean(it.reply || it.reply_kind),
-    pickedUp: Boolean(it.reply_seen_at),
-    key: `${keyPrefix}wait:item:${it.id}`,
-    press: it.id,
-    onStop: async (until) => {
-      const url = `/api/items/${it.id}/stop-waiting`
-      const refusal = ITEM_CHANGED_REFUSAL
-      if (laterSection) {
-        await deferWaitStop({ kind: 'item', item: it }, url, until, {}, { refusal })
-        return
-      }
-      const res = await postJSON(url, { until })
-      if (res === null) return
-      if (res.ok) showWriteError(it.id, '')
-      else showRefusal(it.id, refusal)
-      await reloadAndPaint()
-    },
-  })
-  if (waitStop) (surface ? menu.querySelector('.disposition-actions') : wrap).appendChild(waitStop)
+  wrap.append(...itemSetAsideEls(it, { surface, onResponse: (kind, text) => sendReply(
+    it.id, text, effectiveReplyContext(it), kind, editorGeneration,
+  ) }))
   return wrap
 }
 

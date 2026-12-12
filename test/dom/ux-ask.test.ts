@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { advanceBoardRow, annotateBoardRow, getBoard, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
+import { advanceBoardRow, annotateBoardRow, getBoard, getItem, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
   answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
@@ -619,6 +619,29 @@ describe('whose approval, and who answered (task 4.1)', () => {
     await settle()
     expect(row(mine)!.querySelectorAll('.option button.opt-pill')).toHaveLength(2)
     expect(row(mine)!.querySelector('.not-yours')).toBeNull()
+  })
+
+  it('keeps the friend\'s approval\'s More (snooze, pin) and "I\'ll take a while", with no answer in them, and a snooze lands (fix round 1)', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    // a Copilot asker runs the answer watcher, so "I'll take a while" applies
+    const theirs = insertItem(db, { ...GARDEN, agent: 'copilot', stream: `${friend}/main`, person: friend, kind: 'question', title: 'Approve the prices?',
+      action_owner: 'approval', options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    await bootApp(db)
+    await showInbox()
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    const more = card.querySelector<HTMLDetailsElement>('.not-yours .disposition-menu[data-dispositions="set-aside"]')
+    expect(more, 'More is drawn').not.toBeNull()
+    for (const label of ['Pin for later', 'Not now · 4h', 'Tomorrow', 'Next week']) expect(buttonLabelled(label, more!), label).not.toBeNull()
+    expect(card.querySelector('[data-press-control="clarify"], [data-press-control="decline"], .opt-pill, .reply-input')).toBeNull()
+    expect(buttonLabelled('Stop waiting', card.querySelector('.not-yours')!)).not.toBeNull()
+    click(more!.querySelector('summary'))
+    click(buttonLabelled('Not now · 4h', row(theirs)!.querySelector('.not-yours')!))
+    await settle()
+    await settle()
+    expect(getItem(db, theirs)?.snoozed_until).toBeTruthy()
   })
 
   it('says "Friend answered" over the friend\'s answer, and keeps "You answered" for the owner\'s', async () => {

@@ -7,11 +7,11 @@ import BetterSqlite3 from 'better-sqlite3'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, recordSharedAsk,
+  answeredSharedAsks, hasOpenSharedAsks, joinedProject, joinProject, leaveHub, leaveProject, markSharedAsks, openSharedLocal, orphanSharedAsks, recordSharedAsk,
   seeSharedAnswers, sharedAsk, sweepJoins,
 } from '../src/shared-local.js'
 import { SHARED_ASK_KEY } from '../src/shared-client.js'
-import { openDb } from '../src/store.js'
+import { endActivity, openDb, upsertActivity } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const HUB = 'a1b2c3d4'
@@ -237,6 +237,10 @@ describe('the wake mirror of asks made on the hub', () => {
   // task 3.2, ruling 3: one session's pending never marks another session's answers seen
   it('lists the answered, unseen asks of the given sessions only, and marks seen only a session\'s own keys', () => {
     joinProject(db, 'shed', HUB, 'studio', 'shed', PAIRING)
+    // both sessions' servers still run (PR 3b: a gone one's asks may be marked by the session that delivered them)
+    for (const session of ['s1', 's2']) {
+      upsertActivity(db, { session, project: 'garden', stream: '', agent: 'claude-code', doing: 'open', idle: true, claim: false, server_pid: process.pid })
+    }
     recordSharedAsk(db, ITEM, 'garden', 's1')
     recordSharedAsk(db, ROW, 'shed', 's2')
     recordSharedAsk(db, 'item:open-1', 'garden', 's1')
@@ -251,6 +255,51 @@ describe('the wake mirror of asks made on the hub', () => {
     expect(seeSharedAnswers(db, 's1', [ITEM])).toBe(0)
     expect(seeSharedAnswers(db, 's2', [ROW])).toBe(1)
     expect(answeredSharedAsks(db, ['s1', 's2'])).toEqual([])
+  })
+
+  // PR 3b, ruling 4: a resumed Claude Code session, or one with no host link, has a new server; the asks its
+  // earlier server made would otherwise wake no one, and never be marked seen
+  describe('asks of a session whose server is gone', () => {
+    const live = (session: string) => upsertActivity(db, {
+      session, project: 'garden', stream: '', agent: 'claude-code', doing: 'open', idle: true, claim: false, server_pid: process.pid,
+    })
+    const listedAt = () => new Date(Date.now() + 1000).toISOString()
+
+    it('are listed for a project, unseen ones only, with whether each is answered; a live session\'s never are', () => {
+      joinProject(db, 'shed', HUB, 'studio', 'shed', PAIRING)
+      live('s-live')
+      live('s-ended')
+      endActivity(db, 's-ended')
+      recordSharedAsk(db, ITEM, 'garden', 's-gone')
+      recordSharedAsk(db, ROW, 'garden', 's-ended')
+      recordSharedAsk(db, 'item:live-1', 'garden', 's-live')
+      recordSharedAsk(db, 'item:shed-1', 'shed', 's-gone')
+      recordSharedAsk(db, 'item:mine-1', 'garden', 's-me')
+      markSharedAsks(db, HUB, [
+        { key: ITEM, answered: true, revision: 1 }, { key: ROW, answered: false, revision: 0 }, { key: 'item:live-1', answered: true, revision: 1 },
+        { key: 'item:shed-1', answered: true, revision: 1 }, { key: 'item:mine-1', answered: true, revision: 1 },
+      ], { listedAt: listedAt() })
+      // the caller's own servers are its own business: answeredSharedAsks covers them
+      expect(orphanSharedAsks(db, ['garden'], ['s-me'])).toEqual([
+        { key: ITEM, project: 'garden', session: 's-gone', answered: true },
+        { key: ROW, project: 'garden', session: 's-ended', answered: false },
+      ])
+      expect(orphanSharedAsks(db, ['garden', 'shed', '@sessions'], ['s-me']).map((a) => a.key)).toEqual([ITEM, ROW, 'item:shed-1'])
+      expect(orphanSharedAsks(db, [], [])).toEqual([])
+      seeSharedAnswers(db, 's-me', [ITEM])
+      expect(orphanSharedAsks(db, ['garden'], ['s-me']).map((a) => a.key)).toEqual([ROW])
+    })
+
+    it('are marked seen by the pending of any session that delivered them; a live session\'s never are', () => {
+      live('s-live')
+      recordSharedAsk(db, ITEM, 'garden', 's-gone')
+      recordSharedAsk(db, 'item:live-1', 'garden', 's-live')
+      markSharedAsks(db, HUB, [{ key: ITEM, answered: true, revision: 1 }, { key: 'item:live-1', answered: true, revision: 1 }], { listedAt: listedAt() })
+      expect(seeSharedAnswers(db, 's-resumed', [ITEM, 'item:live-1'])).toBe(1)
+      expect(sharedAsk(db, ITEM)?.seen_at).toEqual(expect.any(String))
+      expect(sharedAsk(db, 'item:live-1')?.seen_at).toBeNull()
+      expect(answeredSharedAsks(db, ['s-live'])).toEqual([{ key: 'item:live-1', project: 'garden', session: 's-live' }])
+    })
   })
 
   it('an answer pending delivered before the app marked it is marked answered and seen together, so it never wakes later', () => {

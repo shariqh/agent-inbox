@@ -12,7 +12,7 @@ import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
   applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubHasOpenSharedAsks, insertSharedAsk, listAnsweredSharedAsks,
-  markSharedAsksSeen, openDb, putJoinedProject,
+  listUnseenSharedAsksIn, markSharedAsksSeen, openDb, putJoinedProject, sessionServerLive,
 } from './store.js'
 
 export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
@@ -123,14 +123,32 @@ export function answeredSharedAsks(db: Database.Database, sessions: readonly str
 }
 
 /**
- * Marks seen the asks of `keys` that session `session` made: the answers its `pending` delivered. Another
- * session's ask is never marked, so its own wake is kept. An answer delivered before the app marked it is
- * marked answered too, so it cannot wake a session later. How many were marked.
+ * The unseen open asks in `projects` (never an `@` one) made by a session that is not one of `servers` and whose
+ * server is gone: a resumed or unlinked session in the project is woken for their answers instead (PR 3b). A
+ * session whose server still runs is never in it: its asks are its own to wake for.
+ */
+export function orphanSharedAsks(db: Database.Database, projects: readonly string[], servers: readonly string[]): Array<{ key: string; project: string; session: string; answered: boolean }> {
+  const own = new Set(servers)
+  const live = new Map<string, boolean>()
+  const gone = (session: string): boolean => {
+    if (!live.has(session)) live.set(session, sessionServerLive(db, session))
+    return live.get(session) === false
+  }
+  return listUnseenSharedAsksIn(db, projects.filter(projectName)).filter((ask) => !own.has(ask.session) && gone(ask.session))
+}
+
+/**
+ * Marks seen the asks of `keys` that session `session` delivered: those it made, and those of a session whose
+ * server is gone (a resumed session's earlier one, PR 3b). A live session's ask is never marked, so its own wake
+ * is kept. An answer delivered before the app marked it is marked answered too, so it cannot wake a session
+ * later. How many were marked.
  */
 export function seeSharedAnswers(db: Database.Database, session: string, keys: readonly string[]): number {
   if (!line(session, SESSION_MAX)) return 0
-  const valid = keys.filter((key) => line(key, KEY_MAX))
-  return valid.length === 0 ? 0 : markSharedAsksSeen(db, session, valid, now())
+  const asks = keys.filter((key) => line(key, KEY_MAX)).map((key) => getSharedAsk(db, key))
+    .filter((ask) => ask !== null && ask.seen_at === null && (ask.session === session || !sessionServerLive(db, ask.session)))
+    .map((ask) => ({ key: ask!.key, session: ask!.session }))
+  return asks.length === 0 ? 0 : markSharedAsksSeen(db, asks, now())
 }
 
 /** What Electron main does with this Mac's joins and its wake mirror (electron/shared-socket.cjs, electron/shared-asks-watch.cjs). */

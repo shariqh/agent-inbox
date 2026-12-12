@@ -17,7 +17,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildMcpServer } from '../src/mcp.js'
 import { callShared } from '../src/shared-client.js'
 import { joinProject } from '../src/shared-local.js'
-import { claimHookWatch, getBoard, insertItem, listItems, openDb, replyItem } from '../src/store.js'
+import { claimHookWatch, getBoard, insertItem, listItems, openDb, replyItem, upsertActivity } from '../src/store.js'
 import { quietPlace } from './quiet-place.js'
 
 const HUB = 'a1b2c3d4'
@@ -414,6 +414,25 @@ describe('pending in a joined project', () => {
       expect(seen[`item:${Q2}`]).toBeNull()
       await second.call('pending', {})
       expect(sharedAsks().every((ask) => ask['seen_at'] !== null)).toBe(true)
+    })
+  })
+
+  // PR 3b, ruling 4: a resumed session's pending delivers the answer to an ask its earlier server made, so it
+  // marks it seen; an ask of another session whose server still runs is that session's to see
+  it('marks seen the delivered answer of an ask whose session\'s server is gone, never a live session\'s', async () => {
+    await startApp()
+    answer = () => hubPending([{ id: Q1, kind: 'question', reply: 'North' }, { id: Q2, kind: 'question', reply: 'South' }])
+    await withServer('claude-code', async (first) => {
+      // Q1 was asked by this Claude Code's earlier server, gone now; Q2 by a server that still runs
+      db.prepare(`INSERT INTO shared_asks (key, project, session, asked_at, answered_at) VALUES (?, 'garden', 'mcp-earlier', ?, ?)`)
+        .run(`item:${Q1}`, new Date().toISOString(), new Date().toISOString())
+      upsertActivity(db, { session: 'mcp-running', project: 'garden', stream: '', agent: 'claude-code', doing: 'open', idle: true, claim: false, server_pid: process.pid })
+      db.prepare(`INSERT INTO shared_asks (key, project, session, asked_at, answered_at) VALUES (?, 'garden', 'mcp-running', ?, ?)`)
+        .run(`item:${Q2}`, new Date().toISOString(), new Date().toISOString())
+      await first.call('pending', {})
+      const seen = Object.fromEntries(sharedAsks().map((ask) => [ask['key'], ask['seen_at']]))
+      expect(seen[`item:${Q1}`]).toEqual(expect.any(String))
+      expect(seen[`item:${Q2}`]).toBeNull()
     })
   })
 

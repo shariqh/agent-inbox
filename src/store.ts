@@ -6902,13 +6902,30 @@ export function listAnsweredSharedAsks(db: Database.Database, sessions: readonly
 }
 
 /**
- * Marks seen the open asks of `keys` that session `session` made, and answered too where the app had not
- * marked them yet (the answer was delivered first). One statement per key; the number marked.
+ * The open asks in `projects` no session has seen yet, oldest first, with each one's session and whether it is
+ * answered: the hooks pick out those whose session's server is gone (PR 3b).
  */
-export function markSharedAsksSeen(db: Database.Database, session: string, keys: readonly string[], now: string): number {
+export function listUnseenSharedAsksIn(db: Database.Database, projects: readonly string[]): Array<{ key: string; project: string; session: string; answered: boolean }> {
+  if (projects.length === 0) return []
+  return (db.prepare(`SELECT key, project, session, answered_at IS NOT NULL AS answered FROM shared_asks
+                       WHERE project IN (SELECT value FROM json_each(?)) AND seen_at IS NULL AND closed_at IS NULL
+                       ORDER BY asked_at, rowid`).all(JSON.stringify(projects)) as Array<{ key: string; project: string; session: string; answered: number }>)
+    .map((ask) => ({ ...ask, answered: ask.answered === 1 }))
+}
+
+/**
+ * Marks seen each open ask of `asks` (its key and the session that made it), and answered too where the app had
+ * not marked it yet (the answer was delivered first). One statement per ask; the number marked.
+ */
+export function markSharedAsksSeen(db: Database.Database, asks: ReadonlyArray<{ key: string; session: string }>, now: string): number {
   const seen = db.prepare(`UPDATE shared_asks SET answered_at = COALESCE(answered_at, @now), seen_at = @now
                             WHERE key = @key AND session = @session AND seen_at IS NULL AND closed_at IS NULL`)
-  return db.transaction((): number => keys.reduce((n, key) => n + seen.run({ key, session, now }).changes, 0)).immediate()
+  return db.transaction((): number => asks.reduce((n, { key, session }) => n + seen.run({ key, session, now }).changes, 0)).immediate()
+}
+
+/** Whether session `session`'s server still runs: its presence is live and its process, when named, is there (PR 3b). */
+export function sessionServerLive(db: Database.Database, session: string): boolean {
+  return sessionLive(db, session, true)
 }
 
 // ── GitHub issue snapshots: the sub-issue cache (issue #103, PR1a) ──────────

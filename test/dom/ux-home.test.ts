@@ -903,6 +903,21 @@ describe('whose asks count (task 4.3)', () => {
     expect(badgeCount()).toBe(1)
   })
 
+  // PR 4 final review, F4: the "answered, waiting for pickup" foot follows the same reader as the counts
+  it('keeps the friend\'s answered question out of the owner\'s foot, and the owner\'s own in it', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const mine = question(db, 'Which pots?', GARDEN)
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    replyItem(db, mine, 'Clay')
+    replyItem(db, theirs, 'Tomatoes')
+    await bootApp(db)
+    await showInbox()
+    expect(row(mine), 'the owner\'s answered question waits in the foot').not.toBeNull()
+    expect(row(theirs), 'the friend\'s answered question is not the owner\'s to watch').toBeNull()
+    expect(badgeCount()).toBe(0)
+  })
+
   it('draws an owner-only Home as it did: no fold apart, every count as before', async () => {
     db = freshDb()
     question(db, 'Which pots?', GARDEN)

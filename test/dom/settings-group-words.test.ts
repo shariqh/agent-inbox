@@ -285,19 +285,37 @@ describe('Macs', () => {
     remote({ ...ON, devices: [LAPTOP], guests: [GUEST], ownerName: null })
     connect(null)
     const host = await draw()
-    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let lab’s agents work in garden Give lab a name first. Your name Save Connect to another Mac`)
+    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let lab’s agents work in garden Your agents read lab’s steps and questions here. Only permission checks stop a command your agents run. Give lab a name first. Your name Save Connect to another Mac`)
     const input = expectSwitch('Let lab’s agents work in garden', host)
     expect([input.checked, input.disabled]).toEqual([false, true])
   })
 
-  it('on the owner’s Mac with a named guest: the switch on offer, with no hint', async () => {
+  it('on the owner’s Mac with a named guest: the switch on offer, with no name hint', async () => {
     desk()
     remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend' }], ownerName: 'Sam' })
     connect(null)
     const host = await draw()
-    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let Friend’s agents work in garden Your name Save Connect to another Mac`)
+    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let Friend’s agents work in garden Your agents read Friend’s steps and questions here. Only permission checks stop a command your agents run. Your name Save Connect to another Mac`)
     const input = expectSwitch('Let Friend’s agents work in garden', host)
     expect([input.checked, input.disabled]).toEqual([false, false])
+  })
+
+  // PR 4 final review, F6: the spec's "Keeping it safe" line, under each switch, on or off
+  it('on the owner’s Mac, each agents switch says what only permission checks stop, on or off', async () => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend', projects: ['garden', 'shed'], agents: ['garden'] }], ownerName: 'Sam' })
+    connect(null)
+    const host = await draw()
+    const RISK = 'Your agents read Friend’s steps and questions here. Only permission checks stop a command your agents run.'
+    const rows = [...host.querySelectorAll('.remote-agents')]
+    expect(rows.map((row) => [row.querySelector('input')?.checked, visibleText(row)])).toEqual([
+      [true, `Let Friend’s agents work in garden ${RISK}`],
+      [false, `Let Friend’s agents work in shed ${RISK}`],
+    ])
+    for (const row of rows) {
+      const described = row.querySelector('input')!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent)
+      expect(described).toContain(RISK)
+    }
   })
 
   it('on the owner’s Mac, emptying the name of a guest whose agents work asks first, in these words', async () => {
@@ -346,8 +364,23 @@ describe('Macs', () => {
     remote(OFF)
     connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' })
     const host = await draw()
-    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio shares garden with you. You can read it and answer its asks. garden Your project that joins it Don’t join Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open.')
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio shares garden with you. You can read it and answer its asks. garden Your project that joins it Don’t join Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans already in garden stay on this Mac, and your agents can’t update them after you join.')
     expect([...host.querySelectorAll('#connect-join option')].map((option) => option.textContent)).toEqual(['Don’t join', 'garden (suggested)', 'shed'])
+  })
+
+  // PR 4 final review, F2 and F3: the plans line names the project chosen; leaving asks first, in these words
+  it('on the friend’s Mac, a joined project: the plans line names it, and leaving asks first', async () => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' }, null, [{ project: 'shed', hubProject: 'garden' }])
+    const host = await draw()
+    const join = host.querySelector('#connect-join')!
+    expect(visibleText(join)).toBe('garden Your project that joins it shed Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans already in shed stay on this Mac, and your agents can’t update them after you join.')
+    const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
+    select.value = ''
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(visibleText(join)).toBe('garden Your project that joins it Don’t join Leave garden? Your agents’ open questions there close. Leave Stay Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open.')
   })
 
   it('on the friend’s Mac, leaving when the owner’s Mac couldn’t be told says so', async () => {
@@ -358,6 +391,8 @@ describe('Macs', () => {
     const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
     select.value = ''
     select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    click(host.querySelector('#connect-join .remote-confirm button'))
     await settle()
     await settle()
     expect(host.querySelector('.connect-join-message')?.textContent).toBe('Left here. Sam’s Mac wasn’t told; its open questions stay until it’s back.')

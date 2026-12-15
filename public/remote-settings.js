@@ -64,6 +64,8 @@ export function renderRemoteSettings(host, {
   documentRef = globalThis.document,
   // #701: this Inbox's project names, for a guest's checklist; `@` ones are never offered
   projects = () => [],
+  // shared project (PR 4): after main has saved a name, so the page reads the names again
+  onNameSaved = () => {},
 } = {}) {
   refreshShown = null
   const api = bridge()
@@ -468,6 +470,18 @@ export function renderRemoteSettings(host, {
     setTimeout(paint, MESSAGE_MS + 1)
   }
 
+  /** Saves a name field's text (`key` is 'owner' or a guest's id); once main has it, the page reads the names again. */
+  function saveName(key, call) {
+    let saved = false
+    void act('other', call, (r) => {
+      saved = r.ok === true
+      if (saved) drafts.delete(key)
+      else refused(key, nameWords(r.reason))
+    }).then(() => {
+      if (saved) onNameSaved()
+    })
+  }
+
   /**
    * A name field: `saved` is what main holds; it saves on Enter or its Save button, only when the text changed, and
    * never when the field is left (a stray blur must not send a half-typed or emptied name). What is typed stays
@@ -495,10 +509,6 @@ export function renderRemoteSettings(host, {
       }
       return text
     }
-    const after = (r) => {
-      if (r.ok === true) drafts.delete(key)
-      else refused(key, nameWords(r.reason))
-    }
     const send = () => {
       const text = busy === null ? typed() : null
       if (text === null) return
@@ -508,7 +518,7 @@ export function renderRemoteSettings(host, {
         paint()
         return
       }
-      void act('other', () => save(text), after)
+      saveName(key, () => save(text))
     }
     input.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return
@@ -544,10 +554,7 @@ export function renderRemoteSettings(host, {
           const typed = drafts.get(device.id) ?? ''
           clearing = null
           focusKey = `remote-guest-name-${device.id}`
-          void act('other', () => save(typed), (r) => {
-            if (r.ok === true) drafts.delete(device.id)
-            else refused(device.id, nameWords(r.reason))
-          })
+          saveName(device.id, () => save(typed))
         }),
         button('Keep', `name-clear-keep-${device.id}`, () => {
           clearing = null
@@ -570,6 +577,11 @@ export function renderRemoteSettings(host, {
         })
       }, named || on ? '' : `Give ${who} a name first.`)
       row.classList.add('remote-agents')
+      // PR 4: the spec's "Keeping it safe" line, right under the switch's label, on or off
+      const risk = make('small', 'settings-row-hint remote-risk', `Your agents read ${who}’s steps and questions here. Only permission checks stop a command your agents run.`)
+      risk.id = `${input.id}-risk`
+      row.querySelector('.settings-row-label')?.after(risk)
+      input.setAttribute('aria-describedby', [risk.id, input.getAttribute('aria-describedby')].filter(Boolean).join(' '))
       input.setAttribute('role', 'switch')
       input.disabled = !named && !on
       box.append(row)

@@ -640,10 +640,12 @@ describe('whose approval, and who answered (task 4.1)', () => {
     expect(getItem(db, theirs)?.snoozed_until ?? null).toBeNull()
   })
 
+  // the friend answers the owner's question (their agents off in garden); a friend's own answered
+  // question is not in the owner's foot (PR 4, F4), so the owner's ask is where the owner reads it
   it('says "Friend answered" over the friend\'s answer, and keeps "You answered" for the owner\'s', async () => {
     db = freshDb()
     const friend = upsertPerson(db, 'friend@example.com', 'Friend')
-    const theirs = insertItem(db, { ...GARDEN, stream: `${friend}/main`, person: friend, kind: 'question', title: 'Which seeds?', action_owner: 'decision' })
+    const theirs = insertItem(db, { ...GARDEN, kind: 'question', title: 'Which seeds?', action_owner: 'decision' })
     const mine = insertItem(db, { ...GARDEN, kind: 'question', title: 'Which pots?', action_owner: 'decision' })
     replyItem(db, theirs, 'Tomatoes', undefined, 'answer', undefined, undefined, friend)
     replyItem(db, mine, 'Clay', undefined, 'answer')
@@ -662,8 +664,8 @@ describe('whose approval, and who answered (task 4.1)', () => {
     upsertBoard(db, { ...GARDEN, title: 'Seed catalogue', rows: [
       { label: 'Pick the seeds', status: 'blocked', note: 'Pick.', next_step: 'Pick the seeds', action_owner: 'decision' },
     ] })
+    // the owner's own step, answered by the friend (PR 4, F4: a friend's own answered step leaves the owner's foot)
     const step = getBoard(db, 'garden', 'Seed catalogue')!.rows[0]!
-    db.prepare(`UPDATE board_rows SET person = ? WHERE id = ?`).run(friend, step.id)
     annotateBoardRow(db, step.id, 'Tomatoes', 'answer', undefined, undefined, friend)
     await bootApp(db)
     await showInbox()

@@ -168,12 +168,16 @@ export function isBlockedRowAttention(row, nowMs = Date.now()) {
 // whose complement it is, and reuses humanActedOnRow so the two can never
 // disagree about what "answered" means and let a row fall through BOTH sets
 // (tenet 3). Complement, exactly: attention ∪ foot = every blocked row.
-export function awaitingAgentRows(boards, closedProjects = []) {
+// `viewer` (#701, PR 4): the same reader as the counts; another person's answered step leaves the
+// reader's foot. Omitted, every one is kept, as before.
+export function awaitingAgentRows(boards, closedProjects = [], viewer = null) {
   const closed = asSet(closedProjects)
   const out = []
   for (const b of boards ?? []) {
     if (closed.has(b.project)) continue
-    for (const r of b.rows ?? []) if (r.status === 'blocked' && humanActedOnRow(r)) out.push({ kind: 'row', row: r, board: b })
+    for (const r of b.rows ?? []) {
+      if (r.status === 'blocked' && humanActedOnRow(r) && countsFor(viewer, r, b.project)) out.push({ kind: 'row', row: r, board: b })
+    }
   }
   return out
 }
@@ -249,9 +253,10 @@ export function laterEntries(items, boards, nowMs, closedProjects = [], viewer =
 
 // The fourth half (#701): unanswered asks that are another person's to see to, for this reader.
 // Out of every count, never out of sight: Home lists them apart, whatever their snooze or age, so
-// the complement stays exact for each reader: every open question is in attention, the stale
-// fold, Later, the replied foot or here; every blocked row in attention, Later, awaitingAgentRows
-// or here. With no reader, nothing is apart.
+// the complement stays exact for each reader: every open unanswered question is in attention, the
+// stale fold, Later or here; every unanswered blocked row in attention, Later or here. Answered ones
+// are the replied foot's and awaitingAgentRows', which follow the reader too (PR 4): another person's
+// is in neither, and is seen where that person's asks are. With no reader, nothing is apart.
 export function othersEntries(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {
   if (viewer === null || viewer === undefined) return []
   const live = asSet(liveSessionIds)

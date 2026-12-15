@@ -97,6 +97,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and still answerable. Set-aside controls (snooze, pin, "I'll take a while") are drawn only on asks
   the reader counts (`countsHere` in `public/app.js`); another person's ask keeps its responses. The
   page reads with no reader until its `/api/version` has been read, so every ask counts until then.
+  The "answered, waiting for pickup" foot follows the same reader (PR 4): `repliedEntries` and
+  `awaitingAgentRows` take it last, so another person's answered ask is in neither foot; it is seen
+  where that person's asks are. The complements above hold per reader for unanswered asks.
 
 ## Invariants in detail
 

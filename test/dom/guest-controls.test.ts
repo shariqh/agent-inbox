@@ -317,6 +317,37 @@ describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
     expect([...row(again.owners)!.querySelectorAll('button')].some((b) => b.textContent === 'Not now · 4h')).toBe(false)
   })
 
+  // PR 4 final review, F1: the owner flipping the switch or renaming someone changes the hub's tag, so the
+  // page reads /api/version again and its counts and names follow without a reload
+  it('follows the owner turning its agents on, and a rename, on the next poll', async () => {
+    db = freshDb()
+    const { owners, ownersOk, own } = seedGarden(db)
+    const friend = { login: 'friend@example.com', name: null as string | null, projects: ['garden'], agents: [] as string[] }
+    Object.defineProperty(window, 'agentInboxDesk', {
+      configurable: true,
+      value: { available: async () => ({ open: false }), connection: async () => ({ mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
+    })
+    const viewer = createViewer(db, { agentHome: scratchDir('guest-controls-home-'), scope: ['garden'], guestOf: () => ({ ...friend }) })
+    await bootApp(db, { interceptFetch: async (input, init) => await viewer.request(String(input), init) })
+    await pollTick()
+    await settle()
+    expect(badgeCount()).toBe(2)
+    expect(row(ownersOk)?.querySelector('.nrow-who')?.textContent).toBe('the owner · Claude Code')
+    friend.agents = ['garden']
+    await pollTick()
+    await settle()
+    await settle()
+    expect(listed()).toEqual([own])
+    expect(apart().sort()).toEqual([owners, ownersOk].sort())
+    expect(badgeCount()).toBe(1)
+    expect(tabCount('dashboard')).toBe('1')
+    setOwnerName(db, 'Sam')
+    await pollTick()
+    await settle()
+    await settle()
+    expect(row(ownersOk)?.querySelector('.nrow-who')?.textContent).toBe('Sam · Claude Code')
+  })
+
   it('with its agents on, counts its own person\'s asks only', async () => {
     db = freshDb()
     const { owners, ownersOk, own } = seedGarden(db)

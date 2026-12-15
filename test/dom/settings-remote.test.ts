@@ -4,7 +4,8 @@
 // the section into a bare host; the last ones boot the real app to check where it sits.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { T0, bootApp, click, freshDb, settle, type as typeInto, useDomTest } from './harness.js'
+import { insertItem, setOwnerName, upsertPerson } from '../../src/store.js'
+import { T0, bootApp, click, freshDb, pollTick, row, settle, type as typeInto, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -1225,7 +1226,8 @@ describe('a shared project on the owner\u2019s Mac: names and agents', () => {
   }
   const agentSwitches = () => [...document.querySelectorAll<HTMLInputElement>('#remote-settings .remote-agents input[type="checkbox"]')]
   const switchLabel = (input: HTMLInputElement) => input.closest('label')?.querySelector('.settings-row-label')?.textContent
-  const switchHint = (input: HTMLInputElement) => input.closest('label')?.querySelector('.settings-row-hint')?.textContent ?? null
+  // the name hint; the risk line (PR 4, F6) is its own
+  const switchHint = (input: HTMLInputElement) => input.closest('label')?.querySelector('.settings-row-hint:not(.remote-risk)')?.textContent ?? null
 
   it('with no guest paired, nothing is added: no name field, no switch, the paired Mac\u2019s line as before', async () => {
     for (const view of [{ ...HUB_ON, guests: [] }, { ...ON, devices: [LAPTOP] }, OFF]) {
@@ -1451,5 +1453,59 @@ describe('a shared project on the owner\u2019s Mac: names and agents', () => {
     click(agentSwitches()[0])
     await settle()
     expect(api.setGuestAgents).toHaveBeenCalledWith(B, 'garden', false)
+  })
+})
+
+// PR 4 final review, F5: the owner's page asks /api/version once per person it has no name for, so a
+// friend who asked before being named read "a friend" until some later read. Saving a name reads it
+// again, and the new name shows on the next paint.
+describe('a name saved on the owner’s Mac shows on the page at once', () => {
+  const LAB = { id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: null, agents: [] }
+  const who = (id: string) => row(id)?.querySelector('.nrow-who')?.textContent ?? null
+
+  it('a guest’s name, and the owner’s own', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', null)
+    const theirs = insertItem(db, { project: 'garden', stream: `${friend}/main`, agent: 'claude-code', person: friend, kind: 'question', title: 'Which seeds?' })
+    insertItem(db, { project: 'garden', stream: '', agent: 'claude-code', kind: 'question', title: 'Which pots?' })
+    const api = bridge({ ...ON, guests: [LAB] })
+    // as main writes remote.json and the viewer's next status read syncs the names into the database
+    api.setGuestName.mockImplementation(async (id: string, name: string) => {
+      api.set({ ...api.current(), guests: [{ ...LAB, id, name }] })
+      upsertPerson(db!, 'friend@example.com', name)
+      return { ok: true, voidedCode: false }
+    })
+    api.setOwnerName.mockImplementation(async (name: string) => {
+      api.set({ ...api.current(), ownerName: name })
+      setOwnerName(db!, name)
+      return { ok: true, voidedCode: false }
+    })
+    let versionReads = 0
+    await bootApp(db, {
+      interceptFetch: async (input, _init, next) => {
+        if (String(input) === '/api/version') versionReads += 1
+        return next()
+      },
+    })
+    await pollTick()
+    await settle()
+    expect(who(theirs)).toBe('a friend · Claude Code')
+    await pollTick()
+    await settle()
+    expect(who(theirs), 'no later poll reads the names again by itself').toBe('a friend · Claude Code')
+    typeInto(document.querySelector<HTMLInputElement>(`#remote-guest-name-${B}`), 'Friend')
+    click(document.querySelector(`#remote-guest-name-${B}-save`))
+    await settle()
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, 'Friend')
+    expect(who(theirs)).toBe('Friend · Claude Code')
+    // the owner's own name is read again too (the owner's page draws itself as "You", so the read is the proof)
+    const before = versionReads
+    typeInto(document.querySelector<HTMLInputElement>('#remote-owner-name'), 'Sam')
+    click(document.querySelector('#remote-owner-name-save'))
+    await settle()
+    await settle()
+    expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
+    expect(versionReads).toBe(before + 1)
   })
 })

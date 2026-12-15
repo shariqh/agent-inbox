@@ -663,6 +663,20 @@ describe('whose asks count (#701, task 4.3)', () => {
     expect(othersEntries(owners, boards, NOW, live, [], OWNER)).toEqual([])
   })
 
+  // PR 4 final review, F4: the blocked rows a person answered follow the same reader
+  it('awaitingAgentRows follows the reader: another person\'s answered step is not in the reader\'s foot', () => {
+    const answered: AttentionBoard = { id: 'b8', project: 'garden', title: 'Beds', rows: [
+      { id: 'a-mine', status: 'blocked', annotation: 'done', annotation_unseen: true },
+      { id: 'a-friend', status: 'blocked', annotation: 'done', annotation_unseen: true, person: FRIEND },
+    ] }
+    expect(ids(awaitingAgentRows([answered], [], OWNER))).toEqual(['a-mine'])
+    expect(ids(awaitingAgentRows([answered], [], guest(['garden'])))).toEqual(['a-friend'])
+    expect(ids(awaitingAgentRows([answered], [], guest()))).toEqual(['a-friend', 'a-mine'])
+    expect(ids(awaitingAgentRows([answered]))).toEqual(['a-friend', 'a-mine'])
+    const owners = [board, plan].map((b) => ({ ...b, rows: b.rows.filter((r) => !('person' in r)) }))
+    expect(JSON.stringify(awaitingAgentRows(owners, ['web'], OWNER))).toBe(JSON.stringify(awaitingAgentRows(owners, ['web'])))
+  })
+
   it('isOthersApproval: an approval whose person is not the reader\'s', () => {
     expect(isOthersApproval(OWNER, { action_owner: 'approval', person: FRIEND })).toBe(true)
     expect(isOthersApproval(OWNER, { action_owner: 'approval', person: null })).toBe(false)

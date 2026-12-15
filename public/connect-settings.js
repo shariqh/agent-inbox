@@ -226,6 +226,10 @@ const ownerOf = (hub) => (typeof hub.ownerName === 'string' && hub.ownerName !==
 const JOIN_NOTE = (owner) => `Your agents’ questions and plans in this project go to ${owner ?? 'the owner'}’s Mac. It must be on, and this app open.`
 const LEFT_UNTOLD = (owner) => `Left here. ${owner ?? 'The owner'}’s Mac wasn’t told; its open questions stay until it’s back.`
 const JOIN_UPDATE = (name) => `Update Agent Inbox on ${name} to let your agents join.`
+// PR 4: after a join, board calls go to the hub, so this Mac's own plans in `local` are out of its agents' reach
+const JOIN_PLANS = (local) => `Plans already in ${local} stay on this Mac, and your agents can’t update them after you join.`
+// PR 4: leaving closes that person's open questions in the hub's project, so it is asked first
+const LEAVE_ASK = (hubProject) => `Leave ${hubProject}? Your agents’ open questions there close.`
 // `project` is the hub's project, `chosen` this Mac's; joined, taken and changed are not helped by trying again
 const JOIN_REFUSALS = {
   offline: (hub) => `${hub.label} isn’t online. Try again when it is.`,
@@ -429,6 +433,8 @@ export function renderConnectSettings(host, {
   let joinBusy = false
   let joinSaid = null
   let joinDrawn = null
+  // PR 4: a choice away from a joined project, waiting on Leave or Stay ({ hub, hubProject, joined, chosen })
+  let leaving = null
 
   const connected = () => Boolean(view && view.available === true && view.hub)
 
@@ -518,7 +524,7 @@ export function renderConnectSettings(host, {
       confirmYes.textContent = 'Disconnect'
     }
     for (const control of section.querySelectorAll('input, button')) control.disabled = busy !== null
-    for (const control of joinBlock.querySelectorAll('select')) control.disabled = busy !== null || joinBusy
+    for (const control of joinBlock.querySelectorAll('select, button')) control.disabled = busy !== null || joinBusy
     if (deskBusy) for (const control of deskBlock.querySelectorAll('input, button')) control.disabled = true
     if (updateBusy) updateStart.disabled = true
   }
@@ -547,7 +553,10 @@ export function renderConnectSettings(host, {
     const mine = [...new Set([...local.filter(localProject), ...joins.map((join) => join.project)])].sort()
     // while the hub isn't online a join is refused, and a switch would leave first: only Don't join is on offer
     const online = hub?.state === 'online'
-    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, online, older, hubProjects, joins, mine, joinSaid])
+    // a question about a join that is no longer there (left elsewhere, another hub) is no longer asked
+    if (leaving && (hub?.id !== leaving.hub || !hubProjects.includes(leaving.hubProject)
+      || (joins.find((join) => join.hubProject === leaving.hubProject)?.project ?? null) !== leaving.joined)) leaving = null
+    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, online, older, hubProjects, joins, mine, joinSaid, leaving])
     joinBlock.hidden = !older && hubProjects.length === 0
     if (key === joinDrawn) return
     joinDrawn = key
@@ -579,10 +588,33 @@ export function renderConnectSettings(host, {
         option.disabled = !online || taken.has(project)
         select.append(option)
       }
-      select.value = joined ?? ''
-      select.addEventListener('change', () => { void choose(hub, hubProject, joined, select.value, select.id) })
+      const asking = leaving && leaving.hubProject === hubProject ? leaving : null
+      const shown = asking ? asking.chosen : joined ?? ''
+      select.value = shown
+      select.addEventListener('change', () => { picked(hub, hubProject, joined, select.value, select.id) })
       row.append(words, select)
-      box.append(row, make('p', 'setup-hint connect-join-note', JOIN_NOTE(ownerOf(hub))))
+      box.append(row)
+      if (asking) {
+        const confirm = make('div', 'remote-confirm connect-join-confirm')
+        const leave = button(`${select.id}-leave`, 'Leave')
+        const stay = button(`${select.id}-stay`, 'Stay')
+        leave.addEventListener('click', () => {
+          leaving = null
+          void choose(hub, hubProject, asking.joined, asking.chosen, select.id)
+        })
+        stay.addEventListener('click', () => {
+          leaving = null
+          joinDrawn = null
+          paint()
+          documentRef.getElementById(select.id)?.focus({ preventScroll: true })
+        })
+        confirm.append(make('p', '', LEAVE_ASK(hubProject)), leave, stay)
+        box.append(confirm)
+      }
+      box.append(make('p', 'setup-hint connect-join-note', JOIN_NOTE(ownerOf(hub))))
+      // the project chosen, or suggested while nothing is; never under Don't join
+      const local = shown !== '' ? shown : suggested
+      if (local !== null) box.append(make('p', 'setup-hint connect-join-plans', JOIN_PLANS(local)))
       if (joinSaid && joinSaid.hubProject === hubProject) {
         const said = make('p', 'connect-message connect-join-message', joinSaid.text)
         said.setAttribute('role', 'status')
@@ -591,6 +623,18 @@ export function renderConnectSettings(host, {
       joinBlock.append(box)
     })
     if (kept) documentRef.getElementById(kept)?.focus({ preventScroll: true })
+  }
+
+  /** A choice made: away from a joined project it asks first (Leave or Stay); from Don't join it joins at once. */
+  function picked(hub, hubProject, joined, chosen, focus) {
+    if (joined === null) {
+      void choose(hub, hubProject, joined, chosen, focus)
+      return
+    }
+    leaving = chosen === joined ? null : { hub: hub.id, hubProject, joined, chosen }
+    joinDrawn = null
+    paint()
+    documentRef.getElementById(leaving ? `${focus}-stay` : focus)?.focus({ preventScroll: true })
   }
 
   /** Leaves what `hubProject` was joined from (when anything), then joins `chosen` to it (unless "Don't join"). */

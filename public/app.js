@@ -8568,11 +8568,12 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   // leaves the attention set (their part is done) but must not vanish, or an
   // answer nobody ever collected rots with nothing anywhere saying so. Both
   // land in sortNeedsYou's bucket 3 — the same dimmed foot, one ordering rule.
-  const replied = repliedEntries(items, nowMs, live)
-  const awaiting = awaitingAgentRows(boardsInView, closedSet())
+  // #701: the foot follows the same reader as the counts
+  const reader = countReader()
+  const replied = repliedEntries(items, nowMs, live, reader)
+  const awaiting = awaitingAgentRows(boardsInView, closedSet(), reader)
   // #247: deferred asks, in the Later section or, with it off, one fold per
   // reason (snoozed, then pinned). Either way they follow the current lens.
-  const reader = countReader()
   const later = filterActionEntries(laterEntries(items, boardsInView, nowMs, closedSet(), reader))
   const unordered = filterActionEntries(needsYouEntries(items, boardsInView, nowMs, live, [...replied, ...awaiting], reader))
   // §10: pin existing order BEFORE paginating. New arrivals append at the foot,
@@ -14531,7 +14532,8 @@ async function renderSetup() {
   // #617 PR 2d and 3c: sharing this Inbox, then using another Mac's; drawn only in the desktop app
   // #701: a guest's checklist offers the projects this Inbox shows in its rail
   const ownProjects = () => (lastData ? railProjects({ items: allItems(lastData.g), boards: lastData.boards, archived: lastData.archived, activity: lastData.activity ?? [], older: lastData.older?.older ?? [] }) : [])
-  renderRemoteSettings(pane('macs'), { projects: ownProjects })
+  // shared project (PR 4): a name saved here shows on the page's next paint, not after some later read
+  renderRemoteSettings(pane('macs'), { projects: ownProjects, onNameSaved: () => { refreshLiveVersion().then(() => forceRender(), () => {}) } })
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
   renderConnectSettings(pane('macs'), { projects: ownProjects })
   renderRelaySettings(pane('macs'))

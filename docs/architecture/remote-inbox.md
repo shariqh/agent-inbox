@@ -446,6 +446,12 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   projects.
 - **Not built yet.** The hub's Settings and their words for guests (slice 4), the
   connecting Mac's side and a scope tag on each answer (slice 5).
+- **The scope tag (slice 5, PR 4).** Every answer a guest's viewer gives carries `x-agent-inbox-scope`,
+  8 hex characters of a SHA-256 over what its `/api/version` says of the scope: the projects, and for a
+  known guest its person, `agents` and `names`, computed per request. A new tag makes the guest's page
+  read `/api/version` again and main's hub watch `kick()` its connection, so the owner's Change projects,
+  a switch flip or a rename reaches the friend's counts, dock and names on their next request. A person
+  the guest's projects never show changes nothing it reads, so it does not move the tag.
 
 ## The friend's Mac: a socket for its own agents (shared project, PR 3, dormant)
 
@@ -548,7 +554,10 @@ macOS only, stopped in `will-quit`). A join is written only by main, from the fr
   no sweep drops it), never for a project joined elsewhere (`joined`) or a hub project another project joins
   (`taken`). Choosing "Don't join" sends `connect-leave-project`; choosing another project leaves the first,
   then joins. `view()` lists this pairing's joins to the stored hub (`joins`).
-- **Leaving.** `leaveSharedProject(project)` in main (Settings' join choice calls it, task 4.2) posts
+- **Leaving.** From a joined project, choosing "Don't join" or another project asks first, inline (PR 4):
+  "Leave {hub project}? Your agents’ open questions there close." Leave does what the choice does; Stay
+  puts the choice back and sends nothing. Choosing a project while none is joined joins at once.
+  `leaveSharedProject(project)` in main (Settings' join choice calls it, task 4.2) posts
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
   online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
   gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
@@ -559,6 +568,14 @@ macOS only, stopped in `will-quit`). A join is written only by main, from the fr
   file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
   forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
   keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
+- **Known limits (PR 4).** After a join, the friend's plans made in that local project before joining
+  can't be updated: `board_row`, `board_get` and `board_advance` go to the hub (`src/mcp.ts`, each board
+  tool's `joinOf(s.project)` branch); answers to their questions still arrive through `pending`. Settings
+  says so under the join choice, while a local project is chosen or suggested: "Plans already in {local}
+  stay on this Mac, and your agents can’t update them after you join." `resolve` or `answer` with a hub id
+  from a scope that isn't joined returns `not_found` (the id is looked up in this Mac's store). The choice
+  suggests a local project by name only: matching by GitHub repository needs the hub to send each shared
+  project's repository to the guest, which is left for a follow-up.
 - **Joins belong to one pairing (PR 3b).** Each join records `pairing`, `remoteConnect.pairing`: 16 hex
   characters of a SHA-256 of the pairing file's absolute path, never the path (it holds a user name). The
   pairing file is under Electron's userData while the database defaults to `~/.agent-inbox/inbox.db`, so

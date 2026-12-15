@@ -21,7 +21,7 @@ export interface RemoteEntryBridge {
 /** Settings → Other devices; null, with nothing drawn, without the desktop bridge. */
 export function renderRemoteSettings(
   host: Element,
-  opts?: { bridge?: () => RemoteEntryBridge | null | undefined; documentRef?: Document; projects?: () => string[] },
+  opts?: { bridge?: () => RemoteEntryBridge | null | undefined; documentRef?: Document; projects?: () => string[]; onNameSaved?: () => void },
 ): HTMLElement | null
 
 /** Asks main for the section again (Settings opening); null when nothing is shown. */

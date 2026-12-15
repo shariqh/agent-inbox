@@ -126,6 +126,7 @@ export type ClosedProjects = Set<string> | readonly string[]
 export function awaitingAgentRows(
   boards: AttentionBoard[] | undefined,
   closedProjects?: ClosedProjects,
+  viewer?: Viewer,
 ): Array<{ kind: 'row'; row: AttentionRow; board: AttentionBoard }>
 
 export function attentionEntries(

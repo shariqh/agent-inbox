@@ -1239,6 +1239,11 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     select.dispatchEvent(new Event('change', { bubbles: true }))
   }
   const joinText = () => (shown('connect-join') ? $('connect-join')!.textContent ?? '' : '')
+  /** Away from a joined project the choice asks first (PR 4, F3): answers Leave. */
+  const confirmLeave = async (index = 0) => {
+    await flush()
+    press(`connect-join-${index}-leave`)
+  }
 
   it('adds nothing with no Mac connected, a full-access Mac, or a guest\u2019s hub that opened nothing to its agents', async () => {
     for (const view of [NONE, { ...NONE, hub: hub('online') }, { ...NONE, hub: GUEST({ agents: [] }) }, { ...NONE, hub: hub('retrying', 'connecting', { scope: null, guest: true }) }]) {
@@ -1286,6 +1291,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     await flush()
     expect(choices()[0]!.value).toBe('shed')
     choose(choices()[0], '')
+    await confirmLeave()
     await flush()
     expect(api.leaveProject).toHaveBeenCalledWith('shed')
     expect(api.joinProject).not.toHaveBeenCalled()
@@ -1299,6 +1305,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
       return { ok: true, posted: project === 'nothing' }
     })
     choose(choices()[0], '')
+    await confirmLeave()
     await flush()
     const said = document.querySelector('#connect-join .connect-join-message')
     expect(said?.textContent).toBe('Left here. Sam’s Mac wasn’t told; its open questions stay until it’s back.')
@@ -1310,6 +1317,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     draw(api, localDesk(), 'MacIntel', LOCAL)
     await flush()
     choose(choices()[0], 'garden')
+    await confirmLeave()
     await flush()
     expect(api.leaveProject.mock.invocationCallOrder[0]!).toBeLessThan(api.joinProject.mock.invocationCallOrder[0]!)
     expect(api.leaveProject).toHaveBeenCalledWith('shed')
@@ -1334,6 +1342,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     draw(api, localDesk(), 'MacIntel', LOCAL)
     await flush()
     choose(choices()[0], 'garden')
+    await confirmLeave()
     await flush()
     expect(api.joinProject).not.toHaveBeenCalled()
     expect(choices()[0]!.value).toBe('shed')
@@ -1343,6 +1352,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
       return { ok: false, reason: 'not_joined' }
     })
     choose(choices()[0], 'garden')
+    await confirmLeave()
     await flush()
     expect(api.joinProject).toHaveBeenCalledWith(ID, 'garden', 'garden')
     expect(choices()[0]!.value).toBe('garden')
@@ -1357,6 +1367,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     expect(select.disabled).toBe(false)
     expect([...select.options].map((option) => [option.value, option.disabled])).toEqual([['', false], ['garden', true], ['shed', true]])
     choose(select, '')
+    await confirmLeave()
     await flush()
     expect(api.leaveProject).toHaveBeenCalledWith('shed')
     expect(api.joinProject).not.toHaveBeenCalled()
@@ -1395,6 +1406,7 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     await flush()
     expect(choices().map((select) => select.value)).toEqual(['shed'])
     choose(choices()[0], '')
+    await confirmLeave()
     await flush()
     expect(api.leaveProject).toHaveBeenCalledWith('shed')
   })
@@ -1413,8 +1425,104 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     await flush()
     expect(document.querySelector('#connect-join .connect-join-note')?.textContent).toBe('Your agents’ questions and plans in this project go to the owner’s Mac. It must be on, and this app open.')
     choose(choices()[0], '')
+    await confirmLeave()
     await flush()
     expect(document.querySelector('#connect-join .connect-join-message')?.textContent).toBe('Left here. The owner’s Mac wasn’t told; its open questions stay until it’s back.')
+  })
+
+  // PR 4 final review, F2: the real limit, said where the choice is made
+  const PLANS = (local: string) => `Plans already in ${local} stay on this Mac, and your agents can’t update them after you join.`
+  const plansLine = () => document.querySelector('#connect-join .connect-join-plans')?.textContent ?? null
+
+  it('says plans already in the suggested or chosen project stay on this Mac, and says nothing under Don’t join', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST() })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    // suggested
+    expect(plansLine()).toBe(PLANS('garden'))
+    const row = choices()[0]!.closest('.connect-join-project')!
+    expect([...row.querySelectorAll('p')].map((p) => p.className)).toEqual(['setup-hint connect-join-note', 'setup-hint connect-join-plans'])
+    // chosen
+    choose(choices()[0], 'shed')
+    await flush()
+    expect(plansLine()).toBe(PLANS('shed'))
+    // nothing chosen and nothing suggested
+    document.body.replaceChildren()
+    draw(connectBridge({ ...NONE, hub: GUEST() }), localDesk(), 'MacIntel', ['shed'])
+    await flush()
+    expect(choices()[0]!.value).toBe('')
+    expect(plansLine()).toBeNull()
+  })
+
+  // PR 4 final review, F3: leaving closes that person's open questions on the hub, so it asks first
+  const confirmText = () => document.querySelector('#connect-join .remote-confirm')?.textContent ?? null
+  const LEAVE_WORDS = 'Leave garden? Your agents’ open questions there close.'
+
+  it('Don’t join on a joined project asks first; Stay puts the choice back and sends nothing', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST(), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    choose(choices()[0], '')
+    await flush()
+    expect(document.querySelector('#connect-join .remote-confirm p')?.textContent).toBe(LEAVE_WORDS)
+    expect([...document.querySelectorAll<HTMLButtonElement>('#connect-join .remote-confirm button')].map((b) => b.textContent)).toEqual(['Leave', 'Stay'])
+    expect(document.activeElement?.id).toBe('connect-join-0-stay')
+    // no plans line under Don't join
+    expect(plansLine()).toBeNull()
+    expect(api.leaveProject).not.toHaveBeenCalled()
+    press('connect-join-0-stay')
+    await flush()
+    expect(confirmText()).toBeNull()
+    expect(choices()[0]!.value).toBe('shed')
+    expect(document.activeElement).toBe(choices()[0])
+    expect(api.leaveProject).not.toHaveBeenCalled()
+    expect(api.joinProject).not.toHaveBeenCalled()
+  })
+
+  it('choosing another project from a joined one asks first; Leave leaves, then joins', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST(), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    choose(choices()[0], 'garden')
+    await flush()
+    expect(document.querySelector('#connect-join .remote-confirm p')?.textContent).toBe(LEAVE_WORDS)
+    expect(api.leaveProject).not.toHaveBeenCalled()
+    press('connect-join-0-leave')
+    await flush()
+    expect(api.leaveProject).toHaveBeenCalledWith('shed')
+    expect(api.joinProject).toHaveBeenCalledWith(ID, 'garden', 'garden')
+    expect(confirmText()).toBeNull()
+    expect(choices()[0]!.value).toBe('garden')
+  })
+
+  it('a repaint while it asks keeps the question and the choice, and sends nothing', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST(), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    choose(choices()[0], '')
+    await flush()
+    api.set({ ...NONE, hub: GUEST({ ownerName: 'Sam' }), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    await flush()
+    api.set({ ...NONE, hub: GUEST({ agents: ['garden', 'kitchen'] }), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    await flush()
+    expect(document.querySelector('#connect-join .remote-confirm p')?.textContent).toBe(LEAVE_WORDS)
+    expect(choices()[0]!.value).toBe('')
+    expect(api.leaveProject).not.toHaveBeenCalled()
+    expect(api.joinProject).not.toHaveBeenCalled()
+    press('connect-join-0-leave')
+    await flush()
+    expect(api.leaveProject).toHaveBeenCalledWith('shed')
+    expect(api.joinProject).not.toHaveBeenCalled()
+  })
+
+  it('choosing a project when nothing is joined joins at once, with no question', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST() })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    choose(choices()[0], 'shed')
+    await flush()
+    expect(confirmText()).toBeNull()
+    expect(api.joinProject).toHaveBeenCalledWith(ID, 'shed', 'garden')
   })
 
   it('a choice keeps focus across main\u2019s redraw', async () => {

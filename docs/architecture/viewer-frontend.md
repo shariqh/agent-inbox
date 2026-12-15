@@ -669,7 +669,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   before; `forceRender` always rebuilds; and the first visible paint after Home was
   covered rebuilds, so #753's saved offsets are restored. **New text on the list
   that reads the clock goes through `clockRead()`**, or it freezes until something
-  else changes. `test/dom/activity-keeps-home.test.ts` pins it.
+  else changes. Likewise anything else a row draws from outside `lastData` joins
+  `listInputs()`: the rendered theme does, since project colours are inline styles
+  picked for it and an OS appearance change arrives with no input.
+  `test/dom/activity-keeps-home.test.ts` pins it.
 - **Remembered DOM focus is not keyboard ownership.** A blurred tab or embedded viewer
   keeps its last `document.activeElement`. Passive polling must capture focus bookmarks
   only while `document.hasFocus()` is true, before replacing DOM; otherwise restoring a

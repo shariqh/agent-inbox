@@ -1740,9 +1740,17 @@ function restoreCardFocus(bookmark) {
     ? cardFocusTargets(card).filter((target) => cardFocusKey(target) === bookmark.key)
     : []
   const target = matches[bookmark.ordinal] ?? card
-  target.focus({ preventScroll: true })
-  if (document.activeElement !== target && target !== card) card.focus({ preventScroll: true })
+  focusPassively(target)
+  if (document.activeElement !== target && target !== card) focusPassively(card)
   return document.activeElement === card || card.contains(document.activeElement)
+}
+
+// A repaint puts focus back where it was. That is not a person moving focus, so the card's
+// keep-in-view rule must not scroll for it (the restore has already placed the scroll).
+let passiveFocus = false
+function focusPassively(el) {
+  passiveFocus = true
+  try { el.focus({ preventScroll: true }) } finally { passiveFocus = false }
 }
 
 function focusedAskedTimeId() {
@@ -1755,7 +1763,7 @@ function restoreAskedTimeFocus(id) {
   if (!id) return false
   const target = needsYouRowEl(id)?.querySelector('.nrow-asked')
   if (!target) return false
-  target.focus({ preventScroll: true })
+  focusPassively(target)
   return document.activeElement === target
 }
 
@@ -8427,7 +8435,8 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const openRowViewportTop = openQueueRow?.getBoundingClientRect().top ?? null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   const askedTimeFocusId = focusedAskedTimeId()
-  if (openCard) {
+  // A card inside a hidden panel reads 0 for every offset: keep the saved ones for when Home shows again
+  if (openCard && !openCard.closest('[hidden]')) {
     openRowScrollTop = cardScrollHost(openCard).scrollTop
     openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
     openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
@@ -9089,7 +9098,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   }
   // In a wide window the card scrolls as a whole under its pinned head: a control Tab reaches is never left under it
   const keepInView = (target) => {
-    if (!target.isConnected || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
+    if (!target.isConnected || target === body || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
     const rect = target.getBoundingClientRect()
     const under = head.getBoundingClientRect().bottom - rect.top
     const below = rect.bottom - (body.getBoundingClientRect().bottom - body.clientTop)
@@ -9099,6 +9108,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   body.addEventListener('focusin', (ev) => {
     const target = ev.target
     if (!(target instanceof Element)) return
+    if (passiveFocus) return
     keepInView(target)
     // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
     requestAnimationFrame(() => keepInView(target))

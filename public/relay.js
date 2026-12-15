@@ -35,6 +35,7 @@ export function buildRelay(
   nowMs,
   liveSessionIds,
   closedProjects = [],
+  viewer = null,
 ) {
   const closed = asSet(closedProjects)
   const visibleItems = (items ?? []).filter((item) => !closed.has(item.project))
@@ -46,6 +47,8 @@ export function buildRelay(
     visibleBoards,
     nowMs,
     liveSessionIds,
+    [],
+    viewer,
   )
   const agent = [
     ...visibleItems

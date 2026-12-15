@@ -470,7 +470,8 @@ describe('setup-preload.cjs: agentInboxDesk on This Mac', () => {
 
 const VIEW = {
   available: true, keychain: true, problem: null, showing: '0123abcd',
-  hub: { id: '0123abcd', label: 'studio', origin: 'https://hub.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: 'ssh -t studio {attach}', scope: null, guest: false },
+  hub: { id: '0123abcd', label: 'studio', origin: 'https://hub.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: 'ssh -t studio {attach}', scope: null, agents: null, ownerName: null, guest: false },
+  joins: [],
 }
 
 describe('setup-preload.cjs: agentInboxConnect', () => {
@@ -479,9 +480,74 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     return { ...loaded, connect: loaded.exposed.agentInboxConnect as Bridge }
   }
 
-  it('has exactly its ten members', () => {
+  it('has exactly its twelve members', () => {
     // #617 PR 4b: setDeskCommand added deliberately; #637: hubUpdate and updateHub; Settings slice 2: setViewPreferences and hubShared
-    expect(Object.keys(load(() => null).connect).sort()).toEqual(['connect', 'forget', 'hubShared', 'hubUpdate', 'onChange', 'setDeskCommand', 'setViewPreferences', 'show', 'updateHub', 'view'])
+    // Task 4.2: joinProject and leaveProject added deliberately
+    expect(Object.keys(load(() => null).connect).sort()).toEqual([
+      'connect', 'forget', 'hubShared', 'hubUpdate', 'joinProject', 'leaveProject', 'onChange', 'setDeskCommand', 'setViewPreferences', 'show', 'updateHub', 'view',
+    ])
+  })
+
+  // Task 4.2: the friend's join choice, written by main
+  describe('joinProject() and leaveProject()', () => {
+    it('send exactly one hub id and two names, or one name, and rebuild the answer field by field', async () => {
+      const { connect, invoke } = load((channel) => (channel === 'agent-inbox:connect-join-project'
+        ? { ok: true, secret: 'x' }
+        : { ok: true, posted: false, extra: 1 }))
+      expect(await connect.joinProject!('0123abcd', 'garden', 'garden')).toEqual({ ok: true })
+      expect(await connect.leaveProject!('garden')).toEqual({ ok: true, posted: false })
+      expect(invoke.mock.calls).toEqual([['agent-inbox:connect-join-project', '0123abcd', 'garden', 'garden'], ['agent-inbox:connect-leave-project', 'garden']])
+    })
+
+    it.each([
+      ['a refusal word', { ok: false, reason: 'not_shared', body: 'x' }, { ok: false, reason: 'not_shared' }],
+      ['an odd word', { ok: false, reason: 'Not <b>' }, { ok: false, reason: 'failed' }],
+      ['a leave whose post did not land', { ok: false, reason: 'unavailable', posted: false }, { ok: false, reason: 'unavailable', posted: false }],
+      ['posted that is not a boolean', { ok: true, posted: 'yes' }, { ok: true }],
+      ['main refusing the sender', { available: false, rules: [] }, { available: false }],
+      ['nothing', undefined, { ok: false, reason: 'failed' }],
+    ])('rebuild %s', async (_label, value, expected) => {
+      const { connect } = load(() => value)
+      expect(await connect.joinProject!('0123abcd', 'garden', 'garden')).toEqual(expected)
+      expect(await connect.leaveProject!('garden')).toEqual(expected)
+    })
+
+    it.each([
+      ['joinProject', []],
+      ['joinProject', ['0123abcd', 'garden']],
+      ['joinProject', ['0123ABCD', 'garden', 'garden']],
+      ['joinProject', ['0123abcd', '', 'garden']],
+      ['joinProject', ['0123abcd', 'garden', '@sessions']],
+      ['joinProject', ['0123abcd', 'x'.repeat(255), 'garden']],
+      ['joinProject', ['0123abcd', 'garden', 'garden', 'extra']],
+      ['leaveProject', []],
+      ['leaveProject', ['']],
+      ['leaveProject', ['@mesh']],
+      ['leaveProject', [7]],
+      ['leaveProject', ['garden', 'extra']],
+    ])('refuses %s with %j without asking main', async (method, args) => {
+      const { connect, invoke } = load(() => ({ ok: true }))
+      expect(await connect[method]!(...args)).toEqual({ available: false })
+      expect(invoke).not.toHaveBeenCalled()
+    })
+  })
+
+  it('passes where a guest hub lets this Mac\'s agents work, its owner\'s name and the joins, and reads anything else as none', async () => {
+    const hubOf = async (hub: Record<string, unknown>, joins: unknown = []) =>
+      (await load(() => ({ ...VIEW, hub: { ...VIEW.hub, scope: ['garden'], ...hub }, joins })).connect.view!()) as { hub: Record<string, unknown>; joins: unknown }
+    expect((await hubOf({ agents: ['garden'], ownerName: 'Sam' })).hub).toMatchObject({ agents: ['garden'], ownerName: 'Sam' })
+    expect((await hubOf({ agents: [] })).hub.agents).toEqual([])
+    for (const bad of ['garden', [7], ['@sessions'], [''], Array(257).fill('a'), null, undefined]) {
+      expect((await hubOf({ agents: bad })).hub.agents, JSON.stringify(bad)).toBeNull()
+    }
+    for (const bad of [7, '', 'x'.repeat(41), null, ' Sam', 'S\u0007m', '🌱'.repeat(41)]) expect((await hubOf({ ownerName: bad })).hub.ownerName, JSON.stringify(bad)).toBeNull()
+    // main counts a name in code points (electron/remote-connect.cjs), so 40 emoji, 80 UTF-16 units, is a name
+    expect((await hubOf({ ownerName: '🌱'.repeat(40) })).hub.ownerName).toBe('🌱'.repeat(40))
+    expect((await hubOf({ ownerName: `${'x'.repeat(39)}🌱` })).hub.ownerName).toBe(`${'x'.repeat(39)}🌱`)
+    expect((await hubOf({}, [{ project: 'shed', hubProject: 'garden', hub: 'x' }])).joins).toEqual([{ project: 'shed', hubProject: 'garden' }])
+    for (const bad of ['shed', [{ project: '@mesh', hubProject: 'garden' }], [{ project: 'shed' }], [7], null]) {
+      expect((await hubOf({}, bad)).joins, JSON.stringify(bad)).toEqual([])
+    }
   })
 
   // Settings slice 2, decision 4: the hub's Google Drive, asked through main (electron/hub-shared.cjs)
@@ -700,7 +766,7 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     const { connect } = load(() => hostile)
     expect(await connect.view!()).toEqual(VIEW)
     const odd = load(() => ({ ...VIEW, hub: { ...VIEW.hub, id: 'ZZZ', origin: 'javascript:x' }, problem: 'forget_not_saved', showing: 'nope' }))
-    expect(await odd.connect.view!()).toEqual({ available: true, keychain: true, problem: 'forget_not_saved', showing: null, hub: null })
+    expect(await odd.connect.view!()).toEqual({ available: true, keychain: true, problem: 'forget_not_saved', showing: null, hub: null, joins: [] })
     // #617 PR 4b: a saved command that is not text of 1 to 512 characters reads as none
     for (const deskCommand of [7, '', 'x'.repeat(513), null]) {
       const got = await load(() => ({ ...VIEW, hub: { ...VIEW.hub, deskCommand } })).connect.view!() as { hub: { deskCommand: unknown } }

@@ -23,6 +23,8 @@ export interface AttentionItem {
   next_after?: string
   reply_seen_at?: string | null
   updated_at?: string
+  /** #701: the person whose agent asked; null or absent is the owner. */
+  person?: string | null
 }
 
 export interface AttentionRow {
@@ -52,6 +54,8 @@ export interface AttentionRow {
   action_started_at?: string
   updated_at?: string
   revision?: number
+  /** #701: the person whose step it is; null or absent is the owner. */
+  person?: string | null
 }
 
 export interface AttentionBoard {
@@ -81,6 +85,25 @@ export interface StaleEntry {
 
 export type LiveSessionIds = Set<string> | readonly string[]
 
+/**
+ * #701: who reads this Inbox: the owner (`guest` false), or a guest with its own person (`self`,
+ * null while the hub has not said) and the projects where its agents are on. Null or undefined:
+ * every ask counts, as before shared projects.
+ */
+export interface AttentionViewer {
+  guest: boolean
+  self?: string | null
+  agents?: readonly string[]
+}
+export type Viewer = AttentionViewer | null | undefined
+
+/** #701: whether `person` (null: the owner) is the reader's own. */
+export function isViewerPerson(viewer: Viewer, person: string | null | undefined): boolean
+/** #701: whether an ask of `project` counts for the reader (every ask, with no reader). */
+export function countsForReader(viewer: Viewer, ask: { action_owner?: string | null; person?: string | null } | null | undefined, project: string): boolean
+/** #701: an approval only another person may give. */
+export function isOthersApproval(viewer: Viewer, ask: { action_owner?: string | null; person?: string | null } | null | undefined): boolean
+
 export const STALE_MS: number
 export const ESCALATE_MS: number
 export const NOTE_AGE_MS: number
@@ -103,6 +126,7 @@ export type ClosedProjects = Set<string> | readonly string[]
 export function awaitingAgentRows(
   boards: AttentionBoard[] | undefined,
   closedProjects?: ClosedProjects,
+  viewer?: Viewer,
 ): Array<{ kind: 'row'; row: AttentionRow; board: AttentionBoard }>
 
 export function attentionEntries(
@@ -111,18 +135,30 @@ export function attentionEntries(
   nowMs: number,
   liveSessionIds: LiveSessionIds,
   closedProjects?: ClosedProjects,
+  viewer?: Viewer,
 ): AttentionEntry[]
 export function staleEntries(
   items: AttentionItem[],
   nowMs: number,
   liveSessionIds: LiveSessionIds,
+  viewer?: Viewer,
 ): StaleEntry[]
+/** #701: unanswered asks another person sees to, for this reader; none with no reader. */
+export function othersEntries(
+  items: AttentionItem[],
+  boards: AttentionBoard[],
+  nowMs: number,
+  liveSessionIds: LiveSessionIds,
+  closedProjects?: ClosedProjects,
+  viewer?: Viewer,
+): AttentionEntry[]
 /** Unanswered asks the human snoozed or pinned for later, each tagged with its reason (#247). */
 export function laterEntries(
   items: AttentionItem[],
   boards: AttentionBoard[],
   nowMs: number,
   closedProjects?: ClosedProjects,
+  viewer?: Viewer,
 ): LaterEntry[]
 export function attentionCount(
   items: AttentionItem[],
@@ -130,12 +166,14 @@ export function attentionCount(
   nowMs: number,
   liveSessionIds: LiveSessionIds,
   closedProjects?: ClosedProjects,
+  viewer?: Viewer,
 ): number
 export function countsByProject(
   items: AttentionItem[],
   boards: AttentionBoard[],
   nowMs: number,
   liveSessionIds: LiveSessionIds,
+  viewer?: Viewer,
 ): Map<string, { total: number; escalated: number }>
 export function sortNeedsYou(entries: AttentionEntry[], nowMs: number): AttentionEntry[]
 /** #303: the Dashboard rail's order — waiting asks first, then Needs-you order. Never changes membership. */

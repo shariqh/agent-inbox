@@ -8,7 +8,7 @@ import type Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
-  sendSessionMessage, setActivityPlace, upsertActivity, upsertBoard, upsertSourceLink,
+  sendSessionMessage, setActivityPlace, setOwnerName, upsertActivity, upsertBoard, upsertPerson, upsertSourceLink,
 } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { remoteGuestOf, startRemoteEntry } from '../src/viewer-remote.js'
@@ -417,6 +417,46 @@ describe('the scope tag on a guest\'s answers', () => {
     expect(await tagOf(['garden', 'kitchen'], '/api/items')).not.toBe(garden)
     expect(await tagOf([], '/api/items')).toMatch(/^[0-9a-f]{8}$/)
     expect(await tagOf(undefined, '/api/items')).toBeNull()
+    db.close()
+  })
+
+  // PR 4 final review, F1: the tag covers what the guest's page reads from /api/version, so a switch flip or a
+  // rename makes the page and main read it again, as a change of projects does
+  it('changes the tag when the owner turns the guest\'s agents on or renames anyone the guest\'s page names', async () => {
+    const dir = scratchDir('remote-guest-tag-who-')
+    const db = openDb(join(dir, 'inbox.db'))
+    const friend = { login: FRIEND, name: null as string | null, projects: ['garden'], agents: [] as string[] }
+    const other = upsertPerson(db, 'other@example.com', 'Robin')
+    insertItem(db, { project: 'garden', ...AGENT, stream: `${other}/main`, person: other, kind: 'question', title: 'Which hose?' })
+    const viewer = createViewer(db, { ...viewerOpts(dir), scope: ['garden'], guestOf: () => ({ ...friend }) })
+    const tag = async () => (await viewer.request('/api/items')).headers.get('x-agent-inbox-scope')
+    const scopeOf = async () => ((await (await viewer.request('/api/version')).json()) as { scope: unknown }).scope
+    const seen = new Set<string | null>()
+    const first = await tag()
+    expect(first).toMatch(/^[0-9a-f]{8}$/)
+    expect(await tag(), 'nothing changed, the same tag').toBe(first)
+    seen.add(first)
+    const changed = async (what: string) => {
+      const next = await tag()
+      expect(next, what).toMatch(/^[0-9a-f]{8}$/)
+      expect(seen.has(next), what).toBe(false)
+      seen.add(next)
+    }
+    friend.agents = ['garden']
+    await changed('the switch turned on')
+    expect(await scopeOf()).toMatchObject({ agents: ['garden'] })
+    friend.name = 'Friend'
+    upsertPerson(db, FRIEND, 'Friend')
+    await changed('the guest named')
+    setOwnerName(db, 'Sam')
+    await changed('the owner named')
+    upsertPerson(db, 'other@example.com', 'Robin B')
+    await changed('another person in garden renamed')
+    expect(await scopeOf()).toMatchObject({ names: { owner: 'Sam', [other]: 'Robin B' } })
+    // a person the guest's page never names changes nothing it reads
+    const before = await tag()
+    upsertPerson(db, 'stranger@example.com', 'Lee')
+    expect(await tag()).toBe(before)
     db.close()
   })
 

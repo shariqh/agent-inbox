@@ -685,14 +685,44 @@ function connectHub(value) {
     // #701: the projects a hub shares with this Mac as its guest; null for a full-access connection
     scope: Array.isArray(value.scope) && value.scope.length <= 256
       && value.scope.every((name) => shortTextOf(name, 254) !== null && !name.startsWith('@')) ? [...value.scope] : null,
+    // Task 4.2: the projects where this Mac's agents may work there (null: the hub has not said), and its owner's name
+    agents: connectNames(value.agents),
+    ownerName: personNameOf(value.ownerName),
     // #701: the stored pairing is a guest's, before the hub has said what it shares
     guest: value.guest === true,
   }
 }
 
+// Task 4.2: a person's name as main keeps one (electron/remote-connect.cjs): trimmed, 1 to 40 code points (not UTF-16
+// units), no control character
+const personNameOf = (value) => (typeof value === 'string' && value !== '' && value === value.trim() && Array.from(value).length <= 40
+  && !/[\u0000-\u001f\u007f]/.test(value) ? value : null)
+// Task 4.2: a project name as main takes one (electron/hub-view.cjs joinName)
+const joinNameOf = (value) => (typeof value === 'string' && value.length >= 1 && value.length <= 254 && !/[\u0000-\u001f\u007f]/.test(value) && !value.startsWith('@') ? value : null)
+const connectNames = (value) => (Array.isArray(value) && value.length <= 256 && value.every((name) => joinNameOf(name) !== null) ? [...value] : null)
+// Task 4.2: this Mac's projects joined to the stored hub, `{ project, hubProject }` only; a list it cannot read is none
+function connectJoins(value) {
+  if (!Array.isArray(value) || value.length > 256) return []
+  const joins = value.map((join) => (isPlainObject(join) && joinNameOf(join.project) !== null && joinNameOf(join.hubProject) !== null ? { project: join.project, hubProject: join.hubProject } : null))
+  return joins.includes(null) ? [] : joins
+}
+
 function connectView(value) {
   if (!isPlainObject(value) || value.available !== true) return connectOff()
-  return { available: true, keychain: value.keychain === true, hub: connectHub(value.hub), problem: wordOf(value.problem), showing: hubIdOf(value.showing) }
+  return {
+    available: true, keychain: value.keychain === true, hub: connectHub(value.hub), problem: wordOf(value.problem), showing: hubIdOf(value.showing),
+    joins: connectJoins(value.joins),
+  }
+}
+
+// Task 4.2: a join's or a leave's answer: ok, a refusal word, and whether the hub was told
+function joinResult(value) {
+  if (!isPlainObject(value)) return { ok: false, reason: 'failed' }
+  if (value.available === false) return connectOff()
+  if (typeof value.ok !== 'boolean') return { ok: false, reason: 'failed' }
+  const out = value.ok ? { ok: true } : { ok: false, reason: wordOf(value.reason) ?? 'failed' }
+  if (typeof value.posted === 'boolean') out.posted = value.posted
+  return out
 }
 
 function connectResult(value) {
@@ -904,6 +934,16 @@ contextBridge.exposeInMainWorld('agentInboxConnect', {
     const values = viewPreferencesOf(args)
     if (values === null) return Promise.resolve(connectOff())
     return connectCall(connectResult, 'agent-inbox:connect-view-preferences', values)
+  },
+  // Task 4.2: the friend's join choice: the connected hub's id, one of this Mac's projects and the hub's project;
+  // main checks the hub and writes the join. Leave names one of this Mac's projects
+  joinProject(...args) {
+    if (args.length !== 3 || hubIdOf(args[0]) === null || joinNameOf(args[1]) === null || joinNameOf(args[2]) === null) return Promise.resolve(connectOff())
+    return connectCall(joinResult, 'agent-inbox:connect-join-project', args[0], args[1], args[2])
+  },
+  leaveProject(...args) {
+    if (args.length !== 1 || joinNameOf(args[0]) === null) return Promise.resolve(connectOff())
+    return connectCall(joinResult, 'agent-inbox:connect-leave-project', args[0])
   },
   // the change message carries nothing: the page asks view() again
   onChange(callback) {

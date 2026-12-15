@@ -4,11 +4,13 @@
 // sends no write or read the hub refuses. The real scoped viewer serves the page, as the remote
 // entry builds one per guest. Each control is first found drawn, then found hidden. Values are
 // synthetic: garden and kitchen, someone's made-up files.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { archiveBoard, getItem, insertItem, listBoards, markRowHandled, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
-import { bootApp, click, freshDb, pollTick, row, settle, useDomTest } from './harness.js'
+import { badgeCount, bootApp, click, freshDb, pollTick, row, rows, settle, tabCount, useDomTest } from './harness.js'
 import { scratchDir } from '../scratch.js'
 
 useDomTest()
@@ -36,14 +38,14 @@ function shownIn(selector: string): Element | undefined {
 }
 
 /** A guest's (or with `scope` undefined, the owner's paired Mac's) view of the hub's page on `d`, recording every request. */
-async function boot(d: Database.Database, scope: string[] | undefined) {
+async function boot(d: Database.Database, scope: string[] | undefined, agents: string[] = []) {
   // the hub view's bridge, as electron/remote-preload.cjs exposes it
   const answer = { mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }
   Object.defineProperty(window, 'agentInboxDesk', {
     configurable: true,
     value: { available: async () => ({ open: false }), connection: async () => ({ ...answer }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
   })
-  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope, guestOf: () => ({ login: 'friend@example.com', name: null, projects: scope, agents: [] }) } : {}) })
+  const viewer = createViewer(d, { agentHome: scratchDir('guest-controls-home-'), ...(scope ? { scope, guestOf: () => ({ login: 'friend@example.com', name: null, projects: scope, agents }) } : {}) })
   const requests: Array<{ method: string; url: string }> = []
   await bootApp(d, {
     interceptFetch: async (input, init) => {
@@ -226,5 +228,166 @@ describe('a guest sees no control the hub refuses it (#701 slice 5b)', () => {
       expect(el, `${selector} is drawn`).toBeTruthy()
       expect(styledAway(el as Element), `${selector} shows`).toBe(false)
     }
+  })
+})
+
+// Shared project (#701), task 4.1: on the friend's page "You" is the friend, and the owner goes
+// by the name they set; the owner's approval is the owner's to give.
+describe('the friend\'s page names whose each thing is (task 4.1)', () => {
+  it('draws "You" on the friend\'s own step and the owner\'s name on the owner\'s, and shares the plan with the owner', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    setOwnerName(db, 'Sam')
+    upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [
+      { label: 'Write the descriptions', status: 'partial' }, { label: 'Check the prices', status: 'partial' },
+    ] } as never)
+    db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'Check the prices'`).run(friend)
+    const b = getBoard(db, 'garden', 'Seed catalogue')!
+    await boot(db, ['garden'])
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    click(document.querySelector(`#boards [data-card-id="${b.id}"] > summary`))
+    await settle()
+    const who = (label: string) => document.querySelector(`#boards tr.board-row[data-row-id="${b.rows.find((r) => r.label === label)!.id}"] .row-who`)
+    expect(who('Check the prices')?.textContent).toBe('You · Claude Code')
+    expect(who('Write the descriptions')?.textContent).toBe('Sam · Claude Code')
+    expect(document.querySelector(`#boards [data-card-id="${b.id}"] > .board-meta`)?.textContent).toContain('shared with Sam')
+  })
+
+  // PR 4 picture fixes: at 390 the who line took the width and cut the step labels; at narrow widths it
+  // goes under the label (a copy in the label cell that only the narrow container query shows)
+  it('carries the who line under each step label for narrow widths; an owner-only plan has none', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [{ label: 'Collect the seeds', status: 'partial' }] } as never)
+    db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'Collect the seeds'`).run(friend)
+    upsertBoard(db, { project: 'kitchen', ...A, title: 'Pans', rows: [{ label: 'Wash the pans', status: 'partial' }] } as never)
+    await boot(db, undefined)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    for (const title of ['Seed catalogue', 'Pans']) {
+      const b = listBoards(db).find((each) => each.title === title)!
+      click(document.querySelector(`#boards [data-card-id="${b.id}"] > summary`))
+      await settle()
+    }
+    const label = (text: string) => [...document.querySelectorAll<HTMLElement>('#boards tr.board-row .row-label')].find((td) => td.textContent?.startsWith(text))!
+    expect(label('Collect the seeds').querySelector('.row-label-who')?.textContent).toBe('Friend · Claude Code')
+    expect(label('Collect the seeds').closest('tr')!.querySelector('.row-note .row-who')?.textContent).toBe('Friend · Claude Code')
+    // owner-only: the label cell is the label alone, as before
+    expect(label('Wash the pans').innerHTML).toBe('Wash the pans')
+    const css = readFileSync(resolve('public/style.css'), 'utf8')
+    const start = css.lastIndexOf('@container (max-width: 560px)')
+    const narrow = css.slice(start, css.indexOf('\n}\n', start))
+    expect(css.indexOf('.board-table.matrix .row-label-who { display: none; }')).toBeGreaterThan(-1)
+    expect(start, 'after the shared-project rules it overrides').toBeGreaterThan(css.indexOf('.board-table.matrix .row-note.has-who { display: table-cell;'))
+    expect(narrow).toContain('.board-table.matrix .row-label-who { display: block;')
+    expect(narrow).toContain('.board-table.matrix .row-note.has-who { display: none; }')
+    expect(narrow).toContain('.board-table.matrix:has(.row-note.has-who) col.col-4 { width: 72px; }')
+  })
+
+  it('shows the owner\'s approval waiting for the owner, with no answers, and a card in a project with only the owner\'s things names the owner too', async () => {
+    db = freshDb()
+    upsertPerson(db, 'friend@example.com', 'Friend')
+    const ask = insertItem(db, { project: 'garden', ...A, kind: 'question', title: 'Approve the prices?', action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    await boot(db, ['garden'])
+    expect(row(ask)?.querySelector('.nrow-who')?.textContent).toBe('the owner · Claude Code')
+    expect(row(ask)?.querySelector('.star-btn')).toBeNull()
+    click(row(ask))
+    await settle()
+    const card = row(ask)!
+    expect(card.querySelector('.option button, .opt-pill, .reply-input')).toBeNull()
+    expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for the owner to approve')
+  })
+})
+
+// Shared project (#701), task 4.3: a guest's page counts its own person's asks, and the owner's
+// where its agents are off (there it reads and answers for the owner, as before); never the owner's
+// approval. The rest are listed apart. The hub stamps the guest's own asks with its person.
+describe('the friend\'s page counts the friend\'s asks (task 4.3)', () => {
+  const listed = () => rows().filter((el) => !el.closest('[data-deferred-fold]')).map((el) => el.dataset.cardId)
+  const apart = () => [...document.querySelectorAll<HTMLElement>('#needsYouList [data-deferred-fold="others"] .nrow[data-card-id]')].map((el) => el.dataset.cardId)
+  const seedGarden = (d: Database.Database) => {
+    const friend = upsertPerson(d, 'friend@example.com', null)
+    const owners = insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Which bed first?' })
+    const ownersOk = insertItem(d, { project: 'garden', ...A, kind: 'question', title: 'Approve the prices?', action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    const own = insertItem(d, { project: 'garden', ...A, stream: `${friend}/main`, person: friend, kind: 'question', title: 'Which seeds?' })
+    return { owners, ownersOk, own }
+  }
+
+  it('with its agents off, counts the owner\'s question as before, and lists the owner\'s approval apart', async () => {
+    db = freshDb()
+    const { owners, ownersOk, own } = seedGarden(db)
+    await boot(db, ['garden'])
+    expect(listed().sort()).toEqual([owners, own].sort())
+    expect(apart()).toEqual([ownersOk])
+    expect(badgeCount()).toBe(2)
+    expect(tabCount('dashboard')).toBe('2')
+  })
+
+  // the hub answers a guest's snooze with 403 (GUEST_ROUTES has no snooze route), so the page hides it
+  it('with its agents off, the owner\'s question draws its snooze but hides it (GUEST_HIDDEN), and the hub refuses it (fix round 1)', async () => {
+    db = freshDb()
+    const { owners } = seedGarden(db)
+    await boot(db, ['garden'])
+    click(row(owners))
+    await settle()
+    const snooze = [...row(owners)!.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === 'Not now · 4h')
+    expect(snooze).toBeDefined()
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+    expect(getComputedStyle(snooze!).display).toBe('none')
+  })
+
+  it('with its agents on, the owner\'s question has no snooze (fix round 1)', async () => {
+    db = freshDb()
+    const again = seedGarden(db)
+    await boot(db, ['garden'], ['garden'])
+    const apart = document.querySelector<HTMLDetailsElement>('#needsYouList [data-deferred-fold="others"]')!
+    click(apart.querySelector('summary'))
+    click(row(again.owners))
+    await settle()
+    expect([...row(again.owners)!.querySelectorAll('button')].some((b) => b.textContent === 'Not now · 4h')).toBe(false)
+  })
+
+  // PR 4 final review, F1: the owner flipping the switch or renaming someone changes the hub's tag, so the
+  // page reads /api/version again and its counts and names follow without a reload
+  it('follows the owner turning its agents on, and a rename, on the next poll', async () => {
+    db = freshDb()
+    const { owners, ownersOk, own } = seedGarden(db)
+    const friend = { login: 'friend@example.com', name: null as string | null, projects: ['garden'], agents: [] as string[] }
+    Object.defineProperty(window, 'agentInboxDesk', {
+      configurable: true,
+      value: { available: async () => ({ open: false }), connection: async () => ({ mode: 'hub', label: 'studio', state: 'online', version: '3.6.0' }), onConnection: () => () => {}, retry: async () => ({ ok: false }) },
+    })
+    const viewer = createViewer(db, { agentHome: scratchDir('guest-controls-home-'), scope: ['garden'], guestOf: () => ({ ...friend }) })
+    await bootApp(db, { interceptFetch: async (input, init) => await viewer.request(String(input), init) })
+    await pollTick()
+    await settle()
+    expect(badgeCount()).toBe(2)
+    expect(row(ownersOk)?.querySelector('.nrow-who')?.textContent).toBe('the owner · Claude Code')
+    friend.agents = ['garden']
+    await pollTick()
+    await settle()
+    await settle()
+    expect(listed()).toEqual([own])
+    expect(apart().sort()).toEqual([owners, ownersOk].sort())
+    expect(badgeCount()).toBe(1)
+    expect(tabCount('dashboard')).toBe('1')
+    setOwnerName(db, 'Sam')
+    await pollTick()
+    await settle()
+    await settle()
+    expect(row(ownersOk)?.querySelector('.nrow-who')?.textContent).toBe('Sam · Claude Code')
+  })
+
+  it('with its agents on, counts its own person\'s asks only', async () => {
+    db = freshDb()
+    const { owners, ownersOk, own } = seedGarden(db)
+    await boot(db, ['garden'], ['garden'])
+    expect(listed()).toEqual([own])
+    expect(apart().sort()).toEqual([owners, ownersOk].sort())
+    expect(badgeCount()).toBe(1)
+    expect(tabCount('dashboard')).toBe('1')
   })
 })

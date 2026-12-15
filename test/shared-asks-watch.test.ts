@@ -444,6 +444,84 @@ describe('leaving', () => {
 // hub comes from the pairing file (remoteConnect.storedHubIdSync), never the connection alone.
 // PR 3b, rulings 1 and 2: only the joins of this app's pairing are swept, and the sweep is synchronous: the
 // file is read and the joins dropped in one call, so a join written to a newly stored hub cannot fall between.
+// Task 4.2: Settings → the connected Mac → "Your project that joins it" calls these through main
+describe('joining', () => {
+  const stored = () => ({ id: HUB })
+  const online = (agents?: unknown) => {
+    connection = { mode: 'hub', id: HUB, state: 'online', label: 'studio', ...(agents === undefined ? {} : { agents }) } as typeof connection
+  }
+
+  it('joins this Mac\'s project to a hub project its agents may work in, under this pairing, and lists it', () => {
+    online(['kitchen', 'garden-hub'])
+    const w = make({ storedHub: stored })
+    expect(w.join(HUB, 'shed', 'kitchen')).toEqual({ ok: true })
+    expect(joinedProject(db, 'shed')).toMatchObject({ hub: HUB, hubLabel: 'studio', hubProject: 'kitchen' })
+    expect(w.joins(HUB)).toEqual([{ project: 'garden', hubProject: 'garden-hub' }, { project: 'shed', hubProject: 'kitchen' }])
+    expect(w.joins(OTHER_HUB)).toEqual([])
+    // the join is the stored hub's, so the next sync's sweep keeps it
+    w.sync(connection)
+    expect(joinedProject(db, 'shed')).not.toBeNull()
+    expect(sent).toEqual([])
+  })
+
+  it('joining the same project to the same hub project again changes nothing', () => {
+    online(['garden-hub'])
+    const before = joinedProject(db, 'garden')
+    expect(make({ storedHub: stored }).join(HUB, 'garden', 'garden-hub')).toEqual({ ok: true })
+    expect(joinedProject(db, 'garden')).toEqual(before)
+  })
+
+  it.each([
+    ['the hub is not online', () => { connection = { mode: 'hub', id: HUB, state: 'retrying', label: 'studio', agents: ['kitchen'] } as typeof connection }, 'offline'],
+    ['another hub is active', () => { connection = { mode: 'hub', id: OTHER_HUB, state: 'online', label: 'laptop', agents: ['kitchen'] } as typeof connection }, 'offline'],
+    ['this Mac shows its own Inbox', () => { connection = { mode: 'local' } }, 'offline'],
+    ['the hub said nothing of agents (an older hub)', () => online(), 'not_shared'],
+    ['the hub does not let this Mac\'s agents work there', () => online(['garden-hub']), 'not_shared'],
+  ])('refuses when %s, and writes nothing', (_label, arrange, reason) => {
+    arrange()
+    expect(make({ storedHub: stored }).join(HUB, 'shed', 'kitchen')).toEqual({ ok: false, reason })
+    expect(joinedProject(db, 'shed')).toBeNull()
+  })
+
+  it('refuses a project already joined to another hub project, and a hub project another of this Mac\'s projects joins', () => {
+    online(['kitchen', 'garden-hub'])
+    const w = make({ storedHub: stored })
+    expect(w.join(HUB, 'garden', 'kitchen')).toEqual({ ok: false, reason: 'joined' })
+    expect(joinedProject(db, 'garden')).toMatchObject({ hubProject: 'garden-hub' })
+    expect(w.join(HUB, 'shed', 'garden-hub')).toEqual({ ok: false, reason: 'taken' })
+    expect(joinedProject(db, 'shed')).toBeNull()
+  })
+
+  it('refuses while the pairing file holds another hub or none, or cannot be read: the next sweep would drop it', () => {
+    online(['kitchen'])
+    for (const read of [() => ({ id: OTHER_HUB }), () => ({ id: null }), () => null, () => { throw new Error('unreadable') }]) {
+      expect(make({ storedHub: read }).join(HUB, 'shed', 'kitchen')).toEqual({ ok: false, reason: 'changed' })
+      watch!.stop()
+    }
+    expect(joinedProject(db, 'shed')).toBeNull()
+  })
+
+  it('refuses names that are not a project, and does nothing without a pairing, a file reader, or once stopped', () => {
+    online(['kitchen', '@sessions'])
+    const w = make({ storedHub: stored })
+    for (const [project, hubProject] of [['@sessions', 'kitchen'], ['', 'kitchen'], ['shed', '@sessions'], ['shed', '']]) {
+      expect(w.join(HUB, project!, hubProject!), `${project} ${hubProject}`).toEqual({ ok: false, reason: 'bad_project' })
+    }
+    w.stop()
+    expect(w.join(HUB, 'shed', 'kitchen')).toEqual({ ok: false, reason: 'unavailable' })
+    expect(make({ pairing: undefined, storedHub: stored }).join(HUB, 'shed', 'kitchen')).toEqual({ ok: false, reason: 'unavailable' })
+    expect(make({ storedHub: undefined }).join(HUB, 'shed', 'kitchen')).toEqual({ ok: false, reason: 'unavailable' })
+    expect(joinedProject(db, 'shed')).toBeNull()
+  })
+
+  it('lists only this pairing\'s joins to that hub', () => {
+    joinProject(db, 'pond', HUB, 'studio', 'pond', OTHER_PAIRING)
+    joinProject(db, 'shed', OTHER_HUB, 'laptop', 'shed', PAIRING)
+    expect(make().joins(HUB)).toEqual([{ project: 'garden', hubProject: 'garden-hub' }])
+    expect(make({ pairing: undefined }).joins(HUB)).toEqual([])
+  })
+})
+
 describe('the stranded joins sweep', () => {
   const stored = (answer: { id: string | null } | null | Error) => ({
     storedHub: () => {
@@ -568,6 +646,15 @@ describe('electron/main.cjs wires the watch (source)', () => {
     const connect = ipc.slice(ipc.indexOf('owned(CONNECT_CHANNELS.connect,'), ipc.indexOf('owned(CONNECT_CHANNELS.forget,'))
     expect(connect.match(/forgot\(before\)/g)).toHaveLength(2)
     expect(ipc).toMatch(/function forgot\(id\) \{\n\s+try \{\n\s+onForget\(id\)/)
+  })
+
+  // Task 4.2: the friend's Settings joins and leaves through the watch; main is the only writer of joins
+  it('hands the hub IPC the watch\'s join, leave and joins, and nothing while there is no watch', () => {
+    const ipc = between('registerHubIpc({', '\n})\n')
+    expect(ipc).toContain('shared: () => (sharedAsksWatch === null ? null : {')
+    expect(ipc).toContain('join: (id, project, hubProject) => sharedAsksWatch?.join(id, project, hubProject) ?? { ok: false, reason: \'unavailable\' },')
+    expect(ipc).toContain('leave: (project) => leaveSharedProject(project),')
+    expect(ipc).toContain('joins: (id) => sharedAsksWatch?.joins(id) ?? [],')
   })
 
   it('a wake reads the shared asks even when the hub\'s own read throws', () => {

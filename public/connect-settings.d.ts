@@ -13,6 +13,10 @@ export interface ConnectBridge {
   updateHub?(id: string): Promise<unknown>
   /** Settings slice 2: the hub's Google Drive, by the hub's id and one of five action words (electron/hub-shared.cjs); see public/hub-shared-fetch.js */
   hubShared?(id: string, action: 'status' | 'connect' | 'finish' | 'disconnect' | 'projects', body?: unknown): Promise<unknown>
+  /** Task 4.2: joins one of this Mac's projects to a project of the connected hub, by the hub's id; main writes the join */
+  joinProject?(id: string, project: string, hubProject: string): Promise<unknown>
+  /** Task 4.2: leaves a joined project here, telling the hub when it can (`posted`) */
+  leaveProject?(project: string): Promise<unknown>
 }
 export interface DeskBridge {
   connection(): Promise<unknown>
@@ -43,6 +47,8 @@ export function renderConnectSettings(
     platform?: () => string
     /** #637: how a follow-up read of the other Mac's update is scheduled (setTimeout by default) */
     schedule?: (fn: () => void, ms: number) => unknown
+    /** Task 4.2: this Mac's own project names, for the join choices */
+    projects?: () => string[]
   },
 ): HTMLElement | null
 

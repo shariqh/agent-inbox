@@ -117,6 +117,9 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   'agent-inbox:connect-hub-update-start': { allows: 'local page only', args: [ID] },
   // Settings slice 2: the hub's Google Drive in This Mac's Settings, asked for by the owned local page only
   'agent-inbox:connect-hub-shared': { allows: 'local page only', args: [ID, 'status'] },
+  // Task 4.2: the friend's join choice and leave, from the owned local page only
+  'agent-inbox:connect-join-project': { allows: 'local page only', args: [ID, 'garden', 'garden'] },
+  'agent-inbox:connect-leave-project': { allows: 'local page only', args: ['garden'] },
   // the shared location's gate secret: the owned local page's main frame only
   'agent-inbox:shared-gate': { allows: 'local page only', args: [] },
   // the shared location's browser sign-in (electron/sign-in.cjs), from the owned local page's main frame

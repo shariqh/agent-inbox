@@ -12,7 +12,7 @@
 // heartbeat and is never read here, so a session that only heartbeats folds
 // into the idle count.
 import { currentAskAt } from './rowview.js'
-import { isBlockedRowAttention } from './attention.js'
+import { countsForReader, isBlockedRowAttention } from './attention.js'
 
 const CLAIM_COLD_MS = 30 * 60_000 // src/store.ts CLAIM_COLD_MS
 // A working lane with no call for this long says "quiet 12m" until its claim
@@ -118,19 +118,28 @@ export function tracePath(trace) {
 }
 
 // The plan's bar: done, in progress, waiting on you (the attention predicate's
-// own rows) and to do, over the same `countable` the Plans tab shows.
-export function planBar(board, nowMs) {
+// own rows) and to do, over the same `countable` the Plans tab shows. #701: for
+// a reader (public/attention.js), a step another person sees to is `others`, a
+// key that is there only when one is.
+export function planBar(board, nowMs, viewer = null) {
   const progress = board.progress ?? { done: 0, partial: 0, countable: 0 }
-  const waiting = (board.rows ?? []).filter((row) => isBlockedRowAttention(row, nowMs)).length
+  let waiting = 0
+  let others = 0
+  for (const row of board.rows ?? []) {
+    if (!isBlockedRowAttention(row, nowMs)) continue
+    if (countsForReader(viewer, row, board.project)) waiting += 1
+    else others += 1
+  }
   const done = progress.done ?? 0
   const partial = progress.partial ?? 0
   const countable = progress.countable ?? 0
+  const todo = Math.max(0, countable - done - partial - waiting - others)
   return {
     id: board.id,
     title: board.title,
     done,
     countable,
-    segments: { done, partial, waiting, todo: Math.max(0, countable - done - partial - waiting) },
+    segments: others ? { done, partial, waiting, others, todo } : { done, partial, waiting, todo },
   }
 }
 
@@ -138,21 +147,29 @@ export function planBar(board, nowMs) {
 // draws them. One vocabulary everywhere: done, in progress, needs you, to do.
 // `na` steps do not count; a blocked step needs you only while the attention
 // predicate says so and the plan is not archived (an answered, snoozed or
-// pinned step, and any blocked step of an archived plan, is to do).
-export function planStepStates(plan, nowMs) {
+// pinned step, and any blocked step of an archived plan, is to do). #701: for
+// a reader, such a step another person sees to is `others`, waiting on them,
+// outside Needs you; `counts.others` and `waitingOn` (their persons, null the
+// owner) are there only when one is.
+export function planStepStates(plan, nowMs, viewer = null) {
   const archived = plan?.status === 'archived'
   const states = []
   const counts = { done: 0, progress: 0, needs: 0, todo: 0 }
+  const waitingOn = []
   for (const row of plan?.rows ?? []) {
     if (row.status === 'na') continue
+    const asking = !archived && row.status !== 'done' && row.status !== 'partial' && isBlockedRowAttention(row, nowMs)
+    const theirs = asking && !countsForReader(viewer, row, plan.project)
     const state = row.status === 'done' ? 'done'
       : row.status === 'partial' ? 'progress'
-        : !archived && isBlockedRowAttention(row, nowMs) ? 'needs'
-          : 'todo'
+        : theirs ? 'others'
+          : asking ? 'needs'
+            : 'todo'
     states.push(state)
-    counts[state] += 1
+    counts[state] = (counts[state] ?? 0) + 1
+    if (theirs && !waitingOn.includes(row.person ?? null)) waitingOn.push(row.person ?? null)
   }
-  return { states, counts }
+  return waitingOn.length ? { states, counts, waitingOn } : { states, counts }
 }
 
 // The bar's segments for one place, always in step order: one per step while
@@ -171,12 +188,15 @@ export function planSegments(states, maxPerStep) {
 
 // What the bar says in words: "3 of 7 steps done, 1 needs you, 1 in progress",
 // leaving out a part that is zero.
-export function planBarLabel(counts) {
-  const total = counts.done + counts.progress + counts.needs + counts.todo
+// #701: steps another person sees to "wait on" them, by `names` (whoLabel's).
+export function planBarLabel(counts, names = []) {
+  const others = counts.others ?? 0
+  const total = counts.done + counts.progress + counts.needs + counts.todo + others
   if (!total) return 'No steps to count'
   return [
     `${counts.done} of ${total} steps done`,
     counts.needs ? `${counts.needs} ${counts.needs === 1 ? 'needs' : 'need'} you` : '',
+    others ? `${others} waiting on ${names.length ? names.join(', ') : 'someone else'}` : '',
     counts.progress ? `${counts.progress} in progress` : '',
   ].filter(Boolean).join(', ')
 }
@@ -190,7 +210,7 @@ const askMs = (entry) => {
  * @param {{activity: any[], boards: any[], asks: any[], nowMs: number}} input
  *   `asks` is the attention set in rail order (sortRail(attentionEntries(...))).
  */
-export function buildLanes({ activity, boards, asks, nowMs }) {
+export function buildLanes({ activity, boards, asks, nowMs, viewer = null }) {
   const lanes = []
   let idle = 0
   const working = new Set((activity ?? []).filter((row) => isWorking(row, nowMs)).map((row) => row.session))
@@ -220,7 +240,7 @@ export function buildLanes({ activity, boards, asks, nowMs }) {
       quiet: sinceMs >= QUIET_MS,
       children: (Array.isArray(row.children) ? row.children : [])
         .map((child) => ({ name: String(child?.name ?? ''), doing: doingText(child?.doing) })),
-      plan: board ? planBar(board, nowMs) : null,
+      plan: board ? planBar(board, nowMs, viewer) : null,
       trace: callTrace(row, nowMs),
       asks: laneAsks,
       waiting: oldest ? { entry: oldest, ms: Number.isFinite(askMs(oldest)) ? Math.max(0, nowMs - askMs(oldest)) : 0 } : null,

@@ -4,11 +4,13 @@ paths:
   - "src/chat-parse.ts"
   - "src/chat-usage.ts"
   - "src/chat-usage-check.ts"
+  - "src/chat-usage-thread.ts"
+  - "src/chat-usage-worker.ts"
   - "public/usage.js"
   - "public/chats.js"
   - "public/chats-view.js"
   - "electron/chat-resume.cjs"
-applyTo: "src/chat-index.ts,src/chat-parse.ts,src/chat-usage.ts,src/chat-usage-check.ts,public/usage.js,public/chats.js,public/chats-view.js,electron/chat-resume.cjs"
+applyTo: "src/chat-index.ts,src/chat-parse.ts,src/chat-usage.ts,src/chat-usage-check.ts,src/chat-usage-thread.ts,src/chat-usage-worker.ts,public/usage.js,public/chats.js,public/chats-view.js,electron/chat-resume.cjs"
 ---
 
 # Chat index, `GET /api/chats` and the chats in Find (#586)
@@ -132,7 +134,9 @@ A second read-only route answers `{ chat, launch }` for one Copilot chat. Its re
 
 The approved design is `docs/superpowers/specs/2026-12-14-token-usage-design.md`. Release 1 counts Claude Code chats only; Copilot's totals and plan figures are later releases.
 
-**What is read.** `src/chat-usage.ts` (viewer process only, like the index) reads every `~/.claude/projects/<slug>/<uuid>.jsonl` and its `<uuid>/subagents/agent-<id>.jsonl` files, through the index's open rule (`O_NOFOLLOW | O_NONBLOCK`, a regular file this user owns). A `subagents` folder is read only beside its chat's transcript, so a folder whose chat is gone is never listed. In each file it finds the lines that hold `"assistant"` and parses them with `claudeUsageRecord` (`src/chat-parse.ts`, pure); a line over 1 KiB is parsed with every string longer than 256 bytes emptied first (its message text and tool input), so counting allocates little. Every other line is passed over unread as text.
+**Where it runs.** In the viewer process, in its own `worker_threads` thread (`src/chat-usage-thread.ts` starts `src/chat-usage-worker.ts`): one per home folder, started at the first pass, never holding the process open, with a 4 MB young generation and a 128 MB old generation (`USAGE_THREAD_LIMITS`). It is given the home folder and limits and sends back numbers only. A thread that fails or reaches its memory limit ends counting until the viewer starts again: every chat and the panel say "not counted" (`test/chat-usage-thread.test.ts`).
+
+**What is read.** `src/chat-usage.ts` reads every `~/.claude/projects/<slug>/<uuid>.jsonl` and its `<uuid>/subagents/agent-<id>.jsonl` files, through the index's open rule (`O_NOFOLLOW | O_NONBLOCK`, a regular file this user owns). A `subagents` folder is read only beside its chat's transcript, so a folder whose chat is gone is never listed. In each file it finds the lines that hold `"assistant"` and parses them with `claudeUsageRecord` (`src/chat-parse.ts`, pure); a line over 1 KiB is parsed with every string longer than 256 bytes emptied first (its message text and tool input), so counting allocates little. Every other line is passed over unread as text.
 
 **The counting rule.** "In" is input plus cache writes plus cache reads, "out" is output. A message id counts once per chat (parallel tool calls write several records under one id), keeping the record with the largest `output_tokens`. A subagent's records (its own files, or `isSidechain` in the main file) count in the chat's total and apart as "of which subagents". A `/branch` copy counts its copied history in its own total. The panel's day windows (today, and the 7 local dates ending today) count each message id once across all chats.
 
@@ -144,7 +148,7 @@ The approved design is `docs/superpowers/specs/2026-12-14-token-usage-design.md`
 
 **The page.** With Settings → General → "Count tokens in chats" on (the default, kept in this page's localStorage), every chats read asks `?usage=1` and reads `/api/usage` beside it. An open Claude Code chat shows a Tokens fact ("1.2M in · 48k out", then input, cache write, cache read, "of which subagents" and "Source  Claude Code transcript, read 2 min ago"), or "counting…" or "not counted". The panel at the top of the Chats line ("Usage on this Mac") shows Claude Code's today and 7 days, the number of chats, "Plan limits: see /usage in Claude Code", and the model servers' runs and tokens when the mesh ran any. While any count is unfinished the list is read again after 2 seconds, only while Find shows chats. With the setting off nothing counts, no route that counts is read, and the panel says "Token counting is off · Settings". Until the check below shows that a transcript's `output_tokens` is the final count, "out" says "(may be low)" (`OUT_MAY_BE_LOW` in `public/usage.js`).
 
-**The check.** `npm run usage:check` (`src/chat-usage-check.ts`) runs the same counter over this Mac's real transcripts once, to the end, and prints counts and its own cost: files, records, ids, repeated ids, records with a higher output count than an earlier one of the same id, messages with an output count of 5 or less, records not read as expected, tokens, bytes read, time, the longest event-loop stall and peak memory. It prints no path, name, id, model or text, and writes nothing.
+**The check.** `npm run usage:check` (`src/chat-usage-check.ts`) runs the same counter, in its thread, over this Mac's real transcripts once, to the end, and prints counts and its own cost: files, records, ids, repeated ids, records with a higher output count than an earlier one of the same id, messages with an output count of 5 or less, records not read as expected, tokens, bytes read, time, the longest event-loop stall and peak memory. It prints no path, name, id, model or text, and writes nothing.
 
 **Cost.** `test/usage-corpus.ts` builds the design's synthetic heavy-user corpus and `test/usage-bench.ts` measures a pass on it; the figures are in the build PR.
 

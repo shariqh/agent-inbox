@@ -36,7 +36,6 @@ export interface ChatUsageLimits {
   maxIds: number
   /** listing work between yields, in milliseconds */
   yieldMs: number
-  claudeDirs: number
   claudeFiles: number
   subagentFiles: number
 }
@@ -129,7 +128,7 @@ export interface ChatUsageOpts {
 
 const MiB = 1024 * 1024
 const DEFAULT_LIMITS: ChatUsageLimits = {
-  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 2_000_000, yieldMs: 10, claudeDirs: 2000, claudeFiles: 10000, subagentFiles: 50000,
+  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 2_000_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
 }
 const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
 const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
@@ -570,11 +569,11 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     if (!rootOk) return { found, files: 0 }
     const dirs = listDir(claudeRoot).filter((d) => d.isDirectory() && SLUG_DIR.test(d.name))
     const mains = new Map<string, { main: Found; base: string; folders: Set<string> }>()
-    for (const [i, dir] of dirs.entries()) {
+    // every folder is listed (cheap), so the newest-first cap below sees every transcript
+    for (const dir of dirs) {
       const base = join(claudeRoot, dir.name)
       const entries = listDir(base)
       const names = entries.filter((e) => e.isFile() && isChatId(TRANSCRIPT.exec(e.name)?.[1] ?? ''))
-      if (i >= limits.claudeDirs) { dropped += names.length; continue }
       const folders = new Set(entries.filter((e) => e.isDirectory()).map((e) => e.name))
       for (const e of names) {
         await budget.tick()
@@ -585,7 +584,8 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
       }
     }
     const newest = [...mains].sort((x, y) => y[1].main.mtimeMs - x[1].main.mtimeMs)
-    dropped += Math.max(0, newest.length - limits.claudeFiles)
+    // one id in two folders is one chat, so it counts once
+    dropped = Math.max(0, newest.length - limits.claudeFiles)
     let subs = 0
     for (const [id, { main, base, folders }] of newest.slice(0, limits.claudeFiles)) {
       await budget.tick()

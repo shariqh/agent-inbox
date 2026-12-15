@@ -118,12 +118,11 @@ export function panelView(usage, nowMs) {
   const claude = [
     `today ${inOutText(c.today)}`,
     `7 days ${inOutText(c.week)}`,
-    plural(c.chats, 'chat', 'chats'),
+    // "counting…" rides on the chats figure, so it stays on the numbers' line rather than wrapping alone
+    `${plural(c.chats, 'chat', 'chats')}${c.counting ? ` · ${COUNTING_TEXT}` : ''}`,
     ...(c.uncounted ? [`${c.uncounted.toLocaleString('en-US')} ${UNCOUNTED_TEXT}`] : []),
   ]
-  // "counting…" rides on the last figure, so it stays on the numbers' line rather than wrapping alone
-  if (c.counting) claude[claude.length - 1] += ` · ${COUNTING_TEXT}`
-  // the row's window ("7 days") sits under its label, as the Claude Code row's windows sit in its figures
+  // the row's window ("7 days") sits beside its label, as the Claude Code row's windows sit in its figures
   const models = usage.models.filter((a) => a.runs > 0).map((a) => `${a.name} ${plural(a.runs, 'run', 'runs')} · ${formatTokens(a.tokens)} tokens`)
   return { readAgo: readAgoText(c.readAt, nowMs), claude, models: models.length ? models : null }
 }

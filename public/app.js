@@ -9936,6 +9936,7 @@ function prepareFindLanding(item) {
     setFindQueryText('')
     const type = findRow(item).type
     findChip = type === 'note' ? 'notes' : type === 'answer' ? 'answers' : 'all'
+    chatsView.chipChanged()
     // outside the lens is decided again now the query is gone: the no-query list hides a
     // closed project, so it is peeked as for any landing
     if (closed.has(item.project) && projectFilter !== item.project) {

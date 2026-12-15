@@ -271,4 +271,38 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     await settle()
     expect(reads.slice(before)).toContain('/api/chats?usage=1')
   })
+
+  it('keeps a retry pending when the chip moves between Chats and All, which count by the same rule', async () => {
+    const { reads, ctl } = await boot({ chat: () => ({ state: 'counting' }) })
+    ctl.failUsage = true
+    await openFindChats()
+    await vi.advanceTimersByTimeAsync(30_000)
+    const before = reads.length
+    click(document.querySelector('#find [data-find-chip="all"]'))
+    await settle()
+    expect(reads.length).toBe(before)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reads.length).toBeGreaterThan(before)
+  })
+
+  it('reads afresh after the setting changes while the first read is still out', async () => {
+    let release: () => void = () => {}
+    const { reads, counter } = await boot()
+    const gate = new Promise<void>((done) => { release = done })
+    const pass = counter.pass
+    counter.pass = async () => { await gate; return pass() }
+    click(document.querySelector('.tab[data-tab="find"]'))
+    click(document.querySelector('#find [data-find-chip="chats"]'))
+    await settle()
+    click(document.getElementById('gear'))
+    await settle()
+    click(document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle'))
+    click(document.querySelector('.tab[data-tab="find"]'))
+    await settle()
+    release()
+    await settle()
+    expect(reads).toContain('/api/chats')
+    expect(document.querySelectorAll('#findList > .find-row[data-find-type="chat"]').length).toBeGreaterThan(0)
+    expect(panel()!.querySelector('.chats-usage-off')!.textContent).toBe('Token counting is off · Settings')
+  })
 })

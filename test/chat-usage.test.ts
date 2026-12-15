@@ -324,4 +324,21 @@ describe('chat usage counter (#693)', () => {
     await c.pass()
     expect(c.work().bytesRead).toBe(before)
   })
+
+  it('lists every project folder, so the newest chat in a late folder is kept at the cap, and an id in two folders is dropped once (C)', async () => {
+    const h = scratchDir('usage-')
+    const ids = Array.from({ length: 6 }, (_, i) => `${i}a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d`)
+    for (const [i, id] of ids.entries()) {
+      const slug = `-Users-example-dev-p${i}`
+      main(h, id, asst(`msg_${i}`, [1, 0, 0, 1]), slug)
+      utimesSync(join(h, '.claude', 'projects', slug, `${id}.jsonl`), new Date(NOW - (10 - i) * HOUR), new Date(NOW - (10 - i) * HOUR))
+    }
+    // the oldest chat is in a second folder too: one chat, one "not counted"
+    main(h, ids[0]!, asst('msg_0', [1, 0, 0, 1]), '-Users-example-dev-zz')
+    utimesSync(join(h, '.claude', 'projects', '-Users-example-dev-zz', `${ids[0]}.jsonl`), new Date(NOW - 10 * HOUR), new Date(NOW - 10 * HOUR))
+    const c = counter(h, { claudeFiles: 3 })
+    await full(c)
+    expect(ids.map((id) => c.chat(id)?.state ?? null)).toEqual([null, null, null, 'counted', 'counted', 'counted'])
+    expect(c.summary(NOW).uncounted).toBe(3)
+  })
 })

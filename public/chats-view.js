@@ -113,6 +113,7 @@ export function installChatsView({
   const wantsCount = () => countsNow() && (!counted || unfinished)
   // the setting, the chip or Find's showing changed: a read in flight is dropped, and so is the timer
   function drop() {
+    readCounts = counted
     seq += 1
     loading = false
     win.clearTimeout(recount)
@@ -791,7 +792,8 @@ export function installChatsView({
     },
     /** #693: Find's chip changed: a read in flight that counts by the other rule is dropped, and the chats are read when they now count and did not. */
     chipChanged() {
-      if (loading && readCounts === countsNow()) return
+      // between two chips with the same rule (Chats and All) the read in flight or the retry timer stays
+      if (readCounts === countsNow()) return
       drop()
       if (wantsCount()) read({ passive: true, quiet: true })
     },
@@ -818,6 +820,7 @@ export function installChatsView({
     countingChanged() {
       drop()
       loadedAt = null
+      if (visible()) read({ passive: true, quiet: true })
       notify({ passive: true })
     },
   }

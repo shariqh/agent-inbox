@@ -2334,11 +2334,21 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-usage-ago { margin-left: auto; color: var(--app-muted); }
 .chats-usage .header-toggle { padding: var(--sp-1) var(--sp-2); border-color: transparent; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .chats-usage-refresh[aria-disabled="true"] { opacity: .45; cursor: default; }
-.chats-usage-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: var(--sp-3); align-items: baseline; }
+.chats-usage-row { display: grid; grid-template-columns: 12em minmax(0, 1fr); gap: var(--sp-3); align-items: baseline; }
 .chats-usage-label { color: var(--app-muted); font-weight: 600; }
 .chats-usage-values { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-variant-numeric: tabular-nums; }
-.chats-usage-window { display: block; font-weight: 400; }
-.chats-usage-plan { margin: 0 0 0 calc(7.5em + var(--sp-3)); color: var(--app-muted); }
+.chats-usage-part { white-space: nowrap; }
+.chats-usage-window { font-weight: 400; }
+.chats-usage-window::before { content: " · "; }
+/* a phone: the label column narrows and the window wraps under its label */
+@media (max-width: 640px) {
+  .chats-usage-row { grid-template-columns: 7.5em minmax(0, 1fr); }
+  .chats-usage-plan { margin-left: calc(7.5em + var(--sp-3)); }
+  .chats-usage-window { display: block; }
+  .chats-usage-window::before { content: none; }
+  .chats-usage-part { white-space: normal; }
+}
+.chats-usage-plan { margin: 0 0 0 calc(12em + var(--sp-3)); color: var(--app-muted); }
 .chats-usage-off { margin: 0; color: var(--app-muted); }
 .chats-usage-settings { padding: 0; border: 0; background: none; color: var(--app-link); font: inherit; text-decoration: underline; cursor: pointer; }
 .chats-usage-settings:focus-visible, .chats-usage-refresh:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }

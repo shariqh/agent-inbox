@@ -192,8 +192,20 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   an anonymous callback: inline it was unreachable, and a `recordActivityCall` added beside it
   reinstated the whole bug with the suite green. `test/live-tick.test.ts` pins both halves (what
   the tick does over 12 modelled hours of silence, and that the interval calls nothing else).
-  A `doing` claim is live while that stamp is within `CLAIM_COLD_MS` (30 min)
-  and otherwise decays to `doing:'open', idle:true, children:[]`. **The decay is in two places on
+  A `doing` claim is live while that stamp is within `CLAIM_COLD_MS` (30 min), **or
+  while a hold (#724) reaches now**, and otherwise decays to `doing:'open', idle:true,
+  children:[]`. The hold is `activity.claim_hold_until`, set by a `status` call (not by
+  registration) to `CLAIM_HOLD_MS` (3 h) after that call when the call's resulting children
+  include a running one (`childIsRunning`: a `state` that does not start with done, finished,
+  complete(d), failed, error(ed), stopped, cancel(l)ed, killed, aborted, exited, ended,
+  succeeded, success, merged, passed, shipped, resolved, closed or skipped; no state counts as running), and cleared by a `status` call that lists
+  none, by `done`, and by the call that finds the claim lapsed. A call that leaves `children`
+  out keeps the stored list and counts it. Other calls never move it, so the hold ends 3 h
+  after the status call whatever the session does between; after it, the 30-minute rule counts
+  from the last call as before. `listActivity` serves `claim_until` only while it holds, and
+  `isWorking` (`public/lanes.js`) reads it, so the page and the store agree. The span cap
+  (`cappedSpanEnd`, the ribbon) does not read the hold and still ends a span 30 minutes after
+  its last call. **The decay is in two places on
   purpose.** It is derived on every read in `listActivity` (a session that goes quiet forever needs
   no further write to stop lying) *and* cleared by `recordActivityCall` when the call it is
   stamping lands after a cold gap — read-side alone would let a routine `pending()` poll resurrect

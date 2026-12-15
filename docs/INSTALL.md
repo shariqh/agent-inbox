@@ -191,10 +191,10 @@ runtime; no system Node installation is required.
 Intel Macs stay on [v1.8.0](https://github.com/shariqh/agent-inbox/releases/tag/v1.8.0),
 the last version for them.
 
-On first launch, open **Setup**, select GitHub Copilot CLI, Claude Code, or both, then
-choose **Install now**. Setup verifies and installs the bundled architecture-specific
-runtime under `~/.agent-inbox/runtime/<content-derived-runtime-id>/`, registers the MCP
-server, and adds the reporting instructions. Start a fresh agent session afterward.
+On first launch, open **Settings → Agents** and press **Set up agents**. It sets up Claude
+Code and GitHub Copilot CLI (and OpenCode, when it is installed): it verifies and installs
+the bundled architecture-specific runtime under
+`~/.agent-inbox/runtime/<content-derived-runtime-id>/`, registers the MCP server, and adds the reporting instructions. Start a fresh agent session afterward.
 
 Verify the selected DMG against the release checksum manifest:
 
@@ -296,8 +296,8 @@ copied there by Setup. The DEB owns no home-directory paths, maintainer scripts,
 configuration under `/etc`; reinstall and upgrade replace only package-owned `/usr`
 files.
 
-The AppImage and DEB both bundle the matching Linux Node 24 runtime. In **Setup**, choose
-Claude Code, GitHub Copilot CLI, or both. Setup verifies and copies the runtime under
+The AppImage and DEB both bundle the matching Linux Node 24 runtime. In **Settings → Agents**,
+press **Set up agents**. Setup verifies and copies the runtime under
 `~/.agent-inbox/runtime/<content-derived-runtime-id>/` before registering it, so moving
 an AppImage or removing a DEB later does not break an installed agent integration.
 
@@ -390,7 +390,7 @@ any runtime still referenced by another host or Claude hook.
 ### After an app update
 
 An app update does not move your agents by itself, and a running agent session keeps
-the MCP server build it started with until it restarts. Setup's **Agents** section
+the MCP server build it started with until it restarts. Settings' **Agents** section
 shows which build each host is registered to run, compared with the runtime the app
 bundles:
 
@@ -411,7 +411,7 @@ has no such folder. When OpenCode's config cannot be checked, the line says why 
 fixed words (for example "its config file is not valid JSON"), never what is in the file.
 
 - **Update agents** appears when a host registered by Setup runs an older runtime. It
-  runs the same installer as **Install now** for exactly those hosts, keeping its
+  runs the same installer as **Set up agents** for exactly those hosts, keeping its
   timestamped backups and managed-block rules. It never replaces a checkout or custom
   registration, and it is available only in the Agent Inbox app's own window.
 - **Match agents to vX** appears instead when a host registered by Setup runs a *newer*

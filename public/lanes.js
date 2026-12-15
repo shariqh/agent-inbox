@@ -7,8 +7,10 @@
 //
 // Working is the claim and `last_call_at` alone (#45): a row whose claim is not
 // idle and whose last real call (or, before its first, its start) is within the
-// 30-minute claim window. `updated_at` is the liveness heartbeat and is never
-// read here, so a session that only heartbeats folds into the idle count.
+// 30-minute claim window, or whose `claim_until` (#724: its last status call
+// listed a running child) has not passed. `updated_at` is the liveness
+// heartbeat and is never read here, so a session that only heartbeats folds
+// into the idle count.
 import { currentAskAt } from './rowview.js'
 import { isBlockedRowAttention } from './attention.js'
 
@@ -23,7 +25,8 @@ const callAt = (row) => Date.parse(row?.last_call_at ?? row?.started_at ?? '')
 export function isWorking(row, nowMs) {
   if (!row || row.idle) return false
   const at = callAt(row)
-  return Number.isFinite(at) && nowMs - at < CLAIM_COLD_MS
+  if (Number.isFinite(at) && nowMs - at < CLAIM_COLD_MS) return true
+  return nowMs < Date.parse(row.claim_until ?? '')
 }
 
 // #466: what the host's hooks say. A turn stamp newer than its idle stamp is a

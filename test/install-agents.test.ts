@@ -26,8 +26,8 @@ import { pidIn } from './wait.js'
 // bound. On a loaded CI runner, startup alone can push the whole rollback past
 // the default 15 s test timeout, so these tests get room to finish (#356).
 const SIGNAL_ROLLBACK_TIMEOUT_MS = 60_000
-// A host CLI call of an apply runs isolated (#691), so a signal that lands while
-// a fake host hangs is acted on once the call ends: these tests shorten its bound.
+// A SIGKILLed installer cannot stop its in-flight host call: only its bound does,
+// so the test that kills one shortens the bound.
 const SHORT_HOST_BOUND_MS = '3000'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -169,6 +169,11 @@ case "$1:$2" in
     ;;
   mcp:remove)
     test "\${FAIL_REMOVE:-}" != "$key" || exit 9
+    if [ "\${MUTATE_THEN_HANG_REMOVE:-}" = "$key" ]; then
+      printf '{"mcpServers":{}}\\n' > "$config"
+      printf '%s\\n' "$$" > "$INSTALL_STATE/$key.remove-pid"
+      while :; do sleep 1; ${boundedWait(1)}; done
+    fi
     if [ "\${HANG_REMOVE:-}" = "$key" ]; then
       printf '%s\\n' "$$" > "$INSTALL_STATE/$key.remove-pid"
       while :; do sleep 1; ${boundedWait(1)}; done
@@ -642,7 +647,6 @@ describe('agent setup installer', () => {
     const claudeBefore = readFileSync(f.claudeFile, 'utf8')
     const copilotBefore = readFileSync(f.copilotFile, 'utf8')
     f.env.HANG_ADD = 'copilot'
-    f.env.AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS = SHORT_HOST_BOUND_MS
     const child = spawn('bash', [SCRIPT, '--apply'], {
       detached: true,
       env: f.env,
@@ -666,7 +670,6 @@ describe('agent setup installer', () => {
   it('serializes separate installer processes across the full transaction', async () => {
     const f = fixture()
     f.env.HANG_ADD = 'claude'
-    f.env.AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS = SHORT_HOST_BOUND_MS
     const first = spawn('bash', [SCRIPT, '--apply', '--target', 'claude'], {
       detached: true,
       env: f.env,
@@ -731,7 +734,6 @@ describe('agent setup installer', () => {
     const f = fixture()
     const before = readFileSync(f.copilotFile, 'utf8')
     f.env.MUTATE_THEN_HANG_ADD = 'copilot'
-    f.env.AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS = SHORT_HOST_BOUND_MS
     const child = spawn('bash', [SCRIPT, '--apply', '--target', 'copilot'], {
       detached: true,
       env: f.env,
@@ -1536,7 +1538,6 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
     // rollback's own removal of Claude then pauses. These /bin/sh fakes inherit
     // the ignored signals; a Node host CLI does not (see the next test).
     f.env.HANG_ADD = 'copilot'
-    f.env.AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS = SHORT_HOST_BOUND_MS
     f.env.PAUSE_AFTER_REMOVE = 'claude'
     const installer = startInstaller(f, ['--apply'])
     let exit: Exit
@@ -1575,7 +1576,6 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
     const claudeBefore = readFileSync(f.claudeFile, 'utf8')
     const copilotBefore = readFileSync(f.copilotFile, 'utf8')
     f.env.HANG_ADD = 'copilot'
-    f.env.AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS = SHORT_HOST_BOUND_MS
     const installer = startInstaller(f, ['--apply', '--force'])
     let exit: Exit
     try {
@@ -1961,6 +1961,26 @@ describe('rollback step isolation (#211)', () => {
     expect(fast.status).toBe(0)
     expect(fast.stderr).toBe('')
     expect(isolate(['--notice', 'x', '--', '/bin/sh', '-c', 'exit 0']).status).toBe(125)
+  })
+
+  it('stops its command when the stop file appears, and exits 124 without waiting for the bound', async () => {
+    const dir = scratch()
+    const stopFile = join(dir, 'stop')
+    const { args, pidFile } = waitingCommand(dir)
+    const child = spawn(process.execPath, [ISOLATE, '--quiet', '--stop-file', stopFile, '--', ...args], { stdio: 'ignore' })
+    const pid = await pidIn(pidFile)
+    const exited = exitOf(child)
+    writeFileSync(stopFile, '')
+    expect(await exited).toEqual({ code: 124, signal: null })
+    await waitForGone(pid)
+  })
+
+  it('does not wait for a background process that keeps its stderr open once the command has exited', () => {
+    const started = Date.now()
+    const result = isolate(['--stderr', '--', '/bin/sh', '-c', '(sleep 8) & echo done >&2; exit 0'])
+    expect(result.status).toBe(0)
+    expect(result.stderr).toBe('done\n')
+    expect(Date.now() - started).toBeLessThan(7_500)
   })
 
   it('leaves out its own stop report when asked to be quiet, and still exits 124', () => {
@@ -2806,7 +2826,6 @@ exec /bin/mv "$@"
     const second = secondFolder(f)
     const personal = [f.claudeFile, f.copilotFile].map((path) => readFileSync(path, 'utf8'))
     f.env.HANG_ADD = 'claude@cfg'
-    f.env.AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS = SHORT_HOST_BOUND_MS
     const installer = startInstaller(f, ['--apply', ...second.args()])
     try {
       await waitFor(join(f.state, 'claude@cfg.hanging'))
@@ -5047,6 +5066,79 @@ describe('a host CLI that never answers (#691, #640)', () => {
     await waitForGone(await pidIn(join(f.state, 'claude.remove-pid')))
     expect(workDirs(f)).toEqual([])
     expect(lockIsFree(f)).toBe(true)
+  })
+
+  it('rolls claude back inside Setup\'s 10 s window when a cancel lands during a hung copilot add, at the default limit', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, async () => {
+    const f = fixture()
+    const claudeBefore = readFileSync(f.claudeFile, 'utf8')
+    f.env.HANG_ADD = 'copilot'
+    const installer = startInstaller(f, ['--apply'])
+    let outcome: Exit | 'still running'
+    try {
+      await waitFor(join(f.state, 'copilot.hanging'))
+      expect(existsSync(join(f.state, 'claude'))).toBe(true)
+      // What electron/setup-process.cjs does on a cancel: TERM now, KILL after 10 s.
+      process.kill(-installer.child.pid!, 'SIGTERM')
+      outcome = await Promise.race([installer.exited, sleep(10_000).then(() => 'still running' as const)])
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(outcome).toEqual({ code: 143, signal: null })
+    expect(installer.stderr()).toMatch(/interrupted by SIGTERM.+restoring/i)
+    expect(existsSync(join(f.state, 'claude'))).toBe(false)
+    expect(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).not.toContain('agent-inbox')
+    expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
+    await waitForGone(await pidIn(join(f.state, 'copilot.hanging-pid')))
+    expect(lockIsFree(f)).toBe(true)
+  })
+
+  it('puts a config back that a hung add wrote before it hung, once the limit passes', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, () => {
+    const f = hungFixture()
+    const before = readFileSync(f.env.COPILOT_CONFIG!, 'utf8')
+    f.env.MUTATE_THEN_HANG_ADD = 'copilot'
+
+    const result = run(f, ['--apply', '--target', 'copilot'])
+
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('`copilot mcp add agent-inbox` did not finish within 4 s')
+    expect(readFileSync(f.env.COPILOT_CONFIG!, 'utf8')).toBe(before)
+    expect(existsSync(join(f.state, 'copilot'))).toBe(false)
+    expect(workDirs(f)).toEqual([])
+  })
+
+  it('puts a registration back that a hung forced remove rewrote before it hung, once the limit passes', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, () => {
+    const f = hungFixture()
+    const prior = seedPriorRegistrations(f)
+    f.env.MUTATE_THEN_HANG_REMOVE = 'claude'
+
+    const result = run(f, ['--apply', '--force', '--target', 'claude'])
+
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('`claude mcp remove agent-inbox` did not finish within 4 s')
+    expect(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).toBe(prior.claude)
+    expect(existsSync(join(f.state, 'claude'))).toBe(true)
+    expect(workDirs(f)).toEqual([])
+  })
+
+  it('needs no Node binary for an uninstall that runs no host CLI, and names the need when one would run', () => {
+    const f = fixture()
+    expect(run(f, ['--apply', '--target', 'copilot']).code).toBe(0)
+    delete f.env.AGENT_INBOX_NODE
+    const gone = join(f.fakebin, 'copilot')
+    const kept = readFileSync(gone)
+    rmSync(gone)
+
+    const without = run(f, ['--apply', '--uninstall', '--target', 'copilot'])
+    expect(without.code, without.err).toBe(0)
+    expect(without.err).toMatch(/CLI is unavailable/i)
+
+    writeFileSync(gone, kept, { mode: 0o755 })
+    expect(run(f, ['--apply', '--target', 'copilot']).code).toBe(1)
+    const needs = run(f, ['--apply', '--uninstall', '--target', 'copilot'])
+    expect(needs.code).toBe(1)
+    expect(needs.err).toContain('no Node binary found')
+    expect(needs.err).toContain('`copilot mcp get agent-inbox`')
   })
 
   it('prints nothing extra when every host answers at once', () => {

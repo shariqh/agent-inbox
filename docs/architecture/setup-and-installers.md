@@ -646,9 +646,16 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (status 124) falls back to the host's config file, with one line saying which command did not
   answer; if the file cannot decide either, the host's step stops with a message naming the
   command, and the transaction rolls back and releases the lock as for any failure. A timed-out
-  `add` or `remove` fails that step the same way. The call runs in the foreground, so a
-  signal that lands during it is acted on when the step ends, at most the bound later:
-  rolling back while an `add` was still running would race it.
+  `add` or `remove` fails that step the same way. `host_cli_run` runs the helper in the
+  background and waits for it, never in a command substitution, so a signal that lands during the
+  call runs the trap at once (Setup force-kills 10 s after a cancel): `interrupt_install` first
+  creates the call's `--stop-file`, which the guard polls, waits for the guard to stop the
+  command (TERM, KILL 2 s later), and only then restores, so no host CLI is still writing while
+  the rollback runs. `user_registration_state` answers in `REGISTRATION_STATE` for the same
+  reason. A SIGKILLed installer cannot do this; its call still ends at its bound and holds the
+  lease until then. Node is required only when such a call is about to run. The guard finishes on the
+  command's `exit`, with one grace for its pipes, so a background process that inherited stderr
+  cannot turn a finished call into a timeout.
   Hosts refuse to remove a server a failed add never registered, so a failed undo
   counts as failed unless a re-check confirms it absent. An exit that neither committed
   nor finished the rollback keeps every MCP snapshot, and a kept snapshot or failed step

@@ -629,8 +629,9 @@ mcp_commands() {
 has_user_registration() {
   local target="$1" output status
   mcp_commands "$target" get || return 1
-  output="$(host_cli_run "$target" get --stdout)"
+  host_cli_run "$target" get --stdout > "$WORK/host-get.out"
   status=$?
+  output="$(< "$WORK/host-get.out")"
   [ "$status" -ne "$ISOLATED_TIMEOUT_STATUS" ] || return "$ISOLATED_TIMEOUT_STATUS"
   [ "$status" -eq 0 ] || return 1
   case "$target" in
@@ -670,10 +671,11 @@ second_registration_refusal() {
 # either, this fails and says which command it was waiting on.
 user_registration_state() {
   local target="$1" config code status timed_out=0 command_text
+  REGISTRATION_STATE=""
   has_user_registration "$target"
   status=$?
   if [ "$status" -eq 0 ]; then
-    echo present
+    REGISTRATION_STATE=present
     return 0
   fi
   config="$(registration_config_file "$target")" || return 1
@@ -683,7 +685,7 @@ user_registration_state() {
     echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text); reading $(shown_path "$config") instead" >&2
   fi
   if [ ! -e "$config" ] && [ ! -L "$config" ]; then
-    echo absent
+    REGISTRATION_STATE=absent
     return 0
   fi
   [ -n "$JSON_NODE" ] || return 1
@@ -694,8 +696,8 @@ user_registration_state() {
   ' "$config" >/dev/null 2>&1
   code=$?
   case "$code" in
-    0) echo absent ;;
-    10) echo present ;;
+    0) REGISTRATION_STATE=absent ;;
+    10) REGISTRATION_STATE=present ;;
     *)
       if [ "$timed_out" -eq 1 ]; then
         echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text), and $(shown_path "$config") could not be read to decide instead" >&2
@@ -839,7 +841,7 @@ rollback_mcp_changes() {
     status=$?
     if [ "$status" -eq 0 ]; then
       echo "$target: rolled back MCP registration from failed install" >&2
-    elif [ "$(user_registration_state "$target")" != absent ]; then
+    elif ! user_registration_state "$target" || [ "$REGISTRATION_STATE" != absent ]; then
       # A host refuses to remove a server it never registered, as after an add
       # that failed outright: that leaves nothing to undo. Anything else,
       # including a check that failed or ran out of time, is reported.
@@ -951,15 +953,41 @@ run_node_step() {
 # The caller sets MCP_CMD with mcp_commands. Usage: host_cli_run <target>
 # <operation> [--stdout] [--stderr]. Status 124 is a timeout, and the caller
 # words it (host_cli_text, host_cli_limit_text); run-isolated says nothing.
+# The step runs in the background and this shell waits for it, because a
+# trapped signal ends a wait at once but not a foreground command: Setup
+# force-kills the installer 10 s after a cancel, and the rollback must be done
+# by then. interrupt_install stops the step first (stop_host_step), through a
+# file its guard watches, so no host CLI is still writing while it restores.
+HOST_STEP_PID=""
 host_cli_run() {
-  local target="$1" operation="$2" notice_ms
+  local target="$1" operation="$2" notice_ms status
   shift 2
+  if [ -z "$ISOLATE_NODE" ]; then
+    echo "install-agents: no Node binary found — set AGENT_INBOX_NODE; it is needed to time-limit \`$(host_cli_text "$target" "$operation")\`" >&2
+    return 127
+  fi
   notice_ms=$((ROLLBACK_STEP_TIMEOUT_MS / 3))
   [ "$notice_ms" -le 5000 ] || notice_ms=5000
   [ "$notice_ms" -ge 1 ] || notice_ms=1
-  isolated ${1+"$@"} --quiet --notice-after-ms "$notice_ms" \
-    --notice "install-agents: still waiting for \`$(host_cli_text "$target" "$operation")\`; it is stopped after $(host_cli_limit_text)" \
-    -- "${MCP_CMD[@]}"
+  rm -f "$WORK/host-step.stop"
+  (
+    trap '' "${INTERRUPT_SIGNALS[@]}"
+    isolated ${1+"$@"} --quiet --notice-after-ms "$notice_ms" --stop-file "$WORK/host-step.stop" \
+      --notice "install-agents: still waiting for \`$(host_cli_text "$target" "$operation")\`; it is stopped after $(host_cli_limit_text)" \
+      -- "${MCP_CMD[@]}"
+  ) &
+  HOST_STEP_PID=$!
+  wait "$HOST_STEP_PID"
+  status=$?
+  HOST_STEP_PID=""
+  return "$status"
+}
+
+stop_host_step() {
+  [ -n "$HOST_STEP_PID" ] || return 0
+  : > "$WORK/host-step.stop"
+  wait "$HOST_STEP_PID" 2>/dev/null
+  HOST_STEP_PID=""
 }
 
 host_cli_text() {
@@ -1061,10 +1089,6 @@ else
   NODE=""
   if [ "$APPLY" -eq 1 ] && [ ! -f "$ISOLATE_HELPER" ]; then
     echo "install-agents: rollback helper is missing: $ISOLATE_HELPER" >&2
-    exit 1
-  fi
-  if [ "$APPLY" -eq 1 ] && [ -z "$ISOLATE_NODE" ]; then
-    echo "install-agents: no Node binary found — set AGENT_INBOX_NODE" >&2
     exit 1
   fi
   if [ "$UNINSTALL" -eq 0 ]; then
@@ -1501,7 +1525,7 @@ cleanup() {
     rm -f "$WORK/$target.preserve-mcp-snapshot"
   done
   # A signal can end the run between a host call's helper and its own tidy-up
-  rm -f "$WORK/runtime-installed" "$WORK/isolated-step.started"
+  rm -f "$WORK/runtime-installed" "$WORK/isolated-step.started" "$WORK/host-step.stop" "$WORK/host-get.out"
   if [ -f "$WORK/meshctl.temp-path" ]; then
     temp_path="$(< "$WORK/meshctl.temp-path")"
     rm -f "$temp_path"
@@ -1721,6 +1745,7 @@ interrupt_install() {
   local signal="$1" status="$2"
   trap '' "${INTERRUPT_SIGNALS[@]}"
   divert_report
+  stop_host_step
   if [ "$TRANSACTION_ACTIVE" -eq 1 ]; then
     echo "install-agents: interrupted by SIG$signal — restoring prior configuration" >&2
     rollback_transaction
@@ -1933,11 +1958,12 @@ for target in "${TARGETS[@]}"; do
     continue
   fi
 
-  registration_state="$(user_registration_state "$target")" || {
+  user_registration_state "$target" || {
     rollback_transaction
     echo "install-agents: could not determine whether $target has a user-scoped agent-inbox registration; refusing to change it" >&2
     exit 1
   }
+  registration_state="$REGISTRATION_STATE"
   had_user=0
   if [ "$registration_state" = present ] && [ "$target" = claude-config-dir ] &&
       [ "$PROJECT_GIVEN" -eq 1 ] && [ "$FORCE" -eq 0 ] && [ "$UNINSTALL" -eq 0 ]; then

@@ -4368,7 +4368,7 @@ export const CLAIM_HOLD_MS = 3 * 60 * 60000
 
 // `state` is free text the agent chooses; only these read as over. No state, or
 // any other word (running, in progress, waiting), is a child still working.
-const CHILD_OVER = /^(done|finished|complete|completed|failed|failure|error|errored|stopped|cancelled|canceled|killed|aborted|exited|ended|succeeded|success)\b/i
+const CHILD_OVER = /^(done|finished|complete|completed|failed|failure|error|errored|stopped|cancelled|canceled|killed|aborted|exited|ended|succeeded|success|merged|passed|shipped|resolved|closed|skipped)\b/i
 
 export function childIsRunning(child: ActivityChild): boolean {
   return !CHILD_OVER.test((child.state ?? '').trim())

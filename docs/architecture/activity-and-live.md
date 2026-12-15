@@ -195,7 +195,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   registration) to `CLAIM_HOLD_MS` (3 h) after that call when the call's resulting children
   include a running one (`childIsRunning`: a `state` that does not start with done, finished,
   complete(d), failed, error(ed), stopped, cancel(l)ed, killed, aborted, exited, ended,
-  succeeded or success; no state counts as running), and cleared by a `status` call that lists
+  succeeded, success, merged, passed, shipped, resolved, closed or skipped; no state counts as running), and cleared by a `status` call that lists
   none, by `done`, and by the call that finds the claim lapsed. A call that leaves `children`
   out keeps the stored list and counts it. Other calls never move it, so the hold ends 3 h
   after the status call whatever the session does between; after it, the 30-minute rule counts

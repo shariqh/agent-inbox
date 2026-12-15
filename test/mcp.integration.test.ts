@@ -1460,7 +1460,9 @@ describe('mcp round-trip', () => {
 
     const status = tools.get('status')!
     expect(status.description).toContain('after ~30 minutes with no MCP calls')
-    expect(status.description).toMatch(/lists a child that is not finished.*holds for up to 3 hours/)
+    expect(status.description).toMatch(/lists a child that is not finished.*holds for at most 3 hours/)
+    expect(status.description).toContain('send done:true')
+    expect(status.description).not.toContain('never outlive')
 
     const flag = tools.get('flag')!
     expect(flag.description).toContain('watch')

@@ -1426,7 +1426,7 @@ describe('live activity — a claim holds while its listed children run (#724)',
     expect(row().idle).toBe(false)
   })
 
-  it.each(['done', 'Finished', 'failed', 'stopped', 'cancelled', 'done (PR #12)'])('a child that reads %s does not hold the claim', (state) => {
+  it.each(['done', 'Finished', 'failed', 'stopped', 'cancelled', 'canceled', 'merged', 'passed', 'shipped', 'resolved', 'closed', 'skipped', 'done (PR #12)'])('a child that reads %s does not hold the claim', (state) => {
     status([{ name: 'writer', doing: 'fixing', state }])
     at(31 * MIN)
     expect(row()).toMatchObject({ doing: 'open', idle: true })

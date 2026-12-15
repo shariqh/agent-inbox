@@ -136,25 +136,28 @@ const ASSISTANT = Buffer.from('"assistant"')
 const TYPE_ASSISTANT = [Buffer.from('"type":"assistant"'), Buffer.from('"type": "assistant"')]
 const SKIP_TAIL = 4096
 
-// an assistant line longer than this is parsed without its long strings (its message text, a tool's input)
-const LONG_LINE = 64 * 1024
+// an assistant line longer than this is parsed without its long strings (its message text, a tool's input), so
+// counting makes little garbage: a few hundred bytes a record instead of its whole text, twice
+const LONG_LINE = 1024
 const LONG_STRING = 256
 const QUOTE = 0x22
 const BACKSLASH = 0x5c
+let shrunk = Buffer.allocUnsafe(64 * 1024)
 
 /**
- * One JSON line with every string longer than LONG_STRING bytes replaced by "", so a record with megabytes of text
- * parses as a few hundred bytes: its keys, numbers, id and time are short and stay. Strings are found by their
- * unescaped quotes, which JSON never lets appear inside one. A string that does not end is left as it is, so the
- * line fails to parse as it would have.
+ * One JSON line with every string longer than LONG_STRING bytes replaced by "": its keys, numbers, id and time are
+ * short and stay. Strings are found by their unescaped quotes, which JSON never lets appear inside one. The kept bytes
+ * are copied into one reused buffer, so only the result is a new string. A string that does not end is left as it
+ * is, so the line fails to parse as it would have.
  */
 function shrinkLine(data: Buffer, start: number, end: number): string {
-  const parts: string[] = []
+  if (shrunk.length < end - start) shrunk = Buffer.allocUnsafe(end - start)
+  let w = 0
   let i = start
   while (i < end) {
     const open = data.indexOf(QUOTE, i)
     if (open === -1 || open >= end) {
-      parts.push(data.toString('utf8', i, end))
+      w += data.copy(shrunk, w, i, end)
       break
     }
     let close = -1
@@ -167,11 +170,18 @@ function shrinkLine(data: Buffer, start: number, end: number): string {
       j = k + 1
     }
     if (close === -1) return data.toString('utf8', start, end)
-    parts.push(data.toString('utf8', i, open))
-    parts.push(close - open - 1 > LONG_STRING ? '""' : data.toString('utf8', open, close + 1))
+    w += data.copy(shrunk, w, i, open)
+    if (close - open - 1 > LONG_STRING) {
+      shrunk[w++] = QUOTE
+      shrunk[w++] = QUOTE
+    } else {
+      w += data.copy(shrunk, w, open, close + 1)
+    }
     i = close + 1
   }
-  return parts.join('')
+  const line = shrunk.toString('utf8', 0, w)
+  if (shrunk.length > 1024 * 1024) shrunk = Buffer.allocUnsafe(64 * 1024)
+  return line
 }
 
 // the module's own setImmediate: a page test's fake timers replace the global one, and a pass must still end

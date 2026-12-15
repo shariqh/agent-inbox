@@ -871,7 +871,7 @@ function setupRuntimeRoot(): string {
 // #701: what a guest gets of a session, the fields its card draws
 const GUEST_SESSION_FIELDS = [
   'session', 'project', 'stream', 'agent', 'doing', 'last_doing', 'detail', 'children', 'idle', 'started_at', 'updated_at',
-  'last_call_at', 'calls', 'calls_at', 'host_turn_at', 'host_idle_at', 'host_tool_at',
+  'last_call_at', 'claim_until', 'calls', 'calls_at', 'host_turn_at', 'host_idle_at', 'host_tool_at',
 ] as const satisfies ReadonlyArray<keyof Activity>
 
 // every guest viewer this process builds answers with the same boot mark

@@ -68,9 +68,13 @@ interface Fixture {
   tmp: string
 }
 
-// A CLAUDE_CONFIG_DIR or OPENCODE_CONFIG_DIR exported by the shell that runs the tests never reaches a fixture (#641, #707).
+// A CLAUDE_CONFIG_DIR, OPENCODE_CONFIG_DIR or OpenCode switch for CLAUDE.md exported by the shell that runs the tests
+// never reaches a fixture (#641, #707, #718).
 function withoutConfigDir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CLAUDE_CONFIG_DIR: _ignored, OPENCODE_CONFIG_DIR: _opencode, ...rest } = env
+  const {
+    CLAUDE_CONFIG_DIR: _ignored, OPENCODE_CONFIG_DIR: _opencode,
+    OPENCODE_DISABLE_CLAUDE_CODE: _claudeCode, OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: _claudePrompt, ...rest
+  } = env
   return rest
 }
 
@@ -3274,6 +3278,17 @@ function expectedBlock(readers: readonly Host[]): string {
   return `${BEGIN}\n${snippet}\n${appendices.join('\n')}${END}`
 }
 
+// OpenCode's file of its own when OpenCode already reads the snippet in Claude Code's block in
+// ~/.claude/CLAUDE.md, through its fallback (#718)
+const FALLBACK_NOTE = `## Agent Inbox — reporting instructions
+
+Not inlined here: OpenCode already reads the shared reporting contract from the Agent Inbox
+block in \`~/.claude/CLAUDE.md\`, so a copy in this file would load it twice.
+`
+function expectedOwnBlock(): string {
+  return `${BEGIN}\n${FALLBACK_NOTE}\n${readFileSync(join(REPO, 'docs', 'instructions', APPENDIX.opencode), 'utf8')}${END}`
+}
+
 function opencodeDir(f: Fixture): string {
   return join(f.home, '.config', 'opencode')
 }
@@ -3379,7 +3394,8 @@ describe('one managed block for every host that reads a file (#703)', () => {
       expect(result.code, result.err).toBe(0)
       expect(managedBlock(readFileSync(f.claudeFile, 'utf8'))).toBe(expectedBlock(['claude']))
       expect(managedBlock(readFileSync(f.copilotFile, 'utf8'))).toBe(expectedBlock(['copilot']))
-      expect(managedBlock(readFileSync(join(opencodeDir(f), 'agent-inbox-instructions.md'), 'utf8'))).toBe(expectedBlock(['opencode']))
+      // OpenCode reads the snippet in Claude Code's block through its CLAUDE.md fallback
+      expect(managedBlock(readFileSync(join(opencodeDir(f), 'agent-inbox-instructions.md'), 'utf8'))).toBe(expectedOwnBlock())
       expect(existsSync(join(opencodeDir(f), 'AGENTS.md'))).toBe(false)
       // the registration is its own file, so a machine with only the command gets its folder
       expect(existsSync(join(opencodeDir(f), 'opencode.json'))).toBe(true)
@@ -5255,7 +5271,8 @@ exec "${process.execPath}" "$@"
 
       expect(result.code, result.err).toBe(0)
       expect(managedBlock(readFileSync(f.claudeFile, 'utf8'))).toBe(expectedBlock(['claude']))
-      expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedBlock(['opencode'])}\n`)
+      expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedOwnBlock()}\n`)
+      expect(result.err).toContain(`opencode: OpenCode reads the reporting snippet from Claude Code's block in ~/.claude/CLAUDE.md; ${rulesFile(f)} carries the OpenCode appendix only\n`)
       expect(statSync(rulesFile(f)).mode & 0o077).toBe(0)
       expect(readJson(opencodeFile(f))).toEqual({ $schema: OPENCODE_SCHEMA, mcp: { servers: { 'agent-inbox': entryFor(f) } }, instructions: [rulesFile(f)] })
       expect(existsSync(join(opencodeDir(f), 'AGENTS.md'))).toBe(false)
@@ -5361,7 +5378,7 @@ exec "${process.execPath}" "$@"
         expect(text.startsWith('# Claude personal rules\n\nKeep this.\n')).toBe(true)
         expect(managedBlock(text)).toBe(expectedBlock(['claude']))
         expect(count(text, BEGIN)).toBe(1)
-        expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedBlock(['opencode'])}\n`)
+        expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedOwnBlock()}\n`)
         expect(instructionsOf(f)).toEqual([rulesFile(f)])
         expect(readJson(opencodeFile(f)).mcp!.servers).toEqual({ 'agent-inbox': entryFor(f) })
         expect(existsSync(join(opencodeDir(f), 'AGENTS.md'))).toBe(false)
@@ -5384,17 +5401,30 @@ exec "${process.execPath}" "$@"
       expect(block).not.toContain(WAKE_HEADING.opencode)
     })
 
-    it('removes the whole block from CLAUDE.md when Claude Code is not installed', () => {
-      const f = fixture()
-      legacy(f)
-      rmSync(join(f.fakebin, 'claude'))
+    // Setup's PATH may not find a `claude` from nvm, fnm or volta, or one only in the desktop app
+    for (const layout of ['plain', 'import'] as const) {
+      it(`keeps Claude Code's part of CLAUDE.md when no claude is on PATH (${layout})`, () => {
+        const f = fixture()
+        installOpencode(f)
+        seed(opencodeFile(f), `${JSON.stringify({ mcp: { servers: { 'agent-inbox': entryFor(f) } } }, null, 2)}\n`)
+        legacyClaude(f, layout === 'import' ? `# Claude personal rules\n\n${IMPORT_LINE}\n` : undefined)
+        rmSync(join(f.fakebin, 'claude'))
 
-      const result = run(f, ['--apply', '--target', 'opencode'])
+        const result = run(f, ['--apply', '--target', 'opencode'])
 
-      expect(result.code, result.err).toBe(0)
-      expect(readFileSync(f.claudeFile, 'utf8')).toBe('# Claude personal rules\n\nKeep this.\n\n')
-      expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedBlock(['opencode'])}\n`)
-    })
+        expect(result.code, result.err).toBe(0)
+        const block = managedBlock(readFileSync(f.claudeFile, 'utf8'))
+        if (layout === 'plain') {
+          expect(block).toBe(expectedBlock(['claude']))
+          expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedOwnBlock()}\n`)
+        } else {
+          expect(block).toContain('Not inlined here')
+          expect(block).toContain(WAKE_HEADING.claude)
+          expect(block).not.toContain(WAKE_HEADING.opencode)
+          expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedBlock(['opencode'])}\n`)
+        }
+      })
+    }
 
     it('--target claude keeps OpenCode\'s part in CLAUDE.md until OpenCode has moved', () => {
       const f = fixture()
@@ -5529,6 +5559,142 @@ exec "${process.execPath}" "$@"
       expect(existsSync(rulesFile(f))).toBe(false)
       expect(instructionsOf(f)).toBeUndefined()
       expect(readJson(opencodeFile(f)).mcp!.servers).toEqual({ 'agent-inbox': entryFor(f) })
+    })
+  })
+
+  // What each host loads: Claude Code its CLAUDE.md, plus the snippet once more through an import; OpenCode
+  // its AGENTS.md or, without one, ~/.claude/CLAUDE.md through its fallback, plus its file of its own.
+  describe('each host reads the snippet once (review of #718)', () => {
+    function reads(f: Fixture): { claude: number; opencode: number } {
+      const text = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '')
+      const claude = text(f.claudeFile)
+      const agents = join(opencodeDir(f), 'AGENTS.md')
+      const fallback = existsSync(agents) ? text(agents) : claude
+      return {
+        claude: count(claude, SNIPPET_HEADING) + (claude.split('\n').includes(IMPORT_LINE) ? 1 : 0),
+        opencode: count(fallback + text(rulesFile(f)), SNIPPET_HEADING),
+      }
+    }
+    const personal = (layout: 'plain' | 'import'): string =>
+      layout === 'import' ? `# Claude personal rules\n\n${IMPORT_LINE}\n` : '# Claude personal rules\n'
+
+    for (const layout of ['plain', 'import'] as const) {
+      it(`a fresh install, each host again on its own, and Claude Code's uninstall and install (${layout})`, () => {
+        const f = fixture()
+        installOpencode(f)
+        writeFileSync(f.claudeFile, personal(layout))
+
+        const result = run(f, ['--apply'])
+
+        expect(result.code, result.err).toBe(0)
+        expect(reads(f)).toEqual({ claude: 1, opencode: 1 })
+        for (const target of ['opencode', 'claude', 'all']) {
+          const again = run(f, ['--apply', '--target', target])
+          expect(again.code, again.err).toBe(0)
+          expect(reads(f), target).toEqual({ claude: 1, opencode: 1 })
+        }
+
+        const removed = run(f, ['--apply', '--uninstall', '--target', 'claude'])
+        expect(removed.code, removed.err).toBe(0)
+        expect(readFileSync(f.claudeFile, 'utf8')).not.toContain(BEGIN)
+        expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedBlock(['opencode'])}\n`)
+        expect(reads(f).opencode).toBe(1)
+
+        const back = run(f, ['--apply', '--target', 'claude'])
+        expect(back.code, back.err).toBe(0)
+        expect(reads(f)).toEqual({ claude: 1, opencode: 1 })
+      })
+
+      it(`OpenCode alone first, then Claude Code (${layout})`, () => {
+        const f = fixture()
+        installOpencode(f)
+        writeFileSync(f.claudeFile, personal(layout))
+
+        expect(run(f, ['--apply', '--target', 'opencode']).code).toBe(0)
+        expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${expectedBlock(['opencode'])}\n`)
+        const dry = run(f, ['--target', 'claude'])
+        expect(dry.code, dry.err).toBe(0)
+        if (layout === 'plain') expect(dry.out).toContain(`── ${rulesFile(f)} ──\n${expectedOwnBlock()}\n`)
+        const claude = run(f, ['--apply', '--target', 'claude'])
+
+        expect(claude.code, claude.err).toBe(0)
+        expect(reads(f)).toEqual({ claude: 1, opencode: 1 })
+        expect(readFileSync(rulesFile(f), 'utf8')).toBe(`${layout === 'plain' ? expectedOwnBlock() : expectedBlock(['opencode'])}\n`)
+      })
+    }
+
+    it('keeps the snippet in OpenCode\'s file when OpenCode is set to skip CLAUDE.md', () => {
+      for (const flag of ['OPENCODE_DISABLE_CLAUDE_CODE', 'OPENCODE_DISABLE_CLAUDE_CODE_PROMPT']) {
+        const f = withEnv(fixture(), { [flag]: 'true' })
+        installOpencode(f)
+
+        const result = run(f, ['--apply'])
+
+        expect(result.code, result.err).toBe(0)
+        expect(readFileSync(rulesFile(f), 'utf8'), flag).toBe(`${expectedBlock(['opencode'])}\n`)
+        expect(managedBlock(readFileSync(f.claudeFile, 'utf8')), flag).toBe(expectedBlock(['claude']))
+      }
+    })
+
+    it('a Claude Code run that fails after its files are written puts OpenCode\'s file back too', () => {
+      const f = fixture()
+      installOpencode(f)
+      expect(run(f, ['--apply', '--target', 'opencode']).code).toBe(0)
+      const claudeBefore = readFileSync(f.claudeFile, 'utf8')
+      const rules = readFileSync(rulesFile(f), 'utf8')
+      // the meshctl shim is written after the instruction files, and ~/.agent-inbox/bin is a file
+      writeFileSync(join(f.home, 'meshctl.js'), '\n')
+      mkdirSync(join(f.home, '.agent-inbox'), { recursive: true })
+      writeFileSync(join(f.home, '.agent-inbox', 'bin'), 'not a folder\n')
+
+      const result = run(f, ['--apply', '--target', 'claude'])
+
+      expect(result.code).toBe(1)
+      expect(result.err).toContain('could not update')
+      expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
+      expect(readFileSync(rulesFile(f), 'utf8')).toBe(rules)
+    })
+
+    it('an install from before #718 that has an AGENTS.md now: an OpenCode run takes its part out of CLAUDE.md', () => {
+      const f = fixture()
+      installOpencode(f)
+      seed(opencodeFile(f), `${JSON.stringify({ mcp: { servers: { 'agent-inbox': entryFor(f) } } }, null, 2)}\n`)
+      legacyClaude(f, `# Claude personal rules\n\n${IMPORT_LINE}\n`)
+      const agents = join(opencodeDir(f), 'AGENTS.md')
+      writeFileSync(agents, '# OpenCode personal rules\n')
+
+      const result = run(f, ['--apply', '--target', 'opencode'])
+
+      expect(result.code, result.err).toBe(0)
+      const block = managedBlock(readFileSync(f.claudeFile, 'utf8'))
+      expect(block).toContain('Not inlined here')
+      expect(block).toContain(WAKE_HEADING.claude)
+      expect(block).not.toContain(WAKE_HEADING.opencode)
+      expect(managedBlock(readFileSync(agents, 'utf8'))).toBe(expectedBlock(['opencode']))
+      expect(reads(f)).toEqual({ claude: 1, opencode: 1 })
+      expect(instructionsOf(f)).toBeUndefined()
+    })
+
+    it('decides AGENTS.md or its own file once: an AGENTS.md made during the run is never touched', () => {
+      const f = fixture()
+      installOpencode(f)
+      expect(run(f, ['--apply']).code).toBe(0)
+      const agents = join(opencodeDir(f), 'AGENTS.md')
+      // made by another process while the run is under way: here, while the claude step runs
+      const claude = join(f.fakebin, 'claude')
+      const real = join(f.home, 'real-bin', 'claude')
+      mkdirSync(dirname(real))
+      renameSync(claude, real)
+      writeFileSync(claude, `#!/bin/sh\n[ -e "${agents}" ] || printf '# made meanwhile\\n' > "${agents}"\nexec "${real}" "$@"\n`)
+      chmodSync(claude, 0o755)
+
+      const result = run(f, ['--apply', '--uninstall'])
+
+      expect(result.code, result.err).toBe(0)
+      expect(readFileSync(agents, 'utf8')).toBe('# made meanwhile\n')
+      expect(readdirSync(opencodeDir(f)).filter((name) => name.startsWith('AGENTS.md.'))).toEqual([])
+      expect(existsSync(rulesFile(f))).toBe(false)
+      expect(instructionsOf(f)).toBeUndefined()
     })
   })
 

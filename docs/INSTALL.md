@@ -364,11 +364,18 @@ installer writes its managed block there. Without one, it writes the block to a 
 `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), and adds that file's absolute path to the
 `instructions` list in `opencode.json`, keeping your own entries, keys and comments. It never
 creates an `AGENTS.md`, because OpenCode reads `~/.claude/CLAUDE.md` only while there is none, and
-it never writes OpenCode's block into `CLAUDE.md`, so Claude Code reads the rules once. An install
-from before this change that left OpenCode's part in `CLAUDE.md` is moved on the next OpenCode run
-(`--target opencode` or the default target): that part leaves `CLAUDE.md`, and Claude Code's block
-stays. Until then, `--target claude` keeps it there. Uninstalling OpenCode removes its entry from
-the list, and the file, and nothing else in the list.
+it never writes OpenCode's block into `CLAUDE.md`, so Claude Code reads the rules once. OpenCode
+reads that `CLAUDE.md` too, so when Claude Code's block there already carries the reporting rules
+in full (your `CLAUDE.md` does not `@`-import `docs/reporting-snippet.md`), OpenCode's file holds
+only its own appendix and a line saying where the rules are, and OpenCode reads them once as well.
+A Claude Code install or uninstall rewrites that file to match. If you set
+`OPENCODE_DISABLE_CLAUDE_CODE` or `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` when you run the installer,
+OpenCode's file keeps the rules in full, since OpenCode then skips `CLAUDE.md`. An install from
+before this change that left OpenCode's part in `CLAUDE.md` is moved on the next OpenCode run
+(`--target opencode` or the default target), with or without an `AGENTS.md`: that part leaves
+`CLAUDE.md`, and Claude Code's block stays, even when `claude` is not on the run's PATH. Until then,
+`--target claude` keeps it there. Uninstalling OpenCode removes its entry from the list, and the
+file, and nothing else in the list.
 
 When a run changes `opencode.json`, it keeps a dated, owner-only copy beside it. Of the copies of
 earlier runs it keeps the oldest, which is your own file from before the installer first changed it,

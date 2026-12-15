@@ -402,8 +402,20 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `AGENTS.md`). Until #718 that block went into `~/.claude/CLAUDE.md`, and Claude Code read the rules
   twice: through its own block's `@` import and inline from OpenCode's part. The installer never creates
   `AGENTS.md`, since that would turn OpenCode's `CLAUDE.md` fallback off and hide the person's own rules
-  from it. The installer cannot see `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, which lives in OpenCode's
-  service environment.
+  from it. Whether `AGENTS.md` exists is decided once, when the run starts (`OPENCODE_HAS_AGENTS`), so
+  staging, commit, backup, rollback and the instructions entry all act on the same file even if one
+  appears during the run.
+  - *The snippet once for each host.* Without an `AGENTS.md`, OpenCode reads `~/.claude/CLAUDE.md` and its
+    own file together. When Claude Code's block there inlines the snippet (as this run leaves it: the
+    staged `claude` or `opencode-old` render, which are staged before OpenCode's file, else the file on
+    disk), OpenCode's file gets `snippet_fallback_note` in place of the snippet
+    (`opencode_fallback_inlines_snippet`); when that block cites an `@` import, or there is none, it
+    inlines the snippet. A claude run (`--target claude` or `all` without OpenCode) adds the
+    `opencode-own` target, which renders OpenCode's file again so it follows Claude Code's block: a
+    Claude Code install leaves the snippet out of it, an uninstall puts it back, both in the same
+    transaction. `OPENCODE_DISABLE_CLAUDE_CODE` or `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` set to `1` or
+    `true` in the installer's own environment keeps the snippet in OpenCode's file; the installer cannot
+    see those variables when they live only in OpenCode's service environment.
   - *The instructions entry.* `register_opencode` changes it in the same publish as the MCP entry, or
     alone (`opencode-config.mjs instructions`) when the entry is kept as already registered: listed while
     OpenCode's rules are in the file of their own, dropped on uninstall and once an `AGENTS.md` holds them,
@@ -413,13 +425,15 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     refused, as is an owned path with `*`, `?`, `[`, `]`, `{` or `}` (OpenCode reads a pattern or a
     variable there). The file itself is an instruction file like the others (staged, renamed, put back by a
     rollback), except that it gets no dated backup and is removed, not emptied, when its block goes.
-  - *Moving an install from before #718.* An opencode run adds the `opencode-old` target for the file
-    OpenCode's rules move out of, fixed once before any change (`OPENCODE_OLD_FILE`): a `CLAUDE.md` whose
-    block carries OpenCode's appendix, re-rendered for the readers left that are installed (Claude Code's
-    block stays; with no `claude` on PATH the block goes), or, once an `AGENTS.md` exists, the file of its
-    own. It is skipped when a selected target already writes that file (`--target all` renders `CLAUDE.md`
-    for Claude Code alone). Until an opencode run has moved it, a claude or copilot run keeps OpenCode's
-    part of such a `CLAUDE.md` (`opencode_reads_old_block`), since that is still what OpenCode reads.
+  - *Moving an install from before #718.* An opencode run adds the `opencode-old` target, staged just
+    before `opencode`, for a `CLAUDE.md` whose block carries OpenCode's appendix, with or without an
+    `AGENTS.md`, fixed once before any change (`OPENCODE_OLD_FILE`). It is re-rendered for every other
+    reader, whether or not its CLI is on PATH, since Setup's PATH may miss a `claude` from nvm, fnm or
+    volta: Claude Code's block stays. It is skipped when a selected target already writes that file
+    (`--target all` renders `CLAUDE.md` for Claude Code alone). Once an `AGENTS.md` exists, an opencode
+    run also adds `opencode-own`, which removes the file of its own. Until an opencode run has moved it,
+    a claude or copilot run keeps OpenCode's part of such a `CLAUDE.md` (`opencode_reads_old_block`),
+    since that is still what OpenCode reads.
   Preflight (`check_opencode` for OpenCode's file, only when opencode is a target, and
   `preflight_personal_files`; dry run too, before `$WORK` and any CLI call)
   refuses three layouts with one stderr line (under `--target all`, OpenCode's become its

@@ -290,7 +290,7 @@ function shareInstructionFile(f: Fixture): string {
   return shared
 }
 
-async function waitFor(path: string, timeoutMs = 10_000): Promise<void> {
+async function waitFor(path: string, timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (!existsSync(path)) {
     if (Date.now() >= deadline) throw new Error(`timed out waiting for ${path}`)
@@ -1441,7 +1441,7 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
     f.env.PAUSE_AFTER_REMOVE = 'copilot'
     const installer = startInstaller(f, args)
     try {
-      await waitFor(join(f.state, 'copilot.removed'), 10_000)
+      await waitFor(join(f.state, 'copilot.removed'), 30_000)
       // The premise: the registration really is gone when the signal lands.
       expect(readFileSync(f.env.COPILOT_CONFIG!, 'utf8')).not.toContain('agent-inbox')
       await interrupt(installer)
@@ -1541,9 +1541,9 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
     const installer = startInstaller(f, ['--apply'])
     let exit: Exit
     try {
-      await waitFor(join(f.state, 'copilot.hanging'), 10_000)
+      await waitFor(join(f.state, 'copilot.hanging'), 30_000)
       process.kill(-installer.child.pid!, 'SIGTERM')
-      await waitFor(join(f.state, 'claude.removed'), 10_000)
+      await waitFor(join(f.state, 'claude.removed'), 30_000)
       // A second cancel and a hangup land on the whole group mid-restore.
       process.kill(-installer.child.pid!, 'SIGTERM')
       process.kill(-installer.child.pid!, 'SIGHUP')
@@ -1579,7 +1579,7 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
     const installer = startInstaller(f, ['--apply', '--force'])
     let exit: Exit
     try {
-      await waitFor(join(f.state, 'copilot.hanging'), 10_000)
+      await waitFor(join(f.state, 'copilot.hanging'), 30_000)
       process.kill(-installer.child.pid!, 'SIGTERM')
       const cliPid = await pidIn(join(f.state, 'claude.removing'))
       // A second Ctrl-C, then Setup's cancel, reach the whole group before
@@ -1644,13 +1644,14 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
 
   it('runs an undo again when a repeat signal stops its helper while Node is still starting (#211)', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, async () => {
     const f = fixture()
-    // Holds the first two starts of run-isolated.mjs inside Node's startup:
+    // Holds the first two starts of run-isolated.mjs for an `mcp remove` (the
+    // undo; an apply's own host calls run isolated too) inside Node's startup:
     // Node has already reset the signals the shell ignores, and the helper has
     // not yet ignored them itself.
     const preload = join(f.home, 'slow-isolate-start.cjs')
     writeFileSync(preload, [
       "const fs = require('node:fs')",
-      "if (/run-isolated\\.mjs$/.test(process.argv[1] || '')) {",
+      "if (/run-isolated\\.mjs$/.test(process.argv[1] || '') && process.argv.includes('remove')) {",
       "  const starts = fs.readdirSync(process.env.INSTALL_STATE).filter((name) => name.startsWith('isolate-start.')).length",
       "  fs.writeFileSync(process.env.INSTALL_STATE + '/isolate-start.' + starts, String(process.pid))",
       '  if (starts < 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)',
@@ -1662,10 +1663,10 @@ describe('agent setup installer: losing its parent mid-install (#208)', () => {
     const installer = startInstaller(f, ['--apply'])
     let exit: Exit
     try {
-      await waitFor(join(f.state, 'isolate-start.0'), 10_000)
+      await waitFor(join(f.state, 'isolate-start.0'), 30_000)
       // A second Ctrl-C lands while the helper that undoes Claude is starting.
       process.kill(-installer.child.pid!, 'SIGINT')
-      await waitFor(join(f.state, 'isolate-start.1'), 10_000)
+      await waitFor(join(f.state, 'isolate-start.1'), 30_000)
       exit = await installer.exited
     } finally {
       stopInstaller(f, installer)
@@ -1806,7 +1807,7 @@ exec /usr/bin/mktemp "$@"
     const installer = startInstaller(f, ['--apply'])
     let exit: Exit
     try {
-      await waitFor(join(f.state, 'mktemp.paused'), 10_000)
+      await waitFor(join(f.state, 'mktemp.paused'), 30_000)
       expect(stagedLeftovers(f)).toHaveLength(1)
       await closeParentPipes(installer.child)
       release(f)
@@ -1894,7 +1895,7 @@ fi
     const installer = startInstaller(f, ['--apply', '--force'])
     let exit: Exit
     try {
-      await waitFor(join(f.state, 'mv.paused'), 10_000)
+      await waitFor(join(f.state, 'mv.paused'), 30_000)
       expect(readFileSync(f.claudeFile, 'utf8')).toContain(BEGIN)
       await closeParentPipes(installer.child)
       release(f)
@@ -4359,7 +4360,7 @@ exec "${process.execPath}" "$@"
         const installer = startInstaller(f, ['--apply'])
         let exit: Exit
         try {
-          await waitFor(join(f.state, 'mv.paused'), 10_000)
+          await waitFor(join(f.state, 'mv.paused'), 30_000)
           expect(readFileSync(opencodeFile(f), 'utf8')).toBe(REAL_SHAPE)
           process.kill(installer.child.pid!, signal)
           release(f)

@@ -1500,7 +1500,8 @@ cleanup() {
     fi
     rm -f "$WORK/$target.preserve-mcp-snapshot"
   done
-  rm -f "$WORK/runtime-installed"
+  # A signal can end the run between a host call's helper and its own tidy-up
+  rm -f "$WORK/runtime-installed" "$WORK/isolated-step.started"
   if [ -f "$WORK/meshctl.temp-path" ]; then
     temp_path="$(< "$WORK/meshctl.temp-path")"
     rm -f "$temp_path"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  QUIET_MS, TRACE_MINUTES, buildLanes, callTrace, pinLaneOrder, sessionFocus, tracePath,
+  QUIET_MS, TRACE_MINUTES, buildLanes, isWorking, callTrace, pinLaneOrder, sessionFocus, tracePath,
 } from '../public/lanes.js'
 import { attentionEntries, sortRail } from '../public/attention.js'
 import type { Lane } from '../public/lanes.js'
@@ -45,6 +45,15 @@ describe('lane model (#304)', () => {
     // The heartbeat moving changes nothing.
     const heartbeat = lanesOf([session('calling', { updated_at: ago(29 * MIN) })])
     expect(heartbeat.lanes[0]!.sinceMs).toBe(MIN)
+  })
+
+  it('reads a claim as working past 30 minutes only while its claim_until has not passed (#724)', () => {
+    const held = (until: number) => session('held', { last_call_at: ago(90 * MIN), claim_until: new Date(NOW + until).toISOString() })
+    expect(isWorking(held(MIN), NOW)).toBe(true)
+    expect(isWorking(held(-MIN), NOW)).toBe(false)
+    expect(isWorking(session('held', { last_call_at: ago(90 * MIN), claim_until: 'soon' }), NOW)).toBe(false)
+    expect(isWorking({ ...held(MIN), idle: true }, NOW)).toBe(false)
+    expect(lanesOf([held(MIN)]).lanes.map((lane) => lane.session)).toEqual(['held'])
   })
 
   it('says quiet once a working lane has gone five minutes without a call', () => {

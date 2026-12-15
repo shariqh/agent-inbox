@@ -1458,6 +1458,12 @@ describe('mcp round-trip', () => {
     expect(pending.description).toContain('per SERVER PROCESS')
     expect(pending.description).toMatch(/UTF-16 code units/)
 
+    const status = tools.get('status')!
+    expect(status.description).toContain('after ~30 minutes with no MCP calls')
+    expect(status.description).toMatch(/lists a child that is not finished.*holds for at most 3 hours/)
+    expect(status.description).toContain('send done:true')
+    expect(status.description).not.toContain('never outlive')
+
     const flag = tools.get('flag')!
     expect(flag.description).toContain('watch')
     expect(flag.description).toMatch(/detached.*background/i)

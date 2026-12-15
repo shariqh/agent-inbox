@@ -1,7 +1,7 @@
 // Pure board-matrix helpers (spec §9). No DOM: the Boards tab renders from these.
 // Sibling public modules are imported RELATIVELY so the same file resolves in the
 // browser (/boards.js → /attention.js) and under vitest.
-import { humanActedOnRow, isBlockedRowAttention } from './attention.js'
+import { countsForReader, humanActedOnRow, isBlockedRowAttention } from './attention.js'
 import { rowPickup } from './rowview.js'
 
 // hide-completed hides `done` rows unless this board opted back in; `num` keeps the
@@ -81,11 +81,12 @@ function stalled(plan, { nowMs, liveSessions, workingPlanIds }) {
   return !workingPlanIds.has(plan.id)
 }
 
-export function planSections(plans, { nowMs, liveSessions, workingPlanIds, held } = {}) {
+export function planSections(plans, { nowMs, liveSessions, workingPlanIds, held, viewer = null } = {}) {
   const opts = { nowMs, liveSessions: asSet(liveSessions), workingPlanIds: asSet(workingPlanIds) }
   const out = { needs: [], moving: [], stalled: [] }
   for (const plan of plans ?? []) {
-    const asks = (plan.rows ?? []).some((row) => isBlockedRowAttention(row, nowMs))
+    // #701: Needs you holds a plan with a step the reader counts, as Home does
+    const asks = (plan.rows ?? []).some((row) => isBlockedRowAttention(row, nowMs) && countsForReader(viewer, row, plan.project))
     const hold = held?.get(plan.id)
     const section = asks ? 'needs' : PLAN_SECTIONS.includes(hold) ? hold : stalled(plan, opts) ? 'stalled' : 'moving'
     out[section].push(plan)

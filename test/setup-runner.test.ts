@@ -312,7 +312,7 @@ n=0; while :; do sleep 1; n=$((n + 1)); [ "$n" -lt "\${FAKE_WAIT_LIMIT_S:-120}" 
     const lock = installer.indexOf('acquire_setup_lock install-agents || exit 1')
     const innerVerify = installer.indexOf('"$SOURCE_NODE" "$PAYLOAD_HELPER" verify')
     const runtimeInstall = installer.indexOf('"$SOURCE_NODE" "$PAYLOAD_HELPER" install')
-    const hostRegistration = installer.indexOf('registration_state="$(user_registration_state')
+    const hostRegistration = installer.indexOf('registration_state="$REGISTRATION_STATE"')
 
     expect(lock).toBeGreaterThan(-1)
     expect(innerVerify).toBeGreaterThan(lock)

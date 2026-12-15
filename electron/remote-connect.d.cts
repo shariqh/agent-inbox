@@ -40,7 +40,7 @@ export type ConnectReason =
 export type ConnectionState = 'online' | 'retrying' | 'refused'
 export type Connection =
   | { mode: 'local' }
-  | { mode: 'hub'; id: string; label: string; state: ConnectionState; reason: string | null; version: string | null; scope?: string[] }
+  | { mode: 'hub'; id: string; label: string; state: ConnectionState; reason: string | null; version: string | null; scope?: string[]; agents?: string[]; ownerName?: string; person?: string }
 
 export type ConnectAnswer =
   /** `replacedHub`: a hub was replaced, and this Mac stays paired on it until the device is removed there. */
@@ -72,6 +72,10 @@ export interface ConnectView {
     deskCommand: string | null
     /** #701: the projects a hub shares with this Mac as its guest, from its last online answer; null for a full-access connection. */
     scope: string[] | null
+    /** Task 4.2: the projects where this Mac's agents may work there; null when the hub has not said (an older hub) */
+    agents: string[] | null
+    /** Task 4.2: the owner's name, as that hub gives it */
+    ownerName: string | null
     /** #701: the stored pairing is a guest's (a hub shared in from another account), known before any online answer. */
     guest: boolean
   } | null

@@ -411,7 +411,14 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   no version counts as old (`old_sessions`, with a count), and a check that cannot be made refuses
   (`unreachable`). Turning it off needs no check. The viewer's `people` table follows the file on every
   re-read (`syncPeople`): a name removed from the file keeps the stored one, the owner's is forgotten.
-  No screen calls the bridge methods yet.
+  Settings → Macs (task 4.2, `public/remote-settings.js`) calls them: under each guest's line a Name field and
+  one switch per project it sees ("Let <name>’s agents work in <project>", off, disabled with "Give <name>
+  a name first." until named, never disabled while on), and "Your name" under the list while a guest is
+  paired. A name field saves on Enter or its small Save button (as an operation, everything disabled while it
+  runs), never when left, so a stray blur cannot send a half-typed or emptied name; what is typed survives a
+  repaint. Emptying the name of a guest with any project switched on asks first ("Clear <label>’s name? Their
+  agents stop working in your projects.", Clear or Keep, as Remove does); Keep puts the saved name back. A
+  refusal is one line under that guest (`agentsWords`, `nameWords` in `public/remote-words.js`).
 - **A guest's agents (shared project, dormant).** `src/shared-calls.ts` serves `POST /api/shared/call`,
   `POST /api/shared/leave` and `GET /api/shared/asks` on a scoped viewer only. They are on `GUEST_ROUTES`
   and never on `REMOTE_ROUTES`, so an owner's paired device is refused them at step 9, and the loopback
@@ -437,8 +444,12 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   `agents` and `names` (the people of its projects, the owner under `owner`). Pairing a second Mac for a
   login that already has a name copies that name and that login's `agents`, limited to the new entry's
   projects.
-- **Not built yet.** The hub's Settings and their words for guests (slice 4), the
-  connecting Mac's side and a scope tag on each answer (slice 5).
+- **The scope tag (slice 5, PR 4).** Every answer a guest's viewer gives carries `x-agent-inbox-scope`,
+  8 hex characters of a SHA-256 over what its `/api/version` says of the scope: the projects, and for a
+  known guest its person, `agents` and `names`, computed per request. A new tag makes the guest's page
+  read `/api/version` again and main's hub watch `kick()` its connection, so the owner's Change projects,
+  a switch flip or a rename reaches the friend's counts, dock and names on their next request. A person
+  the guest's projects never show changes nothing it reads, so it does not move the tag.
 
 ## The friend's Mac: a socket for its own agents (shared project, PR 3, dormant)
 
@@ -446,8 +457,8 @@ An agent's stdio server on the friend's Mac cannot reach the hub: the device sec
 memory (`electron/remote-connect.cjs`). So main listens on a Unix socket, `shared.sock` beside the
 database (`join(dirname(dbPath), 'shared.sock')`), and forwards each call through the connection's hub
 fetch (`electron/shared-socket.cjs`, started by `startSharedSocket()` right after `startRemoteConnect`,
-macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen is PR 4), so every call is
-`not_joined`, and the wake mirror below has nothing to read.
+macOS only, stopped in `will-quit`). A join is written only by main, from the friend's Settings (task 4.2,
+"Joining" below); a call for a project that is not joined is `not_joined`.
 
 - **The store.** `joined_projects` (this Mac's project, the hub's connection id, its label and the hub's
   project) and `shared_asks` (the wake mirror: one row per question or blocked step its agents made on
@@ -528,7 +539,24 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   256 KiB or not JSON, or one that is not `{ asks: [{ key, answered, revision }] }` (at most 1000, every key an
   ask's, every revision a whole number from 0) changes nothing. The log has fixed words (`SHARED_ASKS_WORDS`) and at most a status, once per
   row of failures.
-- **Leaving.** `leaveSharedProject(project)` in main (PR 4's join screen calls it) posts
+- **Joining (task 4.2).** The hub's `/api/version` tells a guest `scope.agents`, the projects where its
+  agents may work, and `scope.names.owner`; `remote-connect` keeps them on the online connection (`agents`,
+  `ownerName`, only projects in `scope`) and `view()` passes them on (`agents` null when the hub did not say:
+  an older hub, for which Settings says to update it). Settings → the connected Mac shows one choice per
+  project in `agents` (and per project still joined there, so it can be left): "Don't join", then this Mac's
+  own projects, the one with the same name marked suggested, never chosen for the person. Choosing one sends
+  `connect-join-project` (the hub id and both names, checked again in `registerHubIpc`, owned local page
+  only; while the hub is not online only "Don't join" is on offer, so a switch never leaves first and then
+  fails to join) to the watch's `join`, which writes the join only while that hub is active and online, lists the
+  project in `agents`, and is the hub the pairing file holds (read synchronously, as the sweep reads it, so
+  no sweep drops it), never for a project joined elsewhere (`joined`) or a hub project another project joins
+  (`taken`). Choosing "Don't join" sends `connect-leave-project`; choosing another project leaves the first,
+  then joins. `view()` lists this pairing's joins to the stored hub (`joins`).
+- **Leaving.** From a joined project, choosing "Don't join" or another project asks first, inline (PR 4):
+  "Leave {hub project}? Your agents’ open questions there close." Leave does what the choice does; Stay
+  puts the choice back and sends nothing; while Leave runs, the choice shows the project chosen.
+  Choosing a project while none is joined joins at once.
+  `leaveSharedProject(project)` in main (Settings' join choice calls it, task 4.2) posts
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
   online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
   gave. Removing the hub (connect-forget) calls `leaveHub` through `registerHubIpc`'s `onForget`: its
@@ -539,6 +567,15 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   file: the stored hub is read again, and another id there forgets the old one; a file that cannot be read
   forgets nothing. The joins are never re-pointed to the new hub. A connect that fails before its write or
   keeps the same id, switching to This Mac's Inbox, and losing the link leave every join as it is.
+- **Known limits (PR 4).** After a join, the friend's plans made in that local project before joining
+  can't be updated: `board_row`, `board_get` and `board_advance` go to the hub (`src/mcp.ts`, each board
+  tool's `joinOf(s.project)` branch); answers to their questions still arrive through `pending`. Settings
+  says so under the join choice, while a local project is chosen or suggested: "Plans already in {local}
+  stay on this Mac, and your agents can’t update them after you join.", and once it is joined, "Plans
+  made in {local} before you joined stay on this Mac, and your agents can’t update them." `resolve` or `answer` with a hub id
+  from a scope that isn't joined returns `not_found` (the id is looked up in this Mac's store). The choice
+  suggests a local project by name only: matching by GitHub repository needs the hub to send each shared
+  project's repository to the guest, which is left for a follow-up.
 - **Joins belong to one pairing (PR 3b).** Each join records `pairing`, `remoteConnect.pairing`: 16 hex
   characters of a SHA-256 of the pairing file's absolute path, never the path (it holds a user name). The
   pairing file is under Electron's userData while the database defaults to `~/.agent-inbox/inbox.db`, so
@@ -556,8 +593,9 @@ macOS only, stopped in `will-quit`). Nothing writes a join yet (the join screen 
   drops nothing.
 - **Wiring in main (pinned by source tests).** The watch starts after the viewer has loaded (so its
   database exists) and after `startRemoteConnect`; `will-quit` stops it before main's database connection
-  closes; `onForget`, which the forget and replace paths both call, calls `forgetHub`; a wake's `kick`
-  reads the shared asks even when the hub's own `readHubNow()` throws.
+  closes; `onForget`, which the forget and replace paths both call, calls `forgetHub`; `shared` hands
+  `registerHubIpc` the watch's `join`, `leaveSharedProject` and `joins`; a wake's `kick` reads the shared
+  asks even when the hub's own `readHubNow()` throws.
 
 ## Status, loopback only
 

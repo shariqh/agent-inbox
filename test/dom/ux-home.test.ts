@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard } from '../../src/store.js'
+import { getItem, insertItem, listBoards, recordActivityCall, replyItem, resolveItem, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
 import { installAgentsHome } from '../../public/agents-home.js'
 import {
-  advanceClock, answerInput, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, pollTick, row, rows,
+  advanceClock, answerInput, badgeCount, bootApp, buttonLabelled, changedPollTick, click, collapseRow, freshDb, navigateToHash, openOnFind, pollTick, row, rows,
   searchFor, sendButton, settle, setViewport, showInbox, T0, tabCount, type, useDomTest,
 } from './harness.js'
 
@@ -745,5 +745,227 @@ describe('the stylesheet (step 4)', () => {
     expect(css).not.toMatch(/#needsYou(List)?\s*\{[^}]*min-height/)
     // an empty kicker draws nothing: its own display would beat the UA's [hidden]
     expect(css).toContain('.page-kicker[hidden] { display: none; }')
+  })
+})
+
+// Shared project (#701), task 4.1: a card names whose it is, and the owner's Mac does not know
+// the friend's sessions, so a friend's card says nothing about one.
+describe('whose card (task 4.1)', () => {
+  it('names "Friend · Claude Code" on the friend\'s card with no session state, and "You" on the owner\'s beside it', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = question(db, 'Which seeds?', { project: 'garden', agent: 'claude-code', stream: `${friend}/main`, session: `${friend}/s1`, person: friend })
+    const mine = question(db, 'Which pots?', { project: 'garden', agent: 'claude-code', session: 'gone' })
+    await bootApp(db)
+    await showInbox()
+    const who = (id: string) => row(id)?.querySelector<HTMLElement>('.nrow-who')
+    expect(who(theirs)?.textContent).toBe('Friend · Claude Code')
+    expect(who(theirs)?.querySelector('b')?.textContent).toBe('Friend')
+    expect(who(mine)?.textContent).toBe('You · Claude Code')
+    expect(row(theirs)?.querySelector('.nrow-session')).toBeNull()
+    expect(row(mine)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
+    click(row(theirs))
+    await settle()
+    expect(row(theirs)?.querySelector('.nrow-card-session')).toBeNull()
+    expect(row(theirs)?.querySelector('.card-meta')?.textContent).toBe('garden · Friend · Claude Code · main')
+  })
+
+  it('puts the person first on Find\'s origin line, and leaves an owner-only card\'s line as it was', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    // a note opens in place on Find; an open question opens on Home
+    const theirs = question(db, 'Sowed the seeds', { kind: 'note', project: 'garden', agent: 'claude-code', stream: `${friend}/main`, person: friend })
+    const own = question(db, 'Coiled the hose', { kind: 'note' })
+    await bootApp(db)
+    const origin = async (id: string, query: string) => (await openOnFind(id, query)).querySelector<HTMLElement>('.find-row-origin')!
+    const line = await origin(theirs, 'seeds')
+    expect(line.textContent).toBe('Friend · Claude Code · main')
+    expect(line.querySelector('b')?.textContent).toBe('Friend')
+    expect((await origin(own, 'hose')).innerHTML).toBe('copilot · main')
+  })
+
+  it('reads the names again when a friend it has no name for arrives after the page loaded', async () => {
+    db = freshDb()
+    question(db, 'Which pots?', { project: 'garden', agent: 'claude-code' })
+    await bootApp(db)
+    await showInbox()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = question(db, 'Which seeds?', { project: 'garden', agent: 'claude-code', stream: `${friend}/main`, person: friend })
+    await pollTick()
+    await settle()
+    await pollTick()
+    await settle()
+    expect(row(theirs)?.querySelector('.nrow-who')?.textContent).toBe('Friend · Claude Code')
+  })
+
+  it('draws an owner-only project as it did: no person, and its session state', async () => {
+    db = freshDb()
+    const own = question(db, 'Ended one', { session: 'gone' })
+    await bootApp(db)
+    await showInbox()
+    expect(row(own)?.querySelector('.nrow-who')).toBeNull()
+    expect(row(own)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
+    click(row(own))
+    await settle()
+    expect(row(own)?.querySelector('.card-meta')?.textContent).toBe('atlas · copilot · main')
+  })
+})
+
+// Shared project (#701), task 4.3: one predicate decides both the counts and Home's list. On the
+// owner's page a friend's ask counts nowhere: not the title, the tab, the list's count or the rail.
+// It is listed apart at the foot of the list ("for others"), where a question stays answerable and
+// an approval only says whom it waits for.
+describe('whose asks count (task 4.3)', () => {
+  const GARDEN = { project: 'garden', agent: 'claude-code' } as const
+  const othersFold = () => document.querySelector<HTMLDetailsElement>('#needsYouList [data-deferred-fold="others"]')
+  const queueCount = () => document.querySelector('#needsYouList .queue-count')?.textContent ?? ''
+  const railBadge = (project: string) =>
+    document.querySelector(`#rail button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
+
+  it('counts only the owner\'s asks, and lists the friend\'s apart, where a question is answered as ever', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const mine = question(db, 'Which pots?', GARDEN)
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    const theirsOk = question(db, 'Approve the prices?', { ...GARDEN, stream: `${friend}/main`, person: friend, action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    await bootApp(db)
+    await showInbox()
+    expect(badgeCount()).toBe(1)
+    expect(document.title).toBe('(1) Agent Inbox')
+    expect(tabCount('dashboard')).toBe('1')
+    expect(queueCount()).toBe('1')
+    expect(railBadge('garden')).toBe('1')
+    // the list holds the owner's ask; the friend's sit in the fold apart, collapsed
+    const listed = rows().filter((el) => !el.closest('[data-deferred-fold]')).map((el) => el.dataset.cardId)
+    expect(listed).toEqual([mine])
+    const fold = othersFold()!
+    expect(fold, 'the friend\'s asks are listed apart').not.toBeNull()
+    expect(fold.open).toBe(false)
+    expect(fold.querySelector('summary')?.textContent).toBe('for others (2)')
+    expect([...fold.querySelectorAll<HTMLElement>('.nrow[data-card-id]')].map((el) => el.dataset.cardId).sort()).toEqual([theirs, theirsOk].sort())
+    // the friend's question opens there and is answered as ever
+    click(fold.querySelector('summary'))
+    click(row(theirs))
+    await settle()
+    expect(row(theirs)?.closest('[data-deferred-fold="others"]')).not.toBeNull()
+    type(answerInput(theirs)!, 'Tomatoes')
+    click(sendButton(theirs))
+    await settle()
+    await settle()
+    expect(getItem(db, theirs)?.reply).toBe('Tomatoes')
+    // answering it changes no count of the owner's
+    expect(badgeCount()).toBe(1)
+  })
+
+  it('the friend\'s question can be answered but not set aside: no snooze, pin or "I\'ll take a while" (fix round 1)', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    // a Copilot asker runs the answer watcher, so "I'll take a while" would apply to the owner's own
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, agent: 'copilot', stream: `${friend}/main`, person: friend })
+    const mine = question(db, 'Which pots?', { ...GARDEN, agent: 'copilot' })
+    await bootApp(db)
+    await showInbox()
+    click(othersFold()!.querySelector('summary'))
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    expect(answerInput(theirs)).not.toBeNull()
+    expect(card.querySelector('.wait-stop')).toBeNull()
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later']) expect(buttonLabelled(label, card), label).toBeNull()
+    expect(buttonLabelled('Needs clarification', card)).not.toBeNull()
+    // the owner's own question keeps them
+    click(row(mine))
+    await settle()
+    expect(buttonLabelled('Not now · 4h', row(mine)!)).not.toBeNull()
+    expect(row(mine)!.querySelector('.wait-stop')).not.toBeNull()
+  })
+
+  it('counts every ask, as before, until the page has read who it is (fix round 1)', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    question(db, 'Which pots?', GARDEN)
+    question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await bootApp(db, {
+      interceptFetch: async (input, _init, next) => {
+        if (String(input).includes('/api/version')) await held
+        return next()
+      },
+    })
+    await showInbox()
+    expect(badgeCount()).toBe(2)
+    release()
+    await settle()
+    await pollTick()
+    await settle()
+    expect(badgeCount()).toBe(1)
+  })
+
+  // PR 4 final review, F4: the "answered, waiting for pickup" foot follows the same reader as the counts
+  it('keeps the friend\'s answered question out of the owner\'s foot, and the owner\'s own in it', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const mine = question(db, 'Which pots?', GARDEN)
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    replyItem(db, mine, 'Clay')
+    replyItem(db, theirs, 'Tomatoes')
+    await bootApp(db)
+    await showInbox()
+    expect(row(mine), 'the owner\'s answered question waits in the foot').not.toBeNull()
+    expect(row(mine)!.closest('[data-deferred-fold]')).toBeNull()
+    // the friend's is not in the owner's foot; it stays in the fold apart (Minor A)
+    expect(row(theirs)!.closest('[data-deferred-fold="others"]'), 'the friend\'s answered question is not the owner\'s to watch').not.toBeNull()
+    expect(badgeCount()).toBe(0)
+  })
+
+  // PR 4 re-review, Minor A: answered from the fold, the friend's question stays there, dimmed as an
+  // answered ask is, until it is resolved; the fold's (N) is every row it holds
+  it('keeps the friend\'s question in the fold once the owner answers it, dimmed, counted in the fold only', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    question(db, 'Which pots?', GARDEN)
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    await bootApp(db)
+    await showInbox()
+    click(othersFold()!.querySelector('summary'))
+    click(row(theirs))
+    await settle()
+    type(answerInput(theirs)!, 'Tomatoes')
+    click(sendButton(theirs))
+    await settle()
+    await settle()
+    expect(getItem(db, theirs)?.reply).toBe('Tomatoes')
+    await pollTick()
+    await settle()
+    const fold = othersFold()!
+    expect(row(theirs), 'still on Home').not.toBeNull()
+    expect(row(theirs)!.closest('[data-deferred-fold="others"]'), 'still in the fold').not.toBeNull()
+    expect(row(theirs)?.classList.contains('answered')).toBe(true)
+    expect(fold.querySelector('summary')?.textContent).toBe('for others (1)')
+    expect(badgeCount()).toBe(1)
+    expect(queueCount()).toBe('1')
+    // once the friend's agent resolves it, it leaves the fold (resolveItem's default person is the owner,
+    // which would leave the friend's card open)
+    await collapseRow(theirs)
+    expect(resolveItem(db, theirs, undefined, undefined, { person: friend })).toMatchObject({ ok: true })
+    await pollTick()
+    await settle()
+    expect(row(theirs)).toBeNull()
+    expect(othersFold()).toBeNull()
+  })
+
+  it('draws an owner-only Home as it did: no fold apart, every count as before', async () => {
+    db = freshDb()
+    question(db, 'Which pots?', GARDEN)
+    question(db, 'Approve the photos?', { ...GARDEN, action_owner: 'approval', options: [{ label: 'Approve' }, { label: 'Hold' }] })
+    await bootApp(db)
+    await showInbox()
+    expect(othersFold()).toBeNull()
+    expect(badgeCount()).toBe(2)
+    expect(tabCount('dashboard')).toBe('2')
+    expect(queueCount()).toBe('2')
+    expect(railBadge('garden')).toBe('2')
   })
 })

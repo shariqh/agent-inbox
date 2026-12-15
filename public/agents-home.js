@@ -453,7 +453,9 @@ export function installAgentsHome(deps) {
         const plan = make('span', 'sc-meta sc-plan')
         const bar = make('span', 'sc-bar')
         bar.setAttribute('role', 'img')
-        bar.setAttribute('aria-label', `${title}: ${done} done, ${segments.partial} in progress, ${segments.waiting} waiting on you, ${segments.todo} to do`)
+        // #701: steps another person sees to are named only when there are some
+        const others = segments.others ? `, ${segments.others} waiting on someone else` : ''
+        bar.setAttribute('aria-label', `${title}: ${done} done, ${segments.partial} in progress, ${segments.waiting} waiting on you${others}, ${segments.todo} to do`)
         for (const [name, value] of Object.entries(segments)) {
           if (!value) continue
           const segment = make('span')

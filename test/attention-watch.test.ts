@@ -14,10 +14,10 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import attentionWatch from '../electron/attention-watch.cjs'
-import { attentionEntries, laterEntries } from '../public/attention.js'
+import { attentionEntries, isOthersApproval, laterEntries } from '../public/attention.js'
 import { focusHashFor } from '../public/badge.js'
 import { optionOrder } from '../public/card.js'
-import { getBoard, getItem, insertItem, openDb, replyItem, upsertBoard } from '../src/store.js'
+import { getBoard, getItem, insertItem, openDb, replyItem, upsertBoard, upsertPerson } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { startRemoteEntry } from '../src/viewer-remote.js'
 import type { RemoteEntry } from '../src/viewer-remote.js'
@@ -25,7 +25,7 @@ import { HOST, LOGIN, ORIGIN, device, freePort, newSecret, setting, writeSetting
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
-const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, lostHubText, sourceTitle, waitingHubFetch } = attentionWatch
+const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, lostHubText, sourceTitle, viewerOf, waitingHubFetch } = attentionWatch
 
 afterEach(() => removeScratchDirs())
 
@@ -33,7 +33,7 @@ const LOCAL_BASE = 'http://127.0.0.1:4319/'
 const HUB_BASE = `${ORIGIN}/`
 const ID = '0123abcd'
 const MINUTE = 60_000
-const mods = Promise.resolve({ attentionEntries, laterEntries, focusHashFor, optionOrder }) as never
+const mods = Promise.resolve({ attentionEntries, isOthersApproval, laterEntries, focusHashFor, optionOrder }) as never
 
 // ── recorders ───────────────────────────────────────────────────────────────────
 
@@ -447,6 +447,77 @@ describe('createAttentionWatch: the connected hub', () => {
 // #669: the hub's watch keeps a pace that follows its last pass (electron/poll-pace.cjs), so it
 // must say whether a pass succeeded: any of its first three reads failing fails it, and the fourth
 // (closed projects) still fails open.
+// Shared project (#701), task 4.3: a watch counts and announces for one reader, through the shared
+// predicate. This Mac's is the owner of its own Inbox; a hub's is what the connection says this Mac
+// is there (viewerOf).
+describe('createAttentionWatch: whose asks it counts and announces (#701, task 4.3)', () => {
+  let src: Source
+  afterEach(() => src.close())
+  const approval = { action_owner: 'approval', options: OPTIONS }
+
+  it('This Mac counts and announces the owner\'s asks only, approvals included', async () => {
+    src = source(LOCAL_BASE)
+    const friend = upsertPerson(src.db, 'friend@example.com', 'Friend')
+    ask(src.db, 'Mine?')
+    ask(src.db, 'Theirs?', { person: friend, stream: `${friend}/main` })
+    const w = watchOf(src)
+    await w.watch.poll()
+    expect(w.counts).toEqual([1])
+    ask(src.db, 'Their approval?', { person: friend, stream: `${friend}/main`, ...approval })
+    ask(src.db, 'Their question?', { person: friend, stream: `${friend}/main` })
+    await w.watch.poll()
+    expect(w.made).toEqual([])
+    expect(w.counts.at(-1)).toBe(1)
+    ask(src.db, 'My approval?', approval)
+    await w.watch.poll()
+    expect(w.made.map((n) => n.options.body)).toEqual(['My approval?'])
+    expect(w.made[0]!.options.actions?.map((a) => a.text)).toEqual(['Ship it', 'Hold'])
+    expect(w.counts.at(-1)).toBe(2)
+  })
+
+  it('a guest Mac counts its own person\'s asks and the owner\'s questions where its agents are off, never the owner\'s approval', async () => {
+    src = source(HUB_BASE)
+    const friend = upsertPerson(src.db, 'friend@example.com', 'Friend')
+    const other = upsertPerson(src.db, 'other@example.com', 'Other')
+    const reader = { guest: true, self: friend, agents: [] as string[] }
+    ask(src.db, 'Owner question?')
+    ask(src.db, 'Own question?', { person: friend, stream: `${friend}/main` })
+    ask(src.db, 'Third person?', { person: other, stream: `${other}/main` })
+    const w = watchOf(src, { base: HUB_BASE, label: 'studio', viewer: () => reader })
+    await w.watch.poll()
+    expect(w.counts).toEqual([2])
+    ask(src.db, 'Owner approval?', approval)
+    await w.watch.poll()
+    expect(w.made).toEqual([])
+    ask(src.db, 'Own approval?', { person: friend, stream: `${friend}/main`, ...approval })
+    await w.watch.poll()
+    expect(w.made.map((n) => n.options.body)).toEqual(['Own approval?'])
+    expect(w.made[0]!.options.actions?.map((a) => a.text)).toEqual(['Ship it', 'Hold'])
+    expect(w.counts.at(-1)).toBe(3)
+    // the owner turns this Mac's agents on in the project: the owner's question stops counting, and
+    // turning them off again announces nothing old
+    reader.agents = ['release']
+    await w.watch.poll()
+    expect(w.counts.at(-1)).toBe(2)
+    reader.agents = []
+    await w.watch.poll()
+    expect(w.counts.at(-1)).toBe(3)
+    expect(w.made).toHaveLength(1)
+  })
+
+  it('viewerOf: the owner for This Mac and a full-access pairing; a guest with its person and agents from the connection', () => {
+    const OWNER = { guest: false, self: null, agents: [] }
+    expect(viewerOf(null)).toEqual(OWNER)
+    expect(viewerOf({ mode: 'local' })).toEqual(OWNER)
+    const hub = { mode: 'hub', id: ID, label: 'studio', state: 'online', reason: null, version: '3.8.0' } as const
+    expect(viewerOf(hub)).toEqual(OWNER)
+    expect(viewerOf({ ...hub, scope: ['garden'], person: 'p_0123456789abcdef', agents: ['garden'] }))
+      .toEqual({ guest: true, self: 'p_0123456789abcdef', agents: ['garden'] })
+    // an older hub says neither: its person is unknown and its agents are off everywhere
+    expect(viewerOf({ ...hub, scope: ['garden'] })).toEqual({ guest: true, self: null, agents: [] })
+  })
+})
+
 describe('createAttentionWatch: whether a pass succeeded (#669)', () => {
   let src: Source
   beforeEach(() => { src = source(HUB_BASE) })
@@ -860,6 +931,8 @@ describe('createAttentionWatch: a hub watch through the real remote entry and it
 
     w.made[0]!.emit('action', { actionIndex: 0 })
     await waitUntil(() => getItem(db, id)!.reply === 'Ship it', 'the answer stored on the hub')
+    // the hub stores the answer before its response has reached this Mac, so wait for the response too
+    await waitUntil(() => statuses.some((s) => s.route === `POST /api/items/${id}/reply`), 'the answer answered through the gate')
     expect(statuses.at(-1)).toEqual({ route: `POST /api/items/${id}/reply`, status: 200 })
     // nothing was ever refused, and an unchanged read came back as a 304 from the conditional reader
     expect(statuses.filter((s) => s.status !== 200 && s.status !== 304)).toEqual([])

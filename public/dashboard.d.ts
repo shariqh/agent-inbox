@@ -12,6 +12,7 @@ export interface DashboardActivity {
   started_at?: string
   updated_at?: string
   last_call_at?: string | null
+  claim_until?: string
   [key: string]: unknown
 }
 

@@ -263,9 +263,15 @@ remain the durable record.
 to idle — otherwise a session that finished hours ago sits there advertising work it is no
 longer doing. Your card does NOT disappear; only the claim does. This is still not a reason
 to call `status` on a timer: any tool call keeps it fresh, so ordinary work holds it
-automatically. It only bites on a genuinely silent stretch — a long build, a deep fan-out
-where the children do the work — and the fix is a phase-change `status({ doing })` when you
-come back up for air, which you should be sending anyway. Re-asserting is instant.
+automatically. It only bites on a genuinely silent stretch — a long build — and the fix is a
+phase-change `status({ doing })` when you come back up for air, which you should be sending
+anyway. Re-asserting is instant. **A fan-out is the exception:** while your last `status`
+call lists a child that is still running (its `state` is anything but done, finished, merged,
+passed, shipped, resolved, closed, skipped, cancelled, failed or stopped, or it has none), the
+claim holds for at most 3 hours after that call instead of 30 minutes, so waiting on subagents
+or CI does not clear it. Mark finished children `done` in your next `status` call, or send
+`status({ done: true })`, so the hold ends; a `status` call that lists no running child ends
+it too, and so does the session ending.
 
 ## Requests (what the human asked you)
 

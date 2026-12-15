@@ -2099,6 +2099,23 @@ if [ -n "$OPENCODE_DONE" ]; then
         cat "$WORK/opencode.snapshot" > "$backup" && [ -f "$backup" ] && [ ! -L "$backup" ] &&
         [ "$(ls -ld "$backup" | cut -c1-10)" = "-rw-------" ] && opencode_refuse_acl "$backup"; then
       echo "backed up → $backup" >&2
+      # The config can hold provider keys, so copies between the person's own original (the oldest) and
+      # this run's (the newest) do not pile up. Only names this installer makes count: the whole name
+      # is the config's, ".bak.", fourteen digits, a dot and the random part.
+      earlier_copies=()
+      oldest_copy=""
+      for earlier in "$OPENCODE_FILE".bak.*; do
+        [ "$earlier" != "$backup" ] && [ -f "$earlier" ] && [ ! -L "$earlier" ] || continue
+        stamp="${earlier##*/}"
+        stamp="${stamp#"${OPENCODE_FILE##*/}.bak."}"
+        [[ "$stamp" =~ ^[0-9]{14}\.[A-Za-z0-9]+$ ]] || continue
+        earlier_copies+=("$earlier")
+        if [ -z "$oldest_copy" ] || [[ "${earlier##*/}" < "${oldest_copy##*/}" ]]; then oldest_copy="$earlier"; fi
+      done
+      for earlier in ${earlier_copies[@]+"${earlier_copies[@]}"}; do
+        [ "$earlier" != "$oldest_copy" ] || continue
+        if rm -f "$earlier"; then echo "removed earlier copy → $earlier" >&2; fi
+      done
     else
       [ -z "$backup" ] || rm -f "$backup"
       echo "install-agents: warning: could not make a private copy of the opencode config; no backup was written" >&2

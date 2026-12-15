@@ -332,6 +332,7 @@ let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
 let openRowCardScrollTop = 0 // the wide card scrolls as a whole
+let homeOffsetsLost = false // Home was covered: the card on screen no longer holds the saved offsets
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
 let lastInteractionScrollAt = null // bounded inspector/page scroll activity; never a suspension
@@ -1740,9 +1741,18 @@ function restoreCardFocus(bookmark) {
     ? cardFocusTargets(card).filter((target) => cardFocusKey(target) === bookmark.key)
     : []
   const target = matches[bookmark.ordinal] ?? card
-  target.focus({ preventScroll: true })
-  if (document.activeElement !== target && target !== card) card.focus({ preventScroll: true })
+  focusPassively(target)
+  if (document.activeElement !== target && target !== card) focusPassively(card)
   return document.activeElement === card || card.contains(document.activeElement)
+}
+
+// A repaint puts focus back where it was. That is not a person moving focus, so the card's
+// keep-in-view rule must not scroll for it (the restore has already placed the scroll).
+let passiveFocus = false
+function focusPassively(el) {
+  const was = passiveFocus
+  passiveFocus = true
+  try { el.focus({ preventScroll: true }) } finally { passiveFocus = was }
 }
 
 function focusedAskedTimeId() {
@@ -1755,7 +1765,7 @@ function restoreAskedTimeFocus(id) {
   if (!id) return false
   const target = needsYouRowEl(id)?.querySelector('.nrow-asked')
   if (!target) return false
-  target.focus({ preventScroll: true })
+  focusPassively(target)
   return document.activeElement === target
 }
 
@@ -6450,6 +6460,7 @@ function selectTab(id, { paint = true, open = true } = {}) {
   // Settings covers the active tab without changing it, so "entered" is the panel showing (#586):
   // entering Find reads the chats under their 60-second rule (step B)
   const findWasHidden = document.getElementById('find').hidden
+  if (from === 'dashboard' && id !== 'dashboard') homeOffsetsLost = true
   showPanel(id)
   if (id === 'find' && findWasHidden) chatsView.opened()
   if (paint) {
@@ -8427,7 +8438,10 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const openRowViewportTop = openQueueRow?.getBoundingClientRect().top ?? null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   const askedTimeFocusId = focusedAskedTimeId()
-  if (openCard) {
+  // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
+  // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
+  const homeShown = !host.closest('[hidden]')
+  if (openCard && homeShown && !homeOffsetsLost) {
     openRowScrollTop = cardScrollHost(openCard).scrollTop
     openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
     openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
@@ -8529,6 +8543,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       }
     }
   }
+  homeOffsetsLost = !homeShown
   const restoredCardFocus = restoreCardFocus(cardFocus)
   const restoredAskedTimeFocus = restoreAskedTimeFocus(askedTimeFocusId)
   // §13: `selectedId` (Task 17) is module state, same pattern as openRowId/
@@ -9089,7 +9104,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   }
   // In a wide window the card scrolls as a whole under its pinned head: a control Tab reaches is never left under it
   const keepInView = (target) => {
-    if (!target.isConnected || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
+    if (!target.isConnected || target === body || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
     const rect = target.getBoundingClientRect()
     const under = head.getBoundingClientRect().bottom - rect.top
     const below = rect.bottom - (body.getBoundingClientRect().bottom - body.clientTop)
@@ -9099,6 +9114,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   body.addEventListener('focusin', (ev) => {
     const target = ev.target
     if (!(target instanceof Element)) return
+    if (passiveFocus) return
     keepInView(target)
     // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
     requestAnimationFrame(() => keepInView(target))

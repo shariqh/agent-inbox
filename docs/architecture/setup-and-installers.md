@@ -206,7 +206,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     and the file is then checked: a regular file, not a link, mode 0600, no ACL. If `mktemp` fails or the check
     does, the file (ours alone) is removed and `install-agents: warning: could not make a private copy of the
     opencode config; no backup was written` is printed; the run still succeeds, and the installer never falls
-    back to a predictable name;
+    back to a predictable name. Only the oldest and the newest copy are kept (#718): once the new one is verified, every
+    earlier regular file beside the config whose whole name is the config's name, `.bak.`, 14 digits, a dot and
+    letters or digits, except the oldest by that name, is removed and `removed earlier copy → <path>` is printed, because an old copy can hold a
+    key the person has since rotated. A link, a pipe and any other name are left alone, and so is every
+    copy when the new one could not be made;
     opencode 2.4.5 loads only `opencode.json` and `opencode.jsonc` there (`names` in
     `packages/core/src/config/discovery.ts`), and the prune reader lists only those names too.
     **What remains** after those checks, exactly:

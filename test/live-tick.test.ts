@@ -247,16 +247,64 @@ describe('the liveness interval ticks every session the server speaks for (#705)
     }
   })
 
-  it('the interval loops over sessionIds() (every session ever served, evicted entries included) and calls only livenessTick for each', () => {
+  it('stops ticking an opencode session a day after its last call, and registers it again when it returns', async () => {
+    const events: EventEmitter = process
+    for (const signal of ['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
+      const before = events.listeners(signal)
+      cleanups.push(() => {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      })
+    }
+    vi.useFakeTimers({ toFake: ['setInterval', 'Date'] })
+    vi.setSystemTime(START)
+    const db = openDb(join(scratchDir('inbox-tick-lapse-'), 'inbox.db'))
+    cleanups.push(() => db.close())
+    const server = buildMcpServer(db, scratchDir('inbox-tick-lapse-cwd-'), { place: quietPlace })
+    const client = new Client({ name: 'opencode', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    cleanups.push(() => { void client.close() })
+    const call = (id: string) => client.callTool({ name: 'status', arguments: { doing: CLAIM }, _meta: { 'ai.opencode/sessionID': id } })
+    const row = (id: string) => listActivity(db).find((r) => r.host_session === id)
+    const HOUR = 60 * 60_000
+    await call('ses_closed')
+    await call('ses_open')
+
+    // ses_open keeps working on the same server; ses_closed was closed and never calls again
+    for (let hour = 1; hour <= 30; hour++) {
+      vi.setSystemTime(START + hour * HOUR - 5 * 60_000)
+      if (hour % 6 === 0) await call('ses_open')
+      vi.advanceTimersByTime(5 * 60_000)
+    }
+    expect(row('ses_open')).toBeDefined()
+    expect(row('ses_closed'), 'a session silent for 30 hours is no longer listed').toBeUndefined()
+    const stillThere = db.prepare(`SELECT updated_at FROM activity WHERE host_session = 'ses_closed' AND ended_at IS NULL`).get() as { updated_at: string } | undefined
+    expect(stillThere === undefined || Date.parse(stillThere.updated_at) <= START + 25 * HOUR, 'its row was not renewed after the day').toBe(true)
+
+    // two days on, the day-old sweep removes its row; a call back registers it again
+    vi.setSystemTime(START + 60 * HOUR)
+    upsertActivity(db, { session: 'sweeper', project: 'garden', stream: 'main', agent: 'claude-code', doing: 'open', idle: true })
+    expect(db.prepare(`SELECT count(*) FROM activity WHERE host_session = 'ses_closed'`).pluck().get()).toBe(0)
+    // a tool that issues no message watcher: only the first-call registration can bring the row back
+    await client.callTool({ name: 'whoami', arguments: {}, _meta: { 'ai.opencode/sessionID': 'ses_closed' } })
+    expect(row('ses_closed')).toBeDefined()
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(row('ses_closed')!.updated_at).toBe(new Date(START + 60 * HOUR + 5 * 60_000).toISOString())
+  })
+
+  it('the interval loops over tickIds() (the process session and the opencode sessions with a recent call) and calls only livenessTick for each', () => {
     const intervals = callsTo(ast, 'setInterval')
     expect(intervals).toHaveLength(1)
     const callback = intervals[0]!.arguments[0]!
     const called: string[] = []
     walk(callback, (n) => { if (ts.isCallExpression(n)) called.push(n.expression.getText(ast)) })
-    expect(called.sort()).toEqual(['livenessTick', 'sessionIds'])
+    expect(called.sort()).toEqual(['livenessTick', 'tickIds'])
     const loops: ts.ForOfStatement[] = []
     walk(callback, (n) => { if (ts.isForOfStatement(n)) loops.push(n) })
-    expect(loops.map((loop) => loop.expression.getText(ast))).toEqual(['sessionIds()'])
+    expect(loops.map((loop) => loop.expression.getText(ast))).toEqual(['tickIds()'])
   })
 })
 

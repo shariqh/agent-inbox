@@ -113,7 +113,8 @@ describe('the Electron dock badge shares the §7 attention predicate (no duplica
   // closure is server state; this pins that main.cjs actually reads it.
   it('reads the same closed set the title badge reads, and passes it to the shared predicate', () => {
     expect(pass).toContain('api/projects/closed')
-    expect(pass).toMatch(/attentionEntries\([^\n]*closed\s*\)/)
+    // #701: and the reader it counts for, last
+    expect(pass).toMatch(/attentionEntries\([^\n]*closed, reader\)/)
   })
 
   it('fails OPEN on the closed-set fetch — an unknown closed set suppresses nothing', () => {

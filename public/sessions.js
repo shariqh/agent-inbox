@@ -144,7 +144,7 @@ function launchState(status, launch, row, nowMs) {
  *   app's switch is off (§9: then no launch card exists); `boards` are the plans the lanes read;
  *   `attention` is the frame's attention entries.
  */
-export function sessionCards({ activity, launches = null, boards = [], attention = [], answered = [], closed = [], nowMs }) {
+export function sessionCards({ activity, launches = null, boards = [], attention = [], answered = [], closed = [], nowMs, viewer = null }) {
   const shut = new Set(closed)
   const rows = (activity ?? []).filter((row) => row?.project)
   const working = new Set(rows.filter((row) => isWorking(row, nowMs)).map((row) => row.session))
@@ -275,7 +275,7 @@ export function sessionCards({ activity, launches = null, boards = [], attention
   }
   for (const card of cards) card.subsessions.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : a.session < b.session ? -1 : 1))
   // an ask no card holds (its session ended, or it names none) shows only in Needs you
-  const owners = attributeAsks(cards, { asks, boards, working, nowMs })
+  const owners = attributeAsks(cards, { asks, boards, working, nowMs, viewer })
   // this session's answers the agent has not picked up yet: shown in its panel, never counted
   for (const entry of answered ?? []) {
     if (entry.kind === 'item' ? entry.item?.reply_seen_at : rowPickup(entry.row ?? {}).pickedUp) continue
@@ -322,7 +322,7 @@ function doingLine(card, nowMs) {
 // else to the newest WORKING card the lanes' join links it to (`linkedPlan`),
 // else (step 2, #454 A.1) to the newest idle or dormant card the same join
 // matches, so an idle session never looks ended. What is left no card holds.
-function attributeAsks(cards, { asks, boards, working, nowMs }) {
+function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
   const bySession = new Map()
   for (const card of cards) if (card.session && !bySession.has(card.session)) bySession.set(card.session, card)
   for (const card of cards) for (const session of card.sessions) if (session && !bySession.has(session)) bySession.set(session, card)
@@ -352,7 +352,7 @@ function attributeAsks(cards, { asks, boards, working, nowMs }) {
     const shown = card.base === 'working' && card.row && !card.unreported ? linkedPlan(card.row, boards, working) : null
     const plan = shown && planOwner.get(shown.id) === card ? shown
       : own.reduce((best, board) => (!best || String(board.updated_at ?? '') > String(best.updated_at ?? '') ? board : best), null)
-    card.plan = plan ? planBar(plan, nowMs) : null
+    card.plan = plan ? planBar(plan, nowMs, viewer) : null
   }
   for (const entry of asks) {
     const owner = entry.kind === 'item' ? bySession.get(entry.item?.session) : planOwner.get(entry.board?.id)

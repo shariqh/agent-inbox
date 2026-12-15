@@ -24,7 +24,7 @@ export interface PlanInProgress {
 /** status is neither 'done' nor 'na' */
 export function isOpenRow(row: { status?: string } | null | undefined): boolean
 /** active plans with at least one open row, in lane order: waiting first, newest change, id */
-export function plansInProgress(boards: LaneBoard[], nowMs: number): PlanInProgress[]
+export function plansInProgress(boards: LaneBoard[], nowMs: number, viewer?: import('./attention.js').Viewer): PlanInProgress[]
 /** the first `cap` ids and how many are left over */
 export function capPlans(order: string[], cap?: number): { shown: string[]; more: number }
 export interface PlansLaneInput {

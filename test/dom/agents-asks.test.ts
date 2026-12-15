@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import {
   annotateItem, closeProject, endActivity, getItem, insertItem, listBoards, recordActivityCall, resolveItem, touchActivity, upsertActivity, upsertBoard,
+  upsertPerson,
 } from '../../src/store.js'
 import type { ViewerBridge } from './harness.js'
 import {
@@ -785,3 +786,18 @@ describe('the Dashboard without the rail (#454 PR 6)', () => {
   })
 })
 
+// #701 task 4.3, fix round 1: a card's "Asking you · N" counts what Home counts for this page's
+// reader, so its button never names an ask showAsk cannot open
+describe('a session card counts its asks for the reader (task 4.3)', () => {
+  it('leaves a friend\'s ask out of "Asking you · N"', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    live(db, 'here')
+    question(db, 'Which day?', { session: 'here' })
+    question(db, 'Which seeds?', { session: 'here', person: friend, stream: `${friend}/main` })
+    await bootApp(db)
+    await pollTick()
+    expect(card('session:here')?.querySelector('.sc-asking')?.textContent).toBe('Asking you · 1')
+    expect(badgeCount()).toBe(1)
+  })
+})

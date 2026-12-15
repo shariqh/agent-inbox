@@ -137,7 +137,11 @@ function attentionNotification(entry) {
 // `@sessions`) is answered only by main's signed answer from the app's own
 // window, and the hub refuses an ordinary reply to it. Its notification
 // therefore offers no buttons; a click opens the card, whose options main signs.
-function answerableByNotification(notification) {
+// #701: nor does an approval only another person may give (`othersApproval`,
+// the shared module's isOthersApproval for this source's reader, given by the
+// watch): the hub refuses anyone else's answer to it.
+function answerableByNotification(notification, othersApproval = () => false) {
+  if (othersApproval(notification?.item)) return false
   const item = notification?.target?.source === 'item' ? notification.item : null
   return !(item && item.project === '@sessions' && item.action_owner === 'approval')
 }

@@ -1,0 +1,68 @@
+// #693: the token counter in its own thread, as the viewer runs it. Its totals match the counter's; a thread that
+// fails or runs out of memory ends counting for this run ("not counted") and never takes the viewer down.
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createChatUsageThread, USAGE_THREAD_LIMITS } from '../src/chat-usage-thread.js'
+import type { ChatUsageCounter } from '../src/chat-usage.js'
+import { openDb } from '../src/store.js'
+import { createViewer } from '../src/viewer.js'
+import { buildCorpus } from './usage-corpus.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+afterEach(() => removeScratchDirs())
+
+const fixture = (name: string) => new URL(`./fixtures/usage-thread/${name}`, import.meta.url)
+const untilDone = async (c: ChatUsageCounter) => {
+  for (let i = 0; i < 100 && !(await c.pass()).done; i++) { /* until every chat is counted */ }
+}
+
+describe('the counter thread (#693)', () => {
+  it('counts the corpus in its own thread to the same totals, and sends numbers only', async () => {
+    const dir = scratchDir('usage-thread-')
+    const expected = buildCorpus(dir, 0.002, Date.now())
+    const c = createChatUsageThread({ home: dir, limits: { sliceBytes: 64 * 1024 } })
+    try {
+      await untilDone(c)
+      for (const [id, want] of Object.entries(expected.chats)) expect(c.chat(id), id).toMatchObject({ state: 'counted', ...want })
+      expect(c.work().bytesRead).toBe(expected.bytes)
+      expect(c.counts().chats).toBe(expected.mainFiles)
+      expect(c.summary(Date.now()).counting).toBe(false)
+      expect(c.chat('00000000-0000-4000-8000-000000000000')).toBeNull()
+    } finally {
+      await c.close()
+    }
+    expect(USAGE_THREAD_LIMITS).toEqual({ maxYoungGenerationSizeMb: 4, maxOldGenerationSizeMb: 128 })
+  }, 60_000)
+
+  it('shares one pass between two callers', async () => {
+    const c = createChatUsageThread({ home: scratchDir('usage-thread-') })
+    try {
+      const [a, b] = [c.pass(), c.pass()]
+      expect(a).toBe(b)
+      await a
+      expect(c.work().passes).toBe(1)
+    } finally {
+      await c.close()
+    }
+  }, 30_000)
+
+  for (const [name, entry, resourceLimits] of [
+    ['fails', 'throws.mjs', undefined],
+    ['runs out of memory', 'out-of-memory.mjs', { maxYoungGenerationSizeMb: 2, maxOldGenerationSizeMb: 16 }],
+  ] as const) {
+    it(`a thread that ${name} makes every chat and the panel "not counted", for this run, and the viewer answers on`, async () => {
+      const c = createChatUsageThread({ home: scratchDir('usage-thread-'), entry: fixture(entry), ...(resourceLimits ? { resourceLimits } : {}) })
+      expect(await c.pass()).toMatchObject({ done: true, bytesRead: 0 })
+      expect(c.chat('anything')).toEqual({ state: 'uncounted' })
+      expect(c.summary(Date.now())).toMatchObject({ counting: false, uncounted: 1, today: { in: 0, out: 0 } })
+      // no thread starts again this run
+      expect(await c.pass()).toMatchObject({ done: true, bytesRead: 0 })
+      const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), { agentHome: scratchDir('usage-home-'), setupInfoPath: '/nonexistent', chatUsage: c })
+      const res = await app.request('/api/usage')
+      expect(res.status).toBe(200)
+      expect((await res.json() as { claude: Record<string, unknown> }).claude).toMatchObject({ uncounted: 1, counting: false })
+      expect((await app.request('/api/version')).status).toBe(200)
+      await c.close()
+    }, 60_000)
+  }
+})

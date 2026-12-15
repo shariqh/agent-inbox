@@ -735,6 +735,27 @@ describe('/api/version for a guest', () => {
   })
 })
 
+// task 4.1: the owner's page names a friend's steps and cards by the names the hub knows
+describe('/api/version for the owner', () => {
+  it('names the other people the hub knows by id, never their logins, and adds nothing while it knows none', async () => {
+    const dir = scratchDir('ai-shared-version-')
+    const db = openDb(join(dir, 'inbox.db'))
+    try {
+      const viewer = createViewer(db, viewerOpts(dir))
+      const before = await (await viewer.request('/api/version')).json() as Record<string, unknown>
+      expect(before).not.toHaveProperty('names')
+      const friend = upsertPerson(db, FRIEND, 'Friend')
+      upsertPerson(db, 'other@example.com', null)
+      const response = await viewer.request('/api/version')
+      const body = await response.text()
+      expect((JSON.parse(body) as Record<string, unknown>)['names']).toEqual({ [friend]: 'Friend' })
+      expect(body).not.toContain('example.com')
+    } finally {
+      db.close()
+    }
+  })
+})
+
 describe('PR 1 leftovers, now that guests write', () => {
   let hub: Hub
   beforeAll(async () => {

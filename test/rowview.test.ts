@@ -731,4 +731,22 @@ describe('repliedEntries', () => {
     expect(b, 'the picked-up-but-open question is missing from the foot group').toBeTruthy()
     expect(b!.kind === 'item' && b!.item.reply_seen_at, 'b must be the PICKED-UP one, or this case proves nothing').toBeTruthy()
   })
+  // PR 4 final review, F4: the foot follows the same reader as the counts, so another person's
+  // answered question leaves it; with no other person's things, the owner's foot is as before
+  it('follows the reader: another person\'s answered question is not in the reader\'s foot', () => {
+    const FRIEND = 'p_0123456789abcdef'
+    const OWNER = { guest: false, self: null, agents: [] as string[] }
+    const guest = (agents: string[]) => ({ guest: true, self: FRIEND, agents })
+    const shared = [
+      item({ id: 'mine', project: 'garden', reply: 'go' }),
+      item({ id: 'theirs', project: 'garden', reply: 'go', person: FRIEND }),
+    ]
+    const ids = (viewer: unknown) => repliedEntries(shared, T0, new Set<string>(), viewer as never).map((e) => (e.kind === 'item' ? e.item.id : ''))
+    expect(ids(OWNER)).toEqual(['mine'])
+    expect(ids(guest(['garden']))).toEqual(['theirs'])
+    // agents off: the guest reads and answers the owner's questions there, as before
+    expect(ids(guest([]))).toEqual(['mine', 'theirs'])
+    expect(ids(null)).toEqual(['mine', 'theirs'])
+    expect(JSON.stringify(repliedEntries(items, T0, new Set<string>(), OWNER as never))).toBe(JSON.stringify(repliedEntries(items, T0, new Set<string>())))
+  })
 })

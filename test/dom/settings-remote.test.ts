@@ -4,7 +4,8 @@
 // the section into a bare host; the last ones boot the real app to check where it sits.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { T0, bootApp, click, freshDb, settle, useDomTest } from './harness.js'
+import { insertItem, setOwnerName, upsertPerson } from '../../src/store.js'
+import { T0, bootApp, click, freshDb, pollTick, row, settle, type as typeInto, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -68,6 +69,24 @@ function bridge(start: View = OFF) {
     addGuest: vi.fn(async (_account: string, _projects: string[]): Promise<View> => ({ ok: true, code: CODE, expiresAt: new Date(Date.now() + 600_000).toISOString() })),
     setGuestProjects: vi.fn(async (id: string, projects: string[]): Promise<View> => {
       view = { ...view, guests: (view.guests as Array<{ id: string }>).map((g) => (g.id === id ? { ...g, projects } : g)), digest: D2 }
+      return { ok: true, voidedCode: false }
+    }),
+    // shared project (task 4.2): a guest's name, the owner's own name, and a guest's agents per project
+    setGuestName: vi.fn(async (id: string, name: string): Promise<View> => {
+      view = { ...view, guests: (view.guests as Array<{ id: string }>).map((g) => (g.id === id ? { ...g, name: name.trim() || null, ...(name.trim() ? {} : { agents: [] }) } : g)) }
+      return { ok: true, voidedCode: false }
+    }),
+    setOwnerName: vi.fn(async (name: string): Promise<View> => {
+      view = { ...view, ownerName: name.trim() || null }
+      return { ok: true, voidedCode: false }
+    }),
+    setGuestAgents: vi.fn(async (id: string, project: string, on: boolean): Promise<View> => {
+      view = {
+        ...view,
+        guests: (view.guests as Array<{ id: string; agents?: string[] }>).map((g) => (g.id === id
+          ? { ...g, agents: on ? [...new Set([...(g.agents ?? []), project])].sort() : (g.agents ?? []).filter((name) => name !== project) }
+          : g)),
+      }
       return { ok: true, voidedCode: false }
     }),
     onChange: vi.fn((fn: (() => void) | null) => { listener = fn; return true }),
@@ -1188,5 +1207,345 @@ describe('guests: Settings → Macs on the hub', () => {
     await settle()
     expect(api.setGuestProjects).toHaveBeenCalledWith(B, [])
     expect(lines()[1]?.querySelector('.remote-device-scope')?.textContent).toBe('Sees nothing right now')
+  })
+})
+
+// Task 4.2 (shared project): the owner names each guest and himself, and lets a named guest's agents work in a
+// shared project. A name saves on Enter or its small Save button, as the desk command does; never when the field is
+// left (fix round 1): a stray blur, switching apps, must not send a half-typed or emptied name.
+describe('a shared project on the owner\u2019s Mac: names and agents', () => {
+  const STUDIO = 'studio.tail1234.ts.net'
+  const C = 'cccccccccccccccc'
+  const LAB = { id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden', 'kitchen'], name: null, agents: [] }
+  const HUB_ON: View = { ...ON, host: STUDIO, devices: [LAPTOP], guests: [LAB], ownerName: null }
+  const guestName = () => $<HTMLInputElement>(`#remote-guest-name-${B}`)
+  const ownerName = () => $<HTMLInputElement>('#remote-owner-name')
+  const enter = (input: HTMLInputElement | null) => {
+    if (!input) throw new Error('no field')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  }
+  const agentSwitches = () => [...document.querySelectorAll<HTMLInputElement>('#remote-settings .remote-agents input[type="checkbox"]')]
+  const switchLabel = (input: HTMLInputElement) => input.closest('label')?.querySelector('.settings-row-label')?.textContent
+  // the name hint; the risk line (PR 4, F6) is its own
+  const switchHint = (input: HTMLInputElement) => input.closest('label')?.querySelector('.settings-row-hint:not(.remote-risk)')?.textContent ?? null
+
+  it('with no guest paired, nothing is added: no name field, no switch, the paired Mac\u2019s line as before', async () => {
+    for (const view of [{ ...HUB_ON, guests: [] }, { ...ON, devices: [LAPTOP] }, OFF]) {
+      bridge(view)
+      await draw()
+      expect(document.querySelectorAll('#remote-settings input[type="text"]')).toHaveLength(0)
+      expect($('.remote-guest-share')).toBeNull()
+      expect($('#remote-owner-name')).toBeNull()
+      expect(document.querySelector('#remote-settings')?.textContent).not.toMatch(/Your name|agents work in/)
+      for (const li of document.querySelectorAll('#remote-settings .remote-device')) {
+        expect([...li.children].map((el) => el.className || el.tagName)).toEqual(['remote-device-label', 'remote-device-scope', 'remote-device-when', 'BUTTON'])
+      }
+      document.body.replaceChildren()
+    }
+  })
+
+  it('a guest gets a Name field, and Your name shows while one is paired; each saves on Enter, once', async () => {
+    const api = bridge(HUB_ON)
+    await draw()
+    expect(text(`label[for="remote-guest-name-${B}"]`)).toBe('Name')
+    expect(text('label[for="remote-owner-name"]')).toBe('Your name')
+    expect(guestName()?.value).toBe('')
+    expect(guestName()?.maxLength).toBe(40)
+    // the paired Mac of the owner's own gets no name field
+    expect($(`#remote-guest-name-${A}`)).toBeNull()
+    guestName()!.focus()
+    typeInto(guestName(), '  Friend ')
+    enter(guestName())
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledTimes(1)
+    expect(api.setGuestName).toHaveBeenCalledWith(B, '  Friend ')
+    expect(guestName()?.value).toBe('Friend')
+    expect(document.activeElement).toBe(guestName())
+    // Enter again with nothing changed sends nothing
+    enter(guestName())
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledTimes(1)
+    ownerName()!.focus()
+    typeInto(ownerName(), 'Sam')
+    enter(ownerName())
+    await settle()
+    expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
+    expect(ownerName()?.value).toBe('Sam')
+  })
+
+  it('each name field has a small Save button that saves it', async () => {
+    const api = bridge(HUB_ON)
+    await draw()
+    const save = (id: string) => $<HTMLButtonElement>(`#${id}-save`)
+    expect(save(`remote-guest-name-${B}`)?.textContent).toBe('Save')
+    expect(save('remote-owner-name')?.textContent).toBe('Save')
+    typeInto(guestName(), 'Friend')
+    click(save(`remote-guest-name-${B}`))
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, 'Friend')
+    expect(guestName()?.value).toBe('Friend')
+    typeInto(ownerName(), 'Sam')
+    click(save('remote-owner-name'))
+    await settle()
+    expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
+    // Save with nothing changed sends nothing
+    click(save('remote-owner-name'))
+    await settle()
+    expect(api.setOwnerName).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaving a field saves nothing, half-typed or emptied, and what was typed stays', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend', agents: ['garden'] }], ownerName: 'Sam' })
+    await draw()
+    guestName()!.focus()
+    typeInto(guestName(), 'Fri')
+    // switching to another app blurs the field
+    guestName()!.blur()
+    ownerName()!.focus()
+    typeInto(ownerName(), '')
+    guestName()!.focus()
+    await settle()
+    expect(api.setGuestName).not.toHaveBeenCalled()
+    expect(api.setOwnerName).not.toHaveBeenCalled()
+    expect(guestName()?.value).toBe('Fri')
+    expect(ownerName()?.value).toBe('')
+  })
+
+  it('pressing a switch after typing a name lands on that switch and saves no name', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend' }] })
+    await draw()
+    ownerName()!.focus()
+    typeInto(ownerName(), 'Sam')
+    const target = agentSwitches()[0]!
+    target.focus()
+    click(target)
+    await settle()
+    expect(api.setOwnerName).not.toHaveBeenCalled()
+    expect(api.setGuestAgents).toHaveBeenCalledWith(B, 'garden', true)
+    expect(agentSwitches()[0]!.checked).toBe(true)
+    expect(ownerName()?.value).toBe('Sam')
+  })
+
+  it('the name row keeps its label on the left and the field with its Save button together on the right', async () => {
+    bridge(HUB_ON)
+    await draw()
+    for (const id of [`remote-guest-name-${B}`, 'remote-owner-name']) {
+      const row = $(`#${id}`)!.closest('.remote-name-row')!
+      expect([...row.children].map((el) => el.className)).toEqual(['settings-row-label', 'remote-name-field'])
+      expect([...row.querySelector('.remote-name-field')!.children].map((el) => el.id)).toEqual([id, `${id}-save`])
+    }
+  })
+
+  it('emptying the name of a guest whose agents work in a project asks first; Clear sends it', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend', agents: ['garden'] }] })
+    await draw()
+    guestName()!.focus()
+    typeInto(guestName(), '  ')
+    enter(guestName())
+    await settle()
+    expect(api.setGuestName).not.toHaveBeenCalled()
+    const confirm = document.querySelector<HTMLElement>(`[data-device="${B}"] .remote-guest-share .remote-confirm`)!
+    expect(confirm.querySelector('p')?.textContent).toBe('Clear Friend’s name? Their agents stop working in your projects.')
+    expect([...confirm.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Clear', 'Keep'])
+    click(button('Clear', confirm))
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, '  ')
+    expect(document.querySelector('.remote-guest-share .remote-confirm')).toBeNull()
+  })
+
+  it('Keep puts the saved name back and sends nothing', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend', agents: ['garden'] }] })
+    await draw()
+    typeInto(guestName(), '')
+    click($(`#remote-guest-name-${B}-save`))
+    await settle()
+    click(button('Keep', document.querySelector('.remote-guest-share .remote-confirm')!))
+    await settle()
+    expect(api.setGuestName).not.toHaveBeenCalled()
+    expect(document.querySelector('.remote-guest-share .remote-confirm')).toBeNull()
+    expect(guestName()?.value).toBe('Friend')
+    expect(document.activeElement).toBe(guestName())
+  })
+
+  it('emptying a name clears it', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend' }], ownerName: 'Sam' })
+    await draw()
+    expect(guestName()?.value).toBe('Friend')
+    expect(ownerName()?.value).toBe('Sam')
+    guestName()!.focus()
+    typeInto(guestName(), '')
+    enter(guestName())
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, '')
+    expect(guestName()?.value).toBe('')
+  })
+
+  it('what is being typed survives main asking the page to draw again', async () => {
+    const api = bridge(HUB_ON)
+    await draw()
+    guestName()!.focus()
+    typeInto(guestName(), 'Fri')
+    api.set({ ...HUB_ON, digest: D2 })
+    api.ping()
+    await settle()
+    expect(guestName()?.value).toBe('Fri')
+    expect(document.activeElement).toBe(guestName())
+    expect(api.setGuestName).not.toHaveBeenCalled()
+  })
+
+  it('a refused name says so, and keeps what was typed', async () => {
+    const api = bridge(HUB_ON)
+    api.setGuestName.mockImplementationOnce(async () => ({ ok: false, reason: 'bad_name' }))
+    await draw()
+    guestName()!.focus()
+    typeInto(guestName(), 'Friend')
+    enter(guestName())
+    await settle()
+    expect(text('.remote-share-message')).toBe('Use a name of up to 40 characters.')
+    expect(guestName()?.value).toBe('Friend')
+  })
+
+  it('one switch per shared project, off, and disabled with its hint until the guest has a name', async () => {
+    bridge(HUB_ON)
+    await draw()
+    const [garden, kitchen] = agentSwitches()
+    expect(agentSwitches().map(switchLabel)).toEqual(['Let lab’s agents work in garden', 'Let lab’s agents work in kitchen'])
+    for (const input of [garden!, kitchen!]) {
+      expect(input.checked).toBe(false)
+      expect(input.disabled).toBe(true)
+      expect(input.getAttribute('role')).toBe('switch')
+      expect(switchHint(input)).toBe('Give lab a name first.')
+    }
+  })
+
+  it('named, the switch is on offer: on and off go to main for that guest and project', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend' }] })
+    await draw()
+    expect(agentSwitches().map(switchLabel)).toEqual(['Let Friend’s agents work in garden', 'Let Friend’s agents work in kitchen'])
+    expect(agentSwitches().map((input) => [input.disabled, switchHint(input)])).toEqual([[false, null], [false, null]])
+    click(agentSwitches()[0])
+    await settle()
+    expect(api.setGuestAgents).toHaveBeenCalledWith(B, 'garden', true)
+    expect(agentSwitches().map((input) => input.checked)).toEqual([true, false])
+    click(agentSwitches()[0])
+    await settle()
+    expect(api.setGuestAgents).toHaveBeenLastCalledWith(B, 'garden', false)
+    expect(agentSwitches()[0]!.checked).toBe(false)
+  })
+
+  it('a refused switch stays off and says why under that guest', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, name: 'Friend' }, { ...LAB, id: C, label: 'shed', name: 'Robin', projects: ['garden'] }] })
+    api.setGuestAgents.mockImplementationOnce(async () => ({ ok: false, reason: 'old_sessions', count: 2 }))
+    await draw()
+    click(agentSwitches()[0])
+    await settle()
+    expect(agentSwitches()[0]!.checked).toBe(false)
+    const messages = [...document.querySelectorAll('#remote-settings .remote-share-message')]
+    expect(messages.map((p) => [p.closest('.remote-device')?.getAttribute('data-device'), p.textContent])).toEqual([[B, '2 sessions in garden run an older Agent Inbox. Restart them first.']])
+    expect(messages[0]?.getAttribute('role')).toBe('status')
+  })
+
+  it('a switch that is on can always be turned off, a name or not', async () => {
+    const api = bridge({ ...HUB_ON, guests: [{ ...LAB, agents: ['garden'] }] })
+    await draw()
+    expect(agentSwitches()[0]!.checked).toBe(true)
+    expect(agentSwitches()[0]!.disabled).toBe(false)
+    click(agentSwitches()[0])
+    await settle()
+    expect(api.setGuestAgents).toHaveBeenCalledWith(B, 'garden', false)
+  })
+})
+
+// PR 4 final review, F5: the owner's page asks /api/version once per person it has no name for, so a
+// friend who asked before being named read "a friend" until some later read. Saving a name reads it
+// again, and the new name shows on the next paint.
+describe('a name saved on the owner’s Mac shows on the page at once', () => {
+  const LAB = { id: B, label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: null, agents: [] }
+  const who = (id: string) => row(id)?.querySelector('.nrow-who')?.textContent ?? null
+
+  it('a guest’s name, and the owner’s own', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', null)
+    const theirs = insertItem(db, { project: 'garden', stream: `${friend}/main`, agent: 'claude-code', person: friend, kind: 'question', title: 'Which seeds?' })
+    insertItem(db, { project: 'garden', stream: '', agent: 'claude-code', kind: 'question', title: 'Which pots?' })
+    const api = bridge({ ...ON, guests: [LAB] })
+    // as main writes remote.json and the viewer's next status read syncs the names into the database
+    api.setGuestName.mockImplementation(async (id: string, name: string) => {
+      api.set({ ...api.current(), guests: [{ ...LAB, id, name }] })
+      upsertPerson(db!, 'friend@example.com', name)
+      return { ok: true, voidedCode: false }
+    })
+    api.setOwnerName.mockImplementation(async (name: string) => {
+      api.set({ ...api.current(), ownerName: name })
+      setOwnerName(db!, name)
+      return { ok: true, voidedCode: false }
+    })
+    let versionReads = 0
+    await bootApp(db, {
+      interceptFetch: async (input, _init, next) => {
+        if (String(input) === '/api/version') versionReads += 1
+        return next()
+      },
+    })
+    await pollTick()
+    await settle()
+    expect(who(theirs)).toBe('a friend · Claude Code')
+    await pollTick()
+    await settle()
+    expect(who(theirs), 'no later poll reads the names again by itself').toBe('a friend · Claude Code')
+    typeInto(document.querySelector<HTMLInputElement>(`#remote-guest-name-${B}`), 'Friend')
+    click(document.querySelector(`#remote-guest-name-${B}-save`))
+    await settle()
+    await settle()
+    expect(api.setGuestName).toHaveBeenCalledWith(B, 'Friend')
+    expect(who(theirs)).toBe('Friend · Claude Code')
+    // the owner's own name is read again too (the owner's page draws itself as "You", so the read is the proof)
+    const before = versionReads
+    typeInto(document.querySelector<HTMLInputElement>('#remote-owner-name'), 'Sam')
+    click(document.querySelector('#remote-owner-name-save'))
+    await settle()
+    await settle()
+    expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
+    expect(versionReads).toBe(before + 1)
+  })
+})
+
+// PR 4 picture fixes: the clear-name question names the person, and both name fields' Save is the same bordered button
+describe('the name fields, as the pictures showed them', () => {
+  const LAPTOP_GUEST = { id: B, label: 'laptop', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: 'Friend', agents: ['garden'] }
+
+  it('emptying the name of a guest named Friend on a Mac labelled laptop asks about Friend, not laptop', async () => {
+    bridge({ ...ON, guests: [LAPTOP_GUEST], ownerName: 'Sam' })
+    await draw()
+    typeInto($<HTMLInputElement>(`#remote-guest-name-${B}`), '')
+    click($(`#remote-guest-name-${B}-save`))
+    await settle()
+    expect($('.remote-guest-share .remote-confirm p')?.textContent).toBe('Clear Friend’s name? Their agents stop working in your projects.')
+  })
+
+  it('both Saves are the same bordered button, and the field can shrink', async () => {
+    const { attachStylesheet } = await import('./harness.js')
+    attachStylesheet()
+    bridge({ ...ON, guests: [LAPTOP_GUEST], ownerName: 'Sam' })
+    await draw()
+    const saves = [$(`#remote-guest-name-${B}-save`)!, $('#remote-owner-name-save')!]
+    expect(saves.map((el) => el.className)).toEqual(['remote-name-save', 'remote-name-save'])
+    const look = (el: Element) => {
+      const s = getComputedStyle(el)
+      return [s.borderTopStyle, s.borderTopWidth, s.paddingTop, s.paddingLeft, s.backgroundColor, s.fontWeight]
+    }
+    expect(look(saves[0]!)).toEqual(look(saves[1]!))
+    // jsdom drops a border shorthand that holds a token, so the border is read from the rules that match
+    for (const save of saves) {
+      expect(getComputedStyle(save).fontWeight).toBe('400')
+      const borders = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && save.matches(rule.selectorText) && rule.style.cssText.includes('border'))
+      expect(borders.at(-1)?.style.getPropertyValue('border')).toMatch(/^1px solid/)
+    }
+    for (const field of document.querySelectorAll('#remote-settings .remote-name-field')) expect(getComputedStyle(field).minWidth).toBe('0px')
+    for (const input of document.querySelectorAll('#remote-settings .remote-name-row input')) {
+      expect(getComputedStyle(input).minWidth).toBe('0px')
+      expect(getComputedStyle(input).flexShrink).toBe('1')
+    }
   })
 })

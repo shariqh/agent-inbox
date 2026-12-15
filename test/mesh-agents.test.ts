@@ -610,6 +610,24 @@ describe('run history (cards view V5 §5.7, slice V5b)', () => {
     s.clock.t += 5_000
     expect(lastRuns(await s.agents())[1][1].at).toBe(later['at'])
   })
+
+  it('#693: the usage panel\'s model servers line counts each configured agent\'s runs and tokens since a time, and is off with the mesh off', async () => {
+    const off = setup(undefined)
+    append(off.dir, rec(off.clock.t - 1000, { tokensIn: 5, tokensOut: 5 }))
+    expect(meshAgents({ dir: off.dir, now: () => off.clock.t }).usage(0)).toEqual({ on: false })
+    const s = setup({ schema: 1, agents: { unslop: { endpoint: 'http://127.0.0.1:4420', profile: 'unslop' }, 'unslop-code': { endpoint: 'http://127.0.0.1:4421', profile: 'unslop-code' } } })
+    const t = s.clock.t
+    append(s.dir, rec(t - 1000, { calls: 1, tokensIn: 300, tokensOut: 100 }))
+    append(s.dir, rec(t - 2 * 3600_000, { calls: 1, tokensIn: 10, tokensOut: 2 }))
+    // a run without token fields counts as a run
+    append(s.dir, rec(t - 3 * 3600_000))
+    // before the window
+    append(s.dir, rec(t - 9 * 24 * 3600_000, { calls: 1, tokensIn: 9999, tokensOut: 9999 }))
+    append(s.dir, rec(t - 1000, { agent: 'unslop-code', op: 'clean', calls: 2, tokensIn: 40, tokensOut: 2 }), 'unslop-code')
+    const usage = meshAgents({ dir: s.dir, now: () => t }).usage(t - 7 * 24 * 3600_000)
+    expect(usage).toEqual({ on: true, agents: [{ name: 'unslop', runs: 3, tokens: 412 }, { name: 'unslop-code', runs: 1, tokens: 42 }] })
+    expect(JSON.stringify(usage)).not.toMatch(/docs|clean|127\.0\.0\.1/)
+  })
 })
 
 // Agent cards step 1 (D6): an agent meshctl add wrote is shown from the card copy meshctl keeps,

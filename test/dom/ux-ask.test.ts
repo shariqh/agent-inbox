@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { advanceBoardRow, getBoard, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
+import { advanceBoardRow, annotateBoardRow, getBoard, getItem, insertItem, listBoards, markRowHandled, replyItem, upsertBoard, upsertPerson } from '../../src/store.js'
 import {
   answerInput, attachStylesheet, bootApp, buttonLabelled, click, freshDb, pollTick, repaint, row, settle, showInbox,
   type, useDomTest,
@@ -584,5 +584,95 @@ describe('a friend\'s card shows paths as plain text', () => {
       expect(history.textContent, id).toContain(KEY)
       expect(history.querySelectorAll('[data-link-path]').length > 0, id).toBe(linked)
     }
+  })
+})
+
+// Shared project (#701), task 4.1: an approval is its asker's person's to give (the server's
+// approval rule), and an answer says who gave it when someone else did.
+describe('whose approval, and who answered (task 4.1)', () => {
+  const GARDEN = { project: 'garden', stream: 'main', agent: 'claude-code' } as const
+  const approval = (d: Database.Database, person: string | null, title: string) => insertItem(d, {
+    ...GARDEN, ...(person ? { stream: `${person}/main`, person } : {}), kind: 'question', title, action_owner: 'approval',
+    options: [{ label: 'Approve', recommended: true, detail: 'Publish the prices.' }, { label: 'Hold' }],
+  })
+
+  it('the friend\'s approval has no .option button, box, Note or star on the owner\'s page, and says who it waits for', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = approval(db, friend, 'Approve the prices?')
+    const mine = approval(db, null, 'Approve the photos?')
+    await bootApp(db)
+    await showInbox()
+    expect(row(theirs)!.querySelector('.star-btn')).toBeNull()
+    expect(row(mine)!.querySelector('.star-btn')).not.toBeNull()
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    expect(card.querySelector('.option button, .opt-pill')).toBeNull()
+    expect(card.querySelector('.reply-input, [data-note-item]')).toBeNull()
+    const waiting = card.querySelector<HTMLElement>('.not-yours')!
+    expect(waiting.textContent).toContain('Waiting for Friend to approve')
+    expect(waiting.textContent).toContain('Approve')
+    expect(waiting.textContent).toContain('Publish the prices.')
+    // the owner's own approval in the same project keeps its answers
+    click(row(mine))
+    await settle()
+    expect(row(mine)!.querySelectorAll('.option button.opt-pill')).toHaveLength(2)
+    expect(row(mine)!.querySelector('.not-yours')).toBeNull()
+  })
+
+  it('draws the friend\'s approval view-only: no More (snooze, pin) and no "I\'ll take a while" (task 4.3)', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    // a Copilot asker runs the answer watcher, so "I'll take a while" applies
+    const theirs = insertItem(db, { ...GARDEN, agent: 'copilot', stream: `${friend}/main`, person: friend, kind: 'question', title: 'Approve the prices?',
+      action_owner: 'approval', options: [{ label: 'Approve', recommended: true }, { label: 'Hold' }] })
+    await bootApp(db)
+    await showInbox()
+    click(row(theirs))
+    await settle()
+    const card = row(theirs)!
+    expect(card.querySelector('.not-yours')?.textContent).toContain('Waiting for Friend to approve')
+    // a snooze, a pin or a stop would set the shared ask aside for Friend too
+    expect(card.querySelector('.disposition-menu, .wait-stop')).toBeNull()
+    expect(card.querySelector('[data-press-control="clarify"], [data-press-control="decline"], .opt-pill, .reply-input')).toBeNull()
+    for (const label of ['Pin for later', 'Not now · 4h', 'Tomorrow', 'Next week', 'Stop waiting']) expect(buttonLabelled(label, card), label).toBeNull()
+    expect(getItem(db, theirs)?.snoozed_until ?? null).toBeNull()
+  })
+
+  // the friend answers the owner's question (their agents off in garden); a friend's own answered
+  // question is not in the owner's foot (PR 4, F4), so the owner's ask is where the owner reads it
+  it('says "Friend answered" over the friend\'s answer, and keeps "You answered" for the owner\'s', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    const theirs = insertItem(db, { ...GARDEN, kind: 'question', title: 'Which seeds?', action_owner: 'decision' })
+    const mine = insertItem(db, { ...GARDEN, kind: 'question', title: 'Which pots?', action_owner: 'decision' })
+    replyItem(db, theirs, 'Tomatoes', undefined, 'answer', undefined, undefined, friend)
+    replyItem(db, mine, 'Clay', undefined, 'answer')
+    await bootApp(db)
+    await showInbox()
+    for (const [id, label] of [[theirs, 'Friend answered'], [mine, 'You answered:']] as const) {
+      click(row(id))
+      await settle()
+      expect(row(id)!.querySelector('.reply-block')?.textContent, id).toContain(label)
+    }
+  })
+
+  it('says "Friend answered" over the friend\'s answer on a step of the owner\'s plan', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    upsertBoard(db, { ...GARDEN, title: 'Seed catalogue', rows: [
+      { label: 'Pick the seeds', status: 'blocked', note: 'Pick.', next_step: 'Pick the seeds', action_owner: 'decision' },
+    ] })
+    // the owner's own step, answered by the friend (PR 4, F4: a friend's own answered step leaves the owner's foot)
+    const step = getBoard(db, 'garden', 'Seed catalogue')!.rows[0]!
+    annotateBoardRow(db, step.id, 'Tomatoes', 'answer', undefined, undefined, friend)
+    await bootApp(db)
+    await showInbox()
+    click(row(step.id))
+    await settle()
+    const said = row(step.id)!.querySelector('.annotation')
+    expect(said?.textContent).toContain('Friend answered')
+    expect(said?.textContent).toContain('Tomatoes')
   })
 })

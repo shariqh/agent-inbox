@@ -51,6 +51,8 @@ export function sessionCards(input: {
   answered?: Array<Record<string, any>>
   closed?: Iterable<string>
   nowMs: number
+  /** #701: the reader a card's plan bar reads for */
+  viewer?: import('./attention.js').Viewer
 }): SessionCard[]
 /** the lane a card is in: Working, Quiet, or null for a fold (dashboard lanes design §3.3, §3.4) */
 export function laneOf(card: SessionCard): SessionLane | null

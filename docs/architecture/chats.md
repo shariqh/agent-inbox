@@ -2,10 +2,15 @@
 paths:
   - "src/chat-index.ts"
   - "src/chat-parse.ts"
+  - "src/chat-usage.ts"
+  - "src/chat-usage-check.ts"
+  - "src/chat-usage-thread.ts"
+  - "src/chat-usage-worker.ts"
+  - "public/usage.js"
   - "public/chats.js"
   - "public/chats-view.js"
   - "electron/chat-resume.cjs"
-applyTo: "src/chat-index.ts,src/chat-parse.ts,public/chats.js,public/chats-view.js,electron/chat-resume.cjs"
+applyTo: "src/chat-index.ts,src/chat-parse.ts,src/chat-usage.ts,src/chat-usage-check.ts,src/chat-usage-thread.ts,src/chat-usage-worker.ts,public/usage.js,public/chats.js,public/chats-view.js,electron/chat-resume.cjs"
 ---
 
 # Chat index, `GET /api/chats` and the chats in Find (#586)
@@ -35,7 +40,7 @@ A strict YAML subset reads `workspace.yaml`: only column-0 `key: value` lines fo
 
 ## What is never read
 
-- Message records beyond the two windows, and any message text. The tests plant a `SECRET` marker in user, assistant and `last-prompt` records and on the second line of an automatic Copilot name, and check it never comes back.
+- Message text. The index reads only the two windows of each transcript. The token counter ([Token counts](#token-counts-693-release-1)) reads whole transcripts, but parses only the lines that hold `"assistant"`, copies four numbers, the message id (hashed, never returned), the subagent flag and the time from each assistant record, and drops the record. The tests plant a `SECRET` marker in user, assistant and `last-prompt` records and on the second line of an automatic Copilot name, and check it never comes back.
 - `events.jsonl` is only `lstat`ed (its existence and mtime). It is never opened. `session.db`, `sessions-index.json` (it holds `firstPrompt`) and a lock file's contents are never opened either.
 - Nothing is read at server start. The first read is the first API request.
 
@@ -124,6 +129,28 @@ A second read-only route answers `{ chat, launch }` for one Copilot chat. Its re
 - **`chat`** is the same `ChatEntry` the list builds for that chat, hidden chats included (`hidden` says why), or `null`. `ChatIndex.readCopilot(id)` builds it from the chat's own folder only: `lstat` of `session-state/<id>` (it must be a real folder, never a link), `lstat` and one read of its `workspace.yaml` (a regular file this user owns, at most 64 KiB, naming the same id), a listing of the folder for its `inuse.<pid>.lock` files, and one `lstat` of `events.jsonl`. Then the same reads the list makes for an entry: the chat's folder for `folder-gone` and the git files for the project. It reads fresh: no cache is read or written (not the `workspace.yaml` stamp cache, the lock-list cache or the 60-second folder and origin cache), and neither the 2,000-chat cap, the scan caps nor the 64 MiB fresh-read budget applies, so it finds a chat the list left out and sees a change the list has not caught up with. Entry building is shared with the list (`copilotRaw`, `finish`), so the two cannot drift.
 - **`chat.live` is the driver's one-folder rule**: any `inuse.<pid>.lock` in that chat's folder whose pid is alive and that was written since boot (`lockHeld`, `src/chat-parse.ts`, one pure helper the index, this route and the driver's lock re-check `chatHolder` in `src/driver-cli.ts` all use). The list also needs the lock to be its pid's newest across all chats, so the route can say live where the list did not, never the reverse. Like the list it reads `<home>/.copilot` and ignores `COPILOT_HOME`.
 - **`launch`** is the launch that holds the chat if one does, else the newest (by `created_at`, then id), among those whose `chat_id` or `acp_session` is the id, as `launchView` serves it (`launchForChat`, `src/store.ts`; no prompt, process ids or session id), or `null`. Holding is `CHAT_HELD`'s status part, with or without a `chat_id`: running or parked, or stopped with its session. So an older running launch that holds the chat only through its `acp_session` beats a newer ended one, and two ended launches give the newer. A launch can be returned for a chat the route reports `null`. With the driven-sessions switch off no launch has a `chat_id`, so the answer carries `launch: null` unless the chat's id is an old launch's session.
+
+## Token counts (#693, release 1)
+
+The approved design is `docs/superpowers/specs/2026-12-14-token-usage-design.md`. Release 1 counts Claude Code chats only; Copilot's totals and plan figures are later releases.
+
+**Where it runs.** In the viewer process, in its own `worker_threads` thread (`src/chat-usage-thread.ts` starts `src/chat-usage-worker.ts`): one per home folder, started at the first pass, never holding the process open, with a 4 MB young generation and a 128 MB old generation (`USAGE_THREAD_LIMITS`). Those limits cap only the thread's JavaScript heap. The id tables and recent records are typed arrays outside it, capped by `maxIds` (2,000,000 message ids across chats, about 83 MB of tables at the 41 bytes an id measured on the cost corpus); past it the remaining chats are not counted. It is given the home folder and limits and sends back numbers only. A thread that fails or reaches its memory limit ends counting until the viewer starts again: every chat and the panel say "not counted" (`test/chat-usage-thread.test.ts`).
+
+**What is read.** `src/chat-usage.ts` reads every `~/.claude/projects/<slug>/<uuid>.jsonl` and its `<uuid>/subagents/agent-<id>.jsonl` files, through the index's open rule (`O_NOFOLLOW | O_NONBLOCK`, a regular file this user owns). A `subagents` folder is read only beside its chat's transcript, so a folder whose chat is gone is never listed. In each file it finds the lines that hold `"assistant"` and parses them with `claudeUsageRecord` (`src/chat-parse.ts`, pure); a line over 1 KiB is parsed with every string longer than 256 bytes emptied first (its message text and tool input), so counting allocates little. Every other line is passed over unread as text.
+
+**The counting rule.** "In" is input plus cache writes plus cache reads, "out" is output. A message id counts once per chat (parallel tool calls write several records under one id), keeping the record with the largest `output_tokens`. A subagent's records (its own files, or `isSidechain` in the main file) count in the chat's total and apart as "of which subagents". A `/branch` copy counts its copied history in its own total. The panel's day windows (today, and the 7 local dates ending today) count each message id once across all chats.
+
+**Fails closed.** An assistant record without the four numbers as non-negative integers, without a message id, or one that does not parse, makes its chat "not counted" (`{ state: 'uncounted' }`), never a partial total. A line longer than 8 MiB is never parsed; if its last 4 KiB name an assistant record, the chat is not counted. A file that is not a regular file this user owns makes its chat not counted.
+
+**Incremental, sliced, capped.** Each file keeps `{dev, ino, size, mtime, offset}` in memory, and each chat its sums, an 8-byte hash and the output count per message id, and its records from the last 8 days (numbers only) for the day windows. A later pass reads only what was appended since the offset; a line still being written is read again once the file grows. A file that shrank, changed inode or changed in place at the same size, or a subagent file that went, counts its chat again from zero. Listing reads every project folder and keeps the newest transcripts when a cap (10,000 transcripts, 50,000 subagent files) is reached; what a cap leaves out counts in "not counted", and a chat whose subagent files were cut is not counted, never counted low. A chat id in two project folders is counted from the path it was first counted from. A pass reads 1 MiB at a time and yields to the event loop (`setImmediate`) between slices and every 10 ms of listing; it stops after 512 MiB or 5 seconds (only between lines), newest chat first, and the chats it did not reach say "counting…". Two requests at once share one pass. Nothing is written anywhere, and totals go when Claude Code deletes the chat.
+
+**Routes.** Counting runs only for `GET /api/chats?usage=1` and `GET /api/usage`, never for a plain `GET /api/chats`, which Resume and the launch controller also read (`test/chat-usage-routes.test.ts` checks that no pass runs and the counter reads no byte). `?usage=1` (any other value is a 400) runs one pass and adds `usage` to each Claude Code entry: `{ state: 'counted', in, out, input, cacheWrite, cacheRead, subagentsIn, subagentsOut, readAt }`, `{ state: 'counting' }` or `{ state: 'uncounted' }`. A chat the counter has no transcript for carries no `usage`. `GET /api/usage` runs one pass and answers `{ claude: { today, week, chats, counting, uncounted, readAt }, models }`, where `models` is the model servers' runs and tokens over the 7 days from meshctl's run records (`MeshAgents.usage`, unslop and unslop-code), or `{ on: false }` with the mesh off. Both send `Cache-Control: no-store` and sit behind the local boundary. On the remote entry, `/api/usage` is a device route like `/api/chats` and not a guest route (`test/remote-routes.test.ts`).
+
+**The page.** With Settings → General → "Count tokens in chats" on (the default, kept in this page's localStorage), every chats read asks `?usage=1` and reads `/api/usage` beside it. An open Claude Code chat shows a Tokens fact ("1.2M in · 48k out", then input, cache write, cache read, "of which subagents" and "Source  Claude Code transcript, read 2 min ago"), or "counting…" or "not counted". The panel at the top of the Chats line ("Usage on this Mac") shows Claude Code's today and 7 days, the number of chats, "Plan limits: see /usage in Claude Code", and the model servers' runs and tokens when the mesh ran any. While any count is unfinished the list is read again after 2 seconds, only while Find shows chats. With the setting off nothing counts, no route that counts is read, and the panel says "Token counting is off · Settings". Until the check below shows that a transcript's `output_tokens` is the final count, "out" says "(may be low)" (`OUT_MAY_BE_LOW` in `public/usage.js`).
+
+**The check.** `npm run usage:check` (`src/chat-usage-check.ts`) runs the same counter, in its thread, over this Mac's real transcripts once, to the end, and prints counts and its own cost: files, records, ids, repeated ids, records with a higher output count than an earlier one of the same id, messages with an output count of 5 or less, records not read as expected, tokens, bytes read, time, the longest event-loop stall and peak memory. It prints no path, name, id, model or text, and writes nothing.
+
+**Cost.** `test/usage-corpus.ts` builds the design's synthetic heavy-user corpus and `test/usage-bench.ts` measures a pass on it; the figures are in the build PR.
 
 ## Measured on the author's Mac (counts and times only)
 

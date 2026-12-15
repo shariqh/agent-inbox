@@ -1320,9 +1320,16 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     c.header('Cache-Control', 'no-store')
     const body = chatsResponse(chats.read(), { all: all === '1', claudeDays: chats.claudeDays(), sessionFor: chatSession })
     if (withUsage !== '1') return c.json(body)
-    // #693: one counting pass (at most 512 MiB or 5 s), then each Claude Code chat's tokens; Copilot's come later
+    // #693: one counting pass (at most 512 MiB or 5 s), then each Claude Code chat's tokens; Copilot's come later.
+    // A chat the counter has no transcript for (gone since the index read it) carries no usage.
     await usage.pass()
-    return c.json({ ...body, chats: body.chats.map((chat) => (chat.tool === 'claude' ? { ...chat, usage: usage.chat(chat.id) ?? { state: 'counting' } } : chat)) })
+    return c.json({
+      ...body,
+      chats: body.chats.map((chat) => {
+        const counted = chat.tool === 'claude' ? usage.chat(chat.id) : null
+        return counted ? { ...chat, usage: counted } : chat
+      }),
+    })
   })
 
   // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the

@@ -49,7 +49,7 @@ describe('#chats deep link (#586 PR 2)', () => {
     const reads = await boot()
     expect(shown()).toBe(true)
     expect(document.getElementById('pageTitle')?.textContent).toBe('Find')
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
     expect(document.querySelectorAll('#findList > .find-row[data-find-type="chat"]')).toHaveLength(1)
     expect(document.activeElement).toBe(document.getElementById('findQuery'))
 
@@ -75,6 +75,6 @@ describe('#chats deep link (#586 PR 2)', () => {
     // the note's row, under the chip that holds it (All, here), not Chats
     expect(document.querySelector(`#findList > [data-find-key="item:${id}"]`)).not.toBeNull()
     // step B: entering Find reads the chat list under its 60-second rule, whatever the chip
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
   })
 })

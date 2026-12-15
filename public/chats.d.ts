@@ -17,6 +17,8 @@ export interface Chat {
   hidden: string[]
   /** Jump to session (#586): the session card of the process that holds a live chat; absent when there is none */
   session?: string
+  /** #693: a Claude Code chat's tokens, when the read asked for them */
+  usage?: import('./usage.js').ChatUsage
 }
 
 export interface ChatCounts { total: number; hidden: number; claude: number; copilot: number; live: number }
@@ -32,7 +34,7 @@ export interface ChatFilter { query: string; tool: 'all' | ChatTool; project: st
 
 export const CHATS_HASH: '#chats'
 export function isChatsHash(hash: unknown): boolean
-export function chatsUrl(all: boolean): string
+export function chatsUrl(all: boolean, usage?: boolean): string
 export function readChatsBody(body: unknown): ChatsBody | null
 export function sortChats(chats: readonly Chat[]): Chat[]
 export function inferHome(chats: readonly Pick<Chat, 'cwd'>[]): string | null

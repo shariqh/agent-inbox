@@ -29,6 +29,12 @@ export interface ChatsViewDeps {
   changed?: (change: { passive: boolean; reset: boolean }) => void
   /** a note arrived for this chat (`<tool>:<id>`): its row opens so the note is seen */
   reveal?: (key: string) => void
+  /** #693: Settings' "Count tokens in chats" */
+  countTokens?: () => boolean
+  /** #693: the panel's Settings link */
+  openSettings?: () => void
+  /** #693: whether Find shows chats now, so an unfinished count is read again only then */
+  visible?: () => boolean
 }
 
 export interface ChatsView {
@@ -45,6 +51,7 @@ export interface ChatsView {
   /** The foot after the list: a failed or unfinished chats read when `show`; the retention note when `note`. */
   paintFoot(root: HTMLElement, show: boolean, opts?: { note?: boolean }): void
   state(): string
+  countingChanged(): void
 }
 
 export function installChatsView(deps: ChatsViewDeps): ChatsView

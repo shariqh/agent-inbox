@@ -519,9 +519,14 @@ describe('with the switch off, Find draws and reads exactly what phase 1 did (§
   // the Chats line and every chat row, open. Step B: the capture is Find's (the Chats page is gone);
   // the exact local time follows the machine's time zone, and a row's DOM id its order of first paint
   const captured = () => [document.getElementById('findChats')!.outerHTML, document.getElementById('findList')!.outerHTML].join('\n')
+  // #693's token counts are drawn and read by their own rule (test/dom/chats-usage.test.ts): the usage panel, a
+  // chat's Tokens fact (hidden for these chats, which carry no usage), the panel's read and ?usage=1 are left out
   const portable = (html: string) => html
     .replace(/(<dd class="chats-active"[^>]*>)[^<]*(<\/dd>)/g, '$1…$2')
     .replace(/find-row-\d+/g, 'find-row-#')
+    .replace(/<section class="chats-usage"[\s\S]*?<\/section>/g, '')
+    .replace(/<dt[^>]*>Tokens<\/dt><dd class="chats-tokens"[^>]*><span class="chats-tokens-text"><\/span><dl class="chats-tokens-split"[^>]*><\/dl><\/dd>/g, '')
+  const phase1Reads = (reads: string[]) => reads.filter((u) => !u.startsWith('/api/version') && u !== '/api/usage').map((u) => u.replace(/[?&]usage=1$/, ''))
 
   it.each([
     ['in a browser', null, false],
@@ -537,10 +542,10 @@ describe('with the switch off, Find draws and reads exactly what phase 1 did (§
     const file = withResume ? 'with-resume.html' : 'browser.html'
     if (process.env['WRITE_CHATS_CAPTURE'] === '1') {
       writeFileSync(resolve(process.cwd(), 'test/fixtures/chats-phase1', file), portable(captured()))
-      writeFileSync(resolve(process.cwd(), 'test/fixtures/chats-phase1', 'reads.json'), `${JSON.stringify(reads.filter((u) => !u.startsWith('/api/version')), null, 1)}\n`)
+      writeFileSync(resolve(process.cwd(), 'test/fixtures/chats-phase1', 'reads.json'), `${JSON.stringify(phase1Reads(reads), null, 1)}\n`)
     }
     expect(portable(captured())).toBe(fixtureFile(file))
-    expect(reads.filter((u) => !u.startsWith('/api/version'))).toEqual(JSON.parse(fixtureFile('reads.json')))
+    expect(phase1Reads(reads)).toEqual(JSON.parse(fixtureFile('reads.json')))
     expect(reads.filter((u) => u.includes('/api/launch'))).toEqual([])
     // and a later tick that paints Find changes nothing either: no launch is read or drawn
     const before = reads.length

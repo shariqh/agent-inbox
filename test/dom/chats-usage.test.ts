@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+// #693 release 1: token counts in Find's Chats list. A Claude Code chat's Tokens fact, the usage panel at the top of
+// the Chats line with the model servers' runs, the re-read of an unfinished count, and Settings' "Count tokens in
+// chats", which turns all of it off. The real routes run over a fake chat index and a fake counter. Synthetic only.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import type { ChatEntry, ChatIndex } from '../../src/chat-index.js'
+import type { ChatUsage, ChatUsageCounter, ClaudeUsageSummary } from '../../src/chat-usage.js'
+import type { MeshAgents } from '../../src/mesh-agents.js'
+import { bootApp, chatRowFor, click, freshDb, openChatRow, openFindChats, settle, T0, useDomTest } from './harness.js'
+
+useDomTest()
+
+let db: Database.Database | null = null
+afterEach(() => {
+  db?.close()
+  db = null
+})
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const ago = (minutes: number) => new Date(T0 - minutes * 60_000).toISOString()
+const entry = (n: number, over: Partial<ChatEntry> = {}): ChatEntry => ({
+  id: uuid(n), tool: 'claude', title: `Chat ${n}`, titleAuto: false, project: 'garden', cwd: '/Users/tester/dev/garden', branch: 'main',
+  createdAt: ago(600), lastActiveAt: ago(n * 60), live: false, pr: null, hidden: [], ...over,
+})
+const COUNTED: ChatUsage = {
+  state: 'counted', readAt: ago(2), in: 1_234_567, out: 48_000, input: 3_100, cacheWrite: 210_000, cacheRead: 990_000, subagentsIn: 310_000, subagentsOut: 12_000,
+}
+const SUMMARY: ClaudeUsageSummary = {
+  today: { in: 14_000_000, out: 160_000 }, week: { in: 182_000_000, out: 1_400_000 }, chats: 41, counting: false, uncounted: 0, readAt: ago(1),
+}
+
+function fakeCounter(state: { chat: (id: string) => ChatUsage | null; summary: ClaudeUsageSummary }): ChatUsageCounter & { passes: number } {
+  const c = {
+    passes: 0,
+    pass: async () => {
+      c.passes++
+      return { files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }
+    },
+    chat: (id: string) => state.chat(id),
+    summary: () => state.summary,
+    work: () => ({ passes: c.passes, filesRead: 0, bytesRead: 0 }),
+    counts: () => { throw new Error('not used') },
+  }
+  return c
+}
+
+const mesh = (agents: Array<{ name: string; runs: number; tokens: number }>): MeshAgents => ({
+  version: () => undefined,
+  body: () => ({ on: false, agents: [] }),
+  trigger: async () => true,
+  runs: () => undefined,
+  usage: () => ({ on: true, agents }),
+})
+
+async function boot(opts: { chat?: (id: string) => ChatUsage | null; summary?: ClaudeUsageSummary; models?: Array<{ name: string; runs: number; tokens: number }> } = {}) {
+  db = freshDb()
+  const state = { chat: opts.chat ?? ((id: string) => (id === uuid(1) ? COUNTED : null)), summary: opts.summary ?? SUMMARY }
+  const counter = fakeCounter(state)
+  const chatIndex: ChatIndex = {
+    read: () => ({ chats: [entry(1), entry(2, { tool: 'copilot', title: 'Copilot chat' })], truncated: false, work: { filesRead: 0, bytesRead: 0 } }),
+    readCopilot: () => null,
+    claudeDays: () => 30,
+  }
+  const reads: string[] = []
+  await bootApp(db, {
+    viewer: { chatIndex, chatUsage: counter, ...(opts.models ? { mesh: mesh(opts.models) } : {}) },
+    interceptFetch: async (input, _init, next) => {
+      const url = String(input)
+      if (url.startsWith('/api/chats') || url.startsWith('/api/usage')) reads.push(url)
+      return await next()
+    },
+  })
+  return { reads, state, counter }
+}
+
+const panel = () => document.querySelector<HTMLElement>('#findChats .chats-usage')
+const parts = (sel: string) => [...(panel()?.querySelectorAll<HTMLElement>(`${sel} .chats-usage-part`) ?? [])].map((el) => el.textContent)
+const shown = (el: Element | null | undefined) => Boolean(el) && !(el as HTMLElement).hidden && !(el as HTMLElement).closest('[hidden]')
+
+describe('token counts in Find\'s Chats list (#693)', () => {
+  it('reads the chats with their tokens and the panel, and draws the panel at the top of the Chats line', async () => {
+    const { reads } = await boot({ models: [{ name: 'unslop', runs: 38, tokens: 410_000 }, { name: 'unslop-code', runs: 1, tokens: 95_000 }] })
+    await openFindChats()
+    expect(reads.sort()).toEqual(['/api/chats?usage=1', '/api/usage'])
+    const p = panel()!
+    expect(shown(p)).toBe(true)
+    expect(p.parentElement!.firstElementChild).toBe(p)
+    expect(p.querySelector('.chats-usage-title')!.textContent).toBe('Usage on this Mac')
+    expect(p.querySelector('.chats-usage-ago')!.textContent).toBe('read 1 min ago')
+    expect(p.querySelector('.chats-usage-refresh')!.textContent).toBe('Refresh')
+    expect(p.querySelector('.chats-usage-claude .chats-usage-label')!.textContent).toBe('Claude Code')
+    expect(parts('.chats-usage-claude')).toEqual(['today 14M in · 160k out (may be low)', '7 days 182M in · 1.4M out (may be low)', '41 chats'])
+    expect(p.querySelector('.chats-usage-plan')!.textContent).toBe('Plan limits: see /usage in Claude Code')
+    expect(p.querySelector('.chats-usage-models .chats-usage-label')!.textContent).toBe('Model servers')
+    expect(parts('.chats-usage-models')).toEqual(['7 days', 'unslop 38 runs · 410k tokens', 'unslop-code 1 run · 95k tokens'])
+    expect(shown(p.querySelector('.chats-usage-off'))).toBe(false)
+  })
+
+  it('has no model servers line when the mesh is off', async () => {
+    await boot()
+    await openFindChats()
+    expect(shown(panel()!.querySelector('.chats-usage-models'))).toBe(false)
+  })
+
+  it('gives an open Claude Code chat its Tokens fact with the split, the subagents\' part and the source; a Copilot chat none', async () => {
+    await boot()
+    await openFindChats()
+    const row = await openChatRow(`claude:${uuid(1)}`)
+    const tokens = row.querySelector<HTMLElement>('.chats-tokens')!
+    expect(shown(tokens)).toBe(true)
+    expect(tokens.previousElementSibling!.textContent).toBe('Tokens')
+    expect(tokens.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out (may be low)')
+    const split = [...tokens.querySelectorAll('.chats-tokens-split > *')].map((el) => el.textContent)
+    expect(split).toEqual(['input', '3.1k', 'cache write', '210k', 'cache read', '990k', 'of which subagents', '310k in · 12k out', 'Source', 'Claude Code transcript, read 2 min ago'])
+    const copilot = await openChatRow(`copilot:${uuid(2)}`)
+    expect(shown(copilot.querySelector('.chats-tokens'))).toBe(false)
+  })
+
+  it('says counting… and reads again while Find shows chats, until the count is done; not counted stays', async () => {
+    let usage: ChatUsage = { state: 'counting' }
+    const { reads, state } = await boot({ chat: (id) => (id === uuid(1) ? usage : null), summary: { ...SUMMARY, counting: true } })
+    await openFindChats()
+    const row = await openChatRow(`claude:${uuid(1)}`)
+    expect(row.querySelector('.chats-tokens-text')!.textContent).toBe('counting…')
+    expect(shown(row.querySelector('.chats-tokens-split'))).toBe(false)
+    expect(parts('.chats-usage-claude')).toContain('counting…')
+    const before = reads.length
+    usage = COUNTED
+    state.summary = SUMMARY
+    await vi.advanceTimersByTimeAsync(2000)
+    await settle()
+    expect(reads.length - before).toBe(2)
+    expect(chatRowFor(`claude:${uuid(1)}`)!.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out (may be low)')
+    expect(parts('.chats-usage-claude')).not.toContain('counting…')
+    // nothing is unfinished now: no more reads
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(reads.length - before).toBe(2)
+  })
+
+  it('reads an unfinished count again only while Find shows chats', async () => {
+    const { reads } = await boot({ chat: () => ({ state: 'counting' }) })
+    await openFindChats()
+    const before = reads.length
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(reads.length).toBe(before)
+  })
+
+  it('says not counted for a chat whose records did not read as expected', async () => {
+    await boot({ chat: () => ({ state: 'uncounted' }), summary: { ...SUMMARY, uncounted: 1 } })
+    await openFindChats()
+    const row = await openChatRow(`claude:${uuid(1)}`)
+    expect(row.querySelector('.chats-tokens-text')!.textContent).toBe('not counted')
+    expect(parts('.chats-usage-claude')).toContain('1 not counted')
+  })
+
+  it('with Settings\' "Count tokens in chats" off, nothing counts and the panel says so, with a way to Settings', async () => {
+    localStorage.setItem('agent-inbox-count-tokens', 'false')
+    const { reads, counter } = await boot()
+    await openFindChats()
+    expect(reads).toEqual(['/api/chats'])
+    expect(counter.passes).toBe(0)
+    const p = panel()!
+    expect(shown(p)).toBe(true)
+    expect(shown(p.querySelector('.chats-usage-head'))).toBe(false)
+    expect(shown(p.querySelector('.chats-usage-claude'))).toBe(false)
+    expect(p.querySelector('.chats-usage-off')!.textContent).toBe('Token counting is off · Settings')
+    const row = await openChatRow(`claude:${uuid(1)}`)
+    expect(shown(row.querySelector('.chats-tokens'))).toBe(false)
+
+    click(p.querySelector('.chats-usage-settings'))
+    await settle()
+    const toggle = document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!
+    expect(toggle.closest('label')!.textContent).toContain('Count tokens in chats')
+    expect(toggle.checked).toBe(false)
+    click(toggle)
+    expect(localStorage.getItem('agent-inbox-count-tokens')).toBe('true')
+    await openFindChats()
+    expect(reads.slice(1).sort()).toEqual(['/api/chats?usage=1', '/api/usage'])
+    expect(counter.passes).toBeGreaterThan(0)
+    expect(shown(panel()!.querySelector('.chats-usage-off'))).toBe(false)
+  })
+
+  it('is on by default in Settings, and the panel\'s Refresh reads both again', async () => {
+    const { reads } = await boot()
+    await openFindChats()
+    const before = reads.length
+    click(panel()!.querySelector('.chats-usage-refresh'))
+    await settle()
+    expect(reads.slice(before).sort()).toEqual(['/api/chats?usage=1', '/api/usage'])
+    click(document.getElementById('gear'))
+    await settle()
+    expect(document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!.checked).toBe(true)
+  })
+})

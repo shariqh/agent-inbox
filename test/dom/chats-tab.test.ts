@@ -125,7 +125,7 @@ describe('Chats in Find (#586 PR 2; UX pass, slice 4, step B)', () => {
     await pollTick()
     expect(reads).toEqual([])
     await openChats()
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
     await pollTick()
     await pollTick()
     await pollTick()
@@ -220,7 +220,7 @@ describe('Chats in Find (#586 PR 2; UX pass, slice 4, step B)', () => {
     const toggle = q<HTMLInputElement>('.chats-all input[role="switch"]')!
     click(toggle)
     await settle()
-    expect(reads.at(-1)).toBe('/api/chats?all=1')
+    expect(reads.at(-1)).toBe('/api/chats?all=1&usage=1')
     expect(keys()).toHaveLength(8)
     const reasons = async (n: number, tool = 'claude') => {
       await openRow(n, tool)
@@ -235,7 +235,7 @@ describe('Chats in Find (#586 PR 2; UX pass, slice 4, step B)', () => {
     expect(q('.chats-all-label')?.textContent).toBe('Show all (3 hidden)')
     click(q('.chats-all input'))
     await settle()
-    expect(reads.at(-1)).toBe('/api/chats')
+    expect(reads.at(-1)).toBe('/api/chats?usage=1')
     expect(keys()).toHaveLength(5)
   })
 
@@ -431,7 +431,7 @@ describe('Chats in Find (#586 PR 2; UX pass, slice 4, step B)', () => {
     const held: Array<() => void> = []
     await boot({
       intercept: async (input, _init, next) => {
-        if (String(input) === '/api/chats') await new Promise<void>((resolve) => { held.push(resolve) })
+        if (String(input) === '/api/chats?usage=1') await new Promise<void>((resolve) => { held.push(resolve) })
         return await next()
       },
     })

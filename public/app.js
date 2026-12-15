@@ -39,6 +39,7 @@ import {
 } from '/messages.js'
 import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
+import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import { isChatsHash } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
 import { renderStructuredText } from '/structured-text.js'
@@ -923,6 +924,10 @@ const chatsView = installChatsView({
   // since the last poll is read once before the answer is no.
   jump: async (session) => jumpToSession(session) || (await reloadAndPaint(), jumpToSession(session)),
   rowEl: (key) => document.querySelector(`#findList > [data-find-key="${CSS.escape(`chat:${key}`)}"]`),
+  // #693: Settings' "Count tokens in chats"; an unfinished count is read again only while Find shows chats
+  countTokens: () => countTokensOn(localStorage),
+  openSettings: () => openSettingsGroup('general'),
+  visible: () => !document.getElementById('find').hidden && (findChip === 'chats' || findChip === 'all'),
   changed: (change) => chatsChanged(change),
   // a note for an action pressed on a collapsed row opens it, after the person's own press
   // The row is open the next time it is listed; it is kept in place only when it is drawn now, so
@@ -13922,6 +13927,25 @@ function initCopyOnSelect() {
   copyOnSelect = createCopyOnSelect({ storage: localStorage })
 }
 
+// #693: on by default; off, nothing counts tokens and the usage panel says so
+function renderTokenSettings(host) {
+  const input = document.createElement('input')
+  input.className = 'count-tokens-toggle'
+  const row = switchRow(document, { label: COUNT_TOKENS_LABEL, input })
+  row.classList.add('count-tokens-settings')
+  input.checked = countTokensOn(localStorage)
+  input.addEventListener('change', () => {
+    try {
+      localStorage.setItem(COUNT_TOKENS_KEY, String(input.checked))
+    } catch {
+      input.checked = countTokensOn(localStorage)
+      return
+    }
+    chatsView.countingChanged()
+  })
+  host.appendChild(row)
+}
+
 function renderCopySettings(host) {
   if (!copyOnSelect) return
   const input = document.createElement('input')
@@ -14353,6 +14377,7 @@ async function renderSetup() {
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
   renderCopySettings(pane('general'))
+  renderTokenSettings(pane('general'))
   renderSortSettings(pane('inbox'))
   renderLaterSettings(pane('inbox'))
   renderPlanSettings(pane('inbox'))

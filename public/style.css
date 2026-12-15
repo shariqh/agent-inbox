@@ -2318,6 +2318,29 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-resume-note:empty { display: none; }
 .chats-copy:focus-visible, .chats-resume:focus-visible, .chats-continue:focus-visible, .chats-show:focus-visible, .chats-jump:focus-visible, .sp-chat-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 .chats-here { margin-left: var(--sp-1); color: var(--app-agent); font-size: var(--fs-meta); white-space: nowrap; }
+/* #693: an open Claude Code chat's Tokens fact: "in · out" on its line, then the split, the subagents' part and the
+   source, quieter and indented under it */
+.chats-tokens-text { font-variant-numeric: tabular-nums; }
+.chats-tokens-split { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--sp-3); margin: var(--sp-1) 0 0 var(--sp-3); color: var(--app-muted); font-size: var(--fs-meta); }
+.chats-tokens-split dt { font-weight: 400; }
+.chats-tokens-split dd { margin: 0; font-variant-numeric: tabular-nums; }
+.chats-tokens-split[hidden] { display: none; }
+/* #693: the usage panel at the top of Find's Chats list: a head (title, when it was read, Refresh), then one line
+   per source with its label in a fixed column; or, with counting off, the line that says so */
+.chats-usage { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); font-size: var(--fs-meta); }
+.chats-usage[hidden], .chats-usage > [hidden] { display: none; }
+.chats-usage-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.chats-usage-title { margin: 0; font-size: var(--fs-meta); font-weight: 650; }
+.chats-usage-ago { margin-left: auto; color: var(--app-muted); }
+.chats-usage .header-toggle { padding: var(--sp-1) var(--sp-2); border-color: transparent; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.chats-usage-refresh[aria-disabled="true"] { opacity: .45; cursor: default; }
+.chats-usage-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: var(--sp-3); align-items: baseline; }
+.chats-usage-label { color: var(--app-muted); font-weight: 600; }
+.chats-usage-values { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-variant-numeric: tabular-nums; }
+.chats-usage-plan { margin: 0 0 0 calc(7.5em + var(--sp-3)); color: var(--app-muted); }
+.chats-usage-off { margin: 0; color: var(--app-muted); }
+.chats-usage-settings { padding: 0; border: 0; background: none; color: var(--app-link); font: inherit; text-decoration: underline; cursor: pointer; }
+.chats-usage-settings:focus-visible, .chats-usage-refresh:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 /* the Continue in Agent Inbox dialog's chat: its title and folder, as text */
 .launch-chat-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; }
 .launch-chat-facts dt { color: var(--app-muted); font-weight: 600; }

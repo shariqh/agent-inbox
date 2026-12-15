@@ -79,13 +79,13 @@ install DEBs with `sudo apt install ./agent-inbox_X.Y.Z_ARCH.deb`. The complete
 no-FUSE AppImage fallback, supported distribution floor, package lifecycle, and macOS
 trust checks are in the [installation guide](docs/INSTALL.md).
 
-On first launch, open **Setup**, choose GitHub Copilot CLI, Claude Code, or both, and
-select **Install now**. Setup verifies and installs the bundled runtime, registers the MCP
-server, and adds the reporting instructions. Start a fresh agent session afterward.
-After an app update, Setup's **Agents** section shows which build each host's agents
-are registered to run; **Update agents** moves the ones Setup manages to the new
-runtime (after a downgrade, **Match agents** moves them back to the app's runtime) and
-says which running sessions still need a restart. See
+On first launch, open **Settings → Agents** and press **Set up agents**. It sets up Claude
+Code and GitHub Copilot CLI (and OpenCode, when it is installed): it verifies and installs
+the bundled runtime, registers the MCP server, and adds the reporting instructions. Start
+a fresh agent session afterward. After an app update, Settings' **Agents** section shows
+which build each host's agents are registered to run; **Update agents** moves the ones
+Setup manages to the new runtime (after a downgrade, **Match agents** moves them back to
+the app's runtime) and says which running sessions still need a restart. See
 [After an app update](docs/INSTALL.md#after-an-app-update).
 
 If no public release is listed yet, or if you want to develop Agent Inbox, use the
@@ -126,9 +126,9 @@ npm run electron
 ```
 
 The Electron app starts or safely reuses the local viewer and opens the desktop
-workspace. Its **Setup** panel can also run the same audited host installer. A source
-build uses port 4392 unless `AGENT_INBOX_PORT` is set, so it runs beside the installed
-app (port 4319) instead of taking its port.
+workspace. Its **Settings → Agents** section can also run the same audited host
+installer. A source build uses port 4392 unless `AGENT_INBOX_PORT` is set, so it runs
+beside the installed app (port 4319) instead of taking its port.
 
 To package a standalone local development app on an Apple silicon Mac:
 

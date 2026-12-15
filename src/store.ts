@@ -766,6 +766,9 @@ function runMigrations(db: Database.Database): void {
   // running the old code. Both fall back to `started_at`, so a fresh connection
   // is never born cold and a days-old legacy claim is.
   ensureColumn(db, 'activity', 'last_call_at', 'TEXT')
+  // issue #724 — until when a status call that listed a running child holds the
+  // claim past the normal cold cutoff. NULL when it listed none.
+  ensureColumn(db, 'activity', 'claim_hold_until', 'TEXT')
   // issue #197 — the Agent Inbox build the session's MCP server runs, and
   // whether it runs from an installed agent runtime or a checkout, written by
   // that server's own presence and status writes. NULL on legacy rows and on
@@ -4075,6 +4078,8 @@ export interface Activity {
   updated_at: string
   /** last REAL MCP call (issue #45). NULL until this session makes one. */
   last_call_at: string | null
+  /** Issue #724 — until when the claim holds past its last call, because the last status call listed a running child. Present only while it holds. */
+  claim_until?: string
   /** The Agent Inbox build the session's MCP server runs (issue #197). NULL when unknown. */
   server_version: string | null
   /** Where that server runs from: 'runtime' or 'checkout' (issue #197). NULL when unknown. */
@@ -4197,14 +4202,15 @@ export interface ActivityUpdate {
 const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
   const now = new Date().toISOString()
   const nowMs = Date.now()
+  const holdUntil = a.claim === false || a.idle ? null : claimHoldUntil(db, a, nowMs)
   // One statement, two modes. Registration can create idle presence but can
   // neither replace a live claim nor write its historical caption.
   db.prepare(
-    `INSERT INTO activity (session, project, stream, agent, doing, last_doing, detail, children, idle, started_at, updated_at, server_version, server_source, host_pid, server_pid, receives_messages, push_wake, machine, pane, host_session)
+    `INSERT INTO activity (session, project, stream, agent, doing, last_doing, detail, children, idle, claim_hold_until, started_at, updated_at, server_version, server_source, host_pid, server_pid, receives_messages, push_wake, machine, pane, host_session)
      VALUES (
        @session, @project, @stream, @agent, @doing,
        CASE WHEN @claim = 1 AND @idle = 0 AND @doing <> '' AND @doing <> 'open' THEN @doing ELSE '' END,
-       @detail, @children, @idle, @now, @now, @server_version, @server_source, @host_pid, @server_pid, @receives_messages, @push_wake, @machine, @pane, @host_session
+       @detail, @children, @idle, @hold_until, @now, @now, @server_version, @server_source, @host_pid, @server_pid, @receives_messages, @push_wake, @machine, @pane, @host_session
      )
      ON CONFLICT(session) DO UPDATE SET
        project = @project, stream = @stream, agent = @agent,
@@ -4216,6 +4222,7 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
        detail   = CASE WHEN @claim = 1 THEN COALESCE(NULLIF(@detail, ''), detail) ELSE detail END,
        children = CASE WHEN @claim = 1 THEN COALESCE(@children, children) ELSE children END,
        idle     = CASE WHEN @claim = 1 THEN @idle ELSE idle END,
+       claim_hold_until = CASE WHEN @claim = 1 THEN @hold_until ELSE claim_hold_until END,
        server_version = COALESCE(@server_version, server_version),
        server_source  = COALESCE(@server_source, server_source),
        host_pid   = COALESCE(@host_pid, host_pid),
@@ -4235,6 +4242,7 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
     detail: a.detail ?? '',
     children: a.children ? JSON.stringify(a.children) : null,
     idle: a.idle ? 1 : 0,
+    hold_until: holdUntil,
     claim: a.claim === false ? 0 : 1,
     server_version: a.server_version ?? null,
     server_source: a.server_source ?? null,
@@ -4348,6 +4356,38 @@ export const CLAIM_COLD_MS = 30 * 60000
 
 const claimCutoff = (nowMs: number): string => new Date(nowMs - CLAIM_COLD_MS).toISOString()
 
+// ── issue #724: a claim that lists a running child is waiting, not idle ──────
+//
+// A coordinator that fans out to subagents or CI then waits makes no call of its
+// own for as long as they run, so the 30-minute cutoff cleared a claim whose
+// listed children were still working. A `status` call whose resulting children
+// include a running one holds the claim until this long after that call; the
+// session ending, `done`, or a later status call listing none ends the hold at
+// once, and the normal cutoff applies from then on.
+export const CLAIM_HOLD_MS = 3 * 60 * 60000
+
+// `state` is free text the agent chooses; only these read as over. No state, or
+// any other word (running, in progress, waiting), is a child still working.
+const CHILD_OVER = /^(done|finished|complete|completed|failed|failure|error|errored|stopped|cancelled|canceled|killed|aborted|exited|ended|succeeded|success|merged|passed|shipped|resolved|closed|skipped)\b/i
+
+export function childIsRunning(child: ActivityChild): boolean {
+  return !CHILD_OVER.test((child.state ?? '').trim())
+}
+
+function claimHoldUntil(db: Database.Database, a: ActivityUpdate, nowMs: number): string | null {
+  const children = a.children ?? parseChildren(
+    (db.prepare(`SELECT children FROM activity WHERE session = ? AND ended_at IS NULL`).pluck().get(a.session) as string | null | undefined) ?? null)
+  return children.some(childIsRunning) ? new Date(nowMs + CLAIM_HOLD_MS).toISOString() : null
+}
+
+function parseChildren(text: string | null): ActivityChild[] {
+  try { return text ? (JSON.parse(text) as ActivityChild[]) : [] } catch { return [] }
+}
+
+// A claim has lapsed when its last real call is past the cutoff and no hold
+// (#724) reaches now. Binds @cold and @now.
+const LAPSED = `(COALESCE(last_call_at, started_at) < @cold AND COALESCE(claim_hold_until, '') < @now)`
+
 // How long a presence row outlives its last liveness tick (5 minutes apart):
 // past this, its server crashed rather than went quiet.
 const PRESENCE_STALE_MINUTES = 15
@@ -4375,10 +4415,11 @@ export function recordActivityCall(db: Database.Database, session: string): void
     const trace = countCall(prior?.call_minute ?? null, prior?.call_counts ?? null, Math.floor(nowMs / 60000))
     db.prepare(
       `UPDATE activity SET
-         doing    = CASE WHEN COALESCE(last_call_at, started_at) < @cold THEN 'open' ELSE doing END,
-         detail   = CASE WHEN COALESCE(last_call_at, started_at) < @cold THEN ''     ELSE detail END,
-         children = CASE WHEN COALESCE(last_call_at, started_at) < @cold THEN NULL   ELSE children END,
-         idle     = CASE WHEN COALESCE(last_call_at, started_at) < @cold THEN 1      ELSE idle END,
+         doing    = CASE WHEN ${LAPSED} THEN 'open' ELSE doing END,
+         detail   = CASE WHEN ${LAPSED} THEN ''     ELSE detail END,
+         children = CASE WHEN ${LAPSED} THEN NULL   ELSE children END,
+         idle     = CASE WHEN ${LAPSED} THEN 1      ELSE idle END,
+         claim_hold_until = CASE WHEN ${LAPSED} THEN NULL ELSE claim_hold_until END,
          last_call_at = @now,
          call_minute = @minute, call_counts = @counts,
          updated_at = @now
@@ -4440,13 +4481,14 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
   const now = Date.now()
   const cutoff = new Date(now - (opts.staleMinutes ?? PRESENCE_STALE_MINUTES) * 60000).toISOString()
   const cold = claimCutoff(now)
+  const nowIso = new Date(now).toISOString()
   // #411: the lease a message-capable Claude hook watch holds for this
   // session's Claude Code process (`m1:` marks it; older hooks claim the same
   // key without it). #477: or a Copilot message watcher's lease for this
   // session. Each key is unique, so the joins add no row.
   const rows = db
     .prepare(`SELECT a.session, a.project, a.stream, a.agent, a.doing, a.last_doing, a.detail, a.children, a.idle, a.started_at, a.updated_at,
-                     a.last_call_at, a.server_version, a.server_source, a.call_minute, a.call_counts, a.receives_messages, a.push_wake,
+                     a.last_call_at, a.claim_hold_until, a.server_version, a.server_source, a.call_minute, a.call_counts, a.receives_messages, a.push_wake,
                      a.host_turn_at, a.host_idle_at, a.host_tool_at, a.machine, a.desk, a.pane, a.remote_session, a.host_session,
                      (w.claim_key IS NOT NULL OR c.claim_key IS NOT NULL) AS wakes, (d.claim_key IS NOT NULL) AS driven,
                      substr(d.token, 1, 36) AS driven_launch, t.token AS turn_token, t.claimed_at AS turn_since
@@ -4462,7 +4504,7 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
                 ON d.claim_key IS NOT NULL AND t.claim_key = 'driver-turn:' || substr(d.token, 1, 36)
               WHERE a.ended_at IS NULL AND a.updated_at >= ?${scopeClause('a.project', opts.projects)}`)
     .all(new Date(now - WAKE_LEASE_MS).toISOString(), freshLeaseCutoff(now), freshLeaseCutoff(now), cutoff, ...scopeParam(opts.projects)) as Array<Omit<Activity, 'children' | 'idle' | 'receives_messages' | 'push_wake' | 'wakes' | 'driven' | 'driven_launch' | 'driven_turn' | 'host_turn_at' | 'host_idle_at' | 'host_tool_at' | 'machine' | 'desk' | 'pane' | 'remote_session' | 'host_session'> & {
-      children: string | null; idle: number; call_minute: number | null; call_counts: string | null; receives_messages: number | null; push_wake: number | null
+      children: string | null; idle: number; claim_hold_until: string | null; call_minute: number | null; call_counts: string | null; receives_messages: number | null; push_wake: number | null
       host_turn_at: string | null; host_idle_at: string | null; host_tool_at: string | null
       machine: string | null; desk: string | null; pane: string | null; remote_session: string | null; host_session: string | null
       wakes: number; driven: number; driven_launch: string | null; turn_token: string | null; turn_since: string | null
@@ -4472,8 +4514,9 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
   // public/attention.js classifies an item as "waiting" iff its session id is in
   // this list, so dropping the row would silently downgrade a live blocker. Only
   // the CLAIM decays.
-  const out = rows.map(({ call_minute, call_counts, receives_messages, push_wake, wakes, driven, driven_launch, turn_token, turn_since, host_turn_at, host_idle_at, host_tool_at, machine, desk, pane, remote_session, host_session, ...r }): Activity => {
-    const live = (r.last_call_at ?? r.started_at) >= cold
+  const out = rows.map(({ claim_hold_until, call_minute, call_counts, receives_messages, push_wake, wakes, driven, driven_launch, turn_token, turn_since, host_turn_at, host_idle_at, host_tool_at, machine, desk, pane, remote_session, host_session, ...r }): Activity => {
+    const held = claim_hold_until !== null && claim_hold_until > nowIso
+    const live = held || (r.last_call_at ?? r.started_at) >= cold
     // #306: the trace is served only while its newest minute is in the window
     const calls = call_minute !== null && nowMinute - call_minute < CALL_TRACE_MINUTES ? parseCallCounts(call_counts) : null
     return {
@@ -4482,6 +4525,7 @@ export function listActivity(db: Database.Database, opts: { staleMinutes?: numbe
       doing: live ? r.doing : 'open',
       detail: live ? r.detail : '',
       children: live && r.children ? (JSON.parse(r.children) as ActivityChild[]) : [],
+      ...(held ? { claim_until: claim_hold_until } : {}),
       ...(calls ? { calls, calls_at: call_minute! } : {}),
       ...(receives_messages === 1 ? { receives_messages: true as const } : {}),
       ...(host_turn_at ? { host_turn_at } : {}),

@@ -4239,6 +4239,8 @@ function listInputs() {
     ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     triageHeld,
+    // project colours are inline styles picked for the theme
+    renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
     agentsHome.state(),

@@ -12,7 +12,8 @@ import {
   endActivity, insertItem, recordActivityCall, replyItem, stopItemWatch, upsertActivity,
 } from '../../src/store.js'
 import {
-  advanceClock, bootApp, click, freshDb, pollTick, row, rowTitles, setViewport, settle, showInbox, useDomTest,
+  advanceClock, bootApp, click, freshDb, pollTick, row, rowTitles, setSystemDark, setViewport, settle, showInbox,
+  useDomTest,
 } from './harness.js'
 
 useDomTest()
@@ -136,5 +137,27 @@ describe('Home still rebuilds for what it shows (#747)', () => {
     endActivity(d, 'worker')
     await pollTick()
     expect(row(id)?.querySelector('.nrow-session')?.textContent).toBe('session ended')
+  })
+
+  it('repaints its project colours when the OS switches theme with no input', async () => {
+    const d = open()
+    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Colour me' })
+    await bootApp(d)
+    click(document.getElementById('gear'))
+    click(document.querySelector('input[name="theme-preference"][value="system"]'))
+    click(document.getElementById('gear'))
+    await settle()
+    await showInbox()
+    await pollTick()
+    await pollTick()
+    const dot = () => (row(id)?.querySelector('.pdot') as HTMLElement | null)?.style.background
+    const wash = () => row(id)?.style.getPropertyValue('--wash')
+    const light = [dot(), wash()]
+    expect(light[0]).toBeTruthy()
+    expect(light[1]).toBeTruthy()
+    setSystemDark(true)
+    await settle()
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect([dot(), wash()], 'rows kept the old theme’s project colours').not.toEqual(light)
   })
 })

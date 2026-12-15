@@ -1289,7 +1289,8 @@ async function load() {
       ],
     }
     applyProjectMutationIntents()
-    placeReloadView()
+    // a restored ask is newer than any deep-link hash the window still carries
+    if (placeReloadView()) bootFocusDone = true
     // #279: drafts restored at boot learn where they belong from the first data.
     placeRestoredDrafts()
     // An idle tick leaves the frame on screen alone (#298): nothing it shows
@@ -11812,8 +11813,11 @@ function awaitsArchivedRow(draft) {
 // #746: the reload a viewer restart makes keeps the open ask. Just before it, the
 // open row, its offsets and its open disclosures go to this tab's sessionStorage;
 // the reloaded page reads them once and reopens that ask with the first data, only
-// while it still waits on the person (in Needs you or Later). An ask answered,
-// resolved or removed meanwhile is not brought back, and nothing else is restored.
+// while it still waits on the person (in Needs you, the stale fold or Later). An
+// ask answered, resolved or removed meanwhile is not brought back, nor is a row in
+// the replied foot, which no longer waits on them; nothing else is restored. A
+// reopened ask wins over the #item/<id> deep link the window may still carry from
+// an earlier notification click, search jump or plan link.
 const RELOAD_VIEW_SESSION_KEY = 'agent-inbox-reload-view-v1'
 
 function saveReloadView() {
@@ -11872,14 +11876,16 @@ let reloadRowTop = null
 function placeReloadView() {
   const view = reloadView
   reloadView = null
-  if (!view || openRowId !== null) return
+  if (!view || openRowId !== null) return false
   const items = allItems(lastData.g)
   const nowMs = Date.now()
+  const live = liveSessionIds()
   const waiting = [
-    ...attentionEntries(items, lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? []),
+    ...attentionEntries(items, lastData.boards, nowMs, live, lastData.closed ?? []),
+    ...staleEntries(items, nowMs, live),
     ...laterEntries(items, lastData.boards, nowMs, closedSet()),
   ].some((entry) => needsEntryId(entry) === view.id)
-  if (!waiting) return
+  if (!waiting) return false
   selectedId = view.id
   setOpenRow(view.id, { resume: false })
   for (const key of view.open) openContexts.add(key)
@@ -11889,6 +11895,7 @@ function placeReloadView() {
   openRowCardScrollTop = view.card
   reloadRowTop = view.top
   noteOutsideChange()
+  return true
 }
 
 // Once, with the first data and before the first render reads a draft. It

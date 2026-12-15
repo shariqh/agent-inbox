@@ -51,8 +51,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   heartbeat, messages, requests, `items.session`, `boards.session`, `register` scope and message
   watcher lease. The row carries the opencode id as `activity.host_session` (nullable, written
   only on such rows, kept on omission, served by `listActivity` only while set). Every such row
-  records the same `host_pid`/`server_pid`; the liveness interval ticks every session the server has served
-  (still only `livenessTick`), and the process's exit ends each one. A call without a usable id
+  records the same `host_pid`/`server_pid`; the liveness interval ticks the process session and each
+  opencode session with a tool call in the last day (`HOST_SESSION_LIVE_MS`, still only `livenessTick`), so
+  a session that was closed ages out of the 15-minute presence window instead of staying listed for as long
+  as the server runs (#718); a call after a day of silence registers its row again (the day-old sweep may
+  have removed it); the process's exit ends every session the server has served. A call without a usable id
   uses the process session. For an opencode client that row registers on its first use, not at
   the handshake (it would be a card for the directory, not a session), and a row the 2-second
   fallback wrote before the handshake named the client is ended; that row, written before the

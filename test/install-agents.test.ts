@@ -4512,6 +4512,40 @@ echo $stamp
       expect(result.stderr).toContain(`backed up → ${join(dir, regular[0]!)}\n`)
     })
 
+    it('keeps only the newest copy: an earlier one, which may hold a rotated key, is removed when a later run changes the config', () => {
+      const f = pinned()
+      const dir = opencodeDir(f)
+      seed(opencodeFile(f), REAL_SHAPE)
+      expect(run(f, ['--apply', '--target', 'opencode']).code).toBe(0)
+      const [first] = backups(f)
+      expect(first).toBeDefined()
+      // copies from earlier builds, and files that merely look alike
+      writeFileSync(join(dir, 'opencode.json.bak.20260101000000.4242'), 'old key\n')
+      writeFileSync(join(dir, 'opencode.json.bak.20260101000000.AbC123'), 'older key\n')
+      writeFileSync(join(dir, 'opencode.json.bak.notes'), 'mine\n')
+      writeFileSync(join(dir, 'opencode.json.bak.2026.AbC123'), 'mine too\n')
+      writeFileSync(join(dir, 'opencode.jsonc.bak.20260101000000.AbC123'), 'another file\n')
+      symlinkSync(join(dir, 'opencode.json.bak.notes'), join(dir, 'opencode.json.bak.20260102000000.Link12'))
+      // a release update or --force: the config changes again
+      seed(opencodeFile(f), REAL_SHAPE)
+
+      const result = run(f, ['--apply', '--target', 'opencode', '--force'])
+
+      expect(result.code, result.err).toBe(0)
+      const copies = backups(f).filter((name) => /^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/.test(name) && lstatSync(join(dir, name)).isFile())
+      expect(copies).toHaveLength(1)
+      expect(copies).not.toContain(first)
+      expect(readFileSync(join(dir, copies[0]!), 'utf8')).toBe(REAL_SHAPE)
+      expect(readdirSync(dir).filter((name) => name.includes('.bak.')).sort()).toEqual([
+        'opencode.json.bak.2026.AbC123',
+        'opencode.json.bak.20260102000000.Link12',
+        'opencode.json.bak.notes',
+        copies[0],
+        'opencode.jsonc.bak.20260101000000.AbC123',
+      ].sort())
+      expect(result.err).toContain(`removed earlier copy → ${join(dir, first!)}\n`)
+    })
+
     it('is skipped with a warning when no private file can be made, and the run still succeeds', () => {
       const f = pinned()
       seed(opencodeFile(f), REAL_SHAPE, 0o644)

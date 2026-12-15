@@ -1,5 +1,5 @@
 // Issue #705 — which tool calls name an opencode session, and the Agent Inbox session id each gets.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { derivedSessionId, hostSessionOf, makeHostSessions, OPENCODE_SESSION_META } from '../src/host-session.js'
 
@@ -77,6 +77,42 @@ describe('makeHostSessions', () => {
     expect(map.get('ses_B').n).toBe(2)
     expect(made()).toBe(2)
     expect(map.ids()).toEqual([derivedSessionId(PROCESS, 'ses_A'), derivedSessionId(PROCESS, 'ses_B')])
+  })
+
+  describe('which sessions are recent', () => {
+    afterEach(() => { vi.useRealTimers() })
+    const DAY = 24 * 60 * 60_000
+
+    it('lists only the sessions used within the window, and says how long one was silent', () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(0)
+      const { map } = build()
+      map.get('ses_A')
+      map.get('ses_B')
+      vi.setSystemTime(DAY - 1)
+      map.get('ses_B')
+      expect(map.recentIds(DAY)).toEqual([derivedSessionId(PROCESS, 'ses_A'), derivedSessionId(PROCESS, 'ses_B')])
+      vi.setSystemTime(DAY)
+      expect(map.recentIds(DAY)).toEqual([derivedSessionId(PROCESS, 'ses_B')])
+      expect(map.quietFor('ses_A')).toBe(DAY)
+      expect(map.quietFor('ses_B')).toBe(1)
+      expect(map.quietFor('ses_never')).toBe(0)
+      // every id handed out stays in ids() for the exit
+      expect(map.ids()).toHaveLength(2)
+    })
+
+    it('counts a session as used when its entry was evicted, and again when it returns', () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(0)
+      const { map } = build(1)
+      map.get('ses_A')
+      map.get('ses_B')
+      expect(map.recentIds(DAY)).toEqual([derivedSessionId(PROCESS, 'ses_A'), derivedSessionId(PROCESS, 'ses_B')])
+      vi.setSystemTime(2 * DAY)
+      expect(map.recentIds(DAY)).toEqual([])
+      map.get('ses_A')
+      expect(map.recentIds(DAY)).toEqual([derivedSessionId(PROCESS, 'ses_A')])
+    })
   })
 
   it('never falls back past 256: it evicts the least recently used entry, and a returning session gets its id back', () => {

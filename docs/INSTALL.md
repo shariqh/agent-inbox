@@ -358,6 +358,12 @@ run prints the same line. `--target opencode` stops with the reason instead (exi
 what `--apply` would do with OpenCode's entry: merged, kept (already registered; `--force`
 replaces it), replaced, or removed.
 
+When a run changes `opencode.json`, it keeps one dated, owner-only copy beside it and removes the
+copies of earlier runs, since a config can hold provider keys and an old copy may hold one you have
+rotated. From a source checkout, `--uninstall`, and `--apply --force` with the default target, treat
+any `agent-inbox` entry in OpenCode's config as theirs: a hand-written one is replaced or removed as
+well, as the Claude and Copilot entries are. `--target claude` or `--target copilot` leaves OpenCode alone.
+
 MCP registration cannot itself inject instructions into a host: `mcp add` stores a
 transport command and arguments, while global prompts belong to each host. The installer
 is the explicit, auditable one-command equivalent—it performs both operations without

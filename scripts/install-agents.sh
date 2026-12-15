@@ -1994,6 +1994,12 @@ if [ -n "$OPENCODE_DONE" ]; then
         cat "$WORK/opencode.snapshot" > "$backup" && [ -f "$backup" ] && [ ! -L "$backup" ] &&
         [ "$(ls -ld "$backup" | cut -c1-10)" = "-rw-------" ] && opencode_refuse_acl "$backup"; then
       echo "backed up → $backup" >&2
+      # the config can hold provider keys, so earlier copies (a rotated key among them) do not pile up
+      for earlier in "$OPENCODE_FILE".bak.*; do
+        [ "$earlier" != "$backup" ] && [ -f "$earlier" ] && [ ! -L "$earlier" ] || continue
+        [[ "${earlier##*/}" =~ \.bak\.[0-9]{14}\.[A-Za-z0-9]+$ ]] || continue
+        if rm -f "$earlier"; then echo "removed earlier copy → $earlier" >&2; fi
+      done
     else
       [ -z "$backup" ] || rm -f "$backup"
       echo "install-agents: warning: could not make a private copy of the opencode config; no backup was written" >&2

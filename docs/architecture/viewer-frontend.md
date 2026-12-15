@@ -391,7 +391,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   reader who has stopped scrolling would keep the page on the old build for as long as
   the card stays open, and a time limit on that hold would lose the place anyway. Instead,
   just before the reload, `saveReloadView()` writes the open row's id, its four card
-  offsets and the row's viewport top to this tab's `sessionStorage`. The reloaded page
+  offsets, the row's viewport top and the card's open disclosures (Details sets the
+  card's height, so an offset means nothing without it) to this tab's `sessionStorage`. The reloaded page
   reads that once at boot, only on a verified reload (`isVerifiedReload()`), and removes
   it; `placeReloadView()` runs with the first data, before the drafts are placed, and
   reopens the ask only while it still waits on the person (attention or Later). An ask

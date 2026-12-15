@@ -99,6 +99,18 @@ describe('a viewer restart keeps the open ask', () => {
     expect(card(id)?.scrollTop).toBe(300)
   })
 
+  it('keeps the Details the reader opened, which the offset is measured against', async () => {
+    const { id } = await readerInAsk()
+    const details = () => card(id)?.querySelector<HTMLDetailsElement>('details.card-context') ?? null
+    details()!.open = true
+    details()!.dispatchEvent(new Event('toggle'))
+    await restartViewer()
+    await reloadedPage(db!)
+    await settle()
+    expect(details()?.open).toBe(true)
+    expect(card(id)?.scrollTop).toBe(300)
+  })
+
   it('keeps it across later polls of the restarted viewer', async () => {
     const { id } = await readerInAsk()
     await restartViewer()

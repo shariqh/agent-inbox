@@ -11810,10 +11810,10 @@ function awaitsArchivedRow(draft) {
 }
 
 // #746: the reload a viewer restart makes keeps the open ask. Just before it, the
-// open row and its offsets go to this tab's sessionStorage; the reloaded page
-// reads them once and reopens that ask with the first data, only while it still
-// waits on the person (in Needs you or Later). An ask answered, resolved or
-// removed meanwhile is not brought back, and nothing else is restored.
+// open row, its offsets and its open disclosures go to this tab's sessionStorage;
+// the reloaded page reads them once and reopens that ask with the first data, only
+// while it still waits on the person (in Needs you or Later). An ask answered,
+// resolved or removed meanwhile is not brought back, and nothing else is restored.
 const RELOAD_VIEW_SESSION_KEY = 'agent-inbox-reload-view-v1'
 
 function saveReloadView() {
@@ -11829,6 +11829,9 @@ function saveReloadView() {
     compose: openRowComposeScrollTop,
     card: openRowCardScrollTop,
     top: shown ? openRow.getBoundingClientRect().top : null,
+    // the open disclosures set the card's height, and so how far it can scroll
+    open: [...(openRow?.querySelectorAll('.nrow-card details[data-context-key][open]') ?? [])]
+      .map((details) => details.dataset.contextKey).filter(Boolean),
   }
   try {
     sessionStorage.setItem(RELOAD_VIEW_SESSION_KEY, JSON.stringify(view))
@@ -11857,6 +11860,7 @@ let reloadView = (() => {
       compose: offset(view.compose),
       card: offset(view.card),
       top: Number.isFinite(view.top) ? view.top : null,
+      open: Array.isArray(view.open) ? view.open.filter((key) => typeof key === 'string' && key).slice(0, 20) : [],
     }
   } catch {
     return null
@@ -11878,6 +11882,7 @@ function placeReloadView() {
   if (!waiting) return
   selectedId = view.id
   setOpenRow(view.id, { resume: false })
+  for (const key of view.open) openContexts.add(key)
   openRowScrollTop = view.scroll
   openRowHeadScrollTop = view.head
   openRowComposeScrollTop = view.compose

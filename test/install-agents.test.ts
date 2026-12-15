@@ -4512,38 +4512,55 @@ echo $stamp
       expect(result.stderr).toContain(`backed up → ${join(dir, regular[0]!)}\n`)
     })
 
-    it('keeps only the newest copy: an earlier one, which may hold a rotated key, is removed when a later run changes the config', () => {
+    it('keeps the oldest copy, the person\'s own, and the newest, and removes those between', () => {
       const f = pinned()
       const dir = opencodeDir(f)
-      seed(opencodeFile(f), REAL_SHAPE)
-      expect(run(f, ['--apply', '--target', 'opencode']).code).toBe(0)
-      const [first] = backups(f)
-      expect(first).toBeDefined()
-      // copies from earlier builds, and files that merely look alike
-      writeFileSync(join(dir, 'opencode.json.bak.20260101000000.4242'), 'old key\n')
-      writeFileSync(join(dir, 'opencode.json.bak.20260101000000.AbC123'), 'older key\n')
-      writeFileSync(join(dir, 'opencode.json.bak.notes'), 'mine\n')
-      writeFileSync(join(dir, 'opencode.json.bak.2026.AbC123'), 'mine too\n')
-      writeFileSync(join(dir, 'opencode.jsonc.bak.20260101000000.AbC123'), 'another file\n')
-      symlinkSync(join(dir, 'opencode.json.bak.notes'), join(dir, 'opencode.json.bak.20260102000000.Link12'))
-      // a release update or --force: the config changes again
-      seed(opencodeFile(f), REAL_SHAPE)
-
-      const result = run(f, ['--apply', '--target', 'opencode', '--force'])
-
-      expect(result.code, result.err).toBe(0)
-      const copies = backups(f).filter((name) => /^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/.test(name) && lstatSync(join(dir, name)).isFile())
-      expect(copies).toHaveLength(1)
-      expect(copies).not.toContain(first)
-      expect(readFileSync(join(dir, copies[0]!), 'utf8')).toBe(REAL_SHAPE)
-      expect(readdirSync(dir).filter((name) => name.includes('.bak.')).sort()).toEqual([
-        'opencode.json.bak.2026.AbC123',
-        'opencode.json.bak.20260102000000.Link12',
+      // one stamp per call, always later than the last, so the runs have a known order
+      writeFileSync(join(f.fakebin, 'date'), `#!/bin/sh
+case "$1" in +%Y%m%d%H%M%S) ;; *) exec /bin/date "$@" ;; esac
+n=$(cat "$INSTALL_STATE/stamp" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo $n > "$INSTALL_STATE/stamp"
+printf '2026010100%04d\\n' $n
+`)
+      chmodSync(join(f.fakebin, 'date'), 0o755)
+      const text = (n: number) => REAL_SHAPE.replace('{', `{"note":"config ${n}",`)
+      const copies = () => readdirSync(dir).filter((name) => /^opencode\.json\.bak\.\d{14}\.[A-Za-z0-9]+$/.test(name) && lstatSync(join(dir, name)).isFile()).sort()
+      // files that merely look alike, a link and another config's copy are never touched
+      const lookAlikes = [
         'opencode.json.bak.notes',
-        copies[0],
+        'opencode.json.bak.2026.AbC123',
+        'opencode.json.bak.keep.bak.20260101000000.abc',
         'opencode.jsonc.bak.20260101000000.AbC123',
-      ].sort())
-      expect(result.err).toContain(`removed earlier copy → ${join(dir, first!)}\n`)
+        'opencode.json.bak.20260102000000.Link12',
+      ]
+      const runWith = (n: number, force: boolean) => {
+        seed(opencodeFile(f), text(n))
+        for (const name of lookAlikes) {
+          if (name.endsWith('Link12')) { if (!existsSync(join(dir, name))) symlinkSync(join(dir, 'opencode.json.bak.notes'), join(dir, name)) } else if (!existsSync(join(dir, name))) writeFileSync(join(dir, name), 'mine\n')
+        }
+        const result = run(f, ['--apply', '--target', 'opencode', ...(force ? ['--force'] : [])])
+        expect(result.code, result.err).toBe(0)
+        return result
+      }
+
+      runWith(1, false)
+      const [a] = copies()
+      expect(readFileSync(join(dir, a!), 'utf8')).toBe(text(1))
+      runWith(2, true)
+      expect(copies()).toHaveLength(2)
+      const [, b] = copies()
+      const third = runWith(3, true)
+
+      const kept = copies()
+      expect(kept).toHaveLength(2)
+      expect(kept[0]).toBe(a)
+      expect(kept).not.toContain(b)
+      expect(readFileSync(join(dir, kept[0]!), 'utf8')).toBe(text(1))
+      expect(readFileSync(join(dir, kept[1]!), 'utf8')).toBe(text(3))
+      expect(third.err).toContain(`removed earlier copy → ${join(dir, b!)}\n`)
+      expect(third.err).not.toContain(`removed earlier copy → ${join(dir, a!)}`)
+      expect(readdirSync(dir).filter((name) => lookAlikes.includes(name)).sort()).toEqual([...lookAlikes].sort())
     })
 
     it('is skipped with a warning when no private file can be made, and the run still succeeds', () => {

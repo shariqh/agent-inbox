@@ -12,7 +12,7 @@ import { ISSUE_FORMS, NOT_BLOCKED_BY_DEPENDENCY, TOOL_SCHEMAS, normalizeIssue, r
 import type { NewRowAsk, SharedTool, ToolCaller } from './inbox-tools.js'
 import { makeScope } from './scope.js'
 import type { Scope } from './scope.js'
-import { hostSessionOf, makeHostSessions } from './host-session.js'
+import { HOST_SESSION_LIVE_MS, hostSessionOf, makeHostSessions } from './host-session.js'
 import {
   copilotMessageWatchLaunch, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, rowWatchedAsk, sessionServerLive,
   sharedWatchedAsk, wakeHost, watchStoppedForGood,
@@ -121,6 +121,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   }, { evicted: (entry, hostSession) => { if (entry.overrides !== undefined) keptOverrides.set(hostSession, entry.overrides) } })
   let processUsed = false
   const sessionIds = (): string[] => [sessionId, ...hostSessions.ids()]
+  // An opencode server can outlive its sessions by days, so the tick keeps listed only the
+  // ones that called recently; the rest age out of the presence window.
+  const tickIds = (): string[] => [sessionId, ...hostSessions.recentIds(HOST_SESSION_LIVE_MS)]
   const hostOf = (me: CallSession): { host_session?: string } => me.host_session === undefined ? {} : { host_session: me.host_session }
   // #641 — what register and whoami add to the scope when the project is fixed.
   // Without a fixed project their output is the scope alone, as before.
@@ -254,7 +257,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // process session).
   const callSession = (extra: { _meta?: unknown }): CallSession => {
     const hostSession = hostSessionOf(inferAgent(clientName()), extra._meta)
+    // A session silent past the tick window was no longer ticked and its row may be gone:
+    // its first call back registers it again.
+    const lapsed = hostSession !== null && hostSessions.quietFor(hostSession) >= HOST_SESSION_LIVE_MS
     const me = hostSession === null ? processSession : hostSessions.get(hostSession)
+    if (lapsed) me.registered = false
     if (me === processSession) processUsed = true
     if (!me.registered && (me !== processSession || isOpencode())) registerPresence(me)
     return me
@@ -274,7 +281,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // of listActivity's 15-minute window) while letting its `doing` claim go cold.
   // One call per session, and it must stay that one call — see livenessTick above.
   setInterval(() => {
-    for (const each of sessionIds()) livenessTick(db, each)
+    for (const each of tickIds()) livenessTick(db, each)
   }, 5 * 60000).unref()
   process.on('exit', () => {
     for (const each of sessionIds()) {

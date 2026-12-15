@@ -332,6 +332,7 @@ let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
 let openRowCardScrollTop = 0 // the wide card scrolls as a whole
+let homeOffsetsLost = false // Home was covered: the card on screen no longer holds the saved offsets
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
 let lastInteractionScrollAt = null // bounded inspector/page scroll activity; never a suspension
@@ -6458,6 +6459,7 @@ function selectTab(id, { paint = true, open = true } = {}) {
   // Settings covers the active tab without changing it, so "entered" is the panel showing (#586):
   // entering Find reads the chats under their 60-second rule (step B)
   const findWasHidden = document.getElementById('find').hidden
+  if (from === 'dashboard' && id !== 'dashboard') homeOffsetsLost = true
   showPanel(id)
   if (id === 'find' && findWasHidden) chatsView.opened()
   if (paint) {
@@ -8435,8 +8437,10 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const openRowViewportTop = openQueueRow?.getBoundingClientRect().top ?? null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   const askedTimeFocusId = focusedAskedTimeId()
-  // A card inside a hidden panel reads 0 for every offset: keep the saved ones for when Home shows again
-  if (openCard && !openCard.closest('[hidden]')) {
+  // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
+  // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
+  const homeShown = !host.closest('[hidden]')
+  if (openCard && homeShown && !homeOffsetsLost) {
     openRowScrollTop = cardScrollHost(openCard).scrollTop
     openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
     openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
@@ -8538,6 +8542,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       }
     }
   }
+  homeOffsetsLost = !homeShown
   const restoredCardFocus = restoreCardFocus(cardFocus)
   const restoredAskedTimeFocus = restoreAskedTimeFocus(askedTimeFocusId)
   // §13: `selectedId` (Task 17) is module state, same pattern as openRowId/

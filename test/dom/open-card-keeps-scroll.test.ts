@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { insertItem } from '../../src/store.js'
 import { bootApp, click, freshDb, pollTick, row, settle, setViewport, showInbox, useDomTest } from './harness.js'
@@ -10,6 +10,8 @@ let db: Database.Database | null = null
 afterEach(() => { db?.close(); db = null })
 
 const HEAD_BOTTOM = 139
+const realScrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+const realHidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidden')!
 
 // jsdom lays nothing out: pin the head (sticky, bottom at 139) and put focusable targets by hand.
 function pinHead(detailsRect: { top: number; bottom: number }): void {
@@ -82,17 +84,50 @@ describe('an open card keeps its scroll position', () => {
     expect(card(id).scrollTop).toBe(300 - (HEAD_BOTTOM - 100 + 8))
   })
 
-  it('keeps the offsets while another tab covers Home', async () => {
-    const id = await openAsk()
-    const read = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!.get!
-    // a browser reports 0 for anything inside a hidden panel
+  // A browser gives a hidden element no layout box: it reads 0, ignores writes, and loses its offset
+  function behaveLikeABrowser(): void {
+    const stored = new WeakMap<Element, number>()
+    const read = realScrollTop.get!
+    const write = realScrollTop.set!
     vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
-      return this.closest('[hidden]') ? 0 : read.call(this)
+      return this.closest('[hidden]') ? 0 : (stored.get(this) ?? read.call(this))
     })
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (this: Element, v: number) {
+      if (!this.closest('[hidden]')) { stored.set(this, v); write.call(this, v) }
+    })
+    const hidden = realHidden
+    Object.defineProperty(HTMLElement.prototype, 'hidden', {
+      configurable: true,
+      get() { return hidden.get!.call(this) },
+      set(v: boolean) {
+        hidden.set!.call(this, v)
+        if (v) for (const el of [this, ...this.querySelectorAll('*')]) stored.set(el, 0)
+      },
+    })
+    onTestFinished(() => { Object.defineProperty(HTMLElement.prototype, 'hidden', realHidden) })
+  }
+
+  it('keeps the offsets while another tab covers Home', async () => {
+    behaveLikeABrowser()
+    const id = await openAsk()
     card(id).scrollTop = 300
     card(id).dispatchEvent(new Event('scroll'))
     await pollTick()
     click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    await showInbox()
+    expect(card(id).scrollTop).toBe(300)
+  })
+
+  it('keeps the offsets when a repaint runs while Home is covered', async () => {
+    behaveLikeABrowser()
+    const id = await openAsk()
+    card(id).scrollTop = 300
+    card(id).dispatchEvent(new Event('scroll'))
+    await pollTick()
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    await pollTick()
     await settle()
     await showInbox()
     expect(card(id).scrollTop).toBe(300)

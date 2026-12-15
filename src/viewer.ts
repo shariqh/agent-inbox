@@ -956,6 +956,14 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // #693: lazy too, and it counts only for the two routes that ask for usage, never for a plain /api/chats, which
   // Resume and the launch controller also read
   const usage = opts.chatUsage ?? sharedChatUsageThread(agentHome)
+  // #693: a route waits for the counting pass at most this long, then answers from the counter's last state while
+  // the pass carries on, so a long or stuck count never holds the list back
+  const USAGE_WAIT_MS = 500
+  const passBriefly = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([usage.pass(), new Promise<void>((done) => { timer = setTimeout(done, USAGE_WAIT_MS) })])
+    clearTimeout(timer)
+  }
   // Jump to session (#586): a live chat's session card. An MCP server records the process that started it as its
   // presence row's host, and that process is the one whose session file or lock makes the chat live. Of that host's
   // open rows the newest whose server still runs answers, so a row a reused pid left behind names nothing. A row that
@@ -1320,23 +1328,24 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     c.header('Cache-Control', 'no-store')
     const body = chatsResponse(chats.read(), { all: all === '1', claudeDays: chats.claudeDays(), sessionFor: chatSession })
     if (withUsage !== '1') return c.json(body)
-    // #693: one counting pass (at most 512 MiB or 5 s), then each Claude Code chat's tokens; Copilot's come later.
-    // A chat the counter has no transcript for (gone since the index read it) carries no usage.
-    await usage.pass()
+    // #693: each Claude Code chat's tokens, "counting" while the counter has not reached it; Copilot's come later.
+    // A chat the counter has no transcript for once nothing is counting (gone since the index read it) carries none.
+    await passBriefly()
+    const counting = usage.summary(Date.now()).counting
     return c.json({
       ...body,
       chats: body.chats.map((chat) => {
-        const counted = chat.tool === 'claude' ? usage.chat(chat.id) : null
+        const counted = chat.tool === 'claude' ? usage.chat(chat.id) ?? (counting ? { state: 'counting' as const } : null) : null
         return counted ? { ...chat, usage: counted } : chat
       }),
     })
   })
 
   // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the
-  // model servers' runs from meshctl's run records. Read-only; it runs one counting pass like ?usage=1.
+  // model servers' runs from meshctl's run records. Read-only; it waits for a counting pass like ?usage=1.
   app.get('/api/usage', async (c) => {
     c.header('Cache-Control', 'no-store')
-    await usage.pass()
+    await passBriefly()
     const at = Date.now()
     const midnight = new Date(at)
     midnight.setHours(0, 0, 0, 0)

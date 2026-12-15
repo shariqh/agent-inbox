@@ -927,7 +927,7 @@ const chatsView = installChatsView({
   // #693: Settings' "Count tokens in chats"; an unfinished count is read again only while Find shows chats
   countTokens: () => countTokensOn(localStorage),
   openSettings: () => openSettingsGroup('general'),
-  visible: () => !document.getElementById('find').hidden && (findChip === 'chats' || findChip === 'all'),
+  visible: () => !document.getElementById('find').hidden && (findChip === 'chats' || findChip === 'all') && !guestHub(),
   changed: (change) => chatsChanged(change),
   // a note for an action pressed on a collapsed row opens it, after the person's own press
   // The row is open the next time it is listed; it is kept in place only when it is drawn now, so
@@ -9851,6 +9851,7 @@ function setFindChip(chip) {
   endFindStay()
   // reaching the chats from inside Find is an entry into them: the 60-second rule and the
   // bridges' asks run as on entering Find (the tab's own entry already did when Find was hidden)
+  chatsView.chipChanged()
   if (chip === 'chats' && !document.getElementById('find').hidden) chatsView.opened()
   forceRender()
   requestHistoryPaint()
@@ -9881,6 +9882,7 @@ function enterFind() {
 }
 
 function leaveFind() {
+  chatsView.left()
   if (findTimer) {
     clearTimeout(findTimer)
     findTimer = null
@@ -9904,6 +9906,7 @@ function openFind({ chip = null, clearQuery = false, focus = 'field' } = {}) {
     findChip = chip
     findActiveKey = null
     shown.find = FIND_PAGE
+    chatsView.chipChanged()
   }
   // G C, #chats and the "Continued from a Copilot chat" link from inside Find enter the chats
   // too (selectTab did when Find was hidden)

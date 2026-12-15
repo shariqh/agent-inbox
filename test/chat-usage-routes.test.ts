@@ -112,4 +112,23 @@ describe('the usage routes (#693)', () => {
       await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
     }
   })
+
+  it('never holds the list back for a whole pass: a stuck counter answers within the wait, with counting (A4)', async () => {
+    const { h } = rig()
+    const stuck: ChatUsageCounter = {
+      pass: () => new Promise(() => {}),
+      chat: () => null,
+      summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0, readAt: null }),
+      work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
+      counts: () => { throw new Error('not used') },
+    }
+    const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+      agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage: stuck,
+    })
+    const t0 = performance.now()
+    const body = await (await app.request('/api/chats?all=1&usage=1')).json() as { chats: Array<Record<string, any>> }
+    expect(body.chats.find((c) => c['tool'] === 'claude')!['usage']).toEqual({ state: 'counting' })
+    expect((await (await app.request('/api/usage')).json() as Record<string, any>)['claude']).toMatchObject({ counting: true })
+    expect(performance.now() - t0).toBeLessThan(5000)
+  })
 })

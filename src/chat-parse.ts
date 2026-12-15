@@ -395,7 +395,8 @@ export interface ClaudeUsageRecord {
   atMs: number | null
 }
 
-const tokens = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+// below 2^32 - 1: a larger count is no real message's, so its record is bad and its chat not counted
+const tokens = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < 0xffffffff
 
 /**
  * One transcript line's usage (#693). null when the line is not an assistant record. 'bad' when it is one without the

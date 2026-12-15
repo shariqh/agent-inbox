@@ -27,6 +27,13 @@ export interface ChatUsageLimits {
   sliceBytes: number
   /** a line longer than this is never parsed (an assistant record that long makes its chat not counted) */
   lineBytes: number
+  /**
+   * message ids kept across all chats; past it the remaining chats are not counted. Their tables are typed arrays,
+   * outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id measured (60 MB for 1.45M
+   * ids on the cost corpus, whose whole count peaked at 132 MB), so 2M ids keep the tables near 83 MB and the count
+   * under the design's 200 MB with the heap included.
+   */
+  maxIds: number
   /** listing work between yields, in milliseconds */
   yieldMs: number
   claudeDirs: number
@@ -122,7 +129,7 @@ export interface ChatUsageOpts {
 
 const MiB = 1024 * 1024
 const DEFAULT_LIMITS: ChatUsageLimits = {
-  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, yieldMs: 10, claudeDirs: 2000, claudeFiles: 10000, subagentFiles: 50000,
+  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 2_000_000, yieldMs: 10, claudeDirs: 2000, claudeFiles: 10000, subagentFiles: 50000,
 }
 const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
 const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
@@ -302,6 +309,8 @@ interface ChatState {
   recent: Recent
   sums: ChatTokens
   bad: boolean
+  /** some of its subagent files were past the listing cap: not counted rather than a low total */
+  cut: boolean
   readAt: number | null
   mtimeMs: number
 }
@@ -322,6 +331,9 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
   let summaryCache: { key: string; value: ClaudeUsageSummary } | null = null
   let lastPassAt: number | null = null
   let listed = { mainFiles: 0, subagentFiles: 0 }
+  // transcripts a listing cap left out, which count as not counted, and the message ids every chat keeps
+  let dropped = 0
+  let idsKept = 0
   const total = { passes: 0, filesRead: 0, bytesRead: 0 }
 
   const listDir = (path: string): Dirent[] => {
@@ -341,10 +353,14 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     }
   }
 
-  const newChat = (id: string, main: string): ChatState => ({
+  const newChat = (id: string, main: string, cut: boolean): ChatState => ({
     stats: { records: 0, repeats: 0, raised: 0, bad: 0, overlong: 0 },
-    id, main, files: new Map(), ids: new IdTable(), recent: new Recent(), sums: emptyTokens(), bad: false, readAt: null, mtimeMs: 0,
+    id, main, files: new Map(), ids: new IdTable(), recent: new Recent(), sums: emptyTokens(), bad: cut, cut, readAt: null, mtimeMs: 0,
   })
+  const forget = (id: string) => {
+    idsKept -= chats.get(id)?.ids.size ?? 0
+    chats.delete(id)
+  }
 
   const pending = (f: FileState, s: Found): boolean => s.size > Math.max(f.offset, f.partialAt) || f.skipTail !== null && s.size > f.offset
 
@@ -362,6 +378,11 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     const at = chat.ids.find(hi, lo)
     const s = chat.sums
     if (at === -1) {
+      if (idsKept >= limits.maxIds) {
+        chat.bad = true
+        return
+      }
+      idsKept++
       const tokensIn = rec.input + rec.cacheWrite + rec.cacheRead
       let recentIdx = 0
       if (rec.atMs !== null && rec.atMs >= recentFrom) recentIdx = chat.recent.push(hi, lo, rec.atMs, tokensIn, rec.output) + 1
@@ -536,48 +557,53 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     return b
   }
 
-  /** Every transcript and its subagents' files, by chat id; the newest when one id is in two project folders. */
-  async function list(budget: Budget): Promise<{ found: Map<string, Found[]>; files: number }> {
-    const found = new Map<string, Found[]>()
-    let mains = 0
-    let subs = 0
+  /**
+   * Every transcript and its subagents' files, by chat id. One id in two project folders keeps the path it was counted
+   * from, else the first seen. Past a cap the newest transcripts are kept; the rest count as not counted, and a chat
+   * whose subagent files were cut is not counted.
+   */
+  async function list(budget: Budget): Promise<{ found: Map<string, { files: Found[]; cut: boolean }>; files: number }> {
+    const found = new Map<string, { files: Found[]; cut: boolean }>()
+    dropped = 0
     let rootOk = false
     try { rootOk = statSync(claudeRoot).isDirectory() } catch { /* no Claude Code here */ }
     if (!rootOk) return { found, files: 0 }
-    const dirs = listDir(claudeRoot).filter((d) => d.isDirectory() && SLUG_DIR.test(d.name)).slice(0, limits.claudeDirs)
-    for (const dir of dirs) {
+    const dirs = listDir(claudeRoot).filter((d) => d.isDirectory() && SLUG_DIR.test(d.name))
+    const mains = new Map<string, { main: Found; base: string; folders: Set<string> }>()
+    for (const [i, dir] of dirs.entries()) {
       const base = join(claudeRoot, dir.name)
       const entries = listDir(base)
+      const names = entries.filter((e) => e.isFile() && isChatId(TRANSCRIPT.exec(e.name)?.[1] ?? ''))
+      if (i >= limits.claudeDirs) { dropped += names.length; continue }
       const folders = new Set(entries.filter((e) => e.isDirectory()).map((e) => e.name))
-      for (const e of entries) {
+      for (const e of names) {
         await budget.tick()
-        const id = TRANSCRIPT.exec(e.name)?.[1]
-        if (id === undefined || !isChatId(id) || !e.isFile()) continue
-        if (mains >= limits.claudeFiles) break
+        const id = TRANSCRIPT.exec(e.name)![1]!
         const main = lstat(join(base, e.name), false)
-        if (!main) continue
-        mains++
-        const files = [main]
-        // a subagent's records are in their own files beside the chat; a folder whose chat is gone is never listed
-        if (folders.has(id)) {
-          const subDir = join(base, id, 'subagents')
-          let real = false
-          try { real = lstatSync(subDir).isDirectory() } catch { /* none */ }
-          if (real) {
-            for (const s of listDir(subDir)) {
-              if (subs >= limits.subagentFiles) break
-              if (!SUBAGENT.test(s.name) || !s.isFile()) continue
-              const sub = lstat(join(subDir, s.name), true)
-              if (sub) { files.push(sub); subs++ }
-            }
-          }
-        }
-        const prev = found.get(id)
-        if (!prev || main.mtimeMs > prev[0]!.mtimeMs) found.set(id, files)
+        const prev = mains.get(id)
+        if (main && (!prev || (prev.main.path !== chats.get(id)?.main && main.path === chats.get(id)?.main))) mains.set(id, { main, base, folders })
       }
     }
-    listed = { mainFiles: mains, subagentFiles: subs }
-    return { found, files: mains + subs }
+    const newest = [...mains].sort((x, y) => y[1].main.mtimeMs - x[1].main.mtimeMs)
+    dropped += Math.max(0, newest.length - limits.claudeFiles)
+    let subs = 0
+    for (const [id, { main, base, folders }] of newest.slice(0, limits.claudeFiles)) {
+      const files = [main]
+      let cut = false
+      // a subagent's records are in their own files beside the chat; a folder whose chat is gone is never listed
+      const subDir = join(base, id, 'subagents')
+      let real = false
+      if (folders.has(id)) try { real = lstatSync(subDir).isDirectory() } catch { /* none */ }
+      for (const s of real ? listDir(subDir) : []) {
+        if (!SUBAGENT.test(s.name) || !s.isFile()) continue
+        if (subs >= limits.subagentFiles) { cut = true; break }
+        const sub = lstat(join(subDir, s.name), true)
+        if (sub) { files.push(sub); subs++ }
+      }
+      found.set(id, { files, cut })
+    }
+    listed = { mainFiles: found.size, subagentFiles: subs }
+    return { found, files: found.size + subs }
   }
 
   async function run(): Promise<UsagePassStats> {
@@ -589,20 +615,21 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     let changed = false
     try {
       const { found, files } = await list(budget)
-      for (const id of chats.keys()) if (!found.has(id)) { chats.delete(id); changed = true }
+      for (const id of chats.keys()) if (!found.has(id)) { forget(id); changed = true }
       const work: Array<{ chat: ChatState; files: Found[]; mtimeMs: number }> = []
-      for (const [id, listed] of found) {
+      for (const [id, { files: listed, cut }] of found) {
         await budget.tick()
         let chat = chats.get(id)
         const main = listed[0]!
         // recounted from zero: another main file, a file gone, replaced, shrunk, or changed in place at the same size
         const byPath = new Map(listed.map((l) => [l.path, l]))
-        const stale = chat !== undefined && (chat.main !== main.path || [...chat.files].some(([path, f]) => {
+        const stale = chat !== undefined && (chat.main !== main.path || chat.cut !== cut || [...chat.files].some(([path, f]) => {
           const s = byPath.get(path)
           return !s || s.dev !== f.dev || s.ino !== f.ino || s.size < Math.max(f.size, f.offset) || (s.size === f.size && f.size > 0 && s.mtimeMs !== f.mtimeMs)
         }))
         if (!chat || stale) {
-          chat = newChat(id, main.path)
+          forget(id)
+          chat = newChat(id, main.path, cut)
           chats.set(id, chat)
           changed = true
         }
@@ -675,7 +702,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
       const weekStart = new Date(midnight)
       weekStart.setDate(weekStart.getDate() - 6)
       const week = weekStart.getTime()
-      const key = `${generation}:${today}`
+      const key = `${generation}:${today}:${dropped}`
       if (summaryCache?.key === key) return { ...summaryCache.value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
       // each message id once across chats: a /branch copy repeats its source's ids
       let n = 0
@@ -685,7 +712,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
       const seenHi = new Uint32Array(cap)
       const seenLo = new Uint32Array(cap)
       const mask = cap - 1
-      const value: ClaudeUsageSummary = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, readAt: null }
+      const value: ClaudeUsageSummary = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: dropped, readAt: null }
       for (const chat of chats.values()) {
         if (chat.bad) { value.uncounted++; continue }
         if (chat.readAt === null) value.counting = true
@@ -723,7 +750,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
 
     counts() {
       const c: UsageCounts = {
-        ...listed, chats: chats.size, counting: 0, uncounted: 0, records: 0, ids: 0, repeats: 0, raised: 0, smallOutput: 0, bad: 0, overlong: 0, tokens: emptyTokens(),
+        ...listed, chats: chats.size, counting: 0, uncounted: dropped, records: 0, ids: 0, repeats: 0, raised: 0, smallOutput: 0, bad: 0, overlong: 0, tokens: emptyTokens(),
       }
       for (const chat of chats.values()) {
         for (const k of ['records', 'repeats', 'raised', 'bad', 'overlong'] as const) c[k] += chat.stats[k]

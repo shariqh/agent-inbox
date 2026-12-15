@@ -63,15 +63,17 @@ async function boot(opts: { chat?: (id: string) => ChatUsage | null; summary?: C
     claudeDays: () => 30,
   }
   const reads: string[] = []
+  const ctl = { failUsage: false }
   await bootApp(db, {
     viewer: { chatIndex, chatUsage: counter, ...(opts.models ? { mesh: mesh(opts.models) } : {}) },
     interceptFetch: async (input, _init, next) => {
       const url = String(input)
       if (url.startsWith('/api/chats') || url.startsWith('/api/usage')) reads.push(url)
+      if (ctl.failUsage && url === '/api/usage') return new Response('no', { status: 500 })
       return await next()
     },
   })
-  return { reads, state, counter }
+  return { reads, state, counter, ctl }
 }
 
 const panel = () => document.querySelector<HTMLElement>('#findChats .chats-usage')
@@ -92,8 +94,9 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     expect(p.querySelector('.chats-usage-claude .chats-usage-label')!.textContent).toBe('Claude Code')
     expect(parts('.chats-usage-claude')).toEqual(['today 14M in · 160k out (may be low)', '7 days 182M in · 1.4M out (may be low)', '41 chats'])
     expect(p.querySelector('.chats-usage-plan')!.textContent).toBe('Plan limits: see /usage in Claude Code')
-    expect(p.querySelector('.chats-usage-models .chats-usage-label')!.textContent).toBe('Model servers')
-    expect(parts('.chats-usage-models')).toEqual(['7 days', 'unslop 38 runs · 410k tokens', 'unslop-code 1 run · 95k tokens'])
+    expect(p.querySelector('.chats-usage-models .chats-usage-label')!.textContent).toBe('Model servers7 days')
+    expect(p.querySelector('.chats-usage-models .chats-usage-window')!.textContent).toBe('7 days')
+    expect(parts('.chats-usage-models')).toEqual(['unslop 38 runs · 410k tokens', 'unslop-code 1 run · 95k tokens'])
     expect(shown(p.querySelector('.chats-usage-off'))).toBe(false)
   })
 
@@ -124,7 +127,7 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     const row = await openChatRow(`claude:${uuid(1)}`)
     expect(row.querySelector('.chats-tokens-text')!.textContent).toBe('counting…')
     expect(shown(row.querySelector('.chats-tokens-split'))).toBe(false)
-    expect(parts('.chats-usage-claude')).toContain('counting…')
+    expect(parts('.chats-usage-claude').at(-1)).toBe('41 chats · counting…')
     const before = reads.length
     usage = COUNTED
     state.summary = SUMMARY
@@ -132,7 +135,7 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     await settle()
     expect(reads.length - before).toBe(2)
     expect(chatRowFor(`claude:${uuid(1)}`)!.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out (may be low)')
-    expect(parts('.chats-usage-claude')).not.toContain('counting…')
+    expect(parts('.chats-usage-claude').at(-1)).toBe('41 chats')
     // nothing is unfinished now: no more reads
     await vi.advanceTimersByTimeAsync(10_000)
     expect(reads.length - before).toBe(2)
@@ -193,5 +196,79 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     click(document.getElementById('gear'))
     await settle()
     expect(document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!.checked).toBe(true)
+  })
+
+  it('counts only while the chats are on screen: another chip reads the plain list, and switching to Chats counts (A1)', async () => {
+    const { reads, counter } = await boot()
+    await openFindChats()
+    click(document.querySelector('#find [data-find-chip="notes"]'))
+    await settle()
+    const passes = counter.passes
+    // past the 60-second rule, Find entered on the Notes chip reads the plain list only
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    await vi.advanceTimersByTimeAsync(61_000)
+    const before = reads.length
+    click(document.querySelector('.tab[data-tab="find"]'))
+    await settle()
+    expect(reads.slice(before)).toEqual(['/api/chats'])
+    expect(counter.passes).toBe(passes)
+    click(document.querySelector('#find [data-find-chip="chats"]'))
+    await settle()
+    expect(reads.slice(before + 1).sort()).toEqual(['/api/chats?usage=1', '/api/usage'])
+    expect(counter.passes).toBe(passes + 2)
+  })
+
+  it('drops a counting read that comes back after the chip changed (A2)', async () => {
+    let release: () => void = () => {}
+    const { counter } = await boot()
+    const gate = new Promise<void>((done) => { release = done })
+    const pass = counter.pass
+    counter.pass = async () => { await gate; return pass() }
+    await openFindChats()
+    click(document.querySelector('#find [data-find-chip="notes"]'))
+    await settle()
+    release()
+    await settle()
+    click(document.querySelector('#find [data-find-chip="chats"]'))
+    await settle()
+    expect(panel()!.querySelector('.chats-usage-title')!.textContent).toBe('Usage on this Mac')
+  })
+
+  it('after a failed read tries again later and later, and only while the chats are on screen (A3)', async () => {
+    const { reads, ctl } = await boot({ chat: () => ({ state: 'counting' }) })
+    ctl.failUsage = true
+    await openFindChats()
+    // the moments each panel read starts, on the fake clock, over 100 seconds
+    const starts: number[] = []
+    let seen = reads.filter((u) => u === '/api/usage').length
+    for (let t = 0; t < 100_000; t += 250) {
+      await vi.advanceTimersByTimeAsync(250)
+      const n = reads.filter((u) => u === '/api/usage').length
+      if (n > seen) starts.push(t)
+      seen = n
+    }
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]!)
+    // twice as long each time, then at most 30 s
+    expect(gaps.length).toBeGreaterThan(2)
+    for (const [i, gap] of gaps.entries()) if (i > 0) expect(gap).toBe(Math.min(2 * gaps[i - 1]!, 30_000))
+    expect(gaps.at(-1)).toBe(30_000)
+    // and none while the chats are off screen
+    click(document.querySelector('#find [data-find-chip="notes"]'))
+    await settle()
+    const off = reads.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads.length).toBe(off)
+  })
+
+  it('reads an unfinished count at once on coming back to Find, whatever the 60-second rule says (A3)', async () => {
+    const { reads } = await boot({ chat: () => ({ state: 'counting' }) })
+    await openFindChats()
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    const before = reads.length
+    click(document.querySelector('.tab[data-tab="find"]'))
+    await settle()
+    expect(reads.slice(before)).toContain('/api/chats?usage=1')
   })
 })

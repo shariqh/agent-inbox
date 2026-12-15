@@ -21,10 +21,12 @@
 // (each launch's chat_id); with the switch off none of this is drawn or read.
 // Jump to session (#586): in any window, a live chat the list names a session for gets Jump to
 // session in its body, which asks the app to open that session's card.
-// Token counts (#693): while Settings' "Count tokens in chats" is on, every read asks for each Claude
-// Code chat's tokens (?usage=1) and reads GET /api/usage for the panel at the top of the Chats line;
-// both count only then. While a count is unfinished the list is read again after RECOUNT_MS, only
-// while Find shows chats. With the setting off nothing counts and the panel says so.
+// Token counts (#693): a read counts only while Settings' "Count tokens in chats" is on and the chats
+// are on screen (Find shown, its chip Chats or All): it asks for each Claude Code chat's tokens
+// (?usage=1) and reads GET /api/usage for the panel at the top of the Chats line. Any other read is
+// the plain /api/chats. Changing the setting or the chip, or leaving Find, drops a read in flight.
+// While a count is unfinished the list is read again after RECOUNT_MS, after a failed read later and
+// later (at most RETRY_MAX_MS), and only while the chats are on screen.
 
 import {
   allSwitchText, chatLaunch, chatsUrl, CHECKING_TEXT, CONTINUE_LABEL, continueControl, continueOutcome, displayFolder, drivenView, emptyText,
@@ -43,8 +45,10 @@ const COPY_LABEL = 'Copy resume'
 const CONFIRM_MS = 1500
 // "All tools", not "All": the line sits right under Find's chips, whose first one is All
 const TOOL_FILTERS = [['all', 'All tools'], ['claude', 'Claude Code'], ['copilot', 'Copilot']]
-// how soon an unfinished count is read again, while Find shows chats
+// how soon an unfinished count is read again while the chats are on screen; after a failed read, twice as long
+// each time, up to RETRY_MAX_MS
 const RECOUNT_MS = 2000
+const RETRY_MAX_MS = 30_000
 
 /**
  * @param {import('./chats-view.js').ChatsViewDeps} deps
@@ -97,11 +101,23 @@ export function installChatsView({
   let checking = false
   let sessionsUnread = false
   let home = null // the one home folder every chat folder shares, shown as ~
-  // #693: the usage panel's last read (kept when a later read fails), whether the last read counted, and the timer
-  // that reads an unfinished count again
+  // #693: the usage panel's last read (kept when a later read fails), whether the last read counted and left a
+  // count unfinished, the failed counting reads in a row, and the timer that reads again
   let usage = null
   let counted = false
+  let unfinished = false
+  let failures = 0
   let recount = null
+  let readCounts = false // whether the read in flight counts
+  const countsNow = () => countTokens() && visible()
+  const wantsCount = () => countsNow() && (!counted || unfinished)
+  // the setting, the chip or Find's showing changed: a read in flight is dropped, and so is the timer
+  function drop() {
+    seq += 1
+    loading = false
+    win.clearTimeout(recount)
+    recount = null
+  }
   const NOT_DRIVEN = drivenView(null)
 
   const make = (tag, className, text) => {
@@ -148,7 +164,8 @@ export function installChatsView({
     else notify({ passive, reset })
     let next = null
     let failed = null
-    const counting = countTokens()
+    const counting = countsNow()
+    readCounts = counting
     win.clearTimeout(recount)
     recount = null
     const usageRead = counting
@@ -185,13 +202,16 @@ export function installChatsView({
     } else {
       error = failed
     }
-    // an unfinished count is read again soon, only while chats are on screen and only by this read's rule
-    const unfinished = counting && (usage?.claude.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
-    if (unfinished) {
+    // a counting read that failed is tried again later and later; one that left a count unfinished, soon
+    const ok = !failed && (!counting || panel !== null)
+    unfinished = counting && Boolean(usage?.claude.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
+    failures = ok ? 0 : failures + 1
+    const wait = !counting ? null : !ok ? Math.min(RECOUNT_MS * 2 ** (failures - 1), RETRY_MAX_MS) : unfinished ? RECOUNT_MS : null
+    if (wait !== null) {
       recount = win.setTimeout(() => {
         recount = null
-        if (!loading && visible() && countTokens()) read({ passive: true, quiet: true })
-      }, RECOUNT_MS)
+        if (!loading && countsNow()) read({ passive: true, quiet: true })
+      }, wait)
     }
     notify({ passive })
   }
@@ -654,7 +674,9 @@ export function installChatsView({
     const plan = make('p', 'chats-usage-plan', PLAN_LIMITS_TEXT)
     const modelsRow = make('div', 'chats-usage-row chats-usage-models')
     const modelsValues = make('span', 'chats-usage-values')
-    modelsRow.append(make('span', 'chats-usage-label', 'Model servers'), modelsValues)
+    const modelsLabel = make('span', 'chats-usage-label', 'Model servers')
+    modelsLabel.append(make('span', 'chats-usage-window', '7 days'))
+    modelsRow.append(modelsLabel, modelsValues)
     const off = make('p', 'chats-usage-off')
     off.append(`${OFF_TEXT} · `, button('chats-usage-settings', OFF_LINK, () => openSettings()))
     root.append(head, claudeRow, plan, modelsRow, off)
@@ -764,8 +786,17 @@ export function installChatsView({
     opened() {
       askResume()
       askDrive()
-      if (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() })) read({ passive: true, quiet: true })
+      // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says
+      if (!loading && (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() }) || wantsCount())) read({ passive: true, quiet: true })
     },
+    /** #693: Find's chip changed: a read in flight that counts by the other rule is dropped, and the chats are read when they now count and did not. */
+    chipChanged() {
+      if (loading && readCounts === countsNow()) return
+      drop()
+      if (wantsCount()) read({ passive: true, quiet: true })
+    },
+    /** #693: Find was left: a read in flight and the timer are dropped. */
+    left: drop,
     /** The list as last read, plus a chat that left it while its refusal note shows; null before any read. */
     list: () => (body ? [...body.chats, ...departedChats()] : null),
     /** The Chats line's tool toggle. */
@@ -785,8 +816,7 @@ export function installChatsView({
     state: () => String(version),
     /** #693: Settings' "Count tokens in chats" changed: the next entry into Find reads the list again by the new rule. */
     countingChanged() {
-      win.clearTimeout(recount)
-      recount = null
+      drop()
       loadedAt = null
       notify({ passive: true })
     },

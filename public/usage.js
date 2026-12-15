@@ -120,8 +120,10 @@ export function panelView(usage, nowMs) {
     `7 days ${inOutText(c.week)}`,
     plural(c.chats, 'chat', 'chats'),
     ...(c.uncounted ? [`${c.uncounted.toLocaleString('en-US')} ${UNCOUNTED_TEXT}`] : []),
-    ...(c.counting ? [COUNTING_TEXT] : []),
   ]
+  // "counting…" rides on the last figure, so it stays on the numbers' line rather than wrapping alone
+  if (c.counting) claude[claude.length - 1] += ` · ${COUNTING_TEXT}`
+  // the row's window ("7 days") sits under its label, as the Claude Code row's windows sit in its figures
   const models = usage.models.filter((a) => a.runs > 0).map((a) => `${a.name} ${plural(a.runs, 'run', 'runs')} · ${formatTokens(a.tokens)} tokens`)
-  return { readAgo: readAgoText(c.readAt, nowMs), claude, models: models.length ? ['7 days', ...models] : null }
+  return { readAgo: readAgoText(c.readAt, nowMs), claude, models: models.length ? models : null }
 }

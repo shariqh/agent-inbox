@@ -2336,7 +2336,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-usage-refresh[aria-disabled="true"] { opacity: .45; cursor: default; }
 .chats-usage-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: var(--sp-3); align-items: baseline; }
 .chats-usage-label { color: var(--app-muted); font-weight: 600; }
-.chats-usage-values { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-variant-numeric: tabular-nums; }
+.chats-usage-values { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-variant-numeric: tabular-nums; }
+.chats-usage-window { display: block; font-weight: 400; }
 .chats-usage-plan { margin: 0 0 0 calc(7.5em + var(--sp-3)); color: var(--app-muted); }
 .chats-usage-off { margin: 0; color: var(--app-muted); }
 .chats-usage-settings { padding: 0; border: 0; background: none; color: var(--app-link); font: inherit; text-decoration: underline; cursor: pointer; }

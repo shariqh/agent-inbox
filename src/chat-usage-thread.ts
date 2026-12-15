@@ -1,12 +1,13 @@
-// VIEWER PROCESS ONLY (#693): the token counter in a worker thread, so parsing never runs on the viewer's event loop
-// and its memory is capped. The thread starts at the first pass, one per home folder in this process, and never holds
+// VIEWER PROCESS ONLY (#693): the token counter in a worker thread, so parsing never runs on the viewer's event loop.
+// The thread's limits cap only its JavaScript heap; the id tables are typed arrays outside it, capped by the counter's
+// maxIds (src/chat-usage.ts). The thread starts at the first pass, one per home folder in this process, and never holds
 // the process open. A thread that fails or hits its memory limit ends counting for this run: every chat and the
 // panel say "not counted", and no thread starts again until the viewer does.
 import { Worker } from 'node:worker_threads'
 import type { ResourceLimits } from 'node:worker_threads'
 import type { ChatUsage, ChatUsageCounter, ChatUsageLimits, ClaudeUsageSummary, UsageCounts, UsagePassStats } from './chat-usage.js'
 
-/** The thread's V8 limits: a small young generation keeps the count's short-lived garbage from growing the heap. */
+/** The thread's V8 heap limits: a small young generation keeps the count's short-lived garbage from growing it. */
 export const USAGE_THREAD_LIMITS: ResourceLimits = { maxYoungGenerationSizeMb: 4, maxOldGenerationSizeMb: 128 }
 
 export interface ChatUsageThreadOpts {
@@ -81,7 +82,7 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
       : summary),
     work: () => ({ ...work }),
     counts: () => {
-      if (!counts) throw new Error('no pass has finished')
+      if (failed || !counts) throw new Error(failed ? 'the counter thread failed' : 'no pass has finished')
       return counts
     },
     async close() {

@@ -50,8 +50,9 @@ describe('public/usage.js (#693)', () => {
     expect(panelView(body, NOW)).toEqual({
       readAgo: 'read 1 min ago',
       claude: ['today 1 in · 1 out (may be low)', '7 days 2 in · 2 out (may be low)', '1 chat'],
-      models: ['7 days', 'unslop 2 runs · 10 tokens'],
+      models: ['unslop 2 runs · 10 tokens'],
     })
+    expect(panelView({ ...body, claude: { ...body.claude, counting: true, uncounted: 2 } }, NOW)!.claude.at(-1)).toBe('2 not counted · counting…')
     expect(readUsageBody([])).toBeNull()
     expect(readUsageBody({ claude: { today: { in: -1, out: 0 }, week: { in: 0, out: 0 } } })).toBeNull()
   })

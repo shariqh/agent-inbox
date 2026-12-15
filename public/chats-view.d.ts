@@ -52,6 +52,8 @@ export interface ChatsView {
   paintFoot(root: HTMLElement, show: boolean, opts?: { note?: boolean }): void
   state(): string
   countingChanged(): void
+  chipChanged(): void
+  left(): void
 }
 
 export function installChatsView(deps: ChatsViewDeps): ChatsView

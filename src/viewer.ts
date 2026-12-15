@@ -1360,7 +1360,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   })
 
   // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the
-  // model servers' runs from meshctl's run records. Read-only; it waits for a counting pass like ?usage=1.
+  // model servers' runs from their run records. Read-only; it waits for a counting pass like ?usage=1.
   app.get('/api/usage', async (c) => {
     c.header('Cache-Control', 'no-store')
     await passBriefly()

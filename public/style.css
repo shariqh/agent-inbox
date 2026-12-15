@@ -2354,8 +2354,9 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-usage-window { font-weight: 400; }
 .chats-usage-window::before { content: " · "; }
 .chats-usage-plan { margin: 0 0 0 calc(12em + var(--sp-3)); color: var(--app-muted); }
-/* a phone: the label column narrows and the window wraps under its label */
-@media (max-width: 640px) {
+/* a narrow Find (a phone): the label column narrows and the window wraps under its label; Find's own width,
+   never a second @media */
+@container find (max-width: 620px) {
   .chats-usage-row { grid-template-columns: 7.5em minmax(0, 1fr); }
   .chats-usage-plan { margin-left: calc(7.5em + var(--sp-3)); }
   .chats-usage-window { display: block; }

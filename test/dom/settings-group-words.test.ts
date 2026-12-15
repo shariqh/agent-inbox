@@ -87,8 +87,9 @@ describe('General, Inbox and Updates', () => {
     click(document.getElementById('gear'))
     await settle()
 
-    expect(visibleText(pane('general'))).toBe('Appearance Light Dark System Motion Full Calm Copy text when I select it')
+    expect(visibleText(pane('general'))).toBe('Appearance Light Dark System Motion Full Calm Copy text when I select it Count tokens in chats')
     expect(expectSwitch('Copy text when I select it', pane('general')).checked).toBe(true)
+    expect(expectSwitch('Count tokens in chats', pane('general'))).toBeTruthy()
     for (const [name, values] of [['Appearance', ['light', 'dark', 'system']], ['Motion', ['full', 'calm']]] as const) {
       const group = pane('general').querySelector(`[role="radiogroup"][aria-label="${name}"]`)!
       expect(group, name).not.toBeNull()

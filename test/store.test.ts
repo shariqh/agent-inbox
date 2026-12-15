@@ -1247,7 +1247,7 @@ describe('live activity — the doing claim decays, the presence row does not (#
   afterEach(() => { vi.useRealTimers() })
 
   const claim = (session = 's1', doing = 'Executing Track B — 18-task viewer redesign'): void => {
-    upsertActivity(db, { session, project: 'agent-inbox', stream: 'main', agent: 'claude-code', doing, detail: 'task 7 of 18', children: [{ name: 'kid', doing: 'grep' }] })
+    upsertActivity(db, { session, project: 'agent-inbox', stream: 'main', agent: 'claude-code', doing, detail: 'task 7 of 18', children: [{ name: 'kid', doing: 'grep', state: 'done' }] })
     recordActivityCall(db, session) // status() heartbeats like every other tool call
   }
 
@@ -1368,6 +1368,156 @@ describe('live activity — the doing claim decays, the presence row does not (#
     vi.setSystemTime(Date.now() + 2 * 24 * 60 * 60_000)
     touchActivity(db, 's1')
     expect(listActivity(db).map((x) => x.session)).toEqual(['s1'])
+  })
+})
+
+// ── issue #724: a claim that lists a running child is waiting, not idle ──────
+//
+// A coordinator that fans out and then waits on its workers or CI makes no Agent
+// Inbox call for an hour, so its claim decayed under children that were still
+// running. A status call that lists one running child now holds the claim until
+// three hours after that call. The other ways a claim ends are unchanged.
+describe('live activity — a claim holds while its listed children run (#724)', () => {
+  let db: Database.Database
+  const START = Date.parse('2026-07-25T09:00:00.000Z')
+  const MIN = 60_000
+  const scope = { project: 'garden', stream: 'main', agent: 'opencode' }
+
+  beforeEach(() => {
+    db = freshDb()
+    vi.useFakeTimers()
+    vi.setSystemTime(START)
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  const status = (children?: Array<{ name: string; doing: string; state?: string }>, extra: { doing?: string; idle?: boolean } = {}): void => {
+    recordActivityCall(db, 'c1')
+    upsertActivity(db, { session: 'c1', ...scope, doing: extra.doing ?? 'Running the fleet', ...(extra.idle ? { idle: true } : {}), ...(children ? { children } : {}) })
+  }
+  const at = (ms: number): void => {
+    vi.setSystemTime(START + ms)
+    touchActivity(db, 'c1')
+  }
+  const row = () => listActivity(db)[0]!
+  const RUNNING = [{ name: 'writer', doing: 'fixing', state: 'running' }]
+
+  it('holds at 31 minutes and at 2h59m, and decays at 3h01m', () => {
+    status(RUNNING)
+    at(31 * MIN)
+    expect(row()).toMatchObject({ doing: 'Running the fleet', idle: false })
+    expect(row().children).toHaveLength(1)
+    at(2 * 60 * MIN + 59 * MIN)
+    expect(row()).toMatchObject({ doing: 'Running the fleet', idle: false })
+    at(3 * 60 * MIN + MIN)
+    expect(row()).toMatchObject({ doing: 'open', idle: true, children: [] })
+  })
+
+  it('says until when it holds, and only while it holds', () => {
+    status(RUNNING)
+    at(31 * MIN)
+    expect(row().claim_until).toBe(new Date(START + 3 * 60 * MIN).toISOString())
+    at(3 * 60 * MIN + MIN)
+    expect(row().claim_until).toBeUndefined()
+  })
+
+  it('a child with no state counts as running', () => {
+    status([{ name: 'writer', doing: 'fixing' }])
+    at(31 * MIN)
+    expect(row().idle).toBe(false)
+  })
+
+  it.each(['done', 'Finished', 'failed', 'stopped', 'cancelled', 'done (PR #12)'])('a child that reads %s does not hold the claim', (state) => {
+    status([{ name: 'writer', doing: 'fixing', state }])
+    at(31 * MIN)
+    expect(row()).toMatchObject({ doing: 'open', idle: true })
+    expect(row().claim_until).toBeUndefined()
+  })
+
+  it('one running child among finished ones still holds', () => {
+    status([{ name: 'a', doing: 'x', state: 'done' }, { name: 'b', doing: 'y', state: 'in progress' }])
+    at(45 * MIN)
+    expect(row().idle).toBe(false)
+  })
+
+  it('a claim whose children are all finished decays at the normal time', () => {
+    status([{ name: 'a', doing: 'x', state: 'done' }, { name: 'b', doing: 'y', state: 'failed' }])
+    at(CLAIM_COLD_MS - MIN)
+    expect(row().idle).toBe(false)
+    at(CLAIM_COLD_MS + MIN)
+    expect(row().idle).toBe(true)
+  })
+
+  it('a claim with no children decays at the normal time', () => {
+    status()
+    at(CLAIM_COLD_MS + MIN)
+    expect(row().idle).toBe(true)
+  })
+
+  it('done ends the hold at once', () => {
+    status(RUNNING)
+    at(10 * MIN)
+    recordActivityCall(db, 'c1')
+    upsertActivity(db, { session: 'c1', ...scope, doing: 'open', idle: true, children: [] })
+    expect(row()).toMatchObject({ doing: 'open', idle: true, children: [] })
+    expect(row().claim_until).toBeUndefined()
+    at(CLAIM_COLD_MS + 20 * MIN)
+    expect(row().idle).toBe(true)
+  })
+
+  it('the next status call with no running child puts the normal rule back, counted from that call', () => {
+    status(RUNNING)
+    at(40 * MIN)
+    status([{ name: 'writer', doing: 'fixing', state: 'done' }])
+    at(40 * MIN + CLAIM_COLD_MS - MIN)
+    expect(row().idle).toBe(false)
+    at(40 * MIN + CLAIM_COLD_MS + MIN)
+    expect(row().idle).toBe(true)
+  })
+
+  it('a status call that leaves children out keeps the listed children and the hold, counted from that call', () => {
+    status(RUNNING)
+    at(2 * 60 * MIN)
+    status(undefined, { doing: 'Still waiting' })
+    at(4 * 60 * MIN)
+    expect(row()).toMatchObject({ doing: 'Still waiting', idle: false })
+    expect(row().children).toHaveLength(1)
+    at(5 * 60 * MIN + MIN)
+    expect(row().idle).toBe(true)
+  })
+
+  it('a later call does not move the hold; once it passes, the normal rule counts from the last call', () => {
+    status(RUNNING)
+    at(2 * 60 * MIN + 50 * MIN)
+    recordActivityCall(db, 'c1')
+    at(3 * 60 * MIN + MIN)
+    expect(row()).toMatchObject({ doing: 'Running the fleet', idle: false })
+    expect(row().claim_until).toBeUndefined()
+    at(3 * 60 * MIN + 21 * MIN)
+    expect(row().idle).toBe(true)
+  })
+
+  it('the first call after the hold has passed clears a claim that is cold', () => {
+    status(RUNNING)
+    at(3 * 60 * MIN + MIN)
+    recordActivityCall(db, 'c1')
+    expect(row()).toMatchObject({ doing: 'open', idle: true, children: [] })
+  })
+
+  it('a call inside the hold does not clear the claim', () => {
+    status(RUNNING)
+    at(45 * MIN)
+    recordActivityCall(db, 'c1')
+    at(46 * MIN)
+    expect(row()).toMatchObject({ doing: 'Running the fleet', idle: false })
+    expect(row().children).toHaveLength(1)
+  })
+
+  it('registering presence leaves the hold alone', () => {
+    status(RUNNING)
+    at(10 * MIN)
+    upsertActivity(db, { session: 'c1', ...scope, doing: 'open', idle: true, claim: false })
+    at(45 * MIN)
+    expect(row()).toMatchObject({ doing: 'Running the fleet', idle: false })
   })
 })
 

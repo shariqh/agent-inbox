@@ -170,7 +170,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   document has focus.
 - `buildLanes` in `public/lanes.js` (#304) reads only what the poll already makes: a
   session is working when its claim is not idle and its `last_call_at ?? started_at` is
-  within 30 minutes (`isWorking`; `updated_at` is never read). #454 retired the lanes it
+  within 30 minutes or its `claim_until` (#724) has not passed (`isWorking`; `updated_at` is never read). #454 retired the lanes it
   once drew (and the Live footer strip and drawer), and the lanes PR 3 the Now strip it fed:
   sessions are the Working and Quiet lanes' cards and rows (the lane chips that counted them
   went with slice 2 of the UX pass). Activity motion is one-shot per real event, a pulse when
@@ -606,8 +606,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   lanes PR 3).** `buildLanes`
   (`public/lanes.js`, pure, called by `buildDashboard`) reads only the reads the poll
   already makes: working is the claim and `last_call_at` alone (`isWorking`: not `idle`,
-  and `last_call_at ?? started_at` within the 30-minute `CLAIM_COLD_MS`, re-checked against
-  the clock because a snapshot ages); `updated_at` is never read there, so a session that
+  and `last_call_at ?? started_at` within the 30-minute `CLAIM_COLD_MS` or `claim_until` (#724)
+  still ahead, re-checked against the clock because a snapshot ages); `updated_at` is never read there, so a session that
   only heartbeats is idle. A plan is drawn as done / in progress / waiting on you / to do
   over the Plans tab's own `countable`, where "waiting on you" is only rows
   `isBlockedRowAttention` counts. Working holds the main-list cards whose base state is

@@ -328,7 +328,7 @@ describe('Macs', () => {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     click(host.querySelector<HTMLButtonElement>(`#remote-guest-name-${GUEST.id}-save`))
     await settle()
-    expect(visibleText(host.querySelector('.remote-guest-share .remote-confirm')!)).toBe('Clear lab’s name? Their agents stop working in your projects. Clear Keep')
+    expect(visibleText(host.querySelector('.remote-guest-share .remote-confirm')!)).toBe('Clear Friend’s name? Their agents stop working in your projects. Clear Keep')
   })
 
   it.each([
@@ -364,7 +364,7 @@ describe('Macs', () => {
     remote(OFF)
     connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' })
     const host = await draw()
-    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio shares garden with you. You can read it and answer its asks. garden Your project that joins it Don’t join Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans already in garden stay on this Mac, and your agents can’t update them after you join.')
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio shares garden with you. You can read it and answer its asks. garden Your project that joins it Don’t join Once you join, your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans already in garden stay on this Mac, and your agents can’t update them after you join.')
     expect([...host.querySelectorAll('#connect-join option')].map((option) => option.textContent)).toEqual(['Don’t join', 'garden (suggested)', 'shed'])
   })
 

@@ -946,6 +946,14 @@ describe('whose asks count (task 4.3)', () => {
     expect(fold.querySelector('summary')?.textContent).toBe('for others (1)')
     expect(badgeCount()).toBe(1)
     expect(queueCount()).toBe('1')
+    // once the friend's agent resolves it, it leaves the fold (resolveItem's default person is the owner,
+    // which would leave the friend's card open)
+    await collapseRow(theirs)
+    expect(resolveItem(db, theirs, undefined, undefined, { person: friend })).toMatchObject({ ok: true })
+    await pollTick()
+    await settle()
+    expect(row(theirs)).toBeNull()
+    expect(othersFold()).toBeNull()
   })
 
   it('draws an owner-only Home as it did: no fold apart, every count as before', async () => {

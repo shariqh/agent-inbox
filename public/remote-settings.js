@@ -549,7 +549,7 @@ export function renderRemoteSettings(host, {
     if (clearing === device.id) {
       const confirm = make('div', 'remote-confirm')
       confirm.append(
-        make('p', '', `Clear ${device.label}’s name? Their agents stop working in your projects.`),
+        make('p', '', `Clear ${device.name ?? device.label}’s name? Their agents stop working in your projects.`),
         button('Clear', `name-clear-${device.id}`, () => {
           const typed = drafts.get(device.id) ?? ''
           clearing = null

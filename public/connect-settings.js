@@ -224,6 +224,8 @@ function updateSentence(update, name) {
 // Task 4.2 (shared project): the friend's join choices. `owner` is the hub's owner's name, or null
 const ownerOf = (hub) => (typeof hub.ownerName === 'string' && hub.ownerName !== '' ? hub.ownerName : null)
 const JOIN_NOTE = (owner) => `Your agents’ questions and plans in this project go to ${owner ?? 'the owner'}’s Mac. It must be on, and this app open.`
+// PR 4 pictures: before joining, the note says what a join does, not what happened
+const JOIN_NOTE_BEFORE = (owner) => { const said = JOIN_NOTE(owner); return `Once you join, ${said[0].toLowerCase()}${said.slice(1)}` }
 const LEFT_UNTOLD = (owner) => `Left here. ${owner ?? 'The owner'}’s Mac wasn’t told; its open questions stay until it’s back.`
 const JOIN_UPDATE = (name) => `Update Agent Inbox on ${name} to let your agents join.`
 // PR 4: after a join, board calls go to the hub, so this Mac's own plans in `local` are out of its agents' reach
@@ -615,7 +617,7 @@ export function renderConnectSettings(host, {
         confirm.append(make('p', '', LEAVE_ASK(hubProject)), leave, stay)
         box.append(confirm)
       }
-      box.append(make('p', 'setup-hint connect-join-note', JOIN_NOTE(ownerOf(hub))))
+      box.append(make('p', 'setup-hint connect-join-note', joined === null ? JOIN_NOTE_BEFORE(ownerOf(hub)) : JOIN_NOTE(ownerOf(hub))))
       // the project chosen, or suggested while nothing is; never under Don't join
       const local = shown !== '' ? shown : suggested
       if (local !== null) box.append(make('p', 'setup-hint connect-join-plans', local === joined ? JOINED_PLANS(local) : JOIN_PLANS(local)))

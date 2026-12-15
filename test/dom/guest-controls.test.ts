@@ -4,6 +4,8 @@
 // sends no write or read the hub refuses. The real scoped viewer serves the page, as the remote
 // entry builds one per guest. Each control is first found drawn, then found hidden. Values are
 // synthetic: garden and kitchen, someone's made-up files.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { archiveBoard, getBoard, getItem, insertItem, listBoards, markRowHandled, setOwnerName, snoozeItem, upsertActivity, upsertBoard, upsertPerson } from '../../src/store.js'
@@ -250,6 +252,37 @@ describe('the friend\'s page names whose each thing is (task 4.1)', () => {
     expect(who('Check the prices')?.textContent).toBe('You · Claude Code')
     expect(who('Write the descriptions')?.textContent).toBe('Sam · Claude Code')
     expect(document.querySelector(`#boards [data-card-id="${b.id}"] > .board-meta`)?.textContent).toContain('shared with Sam')
+  })
+
+  // PR 4 picture fixes: at 390 the who line took the width and cut the step labels; at narrow widths it
+  // goes under the label (a copy in the label cell that only the narrow container query shows)
+  it('carries the who line under each step label for narrow widths; an owner-only plan has none', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    upsertBoard(db, { project: 'garden', ...A, title: 'Seed catalogue', rows: [{ label: 'Collect the seeds', status: 'partial' }] } as never)
+    db.prepare(`UPDATE board_rows SET person = ? WHERE label = 'Collect the seeds'`).run(friend)
+    upsertBoard(db, { project: 'kitchen', ...A, title: 'Pans', rows: [{ label: 'Wash the pans', status: 'partial' }] } as never)
+    await boot(db, undefined)
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    for (const title of ['Seed catalogue', 'Pans']) {
+      const b = listBoards(db).find((each) => each.title === title)!
+      click(document.querySelector(`#boards [data-card-id="${b.id}"] > summary`))
+      await settle()
+    }
+    const label = (text: string) => [...document.querySelectorAll<HTMLElement>('#boards tr.board-row .row-label')].find((td) => td.textContent?.startsWith(text))!
+    expect(label('Collect the seeds').querySelector('.row-label-who')?.textContent).toBe('Friend · Claude Code')
+    expect(label('Collect the seeds').closest('tr')!.querySelector('.row-note .row-who')?.textContent).toBe('Friend · Claude Code')
+    // owner-only: the label cell is the label alone, as before
+    expect(label('Wash the pans').innerHTML).toBe('Wash the pans')
+    const css = readFileSync(resolve('public/style.css'), 'utf8')
+    const start = css.lastIndexOf('@container (max-width: 560px)')
+    const narrow = css.slice(start, css.indexOf('\n}\n', start))
+    expect(css.indexOf('.board-table.matrix .row-label-who { display: none; }')).toBeGreaterThan(-1)
+    expect(start, 'after the shared-project rules it overrides').toBeGreaterThan(css.indexOf('.board-table.matrix .row-note.has-who { display: table-cell;'))
+    expect(narrow).toContain('.board-table.matrix .row-label-who { display: block;')
+    expect(narrow).toContain('.board-table.matrix .row-note.has-who { display: none; }')
+    expect(narrow).toContain('.board-table.matrix:has(.row-note.has-who) col.col-4 { width: 72px; }')
   })
 
   it('shows the owner\'s approval waiting for the owner, with no answers, and a card in a project with only the owner\'s things names the owner too', async () => {

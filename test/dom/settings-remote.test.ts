@@ -1345,7 +1345,7 @@ describe('a shared project on the owner\u2019s Mac: names and agents', () => {
     await settle()
     expect(api.setGuestName).not.toHaveBeenCalled()
     const confirm = document.querySelector<HTMLElement>(`[data-device="${B}"] .remote-guest-share .remote-confirm`)!
-    expect(confirm.querySelector('p')?.textContent).toBe('Clear lab’s name? Their agents stop working in your projects.')
+    expect(confirm.querySelector('p')?.textContent).toBe('Clear Friend’s name? Their agents stop working in your projects.')
     expect([...confirm.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Clear', 'Keep'])
     click(button('Clear', confirm))
     await settle()
@@ -1507,5 +1507,45 @@ describe('a name saved on the owner’s Mac shows on the page at once', () => {
     await settle()
     expect(api.setOwnerName).toHaveBeenCalledWith('Sam')
     expect(versionReads).toBe(before + 1)
+  })
+})
+
+// PR 4 picture fixes: the clear-name question names the person, and both name fields' Save is the same bordered button
+describe('the name fields, as the pictures showed them', () => {
+  const LAPTOP_GUEST = { id: B, label: 'laptop', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: 'Friend', agents: ['garden'] }
+
+  it('emptying the name of a guest named Friend on a Mac labelled laptop asks about Friend, not laptop', async () => {
+    bridge({ ...ON, guests: [LAPTOP_GUEST], ownerName: 'Sam' })
+    await draw()
+    typeInto($<HTMLInputElement>(`#remote-guest-name-${B}`), '')
+    click($(`#remote-guest-name-${B}-save`))
+    await settle()
+    expect($('.remote-guest-share .remote-confirm p')?.textContent).toBe('Clear Friend’s name? Their agents stop working in your projects.')
+  })
+
+  it('both Saves are the same bordered button, and the field can shrink', async () => {
+    const { attachStylesheet } = await import('./harness.js')
+    attachStylesheet()
+    bridge({ ...ON, guests: [LAPTOP_GUEST], ownerName: 'Sam' })
+    await draw()
+    const saves = [$(`#remote-guest-name-${B}-save`)!, $('#remote-owner-name-save')!]
+    expect(saves.map((el) => el.className)).toEqual(['remote-name-save', 'remote-name-save'])
+    const look = (el: Element) => {
+      const s = getComputedStyle(el)
+      return [s.borderTopStyle, s.borderTopWidth, s.paddingTop, s.paddingLeft, s.backgroundColor, s.fontWeight]
+    }
+    expect(look(saves[0]!)).toEqual(look(saves[1]!))
+    // jsdom drops a border shorthand that holds a token, so the border is read from the rules that match
+    for (const save of saves) {
+      expect(getComputedStyle(save).fontWeight).toBe('400')
+      const borders = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && save.matches(rule.selectorText) && rule.style.cssText.includes('border'))
+      expect(borders.at(-1)?.style.getPropertyValue('border')).toMatch(/^1px solid/)
+    }
+    for (const field of document.querySelectorAll('#remote-settings .remote-name-field')) expect(getComputedStyle(field).minWidth).toBe('0px')
+    for (const input of document.querySelectorAll('#remote-settings .remote-name-row input')) {
+      expect(getComputedStyle(input).minWidth).toBe('0px')
+      expect(getComputedStyle(input).flexShrink).toBe('1')
+    }
   })
 })

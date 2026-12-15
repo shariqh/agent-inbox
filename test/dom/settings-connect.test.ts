@@ -1268,8 +1268,13 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     expect(row.querySelector('.settings-row-label')?.textContent).toBe('garden')
     expect(row.querySelector('.settings-row-hint')?.textContent).toBe('Your project that joins it')
     expect(garden!.getAttribute('aria-label')).toBe('Your project that joins garden')
-    expect(row.querySelector('.connect-join-note')?.textContent).toBe('Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open.')
+    // PR 4 pictures: before joining, the note says what joining does
+    expect(row.querySelector('.connect-join-note')?.textContent).toBe('Once you join, your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open.')
     expect(api.joinProject).not.toHaveBeenCalled()
+    // joined, it says what is so
+    choose(choices()[0], 'shed')
+    await flush()
+    expect(document.querySelector('#connect-join .connect-join-note')?.textContent).toBe('Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open.')
   })
 
   it('choosing a project joins it through main, with the hub\u2019s id', async () => {

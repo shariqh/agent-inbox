@@ -1668,11 +1668,12 @@ a.link-file-action { text-decoration: none; }
 /* Shared project (task 4.2): on the owner's Mac, a guest's name and its agents' switches under its line, and the
    owner's own name under the list; on the friend's, which project joins each shared one */
 .remote-guest-share { flex: 1 0 100%; min-width: 0; padding-left: var(--sp-4); }
-.remote-name-row input { flex: none; width: min(100%, 240px); padding: 7px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
+.remote-name-row input { flex: 1 1 240px; min-width: 0; width: auto; max-width: 240px; padding: 7px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); }
 .remote-name-row input:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
-.remote-name-field { display: flex; align-items: center; gap: var(--sp-2); }
+.remote-name-field { display: flex; flex: 0 1 300px; min-width: 0; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .remote-name-field[hidden] { display: none; }
-.remote-settings .remote-name-field button { margin-left: 0; }
+/* the same bordered button under a guest's line (whose other buttons are links) and under the list */
+.remote-settings .remote-name-field button.remote-name-save:not(.copy-btn) { flex: none; margin-left: 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-border); border-radius: 8px; background: transparent; color: var(--app-text); font-size: var(--fs-meta); font-weight: 400; }
 .remote-share-message { margin: var(--sp-1) 0 0; color: var(--app-danger); }
 .connect-join-project { margin: var(--sp-2) 0 0; }
 .connect-join-project .settings-row-label { cursor: default; }
@@ -3766,6 +3767,16 @@ body.hub-reconnecting #status { display: none; }
 .board-table.matrix .row-note.has-who { display: table-cell; width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
 .board-table.matrix .row-note.has-who[hidden] { display: none; }
 .board-table.matrix .row-note.has-who > :not(.row-who) { display: none; }
+/* PR 4 pictures: at 390 the who cell took the width and cut the step labels to a few letters. Where the
+   plan list is narrow (the plans' own container query, as above), the who line goes under the label
+   instead: the label cell's copy shows, the note cell goes, and the columns are those of a plan without one */
+.board-table.matrix .row-label-who { display: none; }
+@container (max-width: 560px) {
+  .board-table.matrix .row-label-who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--app-text-soft); font-size: var(--fs-meta); font-weight: 400; }
+  .board-table.matrix .row-note.has-who { display: none; }
+  .board-table.matrix:has(.row-note.has-who) col.col-4 { width: 72px; }
+  .board-table.matrix:has(.row-note.has-who) col.col-5 { width: 0; }
+}
 :is(.row-who, .nrow-who, .card-who, .find-row-origin) b { color: var(--app-text); font-weight: 650; }
 .nrow-who { flex-shrink: 0; color: var(--app-text-soft); }
 /* an answer someone else gave: who gave it, on its own line above the words */

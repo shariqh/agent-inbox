@@ -914,8 +914,38 @@ describe('whose asks count (task 4.3)', () => {
     await bootApp(db)
     await showInbox()
     expect(row(mine), 'the owner\'s answered question waits in the foot').not.toBeNull()
-    expect(row(theirs), 'the friend\'s answered question is not the owner\'s to watch').toBeNull()
+    expect(row(mine)!.closest('[data-deferred-fold]')).toBeNull()
+    // the friend's is not in the owner's foot; it stays in the fold apart (Minor A)
+    expect(row(theirs)!.closest('[data-deferred-fold="others"]'), 'the friend\'s answered question is not the owner\'s to watch').not.toBeNull()
     expect(badgeCount()).toBe(0)
+  })
+
+  // PR 4 re-review, Minor A: answered from the fold, the friend's question stays there, dimmed as an
+  // answered ask is, until it is resolved; the fold's (N) is every row it holds
+  it('keeps the friend\'s question in the fold once the owner answers it, dimmed, counted in the fold only', async () => {
+    db = freshDb()
+    const friend = upsertPerson(db, 'friend@example.com', 'Friend')
+    question(db, 'Which pots?', GARDEN)
+    const theirs = question(db, 'Which seeds?', { ...GARDEN, stream: `${friend}/main`, person: friend })
+    await bootApp(db)
+    await showInbox()
+    click(othersFold()!.querySelector('summary'))
+    click(row(theirs))
+    await settle()
+    type(answerInput(theirs)!, 'Tomatoes')
+    click(sendButton(theirs))
+    await settle()
+    await settle()
+    expect(getItem(db, theirs)?.reply).toBe('Tomatoes')
+    await pollTick()
+    await settle()
+    const fold = othersFold()!
+    expect(row(theirs), 'still on Home').not.toBeNull()
+    expect(row(theirs)!.closest('[data-deferred-fold="others"]'), 'still in the fold').not.toBeNull()
+    expect(row(theirs)?.classList.contains('answered')).toBe(true)
+    expect(fold.querySelector('summary')?.textContent).toBe('for others (1)')
+    expect(badgeCount()).toBe(1)
+    expect(queueCount()).toBe('1')
   })
 
   it('draws an owner-only Home as it did: no fold apart, every count as before', async () => {

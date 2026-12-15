@@ -228,6 +228,7 @@ const LEFT_UNTOLD = (owner) => `Left here. ${owner ?? 'The owner'}’s Mac wasn�
 const JOIN_UPDATE = (name) => `Update Agent Inbox on ${name} to let your agents join.`
 // PR 4: after a join, board calls go to the hub, so this Mac's own plans in `local` are out of its agents' reach
 const JOIN_PLANS = (local) => `Plans already in ${local} stay on this Mac, and your agents can’t update them after you join.`
+const JOINED_PLANS = (local) => `Plans made in ${local} before you joined stay on this Mac, and your agents can’t update them.`
 // PR 4: leaving closes that person's open questions in the hub's project, so it is asked first
 const LEAVE_ASK = (hubProject) => `Leave ${hubProject}? Your agents’ open questions there close.`
 // `project` is the hub's project, `chosen` this Mac's; joined, taken and changed are not helped by trying again
@@ -435,6 +436,8 @@ export function renderConnectSettings(host, {
   let joinDrawn = null
   // PR 4: a choice away from a joined project, waiting on Leave or Stay ({ hub, hubProject, joined, chosen })
   let leaving = null
+  // PR 4: the choice a leave-and-join in flight is making ({ hubProject, chosen }), shown until it ends
+  let joinShowing = null
 
   const connected = () => Boolean(view && view.available === true && view.hub)
 
@@ -556,7 +559,7 @@ export function renderConnectSettings(host, {
     // a question about a join that is no longer there (left elsewhere, another hub) is no longer asked
     if (leaving && (hub?.id !== leaving.hub || !hubProjects.includes(leaving.hubProject)
       || (joins.find((join) => join.hubProject === leaving.hubProject)?.project ?? null) !== leaving.joined)) leaving = null
-    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, online, older, hubProjects, joins, mine, joinSaid, leaving])
+    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, online, older, hubProjects, joins, mine, joinSaid, leaving, joinShowing])
     joinBlock.hidden = !older && hubProjects.length === 0
     if (key === joinDrawn) return
     joinDrawn = key
@@ -589,7 +592,8 @@ export function renderConnectSettings(host, {
         select.append(option)
       }
       const asking = leaving && leaving.hubProject === hubProject ? leaving : null
-      const shown = asking ? asking.chosen : joined ?? ''
+      const showing = joinShowing && joinShowing.hubProject === hubProject ? joinShowing : null
+      const shown = asking ? asking.chosen : showing ? showing.chosen : joined ?? ''
       select.value = shown
       select.addEventListener('change', () => { picked(hub, hubProject, joined, select.value, select.id) })
       row.append(words, select)
@@ -614,7 +618,7 @@ export function renderConnectSettings(host, {
       box.append(make('p', 'setup-hint connect-join-note', JOIN_NOTE(ownerOf(hub))))
       // the project chosen, or suggested while nothing is; never under Don't join
       const local = shown !== '' ? shown : suggested
-      if (local !== null) box.append(make('p', 'setup-hint connect-join-plans', JOIN_PLANS(local)))
+      if (local !== null) box.append(make('p', 'setup-hint connect-join-plans', local === joined ? JOINED_PLANS(local) : JOIN_PLANS(local)))
       if (joinSaid && joinSaid.hubProject === hubProject) {
         const said = make('p', 'connect-message connect-join-message', joinSaid.text)
         said.setAttribute('role', 'status')
@@ -648,6 +652,7 @@ export function renderConnectSettings(host, {
     }
     joinBusy = true
     joinSaid = null
+    joinShowing = { hubProject, chosen }
     paint()
     const ask = async (call) => {
       try {
@@ -674,6 +679,7 @@ export function renderConnectSettings(host, {
       }
     }
     joinBusy = false
+    joinShowing = null
     joinSaid = text === '' ? null : { hubProject, text }
     joinDrawn = null
     await refresh()

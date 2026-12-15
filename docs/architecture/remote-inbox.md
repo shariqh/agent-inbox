@@ -444,8 +444,6 @@ hub. Nothing in the app can make one yet: the hub's Settings come with slice 4, 
   `agents` and `names` (the people of its projects, the owner under `owner`). Pairing a second Mac for a
   login that already has a name copies that name and that login's `agents`, limited to the new entry's
   projects.
-- **Not built yet.** The hub's Settings and their words for guests (slice 4), the
-  connecting Mac's side and a scope tag on each answer (slice 5).
 - **The scope tag (slice 5, PR 4).** Every answer a guest's viewer gives carries `x-agent-inbox-scope`,
   8 hex characters of a SHA-256 over what its `/api/version` says of the scope: the projects, and for a
   known guest its person, `agents` and `names`, computed per request. A new tag makes the guest's page
@@ -556,7 +554,8 @@ macOS only, stopped in `will-quit`). A join is written only by main, from the fr
   then joins. `view()` lists this pairing's joins to the stored hub (`joins`).
 - **Leaving.** From a joined project, choosing "Don't join" or another project asks first, inline (PR 4):
   "Leave {hub project}? Your agents’ open questions there close." Leave does what the choice does; Stay
-  puts the choice back and sends nothing. Choosing a project while none is joined joins at once.
+  puts the choice back and sends nothing; while Leave runs, the choice shows the project chosen.
+  Choosing a project while none is joined joins at once.
   `leaveSharedProject(project)` in main (Settings' join choice calls it, task 4.2) posts
   `/api/shared/leave` with the join's `hub_project` through the hub fetch when that hub is the active,
   online one (the hub closes that person's questions there), then calls `leaveProject` whatever the post
@@ -572,7 +571,8 @@ macOS only, stopped in `will-quit`). A join is written only by main, from the fr
   can't be updated: `board_row`, `board_get` and `board_advance` go to the hub (`src/mcp.ts`, each board
   tool's `joinOf(s.project)` branch); answers to their questions still arrive through `pending`. Settings
   says so under the join choice, while a local project is chosen or suggested: "Plans already in {local}
-  stay on this Mac, and your agents can’t update them after you join." `resolve` or `answer` with a hub id
+  stay on this Mac, and your agents can’t update them after you join.", and once it is joined, "Plans
+  made in {local} before you joined stay on this Mac, and your agents can’t update them." `resolve` or `answer` with a hub id
   from a scope that isn't joined returns `not_found` (the id is looked up in this Mac's store). The choice
   suggests a local project by name only: matching by GitHub repository needs the hub to send each shared
   project's repository to the guest, which is left for a follow-up.

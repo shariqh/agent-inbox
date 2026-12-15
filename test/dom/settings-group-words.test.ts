@@ -375,7 +375,7 @@ describe('Macs', () => {
     connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' }, null, [{ project: 'shed', hubProject: 'garden' }])
     const host = await draw()
     const join = host.querySelector('#connect-join')!
-    expect(visibleText(join)).toBe('garden Your project that joins it shed Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans already in shed stay on this Mac, and your agents can’t update them after you join.')
+    expect(visibleText(join)).toBe('garden Your project that joins it shed Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans made in shed before you joined stay on this Mac, and your agents can’t update them.')
     const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
     select.value = ''
     select.dispatchEvent(new Event('change', { bubbles: true }))

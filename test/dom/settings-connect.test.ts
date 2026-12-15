@@ -1442,10 +1442,10 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     expect(plansLine()).toBe(PLANS('garden'))
     const row = choices()[0]!.closest('.connect-join-project')!
     expect([...row.querySelectorAll('p')].map((p) => p.className)).toEqual(['setup-hint connect-join-note', 'setup-hint connect-join-plans'])
-    // chosen
+    // chosen and joined
     choose(choices()[0], 'shed')
     await flush()
-    expect(plansLine()).toBe(PLANS('shed'))
+    expect(plansLine()).toBe('Plans made in shed before you joined stay on this Mac, and your agents can’t update them.')
     // nothing chosen and nothing suggested
     document.body.replaceChildren()
     draw(connectBridge({ ...NONE, hub: GUEST() }), localDesk(), 'MacIntel', ['shed'])
@@ -1513,6 +1513,42 @@ describe('a shared project on the friend\u2019s Mac: which project joins', () =>
     await flush()
     expect(api.leaveProject).toHaveBeenCalledWith('shed')
     expect(api.joinProject).not.toHaveBeenCalled()
+  })
+
+  // PR 4 re-review, Minor B: while leave-and-join runs, the disabled choice shows what the person chose
+  it('after Leave, the choice shows the project chosen while main leaves and joins', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST(), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    let release: () => void = () => {}
+    api.leaveProject.mockImplementationOnce(async (project: string) => {
+      await new Promise<void>((resolve) => { release = resolve })
+      api.quietly({ ...NONE, hub: GUEST(), joins: (await api.view()).joins!.filter((join) => join.project !== project) })
+      return { ok: true, posted: true }
+    })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    choose(choices()[0], 'garden')
+    await flush()
+    press('connect-join-0-leave')
+    await flush()
+    expect(confirmText()).toBeNull()
+    expect(choices()[0]!.disabled).toBe(true)
+    expect(choices()[0]!.value).toBe('garden')
+    release()
+    await flush()
+    expect(api.joinProject).toHaveBeenCalledWith(ID, 'garden', 'garden')
+    expect(choices()[0]!.value).toBe('garden')
+  })
+
+  // PR 4 re-review, nit: while joined, the plans line speaks of plans made before the join
+  it('while a project is joined, the plans line says plans made there before the join stay', async () => {
+    const api = connectBridge({ ...NONE, hub: GUEST(), joins: [{ project: 'shed', hubProject: 'garden' }] })
+    draw(api, localDesk(), 'MacIntel', LOCAL)
+    await flush()
+    expect(plansLine()).toBe('Plans made in shed before you joined stay on this Mac, and your agents can’t update them.')
+    // asked to switch to garden, not joined yet: the line before joining, for garden
+    choose(choices()[0], 'garden')
+    await flush()
+    expect(plansLine()).toBe(PLANS('garden'))
   })
 
   it('choosing a project when nothing is joined joins at once, with no question', async () => {

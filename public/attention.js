@@ -254,25 +254,31 @@ export function laterEntries(items, boards, nowMs, closedProjects = [], viewer =
 // The fourth half (#701): unanswered asks that are another person's to see to, for this reader.
 // Out of every count, never out of sight: Home lists them apart, whatever their snooze or age, so
 // the complement stays exact for each reader: every open unanswered question is in attention, the
-// stale fold, Later or here; every unanswered blocked row in attention, Later or here. Answered ones
-// are the replied foot's and awaitingAgentRows', which follow the reader too (PR 4): another person's
-// is in neither, and is seen where that person's asks are. With no reader, nothing is apart.
+// stale fold, Later or here; every unanswered blocked row in attention, Later or here. Answered and
+// not yet resolved, another person's ask stays here too, after the unanswered ones (PR 4), so an
+// answer given from the fold does not seem lost: every answered ask is in the replied foot,
+// awaitingAgentRows or here. With no reader, nothing is apart.
 export function othersEntries(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {
   if (viewer === null || viewer === undefined) return []
   const live = asSet(liveSessionIds)
   const closed = asSet(closedProjects)
-  const out = []
+  const open = []
+  const answered = []
   for (const item of items ?? []) {
-    if (closed.has(item.project) || !(isUnansweredQuestion(item) || isOpenHandoff(item))) continue
-    if (!countsFor(viewer, item, item.project)) out.push({ kind: 'item', item, liveness: classifyLiveness(item, nowMs, live) })
+    if (closed.has(item.project) || countsFor(viewer, item, item.project)) continue
+    const entry = { kind: 'item', item, liveness: classifyLiveness(item, nowMs, live) }
+    if (isUnansweredQuestion(item) || isOpenHandoff(item)) open.push(entry)
+    else if (item.kind === 'question' && (item.status ?? 'open') === 'open' && (item.reply || item.reply_kind)) answered.push(entry)
   }
   for (const board of boards ?? []) {
     if (closed.has(board.project)) continue
     for (const row of board.rows ?? []) {
-      if (isUnansweredBlockedRow(row) && !countsFor(viewer, row, board.project)) out.push({ kind: 'row', row, board })
+      if (countsFor(viewer, row, board.project)) continue
+      if (isUnansweredBlockedRow(row)) open.push({ kind: 'row', row, board })
+      else if (row.status === 'blocked' && humanActedOnRow(row)) answered.push({ kind: 'row', row, board })
     }
   }
-  return out
+  return [...open, ...answered]
 }
 
 export function attentionCount(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {

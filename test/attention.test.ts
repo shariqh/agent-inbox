@@ -20,6 +20,7 @@ import {
   othersEntries,
 } from '../public/attention.js'
 import type { AttentionEntry, AttentionItem, AttentionBoard } from '../public/attention.js'
+import { repliedEntries } from '../public/rowview.js'
 
 const NOW = Date.parse('2026-07-24T12:00:00Z')
 
@@ -618,11 +619,12 @@ describe('whose asks count (#701, task 4.3)', () => {
   it('the asks that do not count for the reader are listed apart, never lost', () => {
     expect(ids(othersEntries(asks, [plan], NOW, [], [], OWNER))).toEqual(['friend-ok', 'friend-q', 'other-q', 'r-friend', 'r-friend-ok'])
     expect(ids(othersEntries(asks, [plan], NOW, [], [], guest(['garden'])))).toEqual(['mine', 'mine-ok', 'other-q', 'r-mine', 'r-mine-ok'])
-    // a snoozed, stale or answered ask of someone else's is theirs too; an answered one is not an ask
+    // a snoozed, stale or answered ask of someone else's is theirs too (an answered one stays until it
+    // is resolved: PR 4 re-review, Minor A); a closed one is not
     const old = '2026-07-20T11:00:00Z'
     const more = [item('f-old', { created_at: old, person: FRIEND }), item('f-snoozed', { snoozed_until: '2026-07-25T00:00:00Z', person: FRIEND }),
       item('f-answered', { reply: 'yes', person: FRIEND }), item('f-closed', { status: 'resolved', person: FRIEND })]
-    expect(ids(othersEntries(more, [], NOW, [], [], OWNER))).toEqual(['f-old', 'f-snoozed'])
+    expect(ids(othersEntries(more, [], NOW, [], [], OWNER))).toEqual(['f-answered', 'f-old', 'f-snoozed'])
     // a closed project's are out, as everywhere; no reader, nothing apart
     expect(othersEntries(asks, [plan], NOW, [], ['garden'], OWNER)).toEqual([])
     expect(othersEntries(asks, [plan], NOW, [])).toEqual([])
@@ -675,6 +677,25 @@ describe('whose asks count (#701, task 4.3)', () => {
     expect(ids(awaitingAgentRows([answered]))).toEqual(['a-friend', 'a-mine'])
     const owners = [board, plan].map((b) => ({ ...b, rows: b.rows.filter((r) => !('person' in r)) }))
     expect(JSON.stringify(awaitingAgentRows(owners, ['web'], OWNER))).toBe(JSON.stringify(awaitingAgentRows(owners, ['web'])))
+  })
+
+  // PR 4 re-review, Minor A: an answer given from the fold does not make the ask vanish from Home
+  it('another person\'s answered, unresolved asks stay apart, after the unanswered ones; each answered ask is in the foot or apart', () => {
+    const answered = [item('a-mine', { reply: 'ok' }), item('a-friend', { reply: 'ok', person: FRIEND }), item('q-friend', { person: FRIEND })]
+    const steps: AttentionBoard = { id: 'b7', project: 'garden', title: 'Beds', rows: [
+      { id: 's-mine', status: 'blocked', annotation: 'done', annotation_unseen: true },
+      { id: 's-friend', status: 'blocked', annotation: 'done', annotation_unseen: true, person: FRIEND },
+    ] }
+    const apart = othersEntries(answered, [steps], NOW, [], [], OWNER)
+    expect(apart.map((e) => (e.kind === 'row' ? e.row.id : e.item.id))).toEqual(['q-friend', 'a-friend', 's-friend'])
+    for (const viewer of [OWNER, guest(), guest(['garden'])]) {
+      const foot = [
+        ...repliedEntries(answered as never, NOW, new Set<string>(), viewer).map((e) => (e.kind === 'item' ? e.item.id : '')),
+        ...awaitingAgentRows([steps], [], viewer).map((e) => e.row.id),
+      ]
+      const others = ids(othersEntries(answered, [steps], NOW, [], [], viewer)).filter((id) => id !== 'q-friend' && id !== 'q-mine')
+      expect([...foot, ...others].sort(), JSON.stringify(viewer)).toEqual(['a-friend', 'a-mine', 's-friend', 's-mine'])
+    }
   })
 
   it('isOthersApproval: an approval whose person is not the reader\'s', () => {

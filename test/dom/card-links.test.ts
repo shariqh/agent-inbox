@@ -692,7 +692,7 @@ describe('a plan row linked to another repository (issue #588)', () => {
     const calls = [...app.matchAll(/textContext\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].map((m) => (m[1] ?? '').trim())
     expect(calls).not.toContain('b')
     expect(calls).not.toContain('entry.board')
-    expect(calls.filter((c) => c === 'b, r')).toHaveLength(7)
+    expect(calls.filter((c) => c === 'b, r')).toHaveLength(8)
     expect(calls).toContain('entry.board, entry.row')
   })
 })

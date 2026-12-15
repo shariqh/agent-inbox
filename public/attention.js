@@ -48,6 +48,38 @@ export function laterReason(entity, nowMs = Date.now()) {
   return isSnoozed(entity, nowMs) ? 'snoozed' : null
 }
 
+// Shared project (#701): whose asks this Inbox counts, for the one reading it. `viewer` is
+// public/people.js's peopleOf with `agents`: `{ guest, self, agents }`, where `self` is a guest's
+// own person and `agents` the projects where its agents are on. A `person` of null is the owner.
+// The owner counts the asks with no person. A guest counts its own person's, and the owner's where
+// its agents are off: there it reads and answers for the owner, as before shared projects. Nobody
+// counts an approval that is not their person's, because only the asker's person may give it (the
+// server's rule). Every accessor below takes the reader last; omitted (null or undefined), every
+// ask counts, exactly as before.
+export function isViewerPerson(viewer, person) {
+  const id = person ?? null
+  return viewer?.guest ? id !== null && id === viewer.self : id === null
+}
+
+/** An approval only another person may give. */
+export function isOthersApproval(viewer, ask) {
+  return ask?.action_owner === 'approval' && !isViewerPerson(viewer, ask.person)
+}
+
+/**
+ * Whether this ask (a card or a step of `project`) counts for the reader: in its counts and Needs
+ * you, with the reader's own set-aside controls. With no reader, every ask does.
+ */
+export function countsForReader(viewer, ask, project) {
+  return countsFor(viewer, ask, project)
+}
+
+function countsFor(viewer, ask, project) {
+  if (viewer === null || viewer === undefined || isViewerPerson(viewer, ask?.person)) return true
+  if (!viewer.guest || (ask?.person ?? null) !== null || ask?.action_owner === 'approval') return false
+  return !(Array.isArray(viewer.agents) && viewer.agents.includes(project))
+}
+
 // An open question nobody has answered, deferred or not. Absent status
 // (hand-built fixtures, legacy rows) is treated as open.
 function isUnansweredQuestion(item) {
@@ -136,12 +168,16 @@ export function isBlockedRowAttention(row, nowMs = Date.now()) {
 // whose complement it is, and reuses humanActedOnRow so the two can never
 // disagree about what "answered" means and let a row fall through BOTH sets
 // (tenet 3). Complement, exactly: attention ∪ foot = every blocked row.
-export function awaitingAgentRows(boards, closedProjects = []) {
+// `viewer` (#701, PR 4): the same reader as the counts; another person's answered step leaves the
+// reader's foot. Omitted, every one is kept, as before.
+export function awaitingAgentRows(boards, closedProjects = [], viewer = null) {
   const closed = asSet(closedProjects)
   const out = []
   for (const b of boards ?? []) {
     if (closed.has(b.project)) continue
-    for (const r of b.rows ?? []) if (r.status === 'blocked' && humanActedOnRow(r)) out.push({ kind: 'row', row: r, board: b })
+    for (const r of b.rows ?? []) {
+      if (r.status === 'blocked' && humanActedOnRow(r) && countsFor(viewer, r, b.project)) out.push({ kind: 'row', row: r, board: b })
+    }
   }
   return out
 }
@@ -158,20 +194,20 @@ export function awaitingAgentRows(boards, closedProjects = []) {
 // the dock badge, the title badge, the Needs-you count and the triage deck can
 // never disagree about it (tenet 3). Optional and defaulting to empty: every
 // existing 4-argument call site keeps its exact behaviour.
-export function attentionEntries(items, boards, nowMs, liveSessionIds, closedProjects = []) {
+export function attentionEntries(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {
   const live = asSet(liveSessionIds)
   const closed = asSet(closedProjects)
   const out = []
   for (const it of items ?? []) {
     if (closed.has(it.project)) continue
-    if (!isAskingItem(it, nowMs)) continue
+    if (!isAskingItem(it, nowMs) || !countsFor(viewer, it, it.project)) continue
     const liveness = classifyLiveness(it, nowMs, live)
     if (liveness === 'stale') continue
     out.push({ kind: 'item', item: it, liveness })
   }
   for (const b of boards ?? []) {
     if (closed.has(b.project)) continue
-    for (const r of b.rows ?? []) if (isBlockedRowAttention(r, nowMs)) out.push({ kind: 'row', row: r, board: b })
+    for (const r of b.rows ?? []) if (isBlockedRowAttention(r, nowMs) && countsFor(viewer, r, b.project)) out.push({ kind: 'row', row: r, board: b })
   }
   return out
 }
@@ -179,11 +215,11 @@ export function attentionEntries(items, boards, nowMs, liveSessionIds, closedPro
 // The other half of the split: questions the attention set drops because nobody
 // is listening any more. §6 DEMOTES these into a collapsed fold — it does not
 // delete them, so the fold needs its own accessor.
-export function staleEntries(items, nowMs, liveSessionIds) {
+export function staleEntries(items, nowMs, liveSessionIds, viewer = null) {
   const live = asSet(liveSessionIds)
   const out = []
   for (const it of items ?? []) {
-    if (!isAskingItem(it, nowMs)) continue
+    if (!isAskingItem(it, nowMs) || !countsFor(viewer, it, it.project)) continue
     if (classifyLiveness(it, nowMs, live) === 'stale') out.push({ kind: 'item', item: it, liveness: 'stale' })
   }
   return out
@@ -195,18 +231,19 @@ export function staleEntries(items, nowMs, liveSessionIds) {
 // renderer can draw one fold per reason. Complement, exactly: every blocked row
 // is in attention, here or awaitingAgentRows; every open question in attention,
 // the stale fold, here or the replied foot.
-export function laterEntries(items, boards, nowMs, closedProjects = []) {
+export function laterEntries(items, boards, nowMs, closedProjects = [], viewer = null) {
   const closed = asSet(closedProjects)
   const out = []
   for (const item of items ?? []) {
     if (closed.has(item.project) || !(isUnansweredQuestion(item) || isOpenHandoff(item))) continue
+    if (!countsFor(viewer, item, item.project)) continue
     const later = laterReason(item, nowMs)
     if (later) out.push({ kind: 'item', item, liveness: 'later', later })
   }
   for (const board of boards ?? []) {
     if (closed.has(board.project)) continue
     for (const row of board.rows ?? []) {
-      if (!isUnansweredBlockedRow(row)) continue
+      if (!isUnansweredBlockedRow(row) || !countsFor(viewer, row, board.project)) continue
       const later = laterReason(row, nowMs)
       if (later) out.push({ kind: 'row', row, board, liveness: 'later', later })
     }
@@ -214,8 +251,38 @@ export function laterEntries(items, boards, nowMs, closedProjects = []) {
   return out
 }
 
-export function attentionCount(items, boards, nowMs, liveSessionIds, closedProjects = []) {
-  return attentionEntries(items, boards, nowMs, liveSessionIds, closedProjects).length
+// The fourth half (#701): unanswered asks that are another person's to see to, for this reader.
+// Out of every count, never out of sight: Home lists them apart, whatever their snooze or age, so
+// the complement stays exact for each reader: every open unanswered question is in attention, the
+// stale fold, Later or here; every unanswered blocked row in attention, Later or here. Answered and
+// not yet resolved, another person's ask stays here too, after the unanswered ones (PR 4), so an
+// answer given from the fold does not seem lost: every answered ask is in the replied foot,
+// awaitingAgentRows or here. With no reader, nothing is apart.
+export function othersEntries(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {
+  if (viewer === null || viewer === undefined) return []
+  const live = asSet(liveSessionIds)
+  const closed = asSet(closedProjects)
+  const open = []
+  const answered = []
+  for (const item of items ?? []) {
+    if (closed.has(item.project) || countsFor(viewer, item, item.project)) continue
+    const entry = { kind: 'item', item, liveness: classifyLiveness(item, nowMs, live) }
+    if (isUnansweredQuestion(item) || isOpenHandoff(item)) open.push(entry)
+    else if (item.kind === 'question' && (item.status ?? 'open') === 'open' && (item.reply || item.reply_kind)) answered.push(entry)
+  }
+  for (const board of boards ?? []) {
+    if (closed.has(board.project)) continue
+    for (const row of board.rows ?? []) {
+      if (countsFor(viewer, row, board.project)) continue
+      if (isUnansweredBlockedRow(row)) open.push({ kind: 'row', row, board })
+      else if (row.status === 'blocked' && humanActedOnRow(row)) answered.push({ kind: 'row', row, board })
+    }
+  }
+  return [...open, ...answered]
+}
+
+export function attentionCount(items, boards, nowMs, liveSessionIds, closedProjects = [], viewer = null) {
+  return attentionEntries(items, boards, nowMs, liveSessionIds, closedProjects, viewer).length
 }
 
 // per-project totals for the rail. `escalated` is the red subset: blocked rows,
@@ -225,12 +292,12 @@ export function attentionCount(items, boards, nowMs, liveSessionIds, closedProje
 // It deliberately never takes the closed set (issue #32): the rail is where a
 // suppressed count is RELOCATED, not destroyed. Suppressing here would make the
 // closed fold read 0 and turn an honest mute into a silent one — the number the
-// fold shows is the whole reason suppression is acceptable at all. The 4-arg
-// call below therefore picks up attentionEntries' `closedProjects = []` default
-// on purpose; do not "fix" its arity.
-export function countsByProject(items, boards, nowMs, liveSessionIds) {
+// fold shows is the whole reason suppression is acceptable at all. The call
+// below therefore passes an empty closed set on purpose, beside the reader
+// (#701); do not "fix" it.
+export function countsByProject(items, boards, nowMs, liveSessionIds, viewer = null) {
   const map = new Map()
-  for (const e of attentionEntries(items, boards, nowMs, liveSessionIds)) {
+  for (const e of attentionEntries(items, boards, nowMs, liveSessionIds, [], viewer)) {
     const project = e.kind === 'row' ? e.board.project : e.item.project
     const cur = map.get(project) ?? { total: 0, escalated: 0 }
     cur.total += 1

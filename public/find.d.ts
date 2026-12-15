@@ -1,3 +1,4 @@
+import type { Viewer } from './attention.js'
 import type { SearchMatch, SearchResult } from './search-index.js'
 import type { StepState } from './lanes.js'
 import type { Chat } from './chats.js'
@@ -45,7 +46,7 @@ export interface FindChatRow extends FindRow {
 }
 
 export function findAge(ageMs: number): string
-export function findRow(entity: any, options?: { nowMs?: number; archived?: boolean; fromCounts?: boolean }): FindRow
+export function findRow(entity: any, options?: { nowMs?: number; archived?: boolean; fromCounts?: boolean; viewer?: Viewer; nameOf?: ((person: string | null) => string) | null }): FindRow
 export function chatFindRow(chat: Chat): FindChatRow
 export function buildFindRows(data: any, options?: {
   chip?: FindChip
@@ -60,4 +61,7 @@ export function buildFindRows(data: any, options?: {
   chats?: readonly Chat[] | null
   /** the Chats line's tool toggle, applied under the Chats chip only */
   chatTool?: 'all' | 'claude' | 'copilot'
+  /** #701: the reader a plan's bar reads for, and the page's name for a person (null: the owner) */
+  viewer?: Viewer
+  nameOf?: ((person: string | null) => string) | null
 }): { rows: FindRow[]; cut: number }

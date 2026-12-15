@@ -7,7 +7,7 @@ import {
 } from '/rail.js'
 import {
   attentionCount, attentionEntries, awaitingAgentRows, classifyLiveness, countsByProject,
-  humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, sortRail, staleEntries,
+  countsForReader, humanActedOnRow, isAskingItem, isBlockedRowAttention, isOpenHandoff, laterEntries, laterReason, othersEntries, sortRail, staleEntries,
 } from '/attention.js'
 import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
 import { projectColor } from '/colors.js'
@@ -58,6 +58,10 @@ import { refreshLaunchSettings, renderLaunchSettings } from '/launch-settings.js
 import { refreshRemoteSettings, renderRemoteSettings } from '/remote-settings.js'
 import { refreshSharedSettings, renderSharedSettings } from '/shared-settings.js'
 import { guestWriteAllowed, setGuestView } from '/guest-view.js'
+// shared project (#701): whose each card, plan and step is, and who answered
+import {
+  answeredBy, isMine, knowsName, namesPeople, othersApproval, ownStream, peopleOf, sharedProjects, sharedWith, whoAgentHtml, whoLabel,
+} from '/people.js'
 import { hubSharedFetch } from '/hub-shared-fetch.js'
 import { installSharedFiles } from '/shared-files.js'
 // #617 PR 3c: another Mac's Inbox — the page shown from it, and this Mac's own screens for it
@@ -333,6 +337,7 @@ let openRowScrollTop = 0 // the inspector's viewport survives the 3s DOM rebuild
 let openRowHeadScrollTop = 0
 let openRowComposeScrollTop = 0
 let openRowCardScrollTop = 0 // the wide card scrolls as a whole
+let homeOffsetsLost = false // Home was covered: the card on screen no longer holds the saved offsets
 let pendingFocusId = null // explicit deep link protected through filter + pagination reconciliation
 let pagedFocusId = null // non-Inbox focused card protected only for the current rebuild
 let lastInteractionScrollAt = null // bounded inspector/page scroll activity; never a suspension
@@ -627,7 +632,7 @@ function syncAskFront() {
 function bringAskToFront({ fromPanel = false, steady = false } = {}) {
   frontWaitsOnLanes = false
   if (layout !== 'wide' || activeTab !== 'dashboard' || settingsOpen()) return
-  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [])
+  const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
     .map(needsEntryId))
   // the person's close holds until nothing waits anywhere: a lens or a filter that shows no
   // waiting ask must not bring back, on the way out of it, the ask they closed
@@ -1674,7 +1679,7 @@ const BASE_TITLE = 'Agent Inbox'
 // and the triage deck cannot disagree about it (tenet 3).
 function applyBadge() {
   const live = new Set((lastData.activity ?? []).map((a) => a.session))
-  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [])
+  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [], countReader())
   document.title = titleWithBadge(BASE_TITLE, n)
 }
 
@@ -1745,9 +1750,18 @@ function restoreCardFocus(bookmark) {
     ? cardFocusTargets(card).filter((target) => cardFocusKey(target) === bookmark.key)
     : []
   const target = matches[bookmark.ordinal] ?? card
-  target.focus({ preventScroll: true })
-  if (document.activeElement !== target && target !== card) card.focus({ preventScroll: true })
+  focusPassively(target)
+  if (document.activeElement !== target && target !== card) focusPassively(card)
   return document.activeElement === card || card.contains(document.activeElement)
+}
+
+// A repaint puts focus back where it was. That is not a person moving focus, so the card's
+// keep-in-view rule must not scroll for it (the restore has already placed the scroll).
+let passiveFocus = false
+function focusPassively(el) {
+  const was = passiveFocus
+  passiveFocus = true
+  try { el.focus({ preventScroll: true }) } finally { passiveFocus = was }
 }
 
 function focusedAskedTimeId() {
@@ -1760,7 +1774,7 @@ function restoreAskedTimeFocus(id) {
   if (!id) return false
   const target = needsYouRowEl(id)?.querySelector('.nrow-asked')
   if (!target) return false
-  target.focus({ preventScroll: true })
+  focusPassively(target)
   return document.activeElement === target
 }
 
@@ -2261,7 +2275,7 @@ function searchStatusText(results, query) {
 // snooze ends.
 function markLaterResults(results) {
   if (!laterSection || !results.length) return results
-  const later = new Set(laterEntries(allItems(lastData.g), [], Date.now(), closedSet()).map((entry) => entry.item.id))
+  const later = new Set(laterEntries(allItems(lastData.g), [], Date.now(), closedSet(), countReader()).map((entry) => entry.item.id))
   return results.map((result) => (
     result.section === 'open' && later.has(result.targetId) ? { ...result, later: true } : result
   ))
@@ -2275,7 +2289,7 @@ function markLaterResults(results) {
 const paletteHaystack = (...parts) => parts.filter(Boolean).join(' ').toLowerCase()
 
 function paletteAsks(nowMs = Date.now()) {
-  return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? []), nowMs)
+  return sortRail(attentionEntries(allItems(lastData.g), lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? [], countReader()), nowMs)
 }
 
 function paletteTargets() {
@@ -2786,7 +2800,7 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
   renderDashSince(host.querySelector('.dash-since'), model)
   // the cards first: the session panel shows one of them (#454), and the lane's session tags read them
   agentsHome.paint(host, {
-    activity: liveInLens(), boards: model.boards, attention: model.waitingEntries, closed: dashboardClosedProjects(),
+    activity: liveInLens(), boards: model.boards, attention: model.waitingEntries, closed: dashboardClosedProjects(), viewer: countReader(),
     // #454 A.1: answers not picked up yet (shown in the panel, never counted)
     answered: model.agentEntries,
     // #412 step 3: this app's launches, only with its switch on (§9: otherwise none is read or drawn)
@@ -2945,7 +2959,7 @@ const dashboardMotion = () => motion.activityMotion() && !document.getElementByI
 // pinned or dismissed, it is not.
 function waitingAskEntry(id) {
   if (!lastData) return null
-  return attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [])
+  return attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
     .find((entry) => needsEntryId(entry) === id) ?? null
 }
 
@@ -3268,9 +3282,13 @@ function panelAskEl(entry, nowMs) {
   }
   const actions = document.createElement('div')
   actions.className = 'sp-ask-actions'
-  actions.appendChild(pressControl(askIconButton('snooze', 'Snooze 4h', 'Snooze for 4 hours',
-    () => press(id, 'snooze-icon', () => snoozeAsk(entry, new Date(Date.now() + ASK_SNOOZE_MS).toISOString()))), id, 'snooze-icon'))
-  if (pinOffered(ask, entry.kind)) {
+  // #701: only an ask this page counts is set aside from here (the panel holds no other today)
+  const mine = countsHere(ask, entry.kind === 'row' ? entry.board.project : ask.project)
+  if (mine) {
+    actions.appendChild(pressControl(askIconButton('snooze', 'Snooze 4h', 'Snooze for 4 hours',
+      () => press(id, 'snooze-icon', () => snoozeAsk(entry, new Date(Date.now() + ASK_SNOOZE_MS).toISOString()))), id, 'snooze-icon'))
+  }
+  if (mine && pinOffered(ask, entry.kind)) {
     actions.appendChild(pressControl(askIconButton('pin', 'Pin', 'Pin for later: it waits in Later until you bring it back',
       () => press(id, 'pin-icon', () => pinAsk(entry))), id, 'pin-icon'))
   }
@@ -3970,6 +3988,9 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
 // item's, a plan's stamp): "live · <branch>" while it is listed, else "session
 // ended". An ask naming no session has none.
 function askSessionToken(entry) {
+  // shared project: a card or step with a person is another person's (or, on a guest's page, its
+  // own), and this hub knows nothing of that person's sessions
+  if (entry.kind === 'row' ? entry.row?.person ?? entry.board?.person : entry.item?.person) return null
   const session = entry.kind === 'row' ? entry.board?.session : entry.item?.session
   if (!session) return null
   const row = activityRow(session)
@@ -4087,7 +4108,7 @@ function paintAmbient() {
     boards: lastData.boards,
     archived: lastData.archived,
     links: linkIndex,
-    attention: attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? []),
+    attention: attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
     nowMs: Date.now(),
   })
   renderRail()
@@ -4160,6 +4181,7 @@ function dashboardModel({ g, boards, archived }, summary, activity) {
     nowMs: Date.now(),
     liveSessionIds: liveSessionIds(),
     closedProjects: dashboardClosedProjects(),
+    viewer: countReader(),
     history: { older: olderHistory(summary, olderLens()), archived: omittedOutcomes(archived), before: summary?.before ?? null },
     links: linkIndex,
   })
@@ -4169,7 +4191,7 @@ function paintTabCounts(g, boards) {
   // Needs-you counts the GLOBAL attention set; every other tab counts the
   // filtered view the user is actually looking at (spec §7).
   const counts = tabCounts({
-    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? []),
+    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
     unreadNotes: unreadNoteCount(g.notes.flatMap((gr) => gr.items), notesSeenAt, Date.now(), notesSeenIds),
     scoped: { boards },
   })
@@ -4628,7 +4650,7 @@ function restoreDraftFocus(bookmark) {
 // issue #32: the same suppressed set the badge reads. Tenet 3 names the deck
 // explicitly, so a closed project's items must not resurface here either.
 function buildDeck() {
-  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [])
+  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
   const qs = entries.filter((e) => e.kind === 'item')
     .sort((a, b) => (a.item.created_at < b.item.created_at ? -1 : 1))
   const rows = entries.filter((e) => e.kind === 'row')
@@ -4931,7 +4953,8 @@ const UNHANDLED_LABEL = 'Not done after all'
 // `label` names the menu: the compact surface (#303, #454) calls it "More…",
 // since its host already shows Snooze and Pin.
 // `press`: the ask whose controls these are (#669); each button is a press of it.
-function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More', press = null } = {}) {
+// `setAside: false` (#701, an ask another person sees to): its responses only, no snooze and no pin
+function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More', press = null, setAside = true } = {}) {
   const menu = document.createElement('details')
   menu.className = 'disposition-menu'
   // one that only sets the ask aside holds nothing a guest may use (public/guest-view.js)
@@ -4945,7 +4968,7 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
   summary.textContent = label
   const wrap = document.createElement('div')
   wrap.className = 'disposition-actions'
-  if (onPin) {
+  if (onPin && setAside) {
     const pin = pressBtn('Pin for later', press, 'pin', onPin)
     pin.className = 'disposition-btn'
     pin.title = 'Set this aside with no return time; it waits in Later until you bring it back.'
@@ -4956,9 +4979,11 @@ function dispositionEl(onResponse, onSnooze, key, onPin = null, { label = 'More'
     button.className = 'disposition-btn'
     wrap.appendChild(button)
   }
-  snooze('Not now · 4h', 4 * 60 * 60_000)
-  snooze('Tomorrow', 24 * 60 * 60_000)
-  snooze('Next week', 7 * 24 * 60 * 60_000)
+  if (setAside) {
+    snooze('Not now · 4h', 4 * 60 * 60_000)
+    snooze('Tomorrow', 24 * 60 * 60_000)
+    snooze('Next week', 7 * 24 * 60 * 60_000)
+  }
   // an ask answered only with its own options (#412 step 3) offers no other response
   if (onResponse) {
     // returns the send, so the press lasts as long as it does
@@ -5224,6 +5249,53 @@ function bindReplyEditor(editor, submit) {
   })
 }
 
+// A blocked step's ways to set it aside, as rowAnswerEl draws them: More (its responses, the
+// snoozes, Pin) and "I'll take a while"; once answered, only the reminder. #701: a step another
+// person sees to keeps its responses only: a snooze, a pin or a stop is on the shared step, so it
+// would set it aside for them too.
+function rowSetAsideEls(b, r, { surface = null, onSaved, onResponse } = {}) {
+  const parts = []
+  const keyPrefix = surface ? `${surface}:` : ''
+  if (r.status === 'blocked' && !r.annotation && !r.annotation_kind && !r.handled_at) {
+    const entry = { kind: 'row', row: r, board: b }
+    const mine = countsHere(r, b.project)
+    const menu = dispositionEl(
+      onResponse,
+      (until) => snoozeAsk(entry, until, { onSaved }),
+      `${keyPrefix}row:${r.id}`,
+      surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
+      { ...(surface ? { label: 'More…' } : {}), press: r.id, setAside: mine },
+    )
+    parts.push(menu)
+    const waitStop = mine && waitStopEl(r, {
+      key: `${keyPrefix}wait:row:${r.id}`,
+      press: r.id,
+      onStop: async (until) => {
+        const url = `/api/boards/${b.id}/rows/${r.id}/stop-waiting`
+        const pins = { expected_revision: r.revision, expected_board_version: b.revision }
+        const refusal = ROW_CHANGED_REFUSAL
+        if (laterSection) {
+          await deferWaitStop({ kind: 'row', row: r, board: b }, url, until, pins, { refusal, onSaved })
+          return
+        }
+        const res = await postJSON(url, { until, ...pins })
+        if (res === null) return
+        if (res.ok) showWriteError(r.id, '')
+        else showRefusal(r.id, refusal)
+        await reloadAndPaint()
+      },
+    })
+    if (waitStop) {
+      if (surface) menu.querySelector('.disposition-actions').appendChild(waitStop)
+      else parts.push(waitStop)
+    }
+  } else if (r.status === 'blocked') {
+    const reminder = waitStopEl(r, { answered: true, pickedUp: rowPickup(r).pickedUp })
+    if (reminder) parts.push(reminder)
+  }
+  return parts
+}
+
 // The ONE write path for a row annotation — multiline editor, no window.prompt.
 // Shared by the boards matrix and the triage card (spec §7).
 //
@@ -5240,6 +5312,8 @@ function bindReplyEditor(editor, submit) {
 // (Snooze and Pin are on the
 // host).
 function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
+  // shared project: the step's own person alone may give its approval (the server's approval rule)
+  if (othersApproval(people(), r)) return othersApprovalEl(r, textContext(b, r))
   recoverMismatchedRenderedRowDraft(b, r)
   const wrap = document.createElement('div')
   wrap.className = 'row-answer'
@@ -5487,43 +5561,7 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
       compare.className = 'compare-toggle'
     }
   }
-  const keyPrefix = surface ? `${surface}:` : ''
-  if (r.status === 'blocked' && !r.annotation && !r.annotation_kind && !r.handled_at) {
-    const entry = { kind: 'row', row: r, board: b }
-    const menu = dispositionEl(
-      (kind, text) => save({ text, kind }),
-      (until) => snoozeAsk(entry, until, { onSaved }),
-      `${keyPrefix}row:${r.id}`,
-      surface || !pinOffered(r, 'row') ? null : () => pinAsk(entry, { onSaved }),
-      { ...(surface ? { label: 'More…' } : {}), press: r.id },
-    )
-    more.push(menu)
-    const waitStop = waitStopEl(r, {
-      key: `${keyPrefix}wait:row:${r.id}`,
-      press: r.id,
-      onStop: async (until) => {
-        const url = `/api/boards/${b.id}/rows/${r.id}/stop-waiting`
-        const pins = { expected_revision: r.revision, expected_board_version: b.revision }
-        const refusal = ROW_CHANGED_REFUSAL
-        if (laterSection) {
-          await deferWaitStop({ kind: 'row', row: r, board: b }, url, until, pins, { refusal, onSaved })
-          return
-        }
-        const res = await postJSON(url, { until, ...pins })
-        if (res === null) return
-        if (res.ok) showWriteError(r.id, '')
-        else showRefusal(r.id, refusal)
-        await reloadAndPaint()
-      },
-    })
-    if (waitStop) {
-      if (surface) menu.querySelector('.disposition-actions').appendChild(waitStop)
-      else more.push(waitStop)
-    }
-  } else if (r.status === 'blocked') {
-    const reminder = waitStopEl(r, { answered: true, pickedUp: rowPickup(r).pickedUp })
-    if (reminder) more.push(reminder)
-  }
+  more.push(...rowSetAsideEls(b, r, { surface, onSaved, onResponse: (kind, text) => save({ text, kind }) }))
   // Ctrl/Cmd+Enter is the same press as Send (#669)
   const pressSend = () => pressTypedSend(r.id, input.value, () => save())
   bindReplyEditor(input, pressSend)
@@ -5725,14 +5763,26 @@ function itemAnnotationHtml(receipt) {
 // One function, so the matrix, the accordion card and the triage card cannot
 // drift apart about what any of this means; and every branch is gated on the
 // field it describes, so no marker can be printed for a fact that is not there.
-function rowHumanStateHtml(r) {
+function rowHumanStateHtml(r, project) {
   const parts = []
   if (r.annotation || r.annotation_kind) {
     const label = responseLabel(r) || 'You answered'
-    parts.push(`<div class="annotation"><strong>${esc(label)}:</strong> ${esc(r.annotation ?? '')}${pickupMarkHtml(r.annotation_seen_at, r.annotation_seen_by)}</div>`)
+    parts.push(`<div class="annotation">${replyLabelHtml(project, r.annotation_by, r.annotation_kind, label)} ${esc(r.annotation ?? '')}${pickupMarkHtml(r.annotation_seen_at, r.annotation_seen_by)}</div>`)
   }
-  if (r.handled_at) parts.push(`<div class="annotation handled-mark">✓ You marked your part done ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
+  const handledBy = handledByLabel(project, r.handled_by)
+  if (r.handled_at) parts.push(`<div class="annotation handled-mark">✓ ${esc(handledBy ?? 'You marked your part done')} ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
   return parts.join('')
+}
+
+// Shared project: the label over an answer. Someone else's says who gave it, on its own line above
+// the words ("Friend answered"); the page's own keeps its words ("You answered:").
+function replyLabelHtml(project, by, kind, own) {
+  const theirs = showsPeople(project) ? answeredBy(people(by ?? null), by, kind) : null
+  return theirs === null ? `<strong>${esc(own)}:</strong>` : `<strong class="reply-by">${esc(theirs)}</strong>`
+}
+function handledByLabel(project, by) {
+  const view = people(by ?? null)
+  return showsPeople(project) && !isMine(view, by) ? `${whoLabel(view, by)} marked their part done` : null
 }
 
 function sourceOptions(entity, identity = entity) {
@@ -5751,13 +5801,16 @@ function sourceOptions(entity, identity = entity) {
 // the PR, issue and waits chips, then the tracking record.
 function cardDetailsHtml(entity, identity, key, presentation, { includeAsked = true } = {}) {
   const metadata = [identity.project, identity.agent, identity.stream].filter(Boolean)
+  // shared project: whose card or step, before its agent, where the page names people
+  const who = whoHtml(identity.project, entity.person, entity === identity ? identity.agent : entity.action_agent ?? identity.agent)
+  const meta = who === null ? metadata.map(esc).join(' · ') : [esc(identity.project), `<span class="card-who">${who}</span>`, esc(ownStream(identity))].filter(Boolean).join(' · ')
   return `<details class="card-context" data-context-key="${esc(key)}"${openContexts.has(key) ? ' open' : ''}>
     <summary class="card-context-label">Details</summary>
     ${actionWhyHtml(presentation, textContext(identity, entity))}
     ${cardSourcesHtml(entity, identity)}
     <div class="card-tracking-label">Original ${entity.label === undefined ? 'title' : 'label'}</div>
     <div class="card-original-title">${esc(presentation.originalTitle)}</div>
-    <div class="meta card-meta">${metadata.map(esc).join(' · ')}</div>
+    <div class="meta card-meta">${meta}</div>
     ${identity.title && entity.label !== undefined ? `<div class="meta">Plan · ${esc(identity.title)} <span class="board-id">#${esc(identity.id.slice(0, 6))}</span></div>` : ''}
     ${entity.next_step && entity.next_step !== presentation.headline ? `<div class="card-recorded-request"><span class="card-tracking-label">Recorded request</span>${renderStructuredText(entity.next_step, textContext(identity, entity))}</div>` : ''}
     ${entity.context ? `<div class="card-context-body">${renderStructuredText(entity.context, textContext(identity, entity))}</div>` : ''}
@@ -5904,7 +5957,7 @@ function rowPanelEl(b, r, readOnly = false) {
     ${cardOriginHtml(r, b)}
     ${actionBlocksHtml(presentation, textContext(b, r))}
     ${cardLinksHtml(r, b)}
-    ${rowHumanStateHtml(r)}
+    ${rowHumanStateHtml(r, b.project)}
     ${outcomeHtml(r.outcome, r.outcome_at, textContext(b, r))}
     ${rowWaitsHtml(r, b, Date.now(), { issues: issueView })}
     ${cardDetailsHtml(r, b, `row:${r.id}`, presentation)}`
@@ -5928,7 +5981,7 @@ function rowCardEl(b, r, onSaved, { includeAsked = true, header = true } = {}) {
     ${cardOriginHtml(r, b, { showProject: header })}
     ${actionBlocksHtml(presentation, textContext(b, r))}
     ${cardLinksHtml(r, b)}
-    ${rowHumanStateHtml(r)}
+    ${rowHumanStateHtml(r, b.project)}
     ${outcomeHtml(r.outcome, r.outcome_at, textContext(b, r))}
     ${cardDetailsHtml(r, b, `row:${r.id}`, presentation, { includeAsked })}`
   bindContextDisclosures(wrap)
@@ -6122,6 +6175,8 @@ function renderRelay() {
     scoped.archived,
     Date.now(),
     liveSessionIds(),
+    [],
+    countReader(),
   )
   renderRelayLane(box, 'human', relay.human)
   renderRelayLane(box, 'agent', relay.agent)
@@ -6455,6 +6510,7 @@ function selectTab(id, { paint = true, open = true } = {}) {
   // Settings covers the active tab without changing it, so "entered" is the panel showing (#586):
   // entering Find reads the chats under their 60-second rule (step B)
   const findWasHidden = document.getElementById('find').hidden
+  if (from === 'dashboard' && id !== 'dashboard') homeOffsetsLost = true
   showPanel(id)
   if (id === 'find' && findWasHidden) chatsView.opened()
   if (paint) {
@@ -7303,7 +7359,7 @@ function renderRail() {
   }
   // unsuppressed on purpose (see countsByProject in attention.js): the fold
   // relocates a closed project's number, it never destroys it
-  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds())
+  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), countReader())
   const { open, closed } = splitClosed(projects, closedSet())
   // shouldShowRailFilter reads the OPEN list, so closing projects can drop the
   // count back under RAIL_FILTER_THRESHOLD and remove the input from the DOM.
@@ -7632,6 +7688,81 @@ function refreshLiveVersion() {
     })
   versionRead = read
   return read
+}
+
+// ── shared project (#701): whose each thing is ───────────────────────────────
+// Who this page is and the names it knows come from the last /api/version (in frameInputs()).
+// A person id it has no name for once the boot's read is in reads the version again, once per id,
+// after the frame.
+const namesAsked = new Set()
+function people(person = null) {
+  const view = peopleOf(liveVersion)
+  if (person !== null && versionSettled && !knowsName(view, person) && !namesAsked.has(person)) {
+    namesAsked.add(person)
+    setTimeout(() => { refreshLiveVersion() }, 0)
+  }
+  return view
+}
+/**
+ * The reader every count, Needs you and set-aside control is for (public/attention.js, #701): this
+ * page's person once its /api/version is read; until then none, so every ask counts, as before.
+ */
+function countReader() {
+  return versionSettled ? people() : null
+}
+/** Whether an ask of `project` counts for this page's reader, so it may also be set aside here. */
+function countsHere(ask, project) {
+  return countsForReader(countReader(), ask, project)
+}
+/** This page's name for a person (null: the owner), for "waiting on <name>". */
+const personName = (person) => whoLabel(people(person ?? null), person ?? null)
+let sharedMemo = { data: null, projects: new Set() }
+/**
+ * Whether the page names people on `project`'s things: on a guest's page always, on the owner's only
+ * where another person has a card, plan, step or answer, so an owner-only project looks as it did.
+ */
+function showsPeople(project) {
+  if (lastData && sharedMemo.data !== lastData) {
+    sharedMemo = { data: lastData, projects: sharedProjects(allItems(lastData.g), [...lastData.boards, ...(lastData.archived ?? [])]) }
+  }
+  return namesPeople(people(), sharedMemo.projects, project)
+}
+/** "<b>Friend</b> · Claude Code" where the page names people on `project`; null where it does not. */
+function whoHtml(project, person, agent) {
+  return showsPeople(project) ? whoAgentHtml(people(person ?? null), person, agent) : null
+}
+/**
+ * An approval someone else must give, waiting on them: its answers as text, and nothing to press.
+ * No snooze, pin or "I'll take a while" either (task 4.3): they act on the shared ask, so they would
+ * set it aside for its person too, and it counts nowhere on this page, so there is nothing to clear.
+ */
+function othersApprovalEl(ask, ctx) {
+  const wrap = document.createElement('div')
+  wrap.className = `${ask.label === undefined ? 'options' : 'row-answer'} not-yours`
+  const waiting = document.createElement('p')
+  waiting.className = 'not-yours-wait'
+  waiting.textContent = `Waiting for ${whoLabel(people(ask.person ?? null), ask.person)} to approve`
+  const list = document.createElement('ul')
+  list.className = 'not-yours-options'
+  for (const o of optionOrder(ask.options)) {
+    const item = document.createElement('li')
+    const label = document.createElement('span')
+    label.className = 'not-yours-label'
+    label.textContent = o.label
+    item.appendChild(label)
+    if (o.detail) {
+      const detail = document.createElement('div')
+      detail.className = 'opt-detail'
+      detail.innerHTML = renderStructuredText(o.detail, ctx)
+      item.appendChild(detail)
+    }
+    list.appendChild(item)
+  }
+  wrap.appendChild(waiting)
+  if (list.childElementCount) wrap.appendChild(list)
+  // with no answer area of its own, the card's Resolve and Dismiss report here (#669)
+  wrap.appendChild(writeErrorEl(ask.id))
+  return wrap
 }
 
 // ── messages to a running session (#411, design §5) ─────────────────────────
@@ -8204,7 +8335,7 @@ function focusQueueControl(el) {
 // still keeps it current, as the badge and the tab count are.
 function paintQueueCount(g, boardsInView) {
   const items = g.needsYou.flatMap((gr) => gr.items)
-  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds())).length
+  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds(), [], countReader())).length
   const count = needsYouHeaderNode?.querySelector('.queue-count')
   if (!count) return
   setText(count, queueWaitingCount ? String(queueWaitingCount) : '')
@@ -8432,7 +8563,10 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const openRowViewportTop = openQueueRow?.getBoundingClientRect().top ?? null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   const askedTimeFocusId = focusedAskedTimeId()
-  if (openCard) {
+  // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
+  // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
+  const homeShown = !host.closest('[hidden]')
+  if (openCard && homeShown && !homeOffsetsLost) {
     openRowScrollTop = cardScrollHost(openCard).scrollTop
     openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
     openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
@@ -8453,12 +8587,14 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   // leaves the attention set (their part is done) but must not vanish, or an
   // answer nobody ever collected rots with nothing anywhere saying so. Both
   // land in sortNeedsYou's bucket 3 — the same dimmed foot, one ordering rule.
-  const replied = repliedEntries(items, nowMs, live)
-  const awaiting = awaitingAgentRows(boardsInView, closedSet())
+  // #701: the foot follows the same reader as the counts
+  const reader = countReader()
+  const replied = repliedEntries(items, nowMs, live, reader)
+  const awaiting = awaitingAgentRows(boardsInView, closedSet(), reader)
   // #247: deferred asks, in the Later section or, with it off, one fold per
   // reason (snoozed, then pinned). Either way they follow the current lens.
-  const later = filterActionEntries(laterEntries(items, boardsInView, nowMs, closedSet()))
-  const unordered = filterActionEntries(needsYouEntries(items, boardsInView, nowMs, live, [...replied, ...awaiting]))
+  const later = filterActionEntries(laterEntries(items, boardsInView, nowMs, closedSet(), reader))
+  const unordered = filterActionEntries(needsYouEntries(items, boardsInView, nowMs, live, [...replied, ...awaiting], reader))
   // §10: pin existing order BEFORE paginating. New arrivals append at the foot,
   // so they appear live without moving the row the human is reading.
   const entries = askSort === 'priority'
@@ -8475,7 +8611,9 @@ function renderNeedsYou(g, boardsInView, nowMs) {
     lastVisitAt,
   }
   const { visible, remaining } = paginateNeedsYou(entries, protectedIds)
-  const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live)))
+  const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live, reader)))
+  // #701: another person's asks, out of every count, listed apart at the foot (none on an owner-only Inbox)
+  const others = filterActionEntries(othersEntries(items, boardsInView, nowMs, live, closedSet(), reader))
   const header = needsYouHeader()
   replaceNeedsYouBody(host, header)
   if (!entries.length) {
@@ -8504,6 +8642,8 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       if (deferred.length) host.appendChild(deferredFoldEl(reason, deferred, opts, nowMs))
     }
   }
+  if (reveals(others)) openDeferredFolds.add('others')
+  if (others.length) host.appendChild(deferredFoldEl('others', sortDeferredEntries(others), opts, nowMs, `for others (${others.length})`))
   if (reveals(stale)) staleFoldOpen = true
   revealDraftIds.clear()
   if (stale.length) host.appendChild(staleFoldEl(stale, opts, nowMs))
@@ -8534,6 +8674,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
       }
     }
   }
+  homeOffsetsLost = !homeShown
   const restoredCardFocus = restoreCardFocus(cardFocus)
   const restoredAskedTimeFocus = restoreAskedTimeFocus(askedTimeFocusId)
   // §13: `selectedId` (Task 17) is module state, same pattern as openRowId/
@@ -8759,7 +8900,7 @@ function closeCardIn(fold) {
 
 // Asks the human set aside: out of every count, but one click away, each with
 // its own way back (Wake now, Back to inbox) on the row.
-function deferredFoldEl(reason, entries, opts, nowMs) {
+function deferredFoldEl(reason, entries, opts, nowMs, label = `${reason} (${entries.length})`) {
   const fold = document.createElement('details')
   fold.className = `stale-fold ${reason}-fold`
   fold.dataset.deferredFold = reason
@@ -8773,7 +8914,7 @@ function deferredFoldEl(reason, entries, opts, nowMs) {
     restoreRowSelection(false)
   })
   const summary = document.createElement('summary')
-  summary.textContent = `${reason} (${entries.length})`
+  summary.textContent = label
   fold.appendChild(summary)
   for (const entry of entries) fold.appendChild(needsRowEl(rowModel(entry, opts), entry, nowMs))
   return fold
@@ -8853,7 +8994,9 @@ function needsRowEl(m, entry, nowMs) {
     ? `<button class="nrow-wake" title="Return to Needs you now">${m.later === 'pinned' || laterSection ? 'Back to inbox' : 'Wake now'}</button>`
     : ''
   const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(m.project)}">${esc(m.projectLabel)}</span>` : ''
-  const agentBit = m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
+  // shared project: whose card or step, then its agent, where the page names people
+  const who = whoHtml(m.project, m.person, entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent)
+  const agentBit = who !== null ? `<span class="nrow-who">${who}</span>` : m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
   const ownerBit = `<span class="nrow-owner owner-${esc(m.actionCategory)}">${esc(m.ownerLabel)}</span>`
   const changeBit = m.changeKind ? `<span class="nrow-change">${esc(m.changeKind)}</span>` : ''
   const session = askSessionToken(entry)
@@ -8940,7 +9083,8 @@ function needsRowEl(m, entry, nowMs) {
   })
   const slot = el.querySelector('.nrow-star')
   const staged = stagedStars.get(m.id)
-  const opt = m.kind === 'item' ? rowStarOption(m, entry.item) : null
+  // shared project: no one-tap answer to an approval only someone else may give
+  const opt = m.kind === 'item' && !othersApproval(people(), entry.item) ? rowStarOption(m, entry.item) : null
   if (staged) {
     el.classList.add('staged')
     const label = document.createElement('span')
@@ -9094,7 +9238,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   }
   // In a wide window the card scrolls as a whole under its pinned head: a control Tab reaches is never left under it
   const keepInView = (target) => {
-    if (!target.isConnected || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
+    if (!target.isConnected || target === body || head.contains(target) || getComputedStyle(head).position !== 'sticky') return
     const rect = target.getBoundingClientRect()
     const under = head.getBoundingClientRect().bottom - rect.top
     const below = rect.bottom - (body.getBoundingClientRect().bottom - body.clientTop)
@@ -9104,6 +9248,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   body.addEventListener('focusin', (ev) => {
     const target = ev.target
     if (!(target instanceof Element)) return
+    if (passiveFocus) return
     keepInView(target)
     // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
     requestAnimationFrame(() => keepInView(target))
@@ -9312,6 +9457,8 @@ function findModel() {
   const keep = findKeepKeys()
   if (pollPaint && findPointerIn) for (const key of findPainted) keep.add(key)
   const { rows, cut } = buildFindRows(data, {
+    viewer: countReader(),
+    nameOf: personName,
     chip: findChip,
     query,
     searchFn: fuzzySearch,
@@ -9542,16 +9689,20 @@ function updateFindRow(el, row, nowMs) {
   }
   // the card is built only while the row is open, and rebuilt only when what it shows changed
   const it = row.entity
+  // shared project: whose card, and (only where the page names people) the names its answers use
+  const who = whoHtml(it.project, it.person, it.agent)
   const cardSignature = JSON.stringify([it, Boolean(itemNoteEditors[it.id]), itemNoteDrafts[it.id]?.pending ?? null,
-    itemNoteDrafts[it.id]?.error ?? null, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available()])
+    itemNoteDrafts[it.id]?.error ?? null, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(), who, who === null ? null : peopleOf(liveVersion)])
   if (body.dataset.signature !== cardSignature || !sameRead(body.findLinks, lastData.links) || !sameRead(body.findIssues, lastData.issues)
     || body.findShared !== lastData.sharedFiles) {
-    // agent and stream are no longer on the row: one quiet line above the card says them (agent text: textContent)
+    // agent and stream are no longer on the row: one quiet line above the card says them (agent text: textContent).
+    // Shared project: the person first, in bold, then the agent, as a card names them.
     const from = [it.agent, it.stream].filter(Boolean).join(' · ')
     const origin = document.createElement('p')
     origin.className = 'find-row-origin'
-    origin.textContent = from
-    origin.hidden = !from
+    if (who === null) origin.textContent = from
+    else origin.innerHTML = [who, esc(ownStream(it))].filter(Boolean).join(' · ')
+    origin.hidden = !from && who === null
     const parts = [origin, itemCardEl(it, { done: it.status !== 'open', header: false })]
     const problem = itemNoteDrafts[it.id]?.error
     if (problem) {
@@ -10068,8 +10219,10 @@ const STATUS_LABEL = {
 // (done, in progress, needs you, to do). Missing and not applicable keep their
 // marks. A blocked step that does not need the person (answered, set aside,
 // pinned) is a ring that says why; on an archived plan it is to do.
-function stepMark(r, needs, archived) {
+// waitingOn names another person whose ask this is (task 4.3): the step asks, but not this reader
+function stepMark(r, needs, archived, waitingOn = null) {
   if (r.status === 'blocked' && !archived) {
+    if (needs && waitingOn !== null) return { glyph: '●', state: 'others', label: `Waiting on ${waitingOn}` }
     if (needs) return { glyph: '●', state: 'needs', label: 'Needs you' }
     const later = laterReason(r)
     const why = later === 'pinned' ? 'Pinned for later'
@@ -10181,7 +10334,7 @@ function pinnedSection(name, plans) {
 // hold may keep a plan drawn in the fold, but Archive all archives only plans that qualify.
 function meetsStalledRule(board) {
   const nowMs = Date.now()
-  return planSections([board], { nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs) }).stalled.length === 1
+  return planSections([board], { nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs), viewer: countReader() }).stalled.length === 1
 }
 
 const plansWord = (n) => (n === 1 ? '1 plan' : `${n} plans`)
@@ -10302,7 +10455,7 @@ function renderBoards(boards, archived) {
   const lingerWhole = new Map(wholeArchived().map((plan) => [plan.id, plan]))
   const drawn = lingering.flatMap((b) => lingerWhole.get(b.id) ?? [])
   const sections = planSections(boards, {
-    nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs), held: planHold,
+    nowMs, liveSessions: liveSessionIds(), workingPlanIds: workingPlanIds(nowMs), held: planHold, viewer: countReader(),
   })
   const sectionOf = new Map()
   for (const name of ['needs', 'moving', 'stalled']) for (const b of sections[name]) sectionOf.set(b.id, name)
@@ -10317,7 +10470,7 @@ function renderBoards(boards, archived) {
   const needs = grouping ? [] : pinnedSection('needs', sections.needs)
   const moving = grouping ? [] : pinnedSection('moving', sections.moving)
   const stalled = grouping ? [] : pinnedSection('stalled', sections.stalled)
-  const asking = needs.filter((b) => (b.rows ?? []).some((r) => isBlockedRowAttention(r, nowMs))).length
+  const asking = needs.filter((b) => (b.rows ?? []).some((r) => isBlockedRowAttention(r, nowMs) && countsHere(r, b.project))).length
   const heads = []
   if (needs.length) heads.push(planSectionHead('needs', asking))
   if (moving.length) heads.push(planSectionHead('moving', 0))
@@ -10590,11 +10743,11 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   if (section) el.dataset.section = section
   el.open = form !== 'closed'
   const brief = form === 'brief'
-  const stream = b.stream ? ` · ${esc(b.stream)}` : ''
+  const stream = b.stream ? ` · ${esc(ownStream(b))}` : ''
   const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
-  const { states, counts } = planStepStates(b, Date.now())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
+  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other
@@ -10612,7 +10765,9 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const meta = document.createElement('div')
   meta.className = 'board-meta'
   meta.hidden = brief
-  meta.innerHTML = `<span class="board-id" title="board id">#${esc(b.id.slice(0, 6))}</span> · <span>${esc(b.project)}${stream} · ${esc(b.agent)}</span> · <span class="prog-secondary">${p.secondary} weighted</span>`
+  // shared project: whom the plan is shared with, by name, where the page names people
+  const shared = showsPeople(b.project) ? sharedWith(people(), b) : ''
+  meta.innerHTML = `<span class="board-id" title="board id">#${esc(b.id.slice(0, 6))}</span> · <span>${esc(b.project)}${stream} · ${esc(b.agent)}</span>${shared ? ` · <span class="board-shared">${esc(shared)}</span>` : ''} · <span class="prog-secondary">${p.secondary} weighted</span>`
   if (hidden) {
     const hint = btn(`${hidden} done hidden — show`, () => {
       showDoneBoards.has(b.id) ? showDoneBoards.delete(b.id) : showDoneBoards.add(b.id)
@@ -10667,22 +10822,26 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     }
     // the tint, the bold label and Answer belong to a step that waits on the person now
     const needs = needsAnswer && !archived
+    // another person's ask stays answerable (Answer) but is not marked or tinted as this reader's
+    const others = needs && !countsHere(r, b.project)
     const away = brief && !kept.has(r.id)
     if (runHead && !away) runHead.hidden = false
     const tr = document.createElement('tr')
-    tr.className = `board-row${needs ? ' needs-answer' : ''}${openRows.has(r.id) ? ' open' : ''}`
+    tr.className = `board-row${others ? ' waits-other' : needs ? ' needs-answer' : ''}${openRows.has(r.id) ? ' open' : ''}`
     tr.dataset.rowId = r.id
     tr.hidden = away
-    const mark = stepMark(r, needs, archived)
+    const mark = stepMark(r, needs, archived, others ? personName(r.person) : null)
     // one-line note only; the long context lives behind the row click. A row
     // linked to its own issue (#103) names it first, where a long note cannot hide it.
     // slice 2 §9.1: what the row waits on, after its issue chip
     const rowSrc = rowIssueChipsHtml(r, b, Date.now(), { issues: issueView }) + rowWaitsChipHtml(r, b, Date.now(), { issues: issueView })
+    // shared project (1-plan.png): whose step and its agent, at the right, in the note cell (no sixth column)
+    const who = whoHtml(b.project, r.person, r.action_agent ?? b.agent)
     tr.innerHTML = `
       <td class="row-num">${num}</td>
       <td class="row-glyph ${r.status} step-${mark.state}"><span class="step-mark" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.glyph}</span></td>
-      <td class="row-label">${esc(r.label)}</td>
-      <td class="row-note">${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">✓${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
+      <td class="row-label">${esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
+      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">✓${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'
     const toggle = () => {
@@ -12253,11 +12412,51 @@ function optionPillHtml(option, surface = null) {
     : `${esc(option.label)}<span class="rec-tag">recommended</span>`
 }
 
+// A question's ways to set it aside, as answerEl draws them: More (its responses, the snoozes, Pin)
+// and "I'll take a while". #701: a question another person sees to keeps its responses only.
+function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
+  const keyPrefix = surface ? `${surface}:` : ''
+  const entry = { kind: 'item', item: it }
+  const mine = countsHere(it, it.project)
+  const menu = dispositionEl(
+    onResponse,
+    (until) => snoozeAsk(entry, until),
+    `${keyPrefix}item:${it.id}`,
+    surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
+    { ...(surface ? { label: 'More…' } : {}), press: it.id, setAside: mine },
+  )
+  const waitStop = mine && waitStopEl(it, {
+    // A chat-recorded answer reuses this surface as a correction form, but the
+    // agent recorded it itself: nothing is waiting, so nothing can be stopped.
+    answered: Boolean(it.reply || it.reply_kind),
+    pickedUp: Boolean(it.reply_seen_at),
+    key: `${keyPrefix}wait:item:${it.id}`,
+    press: it.id,
+    onStop: async (until) => {
+      const url = `/api/items/${it.id}/stop-waiting`
+      const refusal = ITEM_CHANGED_REFUSAL
+      if (laterSection) {
+        await deferWaitStop({ kind: 'item', item: it }, url, until, {}, { refusal })
+        return
+      }
+      const res = await postJSON(url, { until })
+      if (res === null) return
+      if (res.ok) showWriteError(it.id, '')
+      else showRefusal(it.id, refusal)
+      await reloadAndPaint()
+    },
+  })
+  if (waitStop && surface) menu.querySelector('.disposition-actions').appendChild(waitStop)
+  return waitStop && !surface ? [menu, waitStop] : [menu]
+}
+
 // the answer surface on an unanswered question: option pills (recommended
 // first) with their details in full, and a free-text answer
 // `surface: 'compact'`: the session panel's ask (#454), whose options start
 // alone and whose Compare toggle stacks the details; see rowAnswerEl.
 function answerEl(it, { surface = null } = {}) {
+  // shared project: the asker's person alone may give an approval (the server's approval rule)
+  if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)
@@ -12379,40 +12578,9 @@ function answerEl(it, { surface = null } = {}) {
   // Change answer's prefill was not typed here: pin it to the question it is shown against.
   if (itemDraftMeta[it.id]?.answer === undefined
     && (draftReplies[it.id] !== undefined || draftReplyContexts[it.id] !== undefined)) rememberDraftOwner()
-  const keyPrefix = surface ? `${surface}:` : ''
-  const entry = { kind: 'item', item: it }
-  const menu = dispositionEl(
-    (kind, text) => sendReply(
-      it.id, text, effectiveReplyContext(it), kind, editorGeneration,
-    ),
-    (until) => snoozeAsk(entry, until),
-    `${keyPrefix}item:${it.id}`,
-    surface || !pinOffered(it, 'item') ? null : () => pinAsk(entry),
-    { ...(surface ? { label: 'More…' } : {}), press: it.id },
-  )
-  wrap.appendChild(menu)
-  const waitStop = waitStopEl(it, {
-    // A chat-recorded answer reuses this surface as a correction form, but the
-    // agent recorded it itself: nothing is waiting, so nothing can be stopped.
-    answered: Boolean(it.reply || it.reply_kind),
-    pickedUp: Boolean(it.reply_seen_at),
-    key: `${keyPrefix}wait:item:${it.id}`,
-    press: it.id,
-    onStop: async (until) => {
-      const url = `/api/items/${it.id}/stop-waiting`
-      const refusal = ITEM_CHANGED_REFUSAL
-      if (laterSection) {
-        await deferWaitStop({ kind: 'item', item: it }, url, until, {}, { refusal })
-        return
-      }
-      const res = await postJSON(url, { until })
-      if (res === null) return
-      if (res.ok) showWriteError(it.id, '')
-      else showRefusal(it.id, refusal)
-      await reloadAndPaint()
-    },
-  })
-  if (waitStop) (surface ? menu.querySelector('.disposition-actions') : wrap).appendChild(waitStop)
+  wrap.append(...itemSetAsideEls(it, { surface, onResponse: (kind, text) => sendReply(
+    it.id, text, effectiveReplyContext(it), kind, editorGeneration,
+  ) }))
   return wrap
 }
 
@@ -12552,7 +12720,7 @@ function itemCardEl(it, {
     ${cardLinksHtml(it, it)}
     ${itemAnnotationHtml(s.annotationReceipt)}
     ${s.recWarning ? `<div class="rec-warning">Review: ${esc(s.recWarning)}</div>` : ''}
-    ${s.reply || it.reply_kind ? `<div class="reply-block"><strong>${esc(responseLabel(it) || 'You answered')}:</strong> ${esc(s.reply ?? '')}${it.reply_context ? `<div class="reply-context">Context: ${esc(it.reply_context)}</div>` : ''}${it.reply_source === 'agent' ? '<span class="reply-source">via chat</span>' : ''}${s.showPickup ? `<span class="pickup ${it.reply_seen_at ? 'picked' : 'awaiting'}"${it.reply_seen_at ? ' title="Delivery does not confirm the asking agent has resumed."' : ''}>${it.reply_seen_at ? 'Delivered to an agent' : 'Saved · waiting for delivery'}</span>` : ''}</div>` : ''}
+    ${s.reply || it.reply_kind ? `<div class="reply-block">${replyLabelHtml(it.project, it.reply_by, it.reply_kind, responseLabel(it) || 'You answered')} ${esc(s.reply ?? '')}${it.reply_context ? `<div class="reply-context">Context: ${esc(it.reply_context)}</div>` : ''}${it.reply_source === 'agent' ? '<span class="reply-source">via chat</span>' : ''}${s.showPickup ? `<span class="pickup ${it.reply_seen_at ? 'picked' : 'awaiting'}"${it.reply_seen_at ? ' title="Delivery does not confirm the asking agent has resumed."' : ''}>${it.reply_seen_at ? 'Delivered to an agent' : 'Saved · waiting for delivery'}</span>` : ''}</div>` : ''}
     ${outcomeHtml(s.outcome, it.outcome_at, textContext(it))}
     ${cardDetailsHtml(it, it, `item:${it.id}`, presentation, { includeAsked })}`
   // issue #612: a hand-off's title names the finished work; agent text, so textContent only
@@ -12570,7 +12738,8 @@ function itemCardEl(it, {
     actions.className = 'actions'
     actions.appendChild(pressBtn('Acknowledge', it.id, 'acknowledge', () => act(it.id, 'acknowledge')))
     const entry = { kind: 'item', item: it }
-    actions.appendChild(dispositionEl(
+    // #701: another person's hand-off is not set aside from here
+    if (countsHere(it, it.project)) actions.appendChild(dispositionEl(
       null,
       (until) => snoozeAsk(entry, until),
       `item:${it.id}`,
@@ -12587,7 +12756,9 @@ function itemCardEl(it, {
       actions.appendChild(pressBtn('Resolve', it.id, 'resolve', () => act(it.id, 'resolve'), 'resolve'))
       actions.appendChild(pressBtn('Dismiss', it.id, 'dismiss', () => act(it.id, 'dismiss')))
     }
-    if (s.answered && !s.showAnswer) {
+    // shared project: someone else's approval takes no answer and no note from this page
+    const theirs = othersApproval(people(), it)
+    if (s.answered && !s.showAnswer && !theirs) {
       // fix round 1 (hardening): a small inline slot beside the button for the
       // refusal message changeAnswer() surfaces when the server refuses (spec req #2)
       const msg = document.createElement('span')
@@ -12595,11 +12766,11 @@ function itemCardEl(it, {
       actions.appendChild(btn('Change answer', () => changeAnswer(it, msg)))
       actions.appendChild(msg)
     }
-    actions.appendChild(itemNoteAction(it))
+    if (!theirs) actions.appendChild(itemNoteAction(it))
     // #669: the answer area holds the failure slot; without one it sits beside Resolve and Dismiss
     if (!s.showAnswer && !isLaunchAskItem(it)) actions.appendChild(writeErrorEl(it.id, { pressOnly: true }))
     el.appendChild(actions)
-    if (itemNoteEditors[it.id]) el.appendChild(itemNoteEditorEl(it))
+    if (itemNoteEditors[it.id] && !theirs) el.appendChild(itemNoteEditorEl(it))
   }
   return el
 }
@@ -12790,7 +12961,7 @@ function runIntent(intent) {
       const o = optionOrder(entity?.options)[intent.index]
       if (o && target?.kind === 'row') {
         document.querySelectorAll('#lightbox .lb-card .row-options .opt-pill')[intent.index]?.click()
-      } else if (o && it) {
+      } else if (o && it && !othersApproval(people(), it)) {
         // the same press as its pill (#669)
         press(itemPressScope(it), `option:${o.label}`, () => sendOption(it, o.label))
       }
@@ -13894,7 +14065,7 @@ function renderLaterSettings(host) {
 function paintLaterSectionHint() {
   const hint = document.getElementById('later-section-hint')
   if (!hint || !lastData) return
-  const pinned = laterSection ? 0 : laterEntries(allItems(lastData.g), lastData.boards, Date.now(), closedSet())
+  const pinned = laterSection ? 0 : laterEntries(allItems(lastData.g), lastData.boards, Date.now(), closedSet(), countReader())
     .filter((entry) => entry.later === 'pinned').length
   const text = !pinned ? ''
     : pinned === 1 ? '1 ask is still pinned. It stays in a pinned fold until you bring it back.'
@@ -14405,10 +14576,11 @@ async function renderSetup() {
   pane('files').appendChild(never)
   // #617 PR 2d and 3c: sharing this Inbox, then using another Mac's; drawn only in the desktop app
   // #701: a guest's checklist offers the projects this Inbox shows in its rail
-  renderRemoteSettings(pane('macs'), {
-    projects: () => (lastData ? railProjects({ items: allItems(lastData.g), boards: lastData.boards, archived: lastData.archived, activity: lastData.activity ?? [], older: lastData.older?.older ?? [] }) : []),
-  })
-  renderConnectSettings(pane('macs'))
+  const ownProjects = () => (lastData ? railProjects({ items: allItems(lastData.g), boards: lastData.boards, archived: lastData.archived, activity: lastData.activity ?? [], older: lastData.older?.older ?? [] }) : [])
+  // shared project (PR 4): a name saved here shows on the page's next paint, not after some later read
+  renderRemoteSettings(pane('macs'), { projects: ownProjects, onNameSaved: () => { refreshLiveVersion().then(() => forceRender(), () => {}) } })
+  // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
+  renderConnectSettings(pane('macs'), { projects: ownProjects })
   renderRelaySettings(pane('macs'))
   // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
   const agentsHost = document.createElement('div')

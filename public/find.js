@@ -80,8 +80,9 @@ function noteExtra(item) {
 
 // A plan's bar: from its steps, or from its progress counts while an archived plan's
 // steps are not all loaded.
-function planExtra(plan, { nowMs, fromCounts }) {
+function planExtra(plan, { nowMs, fromCounts, viewer = null, nameOf = null }) {
   let states
+  let names = []
   if (fromCounts) {
     const progress = plan.progress ?? { done: 0, partial: 0, countable: 0 }
     const done = progress.done ?? 0
@@ -89,21 +90,24 @@ function planExtra(plan, { nowMs, fromCounts }) {
     const todo = Math.max(0, (progress.countable ?? 0) - done - partial)
     states = [...Array(done).fill('done'), ...Array(partial).fill('progress'), ...Array(todo).fill('todo')]
   } else {
-    states = planStepStates(plan, nowMs).states
+    const read = planStepStates(plan, nowMs, viewer)
+    states = read.states
+    // #701: whom a step another person sees to waits on, in the page's words
+    names = (read.waitingOn ?? []).map((person) => (nameOf ? nameOf(person) : '')).filter(Boolean)
   }
   const counts = { done: 0, progress: 0, needs: 0, todo: 0 }
-  for (const state of states) counts[state] += 1
+  for (const state of states) counts[state] = (counts[state] ?? 0) + 1
   const { runs, segments } = planSegments(states, BAR_STEPS)
-  return { kind: 'bar', runs, segments, label: planBarLabel(counts) }
+  return { kind: 'bar', runs, segments, label: planBarLabel(counts, names) }
 }
 
 /** One row for an item or a plan. `archived`: the plan is archived; `fromCounts`: its steps are not loaded. */
-export function findRow(entity, { nowMs = Date.now(), archived = false, fromCounts = false } = {}) {
+export function findRow(entity, { nowMs = Date.now(), archived = false, fromCounts = false, viewer = null, nameOf = null } = {}) {
   const base = { id: entity.id, title: clean(entity.title), project: entity.project ?? '' }
   if (Array.isArray(entity.rows) || archived) {
     return {
       ...base, key: `board:${entity.id}`, type: 'plan', label: 'Plan', action: 'plans', open: !archived,
-      cuttable: false, stamp: ms(entity.updated_at), extra: planExtra(entity, { nowMs, fromCounts }), entity,
+      cuttable: false, stamp: ms(entity.updated_at), extra: planExtra(entity, { nowMs, fromCounts, viewer, nameOf }), entity,
     }
   }
   const open = entity.status === 'open'
@@ -173,13 +177,13 @@ function chipData(data, chip) {
   return { g: { needsYou, notes, done }, boards: data.boards ?? [], archived: data.archived ?? [] }
 }
 
-function allRows(data, { nowMs, archivedWhole }) {
+function allRows(data, { nowMs, archivedWhole, viewer, nameOf }) {
   const g = data.g ?? {}
   return [
     ...grouped(g.needsYou).map((item) => findRow(item, { nowMs })),
     ...grouped(g.notes).map((item) => findRow(item, { nowMs })),
     ...(g.done ?? []).map((item) => findRow(item, { nowMs })),
-    ...(data.boards ?? []).map((plan) => findRow(plan, { nowMs })),
+    ...(data.boards ?? []).map((plan) => findRow(plan, { nowMs, viewer, nameOf })),
     ...(data.archived ?? []).map((plan) => findRow(plan, { nowMs, archived: true, fromCounts: !archivedWhole })),
   ]
 }
@@ -232,10 +236,10 @@ function keepInPlace(rows, keptRows, previous) {
  */
 export function buildFindRows(data, {
   chip = 'all', query = '', searchFn = null, before = null, nowMs = Date.now(), archivedWhole = true,
-  keep = [], previous = [], chats = null, chatTool = 'all',
+  keep = [], previous = [], chats = null, chatTool = 'all', viewer = null, nameOf = null,
 } = {}) {
   const pick = CHIP_ROWS[chip] ?? CHIP_ROWS.all
-  const every = allRows(data ?? {}, { nowMs, archivedWhole })
+  const every = allRows(data ?? {}, { nowMs, archivedWhole, viewer, nameOf })
   const byKey = new Map(every.map((row) => [row.key, row]))
   for (const row of (Array.isArray(chats) ? chats : []).map(chatFindRow)) byKey.set(row.key, row)
   const needle = clean(query)

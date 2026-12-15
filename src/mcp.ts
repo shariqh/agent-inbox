@@ -12,7 +12,7 @@ import { ISSUE_FORMS, NOT_BLOCKED_BY_DEPENDENCY, TOOL_SCHEMAS, normalizeIssue, r
 import type { NewRowAsk, SharedTool, ToolCaller } from './inbox-tools.js'
 import { makeScope } from './scope.js'
 import type { Scope } from './scope.js'
-import { hostSessionOf, makeHostSessions } from './host-session.js'
+import { HOST_SESSION_LIVE_MS, hostSessionOf, makeHostSessions } from './host-session.js'
 import {
   copilotMessageWatchLaunch, copilotWatchLaunch, opencodeMessageWatchLaunch, opencodeWatchLaunch, rowWatchedAsk, sessionServerLive,
   sharedWatchedAsk, wakeHost, watchStoppedForGood,
@@ -121,6 +121,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   }, { evicted: (entry, hostSession) => { if (entry.overrides !== undefined) keptOverrides.set(hostSession, entry.overrides) } })
   let processUsed = false
   const sessionIds = (): string[] => [sessionId, ...hostSessions.ids()]
+  // An opencode server can outlive its sessions by days, so the tick keeps listed only the
+  // ones that called recently; the rest age out of the presence window.
+  const tickIds = (): string[] => [sessionId, ...hostSessions.recentIds(HOST_SESSION_LIVE_MS)]
   const hostOf = (me: CallSession): { host_session?: string } => me.host_session === undefined ? {} : { host_session: me.host_session }
   // #641 — what register and whoami add to the scope when the project is fixed.
   // Without a fixed project their output is the scope alone, as before.
@@ -254,7 +257,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // process session).
   const callSession = (extra: { _meta?: unknown }): CallSession => {
     const hostSession = hostSessionOf(inferAgent(clientName()), extra._meta)
+    // A session silent past the tick window was no longer ticked and its row may be gone:
+    // its first call back registers it again.
+    const lapsed = hostSession !== null && hostSessions.quietFor(hostSession) >= HOST_SESSION_LIVE_MS
     const me = hostSession === null ? processSession : hostSessions.get(hostSession)
+    if (lapsed) me.registered = false
     if (me === processSession) processUsed = true
     if (!me.registered && (me !== processSession || isOpencode())) registerPresence(me)
     return me
@@ -274,7 +281,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // of listActivity's 15-minute window) while letting its `doing` claim go cold.
   // One call per session, and it must stay that one call — see livenessTick above.
   setInterval(() => {
-    for (const each of sessionIds()) livenessTick(db, each)
+    for (const each of tickIds()) livenessTick(db, each)
   }, 5 * 60000).unref()
   process.on('exit', () => {
     for (const each of sessionIds()) {
@@ -675,7 +682,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'status',
     {
       description:
-        'Ephemeral "what am I doing right now" for the human\'s Agents view — NOT for what was asked (use request) or for plans (use boards) or attention (use flag). Call at meaningful PHASE changes only, not every step: starting a long effort, entering a new phase, fanning out subagents, wrapping up. children is a full-replace list of the subagents you are running ({name, doing, state?}) — resend the current set whenever it changes; the human sees them listed on your card. Times are stamped server-side; never call this just because time passed. Call with done:true when the effort ends — your card reverts to idle presence; for Copilot and OpenCode it may return message_watch, which you launch as pending() describes. Your session stays listed for as long as it is running, but the CLAIM decays: after ~30 minutes with no MCP calls from you at all, "doing" reverts to open on its own, so a claim can never outlive the work. You do not need to keep it alive — just say what you are doing at your next real phase change, and it re-asserts instantly.',
+        'Ephemeral "what am I doing right now" for the human\'s Agents view — NOT for what was asked (use request) or for plans (use boards) or attention (use flag). Call at meaningful PHASE changes only, not every step: starting a long effort, entering a new phase, fanning out subagents, wrapping up. children is a full-replace list of the subagents you are running ({name, doing, state?}) — resend the current set whenever it changes; the human sees them listed on your card. Times are stamped server-side; never call this just because time passed. Call with done:true when the effort ends — your card reverts to idle presence; for Copilot and OpenCode it may return message_watch, which you launch as pending() describes. Your session stays listed for as long as it is running, but the CLAIM decays: after ~30 minutes with no MCP calls from you at all, "doing" reverts to open on its own. The exception is waiting on workers: while your last status call lists a child that is not finished (a child with no state counts as running; done, finished, merged, passed, shipped, resolved, closed, skipped, cancelled, failed and stopped do not), the claim holds for at most 3 hours after that call instead. Mark finished children done, or send done:true, so the hold ends; a status call that lists no running child ends it too. You do not need to keep it alive — just say what you are doing at your next real phase change, and it re-asserts instantly.',
       inputSchema: {
         doing: z.string().min(1).optional().describe('A short, recognizable task name in plain language, such as "Fixing missed Inbox replies". Report actual work, not a PR hash or a review transcript.'),
         detail: z.string().optional().describe('One sentence about the current step or what remains. This is a self-reported update, not automatic tracking of every agent.'),

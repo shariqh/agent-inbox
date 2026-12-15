@@ -519,3 +519,25 @@ describe('Just landed and the ribbon markers (#305)', () => {
     expect(paged.marks).toMatchObject({ asksAfter: '2026-08-24T13:00:00.000Z', outcomesAfter: '2026-08-24T12:00:00.000Z' })
   })
 })
+
+// #701 task 4.3: Home's model counts for its reader, as every other count does
+describe('whose asks the model counts (#701, task 4.3)', () => {
+  const FRIEND = 'p_0123456789abcdef'
+  const OWNER = { guest: false, self: null, agents: [] as string[] }
+  const items = [
+    ask('mine', '2026-08-24T18:00:00.000Z'),
+    ask('theirs', '2026-08-24T18:00:00.000Z', { person: FRIEND }),
+    ask('theirs-later', '2026-08-24T18:00:00.000Z', { person: FRIEND, snoozed_until: '2026-08-25T20:00:00.000Z' }),
+    ask('mine-later', '2026-08-24T18:00:00.000Z', { snoozed_until: '2026-08-25T20:00:00.000Z' }),
+  ]
+  const model = (viewer?: typeof OWNER) => buildDashboard({ items, boards: [], archived: [], activity: [], nowMs: NOW, liveSessionIds: [], ...(viewer ? { viewer } : {}) } as never)
+
+  it('leaves another person\'s asks out of waiting and Later for the owner', () => {
+    expect(ids(model(OWNER).waitingEntries)).toEqual(['mine'])
+    expect(model(OWNER).signals.waiting).toBe(1)
+    expect(model(OWNER).later).toBe(1)
+    // with no reader, as before
+    expect(ids(model().waitingEntries).sort()).toEqual(['mine', 'theirs'])
+    expect(model().later).toBe(2)
+  })
+})

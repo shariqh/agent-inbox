@@ -19,3 +19,9 @@ export function familyWords(family: string, values?: { port?: number; count?: nu
 export function testWords(result: { ok: boolean; reason?: string; rose?: string | null } | null | undefined, host: string, port: number): string
 
 export function codeWords(reason: unknown): string
+
+/** Shared project (task 4.2): why a guest's agents weren't let into a project. */
+export function agentsWords(reason: unknown, values?: { guest?: string; project?: string; count?: number }): string
+
+/** Shared project (task 4.2): why a name wasn't saved. */
+export function nameWords(reason: unknown): string

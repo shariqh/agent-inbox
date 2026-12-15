@@ -12,7 +12,7 @@ import type Database from 'better-sqlite3'
 import { isReservedProject } from '../public/reserved-projects.js'
 import {
   applySharedAsks, dropJoinedProjects, getJoinedProject, getSharedAsk, hubSharedAskState, insertSharedAsk, listAnsweredSharedAsks,
-  listUnseenSharedAsksIn, markSharedAsksSeen, openDb, putJoinedProject, sessionServerLive,
+  listJoinedProjects, listUnseenSharedAsksIn, markSharedAsksSeen, openDb, putJoinedProject, sessionServerLive,
 } from './store.js'
 
 export interface JoinedProject { project: string; hub: string; hubLabel: string; hubProject: string; joinedAt: string }
@@ -157,6 +157,10 @@ export function seeSharedAnswers(db: Database.Database, session: string, keys: r
 /** What Electron main does with this Mac's joins and its wake mirror (electron/shared-socket.cjs, electron/shared-asks-watch.cjs). */
 export interface SharedLocal {
   joinedProject(project: string): JoinedProject | null
+  /** Task 4.2: joins this Mac's `project` to `hubProject` on `hub` (the friend's choice in Settings); false when a value is not one. */
+  joinProject(project: string, hub: string, hubLabel: string, hubProject: string, pairing: string): boolean
+  /** Task 4.2: the joins made under `pairing`, by project; none for a value that is not a pairing id. */
+  joins(pairing: string): Array<{ project: string; hub: string; hubProject: string }>
   openAsks(hub: string): 'none' | 'unseen' | 'seen'
   markAsks(hub: string, asks: ReadonlyArray<{ key: string; answered: boolean; revision: number }>, options?: { listedAt?: string }): { answered: number; closed: number }
   leaveProject(project: string): boolean
@@ -173,6 +177,8 @@ export function openSharedLocal(path: string): SharedLocal {
   const db = openDb(path)
   return {
     joinedProject: (project) => joinedProject(db, project),
+    joinProject: (project, hub, hubLabel, hubProject, pairing) => joinProject(db, project, hub, hubLabel, hubProject, pairing),
+    joins: (pairing) => (id(pairing, PAIRING) ? listJoinedProjects(db, pairing).map((row) => ({ project: row.project, hub: row.hub, hubProject: row.hub_project })) : []),
     openAsks: (hub) => openSharedAsks(db, hub),
     markAsks: (hub, asks, options) => markSharedAsks(db, hub, asks, options),
     leaveProject: (project) => leaveProject(db, project),

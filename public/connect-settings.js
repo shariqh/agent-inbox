@@ -221,6 +221,31 @@ function updateSentence(update, name) {
   }
 }
 
+// Task 4.2 (shared project): the friend's join choices. `owner` is the hub's owner's name, or null
+const ownerOf = (hub) => (typeof hub.ownerName === 'string' && hub.ownerName !== '' ? hub.ownerName : null)
+const JOIN_NOTE = (owner) => `Your agents’ questions and plans in this project go to ${owner ?? 'the owner'}’s Mac. It must be on, and this app open.`
+// PR 4 pictures: before joining, the note says what a join does, not what happened
+const JOIN_NOTE_BEFORE = (owner) => { const said = JOIN_NOTE(owner); return `Once you join, ${said[0].toLowerCase()}${said.slice(1)}` }
+const LEFT_UNTOLD = (owner) => `Left here. ${owner ?? 'The owner'}’s Mac wasn’t told; its open questions stay until it’s back.`
+const JOIN_UPDATE = (name) => `Update Agent Inbox on ${name} to let your agents join.`
+// PR 4: after a join, board calls go to the hub, so this Mac's own plans in `local` are out of its agents' reach
+const JOIN_PLANS = (local) => `Plans already in ${local} stay on this Mac, and your agents can’t update them after you join.`
+const JOINED_PLANS = (local) => `Plans made in ${local} before you joined stay on this Mac, and your agents can’t update them.`
+// PR 4: leaving closes that person's open questions in the hub's project, so it is asked first
+const LEAVE_ASK = (hubProject) => `Leave ${hubProject}? Your agents’ open questions there close.`
+// `project` is the hub's project, `chosen` this Mac's; joined, taken and changed are not helped by trying again
+const JOIN_REFUSALS = {
+  offline: (hub) => `${hub.label} isn’t online. Try again when it is.`,
+  not_shared: (hub, project) => `${ownerOf(hub) ?? 'The owner'} hasn’t let your agents work in ${project}.`,
+  joined: (_hub, _project, chosen) => `${chosen} already joins a shared project.`,
+  taken: () => 'Another of your projects already joins this one.',
+  changed: () => 'The connection changed. Pick again.',
+}
+const JOIN_FAILED = 'Couldn’t join. Try again.'
+const LEAVE_FAILED = 'Couldn’t leave. Try again.'
+// this Mac's own projects as main takes one (electron/hub-view.cjs joinName): never an `@` one, nor the rail's `unknown`
+const localProject = (name) => typeof name === 'string' && name !== '' && name !== 'unknown' && name.length <= 254 && !name.startsWith('@') && !/[\u0000-\u001f\u007f]/.test(name)
+
 let refreshShown = null
 let stopShown = null
 
@@ -235,6 +260,8 @@ export function renderConnectSettings(host, {
   documentRef = globalThis.document,
   platform = () => globalThis.navigator?.platform ?? '',
   schedule = (fn, ms) => globalThis.setTimeout(fn, ms),
+  // Task 4.2: this Mac's own project names, for the join choices
+  projects = () => [],
 } = {}) {
   refreshShown = null
   stopShown?.()
@@ -354,7 +381,10 @@ export function renderConnectSettings(host, {
   // #701: what a hub that shares some projects with this Mac lets it do
   const guestLine = make('p', 'setup-hint connect-guest')
   guestLine.id = 'connect-guest'
-  hubBlock.append(hubRow, guestLine, pairAgain, updateBlock, deskBlock)
+  // Task 4.2: which of this Mac's projects joins each project where the hub lets this Mac's agents work
+  const joinBlock = make('div', 'connect-join')
+  joinBlock.id = 'connect-join'
+  hubBlock.append(hubRow, guestLine, joinBlock, pairAgain, updateBlock, deskBlock)
 
   const busyLine = make('p', 'connect-busy')
   busyLine.id = 'connect-busy'
@@ -402,6 +432,14 @@ export function renderConnectSettings(host, {
   let updateSaid = ''
   let updateReads = 0
   let updateFollowing = false
+  // Task 4.2: a join or leave in flight, its sentence ({ hubProject, text }), and what the join choices were last drawn from
+  let joinBusy = false
+  let joinSaid = null
+  let joinDrawn = null
+  // PR 4: a choice away from a joined project, waiting on Leave or Stay ({ hub, hubProject, joined, chosen })
+  let leaving = null
+  // PR 4: the choice a leave-and-join in flight is making ({ hubProject, chosen }), shown until it ends
+  let joinShowing = null
 
   const connected = () => Boolean(view && view.available === true && view.hub)
 
@@ -468,6 +506,7 @@ export function renderConnectSettings(host, {
       updateStart.hidden = !startable
       updateLine.hidden = updateVersion.hidden && updateSaidLine.hidden && updateStart.hidden
     }
+    paintJoins(showHub ? hub : null)
     deskMessage.textContent = deskSaid
     deskMessage.hidden = deskSaid === ''
     form.hidden = !showForm
@@ -490,8 +529,163 @@ export function renderConnectSettings(host, {
       confirmYes.textContent = 'Disconnect'
     }
     for (const control of section.querySelectorAll('input, button')) control.disabled = busy !== null
+    for (const control of joinBlock.querySelectorAll('select, button')) control.disabled = busy !== null || joinBusy
     if (deskBusy) for (const control of deskBlock.querySelectorAll('input, button')) control.disabled = true
     if (updateBusy) updateStart.disabled = true
+  }
+
+  // ── Task 4.2: the join choices ──────────────────────────────────────────
+
+  const joinsOf = () => (Array.isArray(view?.joins) ? view.joins : [])
+
+  /**
+   * For a guest's hub: one choice per project where it lets this Mac's agents work (and per project still joined
+   * there), or, from a hub that says nothing of agents, one line to update it. Drawn again only when what it
+   * shows changed, so a choice being used is never replaced under the pointer.
+   */
+  function paintJoins(hub) {
+    const agents = hub && guestOf(hub) && sharedOf(hub) !== null ? hub.agents : undefined
+    const joins = hub ? joinsOf() : []
+    const hubProjects = [...new Set([...(Array.isArray(agents) ? agents : []), ...joins.map((join) => join.hubProject)])].sort()
+    const older = agents === null && joins.length === 0
+    let local = []
+    try {
+      const listed = projects()
+      local = Array.isArray(listed) ? listed : []
+    } catch {
+      local = []
+    }
+    const mine = [...new Set([...local.filter(localProject), ...joins.map((join) => join.project)])].sort()
+    // while the hub isn't online a join is refused, and a switch would leave first: only Don't join is on offer
+    const online = hub?.state === 'online'
+    // a question about a join that is no longer there (left elsewhere, another hub) is no longer asked
+    if (leaving && (hub?.id !== leaving.hub || !hubProjects.includes(leaving.hubProject)
+      || (joins.find((join) => join.hubProject === leaving.hubProject)?.project ?? null) !== leaving.joined)) leaving = null
+    const key = JSON.stringify([hub?.id ?? null, hub?.label ?? null, hub ? ownerOf(hub) : null, online, older, hubProjects, joins, mine, joinSaid, leaving, joinShowing])
+    joinBlock.hidden = !older && hubProjects.length === 0
+    if (key === joinDrawn) return
+    joinDrawn = key
+    const active = documentRef.activeElement
+    const kept = active && joinBlock.contains(active) ? active.id : null
+    joinBlock.replaceChildren()
+    if (older) joinBlock.append(make('p', 'setup-hint connect-join-update', JOIN_UPDATE(hub.label)))
+    hubProjects.forEach((hubProject, index) => {
+      const joined = joins.find((join) => join.hubProject === hubProject)?.project ?? null
+      const taken = new Set(joins.filter((join) => join.hubProject !== hubProject).map((join) => join.project))
+      // the same name is suggested while nothing is chosen; the page knows no repositories
+      const suggested = joined === null && mine.includes(hubProject) && !taken.has(hubProject) ? hubProject : null
+      const box = make('div', 'connect-join-project')
+      box.dataset.hubProject = hubProject
+      const row = make('div', 'settings-row')
+      const words = make('span', 'settings-row-text')
+      const label = make('label', 'settings-row-label', hubProject)
+      const select = make('select')
+      select.id = `connect-join-${index}`
+      label.htmlFor = select.id
+      select.setAttribute('aria-label', `Your project that joins ${hubProject}`)
+      words.append(label, make('small', 'settings-row-hint', 'Your project that joins it'))
+      const none = make('option', '', 'Don’t join')
+      none.value = ''
+      select.append(none)
+      for (const project of mine) {
+        const option = make('option', '', project === suggested ? `${project} (suggested)` : project)
+        option.value = project
+        option.disabled = !online || taken.has(project)
+        select.append(option)
+      }
+      const asking = leaving && leaving.hubProject === hubProject ? leaving : null
+      const showing = joinShowing && joinShowing.hubProject === hubProject ? joinShowing : null
+      const shown = asking ? asking.chosen : showing ? showing.chosen : joined ?? ''
+      select.value = shown
+      select.addEventListener('change', () => { picked(hub, hubProject, joined, select.value, select.id) })
+      row.append(words, select)
+      box.append(row)
+      if (asking) {
+        const confirm = make('div', 'remote-confirm connect-join-confirm')
+        const leave = button(`${select.id}-leave`, 'Leave')
+        const stay = button(`${select.id}-stay`, 'Stay')
+        leave.addEventListener('click', () => {
+          leaving = null
+          void choose(hub, hubProject, asking.joined, asking.chosen, select.id)
+        })
+        stay.addEventListener('click', () => {
+          leaving = null
+          joinDrawn = null
+          paint()
+          documentRef.getElementById(select.id)?.focus({ preventScroll: true })
+        })
+        confirm.append(make('p', '', LEAVE_ASK(hubProject)), leave, stay)
+        box.append(confirm)
+      }
+      box.append(make('p', 'setup-hint connect-join-note', joined === null ? JOIN_NOTE_BEFORE(ownerOf(hub)) : JOIN_NOTE(ownerOf(hub))))
+      // the project chosen, or suggested while nothing is; never under Don't join
+      const local = shown !== '' ? shown : suggested
+      if (local !== null) box.append(make('p', 'setup-hint connect-join-plans', local === joined ? JOINED_PLANS(local) : JOIN_PLANS(local)))
+      if (joinSaid && joinSaid.hubProject === hubProject) {
+        const said = make('p', 'connect-message connect-join-message', joinSaid.text)
+        said.setAttribute('role', 'status')
+        box.append(said)
+      }
+      joinBlock.append(box)
+    })
+    if (kept) documentRef.getElementById(kept)?.focus({ preventScroll: true })
+  }
+
+  /** A choice made: away from a joined project it asks first (Leave or Stay); from Don't join it joins at once. */
+  function picked(hub, hubProject, joined, chosen, focus) {
+    if (joined === null) {
+      void choose(hub, hubProject, joined, chosen, focus)
+      return
+    }
+    leaving = chosen === joined ? null : { hub: hub.id, hubProject, joined, chosen }
+    joinDrawn = null
+    paint()
+    documentRef.getElementById(leaving ? `${focus}-stay` : focus)?.focus({ preventScroll: true })
+  }
+
+  /** Leaves what `hubProject` was joined from (when anything), then joins `chosen` to it (unless "Don't join"). */
+  async function choose(hub, hubProject, joined, chosen, focus) {
+    if (chosen === (joined ?? '')) return
+    if (joinBusy || busy !== null || typeof api.joinProject !== 'function' || typeof api.leaveProject !== 'function') {
+      // nothing was asked: the choice shows what main holds again
+      joinDrawn = null
+      paint()
+      return
+    }
+    joinBusy = true
+    joinSaid = null
+    joinShowing = { hubProject, chosen }
+    paint()
+    const ask = async (call) => {
+      try {
+        const answer = await call()
+        return answer !== null && typeof answer === 'object' ? answer : { ok: false, reason: 'failed' }
+      } catch {
+        return { ok: false, reason: 'failed' }
+      }
+    }
+    let text = ''
+    let left = true
+    if (joined !== null) {
+      const answer = await ask(() => api.leaveProject(joined))
+      // already gone here (another window left it) counts as left
+      left = answer.ok === true || answer.reason === 'not_joined'
+      if (!left && answer.available !== false) text = LEAVE_FAILED
+      else if (answer.ok === true && answer.posted === false) text = LEFT_UNTOLD(ownerOf(hub))
+    }
+    if (left && chosen !== '') {
+      const answer = await ask(() => api.joinProject(hub.id, chosen, hubProject))
+      if (answer.ok !== true && answer.available !== false) {
+        const reason = typeof answer.reason === 'string' && Object.hasOwn(JOIN_REFUSALS, answer.reason) ? answer.reason : null
+        text = reason === null ? JOIN_FAILED : JOIN_REFUSALS[reason](hub, hubProject, chosen)
+      }
+    }
+    joinBusy = false
+    joinShowing = null
+    joinSaid = text === '' ? null : { hubProject, text }
+    joinDrawn = null
+    await refresh()
+    documentRef.getElementById(focus)?.focus({ preventScroll: true })
   }
 
   // #637: asks main for the other Mac's update; while one is followed, again every few seconds
@@ -550,6 +744,7 @@ export function renderConnectSettings(host, {
       said = ''
       note = false
       updateSaid = ''
+      if (!joinBusy) joinSaid = null
     }
     shownKey = key
     paint()
@@ -772,6 +967,7 @@ export function renderConnectSettings(host, {
       }
       if (!deskBusy) deskSaid = ''
       if (!updateBusy) updateSaid = ''
+      if (!joinBusy) joinSaid = null
       return refresh()
     }
     await refresh()

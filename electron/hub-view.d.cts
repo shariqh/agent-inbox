@@ -44,6 +44,8 @@ export const CONNECT_CHANNELS: Readonly<{
   hubShared: 'agent-inbox:connect-hub-shared'
   /** Settings slice 2: the owned local page's six view preferences */
   viewPreferences: 'agent-inbox:connect-view-preferences'
+  /** Task 4.2: the friend's join choice and leave */
+  joinProject: 'agent-inbox:connect-join-project'; leaveProject: 'agent-inbox:connect-leave-project'
   changed: 'agent-inbox:connect-changed'
 }>
 
@@ -191,5 +193,14 @@ export interface HubIpcOptions {
   openSettings?: (() => boolean) | null
   /** Shared project, task 3.3: told the hub id once the controller has forgotten it, or a connect replaced it (main leaves its joins). */
   onForget?: (id: string) => void
+  /**
+   * Task 4.2: this Mac's joins (electron/shared-asks-watch.cjs): `join` writes one, `leave` closes it (posting to the hub when
+   * it can), `joins(id)` lists those to hub `id` for view(). Null, or left out, answers the two channels unavailable.
+   */
+  shared?: () => {
+    join(id: string, project: string, hubProject: string): unknown
+    leave(project: string): Promise<unknown>
+    joins(id: string): Array<{ project: string; hubProject: string }>
+  } | null
 }
 export function registerHubIpc(options: HubIpcOptions): void

@@ -866,7 +866,7 @@ describe('view', () => {
     const h = harness()
     const { id } = idOf(await h.connect.connect({ address: HOST, code: CODE }))
     const view = await h.connect.view()
-    expect(view).toEqual({ available: true, keychain: true, hub: { id, label: 'studio', origin: ORIGIN, machine: 'studio', state: 'online', reason: null, deskCommand: null, scope: null, guest: false }, problem: null })
+    expect(view).toEqual({ available: true, keychain: true, hub: { id, label: 'studio', origin: ORIGIN, machine: 'studio', state: 'online', reason: null, deskCommand: null, scope: null, agents: null, ownerName: null, guest: false }, problem: null })
     const text = JSON.stringify(view)
     for (const value of [...secretForms(), readStore(h.filePath).hubs[id]!.secret as string, DEVICE, NODE]) expect(text).not.toContain(value)
   })
@@ -2782,6 +2782,45 @@ describe('a hub shared in from another account (#701)', () => {
         expect(readSharedPeer(peersText({ ...COWORKER, top }), HOST, 'friend@example.com'), JSON.stringify(top)).toEqual({ ok: false, reason: 'not_your_device' })
       }
     })
+  })
+
+  // Task 4.2: where the friend's agents may work, and the owner's name, for the friend's Settings
+  it('passes on the projects where this Mac\'s agents may work and the owner\'s name; an older hub\'s, none', async () => {
+    const version = (scope: unknown): Route => () => json({ current: '3.8.0', mode: 'release', machine: 'studio', scope })
+    const viewOf = async (scope: unknown) => {
+      const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: version(scope) }) })
+      await h.connect.connect({ address: HOST, code: CODE })
+      return { hub: (await h.connect.view()).hub, connection: h.connect.connection() }
+    }
+    const shared = await viewOf({ projects: ['garden', 'kitchen'], person: 'p_0123456789abcdef', agents: ['garden'], names: { owner: 'Sam', p_0123456789abcdef: 'Friend' } })
+    expect(shared.hub).toMatchObject({ scope: ['garden', 'kitchen'], agents: ['garden'], ownerName: 'Sam' })
+    expect(shared.connection).toMatchObject({ agents: ['garden'] })
+    // an older hub says nothing of agents or names: none, so the page can say to update it
+    expect((await viewOf({ projects: ['garden'] })).hub).toMatchObject({ scope: ['garden'], agents: null, ownerName: null })
+    // agents outside what it shares, an `@` name or a list it cannot read are none; a name it cannot read is none
+    for (const [agents, expected] of [[['shed'], []], [['garden', 'shed'], ['garden']], [['@mesh'], null], ['garden', null], [[7], null]] as const) {
+      expect((await viewOf({ projects: ['garden'], agents })).hub?.agents, JSON.stringify(agents)).toEqual(expected)
+    }
+    for (const owner of [7, '', 'x'.repeat(41), 'a\u0007b']) {
+      expect((await viewOf({ projects: ['garden'], agents: [], names: { owner } })).hub?.ownerName, JSON.stringify(owner)).toBeNull()
+    }
+  })
+
+  // Task 4.3: this Mac's own person there, for the hub's attention watch (whose asks it counts)
+  it('passes on this Mac\'s person on the hub, from the same answer; one it cannot read, or an older hub\'s, is none', async () => {
+    const version = (scope: unknown): Route => () => json({ current: '3.8.0', mode: 'release', machine: 'studio', scope })
+    const connectionOf = async (scope: unknown) => {
+      const h = harness({ peers: SHARED_IN, fetch: fakeFetch({ pair: pairGuest, version: version(scope) }) })
+      await h.connect.connect({ address: HOST, code: CODE })
+      return h.connect.connection() as { person?: string }
+    }
+    expect(await connectionOf({ projects: ['garden'], person: 'p_0123456789abcdef', agents: ['garden'] }))
+      .toMatchObject({ scope: ['garden'], agents: ['garden'], person: 'p_0123456789abcdef' })
+    for (const person of [undefined, 7, 'friend@example.com', 'p_0123', 'p_0123456789ABCDEF', 'p_0123456789abcdef0']) {
+      expect((await connectionOf({ projects: ['garden'], agents: [], person })).person, JSON.stringify(person)).toBeUndefined()
+    }
+    // a full-access pairing has no scope, so no person either
+    expect((await connectionOf({ person: 'p_0123456789abcdef' })).person).toBeUndefined()
   })
 
   it('an emptied scope reads as an empty list, and a scope it cannot read as none', async () => {

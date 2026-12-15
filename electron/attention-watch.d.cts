@@ -13,6 +13,8 @@ export interface WatchNotificationClass {
 
 export interface AttentionMods {
   attentionEntries: (...args: never[]) => unknown[]
+  /** #701: public/attention.js's rule for an approval only another person may give */
+  isOthersApproval?: (viewer: never, ask: never) => boolean
   laterEntries: (...args: never[]) => unknown[]
   focusHashFor: (id: string) => string
   optionOrder: (options: never) => unknown[]
@@ -27,6 +29,8 @@ export interface AttentionWatchOptions {
   fetchImpl?: WatchFetch
   /** null for This Mac; for a hub, its stored label, or a function read at each notification. */
   label?: string | (() => string) | null
+  /** #701: who this Mac is on the source, read at each pass; This Mac's owner by default. */
+  viewer?: () => Viewer | null
   /** Bring this source's view forward and land on the hash. */
   show: (hash: string | null) => void
   mods: Promise<AttentionMods>
@@ -48,6 +52,14 @@ export interface AttentionWatch {
 }
 
 export function createAttentionWatch(options: AttentionWatchOptions): AttentionWatch
+/** #701: who reads an Inbox, as public/attention.js takes it. */
+export interface Viewer {
+  guest: boolean
+  self: string | null
+  agents: readonly string[]
+}
+/** #701: who this Mac is on a source: a guest of a hub that shares some projects with it, else the owner. */
+export function viewerOf(connection: Connection | null | undefined): Viewer
 export function sourceTitle(label: string | null, title: string): string
 export function hubLive(connection: Connection | null, id: string | null | undefined, canShow: boolean): boolean
 export function badgeTotal(input: {

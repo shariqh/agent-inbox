@@ -78,6 +78,7 @@ const ENTRY_POINTS = new Map<string, string>([
   ['src/watch-cli.ts', 'the exact-question watcher entry launched by Copilot from flag metadata'],
   ['src/meshctl.ts', 'the agent-inbox-meshctl entry (Mesh M1, #397) — `npm run meshctl`, dist/meshctl.js'],
   ['src/driver-cli.ts', 'the agent-inbox-driver entry (#412 step 2) — `npm run driver`, dist/driver-cli.js'],
+  ['src/chat-usage-check.ts', 'the read-only token count check (#693 question 9) — `npm run usage:check`'],
   ['electron/main.cjs', "Electron's main-process entry"],
   ['electron/setup-preload.cjs', 'loaded by BrowserWindow webPreferences.preload'],
   ['electron/remote-preload.cjs', 'loaded by the hub view’s WebContentsView webPreferences.preload (electron/hub-view.cjs)'],

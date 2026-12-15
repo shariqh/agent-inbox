@@ -33,6 +33,8 @@ import { AGENT_INBOX_VERSION } from './version.js'
 import type { MeshAgents } from './mesh-agents.js'
 import { chatsResponse, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
+import { createChatUsage } from './chat-usage.js'
+import type { ChatUsageCounter } from './chat-usage.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
@@ -98,6 +100,8 @@ export interface ViewerOpts {
   mesh?: MeshAgents
   /** #586: the chat index behind GET /api/chats. Production builds one over `agentHome`; a test passes its own. */
   chatIndex?: ChatIndex
+  /** #693: the token counter behind GET /api/usage and GET /api/chats?usage=1. Production builds one over `agentHome`. */
+  chatUsage?: ChatUsageCounter
   /** The shared location (src/shared-location.ts); viewer-server.ts passes it. Without it its routes answer `unavailable`. */
   shared?: SharedLocation
   /** The gate secret its status and setup routes require (src/shared-location.ts); without one they answer 403. */
@@ -949,6 +953,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   const agentHome = opts.agentHome ?? homedir()
   // lazy: nothing is read until the first GET /api/chats (#586)
   const chats = opts.chatIndex ?? createChatIndex({ home: agentHome })
+  // #693: lazy too, and it counts only for the two routes that ask for usage, never for a plain /api/chats, which
+  // Resume and the launch controller also read
+  const usage = opts.chatUsage ?? createChatUsage({ home: agentHome })
   // Jump to session (#586): a live chat's session card. An MCP server records the process that started it as its
   // presence row's host, and that process is the one whose session file or lock makes the chat live. Of that host's
   // open rows the newest whose server still runs answers, so a row a reused pid left behind names nothing. A row that
@@ -1305,11 +1312,29 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   })
 
   // #586: every Claude Code and Copilot CLI chat on this Mac, from metadata only. Read-only.
-  app.get('/api/chats', (c) => {
+  app.get('/api/chats', async (c) => {
     const all = c.req.query('all')
     if (all !== undefined && all !== '1') return c.json({ ok: false, error: 'expected ?all=1' }, 400)
+    const withUsage = c.req.query('usage')
+    if (withUsage !== undefined && withUsage !== '1') return c.json({ ok: false, error: 'expected ?usage=1' }, 400)
     c.header('Cache-Control', 'no-store')
-    return c.json(chatsResponse(chats.read(), { all: all === '1', claudeDays: chats.claudeDays(), sessionFor: chatSession }))
+    const body = chatsResponse(chats.read(), { all: all === '1', claudeDays: chats.claudeDays(), sessionFor: chatSession })
+    if (withUsage !== '1') return c.json(body)
+    // #693: one counting pass (at most 512 MiB or 5 s), then each Claude Code chat's tokens; Copilot's come later
+    await usage.pass()
+    return c.json({ ...body, chats: body.chats.map((chat) => (chat.tool === 'claude' ? { ...chat, usage: usage.chat(chat.id) ?? { state: 'counting' } } : chat)) })
+  })
+
+  // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the
+  // model servers' runs from meshctl's run records. Read-only; it runs one counting pass like ?usage=1.
+  app.get('/api/usage', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    await usage.pass()
+    const at = Date.now()
+    const midnight = new Date(at)
+    midnight.setHours(0, 0, 0, 0)
+    midnight.setDate(midnight.getDate() - 6)
+    return c.json({ claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } })
   })
 
   // #586 phase 2: one Copilot chat and the launch that holds it, read fresh. Main reads it before it continues a

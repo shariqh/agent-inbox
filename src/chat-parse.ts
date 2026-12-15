@@ -405,7 +405,8 @@ const tokens = (v: unknown): v is number => Number.isSafeInteger(v) && (v as num
  */
 export function claudeUsageRecord(line: string): ClaudeUsageRecord | 'bad' | null {
   let rec: unknown
-  try { rec = JSON.parse(line) } catch { return null }
+  // a line that does not parse but names an assistant record may have held numbers: it is not counted, not skipped
+  try { rec = JSON.parse(line) } catch { return /"type"\s*:\s*"assistant"/.test(line) ? 'bad' : null }
   if (rec === null || typeof rec !== 'object' || Array.isArray(rec)) return null
   const r = rec as Record<string, unknown>
   if (r['type'] !== 'assistant') return null

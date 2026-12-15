@@ -71,6 +71,8 @@ export interface UsagePassStats {
   ms: number
   /** the longest stretch between two yields to the event loop */
   longestSliceMs: number
+  /** the same stretch in this thread's CPU time, which a busy machine does not stretch */
+  longestSliceCpuMs: number
   /** no chat is left counting */
   done: boolean
 }
@@ -84,6 +86,31 @@ export interface ChatUsageCounter {
   summary(nowMs: number): ClaudeUsageSummary
   /** What every pass so far has read, for tests and the check command. */
   work(): { passes: number; filesRead: number; bytesRead: number }
+  /** Counts only, for the read-only check command (npm run usage:check). */
+  counts(): UsageCounts
+}
+
+export interface UsageCounts {
+  mainFiles: number
+  subagentFiles: number
+  chats: number
+  counting: number
+  uncounted: number
+  /** assistant records read */
+  records: number
+  /** message ids counted */
+  ids: number
+  /** records under an id already counted (parallel tool calls) */
+  repeats: number
+  /** records whose output count was higher than an earlier record's under the same id */
+  raised: number
+  /** messages whose output count is 5 or less */
+  smallOutput: number
+  /** assistant records that did not read as expected */
+  bad: number
+  /** lines too long to parse */
+  overlong: number
+  tokens: ChatTokens
 }
 
 export interface ChatUsageOpts {
@@ -217,6 +244,7 @@ interface FileState {
 }
 
 interface ChatState {
+  stats: { records: number; repeats: number; raised: number; bad: number; overlong: number }
   id: string
   main: string
   files: Map<string, FileState>
@@ -242,6 +270,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
   let generation = 0
   let summaryCache: { key: string; value: ClaudeUsageSummary } | null = null
   let lastPassAt: number | null = null
+  let listed = { mainFiles: 0, subagentFiles: 0 }
   const total = { passes: 0, filesRead: 0, bytesRead: 0 }
 
   const listDir = (path: string): Dirent[] => {
@@ -262,6 +291,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
   }
 
   const newChat = (id: string, main: string): ChatState => ({
+    stats: { records: 0, repeats: 0, raised: 0, bad: 0, overlong: 0 },
     id, main, files: new Map(), ids: new IdTable(), recent: new Recent(), sums: emptyTokens(), bad: false, readAt: null, mtimeMs: 0,
   })
 
@@ -272,8 +302,10 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
     if (rec === null) return
     if (rec === 'bad') {
       chat.bad = true
+      chat.stats.bad++
       return
     }
+    chat.stats.records++
     const [hi, lo] = hashId(rec.id)
     const isSub = sub || rec.sidechain
     const at = chat.ids.find(hi, lo)
@@ -296,8 +328,10 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
     }
     // parallel tool calls repeat a message under one id, and an early record may hold a running output count:
     // the record with the largest output_tokens is the one kept
+    chat.stats.repeats++
     const old = chat.ids.out[at]!
     if (rec.output <= old) return
+    chat.stats.raised++
     const delta = rec.output - old
     chat.ids.out[at] = rec.output
     s.out += delta
@@ -377,6 +411,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
             await budget.yield()
             continue
           }
+          chat.stats.overlong++
           if (looksAssistant(f.skipTail)) chat.bad = true
           f.skipTail = null
           slice = slice.subarray(nl + 1)
@@ -406,21 +441,35 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
     }
   }
 
-  interface Budget { bytes: number; files: number; start: number; mark: number; longest: number; out(): boolean; yield(): Promise<void>; tick(): Promise<void> }
+  interface Budget {
+    bytes: number; files: number; start: number; mark: number; cpuMark: number; longest: number; longestCpu: number
+    out(): boolean; yield(): Promise<void>; tick(): Promise<void>; end(): void
+  }
 
   function budgetOf(): Budget {
     const t = () => performance.now()
+    const cpu = () => {
+      const u = process.threadCpuUsage?.() ?? process.cpuUsage()
+      return (u.user + u.system) / 1000
+    }
     const b: Budget = {
       bytes: 0,
       files: 0,
       start: t(),
       mark: t(),
+      cpuMark: cpu(),
       longest: 0,
+      longestCpu: 0,
       out: () => b.bytes >= limits.passBytes || t() - b.start >= limits.passMs,
-      yield: async () => {
+      end: () => {
         b.longest = Math.max(b.longest, t() - b.mark)
+        b.longestCpu = Math.max(b.longestCpu, cpu() - b.cpuMark)
+      },
+      yield: async () => {
+        b.end()
         await yieldNow()
         b.mark = t()
+        b.cpuMark = cpu()
       },
       // listing work yields only once it has run yieldMs
       tick: async () => {
@@ -470,6 +519,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
         if (!prev || main.mtimeMs > prev[0]!.mtimeMs) found.set(id, files)
       }
     }
+    listed = { mainFiles: mains, subagentFiles: subs }
     return { found, files: mains + subs }
   }
 
@@ -530,9 +580,11 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
       }
       lastPassAt = passAt
       if (changed) generation++
-      return { files, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: Math.max(budget.longest, performance.now() - budget.mark), done }
+      budget.end()
+      return { files, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done }
     } catch {
-      return { files: 0, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, done: false }
+      budget.end()
+      return { files: 0, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done: false }
     }
   }
 
@@ -604,5 +656,21 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
     },
 
     work: () => ({ ...total }),
+
+    counts() {
+      const c: UsageCounts = {
+        ...listed, chats: chats.size, counting: 0, uncounted: 0, records: 0, ids: 0, repeats: 0, raised: 0, smallOutput: 0, bad: 0, overlong: 0, tokens: emptyTokens(),
+      }
+      for (const chat of chats.values()) {
+        for (const k of ['records', 'repeats', 'raised', 'bad', 'overlong'] as const) c[k] += chat.stats[k]
+        if (chat.bad) { c.uncounted++; continue }
+        if (chat.readAt === null) c.counting++
+        c.ids += chat.ids.size
+        const { hi, lo, out } = chat.ids
+        for (let i = 0; i < hi.length; i++) if ((hi[i] !== 0 || lo[i] !== 0) && out[i]! <= 5) c.smallOutput++
+        for (const k of Object.keys(c.tokens) as Array<keyof ChatTokens>) c.tokens[k] += chat.sums[k]
+      }
+      return c
+    },
   }
 }

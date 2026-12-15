@@ -43,6 +43,8 @@ describe('claudeUsageRecord (#693)', () => {
       assistant({}, { id: 'x'.repeat(201) }),
       assistant({ message: 'text' }),
       assistant({ message: null }),
+      assistant().slice(0, -5),
+      '{"type": "assistant", "message": {',
     ]
     for (const line of bad) expect(claudeUsageRecord(line), line).toBe('bad')
   })

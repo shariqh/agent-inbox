@@ -1,0 +1,257 @@
+// #693 release 1: the token counter over Claude Code transcripts (src/chat-usage.ts). Synthetic transcripts only.
+import { appendFileSync, mkdirSync, renameSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createChatUsage } from '../src/chat-usage.js'
+import type { ChatUsageLimits } from '../src/chat-usage.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+afterEach(() => removeScratchDirs())
+
+const S = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const B = '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const SLUG = '-Users-example-dev-garden'
+// local noon, so "today" and "7 days" do not depend on the time zone the test runs in
+const NOW = new Date(2026, 11, 14, 12, 0, 0).getTime()
+const HOUR = 3_600_000
+const iso = (ms: number) => new Date(ms).toISOString()
+
+const asst = (id: string, u: [number, number, number, number], o: { at?: number; block?: string; sidechain?: boolean } = {}) => JSON.stringify({
+  parentUuid: null, isSidechain: o.sidechain ?? false, type: 'assistant', timestamp: iso(o.at ?? NOW - HOUR),
+  message: {
+    id, model: 'claude-x', role: 'assistant', content: [{ type: o.block ?? 'text', text: 'SECRET reply text' }],
+    usage: { input_tokens: u[0], cache_creation_input_tokens: u[1], cache_read_input_tokens: u[2], output_tokens: u[3] },
+  },
+}) + '\n'
+const user = (text = 'SECRET prompt', at = NOW - HOUR) => JSON.stringify({ type: 'user', timestamp: iso(at), message: { role: 'user', content: text } }) + '\n'
+
+function put(path: string, text: string): string {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text)
+  return path
+}
+const main = (h: string, id: string, text: string, slug = SLUG) => put(join(h, '.claude', 'projects', slug, `${id}.jsonl`), text)
+const sub = (h: string, id: string, name: string, text: string) => put(join(h, '.claude', 'projects', SLUG, id, 'subagents', `agent-${name}.jsonl`), text)
+
+function counter(h: string, limits: Partial<ChatUsageLimits> = {}) {
+  return createChatUsage({ home: h, now: () => NOW, limits })
+}
+async function full(c: ReturnType<typeof counter>) {
+  for (let i = 0; i < 1000; i++) if ((await c.pass()).done) return
+  throw new Error('never done')
+}
+
+// the design's worked example (docs/superpowers/specs/2026-12-14-token-usage-design.md, "What was confirmed")
+function worked(h: string) {
+  main(h, S, user() + asst('msg_A', [10, 2000, 0, 5]) + asst('msg_A', [10, 2000, 0, 5], { block: 'tool_use' }) + user() + asst('msg_B', [3, 100, 2010, 40]))
+  sub(h, S, 'x', asst('msg_C', [50, 900, 0, 120]))
+  main(h, B, asst('msg_A', [10, 2000, 0, 5]) + asst('msg_B', [3, 100, 2010, 40]))
+}
+
+describe('chat usage counter (#693)', () => {
+  it('counts the design\'s worked example: each id once, subagents in the total and apart', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    const stats = await c.pass()
+    expect(stats.done).toBe(true)
+    expect(c.chat(S)).toEqual({
+      state: 'counted', readAt: iso(NOW), in: 5073, out: 165, input: 63, cacheWrite: 3000, cacheRead: 2010, subagentsIn: 950, subagentsOut: 120,
+    })
+    // the branch's own total includes the copied history
+    expect(c.chat(B)).toMatchObject({ state: 'counted', in: 4123, out: 45, subagentsIn: 0 })
+    // across chats each message id counts once
+    expect(c.summary(NOW)).toEqual({ today: { in: 5073, out: 165 }, week: { in: 5073, out: 165 }, chats: 2, counting: false, uncounted: 0, readAt: iso(NOW) })
+  })
+
+  it('keeps no text and no message id: a SECRET in every record never comes back', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    await c.pass()
+    const out = JSON.stringify([c.chat(S), c.chat(B), c.summary(NOW)])
+    expect(out).not.toMatch(/SECRET|msg_|claude-x/)
+  })
+
+  it('keeps the record with the largest output count for an id (a running count in an early record)', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('msg_D', [1, 0, 0, 1]) + asst('msg_D', [1, 0, 0, 300]) + asst('msg_D', [1, 0, 0, 2]))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 1, out: 300 })
+    expect(c.summary(NOW).week).toEqual({ in: 1, out: 300 })
+  })
+
+  it('counts a subagent record kept in the main file (isSidechain) as a subagent\'s', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('msg_A', [1, 0, 0, 2]) + asst('msg_Z', [4, 0, 0, 8], { sidechain: true }))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 5, out: 10, subagentsIn: 4, subagentsOut: 8 })
+  })
+
+  it('reads a grown file only from its offset, and nothing when nothing changed', async () => {
+    const h = scratchDir('usage-')
+    const path = main(h, S, user() + asst('msg_A', [10, 0, 0, 5]))
+    const c = counter(h)
+    await c.pass()
+    const first = c.work().bytesRead
+    const again = await c.pass()
+    expect(again.bytesRead).toBe(0)
+    const more = asst('msg_B', [1, 0, 0, 1])
+    appendFileSync(path, more)
+    const grown = await c.pass()
+    expect(grown.bytesRead).toBe(Buffer.byteLength(more))
+    expect(c.work().bytesRead).toBe(first + Buffer.byteLength(more))
+    expect(c.chat(S)).toMatchObject({ in: 11, out: 6 })
+  })
+
+  it('leaves a line still being written until it ends, then counts it once', async () => {
+    const h = scratchDir('usage-')
+    const whole = asst('msg_B', [7, 0, 0, 3])
+    const path = main(h, S, asst('msg_A', [1, 0, 0, 1]) + whole.slice(0, 40))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 1, out: 1 })
+    // nothing new: the cut line is not read again
+    expect((await c.pass()).bytesRead).toBe(0)
+    appendFileSync(path, whole.slice(40))
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 8, out: 4 })
+  })
+
+  it('counts a file again from zero when it shrank, was replaced, or changed in place at the same size', async () => {
+    const h = scratchDir('usage-')
+    const path = main(h, S, asst('msg_A', [10, 0, 0, 5]) + asst('msg_B', [1, 0, 0, 1]))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 11 })
+    truncateSync(path, Buffer.byteLength(asst('msg_A', [10, 0, 0, 5])))
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 10, out: 5 })
+
+    const other = `${path}.new`
+    writeFileSync(other, asst('msg_C', [2, 0, 0, 2]))
+    renameSync(other, path)
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 2, out: 2 })
+
+    // same size, new numbers, written in place
+    writeFileSync(path, asst('msg_C', [3, 0, 0, 2]))
+    utimesSync(path, new Date(NOW + 5000), new Date(NOW + 5000))
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 3, out: 2 })
+  })
+
+  it('fails closed: a record without the expected numbers makes the chat not counted', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('msg_A', [10, 0, 0, 5]) + JSON.stringify({ type: 'assistant', message: { id: 'msg_B', usage: { input_tokens: 4 } } }) + '\n')
+    main(h, B, asst('msg_C', [1, 0, 0, 1]))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toEqual({ state: 'uncounted' })
+    expect(c.summary(NOW)).toMatchObject({ week: { in: 1, out: 1 }, chats: 1, uncounted: 1 })
+  })
+
+  it('never parses a line past the line cap: an overlong assistant record makes the chat not counted, an overlong user record is passed over', async () => {
+    const h = scratchDir('usage-')
+    const limits = { lineBytes: 2048, sliceBytes: 300 }
+    main(h, S, asst('msg_A', [1, 0, 0, 1]) + user('x'.repeat(10_000)) + asst('msg_B', [2, 0, 0, 2]))
+    const longAsst = JSON.stringify({ isSidechain: false, message: { id: 'msg_L', content: [{ type: 'text', text: 'y'.repeat(10_000) }], usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }, type: 'assistant', uuid: 'u' }) + '\n'
+    main(h, B, asst('msg_C', [1, 0, 0, 1]) + longAsst + asst('msg_D', [1, 0, 0, 1]))
+    const c = counter(h, limits)
+    await full(c)
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 3, out: 3 })
+    expect(c.chat(B)).toEqual({ state: 'uncounted' })
+  })
+
+  it('gives the same totals whatever the slice size, so lines split across reads count once', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    for (const sliceBytes of [7, 64, 333]) {
+      const c = counter(h, { sliceBytes })
+      await full(c)
+      expect(c.chat(S), String(sliceBytes)).toMatchObject({ in: 5073, out: 165, subagentsIn: 950, subagentsOut: 120 })
+      expect(c.chat(B)).toMatchObject({ in: 4123, out: 45 })
+    }
+  })
+
+  it('stops a pass at its byte cap: the rest says counting until a later pass, newest chat first', async () => {
+    const h = scratchDir('usage-')
+    const older = main(h, B, asst('msg_X', [1, 0, 0, 1]).repeat(1) + user('z'.repeat(4000)))
+    utimesSync(older, new Date(NOW - 10 * HOUR), new Date(NOW - 10 * HOUR))
+    main(h, S, asst('msg_A', [10, 0, 0, 5]) + user('z'.repeat(4000)))
+    const c = counter(h, { passBytes: 3000, sliceBytes: 1000 })
+    const first = await c.pass()
+    expect(first.done).toBe(false)
+    // the line under way when the cap was reached is read to its end, and the older chat waits
+    expect(first.bytesRead).toBe(Buffer.byteLength(asst('msg_A', [10, 0, 0, 5]) + user('z'.repeat(4000))))
+    expect(c.chat(B)).toEqual({ state: 'counting' })
+    expect(c.summary(NOW).counting).toBe(true)
+    await full(c)
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 10 })
+    expect(c.chat(B)).toMatchObject({ state: 'counted', in: 1 })
+    expect(c.summary(NOW).counting).toBe(false)
+  })
+
+  it('yields to the event loop between slices', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, (asst('msg_A', [1, 0, 0, 1]) + user('w'.repeat(500))).repeat(20))
+    const c = counter(h, { sliceBytes: 256 })
+    let ran = 0
+    const tick = () => { ran++; if (ran < 1000) setImmediate(tick) }
+    setImmediate(tick)
+    const stats = await c.pass()
+    expect(stats.done).toBe(true)
+    expect(ran).toBeGreaterThan(5)
+  })
+
+  it('joins a pass already running', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    const [a, b] = await Promise.all([c.pass(), c.pass()])
+    expect(a).toBe(b)
+    expect(c.work().passes).toBe(1)
+  })
+
+  it('reads no link, no subagent folder without its chat, and nothing outside agent-<id>.jsonl', async () => {
+    const h = scratchDir('usage-')
+    const real = put(join(h, 'elsewhere', 'real.jsonl'), asst('msg_A', [100, 0, 0, 100]))
+    mkdirSync(join(h, '.claude', 'projects', SLUG), { recursive: true })
+    symlinkSync(real, join(h, '.claude', 'projects', SLUG, `${S}.jsonl`))
+    // a dead subagents folder: its chat's transcript is gone
+    sub(h, B, 'x', asst('msg_B', [100, 0, 0, 100]))
+    const third = '2a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+    main(h, third, asst('msg_C', [1, 0, 0, 1]))
+    sub(h, third, 'y', asst('msg_D', [1, 0, 0, 1]))
+    put(join(h, '.claude', 'projects', SLUG, third, 'subagents', 'notes.jsonl'), asst('msg_E', [100, 0, 0, 100]))
+    put(join(h, '.claude', 'projects', SLUG, third, 'other', 'agent-z.jsonl'), asst('msg_F', [100, 0, 0, 100]))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toBeNull()
+    expect(c.chat(B)).toBeNull()
+    expect(c.chat(third)).toMatchObject({ in: 2, out: 2, subagentsIn: 1 })
+  })
+
+  it('sums today and the last 7 days by each record\'s time, and drops a chat Claude Code deleted', async () => {
+    const h = scratchDir('usage-')
+    const path = main(h, S, asst('msg_A', [1, 0, 0, 1], { at: NOW - HOUR }) + asst('msg_B', [10, 0, 0, 10], { at: NOW - 3 * 24 * HOUR }) + asst('msg_C', [100, 0, 0, 100], { at: NOW - 10 * 24 * HOUR }))
+    const c = counter(h)
+    await c.pass()
+    expect(c.chat(S)).toMatchObject({ in: 111, out: 111 })
+    expect(c.summary(NOW)).toMatchObject({ today: { in: 1, out: 1 }, week: { in: 11, out: 11 }, chats: 1 })
+    renameSync(path, join(h, 'gone.jsonl'))
+    await c.pass()
+    expect(c.chat(S)).toBeNull()
+    expect(c.summary(NOW)).toMatchObject({ week: { in: 0, out: 0 }, chats: 0 })
+  })
+
+  it('reads nothing at all until a pass is asked for', () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    expect(c.chat(S)).toBeNull()
+    expect(c.work()).toEqual({ passes: 0, filesRead: 0, bytesRead: 0 })
+  })
+})

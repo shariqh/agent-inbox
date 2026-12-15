@@ -381,3 +381,46 @@ export function retentionDays(settingsText: string | null): number {
     return DEFAULT_RETENTION_DAYS
   }
 }
+
+/** One assistant record's token usage (#693): the four numbers, the message id, whether a subagent made it, and its time. */
+export interface ClaudeUsageRecord {
+  /** the API message id; parallel tool calls write several records under one id, so it is counted once */
+  id: string
+  input: number
+  cacheWrite: number
+  cacheRead: number
+  output: number
+  /** an older transcript keeps a subagent's records in the main file, marked isSidechain */
+  sidechain: boolean
+  atMs: number | null
+}
+
+const tokens = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+
+/**
+ * One transcript line's usage (#693). null when the line is not an assistant record. 'bad' when it is one without the
+ * expected numbers: the transcript format is internal to Claude Code, so a record that does not read exactly as
+ * expected stops the chat's count ("not counted") rather than giving a wrong total. Only the numbers, the id, the
+ * subagent flag and the time are copied; the record, its text included, is dropped.
+ */
+export function claudeUsageRecord(line: string): ClaudeUsageRecord | 'bad' | null {
+  let rec: unknown
+  try { rec = JSON.parse(line) } catch { return null }
+  if (rec === null || typeof rec !== 'object' || Array.isArray(rec)) return null
+  const r = rec as Record<string, unknown>
+  if (r['type'] !== 'assistant') return null
+  const m = r['message']
+  if (m === null || typeof m !== 'object' || Array.isArray(m)) return 'bad'
+  const msg = m as Record<string, unknown>
+  const id = msg['id']
+  const u = msg['usage']
+  if (typeof id !== 'string' || id.length === 0 || id.length > 200 || u === null || typeof u !== 'object' || Array.isArray(u)) return 'bad'
+  const n = u as Record<string, unknown>
+  const input = n['input_tokens']
+  const output = n['output_tokens']
+  const cacheWrite = n['cache_creation_input_tokens']
+  const cacheRead = n['cache_read_input_tokens']
+  if (!tokens(input) || !tokens(output) || !tokens(cacheWrite) || !tokens(cacheRead)) return 'bad'
+  const at = stamp(r['timestamp'])
+  return { id, input, cacheWrite, cacheRead, output, sidechain: r['isSidechain'] === true, atMs: at === null ? null : Date.parse(at) }
+}

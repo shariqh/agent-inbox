@@ -53,6 +53,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (within 3 s), and a notification click at once only when it deep-links one
   item. Any state render reads that changes outside a paint must join
   `frameInputs()`.
+- A poll's frame keeps Home's list of asks when nothing it shows changed (#747):
+  calls, a new doing text and the 30 s clock update the Sessions line and the
+  session cards only. Text the list draws from the clock goes through
+  `clockRead()` (`rel()` does), or it freezes on a kept list; detail below.
 - The chats (`public/chats-view.js`, #586; Find's Chats chip since UX pass slice 4,
   step B) are drawn by Find's frame. Their own read and controls ask for a frame
   through `render()`'s two entries (`renderIfIdle` for a change nobody pressed for,
@@ -640,6 +644,32 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   rebuild preserves or holds back must give the tick something to paint
   (the harness's `changedPollTick(db)`, or fresh data as press-guard and
   page-scroll insert), never rely on a `.focus()` counting as input.
+- **A painted frame keeps Home's list of asks unless what it shows changed (#747).**
+  Rebuilding the list costs the focus and scroll restores above, and a session's
+  calls, its new doing text and the 30 s clock show only in the Sessions line and
+  the session cards (`paintAmbient()`). So on a poll's frame (`renderIfIdle`, not
+  the first editable paint and not `forceRender`) `renderNeedsYou` first works out
+  its rows, then keeps the nodes on screen when `homeListInputs()` equals
+  `listBuilt` and every read in `listClock` gives what it gave. `homeListInputs()`
+  is `listInputs()` (`frameInputs()` without `lastData.activityReads`: activity and
+  its history), the sessions the list names (each session and its stream, sorted:
+  live or ended, the classification and the row's "live · stream" token), whether
+  the open ask has a card on the Agents view, `revealDraftIds`, and `listShows`, the
+  rows of every section as `rowModel` text, which moves with the clock's
+  thresholds (stale, snooze, follow-up). `listBuilt` is recorded at the end of
+  `render()` beside `paintedFrame`, after every focus the frame put back. While the
+  list builds, `clockReads` is `listClock`: `rel()`, the source chips and blocks,
+  a row's waits, the quiet wait's time left, a handled mark's refusal, the Later
+  breakdown and the unread notes chip go through `clockRead(read)`, which records
+  `read` (a function of now) and what it gave; `bringAskToFront` adds the card it
+  builds the same way (`readingListClock`). A kept list rewrites each row's chip,
+  asked time and label in place (`ageRowInPlace`), writing only what changed. A
+  card's age ("Delivered · 5m ago") still rebuilds the list when its minute moves.
+  Human input bumps `outsideChanges`, so the frame after any input rebuilds as
+  before; `forceRender` always rebuilds; and the first visible paint after Home was
+  covered rebuilds, so #753's saved offsets are restored. **New text on the list
+  that reads the clock goes through `clockRead()`**, or it freezes until something
+  else changes. `test/dom/activity-keeps-home.test.ts` pins it.
 - **Remembered DOM focus is not keyboard ownership.** A blurred tab or embedded viewer
   keeps its last `document.activeElement`. Passive polling must capture focus bookmarks
   only while `document.hasFocus()` is true, before replacing DOM; otherwise restoring a

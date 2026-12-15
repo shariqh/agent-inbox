@@ -1750,8 +1750,9 @@ function restoreCardFocus(bookmark) {
 // keep-in-view rule must not scroll for it (the restore has already placed the scroll).
 let passiveFocus = false
 function focusPassively(el) {
+  const was = passiveFocus
   passiveFocus = true
-  try { el.focus({ preventScroll: true }) } finally { passiveFocus = false }
+  try { el.focus({ preventScroll: true }) } finally { passiveFocus = was }
 }
 
 function focusedAskedTimeId() {

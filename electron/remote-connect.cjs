@@ -39,9 +39,10 @@ const DEVICE_HEADER = 'X-Agent-Inbox-Device'
 const SCHEMA = 1
 const FILE_MAX = 64 * 1024
 const FETCH_TIMEOUT_MS = 5_000
-// #669: the version probe alone gets longer. On a slow link a new TLS connection costs three round
-// trips before the request is even sent, and a body can stall for seconds in a dropout, so the
-// connection (until the headers) has 15 s and the body 30 s more.
+// #669: the version probe alone gets longer. On a slow link a request and its first answer take
+// seconds, and a body can stall for seconds in a dropout, so the wait for the headers has 15 s and
+// the body 30 s more. The TCP and TLS connect inside those 15 s is still capped by the runtime's own
+// connect timeout (undici's 10 s); a connect that runs past it is a plain failure, not the probe's own.
 const PROBE_CONNECT_MS = 15_000
 const PROBE_BODY_MS = 30_000
 // #669: how long a peer list without the hub's name reads as unreachable, from the first such check
@@ -175,7 +176,7 @@ function createRemoteConnect(options = {}) {
   }
 
   // Ends with the connection state: the version probe in flight carries its signal, so a stop, a forget
-  // or a new hub does not leave its request, with the device header, open for up to the probe's 45 s.
+  // or a new hub does not leave its request, with the device header, open for up to the probe's 46 s.
   let stateAbort = new AbortController()
 
   function newState() {
@@ -446,9 +447,10 @@ function createRemoteConnect(options = {}) {
 
   /**
    * GET /api/version with the device header: online, refused, unreachable or not_agent_inbox. #669:
-   * 15 seconds until the headers, then 30 for the body, and a time that runs out anywhere is
-   * unreachable. Only a probe whose own limit ran out says `timedOut`: a refused socket, a
-   * certificate, a redirect, a wrong answer or a body cut by a reset never do.
+   * 15 seconds until the headers (the connect within them still capped at the runtime's own 10 s),
+   * then 30 for the body, and a time that runs out anywhere is unreachable. Only a probe whose own
+   * limit ran out says `timedOut`: a refused socket, the runtime's connect timeout, a certificate, a
+   * redirect, a wrong answer or a body cut by a reset never do.
    */
   async function requestVersion(snapshot) {
     const limit = new AbortController()
@@ -459,7 +461,7 @@ function createRemoteConnect(options = {}) {
       let response
       try {
         response = await hubFetch()(`${snapshot.origin}/api/version`, {
-          method: 'GET', timeoutMs: PROBE_CONNECT_MS + PROBE_BODY_MS, signal: AbortSignal.any([stateAbort.signal, limit.signal]),
+          method: 'GET', timeoutMs: PROBE_CONNECT_MS + PROBE_BODY_MS + 1_000, signal: AbortSignal.any([stateAbort.signal, limit.signal]),
         })
       } catch (error) {
         // held back since the node check (a kick, a stop, a forget): nothing was sent

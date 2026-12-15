@@ -1126,7 +1126,7 @@ and `https:/\@host/` are all refused, though each parses to the hub's own origin
   input that is not a string or `URL` on the hub's origin, sets the header (replacing one the
   caller set), forces `redirect: 'error'` and a 5-second timeout joined to the caller's signal, and
   rejects a 3xx response a `fetch` handed back anyway. A caller may ask for a longer timeout with
-  `timeoutMs` (up to 2 minutes); the version probe asks for 45 seconds as an outer bound under its
+  `timeoutMs` (up to 2 minutes); the version probe asks for 46 seconds as an outer bound under its
   own limits (#669, below) and every other caller keeps 5 seconds unless it says otherwise. Its own refusals carry a fixed message and
   code (`not_hub_origin`, `redirect`); a network error passes through as the runtime's own error,
   and none of those seen holds the secret.
@@ -1161,11 +1161,15 @@ guess. A stored secret that cannot be decrypted is `refused` (`secret_unreadable
 is not available is `retrying` (`no_keychain`).
 
 **The probe.** `probeHub()` sends `GET <origin>/api/version` through `hubFetch` with limits of its own
-(#669): 15 seconds for the connection, until the response headers (`PROBE_CONNECT_MS`), then 30
-seconds more for the body (`PROBE_BODY_MS`), counted from the headers. On a slow link a new TLS
-connection costs about three round trips before the request is sent, and a dropout of a few seconds
-can stall a body that has started. The two limits abort one controller of the probe's own, joined to
-the connection state's signal; `hubFetch`'s own timeout is set to their sum, so it never ends first.
+(#669): 15 seconds until the response headers (`PROBE_CONNECT_MS`), then 30 seconds more for the
+body (`PROBE_BODY_MS`), counted from the headers. On a slow link a new TLS connection costs about
+three round trips before the request is sent, and a dropout of a few seconds can stall a body that
+has started. The TCP and TLS connect inside the first 15 seconds is still capped by the runtime's own
+connect timeout (undici's 10 seconds, in Node's `fetch`): a connect that takes longer fails as a plain
+network error, not as the probe's own timeout, and so still distrusts the check. The 15 seconds cover
+the wait for the headers once connected. The two limits abort one controller of the probe's own,
+joined to the connection state's signal; `hubFetch`'s own timeout is their sum plus a second, so it
+doesn't end first.
 It answers `{ ok: true, state, version, machine }`: `online` only for a 200 with the marker and a JSON body (at most 64 KiB) whose
 `current` is a string of 1 to 64 characters with no control character, with `machine` kept only
 when it passes the place-name rule; `refused` for a 403 (this Mac is no longer paired, or its login
@@ -1182,9 +1186,11 @@ and so withholds the device header until a later check passes, with one exceptio
 `unreachable` because one of its own two limits ran out (its controller aborted, nothing else). That
 probe ran only after its node check passed, and a time that runs out says nothing about who holds
 the hub's name, so the header that check allowed stays allowed: the hub's loaded page keeps sending
-it to the hub's exact origin, and may get through on a slow link, while the state is `retrying`. It
-is the same trust as between two online probes, and no longer: the next try (2 seconds later, on the
-usual backoff, at most 60) checks the node before anything else, and a moved node, a missing peer, an
+it to the hub's exact origin, and may get through on a slow link, while the state is `retrying`. A
+timeout proves nothing about who would have answered, so this is not the proof an online probe gives;
+it rests on the node check alone, and lasts no longer than one node check plus one probe (at most 46
+seconds) plus one backoff step (at most 60), about 105 seconds: the next try checks the node before
+anything else, and a moved node, a missing peer, an
 unreadable Tailscale or a kick drops it as before. A kick or a stop during the probe has already
 distrusted the check; the timed-out probe gives nothing back. Every other failure still distrusts:
 a refused socket, a certificate error, a redirect, a body cut by a reset, a timeout that is not the
@@ -1210,7 +1216,7 @@ function and calls back only when the answer changes; a callback that throws sto
 - `stop()` clears the timer, drops the secret, makes any node check in flight stale and aborts the
   version probe in flight (#669: one `AbortController` lives per connection state, `newState()`
   aborts it and the probe passes its signal to `hubFetch`, so a stop, a forget or a new hub leaves
-  no request with the device header open for the probe's 45 seconds; the probe's answer is dropped
+  no request with the device header open for the probe's 46 seconds; the probe's answer is dropped
   because the epoch changed), and nothing more is sent until `start()`. For an active hub `connection()` then answers `state: 'retrying',
   reason: 'stopped'`; `deviceHeaderFor` answers null; `probeHub()`, `kick()` and `tick()` do nothing
   and answer `{ ok: false, reason: 'stopped' }`. `connect()` and `forget()` still change the store,

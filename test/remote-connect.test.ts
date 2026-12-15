@@ -2405,7 +2405,7 @@ describe('slow links, step 3: the version probe has 15 seconds to connect (#669,
       const probing = h.connect.probeHub()
       await until(() => fetch.calls.length === before + 1)
       // the connection's own limit, then hubFetch's outer one
-      expect(vt.made.slice(-2).map((m) => m.ms)).toEqual([15_000, 45_000])
+      expect(vt.made.slice(-2).map((m) => m.ms)).toEqual([15_000, 46_000])
       vt.advance(6_000)
       expect(await probing).toEqual({ ok: true, state: 'online', version: '2.13.0', machine: 'studio' })
       expect(h.connect.connection()).toMatchObject({ state: 'online', reason: null })
@@ -2433,7 +2433,7 @@ describe('slow links, step 3: the version probe has 15 seconds to connect (#669,
 
   it('still sends the probe through hubFetch only, with the header, no redirect, the state\u2019s signal and its own limits', async () => {
     const code = readFileSync(new URL('../electron/remote-connect.cjs', import.meta.url), 'utf8')
-    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, {\n          method: 'GET', timeoutMs: PROBE_CONNECT_MS + PROBE_BODY_MS, signal: AbortSignal.any([stateAbort.signal, limit.signal]),")
+    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, {\n          method: 'GET', timeoutMs: PROBE_CONNECT_MS + PROBE_BODY_MS + 1_000, signal: AbortSignal.any([stateAbort.signal, limit.signal]),")
     expect(code).toContain('const PROBE_CONNECT_MS = 15_000')
     expect(code).toContain('const PROBE_BODY_MS = 30_000')
     expect(code).toContain('const FETCH_TIMEOUT_MS = 5_000')

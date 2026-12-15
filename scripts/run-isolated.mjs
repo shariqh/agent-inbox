@@ -2,8 +2,9 @@
 // Runs one command in a session of its own and relays its exit status
 // (issue #211).
 //
-//   run-isolated.mjs [--timeout-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] [--stderr]
-//                    [--quiet] [--notice-after-ms <ms> --notice <text>] [--stop-file <path>] -- <command> [args...]
+//   run-isolated.mjs [--timeout-ms <ms>] [--deadline-ms <epoch ms>] [--kill-grace-ms <ms>] [--lease-fd <fd>]
+//                    [--started-file <path>] [--stdout] [--stderr] [--quiet] [--notice-after-ms <ms> --notice <text>]
+//                    [--stop-file <path>] -- <command> [args...]
 //
 // install-agents.sh runs the Node steps of a rollback through this: a host
 // CLI's `mcp remove` or `mcp get`, and the runtime reference check and prune.
@@ -29,8 +30,11 @@
 //   of its own, which no signal sent to the caller's process group reaches,
 //   not even the SIGKILL Setup sends 10 s after a cancel. The guard starts the
 //   command detached too, in a session and process group of its own.
-// · The guard waits at most --timeout-ms (default 30000). Then it sends
-//   SIGTERM to the command's process group, SIGKILL 2 s later, and exits 124.
+// · The guard waits at most --timeout-ms (default 30000), and never past
+//   --deadline-ms, a time in milliseconds since the epoch read from the
+//   guard's own clock (a guard that starts at or after it starts nothing and
+//   exits 124). Then it sends SIGTERM to the command's process group, SIGKILL
+//   --kill-grace-ms later (default 2000), and exits 124.
 //   The bound holds even when this process and its caller have been killed.
 //   --quiet leaves out that stop report, for a caller that words its own.
 //   --notice-after-ms and --notice print the text on stderr once, when the
@@ -99,6 +103,8 @@ function parseOptions(argv) {
   const options = {
     guard: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    deadlineMs: null,
+    killGraceMs: KILL_GRACE_MS,
     leaseFd: null,
     startedFile: null,
     relayStdout: false,
@@ -131,6 +137,12 @@ function parseOptions(argv) {
     } else if (flag === '--timeout-ms' && /^[1-9][0-9]*$/.test(value) && Number(value) <= MAX_TIMEOUT_MS) {
       options.timeoutMs = Number(value)
       index += 2
+    } else if (flag === '--deadline-ms' && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value))) {
+      options.deadlineMs = Number(value)
+      index += 2
+    } else if (flag === '--kill-grace-ms' && /^[1-9][0-9]*$/.test(value) && Number(value) <= KILL_GRACE_MS) {
+      options.killGraceMs = Number(value)
+      index += 2
     } else if (flag === '--lease-fd' && /^[1-9][0-9]*$/.test(value) && Number(value) > 2 && Number(value) < 1024) {
       options.leaseFd = Number(value)
       index += 2
@@ -138,7 +150,7 @@ function parseOptions(argv) {
       options.startedFile = value
       index += 2
     } else {
-      fail(EXIT_USAGE, `invalid option: ${flag}\nusage: run-isolated.mjs [--timeout-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] [--stderr] [--quiet] [--notice-after-ms <ms> --notice <text>] [--stop-file <path>] -- <command> [args...]`)
+      fail(EXIT_USAGE, `invalid option: ${flag}\nusage: run-isolated.mjs [--timeout-ms <ms>] [--deadline-ms <epoch ms>] [--kill-grace-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] [--stderr] [--quiet] [--notice-after-ms <ms> --notice <text>] [--stop-file <path>] -- <command> [args...]`)
     }
   }
   if ((options.noticeAfterMs === null) !== (options.notice === null)) {
@@ -182,7 +194,9 @@ function collect(stream) {
   return () => Buffer.concat(chunks)
 }
 
-function runGuard({ timeoutMs, leaseFd, relayStdout, relayStderr, quiet, stopFile, command }) {
+function runGuard({ timeoutMs, deadlineMs, killGraceMs, leaseFd, relayStdout, relayStderr, quiet, stopFile, command }) {
+  const boundMs = deadlineMs === null ? timeoutMs : Math.min(timeoutMs, deadlineMs - Date.now())
+  if (boundMs <= 0) process.exit(EXIT_TIMEOUT)
   let child
   try {
     child = startDetached(command[0], command.slice(1), {
@@ -213,13 +227,13 @@ function runGuard({ timeoutMs, leaseFd, relayStdout, relayStderr, quiet, stopFil
     timers.push(setTimeout(() => {
       signalGroup(child.pid, 'SIGKILL')
       timers.push(setTimeout(() => finish(EXIT_TIMEOUT), CLOSE_GRACE_MS))
-    }, KILL_GRACE_MS))
+    }, killGraceMs))
   }
 
   timers.push(setTimeout(() => {
-    if (!quiet) report(`${command[0]} did not finish within ${timeoutMs} ms; stopping it`)
+    if (!quiet) report(`${command[0]} did not finish within ${boundMs} ms; stopping it`)
     stopCommand()
-  }, timeoutMs))
+  }, boundMs))
   if (stopFile !== null) {
     timers.push(setInterval(() => {
       if (existsSync(stopFile)) stopCommand()
@@ -245,12 +259,14 @@ function runGuard({ timeoutMs, leaseFd, relayStdout, relayStderr, quiet, stopFil
   child.on('exit', (code, signal) => timers.push(setTimeout(() => ended(code, signal), CLOSE_GRACE_MS)))
 }
 
-function runFront({ timeoutMs, leaseFd, relayStdout, relayStderr, quiet, noticeAfterMs, notice, stopFile, startedFile, command }) {
+function runFront({ timeoutMs, deadlineMs, killGraceMs, leaseFd, relayStdout, relayStderr, quiet, noticeAfterMs, notice, stopFile, startedFile, command }) {
   const args = [...process.execArgv, fileURLToPath(import.meta.url), '--guard', '--timeout-ms', String(timeoutMs)]
   if (relayStdout) args.push('--stdout')
   if (relayStderr) args.push('--stderr')
   if (quiet) args.push('--quiet')
   if (stopFile !== null) args.push('--stop-file', stopFile)
+  if (deadlineMs !== null) args.push('--deadline-ms', String(deadlineMs))
+  args.push('--kill-grace-ms', String(killGraceMs))
   if (leaseFd !== null) args.push('--lease-fd', String(leaseFd))
   args.push('--', ...command)
   if (startedFile !== null) {

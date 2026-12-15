@@ -691,7 +691,7 @@ user_registration_state() {
 
 # The host's own config file alone decides REGISTRATION_STATE; no host CLI runs.
 config_registration_state() {
-  local target="$1" config code
+  local target="$1" config code read_config
   REGISTRATION_STATE=""
   config="$(registration_config_file "$target")" || return 1
   if [ ! -e "$config" ] && [ ! -L "$config" ]; then
@@ -699,11 +699,19 @@ config_registration_state() {
     return 0
   fi
   [ -n "$JSON_NODE" ] || return 1
-  run_node_step -- "$JSON_NODE" -e '
+  read_config='
     const fs = require("node:fs")
     const parsed = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
     process.exit(parsed.mcpServers && parsed.mcpServers["agent-inbox"] ? 10 : 0)
-  ' "$config" >/dev/null 2>&1
+  '
+  # A local read that starts no host CLI, so an interrupted rollback runs it
+  # directly rather than under its deadline (see INTERRUPT_BUDGET_MS). A repeat
+  # signal that stops it leaves the state undecided, which is reported.
+  if [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    "$JSON_NODE" -e "$read_config" "$config" >/dev/null 2>&1
+  else
+    run_node_step -- "$JSON_NODE" -e "$read_config" "$config" >/dev/null 2>&1
+  fi
   code=$?
   case "$code" in
     0) REGISTRATION_STATE=absent ;;
@@ -841,10 +849,12 @@ $OPENCODE_DONE"
 rollback_step_reason() {
   local what="$1" status="$2" limit="$3"
   [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] || return 0
-  if [ "$limit" -gt 0 ]; then
-    echo ": its $what did not finish within $limit ms"
-  else
+  if [ "$limit" -eq 0 ]; then
     echo ": the interrupted rollback had no time left for its $what"
+  elif [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    echo ": its $what did not finish in the time an interrupted rollback allows"
+  else
+    echo ": its $what did not finish within $limit ms"
   fi
 }
 
@@ -874,9 +884,8 @@ rollback_mcp_changes() {
     # A host refuses to remove a server it never registered, as after an add
     # that failed outright: that leaves nothing to undo. Anything else,
     # including a check that failed or ran out of time, is reported. In an
-    # interrupted rollback a host whose remove ran out of time is not asked
-    # again: its config file decides.
-    if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] && [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    # interrupted rollback the host is not asked again: its config file decides.
+    if [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
       config_registration_state "$target"
     else
       user_registration_state "$target"
@@ -920,21 +929,25 @@ esac
 # SIGKILL 10 s after its SIGTERM (FORCE_KILL_MS in electron/setup-process.cjs):
 # killed partway, it never deletes its snapshots. Replaced registrations,
 # instruction files and the meshctl shim are put back first, from files and with
-# no Node or host CLI; then each isolated step (removing a newly added host,
-# the checks after it, the runtime steps) gets at most INTERRUPT_STEP_TIMEOUT_MS
-# and never runs past INTERRUPT_DEADLINE_MS, INTERRUPT_BUDGET_MS after the
-# signal. A step with no time left is not started, and is reported like one that
-# timed out. The worst case, every step hanging and ignoring SIGTERM, from the
-# signal: the trap starts within 0.1 s; the deadline comes at most 3 s later; a
-# step's limit is computed from `date +%s`, a clock that can be up to 1 s behind,
-# so its bound may run to 1 s past the deadline, after the 0.5 s its two Node
-# processes can take to start on a loaded machine; then run-isolated's 2 s grace
-# before SIGKILL and its 1 s for a held pipe, and 0.1 s to tidy up. That is
-# 0.1 + 3 + 1 + 0.5 + 2 + 1 + 0.1 = 7.7 s, inside the 10 s. A step that stops
-# at SIGTERM, as a hung CLI waiting on an approval prompt does, ends about 3 s
-# sooner. 2 s is about twice what a healthy `claude mcp remove` takes.
+# no Node or host CLI; then each isolated step (removing a newly added host and
+# the runtime steps) gets at most INTERRUPT_STEP_TIMEOUT_MS and never runs past
+# INTERRUPT_DEADLINE_MS, at most INTERRUPT_BUDGET_MS after the signal (counted
+# from `date +%s`, whole seconds rounded down, so it is never later). run-isolated
+# gets the deadline itself and reads its own clock, so a step's bound ends on
+# time, and it sends SIGKILL INTERRUPT_KILL_GRACE_MS after SIGTERM. A step with
+# no time left is not started, and is reported like one that timed out. A new
+# host whose remove failed is decided by its config file, read directly: a
+# local read that runs no host CLI, so it is not held to the deadline. The worst
+# case, every host CLI hanging and ignoring SIGTERM, from the signal: the trap
+# starts within 0.1 s; the deadline comes at most 6 s later; then 1 s before
+# SIGKILL and run-isolated's 1 s for a held pipe; 0.5 s for the last config read
+# on a loaded machine, and 0.1 s to tidy up. That is 0.1 + 6 + 1 + 1 + 0.5 + 0.1
+# = 8.7 s, inside the 10 s. 2 s is about twice what a healthy `claude mcp remove`
+# takes, so a cancel while three healthy hosts are being added still removes all
+# three.
 INTERRUPT_STEP_TIMEOUT_MS=2000
-INTERRUPT_BUDGET_MS=3000
+INTERRUPT_BUDGET_MS=6000
+INTERRUPT_KILL_GRACE_MS=1000
 ROLLBACK_INTERRUPTED=0
 INTERRUPT_DEADLINE_MS=""
 # The bound of the latest isolated step, set by step_limit; 0 means it was not started.
@@ -979,7 +992,7 @@ step_limit() {
 # command's stdout is relayed to this function's; otherwise it is discarded.
 # A step with no time left (STEP_LIMIT_MS 0) is not started and returns 124.
 isolated() {
-  local attempt=1 status started="$WORK/isolated-step.started"
+  local attempt=1 status started="$WORK/isolated-step.started" bound
   while :; do
     rm -f "$started"
     step_limit
@@ -987,11 +1000,15 @@ isolated() {
       status="$ISOLATED_TIMEOUT_STATUS"
       break
     fi
+    bound=(--timeout-ms "$STEP_LIMIT_MS")
+    if [ "$ROLLBACK_INTERRUPTED" -eq 1 ] && [ -n "$INTERRUPT_DEADLINE_MS" ]; then
+      bound+=(--deadline-ms "$INTERRUPT_DEADLINE_MS" --kill-grace-ms "$INTERRUPT_KILL_GRACE_MS")
+    fi
     if [ "$_AGENT_INBOX_SETUP_LOCK_HELD" -eq 1 ]; then
-      "$ISOLATE_NODE" "$ISOLATE_HELPER" --timeout-ms "$STEP_LIMIT_MS" \
+      "$ISOLATE_NODE" "$ISOLATE_HELPER" "${bound[@]}" \
         --started-file "$started" --lease-fd 9 "$@" 3>&-
     else
-      "$ISOLATE_NODE" "$ISOLATE_HELPER" --timeout-ms "$STEP_LIMIT_MS" \
+      "$ISOLATE_NODE" "$ISOLATE_HELPER" "${bound[@]}" \
         --started-file "$started" "$@" 3>&-
     fi
     status=$?

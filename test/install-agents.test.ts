@@ -124,6 +124,8 @@ cfg_write() {
   ' "$config" "$@"
 }
 printf '%s %s\\n' "$label" "$*" >> "$INSTALL_LOG"
+# SLOW_CLI: a healthy but slow host, this many seconds per command (an add writes first, then waits).
+if [ -n "\${SLOW_CLI:-}" ] && [ "$1:$2" != mcp:add ]; then sleep "$SLOW_CLI"; fi
 case "$1:$2" in
   mcp:get)
     # HANG_GET_AFTER_ADD: the check answers until this host's add has started hanging (HANG_ADD), then hangs too.
@@ -167,6 +169,7 @@ case "$1:$2" in
     if [ "$key" = "claude@cfg" ]; then cfg_write add "$@"
     else printf '{"mcpServers":{"agent-inbox":{"command":"%s"}}}\\n' "$*" > "$config"
     fi
+    if [ -n "\${SLOW_CLI:-}" ]; then touch "$INSTALL_STATE/$key.added"; sleep "$SLOW_CLI"; fi
     ;;
   mcp:remove)
     test "\${FAIL_REMOVE:-}" != "$key" || exit 9
@@ -415,6 +418,11 @@ function alive(pid: number): boolean {
   } catch {
     return false
   }
+}
+
+// A cancel late in a wall-clock second: the installer's clock has whole seconds only, so this is when it is furthest off.
+async function lateInSecond(): Promise<void> {
+  while (Date.now() % 1000 < 950) await new Promise((resolveWait) => setTimeout(resolveWait, 5))
 }
 
 function sleep(ms: number): Promise<void> {
@@ -666,6 +674,11 @@ describe('agent setup installer', () => {
     expect(existsSync(join(f.state, 'claude'))).toBe(false)
     expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
     expect(readFileSync(f.copilotFile, 'utf8')).toBe(copilotBefore)
+    // Copilot refuses to remove what its hung add never registered; its config file, not a second `mcp get`, says so.
+    const calls = readFileSync(f.log, 'utf8').trim().split('\n')
+    expect(calls.at(-1)).toBe('copilot mcp remove agent-inbox')
+    expect(stderr).not.toContain('could not roll back')
+    expect(workDirs(f)).toEqual([])
   })
 
   it('serializes separate installer processes across the full transaction', async () => {
@@ -1974,6 +1987,28 @@ describe('rollback step isolation (#211)', () => {
     writeFileSync(stopFile, '')
     expect(await exited).toEqual({ code: 124, signal: null })
     await waitForGone(pid)
+  })
+
+  it('never runs a command past --deadline-ms, and starts none once it has passed', () => {
+    const dir = scratch()
+    const marker = join(dir, 'ran')
+    const late = isolate(['--quiet', '--deadline-ms', String(Date.now() - 1), '--', '/bin/sh', '-c', `touch ${marker}`])
+    expect(late.status).toBe(124)
+    expect(existsSync(marker)).toBe(false)
+    const started = Date.now()
+    const cut = isolate(['--timeout-ms', '30000', '--deadline-ms', String(started + 1500), '--', '/bin/sh', '-c', 'sleep 30'])
+    expect(cut.status).toBe(124)
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(isolate(['--deadline-ms', 'soon', '--', '/bin/sh', '-c', 'exit 0']).status).toBe(125)
+  })
+
+  it('sends SIGKILL --kill-grace-ms after SIGTERM to a command that ignores it', () => {
+    const started = Date.now()
+    const result = isolate(['--quiet', '--timeout-ms', '100', '--kill-grace-ms', '100', '--', '/bin/sh', '-c', 'trap "" TERM; sleep 30'])
+    expect(result.status).toBe(124)
+    // The default grace alone would take 2 s.
+    expect(Date.now() - started).toBeLessThan(2_100)
+    expect(isolate(['--kill-grace-ms', '5000', '--', '/bin/sh', '-c', 'exit 0']).status).toBe(125)
   })
 
   it('does not wait for a background process that keeps its stderr open once the command has exited', () => {
@@ -5165,6 +5200,7 @@ describe('a host CLI that never answers (#691, #640)', () => {
     try {
       await waitFor(join(f.state, 'copilot.hanging'))
       expect(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).not.toBe(prior.claude)
+      await lateInSecond()
       // What electron/setup-process.cjs does on a cancel: TERM to the group now, KILL to the group after 10 s.
       const cancelledAt = Date.now()
       process.kill(-installer.child.pid!, 'SIGTERM')
@@ -5184,6 +5220,10 @@ describe('a host CLI that never answers (#691, #640)', () => {
     expect(claudeWhenCopilotRemoves).toBe(prior.claude)
     expect(installer.stderr()).toMatch(/interrupted by SIGTERM.+restoring/i)
     expect(installer.stderr()).toContain('claude: restored exact MCP configuration')
+    // Copilot's hung add wrote nothing, and its config file says so: nothing is left to roll back or to keep.
+    expect(installer.stderr()).not.toContain('could not roll back copilot')
+    expect(installer.stderr()).not.toContain('could not be read to decide')
+    expect(workDirs(f)).toEqual([])
     expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
     await waitForGone(await pidIn(join(f.state, 'copilot.hanging-pid')))
     await waitForGone(await pidIn(join(f.state, 'copilot.remove-pid')))
@@ -5206,10 +5246,39 @@ describe('a host CLI that never answers (#691, #640)', () => {
 
     expect(outcome).toEqual({ code: 143, signal: null })
     expect(installer.stderr()).toContain(
-      'install-agents: warning: could not roll back copilot MCP registration: its mcp remove did not finish within 2000 ms')
+      'install-agents: warning: could not roll back copilot MCP registration: its mcp remove did not finish in the time an interrupted rollback allows')
     const calls = readFileSync(f.log, 'utf8').trim().split('\n')
     expect(calls.at(-1)).toBe('copilot mcp remove agent-inbox')
     await waitForGone(await pidIn(join(f.state, 'copilot.remove-pid')))
+  })
+
+  // A cancel while Setup adds hosts whose CLIs are healthy but slow (about 1 s a command, as the real ones are): the
+  // interrupted rollback still has the time to remove every one of them before Setup's force kill.
+  it('removes every newly added host after a cancel when each host CLI takes a second per command', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, async () => {
+    const f = fixture()
+    const second = secondFolder(f)
+    f.env.SLOW_CLI = '1'
+    const installer = startInstaller(f, ['--apply', '--claude-config-dir', second.dir])
+    let outcome: Exit | 'still running'
+    try {
+      await waitFor(join(f.state, 'claude@cfg.added'), 30_000)
+      await lateInSecond()
+      const cancelledAt = Date.now()
+      process.kill(-installer.child.pid!, 'SIGTERM')
+      outcome = await Promise.race([installer.exited, sleep(10_000 - (Date.now() - cancelledAt)).then(() => 'still running' as const)])
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(outcome, installer.stderr()).toEqual({ code: 143, signal: null })
+    for (const host of ['claude', 'copilot', 'claude-config-dir']) {
+      expect(installer.stderr()).toContain(`${host}: rolled back MCP registration from failed install`)
+    }
+    expect(installer.stderr()).not.toContain('could not roll back')
+    expect(JSON.parse(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).mcpServers['agent-inbox']).toBeUndefined()
+    expect(JSON.parse(readFileSync(f.env.COPILOT_CONFIG!, 'utf8')).mcpServers['agent-inbox']).toBeUndefined()
+    expect(secondConfig(second).mcpServers['agent-inbox']).toBeUndefined()
+    expect(workDirs(f)).toEqual([])
   })
 
   it('puts a config back that a hung add wrote before it hung, once the limit passes', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, () => {

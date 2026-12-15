@@ -588,6 +588,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     dropped += Math.max(0, newest.length - limits.claudeFiles)
     let subs = 0
     for (const [id, { main, base, folders }] of newest.slice(0, limits.claudeFiles)) {
+      await budget.tick()
       const files = [main]
       let cut = false
       // a subagent's records are in their own files beside the chat; a folder whose chat is gone is never listed

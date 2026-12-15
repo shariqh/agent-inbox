@@ -34,7 +34,7 @@ describe('npm run usage:check (#693)', () => {
     expect(out).toContain('Records with a higher output count than an earlier record of the same id: 1')
     expect(out).toContain('Messages whose output count is 5 or less: 1')
     expect(out).toContain('Tokens: 6,030 in (input 30, cache write 6,000, cache read 0), 165 out')
-    expect(out).toMatch(/Cost: 2 files, \d+ MB read in [\d.]+ s/)
+    expect(out).toMatch(/Cost: 2 file reads [^,]*, \d+ MB read in [\d.]+ s/)
     expect(out).toMatch(/Longest event-loop stall: [\d,]+ ms/)
     expect(out).toMatch(/Peak memory above start: [\d,]+ MB/)
     expect(out).not.toMatch(/SECRET|msg_|garden|example|claude-secret|\/|agent-x/i)

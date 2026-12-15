@@ -1,13 +1,16 @@
 // test/usage-bench.ts — measures #693's token counter on the cost corpus (test/usage-corpus.ts) against the targets in
 // docs/superpowers/specs/2026-12-14-token-usage-design.md, "Cost". Prints one JSON object of numbers.
 //
-//   node --expose-gc --import tsx test/usage-bench.ts <corpus dir>
+//   node --expose-gc --import tsx test/usage-bench.ts <corpus dir> [young generation MB, default the viewer's]
+//
+// The counter runs as the viewer runs it: in its own thread (src/chat-usage-thread.ts). RSS is the whole process's;
+// mainHeapPeakMB is the viewer thread's own heap.
 //
 // Deliberately NOT named *.test.ts: the full corpus is about 6 GB.
 import { appendFileSync, readFileSync, readdirSync, statSync, truncateSync } from 'node:fs'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
-import { createChatUsage } from '../src/chat-usage.js'
+import { createChatUsageThread, USAGE_THREAD_LIMITS } from '../src/chat-usage-thread.js'
 import type { ChatUsageCounter } from '../src/chat-usage.js'
 import type { CorpusExpected } from './usage-corpus.js'
 
@@ -25,7 +28,12 @@ async function measure<T>(fn: () => Promise<T>) {
   gc?.()
   const base = process.memoryUsage().rss
   let peak = base
-  const sampler = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss) }, 20)
+  let heap = process.memoryUsage().heapUsed
+  const sampler = setInterval(() => {
+    const m = process.memoryUsage()
+    peak = Math.max(peak, m.rss)
+    heap = Math.max(heap, m.heapUsed)
+  }, 20)
   const h = monitorEventLoopDelay({ resolution: 1 })
   h.enable()
   const cpu0 = process.cpuUsage()
@@ -44,6 +52,7 @@ async function measure<T>(fn: () => Promise<T>) {
     stallMs: Math.round(h.max / 1e6),
     peakRssAboveStartMB: Math.round((peak - base) / MB),
     rssAfterMB: Math.round(process.memoryUsage().rss / MB),
+    mainHeapPeakMB: Math.round(heap / MB),
   }
 }
 
@@ -81,7 +90,9 @@ function newest(root: string): string {
 gc?.()
 const startRss = Math.round(process.memoryUsage().rss / MB)
 const startHeap = process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers
-const counter = createChatUsage({ home: dir })
+const young = Number(process.argv[3] ?? USAGE_THREAD_LIMITS.maxYoungGenerationSizeMb)
+const threadLimits = { ...USAGE_THREAD_LIMITS, maxYoungGenerationSizeMb: young }
+const counter = createChatUsageThread({ home: dir, resourceLimits: threadLimits })
 
 const first = await measure(() => fullCount(counter))
 // every chat's totals against the generator's
@@ -94,7 +105,7 @@ for (const [id, want] of Object.entries(expected.chats)) {
 }
 gc?.()
 const heldMB = Math.round(process.memoryUsage().rss / MB) - startRss
-// what the counter itself keeps (JavaScript heap and buffers), apart from what the allocator has not given back
+// what the viewer thread itself holds after the count (JavaScript heap and buffers)
 const heldHeapMB = Math.round((process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers - startHeap) / MB)
 
 const idle = await measure(() => counter.pass())
@@ -117,11 +128,13 @@ const summaryMs = Math.round(performance.now() - t)
 
 console.log(JSON.stringify({
   loadAverage: (await import('node:os')).loadavg().map((x) => Number(x.toFixed(0))),
+  threadLimits,
   corpus: { mainFiles: expected.mainFiles, subagentFiles: expected.subagentFiles, GB: Number((expected.bytes / 1024 ** 3).toFixed(2)), largestMB: Math.round(expected.largest / MB), medianKB: Math.round(expected.median / 1024), assistantRecords: expected.assistantRecords },
   firstCount: { ...first, value: undefined, ...first.value, bytesGB: Number((first.value.bytes / 1024 ** 3).toFixed(2)), mismatched, uncounted },
   heldAfterFirstCountMB: heldMB,
-  heldHeapAfterFirstCountMB: heldHeapMB,
+  mainThreadHeldAfterFirstCountMB: heldHeapMB,
   laterNothingNew: { ...idle, value: undefined, bytesRead: idle.value.bytesRead, files: idle.value.files, longestSliceMs: Math.round(idle.value.longestSliceMs), longestSliceCpuMs: Math.round(idle.value.longestSliceCpuMs) },
   laterOneChatGrew5MB: { ...grown, value: undefined, bytesRead: grown.value.bytesRead, appended: added, longestSliceMs: Math.round(grown.value.longestSliceMs), longestSliceCpuMs: Math.round(grown.value.longestSliceCpuMs) },
   summaryMs,
 }, null, 2))
+await counter.close()

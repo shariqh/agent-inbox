@@ -33,7 +33,7 @@ import { AGENT_INBOX_VERSION } from './version.js'
 import type { MeshAgents } from './mesh-agents.js'
 import { chatsResponse, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
-import { createChatUsage } from './chat-usage.js'
+import { sharedChatUsageThread } from './chat-usage-thread.js'
 import type { ChatUsageCounter } from './chat-usage.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
@@ -955,7 +955,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   const chats = opts.chatIndex ?? createChatIndex({ home: agentHome })
   // #693: lazy too, and it counts only for the two routes that ask for usage, never for a plain /api/chats, which
   // Resume and the launch controller also read
-  const usage = opts.chatUsage ?? createChatUsage({ home: agentHome })
+  const usage = opts.chatUsage ?? sharedChatUsageThread(agentHome)
   // Jump to session (#586): a live chat's session card. An MCP server records the process that started it as its
   // presence row's host, and that process is the one whose session file or lock makes the chat live. Of that host's
   // open rows the newest whose server still runs answers, so a row a reused pid left behind names nothing. A row that

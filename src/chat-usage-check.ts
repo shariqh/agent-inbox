@@ -8,7 +8,7 @@
 import { homedir } from 'node:os'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { isAbsolute } from 'node:path'
-import { createChatUsage } from './chat-usage.js'
+import { createChatUsageThread, USAGE_THREAD_LIMITS } from './chat-usage-thread.js'
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US')
 const mb = (bytes: number) => `${fmt(bytes / (1024 * 1024))} MB`
@@ -22,7 +22,8 @@ async function main(argv: string[]): Promise<number> {
     }
     home = argv[1]!
   }
-  const counter = createChatUsage({ home })
+  // the viewer's way: in its own thread, with its memory limits
+  const counter = createChatUsageThread({ home })
   const startRss = process.memoryUsage().rss
   let peakRss = startRss
   const sampler = setInterval(() => { peakRss = Math.max(peakRss, process.memoryUsage().rss) }, 20)
@@ -41,7 +42,14 @@ async function main(argv: string[]): Promise<number> {
   stalls.disable()
   clearInterval(sampler)
   peakRss = Math.max(peakRss, process.memoryUsage().rss)
-  const c = counter.counts()
+  await counter.close()
+  let c
+  try {
+    c = counter.counts()
+  } catch {
+    process.stderr.write('The count stopped: its thread failed or reached its memory limit.\n')
+    return 1
+  }
   const w = counter.work()
   const t = c.tokens
   const lines = [
@@ -54,9 +62,9 @@ async function main(argv: string[]): Promise<number> {
     `Records that did not read as expected: ${fmt(c.bad)}, lines too long to read: ${fmt(c.overlong)}`,
     `Tokens: ${fmt(t.in)} in (input ${fmt(t.input)}, cache write ${fmt(t.cacheWrite)}, cache read ${fmt(t.cacheRead)}), ${fmt(t.out)} out`,
     `Of which subagents: ${fmt(t.subagentsIn)} in, ${fmt(t.subagentsOut)} out`,
-    `Cost: ${fmt(w.filesRead)} files, ${mb(w.bytesRead)} read in ${(ms / 1000).toFixed(1)} s over ${fmt(passes)} passes`,
+    `Cost: ${fmt(w.filesRead)} file reads (a file a pass stopped in is read again from there), ${mb(w.bytesRead)} read in ${(ms / 1000).toFixed(1)} s over ${fmt(passes)} passes`,
     `Longest event-loop stall: ${fmt(stalls.max / 1e6)} ms (longest slice of CPU work: ${fmt(longestSliceCpu)} ms)`,
-    `Peak memory above start: ${mb(peakRss - startRss)}`,
+    `Peak memory above start: ${mb(peakRss - startRss)} (counting thread limits: young ${USAGE_THREAD_LIMITS.maxYoungGenerationSizeMb} MB, old ${USAGE_THREAD_LIMITS.maxOldGenerationSizeMb} MB)`,
   ]
   process.stdout.write(`${lines.join('\n')}\n`)
   return 0

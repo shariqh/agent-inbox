@@ -744,7 +744,7 @@ describe('the poller runs in the viewer process only', () => {
 
   // #586: the chat index reads two other tools' folders, so only the viewer process may hold it.
   it('the chat index never enters the stdio MCP import graph, and only the viewer wires it', () => {
-    const CHAT = ['src/chat-index.ts', 'src/chat-parse.ts', 'src/chat-usage.ts', 'src/chat-usage-check.ts']
+    const CHAT = ['src/chat-index.ts', 'src/chat-parse.ts', 'src/chat-usage.ts', 'src/chat-usage-check.ts', 'src/chat-usage-thread.ts', 'src/chat-usage-worker.ts']
     for (const file of CHAT) expect(STDIO_GRAPH, `${file} is in the stdio graph`).not.toContain(file)
     for (const file of STDIO_GRAPH) {
       const reached = specifiers(read(file)).map((spec) => resolveSpec(file, spec))

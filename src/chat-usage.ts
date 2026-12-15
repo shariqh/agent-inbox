@@ -310,7 +310,7 @@ interface Found { path: string; sub: boolean; dev: number; ino: number; size: nu
 
 const emptyTokens = (): ChatTokens => ({ in: 0, out: 0, input: 0, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0 })
 
-export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
+export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all(): Array<[string, ChatUsage]> } {
   const limits: ChatUsageLimits = { ...DEFAULT_LIMITS, ...opts.limits }
   const now = opts.now ?? Date.now
   const claudeRoot = join(opts.home, '.claude', 'projects')
@@ -649,19 +649,24 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
 
   const iso = (ms: number) => new Date(ms).toISOString()
 
+  function usageOf(id: string): ChatUsage | null {
+    const chat = chats.get(id)
+    if (!chat) return null
+    if (chat.bad) return { state: 'uncounted' }
+    if (chat.readAt === null) return { state: 'counting' }
+    return { state: 'counted', readAt: iso(chat.readAt), ...chat.sums }
+  }
+
   return {
     pass() {
       inflight ??= run().finally(() => { inflight = null })
       return inflight
     },
 
-    chat(id) {
-      const chat = chats.get(id)
-      if (!chat) return null
-      if (chat.bad) return { state: 'uncounted' }
-      if (chat.readAt === null) return { state: 'counting' }
-      return { state: 'counted', readAt: iso(chat.readAt), ...chat.sums }
-    },
+    chat: usageOf,
+
+    /** every chat's usage, for the counter's thread to send */
+    all: () => [...chats.keys()].map((id) => [id, usageOf(id)!]),
 
     summary(nowMs) {
       const midnight = new Date(nowMs)

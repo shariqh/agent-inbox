@@ -35,6 +35,7 @@
     "watch": "tsx src/watch-cli.ts",
     "driver": "tsx src/driver-cli.ts",
     "meshctl": "tsx src/meshctl.ts",
+    "usage:check": "tsx src/chat-usage-check.ts",
     "generate:icons": "bash scripts/generate-icons.sh",
     "install:agents": "bash scripts/install-agents.sh",
     "install:hooks": "bash scripts/install-hooks.sh",

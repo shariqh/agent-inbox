@@ -4,7 +4,7 @@
 //
 // The rule: a route is ALLOWED only when the page needs it to show or answer the Inbox. It is REFUSED
 // when it acts on the hub's processes or files, hands out a credential, or belongs to setup or
-// launching, which only make sense at the hub. GET /api/chats, GET /api/mesh/agents and
+// launching, which only make sense at the hub. GET /api/chats, GET /api/usage, GET /api/mesh/agents and
 // GET /api/mesh/agents/runs carry the owner's own hub-side details (a folder path, command hints) to
 // the owner's paired device, by decision. GET /api/shared-location and its four POSTs (Connect, finish with
 // the code the browser brought back, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
@@ -66,6 +66,7 @@ const LOOPBACK_ONLY = new Map<string, string>([
 // until someone decides it for guests too.
 const GUEST_REFUSED = new Map<string, string>([
   ['GET /api/chats', 'chats span projects and name the hub\'s folders'],
+  ['GET /api/usage', 'token counts span projects and belong to the hub (#693)'],
   ['GET /api/mesh/agents', 'agent cards belong to the hub, not a project'],
   ['GET /api/mesh/agents/runs', 'agent cards belong to the hub, not a project'],
   ['POST /api/mesh/agents/refresh', 'starts checks of the hub\'s agents'],
@@ -175,7 +176,7 @@ describe('REMOTE_ROUTES', () => {
     expect(REMOTE_ROUTES.map((r) => key(r.method, r.path)).sort()).toEqual([
       ...['/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived', '/api/boards/archived/summary',
         '/api/boards/archived/plans', '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues',
-        '/api/messages', '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files',
+        '/api/messages', '/api/projects/closed', '/api/chats', '/api/usage', '/api/mesh/agents', '/api/mesh/agents/runs', '/api/shared-location/files',
         '/api/shared-location'].map((p) => `GET ${p}`),
       ...items,
       'POST /api/boards/:id/archive', 'POST /api/boards/:id/unarchive',

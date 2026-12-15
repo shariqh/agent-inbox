@@ -21,6 +21,12 @@
 // (each launch's chat_id); with the switch off none of this is drawn or read.
 // Jump to session (#586): in any window, a live chat the list names a session for gets Jump to
 // session in its body, which asks the app to open that session's card.
+// Token counts (#693): a read counts only while Settings' "Count tokens in chats" is on and the chats
+// are on screen (Find shown, its chip Chats or All): it asks for each Claude Code chat's tokens
+// (?usage=1) and reads GET /api/usage for the panel at the top of the Chats line. Any other read is
+// the plain /api/chats. Changing the setting or the chip, or leaving Find, drops a read in flight.
+// While a count is unfinished the list is read again after RECOUNT_MS, after a failed read later and
+// later (at most RETRY_MAX_MS), and only while the chats are on screen.
 
 import {
   allSwitchText, chatLaunch, chatsUrl, CHECKING_TEXT, CONTINUE_LABEL, continueControl, continueOutcome, displayFolder, drivenView, emptyText,
@@ -29,6 +35,9 @@ import {
   shouldFetchOnOpen, toolLabel, TRUNCATED_TEXT,
 } from './chats.js'
 import { githubRef } from './links.js'
+import {
+  chatTokensView, OFF_LINK, OFF_TEXT, PANEL_TITLE, panelView, PLAN_LIMITS_TEXT, readUsageBody,
+} from './usage.js'
 import { textLinkHtml } from './source.js'
 import { writeClipboard } from './structured-copy.js'
 
@@ -36,12 +45,17 @@ const COPY_LABEL = 'Copy resume'
 const CONFIRM_MS = 1500
 // "All tools", not "All": the line sits right under Find's chips, whose first one is All
 const TOOL_FILTERS = [['all', 'All tools'], ['claude', 'Claude Code'], ['copilot', 'Copilot']]
+// how soon an unfinished count is read again while the chats are on screen; after a failed read, twice as long
+// each time, up to RETRY_MAX_MS
+const RECOUNT_MS = 2000
+const RETRY_MAX_MS = 30_000
 
 /**
  * @param {import('./chats-view.js').ChatsViewDeps} deps
  */
 export function installChatsView({
   doc, fetch, now, resume = () => null, drive = () => null, jump = null, rowEl = () => null, changed = () => {}, reveal = () => {},
+  countTokens = () => false, openSettings = () => {}, visible = () => true,
 }) {
   const win = doc.defaultView
   // window-local and never persisted, like Show archived: they survive leaving Find and reads
@@ -87,6 +101,24 @@ export function installChatsView({
   let checking = false
   let sessionsUnread = false
   let home = null // the one home folder every chat folder shares, shown as ~
+  // #693: the usage panel's last read (kept when a later read fails), whether the last read counted and left a
+  // count unfinished, the failed counting reads in a row, and the timer that reads again
+  let usage = null
+  let counted = false
+  let unfinished = false
+  let failures = 0
+  let recount = null
+  let readCounts = false // whether the read in flight counts
+  const countsNow = () => countTokens() && visible()
+  const wantsCount = () => countsNow() && (!counted || unfinished)
+  // the setting, the chip or Find's showing changed: a read in flight is dropped, and so is the timer
+  function drop() {
+    readCounts = counted
+    seq += 1
+    loading = false
+    win.clearTimeout(recount)
+    recount = null
+  }
   const NOT_DRIVEN = drivenView(null)
 
   const make = (tag, className, text) => {
@@ -133,8 +165,15 @@ export function installChatsView({
     else notify({ passive, reset })
     let next = null
     let failed = null
+    const counting = countsNow()
+    readCounts = counting
+    win.clearTimeout(recount)
+    recount = null
+    const usageRead = counting
+      ? Promise.resolve().then(() => fetch('/api/usage')).then((r) => (r.ok ? r.json() : null)).then(readUsageBody, () => null)
+      : Promise.resolve(null)
     try {
-      const response = await fetch(chatsUrl(showAll))
+      const response = await fetch(chatsUrl(showAll, counting))
       if (!response.ok) failed = { status: response.status }
       else {
         next = readChatsBody(await response.json())
@@ -143,8 +182,12 @@ export function installChatsView({
     } catch {
       failed = { status: null }
     }
+    const panel = await usageRead
     if (mine !== seq) return
     loading = false
+    counted = counting
+    if (!counting) usage = null
+    else if (panel) usage = panel
     if (next) {
       const there = new Set(next.chats.map((chat) => `${chat.tool}:${chat.id}`))
       const before = [...(body?.chats ?? []), ...departed.values()]
@@ -159,6 +202,17 @@ export function installChatsView({
       error = null
     } else {
       error = failed
+    }
+    // a counting read that failed is tried again later and later; one that left a count unfinished, soon
+    const ok = !failed && (!counting || panel !== null)
+    unfinished = counting && Boolean(usage?.claude.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
+    failures = ok ? 0 : failures + 1
+    const wait = !counting ? null : !ok ? Math.min(RECOUNT_MS * 2 ** (failures - 1), RETRY_MAX_MS) : unfinished ? RECOUNT_MS : null
+    if (wait !== null) {
+      recount = win.setTimeout(() => {
+        recount = null
+        if (!loading && countsNow()) read({ passive: true, quiet: true })
+      }, wait)
     }
     notify({ passive })
   }
@@ -408,6 +462,8 @@ export function installChatsView({
     branch.append(make('span', 'chats-branch-text'), make('span', 'chats-pr'))
     fact(facts, 'Folder', 'chats-folder')
     fact(facts, 'Last active', 'chats-active')
+    const tokens = fact(facts, 'Tokens', 'chats-tokens')
+    tokens.append(make('span', 'chats-tokens-text'), make('dl', 'chats-tokens-split'))
     fact(facts, 'Live', 'chats-live')
     fact(facts, 'Hidden', 'chats-reasons')
     const actions = make('div', 'chats-actions')
@@ -459,13 +515,29 @@ export function installChatsView({
     return control
   }
 
+  // #693: "1.2M in · 48k out", then the split, the subagents' part and the source; or counting… / not counted.
+  // Only a Claude Code chat read with its tokens has the fact.
+  function paintTokens(dd, chat, nowMs) {
+    const view = counted ? chatTokensView(chat.usage, nowMs) : null
+    showFact(dd, Boolean(view))
+    if (!view) return
+    setText(dd.querySelector('.chats-tokens-text'), view.text)
+    const split = dd.querySelector('.chats-tokens-split')
+    const key = JSON.stringify(view.details)
+    if (split.dataset.says !== key) {
+      split.dataset.says = key
+      split.replaceChildren(...view.details.flatMap(([label, value]) => [make('dt', '', label), make('dd', '', value)]))
+    }
+    setHidden(split, view.details.length === 0)
+  }
+
   /** Paints an open chat row's body: its facts, then the Chats page's controls the slot does not hold, then its note. */
   function paintBody(el, key, nowMs) {
     const chat = chatByKey.get(key)
     if (!chat) return
     if (el.dataset.chatKey !== key) buildBody(el, key)
     const facts = el.querySelector('.chats-facts')
-    const [, tool, , branchCell, , folder, , active, , live, , reasons] = facts.children
+    const [, tool, , branchCell, , folder, , active, , tokens, , live, , reasons] = facts.children
     setText(tool, toolLabel(chat.tool))
     setText(branchCell.querySelector('.chats-branch-text'), chat.branch ?? '')
     const pr = branchCell.querySelector('.chats-pr')
@@ -483,6 +555,7 @@ export function installChatsView({
     const when = lastActiveView(chat.lastActiveAt, nowMs)
     setText(active, when.title)
     setAttr(active, 'title', when.text === '—' ? null : when.text)
+    paintTokens(tokens, chat, nowMs)
     // Live from the index, or "Live · here" while a launch of this app runs the chat (§3.5)
     const driven = drivenByKey.get(key) ?? NOT_DRIVEN
     const showLive = chat.live || driven.here
@@ -580,8 +653,58 @@ export function installChatsView({
       if (!loading) read()
     }))
     const state = make('p', 'empty chats-state')
-    root.replaceChildren(controls, truncated, errorBox, state)
-    return { root, tools, allInput, allLabel: all.querySelector('.chats-all-label'), refresh, truncated, errorBox, errorText, state }
+    const panel = buildPanel()
+    root.replaceChildren(panel.root, controls, truncated, errorBox, state)
+    return { root, tools, allInput, allLabel: all.querySelector('.chats-all-label'), refresh, truncated, errorBox, errorText, state, panel }
+  }
+
+  // #693: the usage panel at the top of the Chats line: its head (title, when it was read, Refresh), Claude Code's
+  // day windows and plan-limits line, and the model servers' runs; or, with counting off, the line that says so
+  function buildPanel() {
+    const root = make('section', 'chats-usage')
+    root.setAttribute('aria-label', PANEL_TITLE)
+    const head = make('div', 'chats-usage-head')
+    const ago = make('span', 'chats-usage-ago')
+    const refresh = button('header-toggle chats-usage-refresh', 'Refresh', () => {
+      if (!loading) read()
+    })
+    head.append(make('h3', 'chats-usage-title', PANEL_TITLE), ago, refresh)
+    const claudeRow = make('div', 'chats-usage-row chats-usage-claude')
+    const claudeValues = make('span', 'chats-usage-values')
+    claudeRow.append(make('span', 'chats-usage-label', 'Claude Code'), claudeValues)
+    const plan = make('p', 'chats-usage-plan', PLAN_LIMITS_TEXT)
+    const modelsRow = make('div', 'chats-usage-row chats-usage-models')
+    const modelsValues = make('span', 'chats-usage-values')
+    const modelsLabel = make('span', 'chats-usage-label', 'Model servers')
+    modelsLabel.append(make('span', 'chats-usage-window', '7 days'))
+    modelsRow.append(modelsLabel, modelsValues)
+    const off = make('p', 'chats-usage-off')
+    off.append(`${OFF_TEXT} · `, button('chats-usage-settings', OFF_LINK, () => openSettings()))
+    root.append(head, claudeRow, plan, modelsRow, off)
+    return { root, head, ago, refresh, claudeRow, claudeValues, plan, modelsRow, modelsValues, off }
+  }
+
+  const fillValues = (el, parts) => {
+    const key = JSON.stringify(parts)
+    if (el.dataset.says === key) return
+    el.dataset.says = key
+    el.replaceChildren(...parts.map((part) => make('span', 'chats-usage-part', part)))
+  }
+
+  function paintPanel(panel, nowMs) {
+    const on = countTokens()
+    // before the first read with counting on, and after a read that found no panel, there is nothing to show yet
+    const view = on && counted ? panelView(usage, nowMs) : null
+    setHidden(panel.root, on && !view)
+    setHidden(panel.off, on)
+    for (const el of [panel.head, panel.claudeRow, panel.plan]) setHidden(el, !view)
+    setHidden(panel.modelsRow, !view?.models)
+    if (!view) return
+    setText(panel.ago, view.readAgo)
+    setText(panel.refresh, loading ? 'Refreshing…' : 'Refresh')
+    setAttr(panel.refresh, 'aria-disabled', loading ? 'true' : null)
+    fillValues(panel.claudeValues, view.claude)
+    if (view.models) fillValues(panel.modelsValues, view.models)
   }
 
   const errorWords = () => {
@@ -606,6 +729,7 @@ export function installChatsView({
   /** Paints the line under the chips, drawn while the Chats chip is selected. `shown`: the chat rows listed. */
   function paintBar(root, { shown = 0 } = {}) {
     if (!bar || bar.root !== root) bar = buildBar(root)
+    paintPanel(bar.panel, now())
     for (const toggle of bar.tools.children) {
       const on = toggle.dataset.chatsTool === filter.tool
       toggle.classList.toggle('active', on)
@@ -663,8 +787,18 @@ export function installChatsView({
     opened() {
       askResume()
       askDrive()
-      if (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() })) read({ passive: true, quiet: true })
+      // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says
+      if (!loading && (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() }) || wantsCount())) read({ passive: true, quiet: true })
     },
+    /** #693: Find's chip changed: a read in flight that counts by the other rule is dropped, and the chats are read when they now count and did not. */
+    chipChanged() {
+      // between two chips with the same rule (Chats and All) the read in flight or the retry timer stays
+      if (readCounts === countsNow()) return
+      drop()
+      if (wantsCount()) read({ passive: true, quiet: true })
+    },
+    /** #693: Find was left: a read in flight and the timer are dropped. */
+    left: drop,
     /** The list as last read, plus a chat that left it while its refusal note shows; null before any read. */
     list: () => (body ? [...body.chats, ...departedChats()] : null),
     /** The Chats line's tool toggle. */
@@ -682,5 +816,12 @@ export function installChatsView({
     paintFoot,
     /** Changes with every read, settle and control change, for the poll's frameInputs(). */
     state: () => String(version),
+    /** #693: Settings' "Count tokens in chats" changed: the next entry into Find reads the list again by the new rule. */
+    countingChanged() {
+      drop()
+      loadedAt = null
+      if (visible()) read({ passive: true, quiet: true })
+      notify({ passive: true })
+    },
   }
 }

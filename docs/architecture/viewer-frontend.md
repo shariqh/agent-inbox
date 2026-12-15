@@ -395,9 +395,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   card's height, so an offset means nothing without it) to this tab's `sessionStorage`. The reloaded page
   reads that once at boot, only on a verified reload (`isVerifiedReload()`), and removes
   it; `placeReloadView()` runs with the first data, before the drafts are placed, and
-  reopens the ask only while it still waits on the person (attention or Later). An ask
-  answered, resolved or removed during the restart is not brought back, and the boot goes
-  on as usual. The offsets reach the card through `renderNeedsYou`'s ordinary restore,
+  reopens the ask only while it still waits on the person (attention, the stale fold or
+  Later; not the replied foot, whose rows no longer wait on them). An ask answered,
+  resolved or removed during the restart is not brought back, and the boot goes on as
+  usual. A reopened ask skips the boot's `#item/<id>` landing: that hash may be left from
+  a notification click, a search jump or a plan link long before, and the saved ask is
+  newer. With nothing reopened, the hash lands as before. The offsets reach the card through `renderNeedsYou`'s ordinary restore,
   so `homeOffsetsLost` and passive focus keep their rules. Typed text needs none of
   this: a typed draft holds the reload. `test/dom/restart-keeps-open-ask.test.ts`.
 - **Unsent drafts survive a reload, a window close and an app restart (#279).** Every

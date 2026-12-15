@@ -2,10 +2,13 @@
 // Runs one command in a session of its own and relays its exit status
 // (issue #211).
 //
-//   run-isolated.mjs [--timeout-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] -- <command> [args...]
+//   run-isolated.mjs [--timeout-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] [--stderr]
+//                    [--quiet] [--notice-after-ms <ms> --notice <text>] -- <command> [args...]
 //
 // install-agents.sh runs the Node steps of a rollback through this: a host
 // CLI's `mcp remove` or `mcp get`, and the runtime reference check and prune.
+// It runs the host CLI calls of an apply through it too (#691, #640), so a
+// host CLI that never answers cannot stall the install.
 // During a rollback the shell ignores repeat signals, but Node resets ignored
 // signals other than PIPE and XFSZ to their defaults at startup, so a second
 // Ctrl-C, or Setup's cancel, sent to the installer's process group would
@@ -29,10 +32,14 @@
 // · The guard waits at most --timeout-ms (default 30000). Then it sends
 //   SIGTERM to the command's process group, SIGKILL 2 s later, and exits 124.
 //   The bound holds even when this process and its caller have been killed.
+//   --quiet leaves out that stop report, for a caller that words its own.
+//   --notice-after-ms and --notice print the text on stderr once, when the
+//   command is still running after that long, so a wait is never silent.
 // · The command never gets this process's stdin, stdout or stderr, so it
 //   cannot keep a reader's pipe open after the caller has gone. Its stdin,
 //   stdout and stderr are /dev/null; with --stdout, its stdout is relayed
-//   back through the guard and this process instead. --lease-fd hands that
+//   back through the guard and this process instead, and with --stderr its
+//   stderr is relayed the same way. --lease-fd hands that
 //   one descriptor (the setup lock) to the guard and the command, so the
 //   lock is held until both have ended.
 // · Otherwise it exits with the command's status: its exit code, or 128 + the
@@ -84,15 +91,34 @@ function fail(status, message) {
 }
 
 function parseOptions(argv) {
-  const options = { guard: false, timeoutMs: DEFAULT_TIMEOUT_MS, leaseFd: null, startedFile: null, relayStdout: false, command: [] }
+  const options = {
+    guard: false,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+    leaseFd: null,
+    startedFile: null,
+    relayStdout: false,
+    relayStderr: false,
+    quiet: false,
+    noticeAfterMs: null,
+    notice: null,
+    command: [],
+  }
   let index = 0
   while (index < argv.length && argv[index] !== '--') {
     const flag = argv[index]
     const value = argv[index + 1] ?? ''
-    if (flag === '--stdout' || flag === '--guard') {
+    if (flag === '--stdout' || flag === '--stderr' || flag === '--quiet' || flag === '--guard') {
       if (flag === '--stdout') options.relayStdout = true
+      else if (flag === '--stderr') options.relayStderr = true
+      else if (flag === '--quiet') options.quiet = true
       else options.guard = true
       index += 1
+    } else if (flag === '--notice-after-ms' && /^[1-9][0-9]*$/.test(value) && Number(value) <= MAX_TIMEOUT_MS) {
+      options.noticeAfterMs = Number(value)
+      index += 2
+    } else if (flag === '--notice' && value !== '') {
+      options.notice = value
+      index += 2
     } else if (flag === '--timeout-ms' && /^[1-9][0-9]*$/.test(value) && Number(value) <= MAX_TIMEOUT_MS) {
       options.timeoutMs = Number(value)
       index += 2
@@ -103,8 +129,11 @@ function parseOptions(argv) {
       options.startedFile = value
       index += 2
     } else {
-      fail(EXIT_USAGE, `invalid option: ${flag}\nusage: run-isolated.mjs [--timeout-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] -- <command> [args...]`)
+      fail(EXIT_USAGE, `invalid option: ${flag}\nusage: run-isolated.mjs [--timeout-ms <ms>] [--lease-fd <fd>] [--started-file <path>] [--stdout] [--stderr] [--quiet] [--notice-after-ms <ms> --notice <text>] -- <command> [args...]`)
     }
+  }
+  if ((options.noticeAfterMs === null) !== (options.notice === null)) {
+    fail(EXIT_USAGE, '--notice-after-ms and --notice go together')
   }
   options.command = argv.slice(index + 1)
   if (argv[index] !== '--' || options.command.length === 0 || options.command[0] === '') {
@@ -144,18 +173,19 @@ function collect(stream) {
   return () => Buffer.concat(chunks)
 }
 
-function runGuard({ timeoutMs, leaseFd, relayStdout, command }) {
+function runGuard({ timeoutMs, leaseFd, relayStdout, relayStderr, quiet, command }) {
   let child
   try {
     child = startDetached(command[0], command.slice(1), {
       stdout: relayStdout ? 'pipe' : 'ignore',
-      stderr: 'ignore',
+      stderr: relayStderr ? 'pipe' : 'ignore',
       leaseFd,
     })
   } catch (error) {
     fail(EXIT_CANNOT_RUN, `could not start ${command[0]}: ${error.message}`)
   }
   const output = collect(child.stdout)
+  const errors = collect(child.stderr)
   let timedOut = false
   let finished = false
   const timers = []
@@ -164,12 +194,13 @@ function runGuard({ timeoutMs, leaseFd, relayStdout, command }) {
     finished = true
     for (const timer of timers) clearTimeout(timer)
     writeAll(1, output())
+    writeAll(2, errors())
     process.exit(status)
   }
 
   timers.push(setTimeout(() => {
     timedOut = true
-    report(`${command[0]} did not finish within ${timeoutMs} ms; stopping it`)
+    if (!quiet) report(`${command[0]} did not finish within ${timeoutMs} ms; stopping it`)
     signalGroup(child.pid, 'SIGTERM')
     timers.push(setTimeout(() => {
       signalGroup(child.pid, 'SIGKILL')
@@ -192,9 +223,11 @@ function runGuard({ timeoutMs, leaseFd, relayStdout, command }) {
   })
 }
 
-function runFront({ timeoutMs, leaseFd, relayStdout, startedFile, command }) {
+function runFront({ timeoutMs, leaseFd, relayStdout, relayStderr, quiet, noticeAfterMs, notice, startedFile, command }) {
   const args = [...process.execArgv, fileURLToPath(import.meta.url), '--guard', '--timeout-ms', String(timeoutMs)]
   if (relayStdout) args.push('--stdout')
+  if (relayStderr) args.push('--stderr')
+  if (quiet) args.push('--quiet')
   if (leaseFd !== null) args.push('--lease-fd', String(leaseFd))
   args.push('--', ...command)
   if (startedFile !== null) {
@@ -221,6 +254,7 @@ function runFront({ timeoutMs, leaseFd, relayStdout, startedFile, command }) {
     if (finished) return
     finished = true
     clearTimeout(fallback)
+    clearTimeout(noticeTimer)
     writeAll(1, output())
     writeAll(2, errors())
     process.exit(status)
@@ -230,6 +264,8 @@ function runFront({ timeoutMs, leaseFd, relayStdout, startedFile, command }) {
     report(`its guard did not end ${GUARD_GRACE_MS} ms after the ${timeoutMs} ms bound; stopped it`)
     finish(EXIT_TIMEOUT)
   }, timeoutMs + KILL_GRACE_MS + CLOSE_GRACE_MS + GUARD_GRACE_MS)
+
+  const noticeTimer = notice === null ? null : setTimeout(() => writeAll(2, Buffer.from(`${notice}\n`)), noticeAfterMs)
 
   guard.on('error', (error) => {
     report(`could not start its guard: ${error.message}`)

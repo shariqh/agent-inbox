@@ -35,11 +35,11 @@ const stampMs = (iso) => {
  * An archived plan arrives only in lastData.archived, which the lane never reads;
  * the status check is a guard.
  */
-export function plansInProgress(boards, nowMs) {
+export function plansInProgress(boards, nowMs, viewer = null) {
   const out = []
   for (const board of boards ?? []) {
     if (board?.status === 'archived' || !(board.rows ?? []).some(isOpenRow)) continue
-    const bar = planBar(board, nowMs)
+    const bar = planBar(board, nowMs, viewer)
     const updatedMs = stampMs(board.updated_at)
     out.push({
       id: board.id,
@@ -49,7 +49,7 @@ export function plansInProgress(boards, nowMs) {
       countable: bar.countable,
       waiting: bar.segments.waiting,
       // the steps in their order, as the Plans page's bar draws them
-      states: planStepStates(board, nowMs).states,
+      states: planStepStates(board, nowMs, viewer).states,
       updatedAt: updatedMs === null ? null : board.updated_at,
       updatedMs,
     })

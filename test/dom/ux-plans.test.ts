@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import type Database from 'better-sqlite3'
 import {
   annotateBoardRow, archiveBoard, getBoard, getBoardByTitle, pinBoardRow, snoozeBoardRow, unarchiveBoard, upsertActivity,
-  upsertBoard,
+  upsertBoard, upsertPerson,
 } from '../../src/store.js'
 import {
   advanceClock, bootApp, buttonLabelled, changedPollTick, click, freshDb, navigateToHash, pollTick, reach, repaint, row,
@@ -1504,3 +1504,147 @@ describe('the stylesheet (CSS)', () => {
   })
 })
 
+
+// Shared project (#701), task 4.1: whose each step is, as 1-plan.png draws it. The owner's page
+// reads "You" for the owner; the friend's steps carry the friend's name.
+describe('a shared plan names whose each step is (task 4.1)', () => {
+  const GARDEN = { project: 'garden', stream: 'main', agent: 'claude-code' } as const
+  /** The owner's plan in garden, with "Check the prices" made the friend's, asked by the friend's Copilot. */
+  function sharedPlan(d: Database.Database, friendStep: Rows[number] = { label: 'Check the prices', status: 'partial' }) {
+    const friend = upsertPerson(d, 'friend@example.com', 'Friend')
+    advanceClock()
+    upsertBoard(d, { ...GARDEN, title: 'Seed catalogue', rows: [
+      { label: 'Collect the photos', status: 'done' }, { label: 'Write the descriptions', status: 'partial' }, friendStep,
+      { label: 'Publish the page', status: 'tracked' },
+    ] })
+    d.prepare(`UPDATE board_rows SET person = ?, action_agent = 'copilot' WHERE label = ?`).run(friend, friendStep.label)
+    return { friend, b: getBoard(d, 'garden', 'Seed catalogue')! }
+  }
+  const who = (rowId: string) => stepRow(rowId)!.querySelector<HTMLElement>('td.row-note .row-who')
+
+  it('the owner\'s page draws "Friend · Copilot" on the friend\'s step and "You · Claude Code" on the owner\'s, in the note cell', async () => {
+    db = freshDb()
+    const { b } = sharedPlan(db)
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    const step = (label: string) => b.rows.find((r) => r.label === label)!.id
+    expect(who(step('Check the prices'))?.textContent).toBe('Friend · Copilot')
+    expect(who(step('Check the prices'))?.querySelector('b')?.textContent).toBe('Friend')
+    expect(who(step('Write the descriptions'))?.textContent).toBe('You · Claude Code')
+    // no sixth column: every step keeps its five cells under the pinned colgroup
+    expect(card(b.id)!.querySelectorAll('colgroup col')).toHaveLength(5)
+    const drawn = [...card(b.id)!.querySelectorAll('tr.board-row')]
+    expect(drawn.length).toBeGreaterThan(2)
+    for (const tr of drawn) expect(tr.children).toHaveLength(5)
+    const meta = card(b.id)!.querySelector<HTMLElement>(':scope > .board-meta')!
+    expect(meta.textContent).toContain('shared with Friend')
+    expect(meta.textContent).not.toContain('friend@example.com')
+  })
+
+  it('shows the note cell only for its person, guards [hidden], and gives it the fourth column when compact (CSS)', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
+    expect(css).toMatch(/\.board-table\.matrix \.row-note\.has-who \{ display: table-cell;/)
+    expect(css).toContain('.board-table.matrix .row-note.has-who > :not(.row-who) { display: none; }')
+    // an element with its own display needs a [hidden] guard
+    for (const guard of ['.board-table.matrix .row-note.has-who[hidden]', '.reply-by[hidden]', '.options.not-yours[hidden]']) {
+      expect(css).toContain(`${guard} { display: none; }`)
+    }
+    const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
+    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-4 \{ width: 10em; \}/)
+    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-5 \{ width: 72px; \}/)
+  })
+
+  it('an owner-only plan, beside a shared project, draws nothing new', async () => {
+    db = freshDb()
+    sharedPlan(db)
+    const own = plan(db, 'Own plan', [tracked('Mine')])
+    await bootApp(db)
+    await showPlans()
+    click(summary(own.id))
+    await settle()
+    expect(stepRow(own.rows[0]!.id)!.querySelector('.row-who, .has-who')).toBeNull()
+    expect(card(own.id)!.querySelector(':scope > .board-meta')!.textContent).not.toContain('shared with')
+  })
+
+  it('the friend\'s approval shows its options as text, waiting for Friend, with no button, box or "I\'ve done my part"', async () => {
+    db = freshDb()
+    const { b } = sharedPlan(db, {
+      label: 'Check the prices', status: 'blocked', note: 'Prices are ready.', next_step: 'Approve the prices', action_owner: 'approval',
+      options: [{ label: 'Approve', recommended: true, detail: 'Publish them as they are.' }, { label: 'Hold' }],
+    })
+    const step = b.rows.find((r) => r.label === 'Check the prices')!.id
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    click(stepRow(step)!.querySelector('.answer-btn, .row-expand'))
+    await settle()
+    const panel = panelRow(step)!
+    expect(panel.querySelector('.option button, .opt-pill')).toBeNull()
+    expect(panel.querySelector('.reply-input, .handled-btn')).toBeNull()
+    expect(panel.querySelector('.not-yours')?.textContent).toContain('Waiting for Friend to approve')
+    expect(panel.textContent).toContain('Approve')
+    expect(panel.textContent).toContain('Publish them as they are.')
+    // task 4.3: someone else's approval is view-only: a snooze, a pin or a stop would set the shared
+    // step aside for Friend too, so no More, no snooze and no "I'll take a while"
+    expect(panel.querySelector('.disposition-menu, .wait-stop')).toBeNull()
+    expect(panel.querySelector('[data-press-control="clarify"], [data-press-control="decline"]')).toBeNull()
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later', 'Stop waiting']) expect(buttonLabelled(label, panel), label).toBeNull()
+  })
+  // task 4.3, fix round 1: the plan reads for the owner, as Home and the badge do. The friend's step
+  // waits on Friend, outside Needs you, and stays answerable, with nothing that sets it aside.
+  it('the friend\'s blocked step waits on Friend: not in Needs you, its own bar state, answerable, no set-aside (task 4.3)', async () => {
+    db = freshDb()
+    const { b } = sharedPlan(db, {
+      label: 'Check the prices', status: 'blocked', note: 'Prices are ready.', next_step: 'Pick the prices', action_owner: 'decision',
+      options: [{ label: 'Keep', recommended: true }, { label: 'Lower' }],
+    })
+    const step = b.rows.find((r) => r.label === 'Check the prices')!.id
+    await bootApp(db)
+    await showPlans()
+    expect(document.querySelector('#boards .plan-section-head[data-section="needs"]')).toBeNull()
+    expect(card(b.id)!.dataset.section).not.toBe('needs')
+    const bar = summary(b.id).querySelector<HTMLElement>('.plan-bar')!
+    expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['done', 'progress', 'others', 'todo'])
+    expect(bar.getAttribute('aria-label')).toBe('1 of 4 steps done, 1 waiting on Friend, 1 in progress')
+    click(summary(b.id))
+    await settle()
+    // fix round 2: the step's own mark agrees with the bar: it waits on Friend, not on the owner,
+    // with a quieter tint, and keeps its Answer button
+    const mark = stepRow(step)!.querySelector<HTMLElement>('.step-mark')!
+    expect(mark.getAttribute('aria-label')).toBe('Waiting on Friend')
+    expect(mark.closest('td')!.classList.contains('step-others')).toBe(true)
+    expect(stepRow(step)!.classList.contains('needs-answer')).toBe(false)
+    expect(stepRow(step)!.classList.contains('waits-other')).toBe(true)
+    expect(stepRow(step)!.querySelector('.answer-btn')?.textContent).toBe('Answer')
+    click(stepRow(step)!.querySelector('.answer-btn, .row-expand'))
+    await settle()
+    const panel = panelRow(step)!
+    expect(panel.querySelector('.reply-input')).not.toBeNull()
+    expect(panel.querySelector('.wait-stop')).toBeNull()
+    for (const label of ['Not now · 4h', 'Tomorrow', 'Next week', 'Pin for later']) expect(buttonLabelled(label, panel), label).toBeNull()
+    // a response is still an answer
+    expect(buttonLabelled('Needs clarification', panel)).not.toBeNull()
+  })
+
+  it('an owner-only plan draws its bar, label and Needs you as before (task 4.3)', async () => {
+    db = freshDb()
+    const own = plan(db, 'Own plan', [{ label: 'Pick', status: 'blocked', note: 'n', next_step: 'Pick it', action_owner: 'decision' }, tracked('Later')])
+    await bootApp(db)
+    await showPlans()
+    expect(document.querySelector('#boards .plan-section-head[data-section="needs"]')?.textContent).toContain('Needs you')
+    const bar = summary(own.id).querySelector<HTMLElement>('.plan-bar')!
+    expect([...bar.querySelectorAll<HTMLElement>('.plan-seg')].map((el) => el.dataset.state)).toEqual(['needs', 'todo'])
+    expect(bar.getAttribute('aria-label')).toBe('0 of 2 steps done, 1 needs you')
+    // fix round 2: the owner's step mark is as it was
+    click(summary(own.id))
+    await settle()
+    const step = stepRow(own.rows[0]!.id)!
+    expect(step.className).toBe('board-row needs-answer')
+    expect(step.querySelector('td.row-glyph')!.outerHTML)
+      .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" role="img" aria-label="Needs you" title="Needs you">●</span></td>')
+    expect(step.querySelector('.answer-btn')?.textContent).toBe('Answer')
+  })
+})

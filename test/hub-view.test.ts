@@ -1962,7 +1962,7 @@ function realConnect(confirmDeskCommand?: (command: string) => boolean) {
   })
 }
 
-function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown; onForget?: (id: string) => void } = {}) {
+function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown; onForget?: (id: string) => void; shared?: unknown } = {}) {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
   // Settings slice 2: the one synchronous channel (ipcMain.on), the view preferences the hub view's preload seeds
   const syncHandlers = new Map<string, (event: { returnValue?: unknown }, ...args: unknown[]) => void>()
@@ -2002,6 +2002,7 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     ...(options.signIn === undefined ? {} : { signIn: () => options.signIn as never }),
     ...(options.openSettings === undefined ? {} : { openSettings: options.openSettings as never }),
     ...(options.onForget === undefined ? {} : { onForget: options.onForget }),
+    ...(options.shared === undefined ? {} : { shared: () => options.shared as never }),
   })
   const local = { sender: owner, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
   const hubEvent = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
@@ -2029,7 +2030,10 @@ describe('registerHubIpc', () => {
       DESK_CHANNELS.filesAvailable, DESK_CHANNELS.openFile,
       DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel,
       DESK_CHANNELS.openSettings, DESK_CHANNELS.preferences, CONNECT_CHANNELS.viewPreferences,
+      CONNECT_CHANNELS.joinProject, CONNECT_CHANNELS.leaveProject,
     ].sort())
+    // Task 4.2: the friend's join choice and leave, added deliberately
+    expect([CONNECT_CHANNELS.joinProject, CONNECT_CHANNELS.leaveProject]).toEqual(['agent-inbox:connect-join-project', 'agent-inbox:connect-leave-project'])
     // Settings slice 2: This Mac's Settings from the hub's page, and this Mac's view preferences: added deliberately
     expect([DESK_CHANNELS.openSettings, DESK_CHANNELS.preferences, DESK_CHANNELS.preferencesSeed, CONNECT_CHANNELS.viewPreferences])
       .toEqual(['agent-inbox:desk-open-settings', 'agent-inbox:desk-preferences', 'agent-inbox:desk-preferences-seed', 'agent-inbox:connect-view-preferences'])
@@ -2687,6 +2691,83 @@ describe('registerHubIpc', () => {
       expect(await f.call(CONNECT_CHANNELS.connect, f.local, { address: HOST, code: '7K3QX-9M2PD', replace: true })).toEqual(answer)
     }
     expect(forgotten).toEqual([])
+  })
+
+  // Task 4.2: the friend's Settings joins one of its projects to a hub project, and leaves it; main writes the join
+  describe('joining a shared project', () => {
+    const stranger = { sender: { id: 99 }, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
+    function recordingShared() {
+      const seen: string[] = []
+      return {
+        seen,
+        join: (id: string, project: string, hubProject: string) => { seen.push(`join ${id} ${project} ${hubProject}`); return { ok: true } },
+        leave: async (project: string) => { seen.push(`leave ${project}`); return { ok: true, posted: false } },
+        joins: (id: string) => { seen.push(`joins ${id}`); return [{ project: 'garden', hubProject: 'garden' }] },
+      }
+    }
+
+    it('connect-join-project and connect-leave-project answer the owned local page only, and pass on exactly their names', async () => {
+      const shared = recordingShared()
+      const w = ipcWorld({ shared })
+      expect(await w.call(CONNECT_CHANNELS.joinProject, w.local, '0123abcd', 'garden', 'garden')).toEqual({ ok: true })
+      expect(await w.call(CONNECT_CHANNELS.leaveProject, w.local, 'garden')).toEqual({ ok: true, posted: false })
+      expect(shared.seen).toEqual(['join 0123abcd garden garden', 'leave garden'])
+      for (const event of [w.hubEvent, w.offlineEvent, stranger]) {
+        expect(await w.call(CONNECT_CHANNELS.joinProject, event, '0123abcd', 'garden', 'garden')).toEqual(UNAVAILABLE)
+        expect(await w.call(CONNECT_CHANNELS.leaveProject, event, 'garden')).toEqual(UNAVAILABLE)
+      }
+      const unowned = ipcWorld({ owned: false, shared })
+      expect(await unowned.call(CONNECT_CHANNELS.joinProject, unowned.local, '0123abcd', 'garden', 'garden')).toEqual(UNAVAILABLE)
+      expect(await unowned.call(CONNECT_CHANNELS.leaveProject, unowned.local, 'garden')).toEqual(UNAVAILABLE)
+      expect(shared.seen).toEqual(['join 0123abcd garden garden', 'leave garden'])
+      expect(w.settled).toHaveBeenCalled()
+    })
+
+    it('checks the argument count and each name again in main', async () => {
+      const shared = recordingShared()
+      const w = ipcWorld({ shared })
+      const bad: Array<[string, unknown[]]> = [
+        [CONNECT_CHANNELS.joinProject, []],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', 'garden', 'garden', 'extra']],
+        [CONNECT_CHANNELS.joinProject, ['0123ABCD', 'garden', 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['studio', 'garden', 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', '', 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', 'garden', '@sessions']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', '@mesh', 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', 'x'.repeat(255), 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', 'gar\nden', 'garden']],
+        [CONNECT_CHANNELS.joinProject, ['0123abcd', 7, 'garden']],
+        [CONNECT_CHANNELS.joinProject, [{ id: '0123abcd', project: 'garden', hubProject: 'garden' }]],
+        [CONNECT_CHANNELS.leaveProject, []],
+        [CONNECT_CHANNELS.leaveProject, ['garden', 'extra']],
+        [CONNECT_CHANNELS.leaveProject, ['']],
+        [CONNECT_CHANNELS.leaveProject, ['@sessions']],
+        [CONNECT_CHANNELS.leaveProject, [7]],
+        [CONNECT_CHANNELS.leaveProject, [['garden']]],
+      ]
+      for (const [channel, args] of bad) {
+        expect(await w.call(channel, w.local, ...args), `${channel} ${JSON.stringify(args)}`).toEqual(UNAVAILABLE)
+      }
+      expect(shared.seen).toEqual([])
+      // without the watch (off macOS, or before it starts) both answer unavailable
+      const bare = ipcWorld()
+      expect(await bare.call(CONNECT_CHANNELS.joinProject, bare.local, '0123abcd', 'garden', 'garden')).toEqual(UNAVAILABLE)
+      expect(await bare.call(CONNECT_CHANNELS.leaveProject, bare.local, 'garden')).toEqual(UNAVAILABLE)
+    })
+
+    it('view() lists the stored hub\u2019s joins, and none without a hub or the watch', async () => {
+      const shared = recordingShared()
+      const w = ipcWorld({ shared })
+      expect(await w.call(CONNECT_CHANNELS.view, w.local)).toMatchObject({ hub: null, joins: [] })
+      expect(shared.seen).toEqual([])
+      const connected = await w.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
+      expect(await w.call(CONNECT_CHANNELS.view, w.local)).toMatchObject({ hub: { id: connected.id }, joins: [{ project: 'garden', hubProject: 'garden' }] })
+      expect(shared.seen).toEqual([`joins ${connected.id}`])
+      const bare = ipcWorld()
+      await bare.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' })
+      expect(await bare.call(CONNECT_CHANNELS.view, bare.local)).toMatchObject({ joins: [] })
+    })
   })
 
   it('agentInboxDesk answers the hub view’s top frame only, and retry only from the offline file', async () => {

@@ -15,7 +15,7 @@ import {
   closeProject, reopenProject, closedProjects, readSnapshotState, listIssueEntities, listIssueSnapshots,
   listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
-  forgetLaunch, NotYoursError, upsertPerson,
+  forgetLaunch, NotYoursError, upsertPerson, listPeople,
   answerLaunchAsk, listLaunchFolders, requestLaunchInterrupt, requestLaunchPark, listHostSessions,
 } from './store.js'
 import type { Activity, ExpectedAnswer, ResponseKind, SnapshotDomain, SnapshotReadState } from './store.js'
@@ -567,6 +567,8 @@ interface AgentVersion {
   /** #617 — this viewer's own machine (the short host name, or AGENT_INBOX_MACHINE), only when it is a valid name */
   machine?: string
   mesh?: { agents: number }
+  /** shared project: the other people's display names by person id, only when the hub knows one */
+  names?: Record<string, string>
 }
 
 type HostVersion = Pick<HostRegistration, 'kind' | 'version'>
@@ -882,7 +884,6 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // #701: a guest's projects (undefined for the owner), and what its tags hash beside the bytes
   const scope = opts.scope
   const salt = scope ? `${JSON.stringify(scope)}\n` : ''
-  const scopeTag = scope ? createHash('sha256').update(JSON.stringify(scope)).digest('hex').slice(0, 8) : null
   const snapshot = (name: SnapshotName, read: () => object) => conditionalSnapshot(db, name, read, salt)
   // #701: a guest acts only on a thing in its projects, checked in the write's own transaction; null
   // means it is not, answered as an unknown id. The owner's actions run as they always have.
@@ -1079,9 +1080,22 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     await next()
     c.res.headers.set('x-inbox-boot', boot)
     // #701 slice 5: a guest's every answer names its list in a short tag, so the guest's Mac sees
-    // the owner's Change projects on its next request and reads /api/version again
-    if (scopeTag) c.res.headers.set('x-agent-inbox-scope', scopeTag)
+    // the owner's Change projects on its next request and reads /api/version again. PR 4: the tag
+    // covers all of /api/version's scope (agents and names too), so a switch flip or a rename does the same
+    const tag = scopeTagOf(c)
+    if (tag) c.res.headers.set('x-agent-inbox-scope', tag)
   })
+  function scopeTagOf(c: Context): string | null {
+    if (!scope) return null
+    let shown: unknown = scope
+    try {
+      const guest = guestOf(c)
+      if (guest) shown = { projects: scope, ...guestScope(db, guest) }
+    } catch {
+      // the answer goes out tagged with its list alone
+    }
+    return createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, 8)
+  }
 
   const allItems = snapshot('items', () => {
     const page = listItemsPage(db, RECENT_CLOSED_ITEMS, RECENT_OUTCOMES, scope)
@@ -1162,8 +1176,11 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const hosts = { claude: hostVersion(registered.claude), copilot: hostVersion(registered.copilot), opencode: hostVersion(registered.opencode) }
     const meshKey = opts.mesh?.version()
     const mesh = meshKey ? { mesh: meshKey } : {}
+    // Shared project: the names the page draws on a friend's cards and steps; ids only, never a login
+    const named = listPeople(db).filter((person): person is { id: string; name: string } => person.name !== null)
+    const names = named.length ? { names: Object.fromEntries(named.map((person) => [person.id, person.name])) } : {}
     if (baked?.schema !== 2) {
-      return c.json({ current: AGENT_INBOX_VERSION, mode: 'dev', runtimeInstalled: null, updatable: false, hosts, ...where, ...mesh } satisfies AgentVersion)
+      return c.json({ current: AGENT_INBOX_VERSION, mode: 'dev', runtimeInstalled: null, updatable: false, hosts, ...where, ...mesh, ...names } satisfies AgentVersion)
     }
     const lookup = releaseRuntime(baked)
     return c.json({
@@ -1174,6 +1191,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
       hosts,
       ...where,
       ...mesh,
+      ...names,
     } satisfies AgentVersion)
   })
 

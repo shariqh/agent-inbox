@@ -46,13 +46,15 @@ export function omittedOutcomes(
 /** UX pass, slice 3: the Plans page's sections and a plan's form. */
 export type PlanSection = 'needs' | 'moving' | 'stalled'
 export const STALL_MS: number
-export function planSections<T extends { id: string; updated_at?: string; session?: string | null; rows?: Array<Record<string, any>> }>(
+export function planSections<T extends { id: string; project?: string; updated_at?: string; session?: string | null; rows?: Array<Record<string, any>> }>(
   plans: T[],
   opts: {
     nowMs: number
     liveSessions?: Iterable<string>
     workingPlanIds?: Iterable<string>
     held?: Map<string, PlanSection>
+    /** #701: Needs you holds plans with a step this reader counts; omitted, every step counts */
+    viewer?: import('./attention.js').Viewer
   },
 ): Record<PlanSection, T[]>
 export type PlanForm = 'closed' | 'brief' | 'full'

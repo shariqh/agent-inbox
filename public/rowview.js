@@ -2,7 +2,7 @@
 // selection, stream/agent disambiguation, the urgency chip and the single age
 // vocabulary stay unit-testable; app.js only turns these models into elements.
 import { canUndo, starOption } from './star.js'
-import { attentionEntries, classifyLiveness, humanActedOnRow, sortNeedsYou, ESCALATE_MS } from './attention.js'
+import { attentionEntries, classifyLiveness, countsForReader, humanActedOnRow, sortNeedsYou, ESCALATE_MS } from './attention.js'
 import { projectMonogram } from './colors.js'
 import { actionCategory, actionOwnerLabel, agentFollowupChip, changeKind } from './action.js'
 import { actionPresentation } from './card.js'
@@ -194,6 +194,8 @@ export function rowModel(entry, {
     return {
       kind: 'row',
       id: row.id,
+      // shared project: whose step it is, a person id, or null for the hub's owner
+      person: row.person ?? null,
       project: board.project,
       projectLabel: showProject ? projectMonogram(board.project) : '',
       stream: (streams.get(board.project) ?? 0) > 1 ? (board.stream ?? '') : '',
@@ -232,6 +234,8 @@ export function rowModel(entry, {
   return {
     kind: 'item',
     id: it.id,
+    // shared project: whose card it is, a person id, or null for the hub's owner
+    person: it.person ?? null,
     project: it.project,
     projectLabel: showProject ? projectMonogram(it.project) : '',
     stream: (streams.get(it.project) ?? 0) > 1 ? (it.stream ?? '') : '',
@@ -331,8 +335,8 @@ export function freshnessTone(ageMs) {
 // actually looking at, plus any extra entries (Task 12's awaiting-pickup foot),
 // through the one ordering rule. The tab count deliberately uses the UNFILTERED
 // data instead — see Task 8's tabCounts (§7 filter-blindness).
-export function needsYouEntries(items, boards, nowMs, liveSessionIds, extra = []) {
-  return sortNeedsYou([...attentionEntries(items, boards, nowMs, liveSessionIds), ...extra], nowMs)
+export function needsYouEntries(items, boards, nowMs, liveSessionIds, extra = [], viewer = null) {
+  return sortNeedsYou([...attentionEntries(items, boards, nowMs, liveSessionIds, [], viewer), ...extra], nowMs)
 }
 
 // Stale = nobody is listening and it is older than STALE_MS. It must stay
@@ -383,9 +387,13 @@ export function handledUndoRefusal(row, nowMs) {
 // while the old global search index still counted it under Needs-you: the tab
 // badge lit up and the tab then said "No matches here". The foot group is also the
 // only place the card's "✓ picked up" marker (§15) can ever be seen.
-export function repliedEntries(items, nowMs, liveSessionIds) {
+//
+// `viewer` (#701, PR 4): the reader the counts are for; another person's answered question leaves the
+// reader's foot. Omitted, every one is kept, as before.
+export function repliedEntries(items, nowMs, liveSessionIds, viewer = null) {
   return items
     .filter((i) => i.kind === 'question' && (i.status ?? 'open') === 'open' && (i.reply || i.reply_kind))
+    .filter((i) => countsForReader(viewer, i, i.project))
     .map((i) => ({ kind: 'item', item: i, liveness: classifyLiveness(i, nowMs, liveSessionIds) }))
 }
 // (There used to be a strict "still awaiting pickup" subset of the above here.

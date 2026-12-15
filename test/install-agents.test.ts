@@ -126,7 +126,8 @@ cfg_write() {
 printf '%s %s\\n' "$label" "$*" >> "$INSTALL_LOG"
 case "$1:$2" in
   mcp:get)
-    if [ "\${HANG_GET:-}" = "$key" ]; then
+    # HANG_GET_AFTER_ADD: the check answers until this host's add has started hanging (HANG_ADD), then hangs too.
+    if [ "\${HANG_GET:-}" = "$key" ] || { [ "\${HANG_GET_AFTER_ADD:-}" = "$key" ] && [ -f "$INSTALL_STATE/$key.hanging" ]; }; then
       printf '%s\\n' "$$" > "$INSTALL_STATE/$key.get-pid"
       while :; do sleep 1; ${boundedWait(1)}; done
     fi
@@ -5007,6 +5008,7 @@ describe('a host CLI that never answers (#691, #640)', () => {
     delete env.HANG_GET
     delete env.HANG_ADD
     delete env.HANG_REMOVE
+    delete env.HANG_GET_AFTER_ADD
     const again = spawnSync('bash', [SCRIPT, '--apply', '--target', 'copilot'], { encoding: 'utf8', env })
     return again.status === 0 && !/another setup is already running/i.test(again.stderr)
   }
@@ -5142,6 +5144,72 @@ describe('a host CLI that never answers (#691, #640)', () => {
     expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
     await waitForGone(await pidIn(join(f.state, 'copilot.hanging-pid')))
     expect(lockIsFree(f)).toBe(true)
+  })
+
+  // #752: Copilot's CLI hangs on every command, so the rollback's own `copilot mcp remove` (and any `mcp get` after it)
+  // hangs too. Claude's replaced registration is put back from its snapshot before any host CLI runs, and the whole
+  // interrupted rollback ends before Setup's force kill, so cleanup still runs and deletes the snapshot.
+  it('restores a replaced claude and ends inside Setup\'s 10 s window when copilot hangs on add, remove and get', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, async () => {
+    const f = fixture()
+    const prior = seedPriorRegistrations(f)
+    rmSync(join(f.state, 'copilot'))
+    writeFileSync(f.env.COPILOT_CONFIG!, '{"mcpServers":{}}\n')
+    const claudeBefore = readFileSync(f.claudeFile, 'utf8')
+    f.env.HANG_ADD = 'copilot'
+    f.env.HANG_REMOVE = 'copilot'
+    f.env.HANG_GET_AFTER_ADD = 'copilot'
+    const installer = startInstaller(f, ['--apply', '--force'])
+    let outcome: Exit | 'still running'
+    let snapshots: string[] = []
+    let claudeWhenCopilotRemoves = ''
+    try {
+      await waitFor(join(f.state, 'copilot.hanging'))
+      expect(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).not.toBe(prior.claude)
+      // What electron/setup-process.cjs does on a cancel: TERM to the group now, KILL to the group after 10 s.
+      const cancelledAt = Date.now()
+      process.kill(-installer.child.pid!, 'SIGTERM')
+      // Claude is back before the rollback asks copilot for anything.
+      await waitFor(join(f.state, 'copilot.remove-pid'))
+      claudeWhenCopilotRemoves = readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')
+      outcome = await Promise.race([installer.exited, sleep(10_000 - (Date.now() - cancelledAt)).then(() => 'still running' as const)])
+      if (outcome === 'still running') process.kill(-installer.child.pid!, 'SIGKILL')
+      snapshots = workDirs(f).flatMap((dir) => readdirSync(dir).filter((name) => name.endsWith('.mcp-config')))
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).toBe(prior.claude)
+    expect(snapshots).toEqual([])
+    expect(outcome).toEqual({ code: 143, signal: null })
+    expect(claudeWhenCopilotRemoves).toBe(prior.claude)
+    expect(installer.stderr()).toMatch(/interrupted by SIGTERM.+restoring/i)
+    expect(installer.stderr()).toContain('claude: restored exact MCP configuration')
+    expect(readFileSync(f.claudeFile, 'utf8')).toBe(claudeBefore)
+    await waitForGone(await pidIn(join(f.state, 'copilot.hanging-pid')))
+    await waitForGone(await pidIn(join(f.state, 'copilot.remove-pid')))
+    expect(lockIsFree(f)).toBe(true)
+  })
+
+  it('gives a hung remove in an interrupted rollback 2 s, then lets the config file decide without asking the CLI again', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, async () => {
+    const f = fixture()
+    f.env.MUTATE_THEN_HANG_ADD = 'copilot'
+    f.env.HANG_REMOVE = 'copilot'
+    const installer = startInstaller(f, ['--apply', '--target', 'copilot'])
+    let outcome: Exit | 'still running'
+    try {
+      await waitFor(join(f.state, 'copilot.mutated'))
+      process.kill(-installer.child.pid!, 'SIGTERM')
+      outcome = await Promise.race([installer.exited, sleep(10_000).then(() => 'still running' as const)])
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(outcome).toEqual({ code: 143, signal: null })
+    expect(installer.stderr()).toContain(
+      'install-agents: warning: could not roll back copilot MCP registration: its mcp remove did not finish within 2000 ms')
+    const calls = readFileSync(f.log, 'utf8').trim().split('\n')
+    expect(calls.at(-1)).toBe('copilot mcp remove agent-inbox')
+    await waitForGone(await pidIn(join(f.state, 'copilot.remove-pid')))
   })
 
   it('puts a config back that a hung add wrote before it hung, once the limit passes', { timeout: SIGNAL_ROLLBACK_TIMEOUT_MS }, () => {

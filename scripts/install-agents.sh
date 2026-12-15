@@ -623,10 +623,17 @@ mcp_commands() {
   esac
 }
 
+# Status 0: the host shows a user-scoped registration. 124: its `mcp get` did
+# not answer within the bound, so the caller decides some other way. Anything
+# else: no registration shown, or the check failed.
 has_user_registration() {
-  local target="$1" output
+  local target="$1" output status
   mcp_commands "$target" get || return 1
-  output="$(run_node_step --stdout -- "${MCP_CMD[@]}" 2>/dev/null)" || return 1
+  host_cli_run "$target" get --stdout > "$WORK/host-get.out"
+  status=$?
+  output="$(< "$WORK/host-get.out")"
+  [ "$status" -ne "$ISOLATED_TIMEOUT_STATUS" ] || return "$ISOLATED_TIMEOUT_STATUS"
+  [ "$status" -eq 0 ] || return 1
   case "$target" in
     claude|claude-config-dir) printf '%s\n' "$output" | grep -Fq 'Scope: User config' ;;
     copilot) printf '%s\n' "$output" | grep -Eq '"source"[[:space:]]*:[[:space:]]*"user"' ;;
@@ -659,15 +666,26 @@ second_registration_refusal() {
   esac
 }
 
+# When the host's `mcp get` does not answer in time, the host's own config file
+# decides instead, and one line says so (#691, #640). If the file cannot decide
+# either, this fails and says which command it was waiting on.
 user_registration_state() {
-  local target="$1" config code
-  if has_user_registration "$target"; then
-    echo present
+  local target="$1" config code status timed_out=0 command_text
+  REGISTRATION_STATE=""
+  has_user_registration "$target"
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    REGISTRATION_STATE=present
     return 0
   fi
   config="$(registration_config_file "$target")" || return 1
+  if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
+    timed_out=1
+    command_text="$(host_cli_text "$target" get)"
+    echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text); reading $(shown_path "$config") instead" >&2
+  fi
   if [ ! -e "$config" ] && [ ! -L "$config" ]; then
-    echo absent
+    REGISTRATION_STATE=absent
     return 0
   fi
   [ -n "$JSON_NODE" ] || return 1
@@ -678,9 +696,15 @@ user_registration_state() {
   ' "$config" >/dev/null 2>&1
   code=$?
   case "$code" in
-    0) echo absent ;;
-    10) echo present ;;
-    *) return 1 ;;
+    0) REGISTRATION_STATE=absent ;;
+    10) REGISTRATION_STATE=present ;;
+    *)
+      if [ "$timed_out" -eq 1 ]; then
+        echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text), and $(shown_path "$config") could not be read to decide instead" >&2
+        host_cli_hang_hint "$target"
+      fi
+      return 1
+      ;;
   esac
 }
 
@@ -817,7 +841,7 @@ rollback_mcp_changes() {
     status=$?
     if [ "$status" -eq 0 ]; then
       echo "$target: rolled back MCP registration from failed install" >&2
-    elif [ "$(user_registration_state "$target")" != absent ]; then
+    elif ! user_registration_state "$target" || [ "$REGISTRATION_STATE" != absent ]; then
       # A host refuses to remove a server it never registered, as after an add
       # that failed outright: that leaves nothing to undo. Anything else,
       # including a check that failed or ran out of time, is reported.
@@ -853,7 +877,8 @@ ISOLATE_HELPER=""
 ISOLATE_NODE=""
 
 # The Node steps of a rollback (a host CLI's `mcp remove` or `mcp get`, and
-# the runtime reference check and prune) run through run-isolated.mjs. It
+# the runtime reference check and prune), and the host CLI calls of an apply,
+# run through run-isolated.mjs. It
 # starts each one in a session of its own, where no repeat signal sent to
 # this installer's process group reaches it, and stops it after
 # ROLLBACK_STEP_TIMEOUT_MS, a bound that holds even if this installer is
@@ -916,6 +941,77 @@ run_node_step() {
   if [ "$1" = --stdout ]; then shift; fi
   shift
   "$@"
+}
+
+# The host CLI calls of an apply (`mcp get`, `mcp add`, `mcp remove`) run
+# through isolated too, with the bound a rollback step has (#691, #640): a host
+# CLI that hangs at launch, as one waiting on a macOS approval prompt does,
+# fails the step instead of stalling the install and its lock. One line says
+# what is being waited on once it takes a few seconds. 30 s is thirty times
+# what a healthy `claude mcp get` takes (about one second), and a hung CLI
+# costs the install that long once per call.
+# The caller sets MCP_CMD with mcp_commands. Usage: host_cli_run <target>
+# <operation> [--stdout] [--stderr]. Status 124 is a timeout, and the caller
+# words it (host_cli_text, host_cli_limit_text); run-isolated says nothing.
+# The step runs in the background and this shell waits for it, because a
+# trapped signal ends a wait at once but not a foreground command: Setup
+# force-kills the installer 10 s after a cancel, and the rollback must be done
+# by then. interrupt_install stops the step first (stop_host_step), through a
+# file its guard watches, so no host CLI is still writing while it restores.
+HOST_STEP_PID=""
+host_cli_run() {
+  local target="$1" operation="$2" notice_ms status
+  shift 2
+  if [ -z "$ISOLATE_NODE" ]; then
+    echo "install-agents: no Node binary found — set AGENT_INBOX_NODE; it is needed to time-limit \`$(host_cli_text "$target" "$operation")\`" >&2
+    return 127
+  fi
+  notice_ms=$((ROLLBACK_STEP_TIMEOUT_MS / 3))
+  [ "$notice_ms" -le 5000 ] || notice_ms=5000
+  [ "$notice_ms" -ge 1 ] || notice_ms=1
+  rm -f "$WORK/host-step.stop"
+  (
+    trap '' "${INTERRUPT_SIGNALS[@]}"
+    isolated ${1+"$@"} --quiet --notice-after-ms "$notice_ms" --stop-file "$WORK/host-step.stop" \
+      --notice "install-agents: still waiting for \`$(host_cli_text "$target" "$operation")\`; it is stopped after $(host_cli_limit_text)" \
+      -- "${MCP_CMD[@]}"
+  ) &
+  HOST_STEP_PID=$!
+  wait "$HOST_STEP_PID"
+  status=$?
+  HOST_STEP_PID=""
+  return "$status"
+}
+
+stop_host_step() {
+  [ -n "$HOST_STEP_PID" ] || return 0
+  : > "$WORK/host-step.stop"
+  wait "$HOST_STEP_PID" 2>/dev/null
+  HOST_STEP_PID=""
+}
+
+host_cli_text() {
+  echo "$(target_cli "$1") mcp $2 agent-inbox"
+}
+
+host_cli_limit_text() {
+  if [ $((ROLLBACK_STEP_TIMEOUT_MS % 1000)) -eq 0 ]; then
+    echo "$((ROLLBACK_STEP_TIMEOUT_MS / 1000)) s"
+  else
+    echo "$ROLLBACK_STEP_TIMEOUT_MS ms"
+  fi
+}
+
+# What a hung host CLI is usually waiting on, said after the step stops.
+host_cli_hang_hint() {
+  echo "install-agents: if macOS asked whether to allow $(target_cli "$1") to open, approve it, then run this again" >&2
+}
+
+# The reason a failed forward host call stops the host's step: empty unless it ran out of time.
+host_cli_timeout_reason() {
+  local target="$1" operation="$2" status="$3"
+  [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] || return 0
+  printf ' (`%s` did not finish within %s)' "$(host_cli_text "$target" "$operation")" "$(host_cli_limit_text)"
 }
 
 runtime_manifest_value() {
@@ -1428,7 +1524,8 @@ cleanup() {
     fi
     rm -f "$WORK/$target.preserve-mcp-snapshot"
   done
-  rm -f "$WORK/runtime-installed"
+  # A signal can end the run between a host call's helper and its own tidy-up
+  rm -f "$WORK/runtime-installed" "$WORK/isolated-step.started" "$WORK/host-step.stop" "$WORK/host-get.out"
   if [ -f "$WORK/meshctl.temp-path" ]; then
     temp_path="$(< "$WORK/meshctl.temp-path")"
     rm -f "$temp_path"
@@ -1648,6 +1745,7 @@ interrupt_install() {
   local signal="$1" status="$2"
   trap '' "${INTERRUPT_SIGNALS[@]}"
   divert_report
+  stop_host_step
   if [ "$TRANSACTION_ACTIVE" -eq 1 ]; then
     echo "install-agents: interrupted by SIG$signal — restoring prior configuration" >&2
     rollback_transaction
@@ -1860,11 +1958,12 @@ for target in "${TARGETS[@]}"; do
     continue
   fi
 
-  registration_state="$(user_registration_state "$target")" || {
+  user_registration_state "$target" || {
     rollback_transaction
     echo "install-agents: could not determine whether $target has a user-scoped agent-inbox registration; refusing to change it" >&2
     exit 1
   }
+  registration_state="$REGISTRATION_STATE"
   had_user=0
   if [ "$registration_state" = present ] && [ "$target" = claude-config-dir ] &&
       [ "$PROJECT_GIVEN" -eq 1 ] && [ "$FORCE" -eq 0 ] && [ "$UNINSTALL" -eq 0 ]; then
@@ -1913,9 +2012,12 @@ for target in "${TARGETS[@]}"; do
       fi
       NEEDS_RESTORE="$NEEDS_RESTORE $target"
       mcp_commands "$target" remove || { rollback_transaction; exit 1; }
-      if ! "${MCP_CMD[@]}" >/dev/null; then
+      host_cli_run "$target" remove --stderr >/dev/null
+      host_status=$?
+      if [ "$host_status" -ne 0 ]; then
         rollback_transaction
-        echo "install-agents: could not remove the $target user-scoped MCP registration; instructions were not changed" >&2
+        echo "install-agents: could not remove the $target user-scoped MCP registration$(host_cli_timeout_reason "$target" remove "$host_status"); instructions were not changed" >&2
+        [ "$host_status" -ne "$ISOLATED_TIMEOUT_STATUS" ] || host_cli_hang_hint "$target"
         exit 1
       fi
       echo "$target: removed existing agent-inbox MCP registration" >&2
@@ -1933,9 +2035,12 @@ for target in "${TARGETS[@]}"; do
     NEWLY_ADDED="$NEWLY_ADDED $target"
   fi
   mcp_commands "$target" add || { rollback_transaction; exit 1; }
-  if ! "${MCP_CMD[@]}" >/dev/null; then
+  host_cli_run "$target" add --stderr >/dev/null
+  host_status=$?
+  if [ "$host_status" -ne 0 ]; then
     rollback_transaction
-    echo "install-agents: could not register the $target user-scoped MCP; instructions were not changed" >&2
+    echo "install-agents: could not register the $target user-scoped MCP$(host_cli_timeout_reason "$target" add "$host_status"); instructions were not changed" >&2
+    [ "$host_status" -ne "$ISOLATED_TIMEOUT_STATUS" ] || host_cli_hang_hint "$target"
     exit 1
   fi
   echo "$target: registered agent-inbox MCP with $NODE" >&2
@@ -1994,6 +2099,23 @@ if [ -n "$OPENCODE_DONE" ]; then
         cat "$WORK/opencode.snapshot" > "$backup" && [ -f "$backup" ] && [ ! -L "$backup" ] &&
         [ "$(ls -ld "$backup" | cut -c1-10)" = "-rw-------" ] && opencode_refuse_acl "$backup"; then
       echo "backed up → $backup" >&2
+      # The config can hold provider keys, so copies between the person's own original (the oldest) and
+      # this run's (the newest) do not pile up. Only names this installer makes count: the whole name
+      # is the config's, ".bak.", fourteen digits, a dot and the random part.
+      earlier_copies=()
+      oldest_copy=""
+      for earlier in "$OPENCODE_FILE".bak.*; do
+        [ "$earlier" != "$backup" ] && [ -f "$earlier" ] && [ ! -L "$earlier" ] || continue
+        stamp="${earlier##*/}"
+        stamp="${stamp#"${OPENCODE_FILE##*/}.bak."}"
+        [[ "$stamp" =~ ^[0-9]{14}\.[A-Za-z0-9]+$ ]] || continue
+        earlier_copies+=("$earlier")
+        if [ -z "$oldest_copy" ] || [[ "${earlier##*/}" < "${oldest_copy##*/}" ]]; then oldest_copy="$earlier"; fi
+      done
+      for earlier in ${earlier_copies[@]+"${earlier_copies[@]}"}; do
+        [ "$earlier" != "$oldest_copy" ] || continue
+        if rm -f "$earlier"; then echo "removed earlier copy → $earlier" >&2; fi
+      done
     else
       [ -z "$backup" ] || rm -f "$backup"
       echo "install-agents: warning: could not make a private copy of the opencode config; no backup was written" >&2

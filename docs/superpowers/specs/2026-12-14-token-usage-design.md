@@ -1,6 +1,6 @@
 # Token use per chat, and each tool's usage figures in one place (#693)
 
-Status: proposed on 2026-12-14, not built. Nothing is built until the owner approves this page.
+Status: approved on 2026-12-14 with a cost watch (see [Cost](#cost)). Not built yet.
 
 ## Open questions for the owner
 
@@ -150,6 +150,43 @@ Shape of A:
   - `GET /api/usage` sums the entries by tool over today and the last 7 days. Each message id counts once across chats.
   - It adds the meshctl run records and the made-agent task logs, read the way `readRuns` reads.
   - Each block carries `{ source, readAt }`.
+
+## Cost
+
+The owner approved this design on one condition: "we should watch how heavy/expensive this is in case it's too much". This section makes that watch measurable.
+
+**The test corpus.** It is synthetic and sized like a heavy user's 30 days:
+- 3,000 main transcripts plus 6,000 subagent files, 6 GB in all;
+- the largest single transcript is 400 MB, and the median is 300 KB;
+- about 2 million assistant records, with parallel-call duplicates and `/branch` copies mixed in.
+
+Why that size: the index already caps a pass at 10,000 Claude transcripts. Claude Code keeps 30 days by default. A day of heavy agent work with subagents can produce a hundred files and a few hundred MB. The builder generates the corpus with a script under `test/`, never from real files.
+
+**What a pass may cost.** These are targets on an Apple silicon Mac, measured on that corpus, with the viewer process's own figures:
+
+| | First full count (all 6 GB) | Each later pass (nothing new) | Each later pass (one live chat grew 5 MB) |
+|---|---|---|---|
+| Wall time until done | ≤ 90 s | ≤ 300 ms | ≤ 500 ms |
+| Bytes read | the corpus once, about 6 GB | 0, `lstat` only | the 5 MB appended |
+| Longest event-loop stall | ≤ 50 ms | ≤ 50 ms | ≤ 50 ms |
+| Peak memory above the viewer's baseline | ≤ 200 MB | no growth | no growth |
+| CPU | at most one core, only while counting | under 2% of one core averaged over a minute while the Chats list is open | the same |
+
+**How it stays light.**
+- **Offsets per file.** After the first count, each file is read only from its saved offset, keyed by `{dev, ino, size}`. A file that shrank or changed inode is recounted from zero.
+- **Small slices.** Counting reads 1 MiB at a time and yields to the event loop between slices (`setImmediate`), so a viewer request never waits behind it for more than one slice. Nothing reads a whole file into memory.
+- **A cap per pass.** A pass stops after 512 MiB or 5 seconds, whichever comes first. The rest waits for the next pass, and those chats show "counting…" until then.
+- **Small memory.** Message ids are kept as 8-byte hashes, not strings, and partial sums are a few numbers per file.
+- **No work while the Chats list is closed.** Counting runs only for `GET /api/usage` and for `GET /api/chats?usage=1`, which only the Chats list sends. Plain `GET /api/chats` also serves Resume and the launch controller (`electron/chat-resume.cjs`, `electron/launch-controller.cjs`), so it never counts. The build PR proves this with a test: no `?usage=1` request, no transcript byte read.
+
+**What the person can see.** The read-only check from question 9 also prints, for the real Mac, the number of files, the bytes read, the wall time, the longest stall and the peak memory of one full count. The owner sees the real cost before the build ships.
+
+**A way out.** A setting, "Count tokens in chats", is on by default and turns counting off. While it is off, nothing is read, and the panel shows "Token counting is off · Settings".
+
+**The rule for the build PR.**
+- Its body reports every figure in the table, measured on the synthetic corpus.
+- If the first full count goes over its target, the build stops and reports the numbers instead of shipping.
+- If a later pass goes over its target, the same applies.
 
 ## What you would see (proposals, text only)
 

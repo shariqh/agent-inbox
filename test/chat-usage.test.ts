@@ -165,6 +165,24 @@ describe('chat usage counter (#693)', () => {
     expect(c.chat(B)).toEqual({ state: 'uncounted' })
   })
 
+  it('reads a long assistant record (megabytes of text and tool input) by its numbers alone', async () => {
+    const h = scratchDir('usage-')
+    const text = 'code \\" with \\\\ escapes "quoted" é '.repeat(20_000)
+    const long = JSON.stringify({
+      isSidechain: false, type: 'assistant', timestamp: new Date(NOW - HOUR).toISOString(),
+      message: { id: 'msg_L', content: [{ type: 'text', text }, { type: 'tool_use', input: { content: text, nested: { usage: { input_tokens: 999 } } } }], usage: { input_tokens: 7, cache_creation_input_tokens: 1, cache_read_input_tokens: 2, output_tokens: 30 } },
+    }) + '\n'
+    expect(long.length).toBeGreaterThan(64 * 1024)
+    main(h, S, long + asst('msg_B', [1, 0, 0, 1]))
+    const c = counter(h, { sliceBytes: 4096 })
+    await full(c)
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 11, out: 31 })
+    // an unterminated string in a long assistant line is not counted, as a short one would be
+    main(h, B, long.slice(0, 70_000) + '\n' + asst('msg_C', [1, 0, 0, 1]))
+    await full(c)
+    expect(c.chat(B)).toEqual({ state: 'uncounted' })
+  })
+
   it('gives the same totals whatever the slice size, so lines split across reads count once', async () => {
     const h = scratchDir('usage-')
     worked(h)

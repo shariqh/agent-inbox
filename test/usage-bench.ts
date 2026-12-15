@@ -4,7 +4,7 @@
 //   node --expose-gc --import tsx test/usage-bench.ts <corpus dir>
 //
 // Deliberately NOT named *.test.ts: the full corpus is about 6 GB.
-import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { appendFileSync, readFileSync, readdirSync, statSync, truncateSync } from 'node:fs'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { createChatUsage } from '../src/chat-usage.js'
@@ -78,7 +78,9 @@ function newest(root: string): string {
   return best.path
 }
 
+gc?.()
 const startRss = Math.round(process.memoryUsage().rss / MB)
+const startHeap = process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers
 const counter = createChatUsage({ home: dir })
 
 const first = await measure(() => fullCount(counter))
@@ -92,6 +94,8 @@ for (const [id, want] of Object.entries(expected.chats)) {
 }
 gc?.()
 const heldMB = Math.round(process.memoryUsage().rss / MB) - startRss
+// what the counter itself keeps (JavaScript heap and buffers), apart from what the allocator has not given back
+const heldHeapMB = Math.round((process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers - startHeap) / MB)
 
 const idle = await measure(() => counter.pass())
 
@@ -101,8 +105,11 @@ const rec = (i: number) => `{"type":"assistant","isSidechain":false,"timestamp":
 let added = 0
 const lines: string[] = []
 for (let i = 0; added < 5 * MB; i++) { const l = rec(i); lines.push(l); added += Buffer.byteLength(l) }
+const liveSize = statSync(live).size
 appendFileSync(live, lines.join(''))
 const grown = await measure(() => counter.pass())
+// the corpus as it was, so the bench can run again on it
+truncateSync(live, liveSize)
 
 const t = performance.now()
 counter.summary(Date.now())
@@ -113,6 +120,7 @@ console.log(JSON.stringify({
   corpus: { mainFiles: expected.mainFiles, subagentFiles: expected.subagentFiles, GB: Number((expected.bytes / 1024 ** 3).toFixed(2)), largestMB: Math.round(expected.largest / MB), medianKB: Math.round(expected.median / 1024), assistantRecords: expected.assistantRecords },
   firstCount: { ...first, value: undefined, ...first.value, bytesGB: Number((first.value.bytes / 1024 ** 3).toFixed(2)), mismatched, uncounted },
   heldAfterFirstCountMB: heldMB,
+  heldHeapAfterFirstCountMB: heldHeapMB,
   laterNothingNew: { ...idle, value: undefined, bytesRead: idle.value.bytesRead, files: idle.value.files, longestSliceMs: Math.round(idle.value.longestSliceMs), longestSliceCpuMs: Math.round(idle.value.longestSliceCpuMs) },
   laterOneChatGrew5MB: { ...grown, value: undefined, bytesRead: grown.value.bytesRead, appended: added, longestSliceMs: Math.round(grown.value.longestSliceMs), longestSliceCpuMs: Math.round(grown.value.longestSliceCpuMs) },
   summaryMs,

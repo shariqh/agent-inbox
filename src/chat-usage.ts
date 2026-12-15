@@ -15,6 +15,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { join } from 'node:path'
+import { setImmediate as setImmediatePromise } from 'node:timers/promises'
 import { claudeUsageRecord, isChatId } from './chat-parse.js'
 
 export interface ChatUsageLimits {
@@ -135,7 +136,46 @@ const ASSISTANT = Buffer.from('"assistant"')
 const TYPE_ASSISTANT = [Buffer.from('"type":"assistant"'), Buffer.from('"type": "assistant"')]
 const SKIP_TAIL = 4096
 
-const yieldNow = () => new Promise<void>((done) => setImmediate(done))
+// an assistant line longer than this is parsed without its long strings (its message text, a tool's input)
+const LONG_LINE = 64 * 1024
+const LONG_STRING = 256
+const QUOTE = 0x22
+const BACKSLASH = 0x5c
+
+/**
+ * One JSON line with every string longer than LONG_STRING bytes replaced by "", so a record with megabytes of text
+ * parses as a few hundred bytes: its keys, numbers, id and time are short and stay. Strings are found by their
+ * unescaped quotes, which JSON never lets appear inside one. A string that does not end is left as it is, so the
+ * line fails to parse as it would have.
+ */
+function shrinkLine(data: Buffer, start: number, end: number): string {
+  const parts: string[] = []
+  let i = start
+  while (i < end) {
+    const open = data.indexOf(QUOTE, i)
+    if (open === -1 || open >= end) {
+      parts.push(data.toString('utf8', i, end))
+      break
+    }
+    let close = -1
+    for (let j = open + 1; j < end;) {
+      const k = data.indexOf(QUOTE, j)
+      if (k === -1 || k >= end) break
+      let slashes = 0
+      while (data[k - 1 - slashes] === BACKSLASH) slashes++
+      if (slashes % 2 === 0) { close = k; break }
+      j = k + 1
+    }
+    if (close === -1) return data.toString('utf8', start, end)
+    parts.push(data.toString('utf8', i, open))
+    parts.push(close - open - 1 > LONG_STRING ? '""' : data.toString('utf8', open, close + 1))
+    i = close + 1
+  }
+  return parts.join('')
+}
+
+// the module's own setImmediate: a page test's fake timers replace the global one, and a pass must still end
+const yieldNow = (): Promise<void> => setImmediatePromise()
 
 /** Two 32-bit FNV-1a style hashes of a message id: an 8-byte key, never the id itself. */
 function hashId(s: string): [number, number] {
@@ -265,7 +305,8 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
   const now = opts.now ?? Date.now
   const claudeRoot = join(opts.home, '.claude', 'projects')
   const chats = new Map<string, ChatState>()
-  const buf = Buffer.alloc(limits.sliceBytes)
+  // one work buffer for every read: a slice, after the line it continues; it grows only for a long line
+  let buf = Buffer.allocUnsafe(limits.sliceBytes)
   let inflight: Promise<UsagePassStats> | null = null
   let generation = 0
   let summaryCache: { key: string; value: ClaudeUsageSummary } | null = null
@@ -350,7 +391,8 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
       const end = data.indexOf(NL, p)
       if (end === -1) break
       const start = p === 0 ? 0 : data.lastIndexOf(NL, p - 1) + 1
-      addRecord(chat, data.toString('utf8', Math.max(start, from), end), sub, recentFrom)
+      const from0 = Math.max(start, from)
+      addRecord(chat, end - from0 > LONG_LINE ? shrinkLine(data, from0, end) : data.toString('utf8', from0, end), sub, recentFrom)
       from = end + 1
     }
     const last = data.lastIndexOf(NL)
@@ -383,15 +425,20 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
       budget.files++
       total.filesRead++
       let pos = f.offset
-      // a line still being written, carried from the previous slice
-      let carry: Buffer | null = null
+      // a line still being written stays at the start of the work buffer, and the next slice is read after it
+      let carry = 0
       while (pos < to && !chat.bad) {
         // a pass stops only between lines, so a line longer than what is left of the budget still ends
-        if (carry === null && budget.out()) return 'budget'
+        if (carry === 0 && budget.out()) return 'budget'
         const len = Math.min(limits.sliceBytes, to - pos)
+        if (buf.length < carry + len) {
+          const grown = Buffer.allocUnsafe(Math.max(carry + len, buf.length * 2))
+          buf.copy(grown, 0, 0, carry)
+          buf = grown
+        }
         let got = 0
         while (got < len) {
-          const n = readSync(fd, buf, got, len - got, pos + got)
+          const n = readSync(fd, buf, carry + got, len - got, pos + got)
           if (n === 0) break
           got += n
         }
@@ -399,12 +446,12 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
         budget.bytes += got
         total.bytesRead += got
         pos += got
-        let slice = buf.subarray(0, got)
+        let data = buf.subarray(0, carry + got)
         if (f.skipTail !== null) {
           // inside an overlong line: drop it, keeping its last bytes to tell what it was
-          const nl = slice.indexOf(NL)
-          const part = nl === -1 ? slice : slice.subarray(0, nl)
-          const tail = Buffer.concat([f.skipTail, part])
+          const nl = data.indexOf(NL)
+          const part = nl === -1 ? data : data.subarray(0, nl)
+          const tail = Buffer.concat([f.skipTail, part.subarray(Math.max(0, part.length - SKIP_TAIL))])
           f.skipTail = tail.length > SKIP_TAIL ? Buffer.from(tail.subarray(tail.length - SKIP_TAIL)) : tail
           if (nl === -1) {
             f.offset = pos
@@ -414,24 +461,24 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
           chat.stats.overlong++
           if (looksAssistant(f.skipTail)) chat.bad = true
           f.skipTail = null
-          slice = slice.subarray(nl + 1)
+          data = data.subarray(nl + 1)
         }
-        const data: Buffer = carry ? Buffer.concat([carry, slice]) : slice
         const rest = scan(chat, data, f.sub, recentFrom)
         f.offset = pos - rest.length
         if (rest.length > limits.lineBytes) {
           // an overlong line: never parsed, its last bytes kept to tell whether it was an assistant record
           f.skipTail = Buffer.from(rest.subarray(rest.length - SKIP_TAIL))
           f.offset = pos
-          carry = null
+          carry = 0
         } else {
-          // the carried bytes must outlive the shared read buffer
-          carry = rest.length ? Buffer.from(rest) : null
+          const at = rest.byteOffset - buf.byteOffset
+          buf.copyWithin(0, at, at + rest.length)
+          carry = rest.length
         }
         await budget.yield()
       }
       // what is left is a line still being written: it is read again once the file grows
-      f.partialAt = carry ? pos : 0
+      f.partialAt = carry > 0 ? pos : 0
       return 'done'
     } catch {
       chat.bad = true
@@ -539,8 +586,9 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
         let chat = chats.get(id)
         const main = listed[0]!
         // recounted from zero: another main file, a file gone, replaced, shrunk, or changed in place at the same size
+        const byPath = new Map(listed.map((l) => [l.path, l]))
         const stale = chat !== undefined && (chat.main !== main.path || [...chat.files].some(([path, f]) => {
-          const s = listed.find((l) => l.path === path)
+          const s = byPath.get(path)
           return !s || s.dev !== f.dev || s.ino !== f.ino || s.size < Math.max(f.size, f.offset) || (s.size === f.size && f.size > 0 && s.mtimeMs !== f.mtimeMs)
         }))
         if (!chat || stale) {
@@ -580,6 +628,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter {
       }
       lastPassAt = passAt
       if (changed) generation++
+      if (buf.length > 2 * limits.sliceBytes) buf = Buffer.allocUnsafe(limits.sliceBytes)
       budget.end()
       return { files, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done }
     } catch {

@@ -426,6 +426,13 @@ function cardScrollHost(card) {
   return card?.querySelector('.nrow-card-scroll') ?? card
 }
 
+function captureOpenRowOffsets(openCard) {
+  openRowScrollTop = cardScrollHost(openCard).scrollTop
+  openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
+  openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
+  openRowCardScrollTop = openCard.scrollTop
+}
+
 function noteInspectorScroll(id, card) {
   if (openRowId !== id) return
   if (card.classList.contains('nrow-card-head')) openRowHeadScrollTop = card.scrollTop
@@ -1138,6 +1145,7 @@ async function load() {
     if ([...marks].some((mark) => mark !== bootId)) refreshPending = true
     if (refreshPending && !shouldDeferBootReload()) {
       reloadRequested = true
+      saveReloadView()
       location.reload()
       return false
     }
@@ -1281,6 +1289,7 @@ async function load() {
       ],
     }
     applyProjectMutationIntents()
+    placeReloadView()
     // #279: drafts restored at boot learn where they belong from the first data.
     placeRestoredDrafts()
     // An idle tick leaves the frame on screen alone (#298): nothing it shows
@@ -8435,18 +8444,14 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const scrollOwnerId = openRowId
   const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
   const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
-  const openRowViewportTop = openQueueRow?.getBoundingClientRect().top ?? null
+  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : reloadRowTop
+  reloadRowTop = null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   const askedTimeFocusId = focusedAskedTimeId()
   // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
   // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
   const homeShown = !host.closest('[hidden]')
-  if (openCard && homeShown && !homeOffsetsLost) {
-    openRowScrollTop = cardScrollHost(openCard).scrollTop
-    openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
-    openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
-    openRowCardScrollTop = openCard.scrollTop
-  }
+  if (openCard && homeShown && !homeOffsetsLost) captureOpenRowOffsets(openCard)
   // §13: this rebuilds every row from scratch (poll tick or user action) — capture
   // this BEFORE the list gets cleared below, since clearing a focused element's
   // subtree shifts document.activeElement immediately (to <body>, typically).
@@ -11802,6 +11807,83 @@ function placeRestoredDraft(key, draft) {
 function awaitsArchivedRow(draft) {
   return (draft.type === 'row' || draft.type === 'row-recovery')
     && omitsArchived() && !lastData.archivedError && !currentRow(draft.rowId)
+}
+
+// #746: the reload a viewer restart makes keeps the open ask. Just before it, the
+// open row and its offsets go to this tab's sessionStorage; the reloaded page
+// reads them once and reopens that ask with the first data, only while it still
+// waits on the person (in Needs you or Later). An ask answered, resolved or
+// removed meanwhile is not brought back, and nothing else is restored.
+const RELOAD_VIEW_SESSION_KEY = 'agent-inbox-reload-view-v1'
+
+function saveReloadView() {
+  if (openRowId === null) return
+  const openRow = needsYouRowEl(openRowId)
+  const openCard = openRow?.querySelector('.nrow-card') ?? null
+  const shown = Boolean(openCard) && !openCard.closest('[hidden]')
+  if (shown && !homeOffsetsLost) captureOpenRowOffsets(openCard)
+  const view = {
+    id: openRowId,
+    scroll: openRowScrollTop,
+    head: openRowHeadScrollTop,
+    compose: openRowComposeScrollTop,
+    card: openRowCardScrollTop,
+    top: shown ? openRow.getBoundingClientRect().top : null,
+  }
+  try {
+    sessionStorage.setItem(RELOAD_VIEW_SESSION_KEY, JSON.stringify(view))
+  } catch {
+    // storage unavailable: the reload lands on Home as it always did
+  }
+}
+
+let reloadView = (() => {
+  let raw = null
+  try {
+    raw = sessionStorage.getItem(RELOAD_VIEW_SESSION_KEY)
+    sessionStorage.removeItem(RELOAD_VIEW_SESSION_KEY)
+  } catch {
+    return null
+  }
+  if (!raw || !isVerifiedReload()) return null
+  try {
+    const view = JSON.parse(raw)
+    const offset = (value) => (Number.isFinite(value) && value >= 0 ? value : 0)
+    if (typeof view?.id !== 'string' || !view.id) return null
+    return {
+      id: view.id,
+      scroll: offset(view.scroll),
+      head: offset(view.head),
+      compose: offset(view.compose),
+      card: offset(view.card),
+      top: Number.isFinite(view.top) ? view.top : null,
+    }
+  } catch {
+    return null
+  }
+})()
+// where the reopened row sat in the viewport, for the first frame that draws it
+let reloadRowTop = null
+
+function placeReloadView() {
+  const view = reloadView
+  reloadView = null
+  if (!view || openRowId !== null) return
+  const items = allItems(lastData.g)
+  const nowMs = Date.now()
+  const waiting = [
+    ...attentionEntries(items, lastData.boards, nowMs, liveSessionIds(), lastData.closed ?? []),
+    ...laterEntries(items, lastData.boards, nowMs, closedSet()),
+  ].some((entry) => needsEntryId(entry) === view.id)
+  if (!waiting) return
+  selectedId = view.id
+  setOpenRow(view.id, { resume: false })
+  openRowScrollTop = view.scroll
+  openRowHeadScrollTop = view.head
+  openRowComposeScrollTop = view.compose
+  openRowCardScrollTop = view.card
+  reloadRowTop = view.top
+  noteOutsideChange()
 }
 
 // Once, with the first data and before the first render reads a draft. It

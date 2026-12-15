@@ -666,14 +666,18 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   on every command cannot keep a replaced registration from coming back. A rollback a signal
   started (`interrupt_install`) must also end before Setup's `SIGKILL`, 10 s after its `SIGTERM`
   (`FORCE_KILL_MS`), or it never deletes its snapshots: `step_limit` gives each isolated step at
-  most `INTERRUPT_STEP_TIMEOUT_MS` (2 s) and never past a deadline `INTERRUPT_BUDGET_MS` (3 s) after
-  the signal, read from `date +%s` (whole seconds, so up to 1 s late); a step with no time left is
-  not started and is reported as timed out. A new host whose `mcp remove` ran out of time there is
-  not asked again: its config file alone decides (`config_registration_state`). Worst case, every
-  step hanging and ignoring TERM: 0.1 s to the trap + 3 s budget + 1 s clock + 0.5 s for two Node
-  starts on a loaded machine + 2 s KILL grace + 1 s pipe grace + 0.1 s cleanup = 7.7 s. The comment
-  above `INTERRUPT_STEP_TIMEOUT_MS` in the script carries the same sum; change both together. A
-  rollback after an ordinary failure keeps the full bound for every step. Node is required only when such a call is about to run. The guard finishes on the
+  most `INTERRUPT_STEP_TIMEOUT_MS` (2 s), and run-isolated gets `--deadline-ms`, a deadline
+  `INTERRUPT_BUDGET_MS` (6 s) after the signal at most (from `date +%s`, rounded down), which its
+  guard checks against its own clock, and `--kill-grace-ms` `INTERRUPT_KILL_GRACE_MS` (1 s). A step
+  with no time left is not started and is reported as timed out. A new host whose `mcp remove`
+  failed there is not asked again: its config file alone decides (`config_registration_state`), read
+  directly and not under the deadline, since it runs no host CLI. Worst case, every host CLI hanging
+  and ignoring TERM: 0.1 s to the trap + 6 s budget + 1 s KILL grace + 1 s pipe grace + 0.5 s for
+  the last config read on a loaded machine + 0.1 s cleanup = 8.7 s. Healthy CLIs that take about 1 s
+  a command, three new hosts, all fit inside the budget. The comment above
+  `INTERRUPT_STEP_TIMEOUT_MS` in the script carries the same sum; change both together. A rollback
+  after an ordinary failure keeps the full bound for every step, and still ignores signals, so a
+  cancel during one is not shortened. Node is required only when such a call is about to run. The guard finishes on the
   command's `exit`, with one grace for its pipes, so a background process that inherited stderr
   cannot turn a finished call into a timeout.
   Hosts refuse to remove a server a failed add never registered, so a failed undo

@@ -1021,23 +1021,26 @@ describe('GET /api/chats/copilot/:id (#586 phase 2)', () => {
     const h = home()
     copilot(h, id(1), yaml(id(1)), { events: true })
     const { app, launch, stamp, end } = rig(h)
+    // stamps are minutes after an hour ago: createLaunch prunes ended launches older than 30 days, so a fixed date would age out
+    const base = Date.now() - 60 * 60000
+    const at = (minute: number) => new Date(base + minute * 60000).toISOString()
     const link = async () => (await get(app, `/api/chats/copilot/${id(1)}`)).body.launch
     expect(await link()).toBeNull()
     // an unrelated launch, whose session is another chat's, is never the link
     launch(1)
-    stamp(1, '2026-11-14T10:00:00.000Z', id(2))
+    stamp(1, at(0), id(2))
     expect(await link()).toBeNull()
     // by chat_id
     launch(2, id(1))
-    stamp(2, '2026-11-14T10:01:00.000Z')
+    stamp(2, at(1))
     expect(await link()).toMatchObject({ id: LID(2), chat_id: id(1), status: 'running' })
     end(2)
     // by acp_session, newer than the chat_id one
     launch(3)
-    stamp(3, '2026-11-14T10:02:00.000Z', id(1))
+    stamp(3, at(2), id(1))
     expect(await link()).toMatchObject({ id: LID(3), chat_id: null })
     // a running launch that holds the chat beats a newer ended one
-    stamp(2, '2026-11-14T10:03:00.000Z')
+    stamp(2, at(3))
     expect(await link()).toMatchObject({ id: LID(3), status: 'running' })
     // with both ended, the newer is the link
     end(3)

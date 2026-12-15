@@ -12,6 +12,13 @@ import { OPENCODE_AGENT } from './infer.js'
 /** The `_meta` key opencode sends on `tools/call`. */
 export const OPENCODE_SESSION_META = 'ai.opencode/sessionID'
 
+/**
+ * How long an opencode session may go without a tool call and still be ticked as live. Past
+ * this its card ages out of the presence window, and the day-old sweep may remove its row; a
+ * call after that registers it again. One day matches the sweep.
+ */
+export const HOST_SESSION_LIVE_MS = 24 * 60 * 60_000
+
 /** How many opencode sessions' in-memory entries one server keeps; the least recently used is evicted and rebuilt if it returns. */
 export const HOST_SESSION_CAP = 256
 
@@ -53,36 +60,47 @@ export function derivedSessionId(processSession: string, hostSession: string): s
  * the same Agent Inbox session, mailbox and lease back from a fresh entry.
  * `evicted` is told of each entry dropped, so the caller can keep what the entry
  * alone held. `ids` lists every session id this map ever handed out, evicted or
- * not, oldest first: 36 characters each, for the liveness tick and the exit.
+ * not, oldest first: 36 characters each, for the exit. `recentIds` lists the ones with a
+ * call within `maxAgeMs`, which are the only ones the liveness tick keeps listed, and
+ * `quietFor` says how long a session was silent before the call that is about to use it.
  */
 export function makeHostSessions<T>(
   processSession: string,
   create: (id: string, hostSession: string) => T,
   options: { cap?: number; evicted?: (entry: T, hostSession: string) => void } = {},
-): { get(hostSession: string): T; ids(): string[] } {
+): { get(hostSession: string): T; ids(): string[]; recentIds(maxAgeMs: number): string[]; quietFor(hostSession: string): number } {
   const cap = Math.max(1, options.cap ?? HOST_SESSION_CAP)
   const entries = new Map<string, T>()
   const handedOut = new Set<string>()
+  const lastUsed = new Map<string, { id: string; at: number }>()
   return {
     get(hostSession) {
-      const known = entries.get(hostSession)
-      if (known !== undefined) {
+      let entry = entries.get(hostSession)
+      const id = derivedSessionId(processSession, hostSession)
+      if (entry !== undefined) {
         // most recently used last: a Map iterates in insertion order
         entries.delete(hostSession)
-        entries.set(hostSession, known)
-        return known
+      } else {
+        if (entries.size >= cap) {
+          const [oldest, evicted] = entries.entries().next().value as [string, T]
+          entries.delete(oldest)
+          options.evicted?.(evicted, oldest)
+        }
+        entry = create(id, hostSession)
+        handedOut.add(id)
       }
-      if (entries.size >= cap) {
-        const [oldest, entry] = entries.entries().next().value as [string, T]
-        entries.delete(oldest)
-        options.evicted?.(entry, oldest)
-      }
-      const id = derivedSessionId(processSession, hostSession)
-      const entry = create(id, hostSession)
       entries.set(hostSession, entry)
-      handedOut.add(id)
+      lastUsed.set(hostSession, { id, at: Date.now() })
       return entry
     },
     ids: () => [...handedOut],
+    recentIds: (maxAgeMs) => {
+      const cutoff = Date.now() - maxAgeMs
+      return [...lastUsed.values()].filter((used) => used.at > cutoff).map((used) => used.id)
+    },
+    quietFor: (hostSession) => {
+      const used = lastUsed.get(hostSession)
+      return used === undefined ? 0 : Date.now() - used.at
+    },
   }
 }

@@ -139,7 +139,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   natural height in reading order and none of them shrinks or scrolls alone. The head
   stays pinned, capped by a share of `--card-max` (a share of an auto-height card is no
   cap), and the card's scrollbar lies in its own padding. A focused control is never
-  left under the pinned head (`focusin` in `rowCardBodyEl`). These rules sit beside the
+  left under the pinned head (`focusin` in `rowCardBodyEl`). That rule is for a person moving focus: a repaint that puts focus back (`focusPassively`) and focus on the card itself never scroll it, and `renderNeedsYou` keeps the saved offsets while Home is hidden and for the first paint after it shows again (`homeOffsetsLost`: a hidden card reads 0, ignores writes and is still 0 on return), then restores them. These rules sit beside the
   card's base rules, ahead of the one responsive block, which lays the card out again
   for the inline card and the phone sheet.
 - An answer area is built in the order it is drawn (`answerEl`, and `rowAnswerEl`

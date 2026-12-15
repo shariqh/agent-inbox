@@ -206,7 +206,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     and the file is then checked: a regular file, not a link, mode 0600, no ACL. If `mktemp` fails or the check
     does, the file (ours alone) is removed and `install-agents: warning: could not make a private copy of the
     opencode config; no backup was written` is printed; the run still succeeds, and the installer never falls
-    back to a predictable name;
+    back to a predictable name. Only the oldest and the newest copy are kept (#718): once the new one is verified, every
+    earlier regular file beside the config whose whole name is the config's name, `.bak.`, 14 digits, a dot and
+    letters or digits, except the oldest by that name, is removed and `removed earlier copy → <path>` is printed, because an old copy can hold a
+    key the person has since rotated. A link, a pipe and any other name are left alone, and so is every
+    copy when the new one could not be made;
     opencode 2.4.5 loads only `opencode.json` and `opencode.jsonc` there (`names` in
     `packages/core/src/config/discovery.ts`), and the prune reader lists only those names too.
     **What remains** after those checks, exactly:
@@ -637,7 +641,25 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   marker is rerun; with the marker, the step is reported like any other failure.
   Neither the guard nor the command gets the installer's stdio (Setup still
   sees its pipes close when the installer dies), but both get fd 9, so the lease lasts
-  as long as the step. Forward-path Node steps stay in the installer's group.
+  as long as the step. Forward-path Node steps stay in the installer's group, except the
+  host CLI calls (#691, #640): every `mcp get`, `mcp add` and `mcp remove` of an apply runs
+  through the helper too, bounded by the same `AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS` (30 s, thirty times
+  a healthy `claude mcp get`), with `--quiet` so the caller words the stop, `--stderr` so a failing
+  add or remove still shows the host's own message, and `--notice-after-ms` so a call that takes
+  longer than min(5 s, a third of the bound) prints one line naming it. A timed-out `mcp get`
+  (status 124) falls back to the host's config file, with one line saying which command did not
+  answer; if the file cannot decide either, the host's step stops with a message naming the
+  command, and the transaction rolls back and releases the lock as for any failure. A timed-out
+  `add` or `remove` fails that step the same way. `host_cli_run` runs the helper in the
+  background and waits for it, never in a command substitution, so a signal that lands during the
+  call runs the trap at once (Setup force-kills 10 s after a cancel): `interrupt_install` first
+  creates the call's `--stop-file`, which the guard polls, waits for the guard to stop the
+  command (TERM, KILL 2 s later), and only then restores, so no host CLI is still writing while
+  the rollback runs. `user_registration_state` answers in `REGISTRATION_STATE` for the same
+  reason. A SIGKILLed installer cannot do this; its call still ends at its bound and holds the
+  lease until then. Node is required only when such a call is about to run. The guard finishes on the
+  command's `exit`, with one grace for its pipes, so a background process that inherited stderr
+  cannot turn a finished call into a timeout.
   Hosts refuse to remove a server a failed add never registered, so a failed undo
   counts as failed unless a re-check confirms it absent. An exit that neither committed
   nor finished the rollback keeps every MCP snapshot, and a kept snapshot or failed step

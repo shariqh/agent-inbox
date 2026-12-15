@@ -931,6 +931,8 @@ describe('createAttentionWatch: a hub watch through the real remote entry and it
 
     w.made[0]!.emit('action', { actionIndex: 0 })
     await waitUntil(() => getItem(db, id)!.reply === 'Ship it', 'the answer stored on the hub')
+    // the hub stores the answer before its response has reached this Mac, so wait for the response too
+    await waitUntil(() => statuses.some((s) => s.route === `POST /api/items/${id}/reply`), 'the answer answered through the gate')
     expect(statuses.at(-1)).toEqual({ route: `POST /api/items/${id}/reply`, status: 200 })
     // nothing was ever refused, and an unchanged read came back as a 304 from the conditional reader
     expect(statuses.filter((s) => s.status !== 200 && s.status !== 304)).toEqual([])

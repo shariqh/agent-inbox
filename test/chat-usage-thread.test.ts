@@ -93,6 +93,19 @@ describe('the counter thread (#693)', () => {
     }
   }, 30_000)
 
+  it('closing the thread settles a timeline and a pass still waiting, as not counted', async () => {
+    const c = createChatUsageThread({ home: scratchDir('usage-thread-'), entry: fixture('silent.mjs') })
+    const timeline = c.timeline(0, DAY, HOUR, new Map())
+    const pass = c.pass()
+    await new Promise((done) => setTimeout(done, 100))
+    await c.close()
+    const got = await Promise.race([timeline, new Promise<null>((done) => setTimeout(() => done(null), 5000))])
+    expect(got).toMatchObject({ startMs: 0, bucketMs: HOUR, projects: {}, chats: 0, counting: false })
+    expect(got!.uncounted).toBeGreaterThanOrEqual(1)
+    const stats = await Promise.race([pass, new Promise<null>((done) => setTimeout(() => done(null), 5000))])
+    expect(stats).toMatchObject({ done: true, bytesRead: 0 })
+  }, 30_000)
+
   for (const [name, entry, resourceLimits] of [
     ['fails', 'throws.mjs', undefined],
     ['runs out of memory', 'out-of-memory.mjs', { maxYoungGenerationSizeMb: 2, maxOldGenerationSizeMb: 16 }],

@@ -121,6 +121,10 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
     async close() {
       const w = worker
       worker = null
+      settle?.(NOTHING)
+      settle = null
+      for (const p of pendingTimelines.values()) p.resolve(failedTimeline(p.startMs, p.bucketMs))
+      pendingTimelines.clear()
       if (w) await w.terminate()
     },
   }

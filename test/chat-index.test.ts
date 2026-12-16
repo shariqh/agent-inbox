@@ -1179,3 +1179,31 @@ describe('claudeProjectOf (#693)', () => {
     expect(claudeProjectOf(chats)).toEqual(new Map([[a!, 'garden'], [b!, 'studio']]))
   })
 })
+
+describe('claudeStamp (#693)', () => {
+  it('changes when a project folder gains a transcript, and not when nothing was added', () => {
+    const h = home()
+    const index = open(h)
+    expect(index.claudeStamp!()).toBe('')
+    claude(h, 'garden', id(1), basicHead)
+    const first = index.claudeStamp!()
+    expect(first).not.toBe('')
+    expect(index.claudeStamp!()).toBe(first)
+    utimesSync(join(h, '.claude', 'projects', 'garden', `${id(1)}.jsonl`), new Date(), new Date())
+    expect(index.claudeStamp!()).toBe(first)
+    claude(h, 'garden', id(2), basicHead)
+    const bumped = new Date(Date.now() + 10_000)
+    utimesSync(join(h, '.claude', 'projects', 'garden'), bumped, bumped)
+    expect(index.claudeStamp!()).not.toBe(first)
+  })
+
+  it('never writes to the tool folder', () => {
+    const h = home()
+    claude(h, 'garden', id(1), basicHead)
+    const snapshot = (dir: string): string[] => readdirSync(dir, { withFileTypes: true, recursive: true })
+      .map((d) => { const p = join(d.parentPath, d.name); const s = lstatSync(p); return `${p}|${s.size}|${s.mtimeMs}` }).sort()
+    const before = snapshot(h)
+    open(h).claudeStamp!()
+    expect(snapshot(h)).toEqual(before)
+  })
+})

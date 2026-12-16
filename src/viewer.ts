@@ -34,7 +34,7 @@ import type { MeshAgents } from './mesh-agents.js'
 import { chatsResponse, claudeProjectOf, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
 import { sharedChatUsageThread } from './chat-usage-thread.js'
-import type { ChatUsageCounter } from './chat-usage.js'
+import type { ChatUsageCounter, UsageTimeline } from './chat-usage.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
@@ -102,6 +102,8 @@ export interface ViewerOpts {
   chatIndex?: ChatIndex
   /** #693: the token counter behind GET /api/usage and GET /api/chats?usage=1. Production builds one over `agentHome`. */
   chatUsage?: ChatUsageCounter
+  /** #693: how long GET /api/usage?range= waits for the counter's timeline before it answers "not counted" (default 10 s). */
+  usageTimelineWaitMs?: number
   /** The shared location (src/shared-location.ts); viewer-server.ts passes it. Without it its routes answer `unavailable`. */
   shared?: SharedLocation
   /** The gate secret its status and setup routes require (src/shared-location.ts); without one they answer 403. */
@@ -971,6 +973,18 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     await Promise.race([usage.pass(), new Promise<void>((done) => { timer = setTimeout(done, USAGE_WAIT_MS) })])
     clearTimeout(timer)
   }
+  // #693: the timeline's project map is one scan of the chat index. It is reused while the projects folder is unchanged
+  // (no transcript added or removed) for at most a minute, the index's own origin cache; a scan that was cut short is not kept.
+  const PROJECT_MAP_MS = 60_000
+  let projectMap: { stamp: string; at: number; map: Map<string, string> } | null = null
+  const timelineProjects = (at: number): Map<string, string> => {
+    const stamp = chats.claudeStamp?.()
+    if (stamp !== undefined && projectMap && projectMap.stamp === stamp && at - projectMap.at < PROJECT_MAP_MS) return projectMap.map
+    const read = chats.read()
+    const map = claudeProjectOf(read.chats)
+    projectMap = stamp === undefined || read.truncated ? null : { stamp, at, map }
+    return map
+  }
   // Jump to session (#586): a live chat's session card. An MCP server records the process that started it as its
   // presence row's host, and that process is the one whose session file or lock makes the chat live. Of that host's
   // open rows the newest whose server still runs answers, so a row a reused pid left behind names nothing. A row that
@@ -1381,7 +1395,14 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     midnight.setDate(midnight.getDate() - 6)
     const body = { claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
     if (!range) return c.json(body)
-    return c.json({ ...body, timeline: await usage.timeline(at - range.ms, at, range.bucketMs, claudeProjectOf(chats.read().chats)) })
+    const start = at - range.ms
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stalled = new Promise<UsageTimeline>((done) => {
+      timer = setTimeout(() => done({ startMs: start, bucketMs: range.bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 1 }), opts.usageTimelineWaitMs ?? 10_000)
+    })
+    const timeline = await Promise.race([usage.timeline(start, at, range.bucketMs, timelineProjects(at)), stalled])
+    clearTimeout(timer)
+    return c.json({ ...body, timeline })
   })
 
   // #586 phase 2: one Copilot chat and the launch that holds it, read fresh. Main reads it before it continues a

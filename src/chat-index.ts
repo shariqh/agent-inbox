@@ -62,6 +62,11 @@ export interface ChatIndex {
    */
   readCopilot(id: string): ChatEntry | null
   claudeDays(): number
+  /**
+   * A cheap signal that changes when a Claude Code project folder gains or loses a transcript: the modes of the projects
+   * folder and of each folder in it, with no file listed. Empty when there is nothing to read. Absent in a stand-in.
+   */
+  claudeStamp?(): string
 }
 
 export interface ChatIndexLimits {
@@ -614,6 +619,19 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
       } finally {
         work = saved
       }
+    },
+
+    claudeStamp() {
+      if (platform === 'win32') return ''
+      let root
+      try { root = statSync(claudeRoot) } catch { return '' }
+      if (!root.isDirectory()) return ''
+      const parts = [String(root.mtimeMs)]
+      for (const d of listDir(claudeRoot)) {
+        if (!d.isDirectory() || !SLUG_DIR.test(d.name)) continue
+        try { parts.push(`${d.name}:${lstatSync(join(claudeRoot, d.name)).mtimeMs}`) } catch { /* gone */ }
+      }
+      return parts.join('|')
     },
 
     claudeDays() {

@@ -1,12 +1,13 @@
 // #693 release 1: the two routes that count tokens, GET /api/chats?usage=1 and GET /api/usage, and the plain
 // GET /api/chats, which Resume and the launch controller also read and which never counts.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createChatIndex } from '../src/chat-index.js'
+import type { ChatIndex } from '../src/chat-index.js'
 import { createChatUsage } from '../src/chat-usage.js'
 import type { ChatUsageCounter } from '../src/chat-usage.js'
 import { openDb } from '../src/store.js'
@@ -171,6 +172,69 @@ describe("the timeline on /api/usage (#693, Home's card)", () => {
       expect(await res.json()).toEqual({ ok: false, error: 'expected ?range=24h, 7d or 30d' })
     }
     expect(passes()).toBe(0)
+  })
+
+  it('answers not counted when the counter never answers a timeline, within the wait', async () => {
+    const h = scratchDir('usage-routes-')
+    const stuck: ChatUsageCounter = {
+      pass: () => Promise.resolve({ files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }),
+      chat: () => null,
+      summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, readAt: null }),
+      work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
+      counts: () => { throw new Error('not used') },
+      timeline: () => new Promise(() => {}),
+    }
+    const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+      agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage: stuck, usageTimelineWaitMs: 200,
+    })
+    const t0 = performance.now()
+    const res = await app.request('/api/usage?range=7d')
+    expect(res.status).toBe(200)
+    const body = await res.json() as Record<string, any>
+    expect(body['timeline']).toMatchObject({ bucketMs: 1_800_000, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false })
+    expect(body['timeline'].uncounted).toBeGreaterThanOrEqual(1)
+    expect(Math.abs(body['timeline'].startMs + 604_800_000 - Date.now())).toBeLessThan(5000)
+    expect(body['claude']).toBeDefined()
+    expect(performance.now() - t0).toBeLessThan(3000)
+  })
+
+  describe('the chat index behind the timeline', () => {
+    const counted = () => {
+      const base = rig()
+      let reads = 0
+      const real = createChatIndex({ home: base.h })
+      const index: ChatIndex = { ...real, read: () => { reads++; return real.read() } }
+      const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+        agentHome: base.h, setupInfoPath: join(base.h, 'none.json'), chatIndex: index, chatUsage: base.counter,
+      })
+      return { ...base, app, reads: () => reads }
+    }
+    const timeline = async (app: ReturnType<typeof counted>['app']) => (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+
+    it('scans the chat index once for two polls in a row', async () => {
+      const { app, reads } = counted()
+      const first = await timeline(app)
+      const second = await timeline(app)
+      expect(reads()).toBe(1)
+      expect(second.projects).toEqual(first.projects)
+      expect(Object.keys(first.projects)).toEqual(['garden'])
+    })
+
+    it('scans again when a chat folder gains a transcript, and the new chat has its project', async () => {
+      const { app, reads, h } = counted()
+      await timeline(app)
+      const kitchen = join(h, 'kitchen')
+      mkdirSync(kitchen)
+      const dir = join(h, '.claude', 'projects', '-garden')
+      put(join(dir, '3a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl'),
+        JSON.stringify({ type: 'user', cwd: kitchen, entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: 'x' } }) + '\n' +
+        asst('msg_K', [7, 0, 0, 3]))
+      const later = new Date(Date.now() + 10_000)
+      utimesSync(dir, later, later)
+      const t = await timeline(app)
+      expect(reads()).toBe(2)
+      expect(t.projects.kitchen.in.reduce((a: number, b: number) => a + b, 0)).toBe(7)
+    })
   })
 
   it('keeps the reply without range exactly as it was', async () => {

@@ -101,9 +101,13 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
   const body = sheet.querySelector('.guide-body')
   const closeButton = sheet.querySelector('.guide-close')
   let opener = null
+  let fromSettings = false
 
   function showView({ title: text, lead: leadText, body: node }, from) {
-    if (from && !sheet.contains(from)) opener = from
+    if (from && !sheet.contains(from)) {
+      opener = from
+      fromSettings = Boolean(from.closest?.('#setup'))
+    }
     title.textContent = text
     lead.textContent = leadText
     lead.hidden = leadText === ''
@@ -150,7 +154,17 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     sheet.hidden = true
     const back = opener
     opener = null
-    if (back?.isConnected) back.focus({ preventScroll: true })
+    fromSettings = false
+    if (back?.isConnected && !back.closest('[hidden]')) back.focus({ preventScroll: true })
+    else if (back) {
+      const settingsShown = documentRef.getElementById('setup')?.hidden === false
+      const tab = documentRef.querySelector('#tabs .tab[aria-selected="true"]')
+      ;(settingsShown || !tab ? documentRef.getElementById('gear') : tab)?.focus({ preventScroll: true })
+    }
+  }
+
+  function settingsClosed() {
+    if (fromSettings) close()
   }
 
   closeButton.addEventListener('click', close)
@@ -167,5 +181,5 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     open(link.dataset.guide, link)
   })
 
-  return { open, contents, showView, close }
+  return { open, contents, showView, close, settingsClosed }
 }

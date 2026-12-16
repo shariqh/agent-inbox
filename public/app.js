@@ -7540,6 +7540,7 @@ function showPanel(id, { here = false } = {}) {
   for (const p of document.querySelectorAll('main > .panel')) p.hidden = !shows(p)
   for (const t of document.querySelectorAll('#tabs .tab')) t.setAttribute('aria-selected', String(t.dataset.tab === id))
   document.body.classList.toggle('settings-open', id === 'setup')
+  if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
   // UX pass, slice 4: on Find its own field stands in for the top bar's search and its heading
   document.getElementById('pageTitle').classList.toggle('visually-hidden', id === 'find')

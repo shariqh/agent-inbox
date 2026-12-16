@@ -15,6 +15,8 @@ export interface GuideSheet {
   /** Shows any other view in the sheet, such as Logs. */
   showView(view: GuideView, from?: Element): void
   close(): void
+  /** Settings has closed: a sheet opened from inside it closes too. */
+  settingsClosed(): void
 }
 
 /** The ? beside a heading, labelled "Guide: <groupLabel>". */

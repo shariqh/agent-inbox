@@ -105,6 +105,58 @@ describe('the ? on a Settings group', () => {
     expect(settingsShown()).toBe(false)
   })
 
+  it('closes with Settings when it was opened from inside Settings', async () => {
+    await bootApp(seed())
+    await openSettings()
+    click(question())
+    expect(sheet().hidden).toBe(false)
+    click(document.getElementById('gear'))
+    await settle()
+    expect(settingsShown()).toBe(false)
+    expect(sheet().hidden).toBe(true)
+
+    await openSettings()
+    click(question())
+    click(tab('Macs'))
+    expect(sheet().hidden).toBe(false)
+    const find = document.querySelector<HTMLButtonElement>('#tabs .tab[data-tab="find"]')!
+    click(find)
+    await settle()
+    expect(settingsShown()).toBe(false)
+    expect(sheet().hidden).toBe(true)
+    expect(document.activeElement).not.toBe(question())
+  })
+
+  it('leaves a sheet opened from elsewhere open when Settings closes', async () => {
+    await bootApp(seed())
+    const link = document.createElement('button')
+    link.dataset.guide = 'general'
+    document.body.append(link)
+    click(link)
+    await openSettings()
+    click(document.getElementById('gear'))
+    await settle()
+    expect(sheet().hidden).toBe(false)
+  })
+
+  it('gives the keyboard to a visible control when the ? that opened the sheet is hidden', async () => {
+    await bootApp(seed())
+    await openSettings()
+    click(question())
+    document.getElementById('setup')!.hidden = true
+    const home = document.querySelector<HTMLElement>('#tabs .tab[data-tab="dashboard"]')!
+    home.setAttribute('aria-selected', 'true')
+    click(document.querySelector('.guide-close'))
+    expect(sheet().hidden).toBe(true)
+    expect(document.activeElement).toBe(home)
+
+    document.getElementById('setup')!.hidden = false
+    click(question())
+    document.querySelector('#setup .settings-head')!.replaceChildren()
+    click(document.querySelector('.guide-close'))
+    expect(document.activeElement).toBe(document.getElementById('gear'))
+  })
+
   it('opens a guide link inside a page without losing where the keyboard goes back to', async () => {
     await bootApp(seed())
     await openSettings()

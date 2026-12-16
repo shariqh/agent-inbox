@@ -437,7 +437,8 @@ describe('app.js wires the source chips without re-implementing the escaping', (
     expect(fn).toContain('${cardDetailsHtml(it, it, `item:${it.id}`, presentation, { includeAsked })}')
     const detailsStart = js.indexOf('function cardDetailsHtml(')
     const details = js.slice(detailsStart, js.indexOf('\nfunction bindContextDisclosures(', detailsStart))
-    expect(details).toContain('${sourceBlockHtml(linkIndex, identity, Date.now(), sourceOptions(entity, identity))}')
+    // read through the list clock (#747), so a later tick can tell whether the age it shows changed
+    expect(details).toContain('${clockRead((now) => sourceBlockHtml(linkIndex, identity, now, sourceOptions(entity, identity)))}')
   })
 
   // a <summary>'s activation toggles its <details>: a chip inside .board-meta

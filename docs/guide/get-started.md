@@ -7,6 +7,7 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 1. Download the latest Mac app from the [releases page](https://github.com/shariqh/agent-inbox/releases).
 2. Open the download and drag Agent Inbox to Applications.
 3. Open Agent Inbox from Applications.
+4. Open the **Help** menu at the top of the screen and choose **Agent Inbox Guide** to read these pages again.
 
 ## Connect your agents
 

@@ -155,6 +155,39 @@ describe('the ? on a Settings group', () => {
   })
 })
 
+describe('Help menu items', () => {
+  function fakeHelp() {
+    const listeners = new Set<(what: string) => void>()
+    Object.defineProperty(window, 'agentInboxSetup', {
+      configurable: true,
+      value: {
+        available: vi.fn(async () => ({ open: false })),
+        onOpenHelp: (callback: (what: string) => void) => { listeners.add(callback); return () => listeners.delete(callback) },
+      },
+    })
+    return (what: string) => { for (const listener of [...listeners]) listener(what) }
+  }
+
+  it('Agent Inbox Guide shows the list of guides', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed())
+    expect(sheet().hidden).toBe(true)
+    hear('guide')
+    expect(sheet().hidden).toBe(false)
+    expect(sheetTitle()).toBe('Agent Inbox Guide')
+    expect(document.querySelectorAll('#guideSheet .guide-contents button').length).toBe(GUIDE_PAGES.length)
+  })
+
+  it('Keyboard shortcuts opens the shortcuts panel', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed())
+    const box = document.getElementById('keyboardbox') as HTMLElement
+    expect(box.hidden).toBe(true)
+    hear('keyboard')
+    expect(box.hidden).toBe(false)
+  })
+})
+
 describe('the other Mac’s page and a guest’s page', () => {
   const requests: string[] = []
 

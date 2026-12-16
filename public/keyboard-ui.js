@@ -424,5 +424,5 @@ export function createKeyboardUI({ getScope, getActionScope, navigate }) {
   }
 
   refresh()
-  return { refresh, destroy }
+  return { refresh, destroy, open: openHelp }
 }

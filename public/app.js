@@ -128,6 +128,7 @@ let searchResultSignature = ''
 let searchUpdating = false
 let searchJumpSource = null
 let keyboardUI = null
+let guideSheet = null
 
 function nativeKeyOwner(event) {
   if (!(event.target instanceof Element)) return false
@@ -7633,6 +7634,14 @@ function initGear() {
   document.getElementById('gear').addEventListener('click', toggleSettings)
   window.agentInboxSetup?.onToggleSettings?.(toggleSettings)
   window.agentInboxUpdates?.onOpenUpdates?.(openUpdates)
+  window.agentInboxSetup?.onOpenHelp?.(openHelp)
+}
+
+// A Help item from the app menu. The sheet opens over whichever page is showing; Logs and
+// "What agents are told" are named by the menu already and open their own views later.
+function openHelp(what) {
+  if (what === 'guide') guideSheet?.contents()
+  else if (what === 'keyboard') keyboardUI?.open()
 }
 
 // Issue #197 — the /api/version body: the build a restarted session would load,
@@ -14662,7 +14671,7 @@ initViewPreferences()
 initGear()
 initSessionsIndicator()
 initLaunches()
-installGuideSheet({ documentRef: document, pages: GUIDE_PAGES })
+guideSheet = installGuideSheet({ documentRef: document, pages: GUIDE_PAGES })
 renderSetup()
 // The LAST two lines that may ever call the gated load() directly: the boot paint
 // and the poll itself. Every other caller is a human action and goes through

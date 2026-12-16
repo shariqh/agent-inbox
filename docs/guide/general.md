@@ -20,7 +20,7 @@ General holds how Agent Inbox looks and a few habits that apply everywhere.
 
 ## Find the keyboard shortcuts
 
-1. Press **Keyboard** at the top of any page.
+1. Press **Keyboard** at the top of any page, or open the **Help** menu and choose **Keyboard shortcuts**.
 2. Read the list of shortcuts in the panel that opens, and press Escape to close it.
 3. Press **Show keys** to see the key for each control on the screen you are on.
 

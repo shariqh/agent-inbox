@@ -380,9 +380,11 @@ These landed after v1 and still hold invariants; the release history itself is i
   which is also the only proof the field description survives `.optional()` and array-items.
 - **The agent-emit contract** — `docs/reporting-snippet.md`'s end-of-turn rule now tests "am I about
   to stop and wait on the human?", so recommendations and "say the word" moments get flagged
-  instead of buried. It now also defines ownership/impact/next-after, snooze semantics,
-  answer|clarify|decline handling, required outcomes, and `board_advance` for chained work.
-  Mirrored in MCP schemas/descriptions so malformed blockers are rejected at the call site.
+  instead of buried. Ownership/impact/next-after, snooze semantics, answer|clarify|decline
+  handling, required outcomes and `board_advance` for chained work were defined there too; since
+  #638 they live in the on-demand `agent-inbox` skill and the tool descriptions, and the snippet
+  keeps the short core. Mirrored in MCP schemas/descriptions so malformed blockers are rejected
+  at the call site.
 - **Human action lifecycle** — blockers carry ownership, impact and next-after; the viewer
   offers snooze/wake, clarification and decline without changing agent-owned row status;
   answered work shows pickup/outcome/history and ages into a follow-up-due chip outside badge

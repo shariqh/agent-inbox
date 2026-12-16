@@ -91,6 +91,13 @@ describe('the Today ribbon (#305)', () => {
     expect(alpha.querySelector('.dash-ribbon-mark.outcome')?.getAttribute('title')).toMatch(/^Landed: Alpha release · /)
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
     expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
+    // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
+    const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
+    expect(marks.length).toBeGreaterThan(0)
+    for (const mark of marks) {
+      expect(mark.style.left).toBe('')
+      expect(mark.style.getPropertyValue('--at')).toMatch(/^\d+(\.\d+)?%$/)
+    }
   })
 
   it('keeps the range menu, its value and its focus across polls, a changed ribbon and a history error', async () => {

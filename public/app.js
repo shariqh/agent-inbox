@@ -4009,7 +4009,7 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
   })
   lane.marks.forEach((mark, index) => {
     const node = nodes[lane.bars.length + index]
-    setAttr(node, 'style', `left:${mark.left}%`)
+    setAttr(node, 'style', `--at:${mark.left}%`)
     setAttr(node, 'title', `${mark.kind === 'ask' ? (mark.open ? 'Asking you' : 'Asked you') : 'Landed'}: ${mark.title} · ${ribbonTime(mark.at)}`)
   })
 }

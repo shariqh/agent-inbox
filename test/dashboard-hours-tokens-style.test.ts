@@ -49,6 +49,13 @@ describe("Home's activity card styles (#693)", () => {
     expect(cardBlock).not.toMatch(/\border\s*:/)
   })
 
+  it('keeps a mark inside its track, so one at the now end does not stick out of a full-width track', () => {
+    const mark = ruleBody('.dash-ribbon-mark')
+    expect(mark).toMatch(/left:\s*clamp\(0\.6em,\s*var\(--at\),\s*calc\(100% - 0\.6em\)\);/)
+    expect(mark).toMatch(/font-size:\s*10px;/)
+    expect(mark).toMatch(/translate\(-50%, -50%\)/)
+  })
+
   it('floats the block tooltip inside the card, without catching the pointer, and animates nothing', () => {
     const tip = ruleBody('.dash-ribbon-tip')
     expect(tip).toMatch(/position:\s*absolute;/)

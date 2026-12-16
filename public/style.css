@@ -1890,7 +1890,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   background: repeating-linear-gradient(135deg, rgb(255 255 255 / .55) 0 3px, transparent 3px 6px);
   content: "";
 }
-.dash-ribbon-mark { position: absolute; top: 50%; color: var(--app-text-soft); font-size: 10px; line-height: 1; transform: translate(-50%, -50%); }
+.dash-ribbon-mark { position: absolute; top: 50%; left: clamp(0.6em, var(--at), calc(100% - 0.6em)); color: var(--app-text-soft); font-size: 10px; line-height: 1; transform: translate(-50%, -50%); }
 .dash-ribbon-mark.ask.open { color: var(--app-attention); }
 .dash-ribbon-mark.outcome { color: var(--app-outcome); }
 .dash-ribbon-axis { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding-left: 130px; padding-right: calc(var(--dash-tail) + 10px); color: var(--app-text-soft); font-size: 10.5px; }

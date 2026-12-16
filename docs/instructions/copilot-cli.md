@@ -1,39 +1,24 @@
 ## Copilot CLI wake behavior
 
-- A Copilot `flag(kind:"question")` response includes a `watch` object. New blocked
-  actions from `board_row` and `board_advance` also return `watch`; `board_upsert`
-  returns a `watches` array for its new blocked actions. Immediately launch each
-  returned `shell_command` as a detached async background task using its mode,
-  detach, shell ID, and timeout. Do not wait synchronously or start another copy
-  of a watcher that is already running.
-- End the turn normally. The background command's completion notification wakes the
-  owning Copilot session when the Inbox answer arrives.
-- On completion, follow `on_completion`. It names the original response project;
-  `pending({project:"..."})` can retrieve that answer even if this session's scope
-  changed. Act on the response, then resolve the question or change the board row
-  status and record an outcome. Before updating a board in a different project,
-  use `register` to select that project. Delivery alone is not acknowledgement.
-- A timeout (exit 124) is not an answer and does not complete the request. Re-arm
-  it: relaunch a question's same command under a new shell ID (append `-2`, `-3`, …),
-  since Copilot refuses a used one; for a board still waiting, call
-  `board_get({title, watch:true})` to obtain fresh watches. Each re-arm of the same
-  unanswered ask waits longer: 30 minutes, then 1, 2 and 4 hours. `board_get` also
-  restores watches when taking over a board after a session restart. Each watch
-  is tied to one row action and stops when that action is replaced or closed.
-- Exit 3 means the human chose "I'll take a while" and asked you to stop waiting.
-  Do not re-arm that watcher, and `board_get` returns none for that row; their
-  answer still arrives through `pending()` or chat. When they give a time instead,
-  the running watcher waits quietly until then; a snooze does the same, though one
-  longer than a day still times out once a day.
-- Do not invent a shell poller or launch a watcher for notes and milestones.
-  Use only returned launch contracts. Unless the human asked you to stop waiting,
-  they must not need to send another chat message after answering in the Inbox.
-- Setting or changing a plan's or row's `issue` link, or a row's `waits_on`, is routine row
-  content: it starts no watch and needs no re-arm. Only a new blocked action returns a `watch`.
-- Messages: `pending()` with no message waiting, and `status({ done: true })`, may return a
-  `message_watch`. Before ending a turn, launch it the same way (detached) so a message wakes
-  you; it is omitted while one runs. On exit 0 call `pending()`, act on and `ack_message` each
-  message, then launch the next one returned. On 124 call `pending()` and launch the one it
-  returns; on 3 (another copy runs)
-  do not; on 4 (its server ended) call `pending()` once and launch any it returns.
-  Subagents never launch it.
+In Copilot CLI sessions only (Claude Code and OpenCode follow their own wake section):
+
+- A question `flag`, and a new blocked row from `board_row` or `board_advance`, return a
+  `watch`; `board_upsert` returns `watches`. Immediately launch each returned `shell_command`
+  as a detached async background task with its `mode`, `detach`, `shell_id` and
+  `timeout_seconds`, then end the turn normally: its completion notification wakes you. Launch
+  only returned contracts (notes and milestones get none); never wait on one synchronously,
+  start a second copy, or invent a poller, and never ask the human to message you after they
+  answer.
+- On completion follow `on_completion`: call `pending()`, act, then resolve the question or
+  change the row with an `outcome`. Delivery alone is not acknowledgement.
+- Exit 124 is a timeout, not an answer: re-arm it (a question: the same command under a new
+  `shell_id` ending `-2`, `-3`, …; a row: `board_get({ title, watch: true })`; a
+  `message_watch`: call `pending()` and launch the one it returns). Exit 3 on a question or row
+  means the human asked you to stop waiting: do not re-arm it. After a session restart, re-arm
+  rows still waiting with `board_get({ title, watch: true })`.
+- `pending()` with no message waiting, and `status({ done: true })`, may return a
+  `message_watch`: launch it the same way before you end the turn. Subagents never launch
+  watchers.
+- If the `agent-inbox` skill is not in your context, read
+  `~/.copilot/skills/agent-inbox/SKILL.md` (under `$COPILOT_HOME` when that is set) before your
+  first flag or board write. It also has the other exit codes and the re-arm delays.

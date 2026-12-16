@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -41,7 +42,7 @@ const IMPORT_LINE = `@${SNIPPET_PATH}`
 // Two strings that exist ONLY in the shared snippet — neither host appendix
 // contains them — so their presence/absence is exactly "was the snippet inlined".
 const SNIPPET_LINE = 'One ask, one surface'
-const SNIPPET_HEADING = '## Flags (one-shot attention)'
+const SNIPPET_HEADING = '## Subagents'
 // What `--target all` says on a machine without OpenCode (#707)
 const OPENCODE_SKIPPED = 'opencode: not installed (no opencode command and no ~/.config/opencode); skipped\n'
 
@@ -1050,7 +1051,7 @@ exec "${process.execPath}" "$@"
     expect(text).toContain(SNIPPET_LINE)
     expect(text).toContain(SNIPPET_HEADING)
     // #411: the session-message contract reaches every host's managed block
-    expect(text).toContain('## Messages from the human')
+    expect(text).toContain('## Messages')
     expect(text).toContain('If you are a subagent, do not act on or acknowledge messages')
     expect(text).not.toContain('Not inlined here')
   })
@@ -1101,8 +1102,8 @@ exec "${process.execPath}" "$@"
     expect(block).toContain(appendix)
     expect(block).toContain('Claude Code wake behavior')
     expect(block).not.toContain('Copilot CLI wake behavior')
-    expect(block).toContain('In Claude Code sessions only:')
-    expect(block).toMatch(/Copilot CLI must follow its returned\s+`watch` launch contract\./)
+    expect(block).toContain(SCOPE.claude)
+    expect(block).toMatch(/never start a detached watcher/)
   })
 
   it('inlines the snippet anyway when the file only names it in prose or a code span', () => {
@@ -3325,6 +3326,18 @@ const WAKE_HEADING: Record<Host, string> = {
   claude: '## Claude Code wake behavior',
   copilot: '## Copilot CLI wake behavior',
   opencode: '## OpenCode wake behavior',
+}
+
+const SCOPE: Record<Host, string> = {
+  claude: 'In Claude Code sessions only (Copilot CLI and OpenCode follow their own wake section):',
+  copilot: 'In Copilot CLI sessions only (Claude Code and OpenCode follow their own wake section):',
+  opencode: 'In OpenCode sessions only (Claude Code and Copilot CLI follow their own wake section):',
+}
+// A sentence only its own host's wake section holds
+const OWN_SENTENCE: Record<Host, RegExp> = {
+  claude: /never start a detached watcher/,
+  copilot: /Immediately launch each returned `shell_command`/,
+  opencode: /Run each `shell_command` with the\s+shell tool and `background: true`/,
 }
 
 function expectedBlock(readers: readonly Host[]): string {
@@ -5910,6 +5923,11 @@ function seedSkill(path: string, kind: 'current' | 'stale' | 'foreign' | 'link' 
   }
 }
 
+// The installer's own lines about a skill folder, not the instruction text it prints that says "skill"
+function isSkillLine(line: string): boolean {
+  return line.startsWith('── would ') && line.includes(' skill ')
+}
+
 function writeLine(path: string): string {
   return `── would write skill ${path} ${SKILL_WRITE_TAIL}`
 }
@@ -5942,7 +5960,7 @@ describe('the agent-inbox skill (#638)', () => {
     const result = run(f)
 
     expect(result.code, result.err).toBe(0)
-    const lines = result.out.split('\n').filter((line) => line.includes('skill'))
+    const lines = result.out.split('\n').filter(isSkillLine)
     expect(lines).toEqual([writeLine(skillDir(f, 'claude')), writeLine(skillDir(f, 'copilot'))])
     expect(existsSync(skillDir(f, 'claude'))).toBe(false)
     expect(existsSync(skillDir(f, 'copilot'))).toBe(false)
@@ -5969,7 +5987,7 @@ describe('the agent-inbox skill (#638)', () => {
     const result = run(f)
 
     expect(result.code, result.err).toBe(0)
-    expect(result.out.split('\n').filter((line) => line.includes('skill'))).toEqual([
+    expect(result.out.split('\n').filter(isSkillLine)).toEqual([
       `── would replace skill ${skillDir(f, 'claude')} ${SKILL_WRITE_TAIL}`,
     ])
     expect(tree(f.home)).toEqual(before)
@@ -5984,7 +6002,7 @@ describe('the agent-inbox skill (#638)', () => {
     const result = run(f, ['--uninstall'])
 
     expect(result.code, result.err).toBe(0)
-    expect(result.out.split('\n').filter((line) => line.includes('skill'))).toEqual([
+    expect(result.out.split('\n').filter(isSkillLine)).toEqual([
       `── would remove skill ${skillDir(f, 'claude')} ──`,
       `── would remove skill ${skillDir(f, 'copilot')} ──`,
     ])
@@ -6082,7 +6100,7 @@ describe('the agent-inbox skill (#638)', () => {
     expect(all.out).toContain(writeLine(skillDir(f, 'claude-config-dir')))
 
     const only = run(f, ['--target', 'claude-config-dir', ...second.args()])
-    expect(only.out.split('\n').filter((line) => line.includes('skill'))).toEqual([writeLine(skillDir(f, 'claude-config-dir'))])
+    expect(only.out.split('\n').filter(isSkillLine)).toEqual([writeLine(skillDir(f, 'claude-config-dir'))])
   })
 
   it('a second folder whose skills link to the personal ones: uninstalling claude takes its skill, and --claude-config-dir does not spare it', () => {
@@ -6128,7 +6146,7 @@ describe('the agent-inbox skill (#638)', () => {
     const result = run(f)
 
     expect(result.code, result.err).toBe(0)
-    expect(result.out.split('\n').filter((line) => line.includes('skill'))).toEqual([writeLine(skillDir(f, 'claude'))])
+    expect(result.out.split('\n').filter(isSkillLine)).toEqual([writeLine(skillDir(f, 'claude'))])
   })
 
   it('names one folder once when its parents do not exist yet but one skills folder is a link', () => {
@@ -6139,7 +6157,7 @@ describe('the agent-inbox skill (#638)', () => {
 
     const result = run(f)
 
-    expect(result.out.split('\n').filter((line) => line.includes('skill'))).toEqual([writeLine(skillDir(f, 'claude'))])
+    expect(result.out.split('\n').filter(isSkillLine)).toEqual([writeLine(skillDir(f, 'claude'))])
   })
 
   it('a one-host uninstall keeps a folder another host shares, and says so', () => {
@@ -6156,7 +6174,7 @@ describe('the agent-inbox skill (#638)', () => {
     expect(result.out).not.toContain('would remove skill')
 
     const all = run(f, ['--uninstall'])
-    expect(all.out.split('\n').filter((line) => line.includes('skill'))).toEqual([`── would remove skill ${skillDir(f, 'claude')} ──`])
+    expect(all.out.split('\n').filter(isSkillLine)).toEqual([`── would remove skill ${skillDir(f, 'claude')} ──`])
     expect(all.err).not.toContain('keeping it')
   })
 
@@ -6547,5 +6565,66 @@ exec /bin/rm "$@"
     expect(result.stderr).toContain(`install-agents: the agent-inbox skill is missing from ${join(root, 'docs', 'skills', 'agent-inbox')}; this checkout or runtime is incomplete\n`)
     expect(result.stdout).toBe('')
     expect(workDirs(f)).toEqual([])
+  })
+})
+
+describe('each host reads only its own wake rules (#638)', () => {
+  const layouts: Record<string, (f: Fixture) => void> = {
+    separate: (f) => void shareAmong(f, []),
+    shared: (f) => void shareAmong(f, ['claude', 'copilot']),
+    'three-shared': (f) => void shareAmong(f, ['claude', 'copilot', 'opencode']),
+    'opencode-own-file': (f) => installOpencode(f),
+  }
+
+  it.each(Object.keys(layouts))('in the %s layout, every wake section is scoped and holds only its host’s launch rule', (layout) => {
+    const f = fixture()
+    layouts[layout]!(f)
+
+    const result = run(f, ['--apply'])
+
+    expect(result.code, result.err).toBe(0)
+    const opencodeFiles = [join(opencodeDir(f), 'AGENTS.md'), join(opencodeDir(f), 'agent-inbox-instructions.md')].filter(existsSync)
+    const files = [f.claudeFile, f.copilotFile, ...opencodeFiles]
+    const seen = new Set<string>()
+    let sections = 0
+    for (const file of files) {
+      const real = realpathSync(file)
+      if (seen.has(real)) continue
+      seen.add(real)
+      const text = readFileSync(file, 'utf8')
+      if (!text.includes(BEGIN)) continue
+      const block = managedBlock(text)
+      const parts = block.split(/^(?=## (?:Claude Code|Copilot CLI|OpenCode) wake behavior$)/m)
+      const core = parts.shift()!
+      for (const host of HOSTS) expect(core, `${layout} ${file} core`).not.toMatch(OWN_SENTENCE[host])
+      for (const part of parts) {
+        const host = HOSTS.find((candidate) => part.startsWith(`${WAKE_HEADING[candidate]}\n`))!
+        expect(host, part.split('\n')[0]).toBeDefined()
+        const lines = part.split('\n')
+        expect(lines[1], `${layout} ${host}`).toBe('')
+        expect(lines[2], `${layout} ${host}`).toBe(SCOPE[host])
+        for (const other of HOSTS) {
+          if (other === host) expect(part, `${layout} ${host} own`).toMatch(OWN_SENTENCE[other])
+          else expect(part, `${layout} ${host} has ${other}'s rule`).not.toMatch(OWN_SENTENCE[other])
+        }
+        sections += 1
+      }
+    }
+    expect(sections).toBeGreaterThanOrEqual(3)
+  })
+
+  it('recognises a CLAUDE.md block written before #638, so OpenCode reads the rules once (#761 probe)', () => {
+    const f = fixture()
+    installOpencode(f)
+    const before = readFileSync(join(REPO, 'test', 'fixtures', 'reporting-snippet-before-638.md'), 'utf8').replace(/^# /, '## ')
+    const appendix = readFileSync(join(REPO, 'docs', 'instructions', 'claude-code.md'), 'utf8')
+    writeFileSync(f.claudeFile, `# Claude personal rules\n\n${BEGIN}\n${before}\n${appendix}${END}\n`)
+
+    const result = run(f, ['--apply', '--target', 'opencode'])
+
+    expect(result.code, result.err).toBe(0)
+    const own = managedBlock(readFileSync(join(opencodeDir(f), 'agent-inbox-instructions.md'), 'utf8'))
+    expect(own).toBe(expectedOwnBlock())
+    expect(own).not.toContain(SNIPPET_LINE)
   })
 })

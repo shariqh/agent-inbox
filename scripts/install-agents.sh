@@ -2729,7 +2729,7 @@ if ! commit_skills; then
   exit 1
 fi
 
-# The opencode publish is the commit (#714): nothing runs between it and TRANSACTION_ACTIVE=0, so the one
+# The opencode publish is the commit (#714): only the SKILLS_COMMITTED flag runs between it and TRANSACTION_ACTIVE=0, so the one
 # window left is a signal in between, which rolls the other hosts back and leaves the entry; the next run repairs it.
 if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
   rollback_transaction

@@ -6085,6 +6085,40 @@ describe('the agent-inbox skill (#638)', () => {
     expect(only.out.split('\n').filter((line) => line.includes('skill'))).toEqual([writeLine(skillDir(f, 'claude-config-dir'))])
   })
 
+  it('a second folder whose skills link to the personal ones: uninstalling claude takes its skill, and --claude-config-dir does not spare it', () => {
+    const second = (f: Fixture) => {
+      const folder = secondFolder(f)
+      mkdirSync(join(f.home, '.claude', 'skills'), { recursive: true })
+      symlinkSync(join(f.home, '.claude', 'skills'), join(folder.dir, 'skills'))
+      return folder
+    }
+
+    const plain = fixture()
+    const plainSecond = second(plain)
+    expect(run(plain, ['--apply', ...plainSecond.args()]).code).toBe(0)
+    const claudeOnly = run(plain, ['--apply', '--uninstall', '--target', 'claude'])
+    expect(claudeOnly.code, claudeOnly.err).toBe(0)
+    expect(existsSync(join(plainSecond.dir, 'skills', 'agent-inbox'))).toBe(false)
+    expect(readFileSync(plainSecond.target, 'utf8')).toContain(BEGIN)
+
+    const restored = run(plain, ['--apply', '--target', 'claude-config-dir', ...plainSecond.args()])
+    expect(restored.code, restored.err).toBe(0)
+    expect(readFileSync(join(plainSecond.dir, 'skills', 'agent-inbox', 'SKILL.md'), 'utf8')).toContain('Managed by Agent Inbox')
+
+    const flagged = fixture()
+    const flaggedSecond = second(flagged)
+    expect(run(flagged, ['--apply', ...flaggedSecond.args()]).code).toBe(0)
+    const both = run(flagged, ['--apply', '--uninstall', '--target', 'claude', ...flaggedSecond.args()])
+    expect(both.code, both.err).toBe(0)
+    expect(existsSync(join(flaggedSecond.dir, 'skills', 'agent-inbox'))).toBe(false)
+    expect(readFileSync(flaggedSecond.target, 'utf8')).not.toContain(BEGIN)
+    expect(secondConfig(flaggedSecond).mcpServers).toEqual({ other: { command: 'keep-me' } })
+
+    const doc = readFileSync(join(REPO, 'docs', 'INSTALL.md'), 'utf8')
+    expect(doc).not.toContain('pass\n`--claude-config-dir` on `--uninstall` too')
+    expect(doc).toContain('also uninstalls the second folder\'s registration and instruction block')
+  }, SIGNAL_ROLLBACK_TIMEOUT_MS)
+
   it('names one folder once when two hosts’ skill paths are the same folder', () => {
     const f = fixture()
     const claudeSkills = join(f.home, '.claude', 'skills')
@@ -6446,7 +6480,7 @@ exec "${process.execPath}" "$@"
       expect(lstatSync(reference).isFile(), damage).toBe(true)
       expect(readFileSync(reference, 'utf8'), damage).toBe(readFileSync(join(SKILL_SOURCE, 'references', 'opencode.md'), 'utf8'))
     }
-  })
+  }, SIGNAL_ROLLBACK_TIMEOUT_MS)
 
   it('--uninstall removes a managed folder with a stray file in it', () => {
     const f = fixture()

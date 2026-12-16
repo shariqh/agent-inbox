@@ -345,7 +345,7 @@ interface Found { path: string; sub: boolean; dev: number; ino: number; size: nu
 
 const emptyTokens = (): ChatTokens => ({ in: 0, out: 0, input: 0, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0 })
 
-const SEEN_KEYS_PER_PASS = 400_000
+const SEEN_KEYS_PER_PASS = 390_000
 const MAX_SEEN_PARTS = 256
 
 interface KeyedRecords { length: number; hi: Uint32Array; lo: Uint32Array; at: Float64Array }
@@ -380,13 +380,15 @@ const partOf = (hi: number, lo: number, parts: number): number => (Math.imul(lo 
 export function eachFirstSeen(
   lists: readonly KeyedRecords[], from: number, to: number, visit: (list: number, i: number, isNew: boolean) => void, maxKeys = SEEN_KEYS_PER_PASS,
 ): { parts: number; slots: number } {
+  // a time that is not a number is in no range
+  const inRange = (at: number) => at >= from && at < to
   let n = 0
-  for (const r of lists) for (let i = 0; i < r.length; i++) if (r.at[i]! >= from && r.at[i]! < to) n++
+  for (const r of lists) for (let i = 0; i < r.length; i++) if (inRange(r.at[i]!)) n++
   let parts = 1
   while (n > parts * maxKeys && parts < MAX_SEEN_PARTS) parts *= 2
   const counts = new Array<number>(parts).fill(0)
   if (parts === 1) counts[0] = n
-  else for (const r of lists) for (let i = 0; i < r.length; i++) if (r.at[i]! >= from && r.at[i]! < to) counts[partOf(r.hi[i]!, r.lo[i]!, parts)]!++
+  else for (const r of lists) for (let i = 0; i < r.length; i++) if (inRange(r.at[i]!)) counts[partOf(r.hi[i]!, r.lo[i]!, parts)]!++
   let slots = 16
   while (slots * 3 < Math.max(...counts) * 4) slots *= 2
   const seen = seenSet(slots)
@@ -396,8 +398,7 @@ export function eachFirstSeen(
     for (let l = 0; l < lists.length; l++) {
       const r = lists[l]!
       for (let i = 0; i < r.length; i++) {
-        const at = r.at[i]!
-        if (at < from || at >= to) continue
+        if (!inRange(r.at[i]!)) continue
         const hi = r.hi[i]!
         const lo = r.lo[i]!
         if (parts === 1 || partOf(hi, lo, parts) === p) visit(l, i, seen.add(hi, lo))

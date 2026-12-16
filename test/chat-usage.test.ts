@@ -545,6 +545,22 @@ describe('the dedupe set (#693, memory)', () => {
     expect(one.visits).toBe(50_000)
   })
 
+  it('skips a record whose time is not a number, whatever the pass count', () => {
+    const l = list([[1, 1, 5], [2, 2, Number.NaN], [3, 3, 6], [3, 3, Number.NaN]])
+    for (const maxKeys of [undefined, 1]) {
+      const got = run([l], 0, 10, maxKeys)
+      expect(got.visits, String(maxKeys)).toBe(2)
+      expect([...got.firsts].sort(), String(maxKeys)).toEqual(['0:0', '0:2'])
+    }
+  })
+
+  it('splits by the default pass size so a set stays at 2^19 slots below 780,000 keys, not 2^20', () => {
+    const big = list(Array.from({ length: 790_000 }, (_, i) => [1 + (i >>> 10), 1 + (i & 1023), 5] as [number, number, number]))
+    const got = run([big], 0, 10)
+    expect(got.firsts.size).toBe(790_000)
+    expect(got.stats.slots).toBeLessThanOrEqual(1 << 19)
+  })
+
   it('answers an empty range', () => {
     expect(run([list([])], 0, 10).visits).toBe(0)
     expect(run([list([[1, 1, 50]])], 0, 10).visits).toBe(0)

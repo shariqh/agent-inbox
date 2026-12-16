@@ -629,6 +629,13 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
   }
 }
 
+/** Claude Code chats by id to their project, hidden ones included and `unknown` left out: what a usage timeline counts under. */
+export function claudeProjectOf(chats: readonly ChatEntry[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const chat of chats) if (chat.tool === 'claude' && chat.project !== 'unknown') out.set(chat.id, chat.project)
+  return out
+}
+
 /**
  * The /api/chats body: sorted by last activity, hidden chats out unless `all`, at most `maxChats`. Counts are over the full index.
  * Jump to session (#586): `sessionFor` is asked, with the processes that hold it, for the session card of each live chat

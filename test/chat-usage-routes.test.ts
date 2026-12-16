@@ -98,7 +98,7 @@ describe('the usage routes (#693)', () => {
       req.end()
     })
     try {
-      for (const path of ['/api/usage', '/api/chats?usage=1']) {
+      for (const path of ['/api/usage', '/api/usage?range=24h', '/api/chats?usage=1']) {
         for (const headers of <Array<Record<string, string>>>[
           { host: `inbox.attacker.example:${port}` },
           { host: `127.0.0.1:${port}`, origin: 'https://attacker.example', 'sec-fetch-site': 'cross-site' },
@@ -131,5 +131,51 @@ describe('the usage routes (#693)', () => {
     expect(body.chats.find((c) => c['tool'] === 'claude')!['usage']).toEqual({ state: 'counting' })
     expect((await (await app.request('/api/usage')).json() as Record<string, any>)['claude']).toMatchObject({ counting: true })
     expect(performance.now() - t0).toBeLessThan(5000)
+  })
+})
+
+describe("the timeline on /api/usage (#693, Home's card)", () => {
+  it('adds a timeline for each range, with its bucket size and count', async () => {
+    const { app } = rig()
+    for (const [range, bucketMs, count] of [['24h', 300_000, 288], ['7d', 1_800_000, 336], ['30d', 7_200_000, 360]] as const) {
+      const res = await app.request(`/api/usage?range=${range}`)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      const body = await res.json() as Record<string, any>
+      const t = body['timeline']
+      expect(t.bucketMs).toBe(bucketMs)
+      expect(t.projects.garden.in.length).toBe(count)
+      expect(t.projects.garden.out.length).toBe(count)
+      const span = { '24h': 86_400_000, '7d': 604_800_000, '30d': 2_592_000_000 }[range]
+      expect(Math.abs(t.startMs + span - Date.now())).toBeLessThan(1000)
+    }
+  })
+
+  it("puts the garden chat's tokens under garden, and nothing for the Copilot chat", async () => {
+    const { app } = rig()
+    const t = (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+    expect(t.total).toEqual({ in: 5073, out: 165 })
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
+    expect(sum(t.projects.garden.in)).toBe(5073)
+    expect(sum(t.projects.garden.out)).toBe(165)
+    const all = await (await app.request('/api/chats?all=1')).json() as { chats: Array<Record<string, any>> }
+    const claude = all.chats.filter((c) => c['tool'] === 'claude').map((c) => c['project'])
+    expect(claude).toEqual(['garden'])
+    expect(Object.keys(t.projects)).toEqual(claude)
+  })
+
+  it('answers 400 for any other range, before anything is counted', async () => {
+    const { app, passes } = rig()
+    for (const range of ['1d', '', '24H', '__proto__']) {
+      const res = await app.request(`/api/usage?range=${range}`)
+      expect(res.status, range).toBe(400)
+      expect(await res.json()).toEqual({ ok: false, error: 'expected ?range=24h, 7d or 30d' })
+    }
+    expect(passes()).toBe(0)
+  })
+
+  it('keeps the reply without range exactly as it was', async () => {
+    const { app } = rig()
+    const body = await (await app.request('/api/usage')).json() as Record<string, unknown>
+    expect(Object.keys(body).sort()).toEqual(['claude', 'models'])
   })
 })

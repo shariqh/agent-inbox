@@ -31,7 +31,7 @@ import { buildStamp, readBakedInfo } from './stamp.js'
 import type { BakedInfo, BuildStamp } from './stamp.js'
 import { AGENT_INBOX_VERSION } from './version.js'
 import type { MeshAgents } from './mesh-agents.js'
-import { chatsResponse, createChatIndex } from './chat-index.js'
+import { chatsResponse, claudeProjectOf, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
 import { sharedChatUsageThread } from './chat-usage-thread.js'
 import type { ChatUsageCounter } from './chat-usage.js'
@@ -768,6 +768,12 @@ function etagMatches(requested: string | undefined, etag: string): boolean {
 // Issue #373: how many lingering plans one read of /api/boards/archived/plans
 // may name; public/app.js reads the complete list for more.
 const MAX_LINGERING_PLANS = 50
+// #693: the rolling windows of Home's card and the bucket each is counted in (a Map, so `__proto__` is no key)
+const USAGE_RANGES = new Map([
+  ['24h', { ms: 86_400_000, bucketMs: 300_000 }],
+  ['7d', { ms: 604_800_000, bucketMs: 1_800_000 }],
+  ['30d', { ms: 2_592_000_000, bucketMs: 7_200_000 }],
+])
 const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -1360,15 +1366,22 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   })
 
   // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the
-  // model servers' runs from their run records. Read-only; it waits for a counting pass like ?usage=1.
+  // model servers' runs from their run records. Read-only; it waits for a counting pass like ?usage=1. With ?range=
+  // (24h, 7d or 30d, rolling back from now) the reply also carries Home's card's token timeline; any other range is
+  // refused before anything is counted.
   app.get('/api/usage', async (c) => {
     c.header('Cache-Control', 'no-store')
+    const requested = c.req.query('range')
+    const range = requested === undefined ? undefined : USAGE_RANGES.get(requested)
+    if (requested !== undefined && !range) return c.json({ ok: false, error: 'expected ?range=24h, 7d or 30d' }, 400)
     await passBriefly()
     const at = Date.now()
     const midnight = new Date(at)
     midnight.setHours(0, 0, 0, 0)
     midnight.setDate(midnight.getDate() - 6)
-    return c.json({ claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } })
+    const body = { claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
+    if (!range) return c.json(body)
+    return c.json({ ...body, timeline: await usage.timeline(at - range.ms, at, range.bucketMs, claudeProjectOf(chats.read().chats)) })
   })
 
   // #586 phase 2: one Copilot chat and the launch that holds it, read fresh. Main reads it before it continues a

@@ -1,4 +1,4 @@
-import type { AttentionBoard, AttentionEntry, AttentionItem, AttentionRow, ClosedProjects, LiveSessionIds } from './attention.js'
+import type { AttentionBoard, AttentionEntry, AttentionItem, AttentionRow, ClosedProjects, LiveSessionIds, Viewer } from './attention.js'
 
 export interface RelayItem extends AttentionItem {
   title?: string
@@ -46,6 +46,7 @@ export function buildRelay(
   nowMs: number,
   liveSessionIds: LiveSessionIds,
   closedProjects?: ClosedProjects,
+  viewer?: Viewer,
 ): {
   human: RelayEntry[]
   agent: RelayEntry[]

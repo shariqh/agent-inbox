@@ -1,10 +1,12 @@
-import type { AttentionBoard, AttentionEntry, AttentionItem, LiveSessionIds } from './attention.js'
+import type { AttentionBoard, AttentionEntry, AttentionItem, LiveSessionIds, Viewer } from './attention.js'
 
 export interface RowOption { label: string; detail?: string; recommended?: boolean }
 
 export interface RowItem {
   id: string
   project: string
+  /** #701: the person whose ask it is; null or absent is the owner's */
+  person?: string | null
   stream?: string
   agent?: string
   kind?: string
@@ -79,6 +81,8 @@ export type Entry =
 export interface RowModel {
   kind: 'item' | 'row'
   id: string
+  /** shared project: whose card or step it is, a person id; null is the hub's owner */
+  person: string | null
   project: string
   projectLabel: string
   stream: string
@@ -169,6 +173,7 @@ export function needsYouEntries(
   nowMs: number,
   liveSessionIds: LiveSessionIds,
   extra?: AttentionEntry[],
+  viewer?: Viewer,
 ): AttentionEntry[]
 export function staleFoldLabel(n: number): string
 export const SECONDARY_BUDGET: number
@@ -179,4 +184,4 @@ export function handledUndoRefusal(row: RowRow, nowMs: number): string | null
 /** Whether the session that raised this ask runs the answer watcher a stop talks about (Copilot CLI; opencode when a contract was issued for the ask). */
 export function runsAnswerWatcher(ask: { action_agent?: string | null; action_version?: number; watch_issued_at?: string | null; watch_issued_version?: number | null } | null | undefined): boolean
 export function rowPickup(row: RowRow): { pickedUp: boolean; pickedUpAt: string | null; pickedUpBy: string }
-export function repliedEntries(items: RowItem[], nowMs: number, liveSessionIds: Set<string>): Entry[]
+export function repliedEntries(items: RowItem[], nowMs: number, liveSessionIds: Set<string>, viewer?: Viewer): Entry[]

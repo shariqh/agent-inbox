@@ -7,7 +7,9 @@ import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  editOpencodeInstructions,
   opencodeEntry,
+  opencodeInstructionListed,
   opencodeServerState,
   opencodeWriteTarget,
   removeOpencodeServer,
@@ -178,6 +180,102 @@ describe('setOpencodeServer and removeOpencodeServer', () => {
   })
 })
 
+// #718: the file of Agent Inbox's rules for OpenCode, named in the config's `instructions` list
+const RULES = '/h/.config/opencode/agent-inbox-instructions.md'
+const ADD = { path: RULES, add: true }
+const DROP = { path: RULES, add: false }
+
+describe('the instructions entry (#718)', () => {
+  it.each(SHAPES)('%s: set with the entry, then remove with it, gives the exact bytes back', (_name, text) => {
+    const path = file()
+    writeFileSync(path, text)
+
+    expect(setOpencodeServer(path, ENTRY, undefined, ADD)).toBe(true)
+    expect(opencodeInstructionListed(path, RULES)).toBe(true)
+    expect(opencodeServerState(path)).toBe('present')
+
+    expect(removeOpencodeServer(path, undefined, DROP)).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe(text)
+  })
+
+  it.each(SHAPES)('%s: the entry alone, added then dropped, gives the exact bytes back', (_name, text) => {
+    const path = file()
+    writeFileSync(path, text)
+
+    expect(editOpencodeInstructions(path, ADD)).toBe(true)
+    expect(opencodeInstructionListed(path, RULES)).toBe(true)
+    expect(editOpencodeInstructions(path, ADD)).toBe(false)
+
+    expect(editOpencodeInstructions(path, DROP)).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe(text)
+    expect(editOpencodeInstructions(path, DROP)).toBe(false)
+  })
+
+  it('appends to the person\'s own list once, keeping their entries, their order and their comments', () => {
+    const path = file('opencode.jsonc')
+    const text = '{\n  "instructions": [\n    "CONTRIBUTING.md", // mine\n    "~/rules/*.md"\n  ],\n  "model": "a"\n}\n'
+    writeFileSync(path, text)
+
+    expect(setOpencodeServer(path, ENTRY, undefined, ADD)).toBe(true)
+    expect(setOpencodeServer(path, ENTRY, undefined, ADD)).toBe(false)
+
+    const after = readFileSync(path, 'utf8')
+    expect(after).toContain('"CONTRIBUTING.md", // mine\n    "~/rules/*.md",\n    "/h/.config/opencode/agent-inbox-instructions.md"\n  ],')
+    expect(removeOpencodeServer(path, undefined, DROP)).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe(text)
+  })
+
+  it('adds to a list on one line on that line, and fills an empty list', () => {
+    const inline = file()
+    writeFileSync(inline, '{"instructions": ["a.md", "b.md"]}\n')
+    editOpencodeInstructions(inline, ADD)
+    expect(readFileSync(inline, 'utf8')).toBe(`{"instructions": ["a.md", "b.md", "${RULES}"]}\n`)
+    editOpencodeInstructions(inline, DROP)
+    expect(readFileSync(inline, 'utf8')).toBe('{"instructions": ["a.md", "b.md"]}\n')
+    writeFileSync(inline, `{"instructions": ["${RULES}", "a.md", /* c */ "${RULES}"]}\n`)
+    editOpencodeInstructions(inline, DROP)
+    expect(readFileSync(inline, 'utf8')).toBe('{"instructions": ["a.md" /* c */ ]}\n')
+
+    const empty = file()
+    writeFileSync(empty, '{"instructions": []}\n')
+    editOpencodeInstructions(empty, ADD)
+    expect(readFileSync(empty, 'utf8')).toBe(`{"instructions": ["${RULES}"]}\n`)
+    // a list the entry leaves empty goes with it
+    editOpencodeInstructions(empty, DROP)
+    expect(JSON.parse(readFileSync(empty, 'utf8'))).toEqual({})
+  })
+
+  it('drops only its own entry, every copy of it, and keeps a list that still has others', () => {
+    const path = file()
+    writeFileSync(path, JSON.stringify({ instructions: [RULES, 'a.md', RULES, `${RULES}.bak`] }, null, 2))
+
+    expect(editOpencodeInstructions(path, DROP)).toBe(true)
+
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ instructions: ['a.md', `${RULES}.bak`] })
+  })
+
+  it('creates a plain file with $schema and the entry when there is none', () => {
+    const path = join(scratchDir('ai-opencode-write-'), 'opencode.json')
+    expect(editOpencodeInstructions(path, ADD)).toBe(true)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ $schema: 'https://opencode.ai/config.json', instructions: [RULES] })
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(editOpencodeInstructions(join(dirname(path), 'absent.json'), DROP)).toBe(false)
+    expect(existsSync(join(dirname(path), 'absent.json'))).toBe(false)
+  })
+
+  it.each([
+    ['instructions that are not a list', '{"instructions": "a.md"}', 'has an instructions that is not a list'],
+    ['two instructions keys', '{"instructions": [], "instructions": ["a.md"]}', 'has "instructions" more than once'],
+  ])('refuses %s, changing nothing', (_name, text, words) => {
+    const path = file()
+    writeFileSync(path, text)
+    for (const act of [() => setOpencodeServer(path, ENTRY, undefined, ADD), () => editOpencodeInstructions(path, DROP), () => opencodeInstructionListed(path, RULES)]) {
+      expect(act).toThrow(`${path} ${words}`)
+    }
+    expect(readFileSync(path, 'utf8')).toBe(text)
+  })
+})
+
 describe('opencodeWriteTarget', () => {
   const home = (): string => scratchDir('ai-opencode-home-')
 
@@ -260,6 +358,24 @@ describe('the command line', () => {
     expect(JSON.parse(cli(['show', '--node', '/n/node', '--entry', '/e/x.js']).out)).toEqual({ mcp: { servers: { 'agent-inbox': { type: 'local', command: ['/n/node', '/e/x.js'], codemode: false, protocol: 'legacy' } } } })
     expect(cli(['remove', '--file', target]).status).toBe(0)
     expect(cli(['state', '--file', target]).status).toBe(0)
+  })
+
+  it('lists, adds and drops the instructions entry (#718), with or without the server', () => {
+    const h = scratchDir('ai-opencode-cli-')
+    const target = join(h, 'opencode.json')
+    const rules = join(h, 'agent-inbox-instructions.md')
+
+    expect(cli(['listed', '--file', target, '--path', rules]).status).toBe(0)
+    expect(cli(['set', '--file', target, '--node', '/n/node', '--entry', '/e/x.js', '--add-instruction', rules]).status).toBe(0)
+    expect(cli(['listed', '--file', target, '--path', rules]).status).toBe(10)
+    expect(cli(['instructions', '--file', target, '--drop-instruction', rules]).status).toBe(0)
+    expect(cli(['listed', '--file', target, '--path', rules]).status).toBe(0)
+    expect(cli(['state', '--file', target]).status).toBe(10)
+    expect(cli(['instructions', '--file', target, '--add-instruction', rules]).status).toBe(0)
+    expect(cli(['remove', '--file', target, '--drop-instruction', rules]).status).toBe(0)
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ $schema: 'https://opencode.ai/config.json' })
+    expect(cli(['instructions', '--file', target]).status).toBe(2)
+    expect(cli(['instructions', '--file', target, '--add-instruction', rules, '--drop-instruction', rules]).status).toBe(2)
   })
 
   it('exits 1 with one fixed-word line for a refusal, and 2 for a usage error', () => {

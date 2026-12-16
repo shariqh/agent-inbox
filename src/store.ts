@@ -6862,6 +6862,11 @@ export function getJoinedProject(db: Database.Database, project: string): Joined
   return (db.prepare(`SELECT project, hub, hub_label, hub_project, joined_at FROM joined_projects WHERE project = ?`).get(project) as JoinedProjectRow | undefined) ?? null
 }
 
+/** The joins made under pairing `pairing`, by project. */
+export function listJoinedProjects(db: Database.Database, pairing: string): Array<{ project: string; hub: string; hub_project: string }> {
+  return db.prepare(`SELECT project, hub, hub_project FROM joined_projects WHERE pairing = ? ORDER BY project`).all(pairing) as Array<{ project: string; hub: string; hub_project: string }>
+}
+
 /**
  * Drops the join of one project, the joins of pairing `pairing` to hub `hub`, or those of `pairing` to any hub
  * but `except` (every hub when null), and closes their open asks, in one transaction; the number of joins dropped.

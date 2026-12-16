@@ -2,7 +2,7 @@
 // the bar's segments (public/lanes.js), the sections and a plan's form
 // (public/boards.js).
 import { describe, expect, it } from 'vitest'
-import { planBarLabel, planSegments, planStepStates } from '../public/lanes.js'
+import { planBar, planBarLabel, planSegments, planStepStates } from '../public/lanes.js'
 import type { StepState } from '../public/lanes.js'
 import { STALL_MS, planForm, planSections } from '../public/boards.js'
 import { pinOrder } from '../public/poll.js'
@@ -167,5 +167,57 @@ describe('planForm', () => {
         expect(planForm({ choice: undefined, section, kept })).toBe(collapsed)
       }
     }
+  })
+})
+
+// #701 task 4.3, fix round 1: a plan reads for one reader, as Home and the badge do. A blocked step
+// another person sees to is "waiting on <name>", outside Needs you, and stays answerable.
+describe('whose steps need the reader (#701, task 4.3)', () => {
+  const FRIEND = 'p_0123456789abcdef'
+  const OWNER = { guest: false, self: null, agents: [] as string[] }
+  const GUEST = { guest: true, self: FRIEND, agents: ['alpha'] }
+  const shared = () => plan('s', [row('done'), ask(), ask({ person: FRIEND }), ask({ person: FRIEND, action_owner: 'approval' }), row('tracked')],
+    { progress: { done: 1, partial: 0, countable: 5 } })
+
+  it('the owner\'s steps need the owner; the friend\'s wait on the friend', () => {
+    const { states, counts, waitingOn } = planStepStates(shared(), NOW, OWNER)
+    expect(states).toEqual(['done', 'needs', 'others', 'others', 'todo'])
+    expect(counts).toEqual({ done: 1, progress: 0, needs: 1, todo: 1, others: 2 })
+    expect(waitingOn).toEqual([FRIEND])
+    expect(planBar(shared(), NOW, OWNER).segments).toEqual({ done: 1, partial: 0, waiting: 1, others: 2, todo: 1 })
+  })
+
+  it('on a guest page with its agents on, its own steps need it and the owner\'s wait on the owner', () => {
+    const { states, waitingOn } = planStepStates(shared(), NOW, GUEST)
+    expect(states).toEqual(['done', 'others', 'needs', 'needs', 'todo'])
+    expect(waitingOn).toEqual([null])
+  })
+
+  it('says whom the others wait on', () => {
+    expect(planBarLabel({ done: 1, progress: 0, needs: 1, todo: 1, others: 2 }, ['Friend'])).toBe('1 of 5 steps done, 1 needs you, 2 waiting on Friend')
+    expect(planBarLabel({ done: 0, progress: 0, needs: 0, todo: 0, others: 1 }, [])).toBe('0 of 1 steps done, 1 waiting on someone else')
+  })
+
+  it('a plan waiting only on another person is not in Needs you; one with the reader\'s own step is', () => {
+    const theirs = plan('t', [ask({ person: FRIEND })])
+    const mine = plan('m', [ask(), ask({ person: FRIEND })])
+    const sections = planSections([theirs, mine], { nowMs: NOW, viewer: OWNER })
+    expect(sectionOf(sections, 't')).toBe('moving')
+    expect(sectionOf(sections, 'm')).toBe('needs')
+  })
+
+  // the pin: on owner-only data every bar, state, label and section is what it was with no reader
+  it('on owner-only data, with the owner as reader, everything is byte-identical to no reader', () => {
+    const plans = [
+      plan('a', [row('done'), row('na'), row('partial'), ask(), row('tracked'), ask({ annotation: 'yes' }), ask({ pinned_at: ago(1000) })]),
+      old('b', [row('tracked')]), plan('c', [ask({ action_owner: 'approval' })], { status: 'archived' }), old('d', [ask({ handled_at: ago(1000) })]),
+    ]
+    for (const p of plans) {
+      expect(JSON.stringify(planStepStates(p, NOW, OWNER)), p.id).toBe(JSON.stringify(planStepStates(p, NOW)))
+      expect(JSON.stringify(planBar(p, NOW, OWNER)), p.id).toBe(JSON.stringify(planBar(p, NOW)))
+      const { counts } = planStepStates(p, NOW, OWNER)
+      expect(planBarLabel(counts, []), p.id).toBe(planBarLabel(planStepStates(p, NOW).counts))
+    }
+    expect(JSON.stringify(planSections(plans, { nowMs: NOW, viewer: OWNER }))).toBe(JSON.stringify(planSections(plans, { nowMs: NOW })))
   })
 })

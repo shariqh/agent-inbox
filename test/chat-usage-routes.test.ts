@@ -1,0 +1,134 @@
+// #693 release 1: the two routes that count tokens, GET /api/chats?usage=1 and GET /api/usage, and the plain
+// GET /api/chats, which Resume and the launch controller also read and which never counts.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { request } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createChatIndex } from '../src/chat-index.js'
+import { createChatUsage } from '../src/chat-usage.js'
+import type { ChatUsageCounter } from '../src/chat-usage.js'
+import { openDb } from '../src/store.js'
+import { createViewer } from '../src/viewer.js'
+import { startLocalViewer } from '../src/viewer-network.js'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+afterEach(() => removeScratchDirs())
+
+const A = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const C = '2a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+const put = (path: string, text: string) => {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text)
+}
+const asst = (id: string, u: [number, number, number, number], at = new Date().toISOString()) => JSON.stringify({
+  type: 'assistant', timestamp: at, isSidechain: false,
+  message: { id, role: 'assistant', model: 'claude-x', content: [{ type: 'text', text: 'SECRET reply' }], usage: { input_tokens: u[0], cache_creation_input_tokens: u[1], cache_read_input_tokens: u[2], output_tokens: u[3] } },
+}) + '\n'
+
+function rig() {
+  const h = scratchDir('usage-routes-')
+  const cwd = join(h, 'garden')
+  mkdirSync(cwd)
+  put(join(h, '.claude', 'projects', '-garden', `${A}.jsonl`),
+    JSON.stringify({ type: 'user', cwd, entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: 'SECRET prompt' } }) + '\n' +
+    asst('msg_A', [10, 2000, 0, 5]) + asst('msg_B', [3, 100, 2010, 40]))
+  put(join(h, '.claude', 'projects', '-garden', A, 'subagents', 'agent-x.jsonl'), asst('msg_C', [50, 900, 0, 120]))
+  put(join(h, '.copilot', 'session-state', C, 'workspace.yaml'), `id: ${C}\ncwd: ${cwd}\nname: Garden chat\nuser_named: true\nclient_name: github/cli\n`)
+  put(join(h, '.copilot', 'session-state', C, 'events.jsonl'), '{}\n')
+  const counter = createChatUsage({ home: h })
+  let passes = 0
+  const chatUsage: ChatUsageCounter = { ...counter, pass: () => { passes++; return counter.pass() } }
+  const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+    agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage,
+  })
+  return { h, app, counter, passes: () => passes }
+}
+
+describe('the usage routes (#693)', () => {
+  it('a plain /api/chats never counts: no pass, no transcript byte read by the counter', async () => {
+    const { app, counter, passes } = rig()
+    for (const url of ['/api/chats', '/api/chats?all=1']) {
+      const res = await app.request(url)
+      expect(res.status).toBe(200)
+      const body = await res.json() as { chats: Array<Record<string, unknown>> }
+      // a scratch home is a temp folder, so its chats show with ?all=1 only
+      expect(body.chats.length).toBe(url.endsWith('all=1') ? 2 : 0)
+      for (const chat of body.chats) expect(chat).not.toHaveProperty('usage')
+    }
+    expect(passes()).toBe(0)
+    expect(counter.work()).toEqual({ passes: 0, filesRead: 0, bytesRead: 0 })
+  })
+
+  it('?usage=1 counts once and gives each Claude Code chat its tokens; a Copilot chat has none yet', async () => {
+    const { app, counter } = rig()
+    const res = await app.request('/api/chats?all=1&usage=1')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.json() as { chats: Array<Record<string, any>> }
+    const claude = body.chats.find((c) => c['tool'] === 'claude')!
+    const copilot = body.chats.find((c) => c['tool'] === 'copilot')!
+    expect(claude['usage']).toMatchObject({ state: 'counted', in: 5073, out: 165, input: 63, cacheWrite: 3000, cacheRead: 2010, subagentsIn: 950, subagentsOut: 120 })
+    expect(copilot).not.toHaveProperty('usage')
+    expect(counter.work().passes).toBe(1)
+    expect(JSON.stringify(body)).not.toMatch(/SECRET|msg_/)
+    expect((await app.request('/api/chats?usage=yes')).status).toBe(400)
+    expect((await app.request('/api/chats?usage=0')).status).toBe(400)
+  })
+
+  it('/api/usage sums the day windows and says the model servers are off without the mesh', async () => {
+    const { app } = rig()
+    const res = await app.request('/api/usage')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    const body = await res.json() as Record<string, any>
+    expect(body['claude']).toMatchObject({ today: { in: 5073, out: 165 }, week: { in: 5073, out: 165 }, chats: 1, counting: false, uncounted: 0 })
+    expect(typeof body['claude']['readAt']).toBe('string')
+    expect(body['models']).toMatchObject({ on: false })
+    expect(JSON.stringify(body)).not.toMatch(/SECRET|msg_|garden/)
+  })
+
+  it('stays behind the local boundary: a foreign Host or a hostile Origin is refused before anything is counted', async () => {
+    const { app, counter } = rig()
+    const server = startLocalViewer(app, 0)
+    if (!server.listening) await once(server, 'listening')
+    const { port } = server.address() as AddressInfo
+    const send = (path: string, headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port, path, headers }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)) })
+      req.on('error', reject)
+      req.end()
+    })
+    try {
+      for (const path of ['/api/usage', '/api/chats?usage=1']) {
+        for (const headers of <Array<Record<string, string>>>[
+          { host: `inbox.attacker.example:${port}` },
+          { host: `127.0.0.1:${port}`, origin: 'https://attacker.example', 'sec-fetch-site': 'cross-site' },
+          { host: `127.0.0.1:${port}`, origin: 'null', 'sec-fetch-site': 'cross-site' },
+        ]) expect(await send(path, headers), `${path} ${JSON.stringify(headers)}`).toBe(403)
+      }
+      expect(counter.work().passes).toBe(0)
+      expect(await send('/api/usage', { host: `127.0.0.1:${port}` })).toBe(200)
+      expect(counter.work().passes).toBe(1)
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+    }
+  })
+
+  it('never holds the list back for a whole pass: a stuck counter answers within the wait, with counting (A4)', async () => {
+    const { h } = rig()
+    const stuck: ChatUsageCounter = {
+      pass: () => new Promise(() => {}),
+      chat: () => null,
+      summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0, readAt: null }),
+      work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
+      counts: () => { throw new Error('not used') },
+    }
+    const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+      agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage: stuck,
+    })
+    const t0 = performance.now()
+    const body = await (await app.request('/api/chats?all=1&usage=1')).json() as { chats: Array<Record<string, any>> }
+    expect(body.chats.find((c) => c['tool'] === 'claude')!['usage']).toEqual({ state: 'counting' })
+    expect((await (await app.request('/api/usage')).json() as Record<string, any>)['claude']).toMatchObject({ counting: true })
+    expect(performance.now() - t0).toBeLessThan(5000)
+  })
+})

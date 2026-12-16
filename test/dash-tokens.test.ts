@@ -371,6 +371,36 @@ describe('public/dash-tokens.js (#693)', () => {
       expect(place(bar(60), 300)).toEqual({ left: 100, top: 30 })
     })
 
+    describe('with a lane\'s own name and tail above the track (the phone card)', () => {
+      // the name and tail share a line directly over the track
+      const row = { left: 100, right: 500, top: 128, bottom: 146, width: 400, height: 18 }
+      const placeAvoiding = (b: ReturnType<typeof bar>, avoid = [row], t = tip) => tipPlacement({ bar: b, card, tip: t, pointerX: 300, avoid })
+
+      it('goes below the track when above would cover them', () => {
+        expect(placeAvoiding(bar(150))).toEqual({ left: 100, top: 120 })
+      })
+
+      it('stays above when it clears them', () => {
+        expect(placeAvoiding(bar(150), [{ ...row, top: 90, bottom: 108 }])).toEqual({ left: 100, top: 64 })
+      })
+
+      it('looks only at a name or tail the tip would cross sideways', () => {
+        expect(placeAvoiding(bar(150), [{ ...row, left: 250, right: 320, width: 70 }]).top).toBe(120)
+        expect(placeAvoiding(bar(150), [{ ...row, left: 100, right: 150, width: 50 }]).top).toBe(64)
+        expect(placeAvoiding(bar(150), [{ ...row, left: 420, right: 470, width: 50 }]).top).toBe(64)
+      })
+
+      it('ignores a rectangle with no size', () => {
+        expect(placeAvoiding(bar(150), [{ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }]).top).toBe(64)
+      })
+
+      it('stays inside the card when below would run past its bottom', () => {
+        const low = tipPlacement({ bar: bar(385), card, tip, pointerX: 300, avoid: [{ ...row, top: 363, bottom: 381 }] })
+        expect(low.top + tip.height).toBeLessThanOrEqual(card.height)
+        expect(low.top).toBe(card.height - tip.height)
+      })
+    })
+
     it('never covers the bar', () => {
       for (const top of [60, 150, 300]) for (const pointerX of [105, 300, 480]) {
         const b = bar(top)

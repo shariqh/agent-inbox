@@ -480,6 +480,48 @@ describe('the block tooltip', () => {
     expect(tip().textContent).toContain('tokens (')
   })
 
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
+
+  it('measures the tip with no left set, so one near the right edge is not squeezed narrow', async () => {
+    await boot()
+    const bar = bars('garden')[0]!
+    enter(bar)
+    const measured: string[] = []
+    const realRect = tip().getBoundingClientRect.bind(tip())
+    tip().getBoundingClientRect = () => { measured.push(tip().style.left); return realRect() }
+    tip().style.left = '640px'
+    bar.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 700 }))
+    expect(measured).toEqual(['0px'])
+  })
+
+  it("keeps the tip off its own lane's name and tail when they sit over the track, below the track instead and inside the card", async () => {
+    await boot({ body: () => timelineBody({ projects: BLOCK_TOKENS }) })
+    const bar = bars('garden')[0]!
+    const card = document.querySelector<HTMLElement>('.dashboard-activity')!
+    const nameRow = lane('garden').querySelector('.dash-ribbon-name')!
+    const tailRow = lane('garden').querySelector('.dash-ribbon-tail')!
+    const rects = new Map<Element, DOMRect>([
+      [card, rect(0, 0, 360, 400)], [nameRow, rect(10, 120, 200, 16)], [tailRow, rect(240, 120, 110, 16)], [bar, rect(20, 140, 120, 14)], [tip(), rect(0, 0, 150, 26)],
+    ])
+    const stub = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) { return rects.get(this) ?? rect(0, 0, 0, 0) })
+    try {
+      enter(bar)
+      // above the track would be 108 to 134, over the name and tail row at 120 to 136
+      expect(tip().style.top).toBe('160px')
+      expect(Number.parseInt(tip().style.left, 10)).toBeGreaterThanOrEqual(8)
+      expect(Number.parseInt(tip().style.left, 10) + 150).toBeLessThanOrEqual(360)
+      // a lane whose name and tail are beside the track keeps the tip above
+      rects.set(nameRow, rect(10, 140, 100, 14))
+      rects.set(tailRow, rect(250, 140, 100, 14))
+      rects.set(bar, rect(120, 140, 120, 14))
+      enter(bar)
+      expect(tip().style.top).toBe('108px')
+    } finally {
+      stub.mockRestore()
+    }
+  })
+
   it("keeps blocks out of the tab order and drops the browser's own tooltip", async () => {
     await boot()
     const all = [...document.querySelectorAll('.dash-ribbon-bar')]

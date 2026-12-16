@@ -3797,8 +3797,13 @@ function blockTipText(bar) {
 function placeBlockTip() {
   const { tip, bar, x } = blockTipState
   const card = tip.parentElement.getBoundingClientRect()
+  // measured from the left edge, where the card's width is the room it has: left from the last place would squeeze it
+  tip.style.left = '0px'
   const size = tip.getBoundingClientRect()
-  const { left, top } = tipPlacement({ bar: bar.getBoundingClientRect(), card, tip: { width: size.width, height: size.height }, pointerX: x })
+  // on a narrow card the lane's name and tail sit over the track; the tip must not cover them
+  const lane = bar.closest('.dash-ribbon-lane')
+  const avoid = ['.dash-ribbon-name', '.dash-ribbon-tail'].map((part) => lane?.querySelector(part)?.getBoundingClientRect()).filter(Boolean)
+  const { left, top } = tipPlacement({ bar: bar.getBoundingClientRect(), card, tip: { width: size.width, height: size.height }, pointerX: x, avoid })
   tip.style.left = `${Math.round(left)}px`
   tip.style.top = `${Math.round(top)}px`
 }

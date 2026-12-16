@@ -44,4 +44,4 @@ export function toolsLine(input: { byTool: Map<Tool | string, number> | undefine
 export function laneTail(workMs: number, figure: Figure | null | undefined): string
 export function laneSentence(input: { project: string; workMs: number; chats: number; tools: Map<Tool | string, number> | undefined; figure: Figure | null | undefined }): string
 export function blockTip(input: { from: string; to: string; ms: number; figure: Figure | null | undefined; tools: Map<Tool | string, number> | undefined }): string
-export function tipPlacement(input: { bar: Rect; card: Rect; tip: Pick<Rect, 'width' | 'height'>; pointerX: number; gap?: number; inset?: number }): { left: number; top: number }
+export function tipPlacement(input: { bar: Rect; card: Rect; tip: Pick<Rect, 'width' | 'height'>; pointerX: number; gap?: number; inset?: number; avoid?: readonly Rect[] }): { left: number; top: number }

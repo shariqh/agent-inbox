@@ -251,10 +251,19 @@ export function blockTip({ from, to, ms, figure, tools }) {
   return `${head} · ${tokenWords(figure)}`
 }
 
-/** Where a tooltip goes in the card's coordinates: centred on the pointer inside the card, above the bar or else below it. */
-export function tipPlacement({ bar, card, tip, pointerX, gap = 6, inset = 8 }) {
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+/**
+ * Where a tooltip goes in the card's coordinates: centred on the pointer inside the card, above the bar or else below it.
+ * `avoid` are rectangles (the lane's own name and tail, which sit over the track on a narrow card) the tip must not cover:
+ * above would, so it goes below, and never past the card's bottom.
+ */
+export function tipPlacement({ bar, card, tip, pointerX, gap = 6, inset = 8, avoid = [] }) {
   const widest = card.width - tip.width - inset
   const left = Math.max(inset, Math.min(pointerX - card.left - tip.width / 2, widest))
   const above = bar.top - card.top - gap - tip.height
-  return { left, top: above >= 0 ? above : bar.bottom - card.top + gap }
+  const aboveRect = { left: card.left + left, right: card.left + left + tip.width, top: card.top + above, bottom: card.top + above + tip.height }
+  const covers = avoid.some((rect) => rect.width > 0 && rect.height > 0 && overlaps(aboveRect, rect))
+  if (above >= 0 && !covers) return { left, top: above }
+  return { left, top: Math.min(bar.bottom - card.top + gap, Math.max(0, card.height - tip.height)) }
 }

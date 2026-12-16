@@ -43,12 +43,18 @@ function literalTexts(name: string, source: string): string[] {
   return texts
 }
 
+// the element text inside markup held in a string: `<button>Check now</button>` draws "Check now"
+function markupTexts(texts: string[]): string[] {
+  return texts.flatMap((text) => [...text.matchAll(/>([^<>]+)</g)].map((match) => match[1]!))
+}
+
 // the text a label can be drawn from: string literals of the scripts, element text of the page; never comments
 function drawnTexts(): string[] {
   // not the generated pages themselves: they hold every label in quotes and would vouch for themselves
   const scripts = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
   scripts.push(join(root, 'electron', 'help-menu.cjs'))
   const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => literalTexts(file, readFileSync(file, 'utf8')))
+  texts.push(...markupTexts(texts))
   const html = readFileSync(join(root, 'public', 'index.html'), 'utf8')
   for (const match of html.matchAll(/>([^<>]+)</g)) texts.push(match[1]!)
   return texts
@@ -140,6 +146,17 @@ describe('guide pages', () => {
 
   it('guideLabels lists the text of every bold span', () => {
     expect(guideLabels('Press **Check now** or **Cancel**, not *this*.')).toEqual(['Check now', 'Cancel'])
+  })
+
+  it('counts element text in markup held in a script string, and never a comment', () => {
+    const drawn = (source: string) => {
+      const literals = literalTexts('x.js', source)
+      return [...literals, ...markupTexts(literals)]
+    }
+    expect(labelDrawn('Check now', drawn('el.innerHTML = `<button>Check now</button>`'))).toBe(true)
+    expect(labelDrawn('Check now', drawn("el.innerHTML = '<p>Wait</p><button> Check now </button>'"))).toBe(true)
+    expect(labelDrawn('Check now', drawn('// el.innerHTML = `<button>Check now</button>`'))).toBe(false)
+    expect(labelDrawn('Check', drawn('el.innerHTML = `<button>Check now</button>`'))).toBe(false)
   })
 
   it('the agents page sends a missed wake to logs that exist', () => {

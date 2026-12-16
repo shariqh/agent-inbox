@@ -208,7 +208,9 @@ prose. Do this **proactively**, without being asked:
 - **`board_advance({ title, label, board_version, expected_revision, ...fresh action })`** — atomically archive
   the prior step and reuse the same row for the next human action.
 - **`board_get({ title? })`** — read a board back, **including the human's per-row notes**.
-  Call it when you (re)start work on a tracked effort, and before updating a board. You do
+  Call it when you (re)start work on a tracked effort, and before updating a board you have not
+  written in this session: every `board_upsert`, `board_row` and `board_advance` returns the new `board_version` and row revision, so you can
+  chain your own edits without reading again. You do
   not need it to HEAR from them — `pending()` delivers their notes — so prefer the titled
   form; the title-less one summarises every board in the project at once.
   **Reads do not return `context`.** The human's `annotation` always comes back in full, but

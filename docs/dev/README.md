@@ -257,9 +257,10 @@ a guess.
 | `whoami` | Report the current inferred scope |
 | `guide` | Read Agent Inbox’s own guide pages, read-only, to tell the person which Settings path turns something on |
 
-The recommended agent behavior is defined in
-[`docs/reporting-snippet.md`](../reporting-snippet.md). The installer adds that
-contract plus the host-specific appendix under [`docs/instructions/`](../instructions/).
+The recommended agent behavior is defined in three parts. The installer adds a short
+always-loaded core ([`docs/reporting-snippet.md`](../reporting-snippet.md)), the host's own
+wake section ([`docs/instructions/`](../instructions/)), and the on-demand `agent-inbox` skill
+([`docs/skills/agent-inbox/`](../skills/agent-inbox/)) that holds the how-to.
 
 Item responses and annotations carry a monotonic `response_revision`. After handling a response,
 call `resolve` with `expected_response_revision` from that exact `pending` item or

@@ -1,8 +1,8 @@
 // src/shape.ts — payload shaping for the MCP READ tools (issue #42).
 //
-// WHAT THIS IS FOR. `context` is written FOR THE HUMAN: docs/reporting-snippet.md
-// tells agents it renders as a collapsed dropdown, so length there is free — and
-// agents write generously, correctly. Then every agent that READS a board pays
+// WHAT THIS IS FOR. `context` is written FOR THE HUMAN: the agent-inbox skill
+// (docs/skills/agent-inbox/SKILL.md) tells agents it renders collapsed, so length
+// there is free — and agents write generously, correctly. Then every agent that READS a board pays
 // for it. Measured against the live db: `board_get()` with no title cost ~11,500
 // tokens in one project, ~7,050 of which was the `context` field alone, and #37's
 // at-least-once row delivery re-shipped a blocked row's full context on EVERY

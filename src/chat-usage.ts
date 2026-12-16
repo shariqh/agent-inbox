@@ -57,6 +57,8 @@ export type ChatUsage =
   | ({ state: 'counted'; readAt: string } & ChatTokens)
   | { state: 'counting' }
   | { state: 'uncounted' }
+  /** Copilot only (#693 release 2): read to its end with no shutdown yet, so its tokens come when the chat ends */
+  | { state: 'pending' }
 
 export interface UsageSpan { in: number; out: number }
 

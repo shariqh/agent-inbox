@@ -33,10 +33,11 @@ import { buildStamp, readBakedInfo } from './stamp.js'
 import type { BakedInfo, BuildStamp } from './stamp.js'
 import { AGENT_INBOX_VERSION } from './version.js'
 import type { MeshAgents } from './mesh-agents.js'
-import { chatsResponse, claudeProjectOf, createChatIndex } from './chat-index.js'
+import { chatsResponse, claudeProjectOf, copilotProjectOf, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
 import { sharedChatUsageThread } from './chat-usage-thread.js'
-import type { ChatUsageCounter, UsageTimeline } from './chat-usage.js'
+import type { ChatUsage, ChatUsageCounter, UsageTimeline, UsageTimelineProject } from './chat-usage.js'
+import type { ToolTimeline } from './copilot-usage.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
@@ -970,14 +971,32 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // #693: the timeline's project map is one scan of the chat index. It is reused while the projects folder is unchanged
   // (no transcript added or removed) for at most a minute, the index's own origin cache; a scan that was cut short is not kept.
   const PROJECT_MAP_MS = 60_000
-  let projectMap: { stamp: string; at: number; map: Map<string, string> } | null = null
-  const timelineProjects = (at: number): Map<string, string> => {
+  type ProjectMaps = { claude: Map<string, string>; copilot: Map<string, string> }
+  let projectMap: { stamp: string; at: number; map: ProjectMaps } | null = null
+  const timelineProjects = (at: number): ProjectMaps => {
     const stamp = chats.claudeStamp?.()
     if (stamp !== undefined && projectMap && projectMap.stamp === stamp && at - projectMap.at < PROJECT_MAP_MS) return projectMap.map
     const read = chats.read()
-    const map = claudeProjectOf(read.chats)
+    // #693 release 2: Copilot's chats from the same read; a chat new since then waits for the next read (a minute at most)
+    const map = { claude: claudeProjectOf(read.chats), copilot: copilotProjectOf(read.chats) }
     projectMap = stamp === undefined || read.truncated ? null : { stamp, at, map }
     return map
+  }
+  // #693 release 2: OpenCode's part comes keyed by the folder each session ran in; each folder is named as the index
+  // names a chat's (a stand-in index without the helper names it by the folder alone), `unknown` is left out, and two
+  // folders of one project (a worktree) add up
+  const opencodeProjects = (part: ToolTimeline): ToolTimeline => {
+    const projects = new Map<string, UsageTimelineProject>()
+    for (const [folder, p] of Object.entries(part.projects)) {
+      const name = chats.projectOfFolder ? chats.projectOfFolder(folder) : basename(folder) || 'unknown'
+      if (name === 'unknown') continue
+      const into = projects.get(name)
+      if (!into) { projects.set(name, { in: [...p.in], out: [...p.out], uncounted: p.uncounted }); continue }
+      p.in.forEach((v, k) => { into.in[k] = (into.in[k] ?? 0) + v })
+      p.out.forEach((v, k) => { into.out[k] = (into.out[k] ?? 0) + v })
+      into.uncounted += p.uncounted
+    }
+    return { ...part, projects: Object.fromEntries(projects) }
   }
   // Jump to session (#586): a live chat's session card. An MCP server records the process that started it as its
   // presence row's host, and that process is the one whose session file or lock makes the chat live. Of that host's
@@ -1372,14 +1391,25 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     c.header('Cache-Control', 'no-store')
     const body = chatsResponse(chats.read(), { all: all === '1', claudeDays: chats.claudeDays(), sessionFor: chatSession })
     if (withUsage !== '1') return c.json(body)
-    // #693: each Claude Code chat's tokens, "counting" while the counter has not reached it; Copilot's come later.
-    // A chat the counter has no transcript for once nothing is counting (gone since the index read it) carries none.
+    // #693: each Claude Code chat's tokens, "counting" while the counter has not reached it. A chat the counter has no
+    // transcript for once nothing is counting (gone since the index read it) carries none.
+    // Release 2: each Copilot chat's, from its log's shutdowns. A chat still running says "pending" (its tokens come when
+    // it ends), whatever earlier legs it has: a total without the running leg would read as the chat's.
     await passBriefly()
-    const counting = usage.summary(Date.now()).counting
+    const at = Date.now()
+    const counting = usage.summary(at).counting
+    const copilotCounting = usage.tools?.(at).copilot.counting ?? false
+    const copilotUsage = (chat: { id: string; live: boolean }): ChatUsage | null => {
+      if (!usage.copilotChat) return null
+      const counted = usage.copilotChat(chat.id) ?? (copilotCounting ? { state: 'counting' as const } : null)
+      if (chat.live && counted?.state !== 'uncounted') return { state: 'pending' }
+      return counted
+    }
     return c.json({
       ...body,
       chats: body.chats.map((chat) => {
-        const counted = chat.tool === 'claude' ? usage.chat(chat.id) ?? (counting ? { state: 'counting' as const } : null) : null
+        const counted = chat.tool === 'claude' ? usage.chat(chat.id) ?? (counting ? { state: 'counting' as const } : null)
+          : chat.tool === 'copilot' ? copilotUsage(chat) : null
         return counted ? { ...chat, usage: counted } : chat
       }),
     })
@@ -1399,7 +1429,8 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const midnight = new Date(at)
     midnight.setHours(0, 0, 0, 0)
     midnight.setDate(midnight.getDate() - 6)
-    const body = { claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
+    // #693 release 2: Copilot's and OpenCode's day windows beside Claude Code's (absent from a stand-in counter)
+    const body = { claude: usage.summary(at), ...(usage.tools?.(at) ?? {}), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
     if (!range) return c.json(body)
     // both edges on whole seconds, as the counter keeps a record's time, so a record lands in the bucket its millisecond does
     const end = Math.ceil(at / 1000) * 1000
@@ -1408,9 +1439,10 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const stalled = new Promise<UsageTimeline>((done) => {
       timer = setTimeout(() => done({ startMs: start, bucketMs: range.bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 1 }), opts.usageTimelineWaitMs ?? 10_000)
     })
-    const timeline = await Promise.race([usage.timeline(start, end, range.bucketMs, timelineProjects(at)), stalled])
+    const maps = timelineProjects(at)
+    const timeline = await Promise.race([usage.timeline(start, end, range.bucketMs, maps.claude, maps.copilot), stalled])
     clearTimeout(timer)
-    return c.json({ ...body, timeline })
+    return c.json({ ...body, timeline: timeline.opencode ? { ...timeline, opencode: opencodeProjects(timeline.opencode) } : timeline })
   })
 
   // #586 phase 2: one Copilot chat and the launch that holds it, read fresh. Main reads it before it continues a

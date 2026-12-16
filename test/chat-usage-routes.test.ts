@@ -14,6 +14,7 @@ import { openDb } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
+import { COPILOT_CHAT, copilotChat, opencodeDb } from './usage-tools-fixture.js'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -65,7 +66,7 @@ describe('the usage routes (#693)', () => {
     expect(counter.work()).toEqual({ passes: 0, filesRead: 0, bytesRead: 0 })
   })
 
-  it('?usage=1 counts once and gives each Claude Code chat its tokens; a Copilot chat has none yet', async () => {
+  it('?usage=1 counts once and gives each Claude Code chat its tokens; a Copilot chat with no shutdown yet is pending', async () => {
     const { app, counter } = rig()
     const res = await app.request('/api/chats?all=1&usage=1')
     expect(res.headers.get('cache-control')).toBe('no-store')
@@ -73,7 +74,8 @@ describe('the usage routes (#693)', () => {
     const claude = body.chats.find((c) => c['tool'] === 'claude')!
     const copilot = body.chats.find((c) => c['tool'] === 'copilot')!
     expect(claude['usage']).toMatchObject({ state: 'counted', in: 5073, out: 165, input: 63, cacheWrite: 3000, cacheRead: 2010, subagentsIn: 950, subagentsOut: 120 })
-    expect(copilot).not.toHaveProperty('usage')
+    // #693 release 2: Copilot chats now carry usage; this one's log holds no shutdown, so its tokens come when it ends
+    expect(copilot['usage']).toEqual({ state: 'pending' })
     expect(counter.work().passes).toBe(1)
     expect(JSON.stringify(body)).not.toMatch(/SECRET|msg_/)
     expect((await app.request('/api/chats?usage=yes')).status).toBe(400)
@@ -267,6 +269,64 @@ describe("the timeline on /api/usage (#693, Home's card)", () => {
   it('keeps the reply without range exactly as it was', async () => {
     const { app } = rig()
     const body = await (await app.request('/api/usage')).json() as Record<string, unknown>
-    expect(Object.keys(body).sort()).toEqual(['claude', 'models'])
+    // #693 release 2 adds Copilot's and OpenCode's day windows; still no timeline without a range
+    expect(Object.keys(body).sort()).toEqual(['claude', 'copilot', 'models', 'opencode'])
+  })
+})
+
+describe('Copilot and OpenCode on the usage routes (#693 release 2)', () => {
+  const HOUR = 3_600_000
+  function tools() {
+    const base = rig()
+    const now = Date.now()
+    // the rig's Copilot chat C has a log with no shutdown; this one ended two legs, in the garden folder
+    const garden = join(base.h, 'garden')
+    copilotChat(base.h, COPILOT_CHAT, [[now - 3 * HOUR, 1000, 50], [now - HOUR, 2500, 90]], garden)
+    put(join(base.h, '.copilot', 'session-state', COPILOT_CHAT, 'workspace.yaml'), `id: ${COPILOT_CHAT}\ncwd: ${garden}\nname: Beds\nuser_named: true\nclient_name: github/cli\n`)
+    // OpenCode ran in the garden folder, a worktree of it named after its origin, and an orchard folder
+    const worktree = join(base.h, 'garden-wt')
+    mkdirSync(join(worktree, '.git'), { recursive: true })
+    writeFileSync(join(worktree, '.git', 'config'), '[remote "origin"]\n\turl = https://example.com/owner/garden.git\n')
+    const db = opencodeDb(join(base.h, 'oc', 'opencode.db'), [
+      ['ses_a', garden, now - HOUR, 100, 10, 5, 1000], ['ses_b', worktree, now - HOUR, 20, 2], ['ses_c', join(base.h, 'orchard'), now - 2 * HOUR, 7, 1],
+    ])
+    const counter = createChatUsage({ home: base.h, opencodeDb: db })
+    const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+      agentHome: base.h, setupInfoPath: join(base.h, 'none.json'), chatIndex: createChatIndex({ home: base.h }), chatUsage: counter,
+    })
+    return { ...base, app, counter }
+  }
+
+  it('gives an ended Copilot chat its total, and a live one "pending" whatever its earlier legs', async () => {
+    const { app, h } = tools()
+    const usageOf = async () => {
+      const body = await (await app.request('/api/chats?all=1&usage=1')).json() as { chats: Array<Record<string, any>> }
+      return body.chats.find((c) => c['id'] === COPILOT_CHAT)!['usage']
+    }
+    expect(await usageOf()).toMatchObject({ state: 'counted', in: 2500, out: 90, cacheRead: 0, input: 2500 })
+    writeFileSync(join(h, '.copilot', 'session-state', COPILOT_CHAT, `inuse.${process.pid}.lock`), '')
+    expect(await usageOf()).toEqual({ state: 'pending' })
+  })
+
+  it('/api/usage gives both tools\' day windows beside Claude Code\'s', async () => {
+    const { app } = tools()
+    const body = await (await app.request('/api/usage')).json() as Record<string, any>
+    expect(body['copilot']).toMatchObject({ week: { in: 2500, out: 90 }, chats: 1, counting: false, uncounted: 0 })
+    expect(body['opencode']).toMatchObject({ week: { in: 1127, out: 18 }, chats: 3, counting: false, uncounted: 0 })
+    expect(JSON.stringify(body)).not.toMatch(/SECRET|ses_|garden|orchard/)
+  })
+
+  it('?range= puts Copilot\'s legs under their chat\'s project and OpenCode\'s folders under theirs, a worktree with its repository', async () => {
+    const { app } = tools()
+    const t = (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
+    expect(Object.keys(t.copilot.projects)).toEqual(['garden'])
+    expect(sum(t.copilot.projects.garden.in)).toBe(2500)
+    expect(t.copilot).toMatchObject({ total: { in: 2500, out: 90 }, chats: 1, counting: false, uncounted: 0 })
+    expect(Object.keys(t.opencode.projects).sort()).toEqual(['garden', 'orchard'])
+    expect(sum(t.opencode.projects.garden.in)).toBe(1120)
+    expect(sum(t.opencode.projects.garden.out)).toBe(17)
+    expect(t.opencode.projects.garden.in).toHaveLength(288)
+    expect(JSON.stringify(t)).not.toMatch(/SECRET|ses_|\//)
   })
 })

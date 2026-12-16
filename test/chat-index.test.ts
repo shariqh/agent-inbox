@@ -599,6 +599,17 @@ describe('chat index: project names without spawning git (#586)', () => {
     expect(byId(open(h).read(), id(1)).project).toBe('folder')
   })
 
+  it('names a folder as it names a chat in it, and names nothing that is not an absolute clean path (#693 release 2)', () => {
+    const h = home()
+    const repo = widget(h)
+    mkdirSync(join(repo, 'src'))
+    const index = open(h)
+    expect(index.projectOfFolder!(join(repo, 'src'))).toBe('widget')
+    expect(index.projectOfFolder!(repo)).toBe('widget')
+    expect(index.projectOfFolder!(join(h, 'plain-folder'))).toBe('plain-folder')
+    for (const bad of ['relative/garden', '', '/garden\u0007', `/${'x'.repeat(5000)}`]) expect(index.projectOfFolder!(bad), bad).toBe('unknown')
+  })
+
   it('imports only what it may, so it can never run git', () => {
     const src = readFileSync(join(import.meta.dirname, '..', 'src', 'chat-index.ts'), 'utf8')
     const imports = [...src.matchAll(/^import (type )?\{([^}]*)\} from '([^']+)'/gm)].map((m) => `${m[1] ? 'type ' : ''}${m[3]}: ${m[2]!.split(',').map((s) => s.trim()).filter(Boolean).sort().join(',')}`)

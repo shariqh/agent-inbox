@@ -379,6 +379,10 @@ const REQUIRED_DOCS = [
   join('instructions', 'claude-code.md'),
   join('instructions', 'copilot-cli.md'),
   join('instructions', 'opencode.md'),
+  join('skills', 'agent-inbox', 'SKILL.md'),
+  join('skills', 'agent-inbox', 'references', 'claude-code.md'),
+  join('skills', 'agent-inbox', 'references', 'copilot-cli.md'),
+  join('skills', 'agent-inbox', 'references', 'opencode.md'),
 ]
 
 // The allocation-driven check runs 300,000 statements on purpose (#135). It took

@@ -131,6 +131,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const host of ['claude-code.md', 'copilot-cli.md', 'opencode.md']) {
     copy(join(REPO, 'docs', 'instructions', host), join(root, 'docs', 'instructions', host))
   }
+  for (const file of ['SKILL.md', 'references/claude-code.md', 'references/copilot-cli.md', 'references/opencode.md']) {
+    copy(join(REPO, 'docs', 'skills', 'agent-inbox', file), join(root, 'docs', 'skills', 'agent-inbox', file))
+  }
 
   const result = spawnSync(process.execPath, [
     PAYLOAD_CLI,

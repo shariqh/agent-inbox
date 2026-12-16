@@ -33,7 +33,8 @@ const SCRIPTS = [
   'run-isolated.mjs',
 ]
 // What install-agents.sh renders into the instruction files, for a runtime it runs from.
-const INSTRUCTION_DOCS = ['reporting-snippet.md', 'instructions/claude-code.md', 'instructions/copilot-cli.md', 'instructions/opencode.md']
+const INSTRUCTION_DOCS = ['reporting-snippet.md', 'instructions/claude-code.md', 'instructions/copilot-cli.md', 'instructions/opencode.md',
+  'skills/agent-inbox/SKILL.md', 'skills/agent-inbox/references/claude-code.md', 'skills/agent-inbox/references/copilot-cli.md', 'skills/agent-inbox/references/opencode.md']
 
 export interface HooksHome {
   home: string

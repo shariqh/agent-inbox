@@ -29,6 +29,7 @@ import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, namesChannel,
 import { GUIDE_INPUT, GUIDE_INSTRUCTION, GUIDE_TOOL_DESCRIPTION, guideList, guideRead } from './guide.js'
 import { joinedProject, recordSharedAsk, seeSharedAnswers, sharedAsk } from './shared-local.js'
 import { callShared, SHARED_ASK_KEY } from './shared-client.js'
+import { boardAdvanceDescription, boardGetSchema, boardRowDescription, boardUpsertDescription, flagDescription, HOST_TOOL_TEXT, hostToolText, pendingDescription, statusDescription } from './tool-text.js'
 
 // The 5-minute liveness tick, hoisted OUT of its setInterval callback on purpose
 // (#45). This is the line the two-stamp distinction rests on — it moves
@@ -65,10 +66,15 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // they were. If an SDK upgrade removes `_oninitialize`, this falls back to
   // declaring both to everyone, which a client that does not know them ignores;
   // test/mcp.integration.test.ts fails on that, so it cannot happen silently.
+  // #638: the same handler gives the tools the client's own text (useHostText, below the
+  // tools). They are registered with the Copilot and OpenCode text, so a client this handler
+  // never sees keeps the watch launch steps, as every client had them before.
+  const LAUNCH_TEXT = HOST_TOOL_TEXT.copilot
   const sdkInitialize = (server.server as unknown as { _oninitialize?: (r: InitializeRequest) => Promise<InitializeResult> })._oninitialize
   if (typeof sdkInitialize === 'function') {
     server.server.setRequestHandler(InitializeRequestSchema, async (request) => {
       const result = await sdkInitialize.call(server.server, request)
+      useHostText(wakeHost(inferAgent(request.params.clientInfo.name)))
       if (isClaude(request.params.clientInfo.name)) return result
       const { instructions: _instructions, capabilities, ...rest } = result
       const { [CHANNEL_CAPABILITY]: _channel, ...experimental } = capabilities.experimental ?? {}
@@ -318,7 +324,6 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     action_version: row.action_version,
     ...askWatch(host, row.id, { rowActionVersion: row.action_version, project, ask }),
   })
-  const boardWatchDescription = ' Copilot and OpenCode: a new blocked action returns a host-owned watch (or watches for a full board). Immediately launch each returned shell_command as the specified detached background task (OpenCode: the shell tool with background true); the MCP server never launches it. On completion follow on_completion, then acknowledge the response with a status change and outcome. Routine edits do not start another watch; use board_get({title, watch:true}) to re-arm after a timeout or session restart, and each re-arm of an unchanged ask waits longer. If the watcher says the human asked you to stop waiting, do not re-arm it.'
 
   // Issue #412 (driven sessions §4.2, mesh §10.3): `@sessions` and `@mesh` hold
   // a driver's approval alerts and the mesh's asks. No agent reads or writes
@@ -459,11 +464,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     }
   }
 
-  server.registerTool(
+  const flagTool = server.registerTool(
     'flag',
     {
-      description:
-        'Raise an item for the human. Use kind="question" whenever you are about to STOP and WAIT on the human — a decision, a missing credential, an ambiguity you cannot resolve, or a recommendation / next step you are ending your turn on ("recommend X — go?", "want me to ...?", "say the word"). ONE ASK, ONE SURFACE: if an existing board row already represents this same dependency, set that row to blocked instead and DO NOT create a question item; use a question item only when no existing board row owns the ask. The test is not whether you are mid-conversation; it is whether your next move depends on their answer — such a moment left only in chat is invisible, so flag it. kind="note" = a non-blocking assumption/caveat/workaround; kind="done" = a finished milestone, used sparingly. If next_step is a real action for the human (review this, try that), the item is a HAND-OFF: it goes to their Needs you until they acknowledge it, so use it whenever you hand work back. A next_step that STARTS WITH "No action" (or is "None", "N/A", "Nothing" or "FYI") is an announcement and is kept as a finished milestone: write exactly "No action" for one. A question must carry: title = the ask, detail = one-sentence TL;DR, next_step = ONE concrete human action, action_owner = decision (they choose) | task (they do it) | approval (they approve and the agent acts), impact = why it matters now, and optional next_after = what immediately follows. decision/approval requires 2-4 options (recommendation first); task must omit options. Put all history, reasoning, files, PRs and links in collapsed context. Copilot and OpenCode question responses include a `watch` launch contract: immediately run its `shell_command` as a detached background task (OpenCode: the shell tool with background true) using the returned values; on completion call pending() as its on_completion says. A timeout is not an answer: re-run the same command, which waits longer each time; if the human asked you to stop waiting, do not re-arm. One question, two channels: if the human answers in chat, record it with answer. project/stream/agent are inferred automatically.',
+      description: flagDescription(LAUNCH_TEXT),
       inputSchema: TOOL_SCHEMAS.flag,
     },
     async (args, extra) => {
@@ -531,7 +535,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'request',
     {
       description:
-        `Track what the human asked THIS session to do, so nothing they hand you is lost. One request is one piece of work they asked for. With the Claude Code hooks, every prompt they submit opens an UNFILED request, and the hook names its id. File each one as soon as you know what it is: action "file" with as:"new" and a short title for new work, as:"part_of" with parent (an open request's id) when it adds to work in hand, or as:"reply" when it asks for no new work (an answer, a yes, a question about what you just did); a reply is never shown. Use action "open" with a title for work they asked for where no hook opened a request, such as an Inbox message you take on. Keep their view current with action "update" and a one-line note at real progress, not at every step. When the work ends, action "close" with a one-line outcome: state "done" (the default) or "dropped" (say why). Work finished in the same turn it was asked needs only this one call: close the unfiled request with a title and an outcome. Set review:true with next_step when they should look at or try the result: it goes to their Needs you until they acknowledge it, and that IS the hand-off, so do not also flag a milestone for it. A done outcome shows in their Just landed and in Find. An id is the full id or its first 8 characters. status says what phase you are in now; request says what was asked and where it stands. A subagent never files, updates or closes a request: it reports to its parent, which does. pending() returns this session's unfiled and open requests in requests, and the reviews they acknowledged since your last poll in requests_acknowledged, once. Returns {ok:true, request:{id, short, state, title, note}} or {ok:false, reason}: not_found, ambiguous_id, not_unfiled (filed already; its state is returned), not_open, parent_not_open, title_required, next_step_required, too_many_open.`,
+        `Track what the human asked THIS session to do, so nothing they hand you is lost. One request is one piece of work they asked for. File each one as soon as you know what it is: action "file" with as:"new" and a short title for new work, as:"part_of" with parent (an open request's id) when it adds to work in hand, or as:"reply" when it asks for no new work (an answer, a yes, a question about what you just did); a reply is never shown. Use action "open" with a title for work they asked for where no hook opened a request, such as an Inbox message you take on. Keep their view current with action "update" and a one-line note at real progress, not at every step. When the work ends, action "close" with a one-line outcome: state "done" (the default) or "dropped" (say why). Work finished in the same turn it was asked needs only this one call: close the unfiled request with a title and an outcome. Set review:true with next_step when they should look at or try the result: it goes to their Needs you until they acknowledge it, and that IS the hand-off, so do not also flag a milestone for it. A done outcome shows in their Just landed and in Find. An id is the full id or its first 8 characters. status says what phase you are in now; request says what was asked and where it stands. A subagent never files, updates or closes a request: it reports to its parent, which does. pending() returns this session's unfiled and open requests in requests, and the reviews they acknowledged since your last poll in requests_acknowledged, once.`,
       inputSchema: {
         action: z.enum(['file', 'open', 'update', 'close']),
         id: z.string().min(1).optional().describe('The request: its full id or its first 8 characters. Needed by file, update and close.'),
@@ -585,11 +589,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  server.registerTool(
+  const pendingTool = server.registerTool(
     'pending',
     {
-      description:
-        'Poll for human responses in this project — the ONE polling call. Returns {items, rows, messages}. Items include open questions plus unpicked annotations on open notes/milestones. Informational feedback (including a clear: empty annotation with annotated_at) normally leaves this queue after pickup; it does not create human attention or auto-resolve the item. Use pending({item_id:id}) to re-read one current open item even after pickup, including its response_revision; this targeted read returns no board rows or messages. Pickup means handed to a reader, not acted on by the intended session, and informational feedback has no new automatic host-wake guarantee. Questions reappear until resolve; blocked rows until status changes. Read reply_kind/annotation_kind: answer = act normally; clarify = rewrite the ask; decline = cancel and record an outcome. handled_at means the human completed their task; snoozed_until means they deferred it; pinned_at means they set it aside with no time: keep the ask open and do not re-ask; an answer still arrives through pending(). When the item itself is complete, resolve with outcome and expected_response_revision from the exact response handled; move a board row out of blocked with outcome, or use board_advance for its next human step. Changed snapshots are withheld rather than handing over superseded words. messages are the human’s instructions to THIS session (never another’s), oldest first, re-delivered on every poll until you call ack_message({id, outcome}): act on each as if typed in your terminal, then ack it. A subagent returns messages verbatim to its parent and never acts on or acks them. Copilot and OpenCode: with no message waiting, the reply may carry message_watch; the top-level agent launches its shell_command as the specified detached background task (OpenCode: the shell tool with background true) before ending its turn, so a later message wakes the session, and follows its on_completion. It is omitted while one runs. The default reply is lean: ids, titles, the human’s words, revision tokens and each row’s status, note and next step, and none of the agent’s own detail, options or context; full:true or item_id returns the whole item. Human text is never trimmed. Agent context is handed over once per SERVER PROCESS, recoverable with pending({full:true}), pending({item_id:id,full:true}), or board_get({title, full:true}); context_chars counts UTF-16 code units.',
+      description: pendingDescription(LAUNCH_TEXT),
       inputSchema: TOOL_SCHEMAS.pending,
     },
     async (args, extra) => {
@@ -688,11 +691,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  server.registerTool(
+  const statusTool = server.registerTool(
     'status',
     {
-      description:
-        'Ephemeral "what am I doing right now" for the human\'s Agents view — NOT for what was asked (use request) or for plans (use boards) or attention (use flag). Call at meaningful PHASE changes only, not every step: starting a long effort, entering a new phase, fanning out subagents, wrapping up. children is a full-replace list of the subagents you are running ({name, doing, state?}) — resend the current set whenever it changes; the human sees them listed on your card. Times are stamped server-side; never call this just because time passed. Call with done:true when the effort ends — your card reverts to idle presence; for Copilot and OpenCode it may return message_watch, which you launch as pending() describes. Your session stays listed for as long as it is running, but the CLAIM decays: after ~30 minutes with no MCP calls from you at all, "doing" reverts to open on its own. The exception is waiting on workers: while your last status call lists a child that is not finished (a child with no state counts as running; done, finished, merged, passed, shipped, resolved, closed, skipped, cancelled, failed and stopped do not), the claim holds for at most 3 hours after that call instead. Mark finished children done, or send done:true, so the hold ends; a status call that lists no running child ends it too. You do not need to keep it alive — just say what you are doing at your next real phase change, and it re-asserts instantly.',
+      description: statusDescription(LAUNCH_TEXT),
       inputSchema: {
         doing: z.string().min(1).optional().describe('A short, recognizable task name in plain language, such as "Fixing missed Inbox replies". Report actual work, not a PR hash or a review transcript.'),
         detail: z.string().optional().describe('One sentence about the current step or what remains. This is a self-reported update, not automatic tracking of every agent.'),
@@ -766,11 +768,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  server.registerTool(
+  const boardUpsertTool = server.registerTool(
     'board_upsert',
     {
-      description:
-        'Create or refresh a tracking board. Idempotent by title; rows match stable labels and omitted ROWS are deleted. The result carries the new board_version and each row’s revision, so your next edit needs no board_get. Every existing board MUST carry board_version and every existing row MUST carry its current revision from board_get/pending; stale snapshots abort the whole write. blocked means waiting on the HUMAN and is itself the ask — ONE ASK, ONE SURFACE, never a duplicate question item. Every blocked row requires note (TL;DR), next_step, action_owner and impact; decision/approval requires 2-4 options, task omits options. A failing test, missing build, another PR or long job is partial/tracked, never blocked. context is collapsed background. Omitted agent fields preserve stored values; context:"", next_step:"" and options:[] clear deliberately. Routine re-sends never erase the human annotation or handled_at ("I did my part"). When acknowledging a response, move the row out of blocked and include outcome; when another human step follows, use board_advance. issue pins the plan to a GitHub issue, outranking its PR and branch issue; rows[].issue links a row. rows[].waits_on names the other rows of this plan a row waits on (omitted keeps, [] clears). ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
+      description: boardUpsertDescription(LAUNCH_TEXT),
       inputSchema: TOOL_SCHEMAS.board_upsert,
     },
     async (args, extra) => {
@@ -791,11 +792,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  server.registerTool(
+  const boardRowTool = server.registerTool(
     'board_row',
     {
-      description:
-        'Update or add ONE board row by stable label. The result carries the new board_version and this row’s revision, so your next edit needs no board_get. Existing rows require expected_revision from board_get/pending; a stale revision is refused. Omitted fields preserve the current value. blocked means the row needs the HUMAN and nobody else; it requires note, next_step, action_owner and impact. decision/approval requires 2-4 options; task omits options. The row is the ask — ONE ASK, ONE SURFACE, never a duplicate question item. A failing test, missing build or another PR is partial/tracked, not blocked. After pending delivers answer/clarify/decline/handled_at, either move the row out of blocked with outcome or use board_advance for the next human step. A nonblocked→blocked transition is a NEW request and archives the prior action. issue links the row to a GitHub issue; waits_on names the other rows of this plan it waits on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
+      description: boardRowDescription(LAUNCH_TEXT),
       inputSchema: TOOL_SCHEMAS.board_row,
     },
     async (args, extra) => {
@@ -814,11 +814,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  server.registerTool(
+  const boardAdvanceTool = server.registerTool(
     'board_advance',
     {
-      description:
-        'Advance an existing board row into its NEXT human action without changing its stable label. The result carries the new board_version and row revision, so your next edit needs no board_get. Use this after the human answered/declined/requested clarification and more human work remains. It atomically archives the prior step (including their response and pickup state), clears the old response/snooze/outcome, increments action_version, and installs a fresh blocked action. board_version and expected_revision are required so a sibling agent cannot overwrite newer board, human or agent state. action_owner=task must omit options; decision/approval requires 2-4 options. The row keeps its GitHub issue link and waits_on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
+      description: boardAdvanceDescription(LAUNCH_TEXT),
       inputSchema: TOOL_SCHEMAS.board_advance,
     },
     async (args, extra) => {
@@ -854,7 +853,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     },
   )
 
-  server.registerTool(
+  const boardGetTool = server.registerTool(
     'board_get',
     {
       description:
@@ -902,6 +901,20 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       return textResult({ ...result, ...(watches ? { watches } : {}), ...(pushed ? { woken: 'pushed' } : {}) })
     },
   )
+
+  // #638 — the client's own tool text, set from the initialize handler above once the client has
+  // named itself, and before it is answered, so the first tools/list already carries it. The fields
+  // are set directly: update() would send tools/list_changed in the middle of the handshake.
+  function useHostText(host: WakeHost | null): void {
+    const text = hostToolText(host)
+    flagTool.description = flagDescription(text)
+    pendingTool.description = pendingDescription(text)
+    statusTool.description = statusDescription(text)
+    boardUpsertTool.description = boardUpsertDescription(text)
+    boardRowTool.description = boardRowDescription(text)
+    boardAdvanceTool.description = boardAdvanceDescription(text)
+    boardGetTool.inputSchema = boardGetSchema(text)
+  }
 
   return server
 }

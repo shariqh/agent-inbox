@@ -965,14 +965,17 @@ describe('opencode watch contracts (#704)', () => {
     })
   })
 
-  it('board_get({watch}) still needs a title, and says Copilot or OpenCode', async () => {
+  it('board_get({watch}) still needs a title; a Claude Code client is not offered watch, and one it sends is ignored (#638)', async () => {
     await withClients(['opencode', 'claude-code'], async (_db, [oc, claude]) => {
       const noTitle = await oc!.call('board_get', { watch: true })
       expect(noTitle.isError).toBe(true)
       expect(noTitle.body).toContain('watch requires a board title and a Copilot or OpenCode client')
-      const refused = await claude!.call('board_get', { title: 'Release', watch: true })
-      expect(refused.isError).toBe(true)
-      expect(refused.body).toContain('watch requires a board title and a Copilot or OpenCode client')
+      const ignored = await claude!.call('board_get', { title: 'Release', watch: true })
+      expect(ignored.isError).toBe(false)
+      expect(JSON.parse(ignored.body)).toEqual({ found: false })
+      const summary = await claude!.call('board_get', { watch: true })
+      expect(summary.isError).toBe(false)
+      expect(JSON.parse(summary.body)).not.toHaveProperty('watches')
     })
   })
 

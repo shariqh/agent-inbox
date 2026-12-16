@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -52,6 +53,12 @@ export function copyRequiredTree(repoRoot, stageRoot) {
   }
   mkdirSync(join(stageRoot, 'docs'), { recursive: true })
   cpSync(join(repoRoot, 'docs', 'reporting-snippet.md'), join(stageRoot, 'docs', 'reporting-snippet.md'))
+  const instructions = join(repoRoot, 'docs', 'instructions')
+  if (!existsSync(instructions)) throw new ThinAppBuildError(`missing required package input: ${instructions}`)
+  mkdirSync(join(stageRoot, 'docs', 'instructions'), { recursive: true })
+  for (const name of readdirSync(instructions)) {
+    if (name.endsWith('.md')) cpSync(join(instructions, name), join(stageRoot, 'docs', 'instructions', name))
+  }
   cpSync(join(repoRoot, 'package.json'), join(stageRoot, 'package.json'))
   cpSync(join(repoRoot, 'package-lock.json'), join(stageRoot, 'package-lock.json'))
   copyAgentInboxLicense(repoRoot, join(stageRoot, 'LICENSE.agent-inbox'))

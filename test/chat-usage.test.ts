@@ -2,7 +2,7 @@
 import { appendFileSync, mkdirSync, renameSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createChatUsage } from '../src/chat-usage.js'
+import { createChatUsage, eachFirstSeen, Recent, TIMELINE_MAX_BUCKETS } from '../src/chat-usage.js'
 import type { ChatUsageLimits } from '../src/chat-usage.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -340,5 +340,360 @@ describe('chat usage counter (#693)', () => {
     await full(c)
     expect(ids.map((id) => c.chat(id)?.state ?? null)).toEqual([null, null, null, 'counted', 'counted', 'counted'])
     expect(c.summary(NOW).uncounted).toBe(3)
+  })
+})
+
+describe('the timeline (#693, Home\'s card)', () => {
+  const MIN = 60_000
+  const DAY = 24 * HOUR
+  const P = (pairs: Array<[string, string]>) => new Map(pairs)
+  const touch = (path: string, at: number) => utimesSync(path, new Date(at), new Date(at))
+
+  it('puts one chat\'s records in their buckets, and each project\'s total is its buckets\' sum', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('m1', [10, 0, 0, 5], { at: NOW - 2 * HOUR }) + asst('m2', [20, 0, 0, 7], { at: NOW - 2 * HOUR + 4 * MIN }) + asst('m3', [1, 2, 3, 4], { at: NOW - 10 * MIN }))
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, 5 * MIN, P([[S, 'garden']]))
+    expect(t).toMatchObject({ startMs: NOW - 24 * HOUR, bucketMs: 300000, chats: 1, counting: false, uncounted: 0, total: { in: 36, out: 16 } })
+    const g = t.projects.garden!
+    expect(g.in).toHaveLength(288)
+    expect(g.out).toHaveLength(288)
+    const first = (22 * HOUR) / (5 * MIN)
+    expect(g.in[first]).toBe(30)
+    expect(g.out[first]).toBe(12)
+    expect(g.in[286]).toBe(6)
+    expect(g.out[286]).toBe(4)
+    g.in.forEach((v, i) => { if (i !== first && i !== 286) expect(v, `in ${i}`).toBe(0) })
+    g.out.forEach((v, i) => { if (i !== first && i !== 286) expect(v, `out ${i}`).toBe(0) })
+    expect(g.in.reduce((a, b) => a + b, 0)).toBe(t.total.in)
+    expect(g.out.reduce((a, b) => a + b, 0)).toBe(t.total.out)
+  })
+
+  it('counts a message id in two chats once (a /branch copy)', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'garden']]))
+    expect(t.total).toEqual({ in: 5073, out: 165 })
+    expect(t.total).toEqual(c.summary(NOW).today)
+  })
+
+  it('takes a record at the window\'s start and leaves one at its end', async () => {
+    const h = scratchDir('usage-')
+    const start = NOW - 2 * HOUR
+    main(h, S, asst('a', [1, 0, 0, 1], { at: start }) + asst('b', [10, 0, 0, 10], { at: NOW - 1 }) + asst('c', [100, 0, 0, 100], { at: NOW }) + asst('d', [1000, 0, 0, 1000], { at: start - 1 }))
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(start, NOW, HOUR, P([[S, 'garden']]))
+    expect(t.projects.garden!.in).toEqual([1, 10])
+    expect(t.projects.garden!.out).toEqual([1, 10])
+    expect(t.total).toEqual({ in: 11, out: 11 })
+  })
+
+  it('equals Find\'s 7-day window over the same window', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    main(h, '2a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', asst('old', [7, 0, 0, 9], { at: NOW - 3 * DAY }))
+    const c = counter(h)
+    await full(c)
+    const midnight = new Date(NOW)
+    midnight.setHours(0, 0, 0, 0)
+    midnight.setDate(midnight.getDate() - 6)
+    const ids = [S, B, '2a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d']
+    const t = await c.timeline(midnight.getTime(), NOW, 30 * MIN, P(ids.map((id) => [id, 'garden'])))
+    expect(t.total).toEqual(c.summary(NOW).week)
+    expect(t.total).toEqual({ in: 5080, out: 174 })
+  })
+
+  it('says counting while a chat changed in the window is not counted yet, and not for an older one', async () => {
+    for (const [age, counting] of [[10 * HOUR, true], [30 * HOUR, false]] as const) {
+      const h = scratchDir('usage-')
+      touch(main(h, B, asst('msg_X', [1, 0, 0, 1]) + user('z'.repeat(4000))), NOW - age)
+      touch(main(h, S, asst('msg_A', [10, 0, 0, 5]) + user('z'.repeat(4000))), NOW)
+      const c = counter(h, { passBytes: 3000, sliceBytes: 1000 })
+      await c.pass()
+      expect(c.chat(B)).toEqual({ state: 'counting' })
+      const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'garden']]))
+      expect(t.counting, String(age)).toBe(counting)
+    }
+  })
+
+  it('says counting before the first pass has finished', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    expect((await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([]))).counting).toBe(true)
+    await full(c)
+    expect((await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([]))).counting).toBe(false)
+  })
+
+  it('adds a not-counted chat to uncounted, its project\'s included, and to no bucket', async () => {
+    const h = scratchDir('usage-')
+    touch(main(h, S, asst('msg_A', [10, 0, 0, 5]) + JSON.stringify({ type: 'assistant', message: { id: 'msg_B', usage: { input_tokens: 4 } } }) + '\n'), NOW - HOUR)
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'kitchen']]))
+    expect(t).toMatchObject({ uncounted: 1, chats: 0, total: { in: 0, out: 0 } })
+    expect(t.projects.kitchen!.uncounted).toBe(1)
+    expect(t.projects.kitchen!.in.every((v) => v === 0)).toBe(true)
+    expect(t.projects.kitchen!.out.every((v) => v === 0)).toBe(true)
+    // changed before the window: not in its range
+    touch(join(h, '.claude', 'projects', SLUG, `${S}.jsonl`), NOW - 3 * DAY)
+    await full(c)
+    expect((await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'kitchen']]))).uncounted).toBe(0)
+  })
+
+  it('names only the projects that have a record in the window, or a chat that could not be counted', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('m1', [10, 0, 0, 5], { at: NOW - 2 * HOUR }))
+    main(h, B, asst('m2', [20, 0, 0, 7], { at: NOW - 5 * DAY }))
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'orchard']]))
+    expect(Object.keys(t.projects)).toEqual(['garden'])
+    expect(t.chats).toBe(1)
+    const wide = await c.timeline(NOW - 7 * DAY, NOW, HOUR, P([[S, 'garden'], [B, 'orchard']]))
+    expect(Object.keys(wide.projects).sort()).toEqual(['garden', 'orchard'])
+  })
+
+  it('counts the transcripts a listing cap left out in uncounted, as the day windows do', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('msg_1', [1, 0, 0, 1], { at: NOW - HOUR }))
+    main(h, B, asst('msg_2', [1, 0, 0, 1], { at: NOW - HOUR }))
+    utimesSync(join(h, '.claude', 'projects', SLUG, `${S}.jsonl`), new Date(NOW - 2 * HOUR), new Date(NOW - 2 * HOUR))
+    const c = counter(h, { claudeFiles: 1 })
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[B, 'garden']]))
+    expect(t.uncounted).toBe(1)
+    expect(t.uncounted).toBe(c.summary(NOW).uncounted)
+    expect(t.chats).toBe(1)
+  })
+
+  it('keeps a 20-day-old record and not a 32-day-old one (31 days kept)', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('a', [5, 0, 0, 6], { at: NOW - 20 * DAY }) + asst('b', [50, 0, 0, 60], { at: NOW - 32 * DAY }))
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(NOW - 40 * DAY, NOW, DAY, P([[S, 'orchard']]))
+    const o = t.projects.orchard!
+    expect(o.in[20]).toBe(5)
+    expect(o.in[8]).toBe(0)
+    expect(t.total).toEqual({ in: 5, out: 6 })
+    expect(c.chat(S)).toMatchObject({ in: 55, out: 66 })
+  })
+
+  it('skips chats projectOf does not name, and counts projects named __proto__ and constructor as own keys', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    await full(c)
+    const win = [NOW - 24 * HOUR, NOW, HOUR] as const
+    const t = await c.timeline(...win, P([[S, '__proto__']]))
+    expect(Object.hasOwn(t.projects, '__proto__')).toBe(true)
+    expect(Object.getPrototypeOf(t.projects)).toBe(Object.prototype)
+    expect(t.total).toEqual({ in: 5073, out: 165 })
+    const u = await c.timeline(...win, P([[S, 'constructor']]))
+    expect(Object.hasOwn(u.projects, 'constructor')).toBe(true)
+    expect(Object.keys(u.projects)).toEqual(['constructor'])
+  })
+
+  it('refuses a window it cannot bucket', async () => {
+    const h = scratchDir('usage-')
+    const c = counter(h)
+    const m = P([])
+    await expect(c.timeline(NOW - HOUR, NOW, 0, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW - HOUR, NOW, -1, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW, NOW, MIN, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW, NOW - HOUR, MIN, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(Number.NaN, NOW, MIN, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW - HOUR, Number.POSITIVE_INFINITY, MIN, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW - HOUR, NOW, Number.NaN, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW - (TIMELINE_MAX_BUCKETS + 1) * MIN, NOW, MIN, m)).rejects.toBeInstanceOf(RangeError)
+    await expect(c.timeline(NOW - TIMELINE_MAX_BUCKETS * MIN, NOW, MIN, m)).resolves.toMatchObject({ bucketMs: MIN })
+  })
+
+  it('keeps no text and no message id', async () => {
+    const h = scratchDir('usage-')
+    worked(h)
+    const c = counter(h)
+    await full(c)
+    const out = JSON.stringify(await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'garden']])))
+    expect(out).not.toMatch(/SECRET|msg_|claude-x/)
+  })
+})
+
+describe('the dedupe set (#693, memory)', () => {
+  const list = (keys: Array<[number, number, number]>) => ({
+    length: keys.length, hi: Uint32Array.from(keys.map((k) => k[0])), lo: Uint32Array.from(keys.map((k) => k[1])), at: Float64Array.from(keys.map((k) => k[2])),
+    atMs(i: number) { return this.at[i]! },
+  })
+  const naive = (lists: Array<ReturnType<typeof list>>, from: number, to: number) => {
+    const seen = new Set<string>()
+    const out = new Set<string>()
+    lists.forEach((l, li) => {
+      for (let i = 0; i < l.length; i++) {
+        if (l.at[i]! < from || l.at[i]! >= to) continue
+        const key = `${l.hi[i]}:${l.lo[i]}`
+        if (!seen.has(key)) { seen.add(key); out.add(`${li}:${i}`) }
+      }
+    })
+    return out
+  }
+  const run = (lists: Array<ReturnType<typeof list>>, from: number, to: number, maxKeys?: number) => {
+    const firsts = new Set<string>()
+    let visits = 0
+    const stats = eachFirstSeen(lists, from, to, (li, i, isNew) => { visits++; if (isNew) firsts.add(`${li}:${i}`) }, maxKeys)
+    return { firsts, visits, stats }
+  }
+
+  it('names each in-range message once however many passes it takes, and visits every record', () => {
+    let seed = 12345
+    const rnd = (n: number) => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % n
+    const lists = [0, 1, 2].map(() => list(Array.from({ length: 4000 }, () => [1 + rnd(50), 1 + rnd(900), rnd(100)] as [number, number, number])))
+    const want = naive(lists, 10, 80)
+    for (const maxKeys of [undefined, 2000, 300, 24]) {
+      const got = run(lists, 10, 80, maxKeys)
+      expect(got.firsts, String(maxKeys)).toEqual(want)
+      expect(got.visits, String(maxKeys)).toBe(lists.reduce((n, l) => n + [...l.at].filter((a) => a >= 10 && a < 80).length, 0))
+    }
+  })
+
+  it('keeps the set small for a big set of records, by passes, and never overflows on one repeated key', () => {
+    const big = list(Array.from({ length: 200_000 }, (_, i) => [1 + (i >>> 8), 1 + (i & 255), 5] as [number, number, number]))
+    const got = run([big], 0, 10, 20_000)
+    expect(got.firsts.size).toBe(200_000)
+    expect(got.stats.parts).toBeGreaterThan(1)
+    expect(got.stats.slots).toBeLessThanOrEqual(1 << 15)
+    const same = list(Array.from({ length: 50_000 }, () => [7, 9, 5] as [number, number, number]))
+    const one = run([same], 0, 10, 100)
+    expect(one.firsts.size).toBe(1)
+    expect(one.visits).toBe(50_000)
+  })
+
+  it('skips a record whose time is not a number, whatever the pass count', () => {
+    const l = list([[1, 1, 5], [2, 2, Number.NaN], [3, 3, 6], [3, 3, Number.NaN]])
+    for (const maxKeys of [undefined, 1]) {
+      const got = run([l], 0, 10, maxKeys)
+      expect(got.visits, String(maxKeys)).toBe(2)
+      expect([...got.firsts].sort(), String(maxKeys)).toEqual(['0:0', '0:2'])
+    }
+  })
+
+  it('splits by the default pass size so a set stays at 2^19 slots below 780,000 keys, not 2^20', () => {
+    const big = list(Array.from({ length: 790_000 }, (_, i) => [1 + (i >>> 10), 1 + (i & 1023), 5] as [number, number, number]))
+    const got = run([big], 0, 10)
+    expect(got.firsts.size).toBe(790_000)
+    expect(got.stats.slots).toBeLessThanOrEqual(1 << 19)
+  })
+
+  it('answers an empty range', () => {
+    expect(run([list([])], 0, 10).visits).toBe(0)
+    expect(run([list([[1, 1, 50]])], 0, 10).visits).toBe(0)
+  })
+})
+
+describe('what the counter holds (#693, memory)', () => {
+  const MIN = 60_000
+  const P = (pairs: Array<[string, string]>) => new Map(pairs)
+  const midnight = new Date(NOW).setHours(0, 0, 0, 0)
+
+  it('keeps a record in the bucket its millisecond belongs to, at every edge of a 5-minute, 30-minute and 2-hour bucket', async () => {
+    const start = NOW - 24 * HOUR
+    for (const bucketMs of [5 * MIN, 30 * MIN, 2 * HOUR]) {
+      const h = scratchDir('usage-')
+      const times: number[] = []
+      for (const k of [1, 2, 7, 11]) for (const d of [-1000, -999, -1, 0, 1, 400, 999, 1000]) times.push(start + k * bucketMs + d)
+      main(h, S, times.map((at, i) => asst(`m${i}`, [1, 0, 0, 2], { at })).join(''))
+      const c = counter(h)
+      await full(c)
+      const want = new Array<number>(Math.ceil((NOW - start) / bucketMs)).fill(0)
+      for (const at of times) want[Math.floor((at - start) / bucketMs)]!++
+      const t = await c.timeline(start, NOW, bucketMs, P([[S, 'garden']]))
+      expect(t.projects.garden!.in, String(bucketMs)).toEqual(want)
+      expect(t.projects.garden!.out, String(bucketMs)).toEqual(want.map((n) => n * 2))
+    }
+  })
+
+  it('takes the day windows by the same edges: a record a millisecond before midnight is in the week and not today', async () => {
+    const h = scratchDir('usage-')
+    const week = midnight - 6 * 24 * HOUR
+    const at = [midnight - 1, midnight, midnight + 1, week - 1, week, week + 999, week - 999]
+    main(h, S, at.map((t, i) => asst(`m${i}`, [1, 0, 0, 1], { at: t })).join(''))
+    const c = counter(h)
+    await full(c)
+    const s = c.summary(NOW)
+    // today: midnight, midnight + 1; the week adds midnight - 1, week, week + 999
+    expect(s.today).toEqual({ in: 2, out: 2 })
+    expect(s.week).toEqual({ in: 5, out: 5 })
+  })
+
+  it('keeps a count above 2^32 in the chat\'s totals, clamps it in the records, and counts the clamp', async () => {
+    const h = scratchDir('usage-')
+    const big = 4_000_000_000
+    main(h, S, asst('big', [big, big, big, 7], { at: NOW - HOUR }) + asst('small', [1, 2, 3, 4], { at: NOW - HOUR }))
+    const c = counter(h)
+    await full(c)
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 3 * big + 6, out: 11 })
+    expect(c.counts().clamped).toBe(1)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, 24 * HOUR, P([[S, 'garden']]))
+    expect(t.total).toEqual({ in: 0xffffffff + 6, out: 11 })
+  })
+
+  it('counts no clamp for counts that fit, and keeps the largest output count a record can hold whole', async () => {
+    const h = scratchDir('usage-')
+    const most = 0xfffffffe
+    main(h, S, asst('a', [0xfffffffe, 0, 0, 5], { at: NOW - HOUR }) + asst('a', [0xfffffffe, 0, 0, most], { at: NOW - HOUR }))
+    const c = counter(h)
+    await full(c)
+    expect(c.counts().clamped).toBe(0)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, 24 * HOUR, P([[S, 'garden']]))
+    expect(t.total).toEqual({ in: 0xfffffffe, out: most })
+    expect(c.summary(NOW).today).toEqual({ in: 0xfffffffe, out: most })
+  })
+
+  it('holds no spare record slots once a pass is done, and again after a chat grows', async () => {
+    const h = scratchDir('usage-')
+    const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => asst(`m${from + i}`, [1, 0, 0, 1], { at: NOW - HOUR - (from + i) * 1000 })).join('')
+    const path = main(h, S, rows(0, 100))
+    main(h, B, rows(1000, 17))
+    const c = counter(h)
+    await full(c)
+    expect(c.counts().recentSlack).toBe(0)
+    appendFileSync(path, rows(100, 40))
+    await full(c)
+    const k = c.counts()
+    expect(k.recentSlack).toBe(0)
+    expect(k.ids).toBe(157)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'studio']]))
+    expect(t.total).toEqual({ in: 157, out: 157 })
+  })
+
+  it('gives the same records back from the class after its slack is cut, growing in steps that stay linear', () => {
+    const r = new Recent()
+    const n = 300_001
+    for (let i = 0; i < n; i++) {
+      r.push(i + 1, 2 * i + 1, 1_700_000_000_000 + i * 1000 + (i % 1000), i * 3, i)
+      if (i % 50_000 === 0) r.trim()
+    }
+    expect(r.length).toBe(n)
+    r.trim()
+    for (const a of [r.hi, r.lo, r.at, r.tokensIn, r.tokensOut]) expect(a.length).toBe(n)
+    for (const i of [0, 1, 49_999, 50_000, 123_456, n - 1]) {
+      expect([r.hi[i], r.lo[i], r.atMs(i), r.tokensIn[i], r.tokensOut[i]]).toEqual([i + 1, 2 * i + 1, 1_700_000_000_000 + i * 1000, i * 3, i])
+    }
+    r.push(9, 9, 5_000, 1, 1)
+    expect(r.length).toBe(n + 1)
+    expect(r.atMs(n)).toBe(5_000)
+  })
+
+  it('stores a time as whole seconds and answers in milliseconds, to the year 2106', () => {
+    const r = new Recent()
+    const last = 4_294_967_295_000
+    r.push(1, 1, last + 999, 0, 0)
+    r.push(1, 2, 1_999, 0, 0)
+    expect(r.atMs(0)).toBe(last)
+    expect(r.atMs(1)).toBe(1_000)
   })
 })

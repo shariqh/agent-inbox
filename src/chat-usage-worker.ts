@@ -1,11 +1,17 @@
 // VIEWER PROCESS ONLY (#693): the counter's own thread (src/chat-usage-thread.ts starts it). It is given the home
 // folder and limits, reads the transcripts there, and answers each pass with numbers only: every chat's usage, the
-// day windows and the counts. No message text crosses to the viewer's thread.
+// day windows and the counts, and each timeline with its buckets. No message text crosses to the viewer's thread.
 import { parentPort, workerData } from 'node:worker_threads'
 import { createChatUsage } from './chat-usage.js'
+import type { FromUsageThread, ToUsageThread } from './chat-usage-thread.js'
 
 const counter = createChatUsage(workerData as { home: string })
-parentPort!.on('message', async ({ nowMs }: { nowMs: number }) => {
+const reply = (m: FromUsageThread) => parentPort!.postMessage(m)
+parentPort!.on('message', async (m: ToUsageThread) => {
+  if (m.kind === 'timeline') {
+    reply({ kind: 'timeline', seq: m.seq, timeline: await counter.timeline(m.startMs, m.endMs, m.bucketMs, new Map(m.projectOf)) })
+    return
+  }
   const stats = await counter.pass()
-  parentPort!.postMessage({ stats, chats: counter.all(), summary: counter.summary(nowMs), work: counter.work(), counts: counter.counts() })
+  reply({ kind: 'pass', stats, chats: counter.all(), summary: counter.summary(m.nowMs), work: counter.work(), counts: counter.counts() })
 })

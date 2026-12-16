@@ -14,6 +14,7 @@ exports[`the page with no agentInboxDesk (a browser, an older app) > is the loca
   "GET /api/setup",
   "GET /api/shared-location",
   "GET /api/shared-location/files",
+  "GET /api/usage",
   "GET /api/version",
 ]
 `;

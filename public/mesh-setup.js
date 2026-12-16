@@ -10,6 +10,7 @@
 // a page, clears a field, moves focus or starts an operation. One operation runs at a time: while it
 // does every control that would start another is disabled and the pressed one says what is
 // happening. Nothing here is an ask: no state reaches attention, a badge or a count.
+import { guideLink } from './guide-sheet.js'
 
 // the built-ins the Marketplace draws; unslop's rules folder cannot be set from the app yet (D4)
 const OFFERS = new Set(['unslop', 'unslop-code', 'request-post'])
@@ -17,7 +18,7 @@ const MODEL_AGENTS = new Set(['unslop', 'unslop-code'])
 // a page that picks a server and a model: a model agent's, or a made agent's Change server
 const picksModel = (page) => MODEL_AGENTS.has(page.agent) || page.made === true
 const NEEDS = { 'model-server': 'Needs a model server', 'address-and-token': 'Needs an address and a token' }
-const TERMINAL = 'Set up in a terminal for now (docs/unslop.md).'
+const TERMINAL = 'Set up in a terminal for now.'
 const ELSEWHERE = 'Set these up in the app on the Mac that runs your agents.'
 const KEYS = { file: 'key file', command: 'key from a command', env: 'key from a variable', none: 'no key' }
 // the second kind of model server: Claude Code on this Mac, with no address and no key. The bridge
@@ -77,10 +78,12 @@ const COPILOT_CHECKS = {
 // a key the app could not read, by where it comes from. The app runs the command with a short fixed
 // environment, never the shell's: a variable is not there, and a command that needs one gives nothing.
 const KEY_CHECKS = {
-  command: 'The command gave no key. The app runs it without your terminal’s settings (docs/model-servers.md).',
-  env: 'The app cannot see your terminal’s variables, so it cannot read this key (docs/model-servers.md).',
+  command: 'The command gave no key. The app runs it without your terminal’s settings.',
+  env: 'The app cannot see your terminal’s variables, so it cannot read this key.',
   file: 'The key file could not be read: it is missing, empty or not a private file of yours.',
 }
+// the words that end in a link to the guide page that says what to do
+const GUIDED = new Map([[KEY_CHECKS.command, 'agent-cards'], [KEY_CHECKS.env, 'agent-cards']])
 // Add an agent by its card address (add step 2, D4). Card text is untrusted: it is shown only as
 // text inside these quote marks, and nothing else is made from it.
 const LOOPBACK = 'http://127.0.0.1:'
@@ -248,6 +251,14 @@ export function installMeshSetup(deps) {
     return el
   }
   const setText = (el, text) => { if (el.textContent !== text) el.textContent = text }
+  // a check's words, which end in a link to the guide where the words have a page
+  const setWords = (el, text) => {
+    if (el.dataset.words === text) return
+    el.dataset.words = text
+    el.textContent = text
+    const page = GUIDED.get(text)
+    if (page) el.append(' ', guideLink(doc, page))
+  }
   const setHidden = (el, hidden) => { if (el.hidden !== hidden) el.hidden = hidden }
   const setDisabled = (el, disabled) => { if (el.disabled !== disabled) el.disabled = disabled }
   const usable = () => present && availability?.available === true
@@ -382,7 +393,9 @@ export function installMeshSetup(deps) {
     const top = make('span', 'ma-line ma-top')
     top.append(make('span', 'ma-name', name))
     const end = make('span', 'ma-line ma-foot')
-    end.append(button('ms-setup', 'Set up'), make('span', 'ms-terminal', TERMINAL))
+    const terminal = make('span', 'ms-terminal', TERMINAL)
+    terminal.append(' ', guideLink(doc, 'unslop'))
+    end.append(button('ms-setup', 'Set up'), terminal)
     end.querySelector('.ms-setup').setAttribute('aria-label', `Set up ${name}`)
     card.append(top, make('span', 'ma-line ma-description'), make('span', 'ma-line ms-needs'), end)
     el.append(card)
@@ -529,7 +542,7 @@ export function installMeshSetup(deps) {
           : [typeof server.baseUrl === 'string' ? server.baseUrl : '', KEYS[server.key] ?? '', used]
         setText(el.querySelector('.ms-row-facts'), facts.filter(Boolean).join(' · '))
         const note = el.querySelector('.ms-row-note')
-        setText(note, notes.get(name) ?? '')
+        setWords(note, notes.get(name) ?? '')
         setHidden(note, !note.textContent)
         const check = el.querySelector('.ms-check')
         setText(check, label(`check:${name}`, 'Check', 'Checking…'))
@@ -1001,7 +1014,7 @@ export function installMeshSetup(deps) {
     if (copilot && typed.getAttribute('aria-describedby') !== copilotHint.id) typed.setAttribute('aria-describedby', copilotHint.id)
     else if (!copilot && typed.hasAttribute('aria-describedby')) typed.removeAttribute('aria-describedby')
     // why the server could not be asked: beside the typed field, or under a Claude Code server's fixed list
-    setText(why, model.why)
+    setWords(why, model.why)
     setHidden(why, !model.why)
     const choices = model.state === 'asking' ? [['', 'asking the server…']]
       : model.state === 'list' ? [...(model.models.length > 1 ? [['', 'Choose a model']] : []), ...model.models.map((name) => [name, name])]

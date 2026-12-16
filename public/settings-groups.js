@@ -2,7 +2,10 @@
 // the right, one group at a time. The list is one tablist of real buttons: the arrow keys, Home and
 // End move to a group and show it (a group draws at once), and Enter, Space or a click chooses one,
 // which carries aria-selected as the page's own tabs do. The choice is kept in this page's own storage, and Settings opens on it.
-// The caller fills each group's pane; `side` is the place under the list for a closing line.
+// The caller fills each group's pane; `side` is the place under the list for a closing line. Above the
+// panes sits the shown group's heading with the ? that opens its guide page (public/guide-sheet.js).
+import { guideButton } from './guide-sheet.js'
+
 const KEY = 'agent-inbox-settings-group'
 
 export function renderSettingsGroups(host, {
@@ -24,12 +27,19 @@ export function renderSettingsGroups(host, {
   list.setAttribute('aria-orientation', 'vertical')
   side.append(list)
   const panes = make('div', 'settings-panes')
+  const head = make('div', 'settings-head')
+  const heading = make('h2', 'settings-heading')
+  const guide = guideButton(documentRef, groups[0].guide, groups[0].label)
+  head.append(heading, guide)
+  panes.append(head)
   layout.append(side, panes)
   host.append(layout)
 
   const tabs = new Map()
   const sections = new Map()
-  for (const { id, label } of groups) {
+  const named = new Map()
+  for (const { id, label, guide: page } of groups) {
+    named.set(id, { label, page })
     const tab = make('button', 'settings-tab', label)
     tab.type = 'button'
     tab.id = `settings-tab-${id}`
@@ -51,6 +61,10 @@ export function renderSettingsGroups(host, {
   function select(id, { focus = false, keep = true } = {}) {
     if (!tabs.has(id)) return false
     current = id
+    const { label, page } = named.get(id)
+    heading.textContent = label
+    guide.dataset.guide = page
+    guide.setAttribute('aria-label', `Guide: ${label}`)
     for (const [key, tab] of tabs) {
       const on = key === id
       tab.setAttribute('aria-selected', String(on))

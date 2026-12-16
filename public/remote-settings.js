@@ -17,6 +17,7 @@
 // clicked (item 5). A message lasts until what it speaks of changes, and 2 minutes at most (item 10).
 import { agentsWords, codeWords, familyWords, nameWords, reasonFamily, testWords } from '/remote-words.js'
 import { switchRow } from '/settings-rows.js'
+import { guideLink } from '/guide-sheet.js'
 
 const RISK = 'A paired Mac can read everything here and send messages to your sessions, which may act without asking.'
 // #701: someone else's Mac (a guest) sees only the projects the owner picks, and can read and answer there
@@ -400,7 +401,9 @@ export function renderRemoteSettings(host, {
     if ((status.kind !== 'needs' && status.kind !== 'paused') || status.family === 'not_wanted') return null
     const said = words(status.family, v, status.count)
     const box = make('div', 'remote-instruction')
-    box.append(make('p', '', status.kind === 'paused' ? said.paused ?? said.refused : said.refused))
+    const line = make('p', '', status.kind === 'paused' ? said.paused ?? said.refused : said.refused)
+    if (said.guide) line.append(' ', guideLink(documentRef, said.guide))
+    box.append(line)
     if (said.command) {
       const command = said.command === true ? v.command : said.command
       box.append(make('pre', '', command), copyButton('Copy', command, 'copy-command'))
@@ -446,7 +449,9 @@ export function renderRemoteSettings(host, {
       return box
     }
     const said = words(family, v)
-    box.append(make('p', '', `Switching on didn’t work: ${said.was}. ${said.refused}`))
+    const line = make('p', '', `Switching on didn’t work: ${said.was}. ${said.refused}`)
+    if (said.guide) line.append(' ', guideLink(documentRef, said.guide))
+    box.append(line)
     if (said.command) {
       const command = said.command === true ? v.command : said.command
       box.append(make('pre', '', command), copyButton('Copy', command, 'copy-refused-command'))

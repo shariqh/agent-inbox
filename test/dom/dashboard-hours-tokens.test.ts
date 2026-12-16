@@ -1,0 +1,604 @@
+// @vitest-environment jsdom
+// #693: agent time and tokens on Home's activity card. The total, the tools line, each lane's tail and sentence, the read
+// of /api/usage?range= (only when the card shows, counting is on and the reader is the owner) and Settings' switch.
+// The route is answered by a made-up body, except the last test, which runs the real route over a scratch home. Synthetic only.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { createChatUsage } from '../../src/chat-usage.js'
+import { endActivity, insertItem, upsertActivity } from '../../src/store.js'
+import { createViewer } from '../../src/viewer.js'
+import type { ViewerOpts } from '../../src/viewer.js'
+import { blockTip } from '../../public/dash-tokens.js'
+import { formatTokens } from '../../public/usage.js'
+import { scratchDir } from '../scratch.js'
+import { T0, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showInbox, type, useDomTest } from './harness.js'
+
+useDomTest()
+
+let db: Database.Database | null = null
+afterEach(() => { db?.close(); db = null; Reflect.deleteProperty(window, 'agentInboxDesk') })
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+const COUNT_KEY = 'agent-inbox-count-tokens'
+
+function span(d: Database.Database, session: string, project: string, agent: string, startMs: number, endMs: number): void {
+  vi.setSystemTime(startMs)
+  upsertActivity(d, { project, stream: 'main', agent, session, doing: `Work for ${session}` })
+  vi.setSystemTime(endMs)
+  endActivity(d, session)
+}
+
+/** garden: three overlapping Claude Code chats and a Copilot chat (1h 20m); kitchen: Copilot; greenhouse: OpenCode; studio: Gemini. */
+function seed(d: Database.Database): void {
+  const at = T0 - 5 * HOUR
+  for (const n of [1, 2, 3]) span(d, `garden-${n}`, 'garden', 'claude-code', at, at + 20 * MIN)
+  span(d, 'garden-copilot', 'garden', 'copilot', at + HOUR, at + HOUR + 20 * MIN)
+  span(d, 'kitchen-1', 'kitchen', 'copilot', at + 2 * HOUR, at + 2 * HOUR + 20 * MIN)
+  span(d, 'greenhouse-1', 'greenhouse', 'opencode', at + 3 * HOUR, at + 3 * HOUR + 20 * MIN)
+  span(d, 'studio-1', 'studio', 'gemini', at + 4 * HOUR, at + 4 * HOUR + 20 * MIN)
+  vi.setSystemTime(T0)
+}
+
+interface BodyOpts {
+  startMs?: number
+  bucketMs?: number
+  buckets?: number
+  projects?: Record<string, Array<[number, number, number]>>
+  uncountedBy?: Record<string, number>
+  counting?: boolean
+  chats?: number
+  uncounted?: number
+}
+
+/** The route's reply for a range: each project's tokens in buckets, from [msFromStart, in, out] events. */
+function timelineBody({ startMs = T0 - DAY, bucketMs = 5 * MIN, buckets = 288, projects = {}, uncountedBy = {}, counting = false, chats = 1, uncounted = 0 }: BodyOpts = {}) {
+  const out: Record<string, { in: number[]; out: number[]; uncounted: number }> = {}
+  for (const [name, events] of Object.entries(projects)) {
+    const p = { in: new Array<number>(buckets).fill(0), out: new Array<number>(buckets).fill(0), uncounted: uncountedBy[name] ?? 0 }
+    for (const [ms, tokensIn, tokensOut] of events) {
+      const k = Math.min(buckets - 1, Math.floor(ms / bucketMs))
+      p.in[k]! += tokensIn
+      p.out[k]! += tokensOut
+    }
+    out[name] = p
+  }
+  return { timeline: { startMs, bucketMs, projects: out, total: { in: 0, out: 0 }, chats, counting, uncounted } }
+}
+
+const GARDEN_TOKENS = { garden: [[DAY - 20 * MIN, 1_000_000, 30_000], [DAY - 10 * MIN, 100_000, 10_000]] as Array<[number, number, number]> }
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+
+interface Rig {
+  reads: string[]
+  answer: { current: (url: string) => Response | Promise<Response> }
+}
+
+async function boot(opts: { body?: (url: string) => unknown; answer?: (url: string) => Response | Promise<Response>; before?: () => void; viewer?: ViewerOpts } = {}): Promise<Rig> {
+  db = freshDb()
+  seed(db)
+  opts.before?.()
+  const rig: Rig = { reads: [], answer: { current: opts.answer ?? ((url) => json(opts.body ? opts.body(url) : timelineBody({ projects: GARDEN_TOKENS }))) } }
+  await bootApp(db, {
+    ...(opts.viewer ? { viewer: opts.viewer } : {}),
+    interceptFetch: async (input, _init, next) => {
+      const url = String(input)
+      if (!url.startsWith('/api/usage')) return await next()
+      rig.reads.push(url)
+      return await rig.answer.current(url)
+    },
+  })
+  return rig
+}
+
+const lanes = () => [...document.querySelectorAll<HTMLElement>('.dash-ribbon-lane')]
+const lane = (project: string) => document.querySelector<HTMLElement>(`.dash-ribbon-lane[data-ribbon-project="${project}"]`)!
+const tail = (project: string) => lane(project).querySelector('.dash-ribbon-tail')!.textContent
+const total = () => document.querySelector('.dashboard-activity-total strong')!.textContent! + document.querySelector('.dash-ribbon-sum')!.textContent
+const tools = () => [...document.querySelectorAll('.dash-ribbon-tool')].map((el) => el.textContent)
+const range = () => document.querySelector<HTMLSelectElement>('.dashboard-range')!
+
+describe("agent time and tokens on Home's card (#693)", () => {
+  it('says what the total is and lists each tool with time, in order', async () => {
+    await boot()
+    expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
+    expect(tools()).toEqual([
+      'Claude Code 1h · 1.1M tokens',
+      'Copilot 40m · tokens n/a',
+      'OpenCode 20m · tokens n/a',
+      'Other 20m',
+    ])
+    expect([...document.querySelectorAll('.dash-ribbon-tool-name')].map((el) => el.textContent)).toEqual(['Claude Code', 'Copilot', 'OpenCode', 'Other'])
+  })
+
+  it('ends each lane with its time and tokens', async () => {
+    await boot()
+    expect(lanes().length).toBe(4)
+    for (const el of lanes()) expect(el.lastElementChild!.classList.contains('dash-ribbon-tail')).toBe(true)
+    expect(tail('garden')).toBe('1h 20m · 1.1M')
+    expect(tail('kitchen')).toBe('20m · —')
+    expect(tail('greenhouse')).toBe('20m · —')
+    expect(tail('studio')).toBe('20m · —')
+  })
+
+  it('gives each lane the full sentence as its title and the start of its aria-label', async () => {
+    await boot()
+    const garden = lane('garden')
+    const gardenSentence = "garden: 1h 20m of agent time over 4 chats · 1.1M tokens (1.1M in · 40k out); Copilot's 20m not counted"
+    expect(garden.getAttribute('title')).toBe(gardenSentence)
+    expect(garden.getAttribute('aria-label')).toBe(gardenSentence)
+    expect(lane('kitchen').getAttribute('title')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens n/a')
+    expect(lane('kitchen').getAttribute('aria-label')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens n/a')
+    expect(lane('greenhouse').getAttribute('title')).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: tokens n/a')
+    expect(lane('studio').getAttribute('title')).toBe('studio: 20m of agent time over 1 chat')
+  })
+
+  it('follows the sentence in the aria-label with working now and the asks, as before', async () => {
+    db = freshDb()
+    seed(db)
+    vi.setSystemTime(T0 - 5 * MIN)
+    upsertActivity(db, { project: 'garden', stream: 'main', agent: 'claude-code', session: 'garden-live', doing: 'Working', idle: false })
+    vi.setSystemTime(T0)
+    await bootApp(db, { interceptFetch: async (input, _init, next) => (String(input).startsWith('/api/usage') ? json(timelineBody({ projects: GARDEN_TOKENS })) : await next()) })
+    const label = lane('garden').getAttribute('aria-label')!
+    expect(label.startsWith(lane('garden').getAttribute('title')!)).toBe(true)
+    expect(label.slice(lane('garden').getAttribute('title')!.length)).toBe(', working now')
+  })
+
+  it('says calculating… until the reply comes, then until the counter has finished', async () => {
+    let release: (r: Response) => void = () => {}
+    const held = new Promise<Response>((resolve) => { release = resolve })
+    const rig = await boot({ answer: () => held })
+    expect(total()).toMatch(/^2h 20m of agent time · calculating…$/)
+    expect(tools()[0]).toBe('Claude Code 1h · calculating…')
+    expect(tail('garden')).toBe('1h 20m · calculating…')
+    release(json(timelineBody({ projects: GARDEN_TOKENS, counting: true })))
+    await settle()
+    expect(total()).toBe('2h 20m of agent time · calculating…')
+    expect(tail('garden')).toBe('1h 20m · calculating…')
+    rig.answer.current = () => json(timelineBody({ projects: GARDEN_TOKENS, counting: false }))
+    await vi.advanceTimersByTimeAsync(5_000)
+    await settle()
+    expect(tail('garden')).toBe('1h 20m · 1.1M')
+    expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
+  })
+
+  it('says how many chats were not counted on Claude Code', async () => {
+    const rig = await boot({ body: () => timelineBody({ projects: GARDEN_TOKENS, uncountedBy: { garden: 2 }, uncounted: 2 }) })
+    expect(tools()[0]).toBe('Claude Code 1h · 1.1M tokens · 2 chats not counted')
+    rig.answer.current = () => json(timelineBody({ projects: GARDEN_TOKENS, uncountedBy: { garden: 1 }, uncounted: 1 }))
+    range().value = String(7 * DAY)
+    range().dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(tools()[0]).toBe('Claude Code 1h · 1.1M tokens · 1 chat not counted')
+  })
+
+  it('says not counted instead of 0 when no chat could be counted', async () => {
+    const rig = await boot({ body: () => timelineBody({ projects: { garden: [] }, chats: 0, uncounted: 1, uncountedBy: { garden: 1 } }) })
+    expect(rig.reads.length).toBeGreaterThan(0)
+    expect(total()).toBe('2h 20m of agent time · not counted')
+    expect(tools()[0]).toBe('Claude Code 1h · not counted')
+    expect(tail('garden')).toBe('1h 20m · not counted')
+  })
+
+  it('says not counted on a lane whose chats could not be counted while other projects counted', async () => {
+    const orchard = () => span(db!, 'orchard-1', 'orchard', 'claude-code', T0 - 3 * HOUR, T0 - 3 * HOUR + 20 * MIN)
+    await boot({
+      before: () => { orchard(); vi.setSystemTime(T0) },
+      body: () => timelineBody({ projects: { ...GARDEN_TOKENS, orchard: [] }, uncountedBy: { orchard: 1 }, uncounted: 1 }),
+    })
+    expect(tail('garden')).toBe('1h 20m · 1.1M')
+    expect(tail('orchard')).toBe('20m · not counted')
+    expect(lane('orchard').getAttribute('title')).toBe('orchard: 20m of agent time over 1 chat · not counted')
+    expect(lane('orchard').getAttribute('title')).not.toContain('no tokens counted')
+    expect(tools()[0]).toBe('Claude Code 1h 20m · 1.1M tokens · 1 chat not counted')
+  })
+
+  it('with counting off, reads nothing and offers Settings at the switch', async () => {
+    const rig = await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
+    await pollTick()
+    expect(rig.reads).toEqual([])
+    expect(total()).toBe('2h 20m of agent time')
+    for (const el of lanes()) expect(el.querySelector('.dash-ribbon-tail')!.textContent).not.toContain('·')
+    expect(tools().slice(0, 4)).toEqual(['Claude Code 1h', 'Copilot 40m', 'OpenCode 20m', 'Other 20m'])
+    expect(tools()[4]).toBe('Tokens off · Turn on in Settings')
+    const button = document.querySelector<HTMLButtonElement>('.dash-ribbon-tokens-off button.dash-ribbon-settings.chats-usage-settings')!
+    click(button)
+    await settle()
+    expect(document.getElementById('setup')!.hidden).toBe(false)
+    expect(document.activeElement).toBe(document.querySelector('.count-tokens-toggle'))
+  })
+
+  it('brings the switch\'s whole row into view below the sticky header, and focuses the switch with its ring', async () => {
+    await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
+    const scrolled: Element[] = []
+    const focusCalls: Array<[Element, unknown]> = []
+    const scrollInto = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this) })
+    const realFocus = HTMLElement.prototype.focus
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      focusCalls.push([this, options])
+      return realFocus.call(this, options)
+    })
+    try {
+      click(document.querySelector('.dash-ribbon-tokens-off button'))
+      await settle()
+      const input = document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!
+      const row = input.closest<HTMLElement>('.count-tokens-settings')!
+      expect(scrolled).toEqual([row])
+      expect(focusCalls.filter(([el]) => el === input).map(([, options]) => options)).toEqual([{ preventScroll: true, focusVisible: true }])
+      expect(document.activeElement).toBe(input)
+    } finally {
+      scrollInto.mockRestore()
+      focus.mockRestore()
+    }
+    // the row clears the sticky top bar (116px) and keeps a gap under it
+    const css = readFileSync(join(import.meta.dirname, '../../public/style.css'), 'utf8')
+    const rule = /\.count-tokens-settings\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(Number(/scroll-margin-top:\s*(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(124)
+    expect(Number(/scroll-margin-bottom:\s*(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(8)
+  })
+
+  it('reads at once when counting is turned on in Settings, and stops when it is turned off', async () => {
+    const rig = await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
+    expect(rig.reads).toEqual([])
+    click(document.getElementById('gear'))
+    await settle()
+    const toggle = document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!
+    click(toggle)
+    expect(localStorage.getItem(COUNT_KEY)).toBe('true')
+    await settle()
+    expect(rig.reads).toEqual([])
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    expect(rig.reads).toEqual(['/api/usage?range=24h'])
+    expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
+
+    click(document.getElementById('gear'))
+    await settle()
+    click(document.querySelector('#setup .count-tokens-toggle'))
+    expect(localStorage.getItem(COUNT_KEY)).toBe('false')
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    const before = rig.reads.length
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(50_000)
+      await pollTick()
+    }
+    expect(rig.reads.length).toBe(before)
+    expect(total()).toBe('2h 20m of agent time')
+  })
+
+  it('follows the range menu', async () => {
+    const rig = await boot({
+      body: (url) => url.endsWith('7d')
+        ? timelineBody({ startMs: T0 - 7 * DAY, bucketMs: 30 * MIN, buckets: 336, projects: { garden: [[7 * DAY - HOUR, 2_000_000, 500_000]] } })
+        : timelineBody({ projects: GARDEN_TOKENS }),
+    })
+    expect(rig.reads).toEqual(['/api/usage?range=24h'])
+    range().value = String(7 * DAY)
+    range().dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(rig.reads).toEqual(['/api/usage?range=24h', '/api/usage?range=7d'])
+    expect(tail('garden')).toBe('1h 20m · 2.5M')
+    range().value = String(DAY)
+    range().dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(rig.reads.length).toBe(2)
+    expect(tail('garden')).toBe('1h 20m · 1.1M')
+  })
+
+  it('follows the project and agent filters', async () => {
+    const rig = await boot({
+      before: () => {
+        span(db!, 'orchard-1', 'orchard', 'claude-code', T0 - 2 * HOUR, T0 - 2 * HOUR + 20 * MIN)
+        vi.setSystemTime(T0)
+        // the agent menu and the project rail list what the open items name
+        insertItem(db!, { project: 'kitchen', stream: 'main', agent: 'copilot', kind: 'question', title: 'Which bed first?' })
+        insertItem(db!, { project: 'orchard', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Which tree first?' })
+      },
+      body: () => timelineBody({ projects: { ...GARDEN_TOKENS, orchard: [[DAY - 90 * MIN, 400_000, 0]] } }),
+    })
+    expect(total()).toBe('2h 40m of agent time · 1.5M tokens')
+    const agents = document.getElementById('agentSelect') as HTMLSelectElement
+    agents.value = 'copilot'
+    agents.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time')
+    expect(tools()).toEqual(['Copilot 40m · tokens n/a'])
+    agents.value = ''
+    agents.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    click(document.querySelector('#rail button.rail-tab[data-project="orchard"]'))
+    await settle()
+    expect(total()).toBe('20m of agent time · 400k tokens')
+    expect(rig.reads).toEqual(['/api/usage?range=24h'])
+    click(document.querySelector('#rail button.rail-tab[data-project="kitchen"]'))
+    await settle()
+    expect(total()).toBe('20m of agent time')
+    expect(tools()).toEqual(['Copilot 20m · tokens n/a'])
+  })
+
+  it("a guest's page never reads /api/usage and shows hours only", async () => {
+    db = freshDb()
+    seed(db)
+    const home = scratchDir('hours-tokens-guest-')
+    const projects = ['garden', 'kitchen']
+    const viewer = createViewer(db, { agentHome: home, scope: projects, guestOf: () => ({ login: 'friend@example.com', name: null, projects, agents: [] }) })
+    const urls: string[] = []
+    await bootApp(db, {
+      interceptFetch: async (input, init) => {
+        urls.push(String(input))
+        return await viewer.request(String(input), init)
+      },
+    })
+    await pollTick()
+    await settle()
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+    expect(urls.filter((url) => url.startsWith('/api/usage'))).toEqual([])
+    expect(lanes().map((el) => el.dataset.ribbonProject)).toEqual(['garden', 'kitchen'])
+    expect(document.querySelector('.dash-ribbon-tokens-off')).toBeNull()
+    expect(tools().every((text) => !text!.includes('tokens') && !text!.includes('token counts'))).toBe(true)
+    expect(tail('garden')).toBe('1h 20m')
+    expect(tail('kitchen')).toBe('20m')
+    expect(total()).toBe('1h 40m of agent time')
+  })
+
+  it('counts through the real route on a scratch home', async () => {
+    const home = scratchDir('hours-tokens-home-')
+    const cwd = join(home, 'garden')
+    mkdirSync(cwd)
+    const at = (ms: number) => new Date(ms).toISOString()
+    const asst = (id: string, ms: number, usage: [number, number]) => JSON.stringify({
+      type: 'assistant', timestamp: at(ms), isSidechain: false,
+      message: { id, role: 'assistant', model: 'model-x', content: [{ type: 'text', text: 'reply' }], usage: { input_tokens: usage[0], cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: usage[1] } },
+    }) + '\n'
+    const file = join(home, '.claude', 'projects', '-garden', '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file,
+      JSON.stringify({ type: 'user', cwd, entrypoint: 'cli', timestamp: at(T0 - 30 * MIN), message: { role: 'user', content: 'hello' } }) + '\n'
+      + asst('msg_1', T0 - 20 * MIN, [1000, 500]) + asst('msg_2', T0 - 10 * MIN, [2000, 250]))
+    db = freshDb()
+    span(db, 'garden-1', 'garden', 'claude-code', T0 - HOUR, T0 - HOUR + 20 * MIN)
+    vi.setSystemTime(T0)
+    await bootApp(db, { viewer: { agentHome: home, chatUsage: createChatUsage({ home }) } })
+    for (let i = 0; i < 4 && !tail('garden').includes(formatTokens(3750)); i++) await vi.advanceTimersByTimeAsync(5_000)
+    expect(tail('garden')).toBe(`20m · ${formatTokens(3750)}`)
+  })
+})
+
+describe('the block tooltip', () => {
+  const at = T0 - 5 * HOUR
+  // Inside garden's first block (20m of Claude Code), and nowhere else, so the block's sum differs from the lane's.
+  const BLOCK_TOKENS = { garden: [[DAY - 5 * HOUR + 5 * MIN, 200_000, 20_000], [DAY - 10 * MIN, 1_000_000, 30_000]] as Array<[number, number, number]> }
+  const clock = (ms: number) => new Date(ms).toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' })
+  const bars = (project: string) => [...lane(project).querySelectorAll<HTMLElement>('.dash-ribbon-bar')]
+  const tip = () => document.querySelector<HTMLElement>('.dash-ribbon-tip')!
+  const enter = (bar: Element, pointerType = 'mouse') => bar.dispatchEvent(new PointerEvent('pointerenter', { clientX: 120, clientY: 60, pointerType }))
+  const leave = (bar: Element, pointerType = 'mouse') => bar.dispatchEvent(new PointerEvent('pointerleave', { pointerType }))
+  const press = (target: Element, type: string, pointerType: string) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
+  const running = () => {
+    vi.setSystemTime(T0 - 10 * MIN)
+    upsertActivity(db!, { project: 'orchard', stream: 'main', agent: 'claude-code', session: 'orchard-1', doing: 'Work for orchard-1' })
+    vi.setSystemTime(T0)
+  }
+
+  it("shows a block's own times, length and tokens on the first pointerenter, with no delay", async () => {
+    await boot({ body: () => timelineBody({ projects: BLOCK_TOKENS }) })
+    expect(tip().hidden).toBe(true)
+    expect(tip().getAttribute('role')).toBe('tooltip')
+    const bar = bars('garden')[0]!
+    enter(bar)
+    expect(tip().hidden).toBe(false)
+    const expected = blockTip({
+      from: clock(at),
+      to: clock(at + 20 * MIN),
+      ms: 20 * MIN,
+      figure: { kind: 'tokens', in: 200_000, out: 20_000 },
+      tools: new Map([['claude-code', 20 * MIN]]),
+    })
+    expect(bar.dataset.from).toBe(new Date(at).toISOString())
+    expect(bar.dataset.to).toBe(new Date(at + 20 * MIN).toISOString())
+    expect(tip().textContent).toBe(expected)
+    expect(tip().textContent).toContain(`${formatTokens(220_000)} tokens`)
+    expect(tail('garden')).not.toContain(formatTokens(220_000))
+  })
+
+  it('says now for a running block', async () => {
+    await boot({ before: running })
+    const bar = lane('orchard').querySelector<HTMLElement>('.dash-ribbon-bar.live')!
+    expect(bar.dataset.live).toBe('1')
+    expect(bars('garden').some((other) => other.hasAttribute('data-live'))).toBe(false)
+    enter(bar)
+    expect(tip().textContent).toContain('–now ·')
+  })
+
+  it('hides on pointerleave and on Escape', async () => {
+    await boot()
+    const bar = bars('garden')[0]!
+    enter(bar)
+    expect(tip().hidden).toBe(false)
+    leave(bar)
+    expect(tip().hidden).toBe(true)
+    enter(bar)
+    expect(tip().hidden).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(tip().hidden).toBe(true)
+  })
+
+  it('on touch, a tap shows it and a tap elsewhere hides it', async () => {
+    await boot()
+    const bar = bars('garden')[0]!
+    enter(bar, 'touch')
+    press(bar, 'pointerdown', 'touch')
+    press(bar, 'pointerup', 'touch')
+    leave(bar, 'touch')
+    expect(tip().hidden).toBe(false)
+    press(document.body, 'pointerdown', 'touch')
+    expect(tip().hidden).toBe(true)
+  })
+
+  it("uses the lane's wording on a lane without Claude Code time", async () => {
+    await boot()
+    enter(bars('kitchen')[0]!)
+    expect(tip().textContent!.endsWith(' · Copilot: tokens n/a')).toBe(true)
+  })
+
+  it("describes the tool whose block it is, in a lane that mixes tools", async () => {
+    await boot({
+      body: () => timelineBody({ projects: BLOCK_TOKENS }),
+      before: () => {
+        span(db!, 'garden-opencode', 'garden', 'opencode', at + 2 * HOUR, at + 2 * HOUR + 20 * MIN)
+        span(db!, 'garden-other', 'garden', 'gemini', at + 4 * HOUR, at + 4 * HOUR + 20 * MIN)
+      },
+    })
+    const [claude, copilot, opencode, other] = bars('garden')
+    expect(bars('garden').map((bar) => bar.dataset.tools)).toEqual(['claude-code', 'copilot', 'opencode', 'other'])
+    enter(claude!)
+    expect(tip().textContent).toContain(`${formatTokens(220_000)} tokens`)
+    expect(tip().textContent).not.toContain('not counted')
+    enter(copilot!)
+    expect(tip().textContent).toMatch(/ · Copilot: tokens n\/a$/)
+    expect(tip().textContent).not.toContain('no tokens counted')
+    enter(opencode!)
+    expect(tip().textContent).toMatch(/ · OpenCode: tokens n\/a$/)
+    expect(tip().textContent).not.toContain('Copilot')
+    enter(other!)
+    expect(tip().textContent).toMatch(/^[^·]+ · 20m$/)
+  })
+
+  it('a block of touching Claude Code and Copilot spans keeps the token figure', async () => {
+    await boot({
+      body: () => timelineBody({ projects: BLOCK_TOKENS }),
+      before: () => span(db!, 'garden-next', 'garden', 'copilot', at + 20 * MIN, at + 30 * MIN),
+    })
+    expect(bars('garden')[0]!.dataset.tools).toBe('claude-code copilot')
+    enter(bars('garden')[0]!)
+    expect(tip().textContent).toContain('tokens (')
+  })
+
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
+
+  it('measures the tip with no left set, so one near the right edge is not squeezed narrow', async () => {
+    await boot()
+    const bar = bars('garden')[0]!
+    enter(bar)
+    const measured: string[] = []
+    const realRect = tip().getBoundingClientRect.bind(tip())
+    tip().getBoundingClientRect = () => { measured.push(tip().style.left); return realRect() }
+    tip().style.left = '640px'
+    bar.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 700 }))
+    expect(measured).toEqual(['0px'])
+  })
+
+  it("keeps the tip off its own lane's name and tail when they sit over the track, below the track instead and inside the card", async () => {
+    await boot({ body: () => timelineBody({ projects: BLOCK_TOKENS }) })
+    const bar = bars('garden')[0]!
+    const card = document.querySelector<HTMLElement>('.dashboard-activity')!
+    const nameRow = lane('garden').querySelector('.dash-ribbon-name')!
+    const tailRow = lane('garden').querySelector('.dash-ribbon-tail')!
+    const rects = new Map<Element, DOMRect>([
+      [card, rect(0, 0, 360, 400)], [nameRow, rect(10, 120, 200, 16)], [tailRow, rect(240, 120, 110, 16)], [bar, rect(20, 140, 120, 14)], [tip(), rect(0, 0, 150, 26)],
+    ])
+    const stub = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) { return rects.get(this) ?? rect(0, 0, 0, 0) })
+    try {
+      enter(bar)
+      // above the track would be 108 to 134, over the name and tail row at 120 to 136
+      expect(tip().style.top).toBe('160px')
+      expect(Number.parseInt(tip().style.left, 10)).toBeGreaterThanOrEqual(8)
+      expect(Number.parseInt(tip().style.left, 10) + 150).toBeLessThanOrEqual(360)
+      // a lane whose name and tail are beside the track keeps the tip above
+      rects.set(nameRow, rect(10, 140, 100, 14))
+      rects.set(tailRow, rect(250, 140, 100, 14))
+      rects.set(bar, rect(120, 140, 120, 14))
+      enter(bar)
+      expect(tip().style.top).toBe('108px')
+    } finally {
+      stub.mockRestore()
+    }
+  })
+
+  it("keeps blocks out of the tab order and drops the browser's own tooltip", async () => {
+    await boot()
+    const all = [...document.querySelectorAll('.dash-ribbon-bar')]
+    expect(all.length).toBeGreaterThan(0)
+    // the title a browser would show: the nearest ancestor's that has one, an empty one meaning none
+    const shownTitle = (el: Element) => el.closest('[title]')?.getAttribute('title') ?? ''
+    for (const bar of all) {
+      expect(bar.hasAttribute('tabindex')).toBe(false)
+      expect(bar.hasAttribute('title')).toBe(false)
+      expect(shownTitle(bar)).toBe('')
+    }
+    // the lane's sentence is still the tooltip of its name and tail
+    const garden = lane('garden')
+    expect(garden.getAttribute('title')).toContain('garden: ')
+    expect(shownTitle(garden.querySelector('.dash-ribbon-name')!)).toBe(garden.getAttribute('title'))
+    expect(shownTitle(garden.querySelector('.dash-ribbon-tail')!)).toBe(garden.getAttribute('title'))
+  })
+
+  it('hides when a poll rebuilds the lane under it, and stays put when nothing changed', async () => {
+    await boot({ body: () => timelineBody({ projects: BLOCK_TOKENS }) })
+    const bar = bars('garden')[0]!
+    enter(bar)
+    const text = tip().textContent
+    await pollTick()
+    await settle()
+    expect(bar.isConnected).toBe(true)
+    expect(tip().hidden).toBe(false)
+    expect(tip().textContent).toBe(text)
+    span(db!, 'garden-later', 'garden', 'claude-code', T0 - 2 * HOUR, T0 - 2 * HOUR + 10 * MIN)
+    vi.setSystemTime(T0)
+    await pollTick()
+    await settle()
+    expect(bar.isConnected).toBe(false)
+    expect(bars('garden').length).toBe(3)
+    expect(tip().hidden).toBe(true)
+  })
+})
+
+// The card's reads repaint the card alone. While every other read stalls (offline, a slow link), a usage read that stalls
+// or fails must not rebuild the asks: the open ask's answer box, and the draft in it, stay the very node they were. The
+// wall clock at boot is varied, since the reads' timers fall on different seconds then.
+describe('a usage read that stalls or fails changes only the card', () => {
+  it.each([
+    ['stalls', 0], ['stalls', 29_750], ['stalls', 59_500],
+    ['fails', 0], ['fails', 29_750], ['fails', 59_500],
+  ] as const)('keeps a typed draft in an open ask when the read %s (boot at +%i ms)', async (how, offsetMs) => {
+    // the other reads, stalled, end after 30 s and fail their round (public/stall.js), logged
+    expectConsoleError(/TimeoutError/)
+    db = freshDb()
+    seed(db)
+    vi.setSystemTime(T0 + offsetMs)
+    const id = insertItem(db, { project: 'garden', agent: 'claude-code', stream: 'main', kind: 'question', title: 'Pick a bed', action_owner: 'decision' })
+    let offline = false
+    const usageReads: string[] = []
+    await bootApp(db, {
+      interceptFetch: async (input, _init, next) => {
+        const url = String(input)
+        if (url.startsWith('/api/usage')) {
+          usageReads.push(url)
+          if (how === 'stalls') return await new Promise<Response>(() => {})
+          return new Response('no', { status: 500 })
+        }
+        return offline ? await new Promise<Response>(() => {}) : await next()
+      },
+    })
+    await showInbox()
+    click(row(id))
+    await settle()
+    const input = answerInput(id)!
+    type(input, 'Plant the beans by the fence')
+    offline = true
+    // past the draft's two idle minutes, so only a hold that never asks for the poll's frame keeps the box
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(usageReads.length).toBeGreaterThan(2)
+    expect(total()).toBe('2h 20m of agent time · not counted')
+    expect(answerInput(id)).toBe(input)
+    expect(input.isConnected).toBe(true)
+    expect(input.value).toBe('Plant the beans by the fence')
+  })
+})

@@ -31,6 +31,12 @@ export interface AgentsHomeDeps {
   deskOpen?: () => import('./desk-open.js').DeskOpen | null
   /** #701: the Working lane's words when no session shows; SESSIONS_EMPTY when omitted */
   emptyText?: () => string
+  /** true on This Mac's own window: an empty Home then offers "Connect your agents" and "Set up agents" */
+  connectAgents?: () => boolean
+  /** "Set up agents" on an empty Home: opens Settings on the Agents group */
+  onSetUpAgents?: () => void
+  /** opens a guide page from a link here; without it the page's own click handler does */
+  openGuide?: (id: string, from: Element) => void
   /**
    * The session panel (#454): a card's or row's click toggles it (no part); Enter and Open open it
    * at its head, Message, Transcript and Resume… at that part. `key` is a launch card's id, else

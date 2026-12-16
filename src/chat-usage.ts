@@ -5,6 +5,8 @@
 //  - It runs only when a pass is asked for: GET /api/usage and GET /api/chats?usage=1. Nothing is read at start.
 //  - It keeps numbers only: per message id an 8-byte hash and its output count, per chat a few sums. No text, no
 //    id string, nothing on disk. Totals go when Claude Code deletes the chat.
+//  - It keeps each assistant record's time and counts for 31 days, for Home's card (timeline()); older ones live
+//    only in their chat's sums.
 //  - Each file is read once, then only from its saved offset, keyed by {dev, ino, size}. A file that shrank, changed
 //    inode or changed in place at the same size is counted again from zero, with its chat.
 //  - It reads 1 MiB slices and yields to the event loop between them, and a pass stops after 512 MiB or 5 s. The
@@ -28,10 +30,10 @@ export interface ChatUsageLimits {
   /** a line longer than this is never parsed (an assistant record that long makes its chat not counted) */
   lineBytes: number
   /**
-   * message ids kept across all chats; past it the remaining chats are not counted. Their tables are typed arrays,
-   * outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id measured (60 MB for 1.45M
-   * ids on the cost corpus, whose whole count peaked at 132 MB), so 2M ids keep the tables near 83 MB and the count
-   * under the design's 200 MB with the heap included.
+   * message ids kept across all chats; past it the remaining chats are not counted. Their tables and recent records
+   * are typed arrays, outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id in the
+   * tables and 20 more in the 31-day records, about 61 in all. The cost corpus's 1.45M ids (1.88M records, all within
+   * 31 days) held 178 to 182 MB above start, so the design's 200 MB leaves room for about 1.5M ids.
    */
   maxIds: number
   /** listing work between yields, in milliseconds */
@@ -70,6 +72,29 @@ export interface ClaudeUsageSummary {
   readAt: string | null
 }
 
+export const TIMELINE_MAX_BUCKETS = 1000
+
+export interface UsageTimelineProject { in: number[]; out: number[]; uncounted: number }
+
+export interface UsageTimeline {
+  startMs: number
+  bucketMs: number
+  /** own keys only (built with Object.fromEntries) */
+  projects: Record<string, UsageTimelineProject>
+  total: UsageSpan
+  /** counted chats with a record in the window */
+  chats: number
+  counting: boolean
+  uncounted: number
+}
+
+/** The number of buckets of a timeline window, or a RangeError when the window is not one the counter answers. */
+export function timelineBuckets(startMs: number, endMs: number, bucketMs: number): number {
+  const n = Math.ceil((endMs - startMs) / bucketMs)
+  if (![startMs, endMs, bucketMs].every(Number.isFinite) || bucketMs <= 0 || endMs <= startMs || n > TIMELINE_MAX_BUCKETS) throw new RangeError('timeline window')
+  return n
+}
+
 export interface UsagePassStats {
   /** transcripts looked at (main and subagent) */
   files: number
@@ -95,6 +120,8 @@ export interface ChatUsageCounter {
   work(): { passes: number; filesRead: number; bytesRead: number }
   /** Counts only, for the read-only check command (npm run usage:check). */
   counts(): UsageCounts
+  /** Per project, tokens in fixed buckets over [startMs, endMs), each message id once across chats; chats projectOf does not name are left out. */
+  timeline(startMs: number, endMs: number, bucketMs: number, projectOf: ReadonlyMap<string, string>): Promise<UsageTimeline>
 }
 
 export interface UsageCounts {
@@ -117,6 +144,10 @@ export interface UsageCounts {
   bad: number
   /** lines too long to parse */
   overlong: number
+  /** counts or times a 31-day record could not hold whole and kept at its largest */
+  clamped: number
+  /** spare record slots the counter holds: 0 once a pass is done */
+  recentSlack: number
   tokens: ChatTokens
 }
 
@@ -127,15 +158,15 @@ export interface ChatUsageOpts {
 }
 
 const MiB = 1024 * 1024
-const DEFAULT_LIMITS: ChatUsageLimits = {
-  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 2_000_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
+export const DEFAULT_LIMITS: ChatUsageLimits = {
+  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 1_500_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
 }
-const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
-const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
-const SUBAGENT = /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/
+export const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
+export const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
+export const SUBAGENT = /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/
 const DAY_MS = 86_400_000
-// records older than this when counted can never be in the 7-day window, so only their chat's sums keep them
-const RECENT_MS = 8 * DAY_MS
+// records older than this when counted can never be in Home's 30-day card, so only their chat's sums keep them
+const RECENT_MS = 31 * DAY_MS
 const NL = 0x0a
 const ASSISTANT = Buffer.from('"assistant"')
 // what an overlong line's last bytes are checked for: its record type comes after the message
@@ -255,32 +286,64 @@ class IdTable {
   }
 }
 
-/** A chat's records from the last eight days when counted, for the panel's day windows: numbers only. */
-class Recent {
+const U32_MAX = 0xffffffff
+
+/**
+ * A chat's records from the last 31 days when counted, for the day windows and Home's timeline: numbers only, 20 bytes
+ * each. A time is kept in whole seconds (to 2106) and read back in milliseconds, which only moves a record that is
+ * within a second of a window's edge when the edge is not a whole second. A count past 2^32 - 1 is kept as 2^32 - 1
+ * and counted in `clamped`; the chat's own sums stay exact.
+ */
+export class Recent {
   hi = new Uint32Array(0)
   lo = new Uint32Array(0)
-  at = new Float64Array(0)
-  tokensIn = new Float64Array(0)
-  tokensOut = new Float64Array(0)
+  at = new Uint32Array(0)
+  tokensIn = new Uint32Array(0)
+  tokensOut = new Uint32Array(0)
   length = 0
+  clamped = 0
 
-  push(hi: number, lo: number, at: number, tokensIn: number, out: number): number {
-    if (this.length === this.hi.length) {
-      const n = Math.max(16, this.length * 2)
-      const copy = <T extends Uint32Array | Float64Array>(a: T, b: T): T => { b.set(a); return b }
-      this.hi = copy(this.hi, new Uint32Array(n))
-      this.lo = copy(this.lo, new Uint32Array(n))
-      this.at = copy(this.at, new Float64Array(n))
-      this.tokensIn = copy(this.tokensIn, new Float64Array(n))
-      this.tokensOut = copy(this.tokensOut, new Float64Array(n))
-    }
+  private fit(v: number): number {
+    if (v <= U32_MAX) return v
+    this.clamped++
+    return U32_MAX
+  }
+
+  push(hi: number, lo: number, atMs: number, tokensIn: number, out: number): number {
+    if (this.length === this.hi.length) this.resize(Math.max(16, this.length * 2))
     const i = this.length++
     this.hi[i] = hi
     this.lo[i] = lo
-    this.at[i] = at
-    this.tokensIn[i] = tokensIn
-    this.tokensOut[i] = out
+    this.at[i] = this.fit(Math.max(0, Math.floor(atMs / 1000)))
+    this.tokensIn[i] = this.fit(tokensIn)
+    this.tokensOut[i] = this.fit(out)
     return i
+  }
+
+  setOut(i: number, out: number): void {
+    this.tokensOut[i] = this.fit(out)
+  }
+
+  atMs(i: number): number {
+    return this.at[i]! * 1000
+  }
+
+  /** Cuts the room left by doubling: after a pass, so a chat that is not growing holds exactly its records. */
+  trim(): void {
+    if (this.hi.length !== this.length) this.resize(this.length)
+  }
+
+  private resize(n: number): void {
+    const to = (a: Uint32Array): Uint32Array<ArrayBuffer> => {
+      const b = new Uint32Array(n)
+      b.set(a.length > n ? a.subarray(0, n) : a)
+      return b
+    }
+    this.hi = to(this.hi)
+    this.lo = to(this.lo)
+    this.at = to(this.at)
+    this.tokensIn = to(this.tokensIn)
+    this.tokensOut = to(this.tokensOut)
   }
 }
 
@@ -318,7 +381,72 @@ interface Found { path: string; sub: boolean; dev: number; ino: number; size: nu
 
 const emptyTokens = (): ChatTokens => ({ in: 0, out: 0, input: 0, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0 })
 
-export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all(): Array<[string, ChatUsage]> } {
+const SEEN_KEYS_PER_PASS = 390_000
+const MAX_SEEN_PARTS = 256
+
+interface KeyedRecords { length: number; hi: Uint32Array; lo: Uint32Array; atMs(i: number): number }
+
+/** Open-addressing set of 8-byte message keys; `clear` empties it for the next pass. */
+function seenSet(cap: number) {
+  const seenHi = new Uint32Array(cap)
+  const seenLo = new Uint32Array(cap)
+  const mask = cap - 1
+  return {
+    add(hi: number, lo: number): boolean {
+      let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
+      while (seenHi[j] !== 0 || seenLo[j] !== 0) {
+        if (seenHi[j] === hi && seenLo[j] === lo) return false
+        j = (j + 1) & mask
+      }
+      seenHi[j] = hi
+      seenLo[j] = lo
+      return true
+    },
+    clear() { seenHi.fill(0); seenLo.fill(0) },
+  }
+}
+
+const partOf = (hi: number, lo: number, parts: number): number => (Math.imul(lo ^ Math.imul(hi, 0x85ebca6b), 0xc2b2ae35) >>> 24) & (parts - 1)
+
+/**
+ * Calls `visit(list, index, isNew)` once for every record with `from <= at < to`, `isNew` true for the first of each message key
+ * across the lists. The keys are split by hash into passes so one small set serves them all, sized from the busiest pass's exact count:
+ * the set's arrays sit outside the thread's heap limit, so one set for all keys would add tens of MB to the counter's peak.
+ */
+export function eachFirstSeen(
+  lists: readonly KeyedRecords[], from: number, to: number, visit: (list: number, i: number, isNew: boolean) => void, maxKeys = SEEN_KEYS_PER_PASS,
+): { parts: number; slots: number } {
+  // a time that is not a number is in no range
+  const inRange = (at: number) => at >= from && at < to
+  let n = 0
+  for (const r of lists) for (let i = 0; i < r.length; i++) if (inRange(r.atMs(i))) n++
+  let parts = 1
+  while (n > parts * maxKeys && parts < MAX_SEEN_PARTS) parts *= 2
+  const counts = new Array<number>(parts).fill(0)
+  if (parts === 1) counts[0] = n
+  else for (const r of lists) for (let i = 0; i < r.length; i++) if (inRange(r.atMs(i))) counts[partOf(r.hi[i]!, r.lo[i]!, parts)]!++
+  let slots = 16
+  while (slots * 3 < Math.max(...counts) * 4) slots *= 2
+  const seen = seenSet(slots)
+  for (let p = 0; p < parts; p++) {
+    if (counts[p] === 0) continue
+    if (p > 0) seen.clear()
+    for (let l = 0; l < lists.length; l++) {
+      const r = lists[l]!
+      for (let i = 0; i < r.length; i++) {
+        if (!inRange(r.atMs(i))) continue
+        const hi = r.hi[i]!
+        const lo = r.lo[i]!
+        if (parts === 1 || partOf(hi, lo, parts) === p) visit(l, i, seen.add(hi, lo))
+      }
+    }
+  }
+  return { parts, slots }
+}
+
+export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
+  all(): Array<[string, ChatUsage]>
+} {
   const limits: ChatUsageLimits = { ...DEFAULT_LIMITS, ...opts.limits }
   const now = opts.now ?? Date.now
   const claudeRoot = join(opts.home, '.claude', 'projects')
@@ -409,7 +537,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
     const meta = chat.ids.meta[at]!
     if (meta & 1) s.subagentsOut += delta
     const recentIdx = meta >>> 1
-    if (recentIdx > 0) chat.recent.tokensOut[recentIdx - 1] = rec.output
+    if (recentIdx > 0) chat.recent.setOut(recentIdx - 1, rec.output)
   }
 
   /** The complete lines of `data` (assistant ones parsed), returning the bytes after the last newline. */
@@ -659,6 +787,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
           f.size = l.size
           f.mtimeMs = l.mtimeMs
         }
+        chat.recent.trim()
         chat.readAt = finished && !moved ? passAt : null
         if (moved) done = false
         // the rest waits for the next pass; until then the chat says counting
@@ -706,55 +835,78 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
       const key = `${generation}:${today}:${dropped}`
       if (summaryCache?.key === key) return { ...summaryCache.value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
       // each message id once across chats: a /branch copy repeats its source's ids
-      let n = 0
-      for (const chat of chats.values()) if (!chat.bad) n += chat.recent.length
-      let cap = 16
-      while (cap < n * 2) cap *= 2
-      const seenHi = new Uint32Array(cap)
-      const seenLo = new Uint32Array(cap)
-      const mask = cap - 1
       const value: ClaudeUsageSummary = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: dropped, readAt: null }
+      const counted: ChatState[] = []
       for (const chat of chats.values()) {
         if (chat.bad) { value.uncounted++; continue }
         if (chat.readAt === null) value.counting = true
-        const r = chat.recent
-        let used = false
-        for (let i = 0; i < r.length; i++) {
-          const at = r.at[i]!
-          if (at < week) continue
-          used = true
-          const hi = r.hi[i]!
-          const lo = r.lo[i]!
-          let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
-          let dup = false
-          while (seenHi[j] !== 0 || seenLo[j] !== 0) {
-            if (seenHi[j] === hi && seenLo[j] === lo) { dup = true; break }
-            j = (j + 1) & mask
-          }
-          if (dup) continue
-          seenHi[j] = hi
-          seenLo[j] = lo
-          value.week.in += r.tokensIn[i]!
-          value.week.out += r.tokensOut[i]!
-          if (at >= today) {
-            value.today.in += r.tokensIn[i]!
-            value.today.out += r.tokensOut[i]!
-          }
-        }
-        if (used) value.chats++
+        counted.push(chat)
       }
+      const used = new Uint8Array(counted.length)
+      eachFirstSeen(counted.map((c) => c.recent), week, Infinity, (l, i, isNew) => {
+        used[l] = 1
+        if (!isNew) return
+        const r = counted[l]!.recent
+        value.week.in += r.tokensIn[i]!
+        value.week.out += r.tokensOut[i]!
+        if (r.atMs(i) >= today) {
+          value.today.in += r.tokensIn[i]!
+          value.today.out += r.tokensOut[i]!
+        }
+      })
+      for (const u of used) value.chats += u
       summaryCache = { key, value }
       return { ...value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
+    },
+
+    async timeline(startMs, endMs, bucketMs, projectOf) {
+      const n = timelineBuckets(startMs, endMs, bucketMs)
+      const projects = new Map<string, UsageTimelineProject>()
+      // a project is named once it has a first-seen record in the window or a chat that could not be counted
+      const named = (name: string): UsageTimelineProject => {
+        let project = projects.get(name)
+        if (!project) projects.set(name, project = { in: new Array<number>(n).fill(0), out: new Array<number>(n).fill(0), uncounted: 0 })
+        return project
+      }
+      const out: UsageTimeline = { startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: lastPassAt === null, uncounted: dropped }
+      const mapped: Array<[ChatState, string]> = []
+      for (const [id, chat] of chats) {
+        const name = projectOf.get(id)
+        if (name === undefined) continue
+        if (chat.bad) {
+          if (chat.mtimeMs >= startMs) { named(name).uncounted++; out.uncounted++ }
+          continue
+        }
+        if (chat.readAt === null && chat.mtimeMs >= startMs) out.counting = true
+        mapped.push([chat, name])
+      }
+      const used = new Uint8Array(mapped.length)
+      eachFirstSeen(mapped.map(([chat]) => chat.recent), startMs, endMs, (l, i, isNew) => {
+        if (!isNew) return
+        used[l] = 1
+        const r = mapped[l]![0].recent
+        const project = named(mapped[l]![1])
+        const k = Math.floor((r.atMs(i) - startMs) / bucketMs)
+        project.in[k]! += r.tokensIn[i]!
+        project.out[k]! += r.tokensOut[i]!
+        out.total.in += r.tokensIn[i]!
+        out.total.out += r.tokensOut[i]!
+      })
+      for (const u of used) out.chats += u
+      out.projects = Object.fromEntries(projects)
+      return out
     },
 
     work: () => ({ ...total }),
 
     counts() {
       const c: UsageCounts = {
-        ...listed, chats: chats.size, counting: 0, uncounted: dropped, records: 0, ids: 0, repeats: 0, raised: 0, smallOutput: 0, bad: 0, overlong: 0, tokens: emptyTokens(),
+        ...listed, chats: chats.size, counting: 0, uncounted: dropped, records: 0, ids: 0, repeats: 0, raised: 0, smallOutput: 0, bad: 0, overlong: 0, clamped: 0, recentSlack: 0, tokens: emptyTokens(),
       }
       for (const chat of chats.values()) {
         for (const k of ['records', 'repeats', 'raised', 'bad', 'overlong'] as const) c[k] += chat.stats[k]
+        c.clamped += chat.recent.clamped
+        c.recentSlack += chat.recent.hi.length - chat.recent.length
         if (chat.bad) { c.uncounted++; continue }
         if (chat.readAt === null) c.counting++
         c.ids += chat.ids.size

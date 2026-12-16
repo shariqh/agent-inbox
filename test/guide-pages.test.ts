@@ -1,0 +1,183 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
+
+const root = resolve(process.cwd())
+const guideDir = join(root, 'docs', 'guide')
+const read = (id: string) => readFileSync(join(guideDir, `${id}.md`), 'utf8')
+
+const GOOD = [
+  '# A page',
+  '',
+  'This page says one short thing.',
+  '',
+  '## Do the thing',
+  '',
+  '1. Open **Settings**.',
+  '2. Press **Check now**.',
+  '',
+  '## What you should see',
+  '',
+  'The thing is done.',
+  '',
+  '## If something’s off',
+  '',
+  '- First problem.',
+  '- Second problem.',
+  '- Third problem.',
+  '',
+].join('\n')
+
+const swap = (from: string, to: string) => GOOD.replace(from, to)
+
+function literalTexts(name: string, source: string): string[] {
+  const texts: string[] = []
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS)
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) texts.push(node.text)
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return texts
+}
+
+// the element text inside markup held in a string: `<button>Check now</button>` draws "Check now"
+function markupTexts(texts: string[]): string[] {
+  return texts.flatMap((text) => [...text.matchAll(/>([^<>]+)</g)].map((match) => match[1]!))
+}
+
+// the text a label can be drawn from: string literals of the scripts, element text of the page; never comments
+function drawnTexts(): string[] {
+  // not the generated pages themselves: they hold every label in quotes and would vouch for themselves
+  const scripts = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
+  scripts.push(join(root, 'electron', 'help-menu.cjs'))
+  const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => literalTexts(file, readFileSync(file, 'utf8')))
+  texts.push(...markupTexts(texts))
+  const html = readFileSync(join(root, 'public', 'index.html'), 'utf8')
+  for (const match of html.matchAll(/>([^<>]+)</g)) texts.push(match[1]!)
+  return texts
+}
+
+describe('guide pages', () => {
+  it('every page in GUIDE_ORDER exists and no other file is in docs/guide', () => {
+    expect(GUIDE_ORDER).toHaveLength(13)
+    expect(readdirSync(guideDir).sort()).toEqual(GUIDE_ORDER.map((id: string) => `${id}.md`).sort())
+  })
+
+  it('every page passes checkGuidePage', () => {
+    for (const id of GUIDE_ORDER) expect({ id, problems: checkGuidePage(id, read(id)) }).toEqual({ id, problems: [] })
+  })
+
+  it('a good sample passes checkGuidePage', () => {
+    expect(checkGuidePage('sample', GOOD)).toEqual([])
+  })
+
+  it('checkGuidePage refuses what a page must not hold', () => {
+    const bad: Record<string, string> = {
+      backtick: swap('Open **Settings**.', 'Open `Settings`.'),
+      'home path': swap('Open **Settings**.', 'Open ~/x for the file.'),
+      'absolute path': swap('Open **Settings**.', 'Open /Users/someone for the file.'),
+      'file name': swap('Open **Settings**.', 'Edit mesh.json by hand.'),
+      'variable name': swap('Open **Settings**.', 'Set AGENT_INBOX_DB first.'),
+      npm: swap('Open **Settings**.', 'Run npm run build.'),
+      npx: swap('Open **Settings**.', 'Run npx something.'),
+      meshctl: swap('Open **Settings**.', 'Run meshctl status.'),
+      brew: swap('Open **Settings**.', 'Run brew install it.'),
+      sudo: swap('Open **Settings**.', 'Run sudo it.'),
+      'gh auth': swap('Open **Settings**.', 'Run gh auth login.'),
+      'tailscale serve': swap('Open **Settings**.', 'Run tailscale serve now.'),
+      flag: swap('Open **Settings**.', 'Pass --apply to it.'),
+      'two summary sentences': swap('This page says one short thing.', 'This page says one thing. It says another.'),
+      'long summary': swap('This page says one short thing.', 'This page says one thing that goes on and on and on and on and on and on and on and on and on and on.'),
+      'six bullets': swap('- Third problem.\n', '- Third problem.\n- Fourth.\n- Fifth.\n- Sixth.\n'),
+      'two bullets': swap('- Third problem.\n', ''),
+      'file link': swap('Open **Settings**.', 'See [x](file.md) now.'),
+      'relative link': swap('Open **Settings**.', 'See [x](../other) now.'),
+      'unknown guide link': swap('Open **Settings**.', 'See [x](guide:nowhere) now.'),
+      html: swap('Open **Settings**.', 'Open <b>Settings</b>.'),
+      image: swap('Open **Settings**.', 'Open ![x](https://example.com/x.png).'),
+      'code fence': swap('Open **Settings**.', 'Open it.\n```\nx\n```'),
+      'no steps': swap('1. Open **Settings**.\n2. Press **Check now**.\n', 'Just open it.\n'),
+      'no what you should see': swap('## What you should see', '## Result'),
+      'wrong order': GOOD.replace('## What you should see\n\nThe thing is done.\n\n', '').replace('## If something’s off', '## If something’s off').concat('\n## What you should see\n\nLate.\n'),
+      'straight apostrophe': swap('## If something’s off', "## If something's off"),
+      'no title': GOOD.replace('# A page\n\n', ''),
+    }
+    for (const [name, markdown] of Object.entries(bad)) {
+      expect({ name, problems: checkGuidePage('sample', markdown).length > 0 }).toEqual({ name, problems: true })
+    }
+  })
+
+  it('allows https and known guide links', () => {
+    const linked = swap('Open **Settings**.', 'See [the releases](https://github.com/shariqh/agent-inbox/releases) and [Agents](guide:agents).')
+    expect(checkGuidePage('sample', linked)).toEqual([])
+    const dev = swap('Open **Settings**.', 'See [the developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md).')
+    expect(checkGuidePage('sample', dev)).toEqual([])
+  })
+
+  it('every bold label is drawn by the app', () => {
+    const texts = drawnTexts()
+    for (const id of GUIDE_ORDER) {
+      for (const label of guideLabels(read(id))) {
+        expect({ page: id, label, drawn: labelDrawn(label, texts) }).toEqual({ page: id, label, drawn: true })
+      }
+    }
+  })
+
+  it('labelDrawn matches whole drawn texts only', () => {
+    expect(labelDrawn('Check now', ['Check now'])).toBe(true)
+    expect(labelDrawn('Check now', ['  Check now '])).toBe(true)
+    expect(labelDrawn('Check', ['Check now'])).toBe(false)
+    expect(labelDrawn('Key', ['Keyboard'])).toBe(false)
+    expect(labelDrawn('X', ['// "X"'])).toBe(false)
+    expect(labelDrawn('X', ['see "X" for more'])).toBe(false)
+    expect(labelDrawn('Zoom In', [])).toBe(true)
+    expect(labelDrawn('Zoom Out', [])).toBe(true)
+    expect(labelDrawn('Actual Size', [])).toBe(true)
+    expect(labelDrawn('Zoom', [])).toBe(false)
+  })
+
+  it('literalTexts reads string literals and templates, not comments', () => {
+    const source = "// 'Start here'\n/* \"Start here\" */\nconst a = 'Alpha'\nconst b = `Beta ${a} Gamma`\n"
+    expect(literalTexts('x.js', source)).toEqual(['Alpha', 'Beta ', ' Gamma'])
+  })
+
+  it('guideLabels lists the text of every bold span', () => {
+    expect(guideLabels('Press **Check now** or **Cancel**, not *this*.')).toEqual(['Check now', 'Cancel'])
+  })
+
+  it('counts element text in markup held in a script string, and never a comment', () => {
+    const drawn = (source: string) => {
+      const literals = literalTexts('x.js', source)
+      return [...literals, ...markupTexts(literals)]
+    }
+    expect(labelDrawn('Check now', drawn('el.innerHTML = `<button>Check now</button>`'))).toBe(true)
+    expect(labelDrawn('Check now', drawn("el.innerHTML = '<p>Wait</p><button> Check now </button>'"))).toBe(true)
+    expect(labelDrawn('Check now', drawn('// el.innerHTML = `<button>Check now</button>`'))).toBe(false)
+    expect(labelDrawn('Check', drawn('el.innerHTML = `<button>Check now</button>`'))).toBe(false)
+  })
+
+  it('the agents page sends a missed wake to logs that exist', () => {
+    const text = read('agents')
+    expect(text).toContain('Read the Wake hooks log.')
+    expect(text).toContain('Started session entry')
+    expect(text).not.toContain('named after your agent')
+  })
+
+  it('public/guide-pages.js is what the generator writes', () => {
+    expect(readFileSync(join(root, 'public', 'guide-pages.js'), 'utf8')).toBe(buildGuideModule(guideDir))
+  })
+
+  it('the generated module lists every page in order with its title and one-sentence summary', async () => {
+    const { GUIDE_PAGES } = await import('../public/guide-pages.js')
+    expect(GUIDE_PAGES.map((page: { id: string }) => page.id)).toEqual([...GUIDE_ORDER])
+    expect(Object.isFrozen(GUIDE_PAGES)).toBe(true)
+    for (const page of GUIDE_PAGES as { id: string; title: string; summary: string; markdown: string }[]) {
+      expect(page.markdown).toBe(read(page.id))
+      expect(page.markdown.startsWith(`# ${page.title}\n`)).toBe(true)
+      expect(page.markdown).toContain(`\n\n${page.summary}\n\n## `)
+    }
+  })
+})

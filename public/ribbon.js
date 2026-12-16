@@ -3,6 +3,7 @@
 // over the selected range: work spans from /api/activity/history, a static
 // striped tail for work happening now, ◆ where an agent asked you and ● where
 // an outcome landed. Every input is data the poll already reads.
+import { toolOf } from './dash-tokens.js'
 
 // §10 DOM budget: at most 12 swimlanes and 200 bars; markers are bounded too.
 const RIBBON_LANES = 12
@@ -39,7 +40,7 @@ export function buildRibbon({ spans, asks = [], outcomes = [], startMs, endMs, m
     const end = Math.min(endMs, rawEnd)
     if (end <= start) continue
     const lane = laneFor(span.project)
-    lane.segments.push({ start, end, liveFrom: live ? start : null })
+    lane.segments.push({ start, end, liveFrom: live ? start : null, tools: new Set([toolOf(span.agent)]) })
     lane.workMs += end - start
     lane.live ||= live
     lane.lastAt = Math.max(lane.lastAt, end)
@@ -107,6 +108,8 @@ function barEnds(segment) {
       : Math.round(((segment.liveFrom - segment.start) / (segment.end - segment.start || 1)) * 1000) / 10,
     from: new Date(segment.start).toISOString(),
     to: new Date(segment.end).toISOString(),
+    // the tools whose spans the bar covers, so its tooltip speaks of them and not of the whole lane
+    tools: [...segment.tools].sort(),
   }
 }
 
@@ -142,9 +145,10 @@ function mergeToBudget(lanes, rangeMs) {
         const last = out.at(-1)
         if (last && segment.start - last.end <= gap) {
           last.end = Math.max(last.end, segment.end)
+          for (const tool of segment.tools) last.tools.add(tool)
           if (segment.liveFrom != null && (last.liveFrom == null || segment.liveFrom < last.liveFrom)) last.liveFrom = segment.liveFrom
         } else {
-          out.push({ ...segment })
+          out.push({ ...segment, tools: new Set(segment.tools) })
         }
       }
       return out

@@ -5,7 +5,8 @@ paths:
   - "src/scope.ts"
   - "src/infer.ts"
   - "src/shape.ts"
-applyTo: "src/mcp.ts,src/mcp-server.ts,src/scope.ts,src/infer.ts,src/shape.ts"
+  - "src/tool-text.ts"
+applyTo: "src/mcp.ts,src/mcp-server.ts,src/scope.ts,src/infer.ts,src/shape.ts,src/tool-text.ts"
 ---
 
 # MCP server, scope and agent-read shape
@@ -43,6 +44,8 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `flag`, the board writes and `board_get({watch:true})`, in the shape each host runs
   (opencode: `{shell_command, background: true, on_completion}`). Details in
   `hooks-and-watcher.md`.
+- The tool text depends on the client (#638): only Copilot and opencode are told how to launch
+  those watchers, and only they are offered `board_get`'s `watch` argument. Details below.
 - A project joined to another Mac's project (shared project, task 3.2; `joined_projects`,
   `src/shared-local.ts`) runs its nine question and plan tools there: each call is checked
   against `TOOL_SCHEMAS`, then sent over the Agent Inbox app's Unix socket beside the database
@@ -130,9 +133,10 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   client and refuses to change capabilities once connected, so `mcp.ts` replaces the
   initialize handler with one that calls the SDK's own `_oninitialize` and, for any client
   `inferAgent` does not call `claude-code`, strips the capability and the instructions:
-  Copilot's handshake, context and `tools/list` stay as they were
+  Copilot's handshake and context stay as they were
   (`test/mcp.integration.test.ts` fails if an SDK upgrade drops `_oninitialize`, which
-  would fall back to declaring both to everyone). After the handshake a Claude Code client
+  would fall back to declaring both to everyone). The same handler sets each client's tool
+  text (next invariant), so `tools/list` differs between hosts only there. After the handshake a Claude Code client
   starts `startChannelPush`: every 2 s one indexed read of the server's own open message ids
   (`listOpenMessages(db, [sessionId])`, through `store.ts`), and one
   `notifications/claude/channel` per id it has not pushed, `{ content: <fixed notice>,
@@ -158,6 +162,31 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   revision 2026-07-28: SDK 1.x answers on the earlier revision, so upgrading
   `@modelcontextprotocol/sdk` to 2.x turns the push off (`MCP_PROTOCOL_NEGOTIATION=legacy`
   is Claude Code's escape hatch).
+- **Each client is sent its own tool text (issue #638).** `src/tool-text.ts` builds the
+  descriptions of `flag`, `pending`, `status`, `board_upsert`, `board_row` and `board_advance`
+  from one table keyed by `wakeHost(agent)`, and picks `board_get`'s schema. Copilot and opencode
+  get the watch launch steps (short: launch the returned `shell_command` detached, follow its
+  `on_completion`, re-arm with `board_get({title, watch:true})`; the rest is in the contract's
+  own `on_completion` and their instructions file) and the `watch` argument. Claude Code and a
+  client `inferAgent` does not know get none of it: their `board_get` schema has no `watch`, so
+  one they send is parsed away and the read goes on as if it had not been sent. The tools are
+  registered with the Copilot and opencode text; the initialize handler above calls
+  `useHostText` before it answers, so the first `tools/list` is already the client's. It sets
+  `RegisteredTool.description` and `inputSchema` directly, because `update()` would send
+  `tools/list_changed` in the middle of the handshake. Text every client gets, because a
+  subagent loads no instructions file and sees only tool text: `status`, `flag` and
+  `board_upsert` say a subagent never calls them; `status` asks for a claim on every turn that
+  does real work and `done:true` when the turn's work ends; `pending` says to call it first each
+  turn and how to read `reply`, `reply_context`, a message's `delivered_at` and `shared_files`.
+  `test/mcp-tool-text.test.ts` pins each client's text; measured on the #638 branch,
+  `tools/list` is 35,130 characters for Claude Code and 37,030 for Copilot and opencode (37,451
+  for all three before, with the `guide` tool).
+- **`guide` is read-only and offline (Settings piece 1).** `src/guide.ts` serves the in-app guide pages from
+  the committed module `public/guide-pages.js`: no argument lists every page (id, title, one line), a `page`
+  returns its Markdown, and an id outside the enum is the SDK's input error, which names the valid ids. It
+  reads no file and makes no call. Its one-line instruction (`GUIDE_INSTRUCTION`) is joined to the channel
+  instructions, so only Claude Code's handshake carries it; Copilot and OpenCode still get no instructions
+  and read the same line in `docs/reporting-snippet.md`.
 - **Reserved projects are unreachable from MCP (issue #412, driven sessions §4.2, mesh
   §10.3).** A driver files its approval alerts in `@sessions` (and the mesh will file its
   asks in `@mesh`) under the driven agent's own MCP session, so no session in the asks' real

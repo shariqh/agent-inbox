@@ -5,7 +5,7 @@ import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { chatsResponse, CHAT_WINDOW_BYTES, createChatIndex, MAX_CHATS } from '../src/chat-index.js'
+import { chatsResponse, CHAT_WINDOW_BYTES, claudeProjectOf, createChatIndex, MAX_CHATS } from '../src/chat-index.js'
 import type { ChatEntry, ChatIndexOpts, ChatIndexRead } from '../src/chat-index.js'
 import { createLaunch, endActivity, openDb, upsertActivity } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
@@ -1166,5 +1166,44 @@ describe('GET /api/chats/copilot/:id (#586 phase 2)', () => {
         await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
       }
     })
+  })
+})
+
+describe('claudeProjectOf (#693)', () => {
+  const entry = (id: string, tool: ChatEntry['tool'], project: string, hidden: ChatEntry['hidden'] = []): ChatEntry =>
+    ({ id, tool, title: null, titleAuto: false, project, cwd: null, branch: null, createdAt: null, lastActiveAt: null, live: false, pr: null, hidden })
+
+  it('maps Claude Code chats to their project and leaves out unknown and Copilot', () => {
+    const [a, b, c, d] = ['1', '2', '3', '4'].map((n) => `${n}a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d`)
+    const chats = [entry(a!, 'claude', 'garden'), entry(b!, 'claude', 'studio', ['folder-gone']), entry(c!, 'claude', 'unknown'), entry(d!, 'copilot', 'kitchen')]
+    expect(claudeProjectOf(chats)).toEqual(new Map([[a!, 'garden'], [b!, 'studio']]))
+  })
+})
+
+describe('claudeStamp (#693)', () => {
+  it('changes when a project folder gains a transcript, and not when nothing was added', () => {
+    const h = home()
+    const index = open(h)
+    expect(index.claudeStamp!()).toBe('')
+    claude(h, 'garden', id(1), basicHead)
+    const first = index.claudeStamp!()
+    expect(first).not.toBe('')
+    expect(index.claudeStamp!()).toBe(first)
+    utimesSync(join(h, '.claude', 'projects', 'garden', `${id(1)}.jsonl`), new Date(), new Date())
+    expect(index.claudeStamp!()).toBe(first)
+    claude(h, 'garden', id(2), basicHead)
+    const bumped = new Date(Date.now() + 10_000)
+    utimesSync(join(h, '.claude', 'projects', 'garden'), bumped, bumped)
+    expect(index.claudeStamp!()).not.toBe(first)
+  })
+
+  it('never writes to the tool folder', () => {
+    const h = home()
+    claude(h, 'garden', id(1), basicHead)
+    const snapshot = (dir: string): string[] => readdirSync(dir, { withFileTypes: true, recursive: true })
+      .map((d) => { const p = join(d.parentPath, d.name); const s = lstatSync(p); return `${p}|${s.size}|${s.mtimeMs}` }).sort()
+    const before = snapshot(h)
+    open(h).claudeStamp!()
+    expect(snapshot(h)).toEqual(before)
   })
 })

@@ -440,6 +440,8 @@ export interface CopilotLeg {
   cacheWrite: number
   subagentsIn: number
   subagentsOut: number
+  /** a successful compaction of the session's own came between the leg before and this shutdown */
+  compacted?: true
 }
 
 // session totals can run past a single message's 2^32 - 1, so any safe whole number is a count
@@ -533,19 +535,35 @@ export function copilotShutdownRecord(line: string): CopilotLeg | 'bad' | null {
   }
 }
 
+/**
+ * Whether one events.jsonl line is the session's own `session.compaction_complete` with `success: true`. Only that event
+ * resets the counters a later shutdown reports (codeburn's Copilot notes, docs/providers/copilot.md: "Only
+ * `success: true` anchors"). Anything else is false, so a leg is never taken whole on a guess: a failed or unreadable
+ * compaction, a subagent's forwarded one, a replay checkpoint's copy and an ephemeral one. Only `success` is read.
+ */
+export function copilotCompacted(line: string): boolean {
+  let rec: unknown
+  try { rec = JSON.parse(line) } catch { return false }
+  if (!isObj(rec) || rec['type'] !== 'session.compaction_complete') return false
+  if (rec['agentId'] !== undefined || rec['checkpoint'] === true || rec['ephemeral'] === true) return false
+  return isObj(rec['data']) && rec['data']['success'] === true
+}
+
 const LEG_KEYS = ['in', 'out', 'cacheRead', 'cacheWrite', 'subagentsIn', 'subagentsOut'] as const
 
 /**
  * Each leg's own part of a chat's total, in log order. Copilot CLI 1.0.80 and later restore their counters on resume, so
- * a leg's shutdown holds every leg before it and the part is the difference from the previous leg. A leg whose in or out
- * went down starts again (a build that counts per leg, or one that resets at compaction), and is taken whole. The parts
- * add up to the chat's total, and each sits at its own shutdown's time.
+ * a leg's shutdown holds every leg before it and the part is the difference from the previous leg. Taken whole instead:
+ * a leg whose in or out went down (a build that counts per leg, or a reset), and a leg with a successful compaction,
+ * whose counters start again at that compaction (codeburn's Copilot notes: "A leg's interval starts at its last
+ * successful compaction, not at the previous leg"). A leg after that is the difference from it again. The parts add up
+ * to the chat's total, and each sits at its own shutdown's time.
  */
 export function copilotLegDeltas(legs: readonly CopilotLeg[]): CopilotLeg[] {
   const out: CopilotLeg[] = []
   let prev: CopilotLeg | null = null
   for (const leg of legs) {
-    const cumulative = prev !== null && leg.in >= prev.in && leg.out >= prev.out
+    const cumulative = prev !== null && leg.compacted !== true && leg.in >= prev.in && leg.out >= prev.out
     const part: CopilotLeg = { ...leg }
     if (cumulative) for (const k of LEG_KEYS) part[k] = Math.max(0, leg[k] - prev![k])
     out.push(part)

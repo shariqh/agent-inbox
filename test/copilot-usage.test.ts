@@ -22,6 +22,7 @@ const shutdown = (at: number, inTokens: number, out: number, cacheRead = 0) => J
   data: { shutdownType: 'routine', totalApiDurationMs: 1, sessionStartTime: 0, codeChanges: { filesModified: [], linesAdded: 0, linesRemoved: 0 }, modelMetrics: { 'model-a': usage(inTokens, out, cacheRead) } },
 }) + '\n'
 const said = (text = 'SECRET prompt', at = NOW - 2 * HOUR) => JSON.stringify({ type: 'user.message', id: 'u', parentId: null, timestamp: iso(at), data: { content: text } }) + '\n'
+const compacted = (at: number, success: boolean, envelope: Record<string, unknown> = {}) => JSON.stringify({ type: 'session.compaction_complete', id: `c${at}`, parentId: null, timestamp: iso(at), data: { success, summaryContent: 'SECRET summary', preCompactionTokens: 90_000 }, ...envelope }) + '\n'
 const checkpoint = (at: number) => JSON.stringify({ type: 'session.usage_checkpoint', id: 'c', parentId: null, timestamp: iso(at), data: { totalNanoAiu: 5, totalPremiumRequests: 1 } }) + '\n'
 
 const logPath = (h: string, id: string) => join(h, '.copilot', 'session-state', id, 'events.jsonl')
@@ -55,6 +56,21 @@ describe('Copilot token counts (#693 release 2)', () => {
     expect(await c.pass(budget(), NOW)).toBe(true)
     expect(c.chat(A)).toEqual({ state: 'counted', readAt: iso(NOW), in: 2500, out: 90, input: 500, cacheWrite: 0, cacheRead: 2000, subagentsIn: 0, subagentsOut: 0 })
     expect(JSON.stringify(c.chat(A))).not.toContain('SECRET')
+  })
+
+  it('counts a leg that compacted from its compaction, not from the leg before (its counters were reset)', async () => {
+    const h = scratchDir('copilot-usage-')
+    put(h, A, said() + shutdown(NOW - 3 * HOUR, 1_000_000, 10_000) + said() + compacted(NOW - 2 * HOUR, true) + checkpoint(NOW - 2 * HOUR) + shutdown(NOW - HOUR, 1_500_000, 15_000))
+    put(h, B, said() + shutdown(NOW - 3 * HOUR, 1_000_000, 10_000) + compacted(NOW - 2 * HOUR, false) + shutdown(NOW - HOUR, 1_500_000, 15_000))
+    put(h, C, said() + shutdown(NOW - 3 * HOUR, 1_000_000, 10_000) + compacted(NOW - 2 * HOUR, true, { agentId: 'sub-1' }) + shutdown(NOW - HOUR, 1_500_000, 15_000) + compacted(NOW - HOUR / 2, true))
+    const c = counter(h, { sliceBytes: 64 })
+    await full(c)
+    expect(c.chat(A)).toMatchObject({ state: 'counted', in: 2_500_000, out: 25_000 })
+    // a failed compaction and a subagent's own one reset nothing: the leg is the difference, as before
+    expect(c.chat(B)).toMatchObject({ state: 'counted', in: 1_500_000, out: 15_000 })
+    expect(c.chat(C)).toMatchObject({ state: 'counted', in: 1_500_000, out: 15_000 })
+    expect(c.summary(NOW)).toMatchObject({ today: { in: 5_500_000, out: 55_000 } })
+    expect(JSON.stringify([c.all(), c.summary(NOW)])).not.toContain('SECRET')
   })
 
   it('says pending for a chat with no shutdown yet, and null for one it has not seen', async () => {

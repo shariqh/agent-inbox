@@ -1,7 +1,7 @@
 // #693 release 2: the pure rules for a Copilot CLI session log's token totals (src/chat-parse.ts). Copilot writes its
 // totals only in `session.shutdown` (per-turn `assistant.usage` is never persisted), once per resume leg.
 import { describe, expect, it } from 'vitest'
-import { copilotLegDeltas, copilotShutdownRecord } from '../src/chat-parse.js'
+import { copilotCompacted, copilotLegDeltas, copilotShutdownRecord } from '../src/chat-parse.js'
 import type { CopilotLeg } from '../src/chat-parse.js'
 
 const AT = '2026-12-15T10:00:00.000Z'
@@ -106,5 +106,45 @@ describe('copilotLegDeltas (#693 release 2): one shutdown per resume leg', () =>
 
   it('is empty for no legs', () => {
     expect(copilotLegDeltas([])).toEqual([])
+  })
+
+  // codeburn's Copilot notes (docs/providers/copilot.md, read 2026-12-16): a successful in-session compaction resets the
+  // rollup counters, so the leg's count starts at its compaction, not at the leg before
+  it('takes a leg with a successful compaction whole, and goes on cumulative from it', () => {
+    const deltas = copilotLegDeltas([
+      leg({ atMs: 1, in: 1_000_000, out: 10_000 }),
+      leg({ atMs: 2, in: 1_500_000, out: 15_000, compacted: true }),
+      leg({ atMs: 3, in: 1_600_000, out: 16_000 }),
+    ])
+    expect(deltas.map((d) => [d.in, d.out])).toEqual([[1_000_000, 10_000], [1_500_000, 15_000], [100_000, 1_000]])
+    expect(deltas.reduce((s, d) => s + d.in, 0)).toBe(2_600_000)
+  })
+})
+
+describe('copilotCompacted (#693 release 2)', () => {
+  const compaction = (data: Record<string, unknown>, envelope: Record<string, unknown> = {}) => JSON.stringify({
+    type: 'session.compaction_complete', id: 'c1', parentId: null, timestamp: AT,
+    data: { summaryContent: 'SECRET summary', preCompactionTokens: 90_000, ...data },
+    ...envelope,
+  })
+
+  it('is true only for the session\'s own compaction that succeeded', () => {
+    expect(copilotCompacted(compaction({ success: true }))).toBe(true)
+  })
+
+  it('is false for anything else, so a leg is never taken whole on a guess', () => {
+    for (const line of [
+      compaction({ success: false, error: 'too long' }),
+      compaction({}),
+      compaction({ success: 'true' }),
+      compaction({ success: true }, { agentId: 'sub-1' }),
+      compaction({ success: true }, { checkpoint: true }),
+      compaction({ success: true }, { ephemeral: true }),
+      JSON.stringify({ type: 'session.compaction_start', data: {} }),
+      JSON.stringify({ type: 'user.message', data: { content: '"session.compaction_complete" with "success":true' } }),
+      shutdown({ modelMetrics: {} }),
+      '{"type":"session.compaction_complete","data":{"success":tr',
+      '', 'null', '[]',
+    ]) expect(copilotCompacted(line), line).toBe(false)
   })
 })

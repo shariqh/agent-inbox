@@ -3330,7 +3330,7 @@ const WAKE_HEADING: Record<Host, string> = {
 
 const SCOPE: Record<Host, string> = {
   claude: 'In Claude Code sessions only (Copilot CLI and OpenCode follow their own wake section):',
-  copilot: 'In Copilot CLI sessions only (Claude Code and OpenCode follow their own wake section):',
+  copilot: 'In Copilot CLI and Copilot app sessions only (Claude Code and OpenCode follow their own wake section):',
   opencode: 'In OpenCode sessions only (Claude Code and Copilot CLI follow their own wake section):',
 }
 // A sentence only its own host's wake section holds

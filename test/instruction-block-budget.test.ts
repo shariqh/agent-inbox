@@ -94,7 +94,7 @@ const WAKE_HEADING = {
 } as const
 const SCOPE = {
   claude: 'In Claude Code sessions only (Copilot CLI and OpenCode follow their own wake section):',
-  copilot: 'In Copilot CLI sessions only (Claude Code and OpenCode follow their own wake section):',
+  copilot: 'In Copilot CLI and Copilot app sessions only (Claude Code and OpenCode follow their own wake section):',
   opencode: 'In OpenCode sessions only (Claude Code and Copilot CLI follow their own wake section):',
 } as const
 const LOADS_SKILL = {

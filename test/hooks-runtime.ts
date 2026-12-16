@@ -63,9 +63,8 @@ export function hooksHome(): HooksHome {
   symlinkSync(lock, join(bin, basename(lock)))
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` }
   for (const name of Object.keys(env)) if (name.startsWith('AGENT_INBOX_')) delete env[name]
-  // opencode's config root: never the runner's own
-  delete env['XDG_CONFIG_HOME']
-  delete env['OPENCODE_CONFIG_DIR']
+  // the hosts' config roots: never the runner's own
+  for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME']) delete env[name]
   return {
     home,
     runtimeRoot: join(home, '.agent-inbox', 'runtime'),

@@ -41,3 +41,7 @@ Keep this shared.
 {"mcpServers":{"agent-inbox":{"command":"mcp add --scope user agent-inbox -- <NODE> <HOME>/mcp-server.js"}}}
 === ~/.copilot/mcp-config.json ===
 {"mcpServers":{"agent-inbox":{"command":"mcp add agent-inbox -- <NODE> <HOME>/mcp-server.js"}}}
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)

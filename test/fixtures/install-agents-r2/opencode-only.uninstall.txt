@@ -37,3 +37,9 @@ Keep this.
     },
   },
 }
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)
+=== ~/.config/opencode/skills/agent-inbox/ ===
+(absent)

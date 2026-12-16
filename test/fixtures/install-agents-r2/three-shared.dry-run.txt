@@ -59,6 +59,9 @@ Keep this shared.
 
 <OPENCODE_APPENDIX>
 <!-- agent-inbox:end -->
+── would write skill <HOME>/.claude/skills/agent-inbox (SKILL.md and 3 references) ──
+── would write skill <HOME>/.copilot/skills/agent-inbox (SKILL.md and 3 references) ──
+── would write skill <HOME>/.config/opencode/skills/agent-inbox (SKILL.md and 3 references) ──
 === stderr ===
 ── dry run: nothing was written or registered. Re-run with --apply. ──
 meshctl: no shim: <HOME>/meshctl.js is missing (run npm run build first)
@@ -86,4 +89,10 @@ Keep this shared.
 === ~/.config/opencode/opencode.json ===
 (absent)
 === ~/.config/opencode/opencode.jsonc ===
+(absent)
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)
+=== ~/.config/opencode/skills/agent-inbox/ ===
 (absent)

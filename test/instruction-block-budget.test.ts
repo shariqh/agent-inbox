@@ -59,8 +59,9 @@ describe('#638 · the agent-inbox skill', () => {
     expect(lines[closing + 1]).toBe(SKILL_MANAGED_LINE)
   })
 
-  // Task 2 turns this on: the installer must look for the same line.
-  it.todo('is the line the installer looks for')
+  it('is the line the installer looks for', () => {
+    expect(readFileSync(join(REPO, 'scripts', 'install-agents.sh'), 'utf8')).toContain(SKILL_MANAGED_LINE)
+  })
 
   it('stays under 500 lines', () => {
     expect(lines.length).toBeLessThan(500)

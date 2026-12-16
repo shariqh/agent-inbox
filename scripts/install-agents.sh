@@ -60,6 +60,9 @@ FIXED_PROJECT=""
 BEGIN='<!-- agent-inbox:begin -->'
 END='<!-- agent-inbox:end -->'
 SNIPPET_SOURCE="$ROOT/docs/reporting-snippet.md"
+SKILL_SOURCE="$ROOT/docs/skills/agent-inbox"
+SKILL_FILES=(SKILL.md references/claude-code.md references/copilot-cli.md references/opencode.md)
+SKILL_MANAGED_LINE="<!-- Managed by Agent Inbox's installer (install-agents); local edits are replaced. -->"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -436,6 +439,139 @@ instruction_appendix() {
     opencode) echo "$ROOT/docs/instructions/opencode.md" ;;
     *) unknown_target "$1" ;;
   esac
+}
+
+# ── the agent-inbox skill (#638) ─────────────────────────────────────────────
+# One real folder per host, written beside the instruction files. A host's
+# skills folder: Copilot follows an absolute COPILOT_HOME (a relative or empty
+# one is ignored), OpenCode its config folder, the second Claude Code folder
+# its own.
+skill_target() {
+  case "$1" in
+    claude|copilot|opencode|claude-config-dir) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+skills_dir() {
+  case "$1" in
+    claude) echo "$HOME/.claude/skills" ;;
+    claude-config-dir) echo "$SECOND_DIR/skills" ;;
+    copilot)
+      case "${COPILOT_HOME:-}" in
+        /*) echo "${COPILOT_HOME%/}/skills" ;;
+        *) echo "$HOME/.copilot/skills" ;;
+      esac
+      ;;
+    opencode) echo "$(opencode_config_dir)/skills" ;;
+    *) unknown_target "$1" ;;
+  esac
+}
+
+skill_path() {
+  local dir
+  dir="$(skills_dir "$1")" || return 1
+  echo "$dir/agent-inbox"
+}
+
+# absent, foreign (not ours to touch), current or stale (ours, same or different bytes)
+skill_state() {
+  local path="$1"
+  if [ ! -e "$path" ] && [ ! -L "$path" ]; then echo absent; return; fi
+  if [ -L "$path" ] || [ ! -d "$path" ] || [ -L "$path/SKILL.md" ] || [ ! -f "$path/SKILL.md" ] ||
+      ! grep -Fxq -- "$SKILL_MANAGED_LINE" "$path/SKILL.md" 2>/dev/null; then
+    echo foreign
+    return
+  fi
+  if diff -rq "$SKILL_SOURCE" "$path" >/dev/null 2>&1; then echo current; else echo stale; fi
+}
+
+# The skill path with its deepest existing folder resolved, so two targets
+# whose folders are one folder through a link get one key.
+skill_key() {
+  local probe rest="" resolved
+  probe="$(skill_path "$1")" || return 1
+  while [ ! -d "$probe" ] && [ "$probe" != "$(dirname "$probe")" ]; do
+    rest="/$(basename "$probe")$rest"
+    probe="$(dirname "$probe")"
+  done
+  resolved="$(cd -P "$probe" 2>/dev/null && pwd -P)" || resolved="$probe"
+  echo "${resolved%/}$rest"
+}
+
+skill_host_label() {
+  case "$1" in
+    claude-config-dir) echo "the second Claude Code config folder" ;;
+    *) host_label "$1" ;;
+  esac
+}
+
+# What each selected host's skill folder needs, decided before any change (the
+# dry run too): SKILL_TARGETS, SKILL_PATHS and SKILL_ACTIONS run in step, an
+# action being write, replace, remove, keep or none.
+SKILL_TARGETS=()
+SKILL_PATHS=()
+SKILL_ACTIONS=()
+plan_skills() {
+  local target path state action key other other_key file checked=0 i dup
+  local keys=()
+  for target in "${TARGETS[@]}"; do
+    skill_target "$target" || continue
+    if [ "$UNINSTALL" -eq 0 ] && [ "$checked" -eq 0 ]; then
+      checked=1
+      for file in "${SKILL_FILES[@]}"; do
+        [ -f "$SKILL_SOURCE/$file" ] || {
+          echo "install-agents: the agent-inbox skill is missing from $SKILL_SOURCE; this checkout or runtime is incomplete" >&2
+          return 1
+        }
+      done
+    fi
+    path="$(skill_path "$target")" || return 1
+    key="$(skill_key "$target")" || return 1
+    dup=0
+    for ((i = 0; i < ${#keys[@]}; i++)); do
+      [ "${keys[i]}" != "$key" ] || dup=1
+    done
+    keys+=("$key")
+    action=none
+    if [ "$dup" -eq 0 ]; then
+      state="$(skill_state "$path")"
+      if [ "$UNINSTALL" -eq 0 ]; then
+        case "$state" in
+          absent) action=write ;;
+          stale) action=replace ;;
+          foreign)
+            echo "install-agents: $path is in the way of the agent-inbox skill: it is a link, a file, or a folder Agent Inbox did not write. Move it aside, then run this again." >&2
+            return 1
+            ;;
+        esac
+      else
+        case "$state" in
+          foreign)
+            echo "$target: $path is not Agent Inbox's skill folder; leaving it in place" >&2
+            action=keep
+            ;;
+          current|stale)
+            action=remove
+            for other in claude copilot opencode claude-config-dir; do
+              [[ " ${TARGETS[*]} " == *" $other "* ]] && continue
+              if [ "$other" = opencode ]; then opencode_present || continue; fi
+              if [ "$other" = claude-config-dir ]; then [ "$SECOND_DIR_COUNT" -gt 0 ] || continue; fi
+              other_key="$(skill_key "$other")" || continue
+              if [ "$other_key" = "$key" ]; then
+                echo "$target: $path is also $(skill_host_label "$other")'s skill folder; keeping it" >&2
+                action=keep
+                break
+              fi
+            done
+            ;;
+        esac
+      fi
+    fi
+    SKILL_TARGETS+=("$target")
+    SKILL_PATHS+=("$path")
+    SKILL_ACTIONS+=("$action")
+  done
 }
 
 # The second folder's instruction file may not be a personal one (#641): two
@@ -1739,6 +1875,7 @@ if opencode_own_wanted; then
 fi
 
 preflight_personal_files || exit 1
+plan_skills || exit 1
 
 # The second Claude Code config folder's own checks (#641), in the dry run
 # too, before any work folder and before any `claude` call.
@@ -2150,6 +2287,13 @@ for target in "${TARGETS[@]}"; do
 done
 
 if [ "$APPLY" -eq 0 ]; then
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    case "${SKILL_ACTIONS[i]}" in
+      write) echo "── would write skill ${SKILL_PATHS[i]} (SKILL.md and 3 references) ──" ;;
+      replace) echo "── would replace skill ${SKILL_PATHS[i]} (SKILL.md and 3 references) ──" ;;
+      remove) echo "── would remove skill ${SKILL_PATHS[i]} ──" ;;
+    esac
+  done
   case "$MESHCTL_ACTION" in
     write)
       echo "── $MESHCTL_SHIM (0755) ──"

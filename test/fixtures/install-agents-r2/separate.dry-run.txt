@@ -22,6 +22,8 @@ Keep this too.
 
 <COPILOT_APPENDIX>
 <!-- agent-inbox:end -->
+── would write skill <HOME>/.claude/skills/agent-inbox (SKILL.md and 3 references) ──
+── would write skill <HOME>/.copilot/skills/agent-inbox (SKILL.md and 3 references) ──
 === stderr ===
 opencode: not installed (no opencode command and no ~/.config/opencode); skipped
 ── dry run: nothing was written or registered. Re-run with --apply. ──
@@ -40,3 +42,7 @@ Keep this too.
 {"mcpServers":{}}
 === ~/.copilot/mcp-config.json ===
 {"mcpServers":{}}
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)

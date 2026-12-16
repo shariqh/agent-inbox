@@ -40,3 +40,9 @@ Keep this shared.
 }
 === ~/.config/opencode/opencode.jsonc ===
 (absent)
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)
+=== ~/.config/opencode/skills/agent-inbox/ ===
+(absent)

@@ -24,3 +24,7 @@ Keep this too.
 {"mcpServers":{}}
 === ~/.copilot/mcp-config.json ===
 {"mcpServers":{}}
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)

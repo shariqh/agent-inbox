@@ -217,7 +217,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
     const scrolled: Element[] = []
     const focusCalls: Array<[Element, unknown]> = []
-    const scrollInto = vi.spyOn(Element.prototype, 'scrollIntoView' as never).mockImplementation(function (this: Element) { scrolled.push(this) } as never)
+    const scrollInto = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this) })
     const realFocus = HTMLElement.prototype.focus
     const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
       focusCalls.push([this, options])

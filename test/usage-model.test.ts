@@ -61,6 +61,39 @@ describe('public/usage.js (#693)', () => {
     expect(readUsageBody({ claude: { today: { in: -1, out: 0 }, week: { in: 0, out: 0 } } })).toBeNull()
   })
 
+  describe('Copilot and OpenCode (#693 release 2)', () => {
+    const windows = (o: Record<string, unknown> = {}) => ({ today: { in: 1_200_000, out: 40_000 }, week: { in: 3_100_000, out: 90_000 }, chats: 18, counting: false, uncounted: 0, readAt: ago(1), ...o })
+    const claude = windows({ chats: 1 })
+
+    it('reads a Copilot chat that has not ended as pending, and words it', () => {
+      expect(readChatUsage({ state: 'pending', in: 5 })).toEqual({ state: 'pending' })
+      expect(chatTokensView({ state: 'pending' }, NOW, 'copilot')).toEqual({ text: 'counted when the chat ends', details: [] })
+    })
+
+    it('names a Copilot chat\'s source as its session log', () => {
+      const view = chatTokensView({ state: 'counted', in: 2500, out: 90, input: 500, cacheWrite: 0, cacheRead: 2000, subagentsIn: 300, subagentsOut: 20, readAt: ago(2) }, NOW, 'copilot')!
+      expect(view.text).toBe('2.5k in · 90 out')
+      expect(view.details).toEqual([
+        ['input', '500'], ['cache write', '0'], ['cache read', '2k'], ['of which subagents', '300 in · 20 out'], ['Source', 'Copilot CLI session log, read 2 min ago'],
+      ])
+    })
+
+    it('draws a row per tool with anything in its 7 days, Copilot\'s chats "that ended"', () => {
+      const body = readUsageBody({ claude, copilot: windows(), opencode: windows({ chats: 3, counting: true, uncounted: 1 }), models: { on: false } })!
+      const view = panelView(body, NOW)!
+      expect(view.copilot).toEqual(['today 1.2M in · 40k out', '7 days 3.1M in · 90k out', '18 chats that ended'])
+      expect(view.opencode).toEqual(['today 1.2M in · 40k out', '7 days 3.1M in · 90k out', '3 chats · calculating…', '1 not counted'])
+    })
+
+    it('leaves out a tool that is not there or did nothing in the 7 days', () => {
+      const none = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, readAt: null }
+      const view = panelView(readUsageBody({ claude, copilot: none, models: { on: false } })!, NOW)!
+      expect(view.copilot).toBeUndefined()
+      expect(view.opencode).toBeUndefined()
+      expect(readUsageBody({ claude, copilot: { today: { in: -1, out: 0 }, week: { in: 0, out: 0 } } })!.copilot).toBeNull()
+    })
+  })
+
   it('counts tokens unless the person turned it off', () => {
     const store = (v: string | null) => ({ getItem: () => v })
     expect(countTokensOn(store(null))).toBe(true)

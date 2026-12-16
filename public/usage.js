@@ -10,6 +10,8 @@ export const COUNT_TOKENS_LABEL = 'Count tokens in chats'
 export const PANEL_TITLE = 'Usage on this Mac'
 export const COUNTING_TEXT = 'calculating…'
 export const UNCOUNTED_TEXT = 'not counted'
+// #693 release 2: Copilot writes a chat's tokens only when it ends (each resume leg's end)
+export const PENDING_TEXT = 'counted when the chat ends'
 export const PLAN_LIMITS_TEXT = 'Plan limits: see /usage in Claude Code'
 export const OFF_TEXT = 'Token counting is off'
 export const OFF_LINK = 'Settings'
@@ -56,17 +58,21 @@ export function readChatUsage(value) {
   if (!value || typeof value !== 'object') return null
   if (value.state === 'counting') return { state: 'counting' }
   if (value.state === 'uncounted') return { state: 'uncounted' }
+  if (value.state === 'pending') return { state: 'pending' }
   if (value.state !== 'counted') return null
   const keys = ['in', 'out', 'input', 'cacheWrite', 'cacheRead', 'subagentsIn', 'subagentsOut']
   if (!keys.every((k) => tokens(value[k])) || typeof value.readAt !== 'string') return { state: 'uncounted' }
   return { state: 'counted', ...Object.fromEntries(keys.map((k) => [k, value[k]])), readAt: value.readAt }
 }
 
+const SOURCES = { claude: 'Claude Code transcript', copilot: 'Copilot CLI session log' }
+
 /** The Tokens fact: its line, and for a counted chat the split, the subagents' part and the source. */
-export function chatTokensView(usage, nowMs) {
+export function chatTokensView(usage, nowMs, tool = 'claude') {
   if (!usage) return null
   if (usage.state === 'counting') return { text: COUNTING_TEXT, details: [] }
   if (usage.state === 'uncounted') return { text: UNCOUNTED_TEXT, details: [] }
+  if (usage.state === 'pending') return { text: PENDING_TEXT, details: [] }
   return {
     text: inOutText(usage),
     details: [
@@ -74,33 +80,42 @@ export function chatTokensView(usage, nowMs) {
       ['cache write', formatTokens(usage.cacheWrite)],
       ['cache read', formatTokens(usage.cacheRead)],
       ...(usage.subagentsIn || usage.subagentsOut ? [['of which subagents', `${formatTokens(usage.subagentsIn)} in · ${formatTokens(usage.subagentsOut)} out`]] : []),
-      ['Source', `Claude Code transcript, ${readAgoText(usage.readAt, nowMs)}`],
+      ['Source', `${SOURCES[tool] ?? SOURCES.claude}, ${readAgoText(usage.readAt, nowMs)}`],
     ],
   }
 }
 
 const span = (v) => (v && tokens(v.in) && tokens(v.out) ? { in: v.in, out: v.out } : null)
 
-/** The GET /api/usage body, or null when it is not one. */
-export function readUsageBody(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
-  const c = body.claude
+/** One tool's day windows from the body, or null when it is not there or not one. */
+function readWindows(c) {
   if (!c || typeof c !== 'object') return null
   const today = span(c.today)
   const week = span(c.week)
   if (!today || !week) return null
+  return {
+    today, week,
+    chats: tokens(c.chats) ? c.chats : 0,
+    counting: c.counting === true,
+    uncounted: tokens(c.uncounted) ? c.uncounted : 0,
+    readAt: typeof c.readAt === 'string' ? c.readAt : null,
+  }
+}
+
+/** The GET /api/usage body, or null when it is not one. */
+export function readUsageBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null
+  const claude = readWindows(body.claude)
+  if (!claude) return null
   const m = body.models && typeof body.models === 'object' ? body.models : {}
   const agents = m.on === true && Array.isArray(m.agents)
     ? m.agents.filter((a) => a && typeof a.name === 'string' && /^[a-z0-9-]{1,40}$/.test(a.name) && tokens(a.runs) && tokens(a.tokens))
     : []
   return {
-    claude: {
-      today, week,
-      chats: tokens(c.chats) ? c.chats : 0,
-      counting: c.counting === true,
-      uncounted: tokens(c.uncounted) ? c.uncounted : 0,
-      readAt: typeof c.readAt === 'string' ? c.readAt : null,
-    },
+    claude,
+    // #693 release 2: null when the body has none (an older viewer, or a counter without them)
+    copilot: readWindows(body.copilot),
+    opencode: readWindows(body.opencode),
     models: agents.map((a) => ({ name: a.name, runs: a.runs, tokens: a.tokens })),
   }
 }
@@ -120,5 +135,20 @@ export function panelView(usage, nowMs) {
   ]
   // the row's window ("7 days") sits beside its label, as the Claude Code row's windows sit in its figures
   const models = usage.models.filter((a) => a.runs > 0).map((a) => `${a.name} ${plural(a.runs, 'run', 'runs')} · ${formatTokens(a.tokens)} tokens`)
-  return { readAgo: readAgoText(c.readAt, nowMs), claude, models: models.length ? models : null }
+  return { readAgo: readAgoText(c.readAt, nowMs), claude, copilot: toolLine(usage.copilot, 'that ended'), opencode: toolLine(usage.opencode), models: models.length ? models : null }
+}
+
+/**
+ * #693 release 2: a Copilot or OpenCode row, as Claude Code's; undefined for a tool with nothing in the 7 days to show (not
+ * installed, or unused). Copilot's chats are "that ended": a running chat's tokens come when it ends.
+ */
+function toolLine(w, chatsWord = '') {
+  if (!w) return undefined
+  if (!w.counting && !w.uncounted && !w.chats && w.week.in + w.week.out === 0) return undefined
+  return [
+    `today ${inOutText(w.today)}`,
+    `7 days ${inOutText(w.week)}`,
+    `${plural(w.chats, 'chat', 'chats')}${chatsWord ? ` ${chatsWord}` : ''}${w.counting ? ` · ${COUNTING_TEXT}` : ''}`,
+    ...(w.uncounted ? [`${w.uncounted.toLocaleString('en-US')} ${UNCOUNTED_TEXT}`] : []),
+  ]
 }

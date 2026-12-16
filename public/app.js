@@ -13662,7 +13662,7 @@ function paintAgents(agents) {
   } else if (canRun) {
     const both = setUp.every((h) => hostLine(h, agents[h], current).kind !== 'none')
     const run = btn(both ? 'Set up again' : 'Set up agents', () => setUpAgents(setUp, run))
-    run.className = 'agents-setup-btn'
+    run.className = 'agents-setup-btn secondary-btn'
     run.disabled = block.running
     block.actions.appendChild(run)
   } else {

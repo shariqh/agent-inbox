@@ -229,6 +229,7 @@ describe('an empty Home', () => {
     expect(offered()).toBe(true)
     expect(connect()!.textContent).toBe('Connect your agents')
     opens(connect(), 'get-started')
+    expect(setUp()!.classList.contains('secondary-btn')).toBe(true)
     click(setUp())
     await settle()
     expect(document.getElementById('setup')!.hidden).toBe(false)

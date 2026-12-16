@@ -35,6 +35,10 @@ describe('the guide sheet in the stylesheet', () => {
     expect(css.indexOf('margin-right: 422px')).toBeLessThan(css.indexOf(START))
   })
 
+  it('draws secondary buttons with a border and a surface', () => {
+    expect(css).toMatch(/\.secondary-btn\s*\{[^}]*border:\s*1px solid var\(--app-border-strong\);[^}]*background:\s*var\(--app-surface\);/)
+  })
+
   it('draws a bold label at normal weight and orders nothing', () => {
     expect(css).toMatch(/\.guide-label\s*\{\s*font-weight:\s*inherit;?\s*\}/)
     for (const [, selector, body] of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {

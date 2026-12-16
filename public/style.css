@@ -378,7 +378,8 @@ header { flex-wrap: wrap; }
 .agents-mark[role='img'] { color: var(--app-success); font-weight: 700; }
 .agents-hosts li.outdated, .agents-hosts li.newer { color: color-mix(in srgb, var(--app-warning) 80%, var(--app-text)); }
 .agents-actions .agents-update-btn { padding: 6px 11px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-accent); cursor: pointer; }
-.agents-actions .agents-setup-btn { margin: var(--sp-2) 0; padding: 6px 14px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.secondary-btn { padding: 6px 14px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.agents-actions .agents-setup-btn { margin: var(--sp-2) 0; }
 .agents-actions .agents-update-btn:disabled, .agents-actions .agents-setup-btn:disabled { cursor: wait; opacity: .55; }
 .agents-result { margin: 10px 0 0; }
 .agents-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-success) 7%, transparent); }

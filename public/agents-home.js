@@ -148,7 +148,7 @@ export function installAgentsHome(deps) {
       event.stopPropagation()
       deps.openGuide('get-started', connect)
     })
-    const setUp = make('button', 'ah-empty-setup', 'Set up agents')
+    const setUp = make('button', 'ah-empty-setup secondary-btn', 'Set up agents')
     setUp.type = 'button'
     setUp.addEventListener('click', () => deps.onSetUpAgents?.())
     first.append(connect, setUp)

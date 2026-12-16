@@ -1,6 +1,6 @@
 # General settings
 
-General holds how Agent Inbox looks and a few habits that apply everywhere.
+General controls how Agent Inbox looks and a few app-wide settings.
 
 ## Change how Agent Inbox looks
 
@@ -13,20 +13,20 @@ General holds how Agent Inbox looks and a few habits that apply everywhere.
 1. Open the View menu at the top of the screen.
 2. Choose **Zoom In** or **Zoom Out**, or choose **Actual Size** to go back.
 
-## Choose two small habits
+## Set copying and token counting
 
-1. In General, turn on **Copy text when I select it** if you want selected text copied to the clipboard as soon as you let go. It is off until you turn it on, and it never copies from a text box you are typing in.
+1. In General, turn on **Copy text when I select it** to copy selected text to the clipboard as soon as you let go. It is off until you turn it on, and it never copies from a text box you are typing in.
 2. Turn **Count tokens in chats** on or off. It is on by default. When it is off, nothing is counted and the usage panel says so.
 
 ## Find the keyboard shortcuts
 
 1. Press **Keyboard** at the top of any page, or open the **Help** menu and choose **Keyboard shortcuts**.
-2. Read the list of shortcuts in the panel that opens, and press Escape to close it.
-3. Press **Show keys** to see the key for each control on the screen you are on.
+2. Read the shortcuts in the panel that opens, and press Escape to close it.
+3. Press **Show keys** to see the key for each control on the current screen.
 
 ## What you should see
 
-Each choice takes effect at once and is kept for next time. The Keyboard panel lists the shortcuts in groups, starting with the ones to learn first.
+Each choice takes effect at once and is saved for next time. The Keyboard panel groups shortcuts, starting with the ones to learn first.
 
 ## If something’s off
 

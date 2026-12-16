@@ -48,7 +48,7 @@ After you follow a link above, the page for that part explains each word in more
 
 ## If something’s off
 
-- None of these words match what you see. Quit Agent Inbox and open it again, since some words are read when Settings opens.
+- None of these words match what you see. Quit Agent Inbox and open it again, because some words are read only when Settings opens.
 - An agent never reaches Home. Start a new chat after setting up, because a chat that was running keeps its old setup.
 - Agent Inbox says another viewer is running on this Mac. Quit every copy, then open Agent Inbox again.
 - You still cannot tell. Look at the [releases page](https://github.com/shariqh/agent-inbox/releases) for a newer version, then update from **Updates**.

@@ -1,6 +1,6 @@
 # Macs
 
-Macs lets your other Macs use the Inbox on this one, and lets this Mac show the Inbox on another.
+Macs lets your other Macs use the Inbox on this one and lets this Mac show the Inbox on another.
 
 ## Let your other Macs use this Inbox
 
@@ -15,9 +15,9 @@ Do this on the Mac that holds the Inbox. Both Macs need Tailscale installed and 
 
 ## Use another Mac’s Inbox
 
-1. On the Mac you are sitting at, open Settings, choose **Macs** and press **Connect to another Mac**.
+1. On the Mac you are using, open Settings, choose **Macs** and press **Connect to another Mac**.
 2. Enter the other Mac’s address and code, then press **Connect**.
-3. Press **Show its Inbox** to look at it. A strip across the top says whose Inbox you are looking at.
+3. Press **Show its Inbox** to view it. A strip across the top says whose Inbox you are viewing.
 4. Press **Disconnect** to stop using it, then **Disconnect** again to confirm. Press **Keep** to stay connected.
 
 While another Mac’s Inbox is showing, Settings lists only General, Inbox and Google Drive. Sharing, pairing and the relay are set on the Mac that holds the Inbox.
@@ -39,13 +39,13 @@ While another Mac’s Inbox is showing, Settings lists only General, Inbox and G
 ## Open a session’s desk on another Mac
 
 1. After you connect to another Mac, open **Open desk command** under its controls.
-2. Type the command that this Mac should run in your terminal to open a session’s desk on the other Mac, then press **Save**. Press **Remove** to take it away.
+2. Type the command that this Mac should run in your terminal to open a session’s desk on the other Mac, then press **Save**. Press **Remove** to remove the command.
 3. Each session in that Mac’s Inbox then shows an Open desk button.
 
 ## Update the other Mac
 
 1. When the other Mac runs an older Agent Inbox, a line under its name says which version it runs.
-2. Press **Update** on that line. Then read [Updates](guide:updates) to finish the job.
+2. Press **Update** on that line. Then read [Updates](guide:updates) to finish the update.
 
 ## Reach your Inbox from claude.ai
 

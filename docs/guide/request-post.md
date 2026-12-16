@@ -1,23 +1,23 @@
 # request-post
 
-The request-post agent sends a request for a post to a publishing service, which files it for your approval.
+The request-post agent sends a post request to a publishing service, which files it for your approval.
 
 ## Turn it on
 
 1. Open **Agent cards** and find request-post under **Marketplace**.
 2. Press **Set up**.
-3. Enter the service’s address in **Service address**. Press **Choose file…** and pick the file that holds the token the service gave this Mac.
+3. Enter the service’s address in **Service address**. Press **Choose file…** and pick the file containing the token the service gave this Mac.
 4. Press **Check**, read what the page says it will do, then press **Turn on**.
 
 ## Use it
 
-1. Ask a chat to request a post, and say what it should be about.
-2. The chat sends the request to the service. The service checks it and files one request for it.
-3. Ask the chat for the status when you want to know how it is going. Nothing is published without your approval.
+1. Ask a chat to request a post and say what it should be about.
+2. The chat sends the request to the service. The service checks it and files one request.
+3. Ask the chat for the status when you want an update. Nothing is published without your approval.
 
 ## What you should see
 
-A request-post card under Yours. Its page shows where the service is, and Run history lists each request sent.
+A request-post card under Yours. Its page shows the service’s address, and Run history lists each request sent.
 
 ## If something’s off
 

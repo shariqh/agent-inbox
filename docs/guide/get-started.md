@@ -12,8 +12,8 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 ## Connect your agents
 
 1. Press **Settings** at the bottom of the left sidebar, then choose **Agents**.
-2. Press **Set up agents**. After the first time, the same button says **Set up again**.
-3. Read the line that appears when it finishes. New chats use Agent Inbox straight away. Chats that were already running keep what they started with until you restart them.
+2. Press **Set up agents**. After the first time, the button says **Set up again**.
+3. Read the line that appears when setup finishes. New chats use Agent Inbox straight away. Chats that were already running keep what they started with until you restart them.
 
 ## See your first ask
 
@@ -24,7 +24,7 @@ Agent Inbox is where your coding agents ask you questions and you answer them.
 
 ## What you should see
 
-Each agent in the Agents list shows a tick once it is set up. Home lists every ask that is waiting for you under **Needs you**. Below it are two lanes. **Working** has a card for each session that is busy right now, grouped by project. **Quiet** has one row for each session that is idle.
+Each agent in the Agents list shows a tick once it is set up. Home lists every ask waiting for you under **Needs you**. Below it are two lanes. **Working** has a card for each busy session, grouped by project. **Quiet** has one row for each idle session.
 
 ## If something’s off
 

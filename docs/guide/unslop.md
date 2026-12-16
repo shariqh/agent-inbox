@@ -1,24 +1,24 @@
 # unslop
 
-The unslop agent edits public writing to remove the generic phrasing that makes it read as machine-written, and it checks that nothing important changed.
+The unslop agent edits public writing to remove generic, machine-like phrasing and checks that nothing important changed.
 
 ## Use it
 
-1. Ask a chat to edit a public draft with unslop. It suits a pull request description, an issue, release notes, public documentation or a blog post.
+1. Ask a chat to edit a public draft with unslop: a pull request description, an issue, release notes, public documentation or a blog post.
 2. The agent edits the draft with the model it was given. It keeps facts, links, numbers and names, and the code checks that they survived.
-3. Read the result the chat shows you. If the check failed twice, you get your original text back unchanged.
+3. Read the result in the chat. If the check failed twice, you get your original text back unchanged.
 
 Never send email, customer messages or private material to it. Edit those in the chat itself.
 
 ## Turn it on
 
 1. Open **Agent cards** and find unslop under **Marketplace**.
-2. Today it is set up in a terminal. The card says so. The [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) has the steps.
-3. Once it is on, it appears under Yours, and you can pick its model server and model from its page with **Change server**.
+2. Setup currently happens in a terminal, as the card notes. The [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) has the steps.
+3. Once it is on, it appears under Yours. You can pick its model server and model from its page with **Change server**.
 
 ## What you should see
 
-An unslop card under Yours, with its state, where it runs and when it last ran. Its Run history lists each edit.
+An unslop card under Yours shows its state, where it runs and when it last ran. Its Run history lists each edit.
 
 ## If something’s off
 

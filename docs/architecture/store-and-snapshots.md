@@ -292,6 +292,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   unchanged re-send). Only the delivery stamps `pending()` re-applies on every
   poll (#37), its `restamped` columns, get one value-checked trigger each, so a
   re-delivery rebuilds nothing.
+- **A guest's scope is kept by the same versions (#755).** Every request of a
+  guest reads its scope (the `x-agent-inbox-scope` tag). `guestScope` in
+  `src/shared-calls.ts` keeps one per guest login, with the guest's remote.json
+  fields and the versions of `people`, `items`, `boards` and `board_rows`, and
+  reads again only when one of them moved. The `people` domain exists for this;
+  no route snapshot reads it.
 - **Closed history is paged out of the default items snapshot (issue #184).**
   `/api/items` carries every open item, the `RECENT_CLOSED_ITEMS` (50) most
   recently TOUCHED closed items (`listItemsPage`: the newest of every item stamp)

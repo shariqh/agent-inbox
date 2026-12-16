@@ -260,6 +260,8 @@ export const SNAPSHOT_DOMAINS = {
   // issue #612 — requests (GET /api/requests arrives with the viewer, PR 4);
   // pending() re-applies the acknowledgement's delivery stamp on every poll
   requests: { table: 'requests', restamped: ['ack_delivered_at'] },
+  // #755 — the names a guest's scope carries (guestScope in src/shared-calls.ts keeps it until this moves)
+  people: { table: 'people' },
 } as const satisfies Record<string, SnapshotDomainSpec>
 
 export type SnapshotDomain = keyof typeof SNAPSHOT_DOMAINS
@@ -300,6 +302,15 @@ export function readSnapshotState(db: Database.Database): SnapshotReadState {
     return [domain, typeof version === 'number' && !untrusted.has(domain) ? version : commits]
   })) as Record<SnapshotDomain, number | string>
   return { schemaVersion, domains, inTransaction: db.inTransaction }
+}
+
+// Equal tokens of these domains, read outside any transaction under one schema,
+// prove that no write that could change what was read from them committed
+// between the two reads. A domain whose version proves nothing carries the
+// commit token instead, so it is read again after any commit.
+export function sameSnapshotState(domains: readonly SnapshotDomain[], a: SnapshotReadState, b: SnapshotReadState): boolean {
+  return !a.inTransaction && !b.inTransaction && a.schemaVersion === b.schemaVersion
+    && domains.every((domain) => a.domains[domain] === b.domains[domain])
 }
 
 interface SnapshotTrigger {

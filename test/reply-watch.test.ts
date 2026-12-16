@@ -529,7 +529,7 @@ describe('responseTargets', () => {
     const other = 'p_fedcba9876543210'
     const asks = grouped([item(), item({ id: 'friend-question', person: friend }), item({ id: 'other-question', person: other })])
     const plans = [board([boardRow(), boardRow({ id: 'friend-row', label: 'Friend step', person: friend }), boardRow({ id: 'other-row', label: 'Other step', person: other })])]
-    const keys = (reader?: unknown) => replyWatch.responseTargets(asks, plans, reader).map((target: { key: string }) => target.key)
+    const keys = (reader?: { guest: boolean; self: string | null; agents: string[] }) => replyWatch.responseTargets(asks, plans, reader).map((target: { key: string }) => target.key)
     expect(keys({ guest: true, self: friend, agents: ['release'] })).toEqual(['item:friend-question', 'row:friend-row'])
     expect(keys({ guest: true, self: null, agents: [] })).toEqual([])
     // the owner reads as before, with or without a reader

@@ -241,6 +241,8 @@ instruction_file() {
     copilot) echo "$HOME/.copilot/copilot-instructions.md" ;;
     claude-config-dir) echo "$SECOND_DIR/CLAUDE.md" ;;
     opencode) opencode_instruction_file ;;
+    opencode-old) echo "$OPENCODE_OLD_FILE" ;;
+    opencode-own) opencode_owned_file ;;
     *) unknown_target "$1" ;;
   esac
 }
@@ -261,26 +263,114 @@ opencode_config_dir() {
 }
 
 # OpenCode counts only when it is installed: its command is on PATH or its
-# config folder exists. A machine without it never gains its appendix through
-# the ~/.claude/CLAUDE.md fallback below.
+# config folder exists. A machine without it never gains its appendix.
 opencode_present() {
   command -v opencode >/dev/null 2>&1 || [ -d "$(opencode_config_dir)" ]
 }
 
-# OpenCode reads its global AGENTS.md, and only when that cannot be read,
-# ~/.claude/CLAUDE.md (https://opencode.ai/docs/instructions). The installer
-# never creates AGENTS.md while CLAUDE.md exists or a claude target in this run
-# creates it, because that would turn the fallback off.
+# Whether OpenCode has a global AGENTS.md, decided once, before any change, so that
+# every step of a run (staging, commit, backup, rollback, the instructions entry)
+# acts on the same file even if one appears meanwhile.
+OPENCODE_HAS_AGENTS=0
+if [ -e "$(opencode_config_dir)/AGENTS.md" ] || [ -L "$(opencode_config_dir)/AGENTS.md" ]; then OPENCODE_HAS_AGENTS=1; fi
+opencode_has_agents() {
+  [ "$OPENCODE_HAS_AGENTS" -eq 1 ]
+}
+
+# The file of Agent Inbox's rules for OpenCode (#718), beside its config so it
+# moves with OPENCODE_CONFIG_DIR or XDG_CONFIG_HOME. OpenCode loads it because
+# the `instructions` list of its opencode.json names it by this absolute path;
+# OpenCode loads nothing else from the top of that folder but AGENTS.md.
+opencode_owned_file() {
+  echo "$(opencode_config_dir)/agent-inbox-instructions.md"
+}
+
+# OpenCode reads its global AGENTS.md, and only when there is none,
+# ~/.claude/CLAUDE.md (https://opencode.ai/docs/rules/). With an AGENTS.md the
+# block goes there; without one, into the file of its own above, never into
+# CLAUDE.md, which Claude Code would then read twice. The installer never
+# creates AGENTS.md: that would turn OpenCode's CLAUDE.md fallback off.
 opencode_instruction_file() {
-  local agents
-  agents="$(opencode_config_dir)/AGENTS.md"
-  if [ -e "$agents" ] || [ -L "$agents" ]; then
-    echo "$agents"
-  elif [ -e "$HOME/.claude/CLAUDE.md" ] || [ -L "$HOME/.claude/CLAUDE.md" ] || [[ " ${TARGETS[*]} " == *" claude "* ]]; then
-    echo "$HOME/.claude/CLAUDE.md"
+  if opencode_has_agents; then
+    echo "$(opencode_config_dir)/AGENTS.md"
   else
-    echo "$agents"
+    opencode_owned_file
   fi
+}
+
+# Whether a managed block in $1 has the line $2.
+block_has_line() {
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  awk -v begin="$BEGIN" -v end="$END" -v line="$2" '
+    $0 == begin { inside = 1; next }
+    $0 == end { inside = 0; next }
+    inside && $0 == line { found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "$1" 2>/dev/null
+}
+
+# Whether the managed block in $1 carries OpenCode's appendix, as an install
+# before #718 left ~/.claude/CLAUDE.md.
+opencode_appendix_in() {
+  local heading
+  heading="$(head -n 1 "$(instruction_appendix opencode)")" || return 1
+  block_has_line "$1" "$heading"
+}
+
+# Until an opencode target moves its rules out, a CLAUDE.md block from before
+# #718 is still what OpenCode reads, so a claude or copilot run keeps its part.
+opencode_reads_old_block() {
+  opencode_present && ! opencode_has_agents || return 1
+  [[ " ${TARGETS[*]} " != *" opencode "* ]] || return 1
+  same_instruction_file "$1" "$(instruction_write_file claude 2>/dev/null)" && opencode_appendix_in "$1"
+}
+
+# A CLAUDE.md block from before #718 that an opencode run takes OpenCode's part
+# out of (the opencode-old target), with or without an AGENTS.md. Set once,
+# before any change, so a rollback finds the same file.
+OPENCODE_OLD_FILE=""
+find_opencode_old_file() {
+  opencode_appendix_in "$HOME/.claude/CLAUDE.md" || return 1
+  OPENCODE_OLD_FILE="$HOME/.claude/CLAUDE.md"
+}
+
+# OpenCode's file of its own when a run other than its own install changes it
+# (the opencode-own target): deleted once an AGENTS.md holds the rules, and
+# rendered again after a claude run, whose block decides whether the snippet is
+# in it (opencode_fallback_inlines_snippet).
+opencode_own_wanted() {
+  local owned
+  owned="$(opencode_owned_file)"
+  [ -f "$owned" ] && [ ! -L "$owned" ] || return 1
+  if opencode_has_agents; then
+    [[ " ${TARGETS[*]} " == *" opencode "* ]]
+  else
+    opencode_present && [[ " ${TARGETS[*]} " != *" opencode "* ]] && [[ " ${TARGETS[*]} " == *" claude "* ]] &&
+      [ "$(marker_count "$BEGIN" "$owned")" -eq 1 ]
+  fi
+}
+
+opencode_truthy() {
+  case "$1" in 1 | [Tt][Rr][Uu][Ee]) return 0 ;; esac
+  return 1
+}
+
+# Whether OpenCode, with no AGENTS.md, reads the snippet itself from Claude
+# Code's block in ~/.claude/CLAUDE.md as this run leaves it. Its file of its
+# own then leaves the snippet out, so OpenCode reads it once. The targets that
+# write CLAUDE.md are staged before the ones that write OpenCode's file.
+opencode_fallback_inlines_snippet() {
+  local claude_md content="" target other heading
+  opencode_truthy "${OPENCODE_DISABLE_CLAUDE_CODE:-}" && return 1
+  opencode_truthy "${OPENCODE_DISABLE_CLAUDE_CODE_PROMPT:-}" && return 1
+  claude_md="$(instruction_write_file claude 2>/dev/null)" || return 1
+  for target in "${TARGETS[@]}"; do
+    case "$target" in opencode | opencode-own | claude-config-dir) continue ;; esac
+    other="$(instruction_write_file "$target" 2>/dev/null)" || continue
+    same_instruction_file "$claude_md" "$other" && [ -f "$WORK/$target.rendered" ] && content="$WORK/$target.rendered"
+  done
+  heading="$(grep -m 1 '^## ' "$SNIPPET_SOURCE")" || return 1
+  block_has_line "${content:-$claude_md}" "$heading"
 }
 
 instruction_write_file() {
@@ -314,7 +404,10 @@ instruction_readers() {
   fi
   file="$(instruction_write_file "$target" 2>/dev/null)" || { echo "$target"; return 0; }
   for host in claude copilot opencode; do
-    if [ "$host" = opencode ]; then opencode_present || continue; fi
+    if [ "$host" = opencode ]; then
+      opencode_present || continue
+      if opencode_reads_old_block "$file"; then readers="$readers $host"; continue; fi
+    fi
     other="$(instruction_write_file "$host" 2>/dev/null)" || continue
     same_instruction_file "$file" "$other" && readers="$readers $host"
   done
@@ -532,6 +625,17 @@ snapshot that goes stale the next time the snippet changes.
 NOTE
 }
 
+# OpenCode's file of its own when OpenCode reads the snippet from Claude Code's
+# block through its CLAUDE.md fallback (#718).
+snippet_fallback_note() {
+  cat <<'NOTE'
+## Agent Inbox — reporting instructions
+
+Not inlined here: OpenCode already reads the shared reporting contract from the Agent Inbox
+block in `~/.claude/CLAUDE.md`, so a copy in this file would load it twice.
+NOTE
+}
+
 # Only in the second folder's block, and only with --project (#641).
 fixed_project_section() {
   printf '%s\n' '## This config folder reports under one project' ''
@@ -545,6 +649,8 @@ build_block() {
     echo "$BEGIN" || return 1
     if [ "$omit_snippet" -eq 1 ]; then
       snippet_import_note || return 1
+    elif [ "$omit_snippet" -eq 2 ]; then
+      snippet_fallback_note || return 1
     else
       sed '1s/^# /## /' "$SNIPPET_SOURCE" || return 1
     fi
@@ -799,8 +905,22 @@ OPENCODE_WARNING=""
 opencode_warn() {
   [ -z "$1" ] || OPENCODE_WARNING="install-agents: $1"
 }
+# The instructions list alone (#718), when the entry stays as it is.
+opencode_edit_instructions() {
+  local err
+  opencode_refuse_acl || { echo "install-agents: $OPENCODE_REFUSAL" >&2; return 1; }
+  err="$(opencode_config instructions --file "$OPENCODE_FILE" "$@" 2>&1)" && { opencode_warn "$err"; return 0; }
+  echo "install-agents: could not change the opencode instructions list (${err:-the edit failed}); rolling back the other hosts" >&2
+  return 1
+}
+
+# The instructions entry (#718) goes with the registration: listed while
+# OpenCode's rules are in the file of their own, dropped on uninstall and once an
+# AGENTS.md holds them, so OpenCode never reads them twice. It is changed in the
+# same publish as the entry, or alone when the entry stays as it is.
 register_opencode() {
-  local code err state=absent ownership expect=(--expect-absent)
+  local code err state=absent listed=0 ownership expect=(--expect-absent) owned instruction=() change=0 note=""
+  owned="$(opencode_owned_file)"
   if [ -e "$OPENCODE_FILE" ] || [ -L "$OPENCODE_FILE" ]; then
     cp -p "$OPENCODE_FILE" "$WORK/opencode.snapshot" || { echo "install-agents: could not copy $OPENCODE_FILE" >&2; return 1; }
     expect=(--expect "$WORK/opencode.snapshot")
@@ -814,6 +934,23 @@ register_opencode() {
         return 1
         ;;
     esac
+    err="$(opencode_config listed --file "$WORK/opencode.snapshot" --path "$owned" 2>&1)"
+    code=$?
+    case "$code" in
+      0) ;;
+      10) listed=1 ;;
+      *)
+        echo "install-agents: could not read the opencode instructions list (${err:-the check failed}); refusing to change it" >&2
+        return 1
+        ;;
+    esac
+  fi
+  if [ "$UNINSTALL" -eq 0 ] && ! opencode_has_agents; then
+    instruction=(--add-instruction "$owned")
+    [ "$listed" -eq 1 ] || { change=1; note="opencode: listed $owned in the instructions of $OPENCODE_FILE"; }
+  else
+    instruction=(--drop-instruction "$owned")
+    [ "$listed" -eq 0 ] || { change=1; note="opencode: removed $owned from the instructions of $OPENCODE_FILE"; }
   fi
   if [ "$state" = present ]; then
     if [ "$RUNTIME_MODE" -eq 1 ]; then
@@ -823,23 +960,30 @@ register_opencode() {
         return 1
       fi
     elif [ "$UNINSTALL" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
-      OPENCODE_DONE="opencode: agent-inbox MCP is already registered (use --force to replace it)"
-      return 0
+      OPENCODE_DONE="opencode: agent-inbox MCP is already registered (use --force to replace it)${note:+
+$note}"
+      [ "$change" -eq 0 ] || opencode_edit_instructions "${instruction[@]}" "${expect[@]}"
+      return
     fi
   elif [ "$UNINSTALL" -eq 1 ]; then
-    OPENCODE_DONE="opencode: no user-scoped agent-inbox MCP registration found"
-    return 0
+    OPENCODE_DONE="opencode: no user-scoped agent-inbox MCP registration found${note:+
+$note}"
+    [ "$change" -eq 0 ] || opencode_edit_instructions "${instruction[@]}" "${expect[@]}"
+    return
   fi
   # the last check before the helper, so that nothing slower runs between it and the edit
   opencode_refuse_acl || { echo "install-agents: $OPENCODE_REFUSAL" >&2; return 1; }
   if [ "$UNINSTALL" -eq 1 ]; then
-    OPENCODE_DONE="opencode: removed existing agent-inbox MCP registration"
-    err="$(opencode_config remove --file "$OPENCODE_FILE" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
+    OPENCODE_DONE="opencode: removed existing agent-inbox MCP registration${note:+
+$note}"
+    err="$(opencode_config remove --file "$OPENCODE_FILE" "${instruction[@]}" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
   else
     OPENCODE_DONE="opencode: registered agent-inbox MCP with $NODE"
     [ "$state" = absent ] || OPENCODE_DONE="opencode: replaced existing agent-inbox MCP registration
 $OPENCODE_DONE"
-    err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
+    OPENCODE_DONE="$OPENCODE_DONE${note:+
+$note}"
+    err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" "${instruction[@]}" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
   fi
   echo "install-agents: could not change the opencode MCP registration (${err:-the edit failed}); rolling back the other hosts" >&2
   return 1
@@ -1443,6 +1587,8 @@ if [ "$UNINSTALL" -eq 1 ] && [ "$RUNTIME_MODE" -eq 0 ]; then OPENCODE_STATE_ARGS
 # (absent or present), and, when it refuses, why, in words that follow
 # "install-agents: " (--target opencode) or "opencode: " (--target all).
 OPENCODE_STATE=absent
+# whether its instructions list already names the file of Agent Inbox's rules (#718)
+OPENCODE_LISTED=0
 OPENCODE_REFUSAL=""
 refuse_opencode() {
   OPENCODE_REFUSAL="$1"
@@ -1480,9 +1626,17 @@ check_opencode() {
     refuse_opencode "${out#install-agents: }"
     return 1
   }
-  if [ -e "$agents" ] || [ -L "$agents" ]; then
+  if opencode_has_agents; then
     [ -f "$agents" ] || refuse_opencode "$agents is not a regular file — refusing to guess what OpenCode reads" || return 1
     [ -r "$agents" ] || refuse_opencode "$agents is unreadable — OpenCode would skip it; make it readable or remove it, then run again" || return 1
+  elif [ "$UNINSTALL" -eq 0 ]; then
+    # opencode reads an instructions path as a glob, and substitutes {env:} and {file:} in its config
+    case "$(opencode_owned_file)" in
+      *'*'* | *'?'* | *'['* | *']'* | *'{'* | *'}'*)
+        refuse_opencode "opencode: $(shown_path "$(opencode_owned_file)") has a character OpenCode reads as a pattern or a variable (*, ?, [, ], { or }); set OPENCODE_CONFIG_DIR or XDG_CONFIG_HOME to a folder without one, then run again"
+        return 1
+        ;;
+    esac
   fi
   out="$(preflight_markers "$file" 2>&1)" || refuse_opencode "${out#install-agents: }" || return 1
   if opencode_config_twin "$file"; then
@@ -1524,6 +1678,13 @@ check_opencode() {
     10) OPENCODE_STATE=present ;;
     *) refuse_opencode "opencode: ${out:-the config could not be read}"; return 1 ;;
   esac
+  out="$(opencode_config listed --file "$OPENCODE_FILE" --path "$(opencode_owned_file)" 2>&1)"
+  code=$?
+  case "$code" in
+    0) OPENCODE_LISTED=0 ;;
+    10) OPENCODE_LISTED=1 ;;
+    *) refuse_opencode "opencode: ${out:-the config could not be read}"; return 1 ;;
+  esac
   if [ "$OPENCODE_STATE" = present ] && [ "$RUNTIME_MODE" -eq 1 ]; then
     ownership="$(release_registration_status opencode "$OPENCODE_FILE")"
     [ "$ownership" = owned ] || refuse_opencode "refusing to replace or remove the opencode registration because it is $ownership, not an exact manifest-owned release runtime" || return 1
@@ -1551,6 +1712,31 @@ for target in "${TARGETS[@]}"; do
     exit 1
   fi
 done
+
+# #718: the CLAUDE.md OpenCode's rules move out of, unless a selected target already writes it, staged
+# before opencode, whose file depends on it; and OpenCode's file of its own when another run changes it
+if [[ " ${TARGETS[*]} " == *" opencode "* ]] && find_opencode_old_file; then
+  old_file="$(instruction_write_file opencode-old)" || exit 1
+  old_writer=""
+  for target in "${TARGETS[@]}"; do
+    [ "$target" != opencode ] || continue
+    other="$(instruction_write_file "$target" 2>/dev/null)" || continue
+    same_instruction_file "$old_file" "$other" && old_writer="$target"
+  done
+  if [ -z "$old_writer" ]; then
+    preflight_markers "$old_file" || exit 1
+    ordered_targets=()
+    for target in "${TARGETS[@]}"; do
+      [ "$target" != opencode ] || ordered_targets+=(opencode-old)
+      ordered_targets+=("$target")
+    done
+    TARGETS=("${ordered_targets[@]}")
+  fi
+fi
+if opencode_own_wanted; then
+  preflight_markers "$(opencode_owned_file)" || exit 1
+  TARGETS+=(opencode-own)
+fi
 
 preflight_personal_files || exit 1
 
@@ -1600,7 +1786,7 @@ cleanup() {
     keep_snapshots=1
     divert_report
   fi
-  for target in claude copilot opencode claude-config-dir; do
+  for target in claude copilot opencode opencode-old opencode-own claude-config-dir; do
     if [ -f "$WORK/$target.temp-path" ]; then
       temp_path="$(< "$WORK/$target.temp-path")"
       rm -f "$temp_path"
@@ -1611,7 +1797,8 @@ cleanup() {
       for ((made = ${#created_dirs[@]} - 1; made >= 0; made--)); do rmdir "${created_dirs[made]}" 2>/dev/null || true; done
     fi
     rm -f "$WORK/$target.new-dirs" "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
-      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot"
+      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot" \
+      "$WORK/$target.delete"
     if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-config" ]; then
       echo "install-agents: warning: exited before restoring $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
       kept=1
@@ -1868,7 +2055,15 @@ for target in "${TARGETS[@]}"; do
   rendered="$WORK/$target.rendered"
   readers="$(instruction_readers "$target")"
   remove="$UNINSTALL"
-  if [ "$UNINSTALL" -eq 1 ] && [ "$TARGET" != all ]; then
+  if [ "$target" = opencode-old ]; then
+    # #718: every other reader keeps its part, installed or not; only OpenCode's moves out
+    remove=0
+    [ -n "$readers" ] || remove=1
+  elif [ "$target" = opencode-own ]; then
+    readers=opencode
+    remove=0
+    if opencode_has_agents; then readers=""; remove=1; fi
+  elif [ "$UNINSTALL" -eq 1 ] && [ "$TARGET" != all ]; then
     # A one-host uninstall keeps the block for the readers still installed.
     readers="$(remaining_readers "$readers")"
     if [ -n "$readers" ] && [ "$(marker_count "$BEGIN" "$file")" -eq 1 ]; then
@@ -1894,7 +2089,13 @@ for target in "${TARGETS[@]}"; do
       echo "$target: $display_file imports docs/reporting-snippet.md, but OpenCode also reads it and resolves no imports — inlining the snippet" >&2
     fi
   fi
-  if ! build_block "$target" "$block" "$omit_snippet" "$readers"; then
+  if [ "$remove" -eq 0 ] && [ "$(instruction_file "$target")" = "$(opencode_owned_file)" ] && opencode_fallback_inlines_snippet; then
+    omit_snippet=2
+    echo "opencode: OpenCode reads the reporting snippet from Claude Code's block in ~/.claude/CLAUDE.md; $display_file carries the OpenCode appendix only" >&2
+  fi
+  if { [ "$target" = opencode-old ] || [ "$target" = opencode-own ]; } && [ -z "$readers" ]; then
+    : > "$block"
+  elif ! build_block "$target" "$block" "$omit_snippet" "$readers"; then
     echo "install-agents: could not build the $target instruction block" >&2
     exit 1
   fi
@@ -1924,7 +2125,14 @@ for target in "${TARGETS[@]}"; do
           exit 1
         }
       fi
-    else
+      if [ "$UNINSTALL" -eq 0 ] && ! opencode_has_agents && [ "$OPENCODE_LISTED" -eq 0 ]; then
+        echo "── opencode instructions entry added to $OPENCODE_FILE ──"
+        echo "  $(opencode_owned_file)"
+      elif { [ "$UNINSTALL" -eq 1 ] || opencode_has_agents; } && [ "$OPENCODE_LISTED" -eq 1 ]; then
+        echo "── opencode instructions entry removed from $OPENCODE_FILE ──"
+        echo "  $(opencode_owned_file)"
+      fi
+    elif [ "$target" != opencode-old ] && [ "$target" != opencode-own ]; then
       echo "── $target MCP command ──"
       if [ "$UNINSTALL" -eq 1 ]; then
         mcp_commands "$target" remove || exit 1
@@ -1959,6 +2167,20 @@ for target in "${TARGETS[@]}"; do
   rendered="$WORK/$target.rendered"
   if cmp -s "$file" "$rendered" 2>/dev/null; then
     : > "$WORK/$target.skip"
+    continue
+  fi
+  # #718: the file of OpenCode's rules is the installer's own, so one left with nothing in it goes
+  if [ ! -s "$rendered" ] && [ "$(instruction_file "$target")" = "$(opencode_owned_file)" ] && [ ! -L "$(opencode_owned_file)" ]; then
+    if [ ! -e "$file" ]; then
+      : > "$WORK/$target.skip"
+      continue
+    fi
+    cp -p "$file" "$WORK/$target.original" || {
+      echo "install-agents: could not preserve $file" >&2
+      exit 1
+    }
+    : > "$WORK/$target.existed"
+    : > "$WORK/$target.delete"
     continue
   fi
 
@@ -2046,7 +2268,7 @@ fi
 
 for target in "${TARGETS[@]}"; do
   # opencode's registration is the transaction's last step, below
-  [ "$target" != opencode ] || continue
+  case "$target" in opencode | opencode-old | opencode-own) continue ;; esac
   if ! command -v "$(target_cli "$target")" >/dev/null 2>&1; then
     if [ -f "$WORK/$target.kept" ]; then
       echo "$target: CLI is unavailable; updating the managed instruction block only" >&2
@@ -2150,7 +2372,7 @@ for target in "${TARGETS[@]}"; do
     rollback_transaction
     exit 1
   }
-  if [ -f "$WORK/$target.existed" ]; then
+  if [ -f "$WORK/$target.existed" ] && [ "$(instruction_file "$target")" != "$(opencode_owned_file)" ]; then
     backup="$file.bak.$(date +%Y%m%d%H%M%S).$$"
     suffix=0
     while [ -e "$backup" ]; do
@@ -2165,6 +2387,15 @@ for target in "${TARGETS[@]}"; do
     echo "backed up → $backup" >&2
   fi
 
+  if [ -f "$WORK/$target.delete" ]; then
+    : > "$WORK/$target.applied"
+    if ! rm -f "$file"; then
+      rollback_transaction
+      echo "install-agents: could not remove $file" >&2
+      exit 1
+    fi
+    continue
+  fi
   temp="$(< "$WORK/$target.temp-path")"
   : > "$WORK/$target.applied"
   if ! mv "$temp" "$file"; then

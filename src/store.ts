@@ -260,6 +260,8 @@ export const SNAPSHOT_DOMAINS = {
   // issue #612 — requests (GET /api/requests arrives with the viewer, PR 4);
   // pending() re-applies the acknowledgement's delivery stamp on every poll
   requests: { table: 'requests', restamped: ['ack_delivered_at'] },
+  // #755 — the names a guest's scope carries (guestScope in src/shared-calls.ts keeps it until this moves)
+  people: { table: 'people' },
 } as const satisfies Record<string, SnapshotDomainSpec>
 
 export type SnapshotDomain = keyof typeof SNAPSHOT_DOMAINS
@@ -300,6 +302,15 @@ export function readSnapshotState(db: Database.Database): SnapshotReadState {
     return [domain, typeof version === 'number' && !untrusted.has(domain) ? version : commits]
   })) as Record<SnapshotDomain, number | string>
   return { schemaVersion, domains, inTransaction: db.inTransaction }
+}
+
+// Equal tokens of these domains, read outside any transaction under one schema,
+// prove that no write that could change what was read from them committed
+// between the two reads. A domain whose version proves nothing carries the
+// commit token instead, so it is read again after any commit.
+export function sameSnapshotState(domains: readonly SnapshotDomain[], a: SnapshotReadState, b: SnapshotReadState): boolean {
+  return !a.inTransaction && !b.inTransaction && a.schemaVersion === b.schemaVersion
+    && domains.every((domain) => a.domains[domain] === b.domains[domain])
 }
 
 interface SnapshotTrigger {
@@ -769,6 +780,9 @@ function runMigrations(db: Database.Database): void {
   // issue #724 — until when a status call that listed a running child holds the
   // claim past the normal cold cutoff. NULL when it listed none.
   ensureColumn(db, 'activity', 'claim_hold_until', 'TEXT')
+  // issue #744 — the same hold on the claim's open span, so the ribbon's span
+  // runs while the card says working. NULL when the claim holds nothing.
+  ensureColumn(db, 'activity_spans', 'held_until', 'TEXT')
   // issue #197 — the Agent Inbox build the session's MCP server runs, and
   // whether it runs from an installed agent runtime or a checkout, written by
   // that server's own presence and status writes. NULL on legacy rows and on
@@ -2711,8 +2725,16 @@ interface UpsertBoardInput {
   person?: string | null
 }
 
-export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { boardId: string; rowCount: number } {
-  const run = db.transaction((inp: UpsertBoardInput): { boardId: string; rowCount: number } => {
+interface UpsertBoardResult {
+  boardId: string
+  rowCount: number
+  /** the board's revision after this write, read in the same transaction */
+  board_version: number
+  rows: Array<{ label: string; revision: number }>
+}
+
+export function upsertBoard(db: Database.Database, input: UpsertBoardInput): UpsertBoardResult {
+  const run = db.transaction((inp: UpsertBoardInput): UpsertBoardResult => {
     const labels = new Set(inp.rows.map((row) => row.label))
     if (labels.size !== inp.rows.length) throw new Error(`duplicate board row label in "${inp.title}"`)
     // refuse a bad link or waits_on shape before anything is written
@@ -2881,7 +2903,12 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
     if (waits.size) checkWaitsOn(db, boardId, priorWaits, waits)
     boardChanged = syncBoardStatus(db, boardId, writer) || boardChanged
     if (before && boardChanged) bumpBoardRevision(db, boardId, now)
-    return { boardId, rowCount: inp.rows.length }
+    return {
+      boardId,
+      rowCount: inp.rows.length,
+      board_version: boardRevisionOf(db, boardId),
+      rows: db.prepare(`SELECT label, revision FROM board_rows WHERE board_id = ? ORDER BY position`).all(boardId) as Array<{ label: string; revision: number }>,
+    }
   })
   return run.immediate(input)
 }
@@ -2951,6 +2978,10 @@ function incrementRowRevision(db: Database.Database, rowId: string): number {
     .get(rowId) as { revision: number } | undefined
   if (!row) throw new Error(`board row not found: ${rowId}`)
   return row.revision
+}
+
+function boardRevisionOf(db: Database.Database, boardId: string): number {
+  return (db.prepare(`SELECT revision FROM boards WHERE id = ?`).get(boardId) as { revision: number }).revision
 }
 
 function bumpBoardRevision(db: Database.Database, boardId: string, now: string): number {
@@ -3053,7 +3084,7 @@ export interface AdvanceBoardRowInput {
 }
 
 export type AdvanceBoardRowResult =
-  | { ok: true; action_version: number; revision: number }
+  | { ok: true; action_version: number; revision: number; board_version: number }
   | {
       ok: false
       reason: 'not_found' | 'version_mismatch' | 'board_version_mismatch'
@@ -3106,15 +3137,29 @@ export function advanceBoardRow(
         row.id,
       )
     syncBoardStatus(db, board.id, inp.person)
-    bumpBoardRevision(db, board.id, now)
+    const boardVersion = bumpBoardRevision(db, board.id, now)
     const revision = (db.prepare(`SELECT revision FROM board_rows WHERE id = ?`).get(row.id) as { revision: number }).revision
-    return { ok: true, action_version: version, revision }
+    return { ok: true, action_version: version, revision, board_version: boardVersion }
   })
   return run.immediate(input)
 }
 
-export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { boardId: string; rowId: string } {
-  const run = db.transaction((inp: UpdateRowInput): { boardId: string; rowId: string } => {
+interface UpdateBoardRowResult {
+  boardId: string
+  rowId: string
+  /** the board's revision and this row's revision after the write, read in the same transaction */
+  board_version: number
+  revision: number
+}
+
+export function updateBoardRow(db: Database.Database, input: UpdateRowInput): UpdateBoardRowResult {
+  const rowResult = (db: Database.Database, boardId: string, rowId: string): UpdateBoardRowResult => ({
+    boardId,
+    rowId,
+    board_version: boardRevisionOf(db, boardId),
+    revision: (db.prepare(`SELECT revision FROM board_rows WHERE id = ?`).get(rowId) as { revision: number }).revision,
+  })
+  const run = db.transaction((inp: UpdateRowInput): UpdateBoardRowResult => {
     const issue = inp.issue === undefined ? undefined : issueLinkColumns(inp.issue)
     const waits = inp.waits_on === undefined ? undefined : waitsOnLabels(inp.label, inp.waits_on)
     const now = new Date().toISOString()
@@ -3176,7 +3221,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
       if (!newAction && rowChanged) incrementRowRevision(db, existing.id)
       const boardChanged = syncBoardStatus(db, boardId, inp.person) || rowChanged || metadataChanged
       if (boardChanged) bumpBoardRevision(db, boardId, now)
-      return { boardId, rowId: existing.id }
+      return rowResult(db, boardId, existing.id)
     }
     const rowId = randomUUID()
     const pos = (db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS p FROM board_rows WHERE board_id = ?`).get(boardId) as { p: number }).p
@@ -3214,7 +3259,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
     if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
     syncBoardStatus(db, boardId, inp.person)
     if (before) bumpBoardRevision(db, boardId, now)
-    return { boardId, rowId }
+    return rowResult(db, boardId, rowId)
   })
   return run.immediate(input)
 }
@@ -4266,6 +4311,7 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
       agent: a.agent,
       doing: a.doing,
       isMeaningful,
+      holdUntil,
       nowIso: now,
       nowMs,
     })
@@ -4425,17 +4471,15 @@ export function recordActivityCall(db: Database.Database, session: string): void
          updated_at = @now
        WHERE session = @session AND ended_at IS NULL`,
     ).run({ session, now, cold, ...trace })
-    // Mirror the same warm/cold split onto the open span, if any: still warm
-    // just proves continued work (bump last_active_at to now); already cold
-    // closes it at the exact cap it went stale at — never extended to now, or
+    // Mirror the same warm/cold split onto the open span, if any: still warm or
+    // held (#744) just proves continued work (bump last_active_at to now); already
+    // cold closes it at the exact cap it went stale at — never extended to now, or
     // a routine poll after a long silence would overstate how long it ran.
-    const open = db
-      .prepare(`SELECT id, last_active_at FROM activity_spans WHERE session = ? AND ended_at IS NULL`)
-      .get(session) as { id: number; last_active_at: string } | undefined
+    const open = openSpan(db, session)
     if (open) {
-      if (open.last_active_at < cold) {
+      if (spanIsStale(open, nowMs)) {
         db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`)
-          .run(cappedSpanEnd(open.last_active_at, nowMs), open.id)
+          .run(cappedSpanEnd(open, nowMs), open.id)
       } else {
         db.prepare(`UPDATE activity_spans SET last_active_at = ? WHERE id = ?`).run(now, open.id)
       }
@@ -6395,6 +6439,7 @@ export interface ActivitySpan {
    * the read-time cold cap (`last_active_at + CLAIM_COLD_MS`) once it has gone
    * stale without anything (a heartbeat, a call, a clean exit) closing it —
    * the kill-9 case. Never mutates the row; purely a read-time projection.
+   * #744: a held claim's span stays warm, and caps no earlier than, its hold.
    */
   effective_ended_at: string | null
 }
@@ -6404,23 +6449,32 @@ export interface ActivitySpan {
 // the way up to whenever `listActivitySpans` happens to be read. The cap
 // matches `recordActivityCall`'s and `listActivity`'s own decay: an untouched
 // claim is only ever truthful up to `last_active_at + CLAIM_COLD_MS`.
-function cappedSpanEnd(lastActiveAt: string, nowMs: number): string {
-  const cap = Date.parse(lastActiveAt) + CLAIM_COLD_MS
+//
+// #744: or up to its hold, when that is later, as `listActivity` keeps the claim.
+interface SpanEnds { last_active_at: string; held_until: string | null }
+
+function cappedSpanEnd(span: SpanEnds, nowMs: number): string {
+  const cap = Math.max(Date.parse(span.last_active_at) + CLAIM_COLD_MS, Date.parse(span.held_until ?? '') || -Infinity)
   return cap < nowMs ? new Date(cap).toISOString() : new Date(nowMs).toISOString()
 }
 
-type OpenSpan = Pick<ActivitySpan, 'id' | 'project' | 'stream' | 'agent' | 'doing' | 'last_active_at'>
+// Past the cold cutoff and not held: what `listActivity` shows as no longer working.
+function spanIsStale(span: SpanEnds, nowMs: number): boolean {
+  return span.last_active_at < claimCutoff(nowMs) && !(span.held_until !== null && span.held_until > new Date(nowMs).toISOString())
+}
+
+type OpenSpan = Pick<ActivitySpan, 'id' | 'project' | 'stream' | 'agent' | 'doing' | 'last_active_at'> & { held_until: string | null }
 
 function openSpan(db: Database.Database, session: string): OpenSpan | undefined {
   return db
-    .prepare(`SELECT id, project, stream, agent, doing, last_active_at FROM activity_spans WHERE session = ? AND ended_at IS NULL`)
+    .prepare(`SELECT id, project, stream, agent, doing, last_active_at, held_until FROM activity_spans WHERE session = ? AND ended_at IS NULL`)
     .get(session) as OpenSpan | undefined
 }
 
 function closeOpenSpan(db: Database.Database, session: string, nowMs: number): void {
   const open = openSpan(db, session)
   if (!open) return
-  db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open.last_active_at, nowMs), open.id)
+  db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open, nowMs), open.id)
 }
 
 interface ClaimSpanInput {
@@ -6430,6 +6484,7 @@ interface ClaimSpanInput {
   agent: string
   doing: string
   isMeaningful: boolean
+  holdUntil: string | null
   nowIso: string
   nowMs: number
 }
@@ -6451,24 +6506,25 @@ interface ClaimSpanInput {
 // Scope is part of a claim's identity (#162). Presence takes the latest scope on
 // every write, so comparing `doing` alone kept crediting a claim re-reported after
 // register() or a branch checkout to the OLD project and stream.
+// #744: the span takes this write's hold as `activity.claim_hold_until` does, so
+// a claim that lists no running child clears it.
 function transitionClaimSpan(db: Database.Database, input: ClaimSpanInput): void {
-  const { session, project, stream, agent, doing, isMeaningful, nowIso, nowMs } = input
+  const { session, project, stream, agent, doing, isMeaningful, holdUntil, nowIso, nowMs } = input
   const open = openSpan(db, session)
   if (open) {
-    const stale = open.last_active_at < claimCutoff(nowMs)
     const sameScope = open.project === project && open.stream === stream && open.agent === agent
-    const sameLiveClaim = isMeaningful && open.doing === doing && sameScope && !stale
+    const sameLiveClaim = isMeaningful && open.doing === doing && sameScope && !spanIsStale(open, nowMs)
     if (sameLiveClaim) {
-      db.prepare(`UPDATE activity_spans SET last_active_at = ? WHERE id = ?`).run(nowIso, open.id)
+      db.prepare(`UPDATE activity_spans SET last_active_at = ?, held_until = ? WHERE id = ?`).run(nowIso, holdUntil, open.id)
       return
     }
-    db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open.last_active_at, nowMs), open.id)
+    db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open, nowMs), open.id)
   }
   if (isMeaningful) {
     db.prepare(
-      `INSERT INTO activity_spans (session, project, stream, agent, doing, started_at, last_active_at, ended_at)
-       VALUES (@session, @project, @stream, @agent, @doing, @now, @now, NULL)`,
-    ).run({ session, project, stream, agent, doing, now: nowIso })
+      `INSERT INTO activity_spans (session, project, stream, agent, doing, started_at, last_active_at, ended_at, held_until)
+       VALUES (@session, @project, @stream, @agent, @doing, @now, @now, NULL, @held_until)`,
+    ).run({ session, project, stream, agent, doing, now: nowIso, held_until: holdUntil })
   }
 }
 
@@ -6483,9 +6539,11 @@ function pruneActivitySpans(db: Database.Database, opts: { nowMs?: number } = {}
   const closedCutoff = new Date(nowMs - ACTIVITY_SPAN_RETENTION_MS).toISOString()
   db.prepare(`DELETE FROM activity_spans WHERE ended_at IS NOT NULL AND ended_at < ?`).run(closedCutoff)
   // A still-open span whose EFFECTIVE (capped) end already fell out of
-  // retention is a kill-9 leftover: last_active_at + CLAIM_COLD_MS < cutoff.
+  // retention is a kill-9 leftover: last_active_at + CLAIM_COLD_MS < cutoff,
+  // and its hold (#744), if any, ended before the cutoff too.
   const staleOpenCutoff = new Date(nowMs - ACTIVITY_SPAN_RETENTION_MS - CLAIM_COLD_MS).toISOString()
-  db.prepare(`DELETE FROM activity_spans WHERE ended_at IS NULL AND last_active_at < ?`).run(staleOpenCutoff)
+  db.prepare(`DELETE FROM activity_spans WHERE ended_at IS NULL AND last_active_at < ? AND COALESCE(held_until, '') < ?`)
+    .run(staleOpenCutoff, closedCutoff)
 }
 
 // Read-only, for the dashboard. `project`/`sinceMs` narrow the result, but
@@ -6503,18 +6561,20 @@ function pruneActivitySpans(db: Database.Database, opts: { nowMs?: number } = {}
 // `since - CLAIM_COLD_MS`. An extended-year `since` ('+010000-…') sorts below
 // every four-digit stamp, so it admits every stale span, as before. `id` pins
 // the tie order the old full scan produced, whatever plan the index allows.
+// #744: a held span is warm while `held_until > now`, and its end is the later
+// of that cap and `held_until`, so it also reaches `since` when `held_until` does.
 export function listActivitySpans(
   db: Database.Database,
   opts: { project?: string; sinceMs?: number; projects?: ProjectScope } = {},
 ): ActivitySpan[] {
   const nowMs = Date.now()
   const cold = claimCutoff(nowMs)
-  const select = `SELECT id, session, project, stream, agent, doing, started_at, last_active_at, ended_at
+  const select = `SELECT id, session, project, stream, agent, doing, started_at, last_active_at, ended_at, held_until
          FROM activity_spans
         WHERE (@project IS NULL OR project = @project)${scopeClause('project', opts.projects, '@projects')}`
   const project = opts.project ?? null
   const scoped = opts.projects === undefined ? {} : { projects: JSON.stringify(opts.projects) }
-  let rows: Array<Omit<ActivitySpan, 'effective_ended_at'>>
+  let rows: Array<Omit<ActivitySpan, 'effective_ended_at'> & { held_until: string | null }>
   if (opts.sinceMs === undefined) {
     rows = db.prepare(`${select} ORDER BY started_at ASC, id ASC`).all({ project, ...scoped }) as typeof rows
   } else {
@@ -6525,14 +6585,15 @@ export function listActivitySpans(
       .prepare(
         `${select}
           AND (ended_at >= @since
-               OR (ended_at IS NULL AND (last_active_at >= @cold OR last_active_at >= @staleSince)))
+               OR (ended_at IS NULL AND (last_active_at >= @cold OR held_until > @now
+                                         OR last_active_at >= @staleSince OR held_until >= @since)))
         ORDER BY started_at ASC, id ASC`,
       )
-      .all({ project, since, cold, staleSince, ...scoped }) as typeof rows
+      .all({ project, since, cold, now: new Date(nowMs).toISOString(), staleSince, ...scoped }) as typeof rows
   }
-  return rows.map((r): ActivitySpan => {
-    const stillOpenButStale = r.ended_at === null && r.last_active_at < cold
-    return { ...r, effective_ended_at: r.ended_at ?? (stillOpenButStale ? cappedSpanEnd(r.last_active_at, nowMs) : null) }
+  return rows.map(({ held_until, ...r }): ActivitySpan => {
+    const stillOpenButStale = r.ended_at === null && spanIsStale({ last_active_at: r.last_active_at, held_until }, nowMs)
+    return { ...r, effective_ended_at: r.ended_at ?? (stillOpenButStale ? cappedSpanEnd({ last_active_at: r.last_active_at, held_until }, nowMs) : null) }
   })
 }
 

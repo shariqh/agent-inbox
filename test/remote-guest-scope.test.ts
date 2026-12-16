@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   archiveBoard, closeProject, getBoard, getItem, insertItem, listActivitySpans, listBoards, listItems, listOpenAsks, openDb, resolveItem,
   sendSessionMessage, setActivityPlace, setOwnerName, upsertActivity, upsertBoard, upsertPerson, upsertSourceLink,
@@ -470,6 +470,86 @@ describe('the scope tag on a guest\'s answers', () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(await bootOf(['garden', 'kitchen'])).toBe(garden)
     expect(await bootOf([])).toBe(garden)
+    db.close()
+  })
+})
+
+// #755: the hub keeps a guest's scope until a write that can change it, instead of reading the people
+// and every person in the guest's projects again on each of the guest's requests
+describe('the guest\'s scope, kept between requests', () => {
+  const scopeQueries = (db: Database.Database) => {
+    const prepare = vi.spyOn(db, 'prepare')
+    return () => prepare.mock.calls.filter(([sql]) => /\bpeople\b/.test(sql)).length
+  }
+
+  it('reads it once, then answers an identical request without a query of its own', async () => {
+    const dir = scratchDir('remote-guest-scope-kept-')
+    const db = openDb(join(dir, 'inbox.db'))
+    const friend = { login: FRIEND, name: 'Friend', projects: ['garden'], agents: [] as string[] }
+    const viewer = createViewer(db, { ...viewerOpts(dir), scope: ['garden'], guestOf: () => friend })
+    const counted = scopeQueries(db)
+    const first = await viewer.request('/api/version')
+    expect(counted()).toBeGreaterThan(0)
+    const before = counted()
+    const second = await viewer.request('/api/version')
+    expect(counted() - before, 'no scope query for the same guest and an unchanged hub').toBe(0)
+    expect(second.headers.get('x-agent-inbox-scope')).toBe(first.headers.get('x-agent-inbox-scope'))
+    expect(await second.json()).toEqual(await first.json())
+    vi.restoreAllMocks()
+    db.close()
+  })
+
+  it('gives the new scope on the next request after each kind of change', async () => {
+    const dir = scratchDir('remote-guest-scope-moved-')
+    const db = openDb(join(dir, 'inbox.db'))
+    let friend = { login: FRIEND, name: 'Friend' as string | null, projects: ['garden'], agents: [] as string[] }
+    const other = upsertPerson(db, 'other@example.com', 'Robin')
+    insertItem(db, { project: 'garden', ...AGENT, stream: `${other}/main`, person: other, kind: 'question', title: 'Which hose?' })
+    const viewerOf = (projects: string[]) => createViewer(db, { ...viewerOpts(dir), scope: projects, guestOf: () => friend })
+    let viewer = viewerOf(['garden'])
+    const scopeOf = async () => ((await (await viewer.request('/api/version')).json()) as { scope: { person: string; agents: string[]; names: Record<string, string> } }).scope
+    upsertPerson(db, FRIEND, 'Friend')
+    setOwnerName(db, 'Sam')
+    const first = await scopeOf()
+    expect(first).toMatchObject({ agents: [], names: { owner: 'Sam', [first.person]: 'Friend', [other]: 'Robin' } })
+    // warm: the next one is kept
+    const counted = scopeQueries(db)
+    await scopeOf()
+    expect(counted()).toBe(0)
+
+    // the owner lets the guest's agents work in garden
+    friend = { ...friend, agents: ['garden'] }
+    expect((await scopeOf()).agents).toEqual(['garden'])
+    // the owner renames the guest (remote.json, then syncPeople)
+    friend = { ...friend, name: 'Friend B' }
+    upsertPerson(db, FRIEND, 'Friend B')
+    expect((await scopeOf()).names[first.person]).toBe('Friend B')
+    // the owner renames themself
+    setOwnerName(db, 'Sam B')
+    expect((await scopeOf()).names['owner']).toBe('Sam B')
+    // another person in garden is renamed
+    upsertPerson(db, 'other@example.com', 'Robin B')
+    expect((await scopeOf()).names[other]).toBe('Robin B')
+    // a new person's first card in garden
+    const newcomer = upsertPerson(db, 'newcomer@example.com', 'Lee')
+    expect((await scopeOf()).names[newcomer], 'not in garden yet').toBeUndefined()
+    insertItem(db, { project: 'garden', ...AGENT, stream: `${newcomer}/main`, person: newcomer, kind: 'note', title: 'Seeds in' })
+    expect((await scopeOf()).names[newcomer]).toBe('Lee')
+    // the owner shares kitchen too, where a third person works: the guest's new list is a new viewer
+    const cook = upsertPerson(db, 'cook@example.com', 'Kai')
+    insertItem(db, { project: 'kitchen', ...AGENT, stream: `${cook}/main`, person: cook, kind: 'note', title: 'Soup' })
+    friend = { ...friend, projects: ['garden', 'kitchen'] }
+    viewer = viewerOf(['garden', 'kitchen'])
+    expect((await scopeOf()).names[cook]).toBe('Kai')
+    // ...and stops sharing it
+    friend = { ...friend, projects: ['garden'] }
+    viewer = viewerOf(['garden'])
+    expect((await scopeOf()).names[cook]).toBeUndefined()
+    // the guest is removed, then paired again with no name and its agents off
+    friend = { login: FRIEND, name: null, projects: ['garden'], agents: [] }
+    upsertPerson(db, FRIEND, null)
+    expect(await scopeOf()).toMatchObject({ person: first.person, agents: [] })
+    vi.restoreAllMocks()
     db.close()
   })
 })

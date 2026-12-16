@@ -39,9 +39,12 @@ const DEVICE_HEADER = 'X-Agent-Inbox-Device'
 const SCHEMA = 1
 const FILE_MAX = 64 * 1024
 const FETCH_TIMEOUT_MS = 5_000
-// #669: the version probe alone gets longer, for the headers and the body together. On a slow link
-// a new TLS connection costs three round trips before the request is even sent.
-const PROBE_TIMEOUT_MS = 15_000
+// #669: the version probe alone gets longer. On a slow link a request and its first answer take
+// seconds, and a body can stall for seconds in a dropout, so the wait for the headers has 15 s and
+// the body 30 s more. The TCP and TLS connect inside those 15 s is still capped by the runtime's own
+// connect timeout (undici's 10 s); a connect that runs past it is a plain failure, not the probe's own.
+const PROBE_CONNECT_MS = 15_000
+const PROBE_BODY_MS = 30_000
 // #669: how long a peer list without the hub's name reads as unreachable, from the first such check
 const NOT_FOUND_GRACE_MS = 30_000
 // #634: the longest timeout a caller of hubFetch may ask for (a card's file, up to 25 MB)
@@ -54,8 +57,9 @@ const ONLINE_EVERY_MS = 60_000
 const TICK_EVERY_MS = 1_000
 const VERSION_BODY_MAX = 64 * 1024
 
-// #669: what readJson gives the version probe when its time ran out during the body
+// #669: what readJson gives the version probe when its body did not arrive
 const TIMED_OUT = Symbol('timed out')
+const probeTimeout = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError')
 
 // Tailscale could not be read: retried, and nothing is sent meanwhile
 const TAILSCALE_UNREADABLE = new Set(['no_cli', 'failed', 'not_running'])
@@ -172,7 +176,7 @@ function createRemoteConnect(options = {}) {
   }
 
   // Ends with the connection state: the version probe in flight carries its signal, so a stop, a forget
-  // or a new hub does not leave its request, with the device header, open for up to the probe's 15 s.
+  // or a new hub does not leave its request, with the device header, open for up to the probe's 46 s.
   let stateAbort = new AbortController()
 
   function newState() {
@@ -443,41 +447,58 @@ function createRemoteConnect(options = {}) {
 
   /**
    * GET /api/version with the device header: online, refused, unreachable or not_agent_inbox. #669:
-   * 15 seconds for the headers and the body, and a time that runs out anywhere is unreachable.
+   * 15 seconds until the headers (the connect within them still capped at the runtime's own 10 s),
+   * then 30 for the body, and a time that runs out anywhere is unreachable. Only a probe whose own
+   * limit ran out says `timedOut`: a refused socket, the runtime's connect timeout, a certificate, a
+   * redirect, a wrong answer or a body cut by a reset never do.
    */
   async function requestVersion(snapshot) {
-    let response
+    const limit = new AbortController()
+    const expire = () => limit.abort(probeTimeout())
+    let phase = AbortSignal.timeout(PROBE_CONNECT_MS)
+    phase.addEventListener('abort', expire, { once: true })
     try {
-      response = await hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS, signal: stateAbort.signal })
-    } catch (error) {
-      // held back since the node check (a kick, a stop, a forget): nothing was sent
-      if (error?.code === 'not_hub_origin') return { state: 'held' }
-      return { state: 'unreachable', reason: certificateFailure(error) ? 'bad_certificate' : 'unreachable' }
+      let response
+      try {
+        response = await hubFetch()(`${snapshot.origin}/api/version`, {
+          method: 'GET', timeoutMs: PROBE_CONNECT_MS + PROBE_BODY_MS + 1_000, signal: AbortSignal.any([stateAbort.signal, limit.signal]),
+        })
+      } catch (error) {
+        // held back since the node check (a kick, a stop, a forget): nothing was sent
+        if (error?.code === 'not_hub_origin') return { state: 'held' }
+        if (certificateFailure(error)) return { state: 'unreachable', reason: 'bad_certificate' }
+        return { state: 'unreachable', reason: 'unreachable', timedOut: limit.signal.aborted }
+      }
+      phase.removeEventListener('abort', expire)
+      phase = AbortSignal.timeout(PROBE_BODY_MS)
+      phase.addEventListener('abort', expire, { once: true })
+      if (response.status === 403) {
+        await discard(response)
+        return { state: 'refused', reason: 'refused' }
+      }
+      if (response.status !== 200 || !marked(response)) {
+        await discard(response)
+        return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
+      }
+      const body = await readJson(response, VERSION_BODY_MAX, TIMED_OUT)
+      if (body === TIMED_OUT) return { state: 'unreachable', reason: 'unreachable', timedOut: limit.signal.aborted }
+      if (!isObject(body) || !versionText(body.current)) return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
+      const machine = typeof body.machine === 'string' && PLACE.test(body.machine) ? body.machine : null
+      // #701: the projects a hub shares with this Mac as its guest; none for a full-access pairing
+      const listed = isObject(body.scope) && Array.isArray(body.scope.projects) ? body.scope.projects : null
+      const scope = listed && listed.length <= 256 && listed.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? [...listed] : null
+      // Task 4.2: a 3.8.0 hub also says where this Mac's agents may work (only projects it shares), and the owner's name
+      const agentsListed = scope && Array.isArray(body.scope.agents) && body.scope.agents.length <= 256
+        && body.scope.agents.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? body.scope.agents : null
+      const agents = agentsListed ? agentsListed.filter((name) => scope.includes(name)) : null
+      const owner = scope && isObject(body.scope.names) ? body.scope.names.owner : null
+      const ownerName = typeof owner === 'string' && owner === owner.trim() && owner !== '' && Array.from(owner).length <= 40 && !/[\u0000-\u001f\u007f]/.test(owner) ? owner : null
+      // Task 4.3: this Mac's own person there, so the hub's attention watch counts its asks
+      const person = scope && typeof body.scope.person === 'string' && /^p_[0-9a-f]{16}$/.test(body.scope.person) ? body.scope.person : null
+      return { state: 'online', reason: null, version: body.current, machine, scope, agents, ownerName, person }
+    } finally {
+      phase.removeEventListener('abort', expire)
     }
-    if (response.status === 403) {
-      await discard(response)
-      return { state: 'refused', reason: 'refused' }
-    }
-    if (response.status !== 200 || !marked(response)) {
-      await discard(response)
-      return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
-    }
-    const body = await readJson(response, VERSION_BODY_MAX, TIMED_OUT)
-    if (body === TIMED_OUT) return { state: 'unreachable', reason: 'unreachable' }
-    if (!isObject(body) || !versionText(body.current)) return { state: 'not_agent_inbox', reason: 'not_agent_inbox' }
-    const machine = typeof body.machine === 'string' && PLACE.test(body.machine) ? body.machine : null
-    // #701: the projects a hub shares with this Mac as its guest; none for a full-access pairing
-    const listed = isObject(body.scope) && Array.isArray(body.scope.projects) ? body.scope.projects : null
-    const scope = listed && listed.length <= 256 && listed.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? [...listed] : null
-    // Task 4.2: a 3.8.0 hub also says where this Mac's agents may work (only projects it shares), and the owner's name
-    const agentsListed = scope && Array.isArray(body.scope.agents) && body.scope.agents.length <= 256
-      && body.scope.agents.every((name) => typeof name === 'string' && name.length >= 1 && name.length <= 254 && !name.startsWith('@')) ? body.scope.agents : null
-    const agents = agentsListed ? agentsListed.filter((name) => scope.includes(name)) : null
-    const owner = scope && isObject(body.scope.names) ? body.scope.names.owner : null
-    const ownerName = typeof owner === 'string' && owner === owner.trim() && owner !== '' && Array.from(owner).length <= 40 && !/[\u0000-\u001f\u007f]/.test(owner) ? owner : null
-    // Task 4.3: this Mac's own person there, so the hub's attention watch counts its asks
-    const person = scope && typeof body.scope.person === 'string' && /^p_[0-9a-f]{16}$/.test(body.scope.person) ? body.scope.person : null
-    return { state: 'online', reason: null, version: body.current, machine, scope, agents, ownerName, person }
   }
 
   /**
@@ -506,8 +527,11 @@ function createRemoteConnect(options = {}) {
       dueAt = t + REFUSED_EVERY_MS
       setConnection(hubConnection('refused', outcome.reason))
     } else {
-      // unreachable, not an Agent Inbox, or Tailscale unreadable: nothing is sent until the next check passes
-      distrust()
+      // unreachable, not an Agent Inbox, or Tailscale unreadable: nothing is sent until the next check
+      // passes. #669: a probe whose own time ran out learned nothing about who holds the name, so the
+      // check that passed just before it still stands, as it does between online probes, and the next
+      // try checks the node again before anything else. A kick or a stop meanwhile has already distrusted it.
+      if (outcome.timedOut !== true) distrust()
       failures += 1
       dueAt = t + Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS)
       setConnection(hubConnection('retrying', outcome.reason))

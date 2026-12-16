@@ -243,7 +243,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   - *No empty folder left behind* (#715). Before staging an instruction file, the installer makes each missing
     folder itself, one level at a time with `mkdir` (never `-p`), and records a folder (NUL-ended, in
     `$WORK/<target>.new-dirs`) only when its own `mkdir` succeeded, so one another process made first is never
-    taken back; cleanup removes the recorded ones that are still empty, deepest first, after temp cleanup and any rollback, so a failed move into a new `~/.config/opencode/AGENTS.md`
+    taken back; cleanup removes the recorded ones that are still empty, deepest first, after temp cleanup and any rollback, so a failed move into a new `~/.config/opencode/agent-inbox-instructions.md`
     leaves no folder. A folder that holds anything is never touched.
   - *Presence and `all`.* OpenCode is present when `opencode` is on PATH or its config folder exists; its CLI
     is never run. `--target all` without it drops it before any work, prints `opencode: not installed (no
@@ -395,11 +395,45 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   (`$OPENCODE_CONFIG_DIR` when that is set and absolute, else `$XDG_CONFIG_HOME/opencode` when that is
   set and absolute, else `~/.config/opencode`) exists. A relative variable is not looked at for the
   instruction file (the registration refuses it, below). It reads that folder's `AGENTS.md`, and only when that is missing
-  `~/.claude/CLAUDE.md` (https://opencode.ai/docs/instructions), so on a machine without
-  a global `AGENTS.md` the Claude block gains the OpenCode appendix. `opencode_instruction_file`
-  never names `AGENTS.md` while `~/.claude/CLAUDE.md` exists or a claude target of the same
-  run creates it, because creating it would turn that fallback off. The installer cannot
-  see `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, which lives in OpenCode's service environment.
+  `~/.claude/CLAUDE.md` (https://opencode.ai/docs/rules/). With an `AGENTS.md` OpenCode's block goes
+  there. Without one (#718) it goes to a file the installer owns, `agent-inbox-instructions.md` in that
+  folder, which OpenCode loads because the `instructions` list of its `opencode.json` names it by its
+  absolute path (an absolute entry is used as written; the lists of every config add up, after
+  `AGENTS.md`). Until #718 that block went into `~/.claude/CLAUDE.md`, and Claude Code read the rules
+  twice: through its own block's `@` import and inline from OpenCode's part. The installer never creates
+  `AGENTS.md`, since that would turn OpenCode's `CLAUDE.md` fallback off and hide the person's own rules
+  from it. Whether `AGENTS.md` exists is decided once, when the run starts (`OPENCODE_HAS_AGENTS`), so
+  staging, commit, backup, rollback and the instructions entry all act on the same file even if one
+  appears during the run.
+  - *The snippet once for each host.* Without an `AGENTS.md`, OpenCode reads `~/.claude/CLAUDE.md` and its
+    own file together. When Claude Code's block there inlines the snippet (as this run leaves it: the
+    staged `claude` or `opencode-old` render, which are staged before OpenCode's file, else the file on
+    disk), OpenCode's file gets `snippet_fallback_note` in place of the snippet
+    (`opencode_fallback_inlines_snippet`); when that block cites an `@` import, or there is none, it
+    inlines the snippet. A claude run (`--target claude` or `all` without OpenCode) adds the
+    `opencode-own` target, which renders OpenCode's file again so it follows Claude Code's block: a
+    Claude Code install leaves the snippet out of it, an uninstall puts it back, both in the same
+    transaction. `OPENCODE_DISABLE_CLAUDE_CODE` or `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` set to `1` or
+    `true` in the installer's own environment keeps the snippet in OpenCode's file; the installer cannot
+    see those variables when they live only in OpenCode's service environment.
+  - *The instructions entry.* `register_opencode` changes it in the same publish as the MCP entry, or
+    alone (`opencode-config.mjs instructions`) when the entry is kept as already registered: listed while
+    OpenCode's rules are in the file of their own, dropped on uninstall and once an `AGENTS.md` holds them,
+    so OpenCode never reads them twice. Only the one exact path is added (once) or dropped (every copy);
+    the person's other items, comments and keys stay, a list the drop empties goes, and a set then a
+    remove gives the file back byte for byte. `instructions` that is not a list, or appears twice, is
+    refused, as is an owned path with `*`, `?`, `[`, `]`, `{` or `}` (OpenCode reads a pattern or a
+    variable there). The file itself is an instruction file like the others (staged, renamed, put back by a
+    rollback), except that it gets no dated backup and is removed, not emptied, when its block goes.
+  - *Moving an install from before #718.* An opencode run adds the `opencode-old` target, staged just
+    before `opencode`, for a `CLAUDE.md` whose block carries OpenCode's appendix, with or without an
+    `AGENTS.md`, fixed once before any change (`OPENCODE_OLD_FILE`). It is re-rendered for every other
+    reader, whether or not its CLI is on PATH, since Setup's PATH may miss a `claude` from nvm, fnm or
+    volta: Claude Code's block stays. It is skipped when a selected target already writes that file
+    (`--target all` renders `CLAUDE.md` for Claude Code alone). Once an `AGENTS.md` exists, an opencode
+    run also adds `opencode-own`, which removes the file of its own. Until an opencode run has moved it,
+    a claude or copilot run keeps OpenCode's part of such a `CLAUDE.md` (`opencode_reads_old_block`),
+    since that is still what OpenCode reads.
   Preflight (`check_opencode` for OpenCode's file, only when opencode is a target, and
   `preflight_personal_files`; dry run too, before `$WORK` and any CLI call)
   refuses three layouts with one stderr line (under `--target all`, OpenCode's become its

@@ -33,10 +33,10 @@ import { buildStamp, readBakedInfo } from './stamp.js'
 import type { BakedInfo, BuildStamp } from './stamp.js'
 import { AGENT_INBOX_VERSION } from './version.js'
 import type { MeshAgents } from './mesh-agents.js'
-import { chatsResponse, createChatIndex } from './chat-index.js'
+import { chatsResponse, claudeProjectOf, createChatIndex } from './chat-index.js'
 import type { ChatIndex } from './chat-index.js'
 import { sharedChatUsageThread } from './chat-usage-thread.js'
-import type { ChatUsageCounter } from './chat-usage.js'
+import type { ChatUsageCounter, UsageTimeline } from './chat-usage.js'
 import { isChatId } from './chat-parse.js'
 import { readPlace } from './session-place.js'
 import { sharedLocationRoutes } from './shared-location.js'
@@ -106,6 +106,8 @@ export interface ViewerOpts {
   chatIndex?: ChatIndex
   /** #693: the token counter behind GET /api/usage and GET /api/chats?usage=1. Production builds one over `agentHome`. */
   chatUsage?: ChatUsageCounter
+  /** #693: how long GET /api/usage?range= waits for the counter's timeline before it answers "not counted" (default 10 s). */
+  usageTimelineWaitMs?: number
   /** The shared location (src/shared-location.ts); viewer-server.ts passes it. Without it its routes answer `unavailable`. */
   shared?: SharedLocation
   /** The gate secret its status and setup routes require (src/shared-location.ts); without one they answer 403. */
@@ -762,6 +764,12 @@ function etagMatches(requested: string | undefined, etag: string): boolean {
 // Issue #373: how many lingering plans one read of /api/boards/archived/plans
 // may name; public/app.js reads the complete list for more.
 const MAX_LINGERING_PLANS = 50
+// #693: the rolling windows of Home's card and the bucket each is counted in (a Map, so `__proto__` is no key)
+const USAGE_RANGES = new Map([
+  ['24h', { ms: 86_400_000, bucketMs: 300_000 }],
+  ['7d', { ms: 604_800_000, bucketMs: 1_800_000 }],
+  ['30d', { ms: 2_592_000_000, bucketMs: 7_200_000 }],
+])
 const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -958,6 +966,18 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([usage.pass(), new Promise<void>((done) => { timer = setTimeout(done, USAGE_WAIT_MS) })])
     clearTimeout(timer)
+  }
+  // #693: the timeline's project map is one scan of the chat index. It is reused while the projects folder is unchanged
+  // (no transcript added or removed) for at most a minute, the index's own origin cache; a scan that was cut short is not kept.
+  const PROJECT_MAP_MS = 60_000
+  let projectMap: { stamp: string; at: number; map: Map<string, string> } | null = null
+  const timelineProjects = (at: number): Map<string, string> => {
+    const stamp = chats.claudeStamp?.()
+    if (stamp !== undefined && projectMap && projectMap.stamp === stamp && at - projectMap.at < PROJECT_MAP_MS) return projectMap.map
+    const read = chats.read()
+    const map = claudeProjectOf(read.chats)
+    projectMap = stamp === undefined || read.truncated ? null : { stamp, at, map }
+    return map
   }
   // Jump to session (#586): a live chat's session card. An MCP server records the process that started it as its
   // presence row's host, and that process is the one whose session file or lock makes the chat live. Of that host's
@@ -1366,15 +1386,31 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   })
 
   // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the
-  // model servers' runs from their run records. Read-only; it waits for a counting pass like ?usage=1.
+  // model servers' runs from their run records. Read-only; it waits for a counting pass like ?usage=1. With ?range=
+  // (24h, 7d or 30d, rolling back from now) the reply also carries Home's card's token timeline; any other range is
+  // refused before anything is counted.
   app.get('/api/usage', async (c) => {
     c.header('Cache-Control', 'no-store')
+    const requested = c.req.query('range')
+    const range = requested === undefined ? undefined : USAGE_RANGES.get(requested)
+    if (requested !== undefined && !range) return c.json({ ok: false, error: 'expected ?range=24h, 7d or 30d' }, 400)
     await passBriefly()
     const at = Date.now()
     const midnight = new Date(at)
     midnight.setHours(0, 0, 0, 0)
     midnight.setDate(midnight.getDate() - 6)
-    return c.json({ claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } })
+    const body = { claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
+    if (!range) return c.json(body)
+    // both edges on whole seconds, as the counter keeps a record's time, so a record lands in the bucket its millisecond does
+    const end = Math.ceil(at / 1000) * 1000
+    const start = end - range.ms
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stalled = new Promise<UsageTimeline>((done) => {
+      timer = setTimeout(() => done({ startMs: start, bucketMs: range.bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 1 }), opts.usageTimelineWaitMs ?? 10_000)
+    })
+    const timeline = await Promise.race([usage.timeline(start, end, range.bucketMs, timelineProjects(at)), stalled])
+    clearTimeout(timer)
+    return c.json({ ...body, timeline })
   })
 
   // #586 phase 2: one Copilot chat and the launch that holds it, read fresh. Main reads it before it continues a

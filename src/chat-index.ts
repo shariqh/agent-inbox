@@ -62,6 +62,11 @@ export interface ChatIndex {
    */
   readCopilot(id: string): ChatEntry | null
   claudeDays(): number
+  /**
+   * A cheap signal that changes when a Claude Code project folder gains or loses a transcript: the modes of the projects
+   * folder and of each folder in it, with no file listed. Empty when there is nothing to read. Absent in a stand-in.
+   */
+  claudeStamp?(): string
 }
 
 export interface ChatIndexLimits {
@@ -616,6 +621,19 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
       }
     },
 
+    claudeStamp() {
+      if (platform === 'win32') return ''
+      let root
+      try { root = statSync(claudeRoot) } catch { return '' }
+      if (!root.isDirectory()) return ''
+      const parts = [String(root.mtimeMs)]
+      for (const d of listDir(claudeRoot)) {
+        if (!d.isDirectory() || !SLUG_DIR.test(d.name)) continue
+        try { parts.push(`${d.name}:${lstatSync(join(claudeRoot, d.name)).mtimeMs}`) } catch { /* gone */ }
+      }
+      return parts.join('|')
+    },
+
     claudeDays() {
       let s
       // the user's own config, often a link into a dotfiles repo, and Claude Code follows it too: still a regular, size-capped file
@@ -627,6 +645,13 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
       return days
     },
   }
+}
+
+/** Claude Code chats by id to their project, hidden ones included and `unknown` left out: what a usage timeline counts under. */
+export function claudeProjectOf(chats: readonly ChatEntry[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const chat of chats) if (chat.tool === 'claude' && chat.project !== 'unknown') out.set(chat.id, chat.project)
+  return out
 }
 
 /**

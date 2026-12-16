@@ -3,15 +3,18 @@
 //   npm run usage:check
 //
 // It runs the viewer's own counter (src/chat-usage.ts) over ~/.claude/projects once, to the end, and prints counts
-// and what the count cost: never a path, a file or project name, a message id, a model name or any text. It writes
-// nothing and starts nothing. `--home <dir>` points it at another home folder (the tests' synthetic one).
+// and what the count cost: never a path, a file or project name, a message id, a model name or any text. It then reads
+// the transcripts once more for the "Output figure" (src/chat-usage-output.ts). It writes nothing and starts nothing.
+// `--home <dir>` points it at another home folder (the tests' synthetic one).
 import { homedir } from 'node:os'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { isAbsolute } from 'node:path'
+import { outputFigure } from './chat-usage-output.js'
 import { createChatUsageThread, USAGE_THREAD_LIMITS } from './chat-usage-thread.js'
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US')
 const mb = (bytes: number) => `${fmt(bytes / (1024 * 1024))} MB`
+const ratio = (chars: number, out: number) => (out > 0 ? (chars / out).toFixed(1) : 'none')
 
 async function main(argv: string[]): Promise<number> {
   let home = homedir()
@@ -66,6 +69,17 @@ async function main(argv: string[]): Promise<number> {
     `Longest event-loop stall: ${fmt(stalls.max / 1e6)} ms (longest slice of CPU work: ${fmt(longestSliceCpu)} ms)`,
     `Peak memory above start: ${mb(peakRss - startRss)} (counting thread limits: young ${USAGE_THREAD_LIMITS.maxYoungGenerationSizeMb} MB, old ${USAGE_THREAD_LIMITS.maxOldGenerationSizeMb} MB)`,
   ]
+  const o = outputFigure(home)
+  lines.push(
+    '',
+    'Output figure (a second read of the transcripts: counts only)',
+    `Assistant messages counted: ${fmt(o.messages)} (the counter above: ${fmt(c.ids)}), with more than one record: ${fmt(o.repeated)}`,
+    `Of those, output count changed across the records: ${fmt(o.changed)}; total out as first seen ${fmt(o.outFirst)}, as kept (largest) ${fmt(o.outKept)}`,
+    `Without a thinking block: ${fmt(o.plain.messages)} messages, ${fmt(o.plain.chars)} characters of visible output, ${fmt(o.plain.out)} out tokens, ${ratio(o.plain.chars, o.plain.out)} characters per out token`,
+    `Of those, out 5 or less while writing 200 or more characters: ${fmt(o.plain.placeholders)}`,
+    `With a thinking block (out tokens include thinking): ${fmt(o.thinking.messages)} messages, ${fmt(o.thinking.chars)} characters of visible output, ${fmt(o.thinking.out)} out tokens, ${ratio(o.thinking.chars, o.thinking.out)} characters per out token`,
+    `Lines too long to read: ${fmt(o.overlong)}`,
+  )
   process.stdout.write(`${lines.join('\n')}\n`)
   return 0
 }

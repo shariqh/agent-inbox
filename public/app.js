@@ -42,6 +42,10 @@ import {
 import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
+import {
+  RANGE_KEYS, agentTime, blockTip, figureFor, formatDuration, laneSentence, laneTail, sumText, tipPlacement, tokenMode, toolsLine, totalFigure,
+} from '/dash-tokens.js'
+import { createDashUsage } from '/dash-usage.js'
 import { isChatsHash } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
 import { renderStructuredText } from '/structured-text.js'
@@ -149,6 +153,23 @@ const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) =
 // the active plans list, read as tags and then only the plans that changed (slow links, step 2)
 const readPlans = createPlansReader(readSnapshot)
 let dashboardRangeMs = 24 * 60 * 60 * 1000
+// #693: Home's card reads /api/usage?range= for its tokens, once per range (public/dash-usage.js says when)
+const dashUsage = createDashUsage({
+  fetch: (url, init) => fetch(url, init),
+  now: Date.now,
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (id) => clearTimeout(id),
+  wanted: dashUsageWanted,
+  // a reply, or a read that stalled or failed, repaints this card alone: never the poll's frame, which would rebuild
+  // the asks and the open card (and the box a draft is typed in) while the other reads are stalled
+  changed: () => paintDashUsage(),
+})
+function dashUsageWanted() {
+  const shown = activeTab === 'dashboard' && !settingsOpen() && document.visibilityState !== 'hidden'
+  return shown && countTokensOn(localStorage) && ownerPage() ? RANGE_KEYS.get(dashboardRangeMs) ?? null : null
+}
+// what the card's last paint drew its token figures from
+let dashTokens = { mode: 'hidden', timeline: null, byProject: new Map() }
 let renderedTheme = document.documentElement.dataset.theme ?? 'light'
 function syncThemeChoices(preference) {
   for (const input of document.querySelectorAll('input[name="theme-preference"]')) {
@@ -3701,14 +3722,6 @@ function jumpToSession(session) {
   return true
 }
 
-function formatDuration(ms) {
-  const totalMinutes = Math.round(ms / 60000)
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  if (!hours) return `${minutes}m`
-  return minutes ? `${hours}h ${minutes}m` : `${hours}h`
-}
-
 // ── the Today ribbon (#305, proposal §4) ─────────────────────────────────────
 // One thin swimlane per project over the range menu's span: work from
 // /api/activity/history, a static striped tail for work happening now, ◆ where
@@ -3758,10 +3771,12 @@ function dashRibbonEl() {
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
     <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dash-ribbon-tools"></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
-    <div class="dash-ribbon-more" hidden></div>`
+    <div class="dash-ribbon-more" hidden></div>
+    <div class="dash-ribbon-tip" role="tooltip" hidden></div>`
   const range = document.createElement('select')
   range.className = 'dashboard-range'
   range.dataset.dashboardFocusKey = 'activity-range'
@@ -3781,7 +3796,121 @@ function dashRibbonEl() {
     requestHistoryPaint()
   })
   panel.querySelector('.dashboard-card-head').appendChild(range)
+  wireBlockTip(panel)
   return panel
+}
+
+// The block tooltip (#693): one tip per card, shown at once. pointerenter does not bubble, so the card listens in the
+// capture phase; on touch the browser sends pointerleave right after a tap, so a touch tip waits for a tap elsewhere.
+const blockTipState = { tip: null, bar: null, touch: false, x: 0 }
+
+function blockTipText(bar) {
+  const lane = bar.closest('.dash-ribbon-lane')
+  const project = lane.dataset.ribbonProject
+  // the tools whose spans this block is, not the lane's
+  const tools = new Map((bar.dataset.tools ?? '').split(' ').filter(Boolean).map((tool) => [tool, 1]))
+  const fromMs = Date.parse(bar.dataset.from)
+  const toMs = Date.parse(bar.dataset.to)
+  return blockTip({
+    from: ribbonTime(bar.dataset.from),
+    to: bar.dataset.live === '1' ? 'now' : ribbonTime(bar.dataset.to),
+    ms: toMs - fromMs,
+    figure: figureFor({ ...dashTokens, project, tools, fromMs, toMs }),
+    tools,
+  })
+}
+
+function placeBlockTip() {
+  const { tip, bar, x } = blockTipState
+  const card = tip.parentElement.getBoundingClientRect()
+  // measured from the left edge, where the card's width is the room it has: left from the last place would squeeze it
+  tip.style.left = '0px'
+  const size = tip.getBoundingClientRect()
+  // on a narrow card the lane's name and tail sit over the track; the tip must not cover them
+  const lane = bar.closest('.dash-ribbon-lane')
+  const avoid = ['.dash-ribbon-name', '.dash-ribbon-tail'].map((part) => lane?.querySelector(part)?.getBoundingClientRect()).filter(Boolean)
+  const { left, top } = tipPlacement({ bar: bar.getBoundingClientRect(), card, tip: { width: size.width, height: size.height }, pointerX: x, avoid })
+  tip.style.left = `${Math.round(left)}px`
+  tip.style.top = `${Math.round(top)}px`
+}
+
+function showBlockTip(bar, touch, x) {
+  Object.assign(blockTipState, { bar, touch, x })
+  const { tip } = blockTipState
+  tip.hidden = false
+  setText(tip, blockTipText(bar))
+  placeBlockTip()
+}
+
+function hideBlockTip() {
+  blockTipState.bar = null
+  blockTipState.tip.hidden = true
+}
+
+let blockTipDocumentWired = false
+
+function wireBlockTip(panel) {
+  blockTipState.tip = panel.querySelector('.dash-ribbon-tip')
+  blockTipState.bar = null
+  const barOf = (event) => event.target.closest?.('.dash-ribbon-bar') ?? null
+  panel.addEventListener('pointerenter', (event) => {
+    const bar = barOf(event)
+    if (bar) showBlockTip(bar, event.pointerType === 'touch', event.clientX)
+  }, true)
+  panel.addEventListener('pointerleave', (event) => {
+    if (barOf(event) && event.pointerType !== 'touch') hideBlockTip()
+  }, true)
+  panel.querySelector('.dash-ribbon').addEventListener('pointermove', (event) => {
+    if (!blockTipState.bar || blockTipState.touch) return
+    blockTipState.x = event.clientX
+    placeBlockTip()
+  })
+  if (blockTipDocumentWired) return
+  blockTipDocumentWired = true
+  document.addEventListener('pointerdown', (event) => {
+    const { bar, touch } = blockTipState
+    if (bar && touch && barOf(event) !== bar) hideBlockTip()
+  }, true)
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && blockTipState.bar) hideBlockTip()
+  })
+}
+
+// The tools line is rebuilt only when its words change, so the Settings button keeps its node and focus.
+function renderDashTools(host, lines, off) {
+  const says = JSON.stringify([lines, off])
+  if (host.dataset.says === says) return
+  host.dataset.says = says
+  host.replaceChildren(...lines.map(({ name, rest }) => {
+    const el = document.createElement('span')
+    el.className = 'dash-ribbon-tool'
+    const label = document.createElement('span')
+    label.className = 'dash-ribbon-tool-name'
+    label.textContent = name
+    el.append(label, ` ${rest}`)
+    return el
+  }))
+  if (!off) return
+  const el = document.createElement('span')
+  el.className = 'dash-ribbon-tool dash-ribbon-tokens-off'
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'dash-ribbon-settings chats-usage-settings'
+  button.textContent = 'Turn on in Settings'
+  button.addEventListener('click', () => {
+    openSettingsGroup('general')
+    const toggle = document.querySelector('#setup .count-tokens-toggle')
+    // the row, not the switch, so the label shows whole under the sticky top bar (style.css gives the row its margins);
+    // focusVisible makes the ring show after a click in the browsers that know it
+    toggle?.focus({ preventScroll: true, focusVisible: true })
+    toggle?.closest('.count-tokens-settings')?.scrollIntoView?.({ block: 'nearest' })
+  })
+  el.append('Tokens off · ', button)
+  host.append(el)
+}
+
+function paintDashUsage() {
+  if (lastDashModel) renderDashRibbon(document.querySelector('#dashboard .dashboard-activity'), lastDashModel)
 }
 
 function renderDashRibbon(panel, model) {
@@ -3790,8 +3919,9 @@ function renderDashRibbon(panel, model) {
   setText(panel.querySelector('.dash-ribbon-title'), title)
   const history = dashboardHistory()
   const endMs = Date.now()
+  const spans = history.state === 'ready' ? lensSpans(history) : []
   const ribbon = buildRibbon({
-    spans: history.state === 'ready' ? lensSpans(history) : [],
+    spans,
     asks: model.marks.asks,
     outcomes: model.marks.outcomes,
     startMs: endMs - dashboardRangeMs,
@@ -3823,6 +3953,16 @@ function renderDashRibbon(panel, model) {
   panel.classList.toggle('is-empty', Boolean(kind))
   for (const part of ['.dashboard-activity-total', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
   setText(panel.querySelector('.dashboard-activity-total strong'), formatDuration(ribbon.totalMs))
+  if (!kind) dashUsage.poke()
+  const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
+  const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
+  const mode = tokenMode({ owner: ownerPage(), on: countTokensOn(localStorage), timeline, failed: readFailed })
+  dashTokens = { mode, timeline, byProject: times.byProject }
+  const { figure, uncounted } = totalFigure(dashTokens)
+  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure))
+  const toolsHost = panel.querySelector('.dash-ribbon-tools')
+  renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure, uncounted, mode }), mode === 'off')
+  setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.
   // A read the range waits on that failed says so beside the note (#392).
@@ -3846,23 +3986,31 @@ function renderDashRibbon(panel, model) {
       el.className = 'dash-ribbon-lane'
       el.dataset.ribbonProject = lane.project
       el.setAttribute('role', 'img')
-      el.innerHTML = '<span class="dash-ribbon-name"></span><span class="dash-ribbon-track"></span>'
+      el.innerHTML = '<span class="dash-ribbon-name"></span><span class="dash-ribbon-track" title=""></span><span class="dash-ribbon-tail"></span>'
     }
-    updateRibbonLane(el, lane)
+    updateRibbonLane(el, lane, times.byProject.get(lane.project), mode, timeline)
     return el
   })
   for (const el of existing.values()) el.remove()
   nodes.forEach((el, index) => {
     if (list.children[index] !== el) list.insertBefore(el, list.children[index] ?? null)
   })
+  if (blockTipState.bar) {
+    if (blockTipState.bar.isConnected) showBlockTip(blockTipState.bar, blockTipState.touch, blockTipState.x)
+    else hideBlockTip()
+  }
 }
 
-function updateRibbonLane(el, lane) {
+function updateRibbonLane(el, lane, use, mode, timeline) {
   const color = pcolor(lane.project).dot
   if (el.style.getPropertyValue('--lane-color') !== color) el.style.setProperty('--lane-color', color)
   setText(el.querySelector('.dash-ribbon-name'), lane.project)
+  const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
+  setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))
+  const sentence = laneSentence({ project: lane.project, workMs: lane.workMs, chats: use?.chats ?? 0, tools: use?.tools, figure })
+  setAttr(el, 'title', sentence)
   setAttr(el, 'aria-label', [
-    `${lane.project}: ${formatDuration(lane.workMs)} of work`,
+    sentence,
     lane.live ? 'working now' : '',
     lane.asks ? `${plural(lane.asks, 'ask')}${lane.openAsks ? ` (${lane.openAsks} open)` : ''}` : '',
     lane.outcomes ? plural(lane.outcomes, 'outcome') : '',
@@ -3883,11 +4031,15 @@ function updateRibbonLane(el, lane) {
   lane.bars.forEach((bar, index) => {
     const live = bar.liveFrom != null
     setAttr(nodes[index], 'style', `left:${bar.left}%;width:${bar.width}%${live ? `;--live-from:${bar.liveFrom}%` : ''}`)
-    setAttr(nodes[index], 'title', `${ribbonTime(bar.from)}–${live ? 'now (working)' : ribbonTime(bar.to)}`)
+    setAttr(nodes[index], 'data-from', bar.from)
+    setAttr(nodes[index], 'data-to', bar.to)
+    setAttr(nodes[index], 'data-tools', bar.tools.join(' '))
+    if (live) setAttr(nodes[index], 'data-live', '1')
+    else if (nodes[index].hasAttribute('data-live')) nodes[index].removeAttribute('data-live')
   })
   lane.marks.forEach((mark, index) => {
     const node = nodes[lane.bars.length + index]
-    setAttr(node, 'style', `left:${mark.left}%`)
+    setAttr(node, 'style', `--at:${mark.left}%`)
     setAttr(node, 'title', `${mark.kind === 'ask' ? (mark.open ? 'Asking you' : 'Asked you') : 'Landed'}: ${mark.title} · ${ribbonTime(mark.at)}`)
   })
 }
@@ -7748,7 +7900,8 @@ let liveVersion = null
 // #701 slice 5: this page is a hub's, shown on a guest's Mac: it lists the projects it shares here
 const guestHub = () => Array.isArray(liveVersion?.scope?.projects)
 // a hub's page waits for its version to know whether it is a guest's (#701)
-const sharedFilesReadable = () => !guestHub() && (versionSettled || hubMode.local())
+const ownerPage = () => !guestHub() && (versionSettled || hubMode.local())
+const sharedFilesReadable = ownerPage
 // ...and every answer names that list in a tag; a new tag means the owner changed it
 let scopeTag = null
 // a new tag makes this Mac check the hub again, and the hub refuses /api/version until that passes,
@@ -14326,6 +14479,7 @@ function renderTokenSettings(host) {
       return
     }
     chatsView.countingChanged()
+    dashUsage.reset()
   })
   host.appendChild(row)
 }

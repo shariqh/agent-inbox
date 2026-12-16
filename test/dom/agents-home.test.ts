@@ -57,11 +57,12 @@ async function surfaces() {
 // boot reads, then one poll tick's ten reads. The active plans are read as their
 // tags (slow links, step 2): the first round then reads seed()'s one plan by id,
 // after its ten reads have answered, and the next round, nothing having changed,
-// reads no plan. Settings → Shared location reads its status once at boot.
+// reads no plan. Settings → Shared location reads its status once at boot. Home's card reads its token
+// figures once for its range (#693), after the plan.
 const POLL = ['/api/items', '/api/boards/tags', '/api/boards/archived/summary', '/api/activity',
   '/api/activity/history?since_ms=1781949600000', '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/shared-location/files']
 const bootRequests = (d: Database.Database) =>
-  ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, ...POLL]
+  ['/api/version', '/api/setup', ...POLL, '/api/shared-location', `/api/boards/plans?ids=${getBoard(d, 'agent-inbox', 'Mesh metrics')!.id}`, '/api/usage?range=24h', ...POLL]
 const SURFACES = {
   title: '(3) Agent Inbox',
   badge: 3,

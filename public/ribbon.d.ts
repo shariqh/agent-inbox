@@ -7,6 +7,8 @@ export interface RibbonBar {
   liveFrom: number | null
   from: string
   to: string
+  /** the tools whose spans the bar covers, sorted */
+  tools: Array<'claude-code' | 'copilot' | 'opencode' | 'other'>
 }
 
 export interface RibbonLaneMark {

@@ -1,6 +1,6 @@
 // #693: the token counts' pure model (public/usage.js): number format, read time, the chat's Tokens fact and the panel.
 import { describe, expect, it } from 'vitest'
-import { chatTokensView, countTokensOn, formatTokens, panelView, readAgoText, readChatUsage, readUsageBody } from '../public/usage.js'
+import { chatTokensView, inOutText, countTokensOn, formatTokens, panelView, readAgoText, readChatUsage, readUsageBody } from '../public/usage.js'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -12,6 +12,10 @@ describe('public/usage.js (#693)', () => {
     for (const [n, text] of cases) expect(formatTokens(n), String(n)).toBe(text)
     expect(formatTokens(-1)).toBe('—')
     expect(formatTokens(Number.NaN)).toBe('—')
+  })
+
+  it('writes the split for a sentence that has its own parentheses', () => {
+    expect(inOutText({ in: 170_000, out: 12_000 })).toBe('170k in · 12k out')
   })
 
   it('says how long ago a source was read', () => {
@@ -33,10 +37,10 @@ describe('public/usage.js (#693)', () => {
 
   it('draws the Tokens fact: the subagents\' line only when they used any', () => {
     const view = chatTokensView({ state: 'counted', in: 10, out: 5, input: 10, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0, readAt: ago(2) }, NOW)!
-    expect(view.text).toBe('10 in · 5 out (may be low)')
+    expect(view.text).toBe('10 in · 5 out')
     expect(view.details.map(([k]) => k)).toEqual(['input', 'cache write', 'cache read', 'Source'])
     expect(view.details[3]).toEqual(['Source', 'Claude Code transcript, read 2 min ago'])
-    expect(chatTokensView({ state: 'counting' }, NOW)).toEqual({ text: 'counting…', details: [] })
+    expect(chatTokensView({ state: 'counting' }, NOW)).toEqual({ text: 'calculating…', details: [] })
     expect(chatTokensView({ state: 'uncounted' }, NOW)).toEqual({ text: 'not counted', details: [] })
     expect(chatTokensView(null, NOW)).toBeNull()
   })
@@ -49,10 +53,10 @@ describe('public/usage.js (#693)', () => {
     expect(body.models.map((a) => a.name)).toEqual(['unslop', 'unslop-code'])
     expect(panelView(body, NOW)).toEqual({
       readAgo: 'read 1 min ago',
-      claude: ['today 1 in · 1 out (may be low)', '7 days 2 in · 2 out (may be low)', '1 chat'],
+      claude: ['today 1 in · 1 out', '7 days 2 in · 2 out', '1 chat'],
       models: ['unslop 2 runs · 10 tokens'],
     })
-    expect(panelView({ ...body, claude: { ...body.claude, counting: true, uncounted: 2 } }, NOW)!.claude.slice(2)).toEqual(['1 chat · counting…', '2 not counted'])
+    expect(panelView({ ...body, claude: { ...body.claude, counting: true, uncounted: 2 } }, NOW)!.claude.slice(2)).toEqual(['1 chat · calculating…', '2 not counted'])
     expect(readUsageBody([])).toBeNull()
     expect(readUsageBody({ claude: { today: { in: -1, out: 0 }, week: { in: 0, out: 0 } } })).toBeNull()
   })

@@ -466,7 +466,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and no marker before what the page proves complete (#184's `before`, #299's newest
   omitted outcome), past 120 markers the floor rises to the newest cut, and the
   "Asks and outcomes from …" note is audible. Lanes are keyed and a track is rebuilt
-  only when its shape changes; geometry and tooltips update in place. The range
+  only when its shape changes; geometry and the bars' data attributes update in place. The range
   `<select>` keeps identity, value and focus. Just landed proves the newest four exactly
   as before (reads byte-identical to main), then leaves out only proven rows whose OPEN
   PR (`linkIndex`) is an open ask's open PR, named as "N on PRs still waiting on you";
@@ -635,7 +635,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   here reaches `public/attention.js`, a badge, a tab or the dock
   (`test/dom/dashboard-cards.test.ts`).
 - **The Today ribbon, Just landed and "Since you last looked" read only what the poll
-  already reads (#305, Dashboard 2.0 phase 3, D8).** The ribbon replaced the Agent activity
+  already reads (#305, Dashboard 2.0 phase 3, D8), except the ribbon's tokens (#693).** The
+  card also reads `/api/usage?range=24h|7d|30d` (`public/dash-usage.js`): once when it shows,
+  once more for each range the human picks, every 5 seconds for two minutes while the counter
+  says it is still counting, then once a minute. A repaint never starts a read. It reads only
+  while the Dashboard is the tab shown, Settings is closed, the page is visible, "Count tokens
+  in chats" is on and the page is the owner's (`ownerPage()`; a guest's page shows hours only);
+  turning the setting on or off drops what was read. `public/dash-tokens.js` (pure) turns the
+  spans and the reply into the total, the tools line, each lane's tail and sentence; a lane or total whose project has chats the counter could not count and no counted tokens says "not counted", never "no tokens counted". The ribbon replaced the Agent activity
   bar chart; the range menu is the same native `<select>`, mounted once in the panel head,
   so polls, ribbon changes and history errors keep its identity, value and focus.
   `buildRibbon` (`public/ribbon.js`, pure) draws one thin lane per project over the range:
@@ -661,8 +668,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `test/motion-css.test.ts` refuses any animation or transition on a ribbon rule. Lanes are
   keyed by project; a lane's track is rebuilt only when its SHAPE changes (how many bars,
   which are live, which markers), never for its geometry: positions, `--live-from` and
-  tooltips are written in place with `setAttr`, so a live bar growing with the clock keeps
-  its node and an unchanged poll writes nothing. Just landed is the former Recent outcomes
+  the bars' `data-from`, `data-to`, `data-tools` and `data-live` (a running bar) are written in place with `setAttr`, so a live bar
+  growing with the clock keeps its node and an unchanged poll writes nothing. A bar has no `title` and no `tabindex`, and its track carries an empty `title`, so the lane's sentence (the title of its name and tail) does not show over it as a second, delayed tooltip:
+  the card holds one `div.dash-ribbon-tip[role="tooltip"]`, shown at once (no delay, no transition) with the block's
+  times (`now` for a running block), length and tokens (`blockTip`), in the words of the tools whose spans the block is (`data-tools`, from `buildRibbon`), so a Copilot block says "Copilot: tokens n/a" even in a lane that also has Claude Code time. The card listens in the capture phase for
+  `pointerenter` and `pointerleave` on a bar (`pointerenter` does not bubble); a mouse tip follows the pointer
+  (`pointermove`, placed by `tipPlacement` inside the card, above the bar or else below it, and below it when above would cover its own lane's name and tail, which sit over the track on a narrow card; the tip is measured with its left at 0, so one near the right edge is not squeezed narrow) and a touch tip ignores the
+  `pointerleave` the browser sends after a tap, hiding on a tap elsewhere. Escape hides either. A render that rebuilt
+  the bar under a shown tip hides it; otherwise it rewrites the tip's text. Just landed is the former Recent outcomes
   list: the newest four are proven EXACTLY as before #305 (`listed`, `keepsUnproven`,
   `recentOutcomesComplete` and so `historyWanted`/`archivedWanted` over the unfiltered
   outcomes, so its reads are byte-identical to main's), and only then are the proven rows

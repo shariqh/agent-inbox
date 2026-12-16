@@ -100,6 +100,10 @@ const panelInput = (rowId: string) => document.querySelector<HTMLTextAreaElement
   `#boards [data-row-id="${rowId}"] + .row-panel-row .reply-input`,
 )
 
+// A plan row's recovery shows in the unsent responses until the row's card paints again, then inside that card. Home's token
+// read (#693) answers between boot and the first poll and repaints, so these two tests, which look for the fold, read none.
+const noTokenRead = () => localStorage.setItem('agent-inbox-count-tokens', 'false')
+
 function question(d: Database.Database, title = 'Release day?'): string {
   advanceClock()
   return insertItem(d, { ...AGENT, kind: 'question', title, options: [{ label: 'Tuesday' }, { label: 'Thursday' }] })
@@ -512,6 +516,7 @@ describe('a draft whose target changed goes to the unsent responses', () => {
     }],
   ] as const)('a plan row when %s', async (_label, reason, change) => {
     db = freshDb()
+    noTokenRead()
     const board = plan(db)
     const rowId = board.rows[0]!.id
     await bootApp(db)
@@ -906,6 +911,7 @@ describe('a draft whose target changed goes to the unsent responses', () => {
 
   it('says a plan-row send still in flight at unload was not confirmed once its action moved', async () => {
     db = freshDb()
+    noTokenRead()
     const board = plan(db)
     const rowId = board.rows[0]!.id
     await bootApp(db, {

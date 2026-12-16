@@ -455,7 +455,7 @@ describe('Agents', () => {
     chmodSync(file, 0o755)
   }
 
-  it('all set up: one mark per agent, Set up again, the sessions switch with its hint, old runtimes, Set up by hand', async () => {
+  it('all set up: one mark per agent, Set up again, the sessions switch with its hint, old runtimes', async () => {
     const release = releaseRuntime('3.3.1')
     const dir = release.install()
     release.register('claude', dir)
@@ -476,28 +476,11 @@ describe('Agents', () => {
     click(document.getElementById('gear'))
     await settle()
     const text = visibleText(pane('agents'))
-    expect(text).toMatch(/^Claude Code ✓ Copilot ✓ OpenCode ✓ Wake hooks ✓ \S+ ✓ Set up again Start sessions from Agent Inbox A session can run any command once one is allowed\. 2 old runtimes, \d+(\.\d)? [KM]B Remove Set up by hand$/)
+    expect(text).toMatch(/^Claude Code ✓ Copilot ✓ OpenCode ✓ Wake hooks ✓ \S+ ✓ Set up again Start sessions from Agent Inbox A session can run any command once one is allowed\. 2 old runtimes, \d+(\.\d)? [KM]B Remove$/)
     expect(expectSwitch('Start sessions from Agent Inbox', pane('agents')).checked).toBe(false)
     // the manual blocks are gone from the page
     expect(pane('agents').querySelector('pre:not([hidden])')).toBeNull()
     expect(document.querySelector('#setup')!.textContent).not.toMatch(/Advanced ·|Manual|mcpServers|claude mcp add|Everything lands in/)
-  })
-
-  it('Set up by hand opens the guide’s manual section through the app’s own web-link opener', async () => {
-    const open = vi.fn(async () => ({ ok: true, action: 'opened' }))
-    Object.defineProperty(window, 'agentInboxLinks', { configurable: true, value: { open, filesAvailable: vi.fn(async () => true) } })
-    db = freshDb()
-    await bootApp(db, { viewer: { stamp: async () => null as never } })
-    click(document.getElementById('gear'))
-    await settle()
-    const link = [...pane('agents').querySelectorAll<HTMLAnchorElement>('a')].find((a) => a.textContent === 'Set up by hand')!
-    expect(link.href).toBe('https://github.com/shariqh/agent-inbox/blob/main/docs/INSTALL.md#manual-mcp-registration')
-    expect(link.dataset.linkKind).toBe('web')
-    const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
-    link.dispatchEvent(event)
-    await settle()
-    expect(event.defaultPrevented).toBe(true)
-    expect(open).toHaveBeenCalledWith({ kind: 'web', url: link.href })
   })
 })
 

@@ -28,10 +28,10 @@ import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenId
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
-import { runtimesAction, runtimesNote } from '/runtimes.js'
+import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { renderSettingsGroups } from '/settings-groups.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
-import { installGuideSheet, logsView, toldView } from '/guide-sheet.js'
+import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
 import { segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
@@ -2870,6 +2870,10 @@ const sharedCopy = (entity) => (link) => sharedFiles.linkFor(entity, link)
 const agentsHome = installAgentsHome({
   // #701: a guest is told what it sees, not how the owner sets sessions up
   emptyText: () => (guestHub() ? GUEST_SESSIONS_EMPTY : SESSIONS_EMPTY),
+  // the first step offered on This Mac's own window only: another Mac's Inbox and a guest's are not this Mac's agents to set up
+  connectAgents: () => hubMode.local() && !guestHub(),
+  onSetUpAgents: () => { openSettingsGroup('agents') },
+  openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
@@ -7500,6 +7504,9 @@ function initAgentSelect() {
   })
 }
 
+// The agents with a guide page of their own, which the Agent cards ? opens on their page; the tab and every other agent open agent-cards.
+const CARD_GUIDES = new Set(['unslop', 'unslop-code', 'request-post'])
+
 // The top bar's kicker and title for the panel showing; the Agent cards names an open agent.
 function paintPageHeading(id) {
   const page = PAGE_META[id] ?? PAGE_META.dashboard
@@ -7509,6 +7516,12 @@ function paintPageHeading(id) {
   setText(kicker, named ? page.title : page.kicker)
   setHidden(kicker, !kicker.textContent)
   setText(document.getElementById('pageTitle'), named ?? page.title)
+  const guide = document.getElementById('cardsGuide')
+  setHidden(guide, id !== 'cards')
+  if (id === 'cards') {
+    const agent = meshSetup.open() ? null : meshAgentPage.current()?.name
+    guide.dataset.guide = CARD_GUIDES.has(agent) ? agent : 'agent-cards'
+  }
 }
 
 // which content panel is visible; the tab strip drives this in Task 8. Settings slice 2: on the page another
@@ -13584,10 +13597,11 @@ function renderAgents(host, s, canInstall) {
   paintAgents(s.agents)
 }
 
-function agentsHint(text) {
+function agentsHint(text, guide = null) {
   const p = document.createElement('p')
   p.className = 'setup-hint'
   p.textContent = text
+  if (guide) p.append(' ', guideLink(document, guide))
   agentsBlock.actions.appendChild(p)
 }
 
@@ -13606,6 +13620,7 @@ function agentLine(host, label, mark) {
     state.setAttribute('aria-label', 'set up')
   } else {
     state.textContent = mark.text
+    if (mark.guide) state.append(' ', guideLink(document, mark.guide))
   }
   item.append(name, ' ', state)
   return item
@@ -13660,7 +13675,7 @@ function paintAgents(agents) {
   // leave that line without a next step (#278).
   const hooks = hooksNextStep(agents, canRun)
   if (hooks) {
-    agentsHint(hooks.text)
+    agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
   }
 }
@@ -13906,6 +13921,7 @@ function paintRuntimes(runtimes) {
     block.actions.appendChild(run)
   }
   block.note.textContent = note ?? ''
+  if (note?.includes(RELEASED_ONLY)) block.note.append(' ', guideLink(document, 'agents'))
   block.note.hidden = !note
 }
 
@@ -13956,24 +13972,6 @@ async function refreshSetupAvailability() {
   if (agentsBlock) agentsBlock.canInstall = true
   if (runtimesBlock) runtimesBlock.canInstall = true
   await refreshAgents()
-}
-
-// The guide's section on setting up by hand, opened through the app's own web-link opener
-// (public/link-open.js), so the person's Settings → Opening files choice holds.
-const SET_UP_BY_HAND = 'https://github.com/shariqh/agent-inbox/blob/main/docs/INSTALL.md#manual-mcp-registration'
-
-function renderSetUpByHand(host) {
-  const line = document.createElement('p')
-  line.className = 'settings-link-line'
-  const link = document.createElement('a')
-  link.className = 'settings-link'
-  link.href = SET_UP_BY_HAND
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  link.dataset.linkKind = 'web'
-  link.textContent = 'Set up by hand'
-  line.append(link)
-  host.appendChild(line)
 }
 
 // General and Inbox (Settings in groups): a row is a label and a control, as the drawings show.
@@ -14604,13 +14602,12 @@ async function renderSetup() {
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
   renderConnectSettings(pane('macs'), { projects: ownProjects })
   renderRelaySettings(pane('macs'))
-  // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
+  // Agents: the status and its one button, the sessions switch, then old runtimes
   const agentsHost = document.createElement('div')
   const runtimesHost = document.createElement('div')
   pane('agents').append(agentsHost)
   renderLaunchSettings(pane('agents'), { onChange: (state) => launchUi?.setState(state) })
   pane('agents').append(runtimesHost)
-  renderSetUpByHand(pane('agents'))
   renderUpdateSettings(pane('updates'))
   try {
     const s = await (await fetch('/api/setup')).json()

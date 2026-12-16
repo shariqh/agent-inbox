@@ -717,7 +717,7 @@ Or write the same entry into `~/.copilot/mcp-config.json` yourself:
 { "mcpServers": { "agent-inbox": { "command": "/ABSOLUTE/PATH/TO/NODE24", "args": ["/ABSOLUTE/PATH/TO/agent-inbox/dist/mcp-server.js"] } } }
 ```
 
-The app's **Settings → Agents → Set up by hand** opens this section. Use the installer
+Use the installer
 (`npm run install:agents`, or **Set up agents** in the app) unless you manage the configuration
 by hand on purpose. The agent instructions are in [section 4](#4-add-instructions-manually-only-if-you-skipped-the-installer)
 and the optional wake hooks in [section 5](#5-optional-the-backstop-hooks-issues-10--21).

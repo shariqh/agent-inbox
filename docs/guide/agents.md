@@ -48,7 +48,7 @@ Each program in the list shows a tick or a few words that say why not. After Set
 ## If something’s off
 
 - A program says it is not installed. Install it first, then press **Set up agents** again.
-- A program says it is a source checkout or a custom command. Setup leaves it alone on purpose. To change it yourself, use **Set up by hand** under the list.
+- A program says it is a source checkout or a custom command. Setup leaves it alone on purpose. To change it yourself you need a terminal today. The [developer guide](https://github.com/shariqh/agent-inbox/blob/main/docs/dev/README.md) says how.
 - A message says Setup stopped, was cancelled or timed out. Press the button again. Nothing is half done, and the programs after the one that stopped were not started.
 - A running chat still behaves as before. Chats keep the build they started with, so restart the chat and resume the conversation.
 - The Agents group says to set up in the Agent Inbox app. You are looking at the page in a browser, which cannot run Setup.

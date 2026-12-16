@@ -22,6 +22,7 @@ import { forgettable } from './launches.js'
 import { pinLaneOrder, tracePath } from './lanes.js'
 import { placeLine } from './place.js'
 import { deskSession } from './desk-open.js'
+import { guideLink } from './guide-sheet.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -137,7 +138,21 @@ export function installAgentsHome(deps) {
       for (const [name, value] of Object.entries(attrs)) shape.setAttribute(name, String(value))
       icon.append(shape)
     }
-    empty.append(icon, make('p', 'ah-empty-text', SESSIONS_EMPTY))
+    const first = make('p', 'ah-empty-first')
+    first.hidden = true
+    const connect = guideLink(doc, 'get-started', 'Connect your agents')
+    // the app's own opener, when it gave one; else the page's click on any [data-guide] opens it
+    connect.addEventListener('click', (event) => {
+      if (!deps.openGuide) return
+      event.preventDefault()
+      event.stopPropagation()
+      deps.openGuide('get-started', connect)
+    })
+    const setUp = make('button', 'ah-empty-setup', 'Set up agents')
+    setUp.type = 'button'
+    setUp.addEventListener('click', () => deps.onSetUpAgents?.())
+    first.append(connect, setUp)
+    empty.append(icon, make('p', 'ah-empty-text', SESSIONS_EMPTY), first)
     empty.hidden = true
     return empty
   }
@@ -762,6 +777,7 @@ export function installAgentsHome(deps) {
     // no session at all: the first-run message, in Working (§3.6); else a quiet line
     setHidden(workingLane.querySelector('.ah-empty'), cards.length > 0)
     setText(workingLane.querySelector('.ah-empty-text'), deps.emptyText?.() ?? SESSIONS_EMPTY)
+    setHidden(workingLane.querySelector('.ah-empty-first'), deps.connectAgents?.() !== true)
     setText(workingNone, WORKING_EMPTY)
     setHidden(workingNone, cards.length === 0 || working.length > 0)
 

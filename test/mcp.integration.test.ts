@@ -523,8 +523,10 @@ describe('mcp round-trip', () => {
       const claudePending = await claude.call('pending')
       expect(claudePending.message_watch).toBeUndefined()
       expect((await claude.call('status', { done: true })).message_watch).toBeUndefined()
-      const refused = await claude.client.callTool({ name: 'board_get', arguments: { title: 'Release', watch: true } })
-      expect(refused.isError).toBe(true)
+      // #638: Claude Code is not offered watch, and one it sends anyway is ignored
+      const ignored = await claude.client.callTool({ name: 'board_get', arguments: { title: 'Release', watch: true } })
+      expect(ignored.isError).toBeFalsy()
+      expect(JSON.parse((ignored.content as Array<{ text: string }>)[0]!.text)).not.toHaveProperty('watches')
     } finally {
       db.close()
       await opencode.client.close()
@@ -1472,9 +1474,9 @@ describe('mcp round-trip', () => {
     expect(status.description).not.toContain('never outlive')
 
     const flag = tools.get('flag')!
-    expect(flag.description).toContain('watch')
-    expect(flag.description).toMatch(/detached.*background/i)
-    expect(flag.description).toMatch(/completion.*pending/i)
+    // #638: the watch launch words are Copilot's and OpenCode's; a Claude Code client is not sent them
+    expect(flag.description).not.toContain('watch')
+    expect(flag.description).not.toMatch(/detached.*background/i)
     expect(flag.description).toMatch(/TL;DR/)
     expect(flag.description).toMatch(/next_step/)
     const flagSchema = flag.inputSchema as unknown as {
@@ -1487,10 +1489,12 @@ describe('mcp round-trip', () => {
     expect(flagSchema.properties['detail']?.description).toMatch(/commit hashes.*context/)
     expect(flagSchema.properties['next_step']?.description).toMatch(/ONE concrete action/)
     expect(pending.inputSchema.properties).toHaveProperty('project')
-    expect(tools.get('board_get')!.inputSchema.properties).toHaveProperty('watch')
+    expect(pending.description).not.toContain('message_watch')
+    expect(status.description).not.toContain('message_watch')
+    expect(tools.get('board_get')!.inputSchema.properties).not.toHaveProperty('watch')
     for (const name of ['board_upsert', 'board_row', 'board_advance']) {
-      expect(tools.get(name)!.description).toMatch(/watch/)
-      expect(tools.get(name)!.description).toMatch(/host|Copilot/)
+      expect(tools.get(name)!.description).not.toMatch(/watch/)
+      expect(tools.get(name)!.description).not.toMatch(/Copilot/)
     }
 
     expect(tools.get('board_get')!.description).toContain('full: true')
@@ -1498,7 +1502,26 @@ describe('mcp round-trip', () => {
     // the write side: omission keeps, '' clears
     expect(tools.get('board_upsert')!.description).toMatch(/context:""/)
     await c1.close()
-  }, 20000)
+
+    // the hosts that launch watchers find the launch steps where they call
+    for (const name of ['copilot', 'opencode']) {
+      const transport = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
+      const client = new Client({ name, version: '1.0.0' }); await client.connect(transport)
+      const hosted = new Map((await client.listTools()).tools.map((x) => [x.name, x]))
+      const hostFlag = hosted.get('flag')!.description
+      expect(hostFlag, name).toContain('watch')
+      expect(hostFlag, name).toMatch(/detached.*background/i)
+      expect(hostFlag, name).toMatch(/completion.*pending/i)
+      expect(hosted.get('pending')!.description, name).toContain('message_watch')
+      expect(hosted.get('status')!.description, name).toContain('message_watch')
+      expect(hosted.get('board_get')!.inputSchema.properties, name).toHaveProperty('watch')
+      for (const tool of ['board_upsert', 'board_row', 'board_advance']) {
+        expect(hosted.get(tool)!.description, `${name} ${tool}`).toMatch(/watch/)
+        expect(hosted.get(tool)!.description, `${name} ${tool}`).toMatch(/host|Copilot/)
+      }
+      await client.close()
+    }
+  }, 40000)
 
   // Issue #44 — `blocked` is the ONE row status that escalates to the human,
   // but in ordinary usage the word means "blocked BY something", so an agent
@@ -2370,8 +2393,15 @@ describe('channel push into Claude Code (#411)', () => {
       expect(claude.client.getInstructions()).toContain('<channel source="agent-inbox"')
       expect(copilot.client.getServerCapabilities()?.experimental).toBeUndefined()
       expect(copilot.client.getInstructions()).toBeUndefined()
+      // the same tools with the same arguments; since #638 only the watch launch words and
+      // board_get's watch argument are Copilot's alone (test/mcp-tool-text.test.ts)
       const tools = async (client: Client) => (await client.listTools()).tools
-      expect(await tools(copilot.client)).toEqual(await tools(claude.client))
+      const copilotTools = await tools(copilot.client)
+      const claudeTools = await tools(claude.client)
+      expect(copilotTools.map((tool) => tool.name)).toEqual(claudeTools.map((tool) => tool.name))
+      for (const tool of claudeTools.filter((t) => t.name !== 'board_get')) {
+        expect(copilotTools.find((t) => t.name === tool.name)!.inputSchema, tool.name).toEqual(tool.inputSchema)
+      }
 
       await call(claude.client, 'pending', {})
       await call(copilot.client, 'pending', {})

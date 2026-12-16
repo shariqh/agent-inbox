@@ -71,6 +71,31 @@ describe('viewer api', () => {
     }
   })
 
+  it('GET /api/agents-told returns the block, each program\'s lines and the linked skills, uncached', async () => {
+    vi.stubEnv('AGENT_INBOX_MESH_DIR', '')
+    vi.stubEnv('AGENT_INBOX_DB', '')
+    try {
+      const home = scratchDir('view-told-home-')
+      const docsDir = scratchDir('view-told-docs-')
+      mkdirSync(join(docsDir, 'instructions'), { recursive: true })
+      writeFileSync(join(docsDir, 'reporting-snippet.md'), 'report to the garden\n')
+      writeFileSync(join(docsDir, 'instructions', 'opencode.md'), 'open the kitchen\n')
+      mkdirSync(join(home, '.agent-inbox', 'skills', 'unslop'), { recursive: true })
+      mkdirSync(join(home, '.claude', 'skills'), { recursive: true })
+      symlinkSync(join(home, '.agent-inbox', 'skills', 'unslop'), join(home, '.claude', 'skills', 'unslop'))
+      const res = await createViewer(db, { agentHome: home, docsDir }).request('/api/agents-told')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      expect(await res.json()).toEqual({
+        block: 'report to the garden\n',
+        hosts: [{ host: 'OpenCode', text: 'open the kitchen\n' }],
+        skills: [{ agent: 'unslop', linkedIn: ['Claude Code'] }],
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('GET /api/setup returns agent-registration commands and the reporting snippet', async () => {
     const app = createViewer(db, NO_AGENTS)
     const res = await app.request('/api/setup')

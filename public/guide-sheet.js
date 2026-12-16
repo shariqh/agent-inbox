@@ -55,6 +55,45 @@ export function logsView(documentRef, logs) {
   return { title: 'Logs', lead: LOGS_LEAD, body }
 }
 
+const TOLD_LEAD = 'What Set up agents tells your agent programs, and the agent skills they can use.'
+
+/** The "What agents are told" view for what GET /api/agents-told returned, or null when it could not be read. */
+export function toldView(documentRef, told) {
+  const body = documentRef.createDocumentFragment()
+  const section = (title, node) => {
+    const heading = documentRef.createElement('h3')
+    heading.textContent = title
+    body.append(heading, node)
+  }
+  const block = (text) => {
+    const pre = documentRef.createElement('pre')
+    pre.className = 'guide-log'
+    pre.textContent = text
+    return pre
+  }
+  const line = (text) => {
+    const p = documentRef.createElement('p')
+    p.textContent = text
+    return p
+  }
+  if (!told) body.append(line('What agents are told could not be read.'))
+  else {
+    section('Every program', block(told.block))
+    for (const host of told.hosts) section(`${host.host} also reads`, block(host.text))
+    if (told.skills.length === 0) section('Agent skills', line('No agent skills are linked.'))
+    else {
+      const list = documentRef.createElement('ul')
+      for (const skill of told.skills) {
+        const item = documentRef.createElement('li')
+        item.textContent = `${skill.agent}: ${skill.linkedIn.length > 0 ? skill.linkedIn.join(', ') : 'not linked'}`
+        list.append(item)
+      }
+      section('Agent skills', list)
+    }
+  }
+  return { title: 'What agents are told', lead: TOLD_LEAD, body }
+}
+
 export function installGuideSheet({ documentRef = globalThis.document, pages }) {
   const sheet = documentRef.getElementById('guideSheet')
   const title = documentRef.getElementById('guideSheetTitle')

@@ -26,3 +26,11 @@ export function installGuideSheet(opts: { documentRef?: Document; pages: readonl
 
 /** The Logs view for what GET /api/logs returned, or null when it could not be read. */
 export function logsView(documentRef: Document, logs: ReadonlyArray<{ title: string; text: string; cut: boolean }> | null): GuideView
+
+export interface AgentsTold {
+  block: string
+  hosts: ReadonlyArray<{ host: string; text: string }>
+  skills: ReadonlyArray<{ agent: string; linkedIn: readonly string[] }>
+}
+/** The "What agents are told" view for what GET /api/agents-told returned, or null when it could not be read. */
+export function toldView(documentRef: Document, told: AgentsTold | null): GuideView

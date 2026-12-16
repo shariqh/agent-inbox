@@ -235,6 +235,49 @@ describe('Help menu items', () => {
     expect(sheet().querySelector('.guide-body')!.textContent).toBe('The logs could not be read.')
   })
 
+  const toldAnswer = (body: unknown, status = 200) => async (input: RequestInfo | URL, _init: RequestInit | undefined, next: () => Promise<Response>) =>
+    String(input) === '/api/agents-told' ? new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }) : await next()
+  const TOLD = {
+    block: '## Flags\n\nReport to <the garden>.\n',
+    hosts: [{ host: 'Claude Code', text: 'wake the studio\n' }, { host: 'OpenCode', text: 'open the kitchen\n' }],
+    skills: [{ agent: 'unslop', linkedIn: ['Claude Code'] }, { agent: 'make-agents', linkedIn: ['Claude Code', 'Codex and Copilot CLI'] }, { agent: 'orchard', linkedIn: [] }],
+  }
+
+  it('What agents are told shows the block, each program\'s own lines and the linked skills', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed(), { interceptFetch: toldAnswer(TOLD) })
+    hear('told')
+    await flush()
+    expect(sheet().hidden).toBe(false)
+    expect(sheetTitle()).toBe('What agents are told')
+    expect(sheet().querySelector('.guide-lead')!.textContent).toBe('What Set up agents tells your agent programs, and the agent skills they can use.')
+    expect([...sheet().querySelectorAll('.guide-body h3')].map((h) => h.textContent)).toEqual(['Every program', 'Claude Code also reads', 'OpenCode also reads', 'Agent skills'])
+    expect([...sheet().querySelectorAll('.guide-body pre')].map((pre) => pre.textContent)).toEqual(['## Flags\n\nReport to <the garden>.\n', 'wake the studio\n', 'open the kitchen\n'])
+    expect([...sheet().querySelectorAll('.guide-body li')].map((li) => li.textContent)).toEqual([
+      'unslop: Claude Code', 'make-agents: Claude Code, Codex and Copilot CLI', 'orchard: not linked',
+    ])
+    expect(sheet().querySelector('.guide-body b')).toBeNull()
+  })
+
+  it('What agents are told says so when no agent skills are linked', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed(), { interceptFetch: toldAnswer({ ...TOLD, hosts: [], skills: [] }) })
+    hear('told')
+    await flush()
+    expect([...sheet().querySelectorAll('.guide-body h3')].map((h) => h.textContent)).toEqual(['Every program', 'Agent skills'])
+    expect(sheet().querySelectorAll('.guide-body li').length).toBe(0)
+    expect(sheet().querySelector('.guide-body')!.textContent).toContain('No agent skills are linked.')
+  })
+
+  it('What agents are told says so when the read fails', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed(), { interceptFetch: toldAnswer({}, 500) })
+    hear('told')
+    await flush()
+    expect(sheetTitle()).toBe('What agents are told')
+    expect(sheet().querySelector('.guide-body')!.textContent).toBe('What agents are told could not be read.')
+  })
+
   it('a Logs answer that arrives after another Help item does not replace it', async () => {
     const hear = fakeHelp()
     let release: () => void = () => {}

@@ -31,7 +31,7 @@ import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLin
 import { runtimesAction, runtimesNote } from '/runtimes.js'
 import { renderSettingsGroups } from '/settings-groups.js'
 import { GUIDE_PAGES } from '/guide-pages.js'
-import { installGuideSheet, logsView } from '/guide-sheet.js'
+import { installGuideSheet, logsView, toldView } from '/guide-sheet.js'
 import { segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
@@ -7637,23 +7637,22 @@ function initGear() {
   window.agentInboxSetup?.onOpenHelp?.(openHelp)
 }
 
-// A Help item from the app menu. The sheet opens over whichever page is showing; "What agents are
-// told" is named by the menu already and opens its own view later. Logs is read each time it opens, and
-// an answer that comes after another Help item was chosen is dropped.
+// A Help item from the app menu. The sheet opens over whichever page is showing. Logs and "What agents
+// are told" are read each time they open, and an answer that comes after another Help item was chosen is dropped.
 let helpRequest = 0
 function openHelp(what) {
   const mine = ++helpRequest
-  if (what === 'guide') guideSheet?.contents()
-  else if (what === 'keyboard') keyboardUI?.open()
-  else if (what === 'logs') {
-    fetch('/api/logs', { cache: 'no-store' })
+  const showRead = (url, view) =>
+    fetch(url, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((body) => {
-        if (mine !== helpRequest) return
-        guideSheet?.showView(logsView(document, Array.isArray(body?.logs) ? body.logs : null))
+        if (mine === helpRequest) guideSheet?.showView(view(body))
       })
-  }
+  if (what === 'guide') guideSheet?.contents()
+  else if (what === 'keyboard') keyboardUI?.open()
+  else if (what === 'logs') showRead('/api/logs', (body) => logsView(document, Array.isArray(body?.logs) ? body.logs : null))
+  else if (what === 'told') showRead('/api/agents-told', (body) => toldView(document, body && typeof body.block === 'string' && Array.isArray(body.hosts) && Array.isArray(body.skills) ? body : null))
 }
 
 // Issue #197 — the /api/version body: the build a restarted session would load,

@@ -25,6 +25,7 @@ import { issueKeySets } from '../public/issue-key.js'
 import { hooksSettingsBlock } from './hook.js'
 import { agentConfigFiles, readAgentHosts, readCliShim, registeredRuntimeVersion } from './agent-hosts.js'
 import type { AgentHosts, CliShim, HostRegistration, RuntimeVerifier } from './agent-hosts.js'
+import { agentsTold } from './agents-told.js'
 import { readLogs } from './logs.js'
 import { measureRuntime, meshDirsOf, readRuntimes, referenceFiles } from './runtime-inventory.js'
 import type { RuntimeInventory, RuntimeMeasure, RuntimeMeasurer } from './runtime-inventory.js'
@@ -93,6 +94,8 @@ export interface ViewerOpts {
    *  opencode.json(c) say which build each host's agents are registered to run; overridable so a test never
    *  reads the real one. */
   agentHome?: string
+  /** The folder holding reporting-snippet.md and instructions/ for GET /api/agents-told; defaults to ./docs. */
+  docsDir?: string
   /** issue #294: how one runtime folder is measured, injected so a test can
    *  count the manifest reads and walks its cache exists to avoid. */
   runtimeMeasurer?: RuntimeMeasurer
@@ -1292,6 +1295,12 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   app.get('/api/logs', (c) => {
     c.header('Cache-Control', 'no-store')
     return c.json({ logs: readLogs({ dbPath: db.name, meshDirs: meshDirsOf(agentHome) }) })
+  })
+
+  // Help → What agents are told: what Set up agents installs, from this build's docs and the mesh dir's skills. Hub-only.
+  app.get('/api/agents-told', (c) => {
+    c.header('Cache-Control', 'no-store')
+    return c.json(agentsTold({ docsDir: opts.docsDir ?? resolve(process.cwd(), 'docs'), meshDir: meshDirsOf(agentHome)[0]!, home: agentHome }))
   })
 
   // The shared location's copies of the files cards name (src/shared-location.ts): the newest 2,000

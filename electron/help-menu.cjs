@@ -4,6 +4,7 @@
 const HELP_ITEMS = [
   ['guide', 'Agent Inbox Guide'],
   ['keyboard', 'Keyboard shortcuts'],
+  ['told', 'What agents are told'],
   ['logs', 'Logs'],
 ]
 

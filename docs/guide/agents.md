@@ -8,6 +8,7 @@ Agents connects Claude Code, Copilot and OpenCode to Agent Inbox, and keeps them
 2. Press **Set up agents**. It sets up Claude Code and Copilot, and OpenCode too when it is installed. When everything is already set up, the button says **Set up again**.
 3. Read the result that appears under the button, one paragraph for each program.
 4. Restart any running chats you want to use the new setup. New chats pick it up on their own, and OpenCode applies it by itself.
+5. To read what your agents are told, choose **Help**, then **What agents are told**.
 
 ## Read the list
 

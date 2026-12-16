@@ -2,7 +2,7 @@
 import { appendFileSync, mkdirSync, renameSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createChatUsage, TIMELINE_MAX_BUCKETS } from '../src/chat-usage.js'
+import { createChatUsage, eachFirstSeen, TIMELINE_MAX_BUCKETS } from '../src/chat-usage.js'
 import type { ChatUsageLimits } from '../src/chat-usage.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -495,5 +495,58 @@ describe('the timeline (#693, Home\'s card)', () => {
     await full(c)
     const out = JSON.stringify(await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'garden']])))
     expect(out).not.toMatch(/SECRET|msg_|claude-x/)
+  })
+})
+
+describe('the dedupe set (#693, memory)', () => {
+  const list = (keys: Array<[number, number, number]>) => ({
+    length: keys.length, hi: Uint32Array.from(keys.map((k) => k[0])), lo: Uint32Array.from(keys.map((k) => k[1])), at: Float64Array.from(keys.map((k) => k[2])),
+  })
+  const naive = (lists: Array<ReturnType<typeof list>>, from: number, to: number) => {
+    const seen = new Set<string>()
+    const out = new Set<string>()
+    lists.forEach((l, li) => {
+      for (let i = 0; i < l.length; i++) {
+        if (l.at[i]! < from || l.at[i]! >= to) continue
+        const key = `${l.hi[i]}:${l.lo[i]}`
+        if (!seen.has(key)) { seen.add(key); out.add(`${li}:${i}`) }
+      }
+    })
+    return out
+  }
+  const run = (lists: Array<ReturnType<typeof list>>, from: number, to: number, maxKeys?: number) => {
+    const firsts = new Set<string>()
+    let visits = 0
+    const stats = eachFirstSeen(lists, from, to, (li, i, isNew) => { visits++; if (isNew) firsts.add(`${li}:${i}`) }, maxKeys)
+    return { firsts, visits, stats }
+  }
+
+  it('names each in-range message once however many passes it takes, and visits every record', () => {
+    let seed = 12345
+    const rnd = (n: number) => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % n
+    const lists = [0, 1, 2].map(() => list(Array.from({ length: 4000 }, () => [1 + rnd(50), 1 + rnd(900), rnd(100)] as [number, number, number])))
+    const want = naive(lists, 10, 80)
+    for (const maxKeys of [undefined, 2000, 300, 24]) {
+      const got = run(lists, 10, 80, maxKeys)
+      expect(got.firsts, String(maxKeys)).toEqual(want)
+      expect(got.visits, String(maxKeys)).toBe(lists.reduce((n, l) => n + [...l.at].filter((a) => a >= 10 && a < 80).length, 0))
+    }
+  })
+
+  it('keeps the set small for a big set of records, by passes, and never overflows on one repeated key', () => {
+    const big = list(Array.from({ length: 200_000 }, (_, i) => [1 + (i >>> 8), 1 + (i & 255), 5] as [number, number, number]))
+    const got = run([big], 0, 10, 20_000)
+    expect(got.firsts.size).toBe(200_000)
+    expect(got.stats.parts).toBeGreaterThan(1)
+    expect(got.stats.slots).toBeLessThanOrEqual(1 << 15)
+    const same = list(Array.from({ length: 50_000 }, () => [7, 9, 5] as [number, number, number]))
+    const one = run([same], 0, 10, 100)
+    expect(one.firsts.size).toBe(1)
+    expect(one.visits).toBe(50_000)
+  })
+
+  it('answers an empty range', () => {
+    expect(run([list([])], 0, 10).visits).toBe(0)
+    expect(run([list([[1, 1, 50]])], 0, 10).visits).toBe(0)
   })
 })

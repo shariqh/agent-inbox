@@ -345,23 +345,66 @@ interface Found { path: string; sub: boolean; dev: number; ino: number; size: nu
 
 const emptyTokens = (): ChatTokens => ({ in: 0, out: 0, input: 0, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0 })
 
-/** Open-addressing set of 8-byte message keys sized for `n` records; the function it returns says whether a key was new. */
-function seenSet(n: number): (hi: number, lo: number) => boolean {
-  let cap = 16
-  while (cap < n * 2) cap *= 2
+const SEEN_KEYS_PER_PASS = 400_000
+const MAX_SEEN_PARTS = 256
+
+interface KeyedRecords { length: number; hi: Uint32Array; lo: Uint32Array; at: Float64Array }
+
+/** Open-addressing set of 8-byte message keys; `clear` empties it for the next pass. */
+function seenSet(cap: number) {
   const seenHi = new Uint32Array(cap)
   const seenLo = new Uint32Array(cap)
   const mask = cap - 1
-  return (hi, lo) => {
-    let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
-    while (seenHi[j] !== 0 || seenLo[j] !== 0) {
-      if (seenHi[j] === hi && seenLo[j] === lo) return false
-      j = (j + 1) & mask
-    }
-    seenHi[j] = hi
-    seenLo[j] = lo
-    return true
+  return {
+    add(hi: number, lo: number): boolean {
+      let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
+      while (seenHi[j] !== 0 || seenLo[j] !== 0) {
+        if (seenHi[j] === hi && seenLo[j] === lo) return false
+        j = (j + 1) & mask
+      }
+      seenHi[j] = hi
+      seenLo[j] = lo
+      return true
+    },
+    clear() { seenHi.fill(0); seenLo.fill(0) },
   }
+}
+
+const partOf = (hi: number, lo: number, parts: number): number => (Math.imul(lo ^ Math.imul(hi, 0x85ebca6b), 0xc2b2ae35) >>> 24) & (parts - 1)
+
+/**
+ * Calls `visit(list, index, isNew)` once for every record with `from <= at < to`, `isNew` true for the first of each message key
+ * across the lists. The keys are split by hash into passes so one small set serves them all, sized from the busiest pass's exact count:
+ * the set's arrays sit outside the thread's heap limit, so one set for all keys would add tens of MB to the counter's peak.
+ */
+export function eachFirstSeen(
+  lists: readonly KeyedRecords[], from: number, to: number, visit: (list: number, i: number, isNew: boolean) => void, maxKeys = SEEN_KEYS_PER_PASS,
+): { parts: number; slots: number } {
+  let n = 0
+  for (const r of lists) for (let i = 0; i < r.length; i++) if (r.at[i]! >= from && r.at[i]! < to) n++
+  let parts = 1
+  while (n > parts * maxKeys && parts < MAX_SEEN_PARTS) parts *= 2
+  const counts = new Array<number>(parts).fill(0)
+  if (parts === 1) counts[0] = n
+  else for (const r of lists) for (let i = 0; i < r.length; i++) if (r.at[i]! >= from && r.at[i]! < to) counts[partOf(r.hi[i]!, r.lo[i]!, parts)]!++
+  let slots = 16
+  while (slots * 3 < Math.max(...counts) * 4) slots *= 2
+  const seen = seenSet(slots)
+  for (let p = 0; p < parts; p++) {
+    if (counts[p] === 0) continue
+    if (p > 0) seen.clear()
+    for (let l = 0; l < lists.length; l++) {
+      const r = lists[l]!
+      for (let i = 0; i < r.length; i++) {
+        const at = r.at[i]!
+        if (at < from || at >= to) continue
+        const hi = r.hi[i]!
+        const lo = r.lo[i]!
+        if (parts === 1 || partOf(hi, lo, parts) === p) visit(l, i, seen.add(hi, lo))
+      }
+    }
+  }
+  return { parts, slots }
 }
 
 export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
@@ -754,33 +797,26 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       const key = `${generation}:${today}:${dropped}`
       if (summaryCache?.key === key) return { ...summaryCache.value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
       // each message id once across chats: a /branch copy repeats its source's ids
-      let n = 0
-      for (const chat of chats.values()) {
-        if (chat.bad) continue
-        const r = chat.recent
-        for (let i = 0; i < r.length; i++) if (r.at[i]! >= week) n++
-      }
-      const isNew = seenSet(n)
       const value: ClaudeUsageSummary = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: dropped, readAt: null }
+      const counted: ChatState[] = []
       for (const chat of chats.values()) {
         if (chat.bad) { value.uncounted++; continue }
         if (chat.readAt === null) value.counting = true
-        const r = chat.recent
-        let used = false
-        for (let i = 0; i < r.length; i++) {
-          const at = r.at[i]!
-          if (at < week) continue
-          used = true
-          if (!isNew(r.hi[i]!, r.lo[i]!)) continue
-          value.week.in += r.tokensIn[i]!
-          value.week.out += r.tokensOut[i]!
-          if (at >= today) {
-            value.today.in += r.tokensIn[i]!
-            value.today.out += r.tokensOut[i]!
-          }
-        }
-        if (used) value.chats++
+        counted.push(chat)
       }
+      const used = new Uint8Array(counted.length)
+      eachFirstSeen(counted.map((c) => c.recent), week, Infinity, (l, i, isNew) => {
+        used[l] = 1
+        if (!isNew) return
+        const r = counted[l]!.recent
+        value.week.in += r.tokensIn[i]!
+        value.week.out += r.tokensOut[i]!
+        if (r.at[i]! >= today) {
+          value.today.in += r.tokensIn[i]!
+          value.today.out += r.tokensOut[i]!
+        }
+      })
+      for (const u of used) value.chats += u
       summaryCache = { key, value }
       return { ...value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
     },
@@ -790,7 +826,6 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       const projects = new Map<string, UsageTimelineProject>()
       const out: UsageTimeline = { startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: lastPassAt === null, uncounted: 0 }
       const mapped: Array<[ChatState, UsageTimelineProject]> = []
-      let inWindow = 0
       for (const [id, chat] of chats) {
         const name = projectOf.get(id)
         if (name === undefined) continue
@@ -802,25 +837,20 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
         }
         if (chat.readAt === null && chat.mtimeMs >= startMs) out.counting = true
         mapped.push([chat, project])
-        const r = chat.recent
-        for (let i = 0; i < r.length; i++) if (r.at[i]! >= startMs && r.at[i]! < endMs) inWindow++
       }
-      const isNew = seenSet(inWindow)
-      for (const [chat, project] of mapped) {
-        const r = chat.recent
-        let used = false
-        for (let i = 0; i < r.length; i++) {
-          const at = r.at[i]!
-          if (at < startMs || at >= endMs || !isNew(r.hi[i]!, r.lo[i]!)) continue
-          used = true
-          const k = Math.floor((at - startMs) / bucketMs)
-          project.in[k]! += r.tokensIn[i]!
-          project.out[k]! += r.tokensOut[i]!
-          out.total.in += r.tokensIn[i]!
-          out.total.out += r.tokensOut[i]!
-        }
-        if (used) out.chats++
-      }
+      const used = new Uint8Array(mapped.length)
+      eachFirstSeen(mapped.map(([chat]) => chat.recent), startMs, endMs, (l, i, isNew) => {
+        if (!isNew) return
+        used[l] = 1
+        const r = mapped[l]![0].recent
+        const project = mapped[l]![1]
+        const k = Math.floor((r.at[i]! - startMs) / bucketMs)
+        project.in[k]! += r.tokensIn[i]!
+        project.out[k]! += r.tokensOut[i]!
+        out.total.in += r.tokensIn[i]!
+        out.total.out += r.tokensOut[i]!
+      })
+      for (const u of used) out.chats += u
       out.projects = Object.fromEntries(projects)
       return out
     },

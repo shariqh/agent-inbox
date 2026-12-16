@@ -144,7 +144,7 @@ console.log(JSON.stringify({
   laterNothingNew: { ...idle, value: undefined, bytesRead: idle.value.bytesRead, files: idle.value.files, longestSliceMs: Math.round(idle.value.longestSliceMs), longestSliceCpuMs: Math.round(idle.value.longestSliceCpuMs) },
   laterOneChatGrew5MB: { ...grown, value: undefined, bytesRead: grown.value.bytesRead, appended: added, longestSliceMs: Math.round(grown.value.longestSliceMs), longestSliceCpuMs: Math.round(grown.value.longestSliceCpuMs) },
   timeline30d: {
-    wallMs: timeline.wallMs, stallMs: timeline.stallMs, peakRssAboveStartMB: timeline.peakRssAboveStartMB, mainHeapPeakMB: timeline.mainHeapPeakMB,
+    wallMs: timeline.wallMs, stallMs: timeline.stallMs, peakRssAboveStartMB: timeline.peakRssAboveStartMB, heldPlusPeakMB: heldMB + timeline.peakRssAboveStartMB, mainHeapPeakMB: timeline.mainHeapPeakMB,
     buckets: timeline.value.projects.garden?.in.length ?? 0, projects: Object.keys(timeline.value.projects).length, total: timeline.value.total,
   },
   summaryMs,

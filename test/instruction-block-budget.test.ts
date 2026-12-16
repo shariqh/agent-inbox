@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
 // #638: the agent-inbox skill is the on-demand half of the Agent Inbox instructions, so
@@ -65,6 +65,13 @@ describe('#638 · the agent-inbox skill', () => {
 
   it('stays under 500 lines', () => {
     expect(lines.length).toBeLessThan(500)
+  })
+
+  it('points at hooks.md by its public URL, not by a path that does not exist where the skill is installed', () => {
+    const reference = readFileSync(join(SKILL_DIR, 'references', 'claude-code.md'), 'utf8')
+    expect(reference).toContain('https://github.com/shariqh/agent-inbox/blob/main/docs/hooks.md')
+    expect(reference).not.toContain('`docs/hooks.md`')
+    expect(existsSync(join(REPO, 'docs', 'hooks.md'))).toBe(true)
   })
 
   it('keeps a key phrase of every rule that left the block', () => {

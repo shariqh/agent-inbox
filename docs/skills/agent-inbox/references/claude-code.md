@@ -17,7 +17,8 @@ now; without hooks, the every-turn `pending()` is how you hear. The details:
   opt-in; the person turns them on by launching Claude Code with
   `--dangerously-load-development-channels server:agent-inbox` (the MCP registration must be
   named `agent-inbox`), which shows a warning dialog on every launch and needs a claude.ai or
-  Console login. See `docs/hooks.md`.
+  Console login. See
+  https://github.com/shariqh/agent-inbox/blob/main/docs/hooks.md
 - Board `issue` links and rows' `waits_on` are ordinary row fields: they need no hook and never
   wake a session.
 - If the session has no `pending` tool, read replies from the viewer API

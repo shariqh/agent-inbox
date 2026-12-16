@@ -5,6 +5,8 @@ export interface GuideView {
   title: string
   lead: string
   body: Node
+  /** Show the "All guides" button in the header. */
+  all?: boolean
 }
 
 export interface GuideSheet {

@@ -26,13 +26,25 @@ describe('the guide sheet in the stylesheet', () => {
     expect(css).toMatch(/\.guide-sheet\[hidden\]\s*\{\s*display:\s*none;?\s*\}/)
   })
 
-  it('makes room for the sheet beside Settings, and below 1280px covers the page instead', () => {
-    expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) #setup\s*\{\s*margin-right:\s*422px;?\s*\}/)
+  it('makes room for the sheet in the main column of every page, and below 1280px covers the page instead', () => {
+    expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) main\s*\{\s*padding-right:\s*454px;?\s*\}/)
+    expect(css).not.toMatch(/guideSheet:not\(\[hidden\]\)\) #setup/)
     const narrow = blockAt(css.indexOf(START))
-    expect(narrow).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) #setup\s*\{\s*margin-right:\s*0;?\s*\}/)
-    expect(narrow).toMatch(/\.guide-sheet\s*\{[^}]*left:\s*16px;[^}]*width:\s*auto;/)
-    // the narrow rule comes after the wide one it overrides
-    expect(css.indexOf('margin-right: 422px')).toBeLessThan(css.indexOf(START))
+    expect(narrow).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) main\s*\{\s*padding-right:\s*16px;?\s*\}/)
+    // the narrow rules come after the wide ones they override
+    expect(css.indexOf('padding-right: 454px')).toBeLessThan(css.indexOf(START))
+  })
+
+  it('covers the whole window with an opaque surface below 1280px, leaving no sliver of the page', () => {
+    const narrow = blockAt(css.indexOf(START))
+    expect(narrow).toMatch(/\.guide-sheet\s*\{[^}]*inset:\s*0;[^}]*width:\s*auto;/)
+    expect(css).toMatch(/\.guide-sheet\s*\{[^}]*background:\s*var\(--app-surface\);/)
+  })
+
+  it('keeps the sheet header fixed while the page scrolls', () => {
+    expect(css).toMatch(/\.guide-sheet\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/)
+    expect(css).toMatch(/\.guide-scroll\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;[^}]*overflow:\s*auto;/)
+    expect(css).toMatch(/\.guide-all\[hidden\]\s*\{\s*display:\s*none;?\s*\}/)
   })
 
   it('draws secondary buttons with a border and a surface', () => {

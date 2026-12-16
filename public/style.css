@@ -2831,10 +2831,13 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-button:hover { color: var(--app-accent); border-color: var(--app-accent); }
 .page-title-row { display: flex; align-items: center; gap: var(--sp-2); }
 .guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-.guide-sheet { position: fixed; top: 100px; right: 22px; bottom: 22px; z-index: 30; width: 400px; padding: var(--sp-5); overflow: auto; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-shadow); }
+.guide-sheet { position: fixed; top: 100px; right: 22px; bottom: 22px; z-index: 30; display: flex; flex-direction: column; width: 400px; overflow: hidden; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-shadow); }
 .guide-sheet[hidden] { display: none; }
-.guide-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.guide-sheet-head h2 { margin: 0; font-size: var(--fs-title); }
+.guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }
+.guide-all { flex: none; }
+.guide-all[hidden] { display: none; }
+.guide-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-5) var(--sp-5); }
+.guide-sheet-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); }
 .guide-sheet-head h2:focus { outline: none; }
 .guide-close { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--app-border-strong); border-radius: 50%; background: transparent; color: var(--app-text-soft); font: inherit; line-height: 1; cursor: pointer; }
 .guide-close:hover { color: var(--app-accent); border-color: var(--app-accent); }
@@ -2850,7 +2853,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-log { margin: 0 0 var(--sp-2); padding: var(--sp-2); overflow: auto; max-height: 40vh; border: 1px solid var(--app-border); border-radius: 6px; font: var(--fs-meta)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-link { padding: 0; border: 0; background: none; color: var(--app-accent); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
 .guide-link:hover { text-decoration: underline; }
-body:has(#guideSheet:not([hidden])) #setup { margin-right: 422px; }
+body:has(#guideSheet:not([hidden])) main { padding-right: 454px; }
 
 @media (max-width: 1279px) {
   /* Settings: the list of groups becomes a row of buttons above the group */
@@ -2859,8 +2862,8 @@ body:has(#guideSheet:not([hidden])) #setup { margin-right: 422px; }
   .settings-nav { display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   .settings-tab { flex: 0 0 auto; width: auto; padding: 8px 12px; }
   .settings-row { flex-wrap: wrap; }
-  body:has(#guideSheet:not([hidden])) #setup { margin-right: 0; }
-  .guide-sheet { left: 16px; width: auto; }
+  body:has(#guideSheet:not([hidden])) main { padding-right: 16px; }
+  .guide-sheet { inset: 0; width: auto; border: 0; border-radius: 0; }
   /* #307, #454: the session panel joins the flow after the list, never sticky
      over the masthead's selectors, tabs or project menu. */
   .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }

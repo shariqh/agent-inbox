@@ -99,11 +99,13 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
   const title = documentRef.getElementById('guideSheetTitle')
   const lead = sheet.querySelector('.guide-lead')
   const body = sheet.querySelector('.guide-body')
+  const scroll = sheet.querySelector('.guide-scroll')
+  const allButton = sheet.querySelector('.guide-all')
   const closeButton = sheet.querySelector('.guide-close')
   let opener = null
   let fromSettings = false
 
-  function showView({ title: text, lead: leadText, body: node }, from) {
+  function showView({ title: text, lead: leadText, body: node, all = false }, from) {
     if (from && !sheet.contains(from)) {
       opener = from
       fromSettings = Boolean(from.closest?.('#setup'))
@@ -113,7 +115,8 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     lead.hidden = leadText === ''
     body.replaceChildren(node)
     sheet.hidden = false
-    sheet.scrollTop = 0
+    scroll.scrollTop = 0
+    allButton.hidden = !all
     title.tabIndex = -1
     title.focus({ preventScroll: true })
   }
@@ -137,15 +140,7 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     if (!page) return false
     const content = documentRef.createDocumentFragment()
     content.append(renderGuideBody(documentRef, page.markdown))
-    const all = documentRef.createElement('button')
-    all.type = 'button'
-    all.className = 'guide-link'
-    all.textContent = 'All guides'
-    all.addEventListener('click', () => contents(all))
-    const end = documentRef.createElement('p')
-    end.append(all)
-    content.append(end)
-    showView({ title: page.title, lead: page.summary, body: content }, from)
+    showView({ title: page.title, lead: page.summary, body: content, all: true }, from)
     return true
   }
 
@@ -167,6 +162,7 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     if (fromSettings) close()
   }
 
+  allButton.addEventListener('click', () => contents(allButton))
   closeButton.addEventListener('click', close)
   sheet.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return

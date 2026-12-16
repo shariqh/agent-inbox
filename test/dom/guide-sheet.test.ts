@@ -33,6 +33,7 @@ function seed() {
 
 const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('#setup .settings-nav [role="tab"]')].find((t) => t.textContent === label)!
 const sheet = () => document.getElementById('guideSheet') as HTMLElement
+const scroller = () => sheet().querySelector<HTMLElement>('.guide-scroll')!
 const sheetTitle = () => document.getElementById('guideSheetTitle')!.textContent
 const question = () => document.querySelector<HTMLButtonElement>('#setup .settings-head button')!
 const settingsShown = () => !document.getElementById('setup')!.hidden
@@ -67,8 +68,11 @@ describe('the ? on a Settings group', () => {
     expect(document.querySelector('.guide-lead')?.textContent).toBe(page.summary)
     expect(document.querySelectorAll('#guideSheet .guide-body h3').length).toBeGreaterThan(2)
     expect(document.querySelectorAll('#guideSheet .guide-body ol').length).toBeGreaterThan(0)
-    const all = [...document.querySelectorAll<HTMLButtonElement>('#guideSheet .guide-body button')].find((b) => b.textContent === 'All guides')!
+    const all = document.querySelector<HTMLButtonElement>('#guideSheet .guide-sheet-head .guide-all')!
+    expect(all.textContent).toBe('All guides')
+    expect(all.hidden).toBe(false)
     click(all)
+    expect(all.hidden).toBe(true)
     expect(sheetTitle()).toBe('Agent Inbox Guide')
     const links = [...document.querySelectorAll<HTMLButtonElement>('#guideSheet .guide-contents button')]
     expect(links.map((b) => b.dataset.guide)).toEqual(GUIDE_PAGES.map((candidate) => candidate.id))
@@ -190,19 +194,19 @@ describe('the ? on a Settings group', () => {
     click(tab('Agents'))
     click(question())
     const title = sheetTitle()
-    sheet().scrollTop = 120
+    scroller().scrollTop = 120
     await pollTick()
     await pollTick()
     expect(sheetTitle()).toBe(title)
     expect(sheet().hidden).toBe(false)
-    expect(sheet().scrollTop).toBe(120)
+    expect(scroller().scrollTop).toBe(120)
     // the Drive group draws again for a connection that changed
     current = { ...current, hub }
     for (const listener of [...listeners]) listener()
     await settle()
     expect(sheetTitle()).toBe(title)
     expect(sheet().hidden).toBe(false)
-    expect(sheet().scrollTop).toBe(120)
+    expect(scroller().scrollTop).toBe(120)
     expect(document.activeElement?.closest('#guideSheet')).not.toBeNull()
   })
 })

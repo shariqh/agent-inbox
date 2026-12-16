@@ -623,9 +623,15 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       let pos = f.offset
       // a line still being written stays at the start of the work buffer, and the next slice is read after it
       let carry = 0
+      // where the saved offset stood when the budget ran out: a pass stops only between lines, so the line under way
+      // then is read to its end, and the read stops at the next slice (f.offset, saved after each slice, is where the
+      // next pass starts), so every pass gets further
+      let outAt = -1
       while (pos < to && !chat.bad) {
-        // a pass stops only between lines, so a line longer than what is left of the budget still ends
-        if (carry === 0 && budget.out()) return 'budget'
+        if (budget.out()) {
+          if (carry === 0 || (outAt !== -1 && f.offset > outAt)) return 'budget'
+          if (outAt === -1) outAt = f.offset
+        }
         const len = Math.min(limits.sliceBytes, to - pos)
         if (buf.length < carry + len) {
           const grown = Buffer.allocUnsafe(Math.max(carry + len, buf.length * 2))

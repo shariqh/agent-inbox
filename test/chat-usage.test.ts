@@ -213,6 +213,26 @@ describe('chat usage counter (#693)', () => {
     expect(c.summary(NOW).counting).toBe(false)
   })
 
+  it('stops inside one large transcript at its byte cap and goes on from there, to the same total', async () => {
+    const h = scratchDir('usage-')
+    let text = ''
+    for (let i = 0; i < 30; i++) text += user('y'.repeat(211)) + asst(`msg_${i}`, [i + 1, 2, 3, 4])
+    main(h, S, text)
+    const c = counter(h, { passBytes: 3000, sliceBytes: 1000 })
+    const first = await c.pass()
+    expect(first.done).toBe(false)
+    // the line under way when the cap was reached is read to its end, and no further
+    expect(first.bytesRead).toBeLessThan(3000 + 2 * 1000)
+    expect(c.chat(S)).toEqual({ state: 'counting' })
+    let passes = 1
+    while (!(await c.pass()).done) if (++passes > 100) throw new Error('never done')
+    expect(passes).toBeGreaterThan(2)
+    const whole = counter(h)
+    await full(whole)
+    expect(c.chat(S)).toEqual(whole.chat(S))
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 465 + 150, out: 120 })
+  })
+
   it('yields to the event loop between slices', async () => {
     const h = scratchDir('usage-')
     main(h, S, (asst('msg_A', [1, 0, 0, 1]) + user('w'.repeat(500))).repeat(20))

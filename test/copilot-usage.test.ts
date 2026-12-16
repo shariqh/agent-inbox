@@ -158,6 +158,27 @@ describe('Copilot token counts (#693 release 2)', () => {
     expect(c.chat(B)).toMatchObject({ state: 'counted', in: 2 })
   })
 
+  it('stops inside one large log at its budget and goes on from there, to the same total', async () => {
+    const h = scratchDir('copilot-usage-')
+    let text = ''
+    for (let leg = 1; leg <= 10; leg++) text += said('x'.repeat(173)).repeat(5) + shutdown(NOW - (11 - leg) * 60_000, leg * 1000, leg * 10)
+    const size = Buffer.byteLength(text)
+    put(h, A, text)
+    const c = counter(h, { sliceBytes: 1024 })
+    expect(await c.pass(budget({ bytes: 3000 }), NOW)).toBe(false)
+    // the line under way when the budget ran out is read to its end, and no further
+    expect(c.work().bytesRead).toBeLessThan(3000 + 2 * 1024)
+    expect(c.chat(A)).toEqual({ state: 'counting' })
+    let passes = 1
+    while (!(await c.pass(budget({ bytes: 3000 }), NOW))) if (++passes > 100) throw new Error('never done')
+    expect(passes).toBeGreaterThan(2)
+    expect(c.chat(A)).toMatchObject({ state: 'counted', in: 10_000, out: 100 })
+    const whole = counter(h, { sliceBytes: 1024 })
+    await full(whole)
+    expect(c.chat(A)).toEqual(whole.chat(A))
+    expect(whole.work().bytesRead).toBe(size)
+  })
+
   it('never follows a link and skips what is not a chat folder', async () => {
     const h = scratchDir('copilot-usage-')
     const real = put(h, A, shutdown(NOW - HOUR, 5, 5))

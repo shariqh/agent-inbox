@@ -165,8 +165,14 @@ export function createCopilotUsage(opts: { home: string; limits?: Partial<Copilo
       work.filesRead++
       let pos = chat.offset
       let carry = 0
+      // where the saved offset stood when the budget ran out: the line under way then is read to its end, and the read
+      // stops at the next slice, so every pass gets further (chat.offset, saved after each slice, is where the next starts)
+      let outAt = -1
       while (pos < f.size && !chat.bad) {
-        if (carry === 0 && budget.out()) return 'budget'
+        if (budget.out()) {
+          if (carry === 0 || (outAt !== -1 && chat.offset > outAt)) return 'budget'
+          if (outAt === -1) outAt = chat.offset
+        }
         const len = Math.min(limits.sliceBytes, f.size - pos)
         if (buf.length < carry + len) {
           const grown = Buffer.allocUnsafe(Math.max(carry + len, buf.length * 2))

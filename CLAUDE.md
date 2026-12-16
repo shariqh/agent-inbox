@@ -161,5 +161,5 @@ Release history: `CHANGELOG.md`. Open backlog (each item has a GitHub issue):
 - Node 26 default → `better-sqlite3` fails to load; use Node 24.
 - Register the MCP server with the absolute Node 24 path, not bare `node`.
 - New MCP-server registration is picked up only on a **fresh** CLI session.
-- The **reporting snippet** (`docs/reporting-snippet.md`) is what makes agents flag at all —
-  code shipping ≠ agents using it; the snippet must be in the user's global instructions.
+- The **reporting snippet** (`docs/reporting-snippet.md`) is the always-loaded core
+  that makes agents flag; the how-to is the `agent-inbox` skill (`docs/skills/agent-inbox/`).

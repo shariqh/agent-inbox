@@ -599,6 +599,21 @@ file. The shared block inlines the reporting snippet once, then appends the Clau
 and Copilot CLI host notes in that order, even when `--target` selects only one host,
 because both hosts may read the shared instructions.
 
+Each wake section says in its first lines which host it is for, so a host skips the others'.
+A file that several hosts read carries every reader's section: that is correct, only larger
+(the three sections are 3,576 characters together). Give each host its own file to keep each
+host's load to its own section.
+
+The installer also writes the on-demand `agent-inbox` skill, one real folder per host, in the
+same run as the instruction files:
+
+| Host | Skill folder |
+|---|---|
+| Claude Code | `~/.claude/skills/agent-inbox/` |
+| Claude Code, a second config folder (`--claude-config-dir <dir>`) | `<dir>/skills/agent-inbox/` |
+| GitHub Copilot CLI | `$COPILOT_HOME/skills/agent-inbox/`, else `~/.copilot/skills/agent-inbox/` |
+| OpenCode | `$OPENCODE_CONFIG_DIR/skills/agent-inbox/`, else `$XDG_CONFIG_HOME/opencode/skills/agent-inbox/`, else `~/.config/opencode/skills/agent-inbox/` |
+
 <details>
 <summary><strong>Claude Code</strong></summary>
 
@@ -782,12 +797,17 @@ running on port 4319 after an upgrade, stop and restart it before opening the El
 
 ## 4. Add instructions manually (only if you skipped the installer)
 
-Paste `docs/reporting-snippet.md` plus the matching file under `docs/instructions/` into
-the host's global instructions. The installer is preferred because it can update its
-marked block idempotently without duplicating or overwriting personal instructions.
+Paste `docs/reporting-snippet.md` plus your host's file, `docs/instructions/<host>.md`
+(`claude-code`, `copilot-cli` or `opencode`), into that host's global instructions, and copy
+the folder `docs/skills/agent-inbox/` into your host's skills folder (the four paths in
+[Host-specific behavior](#host-specific-behavior)). Give each host its own instructions file:
+a file that several hosts read loads every host's section. The installer is preferred because
+it can update its marked block idempotently without duplicating or overwriting personal
+instructions.
 
 The snippet is what makes the reports useful: it tells agents when to raise questions and
-notes, attach options, poll for your replies and keep boards. Claude Code can instead import
+notes, attach options, poll for your replies and keep boards, and the skill holds the how-to
+they load before their first card. Claude Code can instead import
 `docs/reporting-snippet.md` with an `@path` line, which stays current by itself (the installer
 sees the import and skips its own copy; see [Host-specific behavior](#host-specific-behavior)).
 Copilot CLI cannot import, so it always gets the text.

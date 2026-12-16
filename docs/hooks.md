@@ -515,6 +515,16 @@ window (`AGENT_INBOX_WATCH_SECS`) ends, waits for the next prompt or ordinary St
 does one sent in the milliseconds between `stop` reading the open messages and `watch`
 reading its baseline: they are separate processes on the same Stop.
 
+## Claude Code channel events
+
+A `<channel source="agent-inbox" message_id="…">` event means the human sent this session a
+message from Agent Inbox. It carries no text: the session calls `pending()`, acts, then
+`ack_message`. Channel events are opt-in. The person launches Claude Code with
+`--dangerously-load-development-channels server:agent-inbox` (the MCP registration must be named
+`agent-inbox`), for example as a shell alias. Every launch shows a full-screen warning dialog to
+accept, and it needs a claude.ai or Console login. Without the flag the hooks above are the only
+wake path.
+
 ## #10: how a backstop item behaves
 
 It is an ordinary `items` row — `kind: "question"`, `agent: "hook"`,

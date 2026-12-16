@@ -416,6 +416,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
     transaction. `OPENCODE_DISABLE_CLAUDE_CODE` or `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` set to `1` or
     `true` in the installer's own environment keeps the snippet in OpenCode's file; the installer cannot
     see those variables when they live only in OpenCode's service environment.
+    The probe looks for the snippet's first `## ` heading, `## Subagents`, as a whole line in Claude Code's
+    block; blocks from before and after #638 both carry it, and the test "recognises a CLAUDE.md block
+    written before #638" pins that. A core that renames that heading must add a legacy-heading constant,
+    or a block written before the rename stops being recognised. OpenCode's own part is found the same
+    way, by the first line of its wake section.
   - *The instructions entry.* `register_opencode` changes it in the same publish as the MCP entry, or
     alone (`opencode-config.mjs instructions`) when the entry is kept as already registered: listed while
     OpenCode's rules are in the file of their own, dropped on uninstall and once an `AGENTS.md` holds them,

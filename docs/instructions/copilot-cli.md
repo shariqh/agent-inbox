@@ -1,5 +1,7 @@
 ## Copilot CLI wake behavior
 
+- This applies to Copilot CLI and to the GitHub Copilot app's Projects and sessions,
+  which connect as `github/autopilot` and get the same contracts.
 - A Copilot `flag(kind:"question")` response includes a `watch` object. New blocked
   actions from `board_row` and `board_advance` also return `watch`; `board_upsert`
   returns a `watches` array for its new blocked actions. Immediately launch each

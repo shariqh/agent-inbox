@@ -52,6 +52,14 @@ describe('inferAgent', () => {
   it('maps copilot client names', () => {
     expect(inferAgent('github-copilot-cli')).toBe('copilot')
   })
+  it('maps the Copilot app and CLI client names that do not say copilot', () => {
+    expect(inferAgent('github/autopilot')).toBe('copilot')
+    expect(inferAgent('GitHub/Autopilot')).toBe('copilot')
+    expect(inferAgent('github/cli')).toBe('copilot')
+    // an exact list, not a github/ prefix
+    expect(inferAgent('github/other')).toBe('github/other')
+    expect(inferAgent('github/autopilot-x')).toBe('github/autopilot-x')
+  })
   it('maps opencode explicitly, before the claude and copilot substring rules (#704)', () => {
     expect(inferAgent('opencode')).toBe('opencode')
     expect(inferAgent('OpenCode')).toBe('opencode')

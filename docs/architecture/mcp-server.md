@@ -119,6 +119,9 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   The client name for `inferAgent` **must be read lazily** inside handlers
   (`server.server.getClientVersion()?.name`) — it's only populated after the initialize
   handshake. Capturing it at build time yields `undefined`/`'unknown'`. Don't regress this.
+  The Copilot app connects as `github/autopilot` and Copilot CLI can report `github/cli`;
+  `inferAgent` maps both to `copilot` from an exact list, so they get Copilot's watch
+  contracts (`docs/architecture/hooks-and-watcher.md`).
 - **stdio channel is sacred.** The server speaks MCP over stdout — never `console.log` to
   stdout from server code, and any subprocess (e.g. git in `infer.ts`) must **capture**
   stdout (`stdio: ['ignore','pipe','ignore']`), never inherit it. A handler throw is fine:

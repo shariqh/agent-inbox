@@ -126,11 +126,10 @@ describe('MCP action lifecycle contract', () => {
     const pending = (await call(client, 'pending', {})).body
     expect(pending.rows[0]).toMatchObject({
       annotation_kind: 'clarify',
-      action_owner: 'decision',
-      impact: 'Required before outreach starts.',
       action_version: 1,
       revision: 2,
     })
+    expect(pending.rows[0]).not.toHaveProperty('impact')
 
     const advanced = await call(client, 'board_advance', {
       title: 'Launch',

@@ -73,6 +73,15 @@ describe('Copilot token counts (#693 release 2)', () => {
     expect(JSON.stringify([c.all(), c.summary(NOW)])).not.toContain('SECRET')
   })
 
+  it('takes a compaction on a line too long to parse as none: the leg is the difference, never counted twice', async () => {
+    const h = scratchDir('copilot-usage-')
+    const long = JSON.stringify({ type: 'session.compaction_complete', id: 'c', parentId: null, timestamp: iso(NOW - 2 * HOUR), data: { success: true, summaryContent: `SECRET ${'z'.repeat(5000)}` } }) + '\n'
+    put(h, A, shutdown(NOW - 3 * HOUR, 1_000_000, 10_000) + long + shutdown(NOW - HOUR, 1_500_000, 15_000))
+    const c = counter(h, { lineBytes: 4096, sliceBytes: 1024 })
+    await full(c)
+    expect(c.chat(A)).toMatchObject({ state: 'counted', in: 1_500_000, out: 15_000 })
+  })
+
   it('says pending for a chat with no shutdown yet, and null for one it has not seen', async () => {
     const h = scratchDir('copilot-usage-')
     put(h, A, said() + checkpoint(NOW - HOUR))

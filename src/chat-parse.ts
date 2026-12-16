@@ -538,8 +538,10 @@ const LEG_KEYS = ['in', 'out', 'cacheRead', 'cacheWrite', 'subagentsIn', 'subage
 /**
  * Each leg's own part of a chat's total, in log order. Copilot CLI 1.0.80 and later restore their counters on resume, so
  * a leg's shutdown holds every leg before it and the part is the difference from the previous leg. A leg whose in or out
- * went down starts again (a build that counts per leg, or one that resets at compaction), and is taken whole. The parts
- * add up to the chat's total, and each sits at its own shutdown's time.
+ * went down starts again (a build that counts per leg, or one that resets at compaction), and is taken whole. A
+ * compaction alone changes nothing: on the owner's logs (counts only, 2026-12-16, CLI 1.0.72-1 to 1.0.113-0) every leg
+ * after a successful one was the same or higher than the leg before. The parts add up to the chat's total, and each
+ * sits at its own shutdown's time.
  */
 export function copilotLegDeltas(legs: readonly CopilotLeg[]): CopilotLeg[] {
   const out: CopilotLeg[] = []

@@ -57,6 +57,20 @@ describe('Copilot token counts (#693 release 2)', () => {
     expect(JSON.stringify(c.chat(A))).not.toContain('SECRET')
   })
 
+  // On the owner's logs (counts only, checked 2026-12-16, Copilot CLI 1.0.72-1 through 1.0.113-0) every main-agent
+  // shutdown after a successful compaction was the same or higher than the leg before: a compaction does not reset the
+  // running totals, so taking that leg whole would count the legs before it twice
+  it('takes a leg after a successful compaction as the difference from the leg before, like any other', async () => {
+    const h = scratchDir('copilot-usage-')
+    const compacted = JSON.stringify({ type: 'session.compaction_complete', id: 'c', parentId: null, timestamp: iso(NOW - 2 * HOUR), data: { success: true, summaryContent: 'SECRET summary', preCompactionTokens: 90_000 } }) + '\n'
+    put(h, A, said() + shutdown(NOW - 3 * HOUR, 1_000_000, 10_000) + said() + compacted + checkpoint(NOW - 2 * HOUR) + shutdown(NOW - HOUR, 1_500_000, 15_000))
+    const c = counter(h)
+    await full(c)
+    expect(c.chat(A)).toMatchObject({ state: 'counted', in: 1_500_000, out: 15_000 })
+    expect(c.summary(NOW)).toMatchObject({ today: { in: 1_500_000, out: 15_000 } })
+    expect(JSON.stringify([c.all(), c.summary(NOW)])).not.toContain('SECRET')
+  })
+
   it('says pending for a chat with no shutdown yet, and null for one it has not seen', async () => {
     const h = scratchDir('copilot-usage-')
     put(h, A, said() + checkpoint(NOW - HOUR))

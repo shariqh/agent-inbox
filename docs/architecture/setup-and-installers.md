@@ -655,9 +655,29 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   call runs the trap at once (Setup force-kills 10 s after a cancel): `interrupt_install` first
   creates the call's `--stop-file`, which the guard polls, waits for the guard to stop the
   command (TERM, KILL 2 s later), and only then restores, so no host CLI is still writing while
-  the rollback runs. `user_registration_state` answers in `REGISTRATION_STATE` for the same
+  the rollback runs. `HOST_STEP_RUNNING` is set before the call starts and the stop waits for every
+  background job (the call is the only one), so a signal that lands before the call's pid is known
+  still stops it. `user_registration_state` answers in `REGISTRATION_STATE` for the same
   reason. A SIGKILLed installer cannot do this; its call still ends at its bound and holds the
-  lease until then. Node is required only when such a call is about to run. The guard finishes on the
+  lease until then.
+  *(#752)* The rollback puts back what it can from files first: the meshctl shim, the instruction
+  files and every replaced registration (from its snapshot, no Node, no host CLI), and only then
+  removes newly added hosts through their CLIs and runs the runtime steps, so a host CLI that hangs
+  on every command cannot keep a replaced registration from coming back. A rollback a signal
+  started (`interrupt_install`) must also end before Setup's `SIGKILL`, 10 s after its `SIGTERM`
+  (`FORCE_KILL_MS`), or it never deletes its snapshots: `step_limit` gives each isolated step at
+  most `INTERRUPT_STEP_TIMEOUT_MS` (2 s), and run-isolated gets `--deadline-ms`, a deadline
+  `INTERRUPT_BUDGET_MS` (6 s) after the signal at most (from `date +%s`, rounded down), which its
+  guard checks against its own clock, and `--kill-grace-ms` `INTERRUPT_KILL_GRACE_MS` (1 s). A step
+  with no time left is not started and is reported as timed out. A new host whose `mcp remove`
+  failed there is not asked again: its config file alone decides (`config_registration_state`), read
+  directly and not under the deadline, since it runs no host CLI. Worst case, every host CLI hanging
+  and ignoring TERM: 0.1 s to the trap + 6 s budget + 1 s KILL grace + 1 s pipe grace + 0.5 s for
+  the last config read on a loaded machine + 0.1 s cleanup = 8.7 s. Healthy CLIs that take about 1 s
+  a command, three new hosts, all fit inside the budget. The comment above
+  `INTERRUPT_STEP_TIMEOUT_MS` in the script carries the same sum; change both together. A rollback
+  after an ordinary failure keeps the full bound for every step, and still ignores signals, so a
+  cancel during one is not shortened. Node is required only when such a call is about to run. The guard finishes on the
   command's `exit`, with one grace for its pipes, so a background process that inherited stderr
   cannot turn a finished call into a timeout.
   Hosts refuse to remove a server a failed add never registered, so a failed undo

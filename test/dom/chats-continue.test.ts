@@ -520,7 +520,9 @@ describe('with the switch off, Find draws and reads exactly what phase 1 did (§
   // the exact local time follows the machine's time zone, and a row's DOM id its order of first paint
   const captured = () => [document.getElementById('findChats')!.outerHTML, document.getElementById('findList')!.outerHTML].join('\n')
   // #693's token counts are drawn and read by their own rule (test/dom/chats-usage.test.ts): the usage panel, a
-  // chat's Tokens fact (hidden for these chats, which carry no usage), the panel's read and ?usage=1 are left out
+  // chat's Tokens fact (hidden for these chats, which carry no usage), the panel's read and ?usage=1 are left out.
+  // Release 2 gives a Copilot chat with no shutdown yet a shown Tokens fact, "counted when the chat ends", which the
+  // fixtures hold (regenerated with WRITE_CHATS_CAPTURE=1; nothing else in them changed, and reads.json did not)
   const portable = (html: string) => html
     .replace(/(<dd class="chats-active"[^>]*>)[^<]*(<\/dd>)/g, '$1…$2')
     .replace(/find-row-\d+/g, 'find-row-#')

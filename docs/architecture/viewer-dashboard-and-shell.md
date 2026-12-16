@@ -635,7 +635,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   here reaches `public/attention.js`, a badge, a tab or the dock
   (`test/dom/dashboard-cards.test.ts`).
 - **The Today ribbon, Just landed and "Since you last looked" read only what the poll
-  already reads (#305, Dashboard 2.0 phase 3, D8).** The ribbon replaced the Agent activity
+  already reads (#305, Dashboard 2.0 phase 3, D8), except the ribbon's tokens (#693).** The
+  card also reads `/api/usage?range=24h|7d|30d` (`public/dash-usage.js`): once when it shows,
+  once more for each range the human picks, every 5 seconds for two minutes while the counter
+  says it is still counting, then once a minute. A repaint never starts a read. It reads only
+  while the Dashboard is the tab shown, Settings is closed, the page is visible, "Count tokens
+  in chats" is on and the page is the owner's (`ownerPage()`; a guest's page shows hours only);
+  turning the setting on or off drops what was read. `public/dash-tokens.js` (pure) turns the
+  spans and the reply into the total, the tools line, each lane's tail and sentence. The ribbon replaced the Agent activity
   bar chart; the range menu is the same native `<select>`, mounted once in the panel head,
   so polls, ribbon changes and history errors keep its identity, value and focus.
   `buildRibbon` (`public/ribbon.js`, pure) draws one thin lane per project over the range:

@@ -1860,9 +1860,16 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-ribbon-key-ask { margin-left: 6px; color: var(--app-attention); }
 .dash-ribbon-key-outcome { margin-left: 6px; color: var(--app-outcome); }
 .dash-ribbon { display: grid; gap: 6px; margin-top: var(--sp-4); padding-top: 12px; border-top: 1px solid var(--app-border); }
-.dash-ribbon-lane { display: grid; grid-template-columns: minmax(64px, 120px) minmax(0, 1fr); align-items: center; gap: 10px; }
-.dash-ribbon-name { overflow: hidden; color: var(--app-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.dash-ribbon-track { position: relative; height: 14px; border-radius: 3px; background: var(--app-soft); }
+/* Agent time and tokens (#693): each lane ends in one right-aligned tail column, so every lane's "3h 12m · 1.2M" lines up,
+   and the axis leaves the same room on its right. The column holds "12h 30m · counting…" at the tail's 11px. */
+.dashboard-activity { --dash-tail: 116px; position: relative; container: dash-activity / inline-size; }
+.dash-ribbon-lane { display: grid; grid-template-columns: minmax(64px, 120px) minmax(0, 1fr) var(--dash-tail); grid-template-areas: "name track tail"; align-items: center; gap: 10px; }
+.dash-ribbon-name { grid-area: name; overflow: hidden; color: var(--app-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.dash-ribbon-tail { grid-area: tail; overflow: hidden; color: var(--app-muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-activity-total .dash-ribbon-sum { margin-left: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
+.dash-ribbon-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin-top: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.dash-ribbon-tool-name { font-weight: 600; }
+.dash-ribbon-track { grid-area: track; position: relative; height: 14px; border-radius: 3px; background: var(--app-soft); }
 .dash-ribbon-bar {
   position: absolute;
   top: 3px;
@@ -1884,7 +1891,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-ribbon-mark { position: absolute; top: 50%; color: var(--app-text-soft); font-size: 10px; line-height: 1; transform: translate(-50%, -50%); }
 .dash-ribbon-mark.ask.open { color: var(--app-attention); }
 .dash-ribbon-mark.outcome { color: var(--app-outcome); }
-.dash-ribbon-axis { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding-left: 130px; color: var(--app-text-soft); font-size: 10.5px; }
+.dash-ribbon-axis { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding-left: 130px; padding-right: calc(var(--dash-tail) + 10px); color: var(--app-text-soft); font-size: 10.5px; }
 .dash-ribbon-note { color: var(--app-muted); }
 .dash-ribbon-more { margin-top: 6px; color: var(--app-muted); font-size: 12px; }
 .dash-ribbon-more[hidden], .dashboard-activity [hidden] { display: none; }
@@ -2510,9 +2517,19 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   /* §3.5: a plan row stacked, Just landed one across */
   .pl-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "title title" "progress waiting" "project updated"; }
   .dashboard-outcome-list { grid-template-columns: minmax(0, 1fr); }
-  .dash-ribbon-lane { grid-template-columns: minmax(48px, 80px) minmax(0, 1fr); }
+  .dash-ribbon-lane { grid-template-columns: minmax(48px, 80px) minmax(0, 1fr) var(--dash-tail); }
   .dash-ribbon-axis { padding-left: 90px; }
   .dash-ribbon-legend { display: none; }
+}
+
+/* On a narrow card a lane's name and tail share a line and the track runs full width under them;
+   each tool gets its own line */
+@container dash-activity (max-width: 520px) {
+  .dash-ribbon { gap: var(--sp-2); }
+  .dash-ribbon-lane { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name tail" "track track"; row-gap: 2px; }
+  .dash-ribbon-tail { overflow: visible; }
+  .dash-ribbon-axis { padding-left: 0; padding-right: 0; }
+  .dash-ribbon-tools { flex-direction: column; }
 }
 
 @container needs-queue (max-width: 760px) {

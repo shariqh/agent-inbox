@@ -69,7 +69,7 @@ async function boot(opts: { chat?: (id: string) => ChatUsage | null; summary?: C
     viewer: { chatIndex, chatUsage: counter, ...(opts.models ? { mesh: mesh(opts.models) } : {}) },
     interceptFetch: async (input, _init, next) => {
       const url = String(input)
-      if (url.startsWith('/api/chats') || url.startsWith('/api/usage')) reads.push(url)
+      if (url.startsWith('/api/chats') || url === '/api/usage' || (url.startsWith('/api/usage?') && !url.includes('range='))) reads.push(url)
       if (ctl.failUsage && url === '/api/usage') return new Response('no', { status: 500 })
       return await next()
     },

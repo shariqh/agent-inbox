@@ -40,7 +40,10 @@ import {
 import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
-import { formatDuration } from '/dash-tokens.js'
+import {
+  RANGE_KEYS, agentTime, figureFor, formatDuration, laneSentence, laneTail, sumText, tokenMode, toolsLine, totalFigure,
+} from '/dash-tokens.js'
+import { createDashUsage } from '/dash-usage.js'
 import { isChatsHash } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
 import { renderStructuredText } from '/structured-text.js'
@@ -147,6 +150,21 @@ const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) =
 // the active plans list, read as tags and then only the plans that changed (slow links, step 2)
 const readPlans = createPlansReader(readSnapshot)
 let dashboardRangeMs = 24 * 60 * 60 * 1000
+// #693: Home's card reads /api/usage?range= for its tokens, once per range (public/dash-usage.js says when)
+const dashUsage = createDashUsage({
+  fetch: (url, init) => fetch(url, init),
+  now: Date.now,
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (id) => clearTimeout(id),
+  wanted: dashUsageWanted,
+  changed: () => renderIfIdle(),
+})
+function dashUsageWanted() {
+  const shown = activeTab === 'dashboard' && !settingsOpen() && document.visibilityState !== 'hidden'
+  return shown && countTokensOn(localStorage) && ownerPage() ? RANGE_KEYS.get(dashboardRangeMs) ?? null : null
+}
+// what the card's last paint drew its token figures from
+let dashTokens = { mode: 'hidden', timeline: null, byProject: new Map() }
 let renderedTheme = document.documentElement.dataset.theme ?? 'light'
 function syncThemeChoices(preference) {
   for (const input of document.querySelectorAll('input[name="theme-preference"]')) {
@@ -3727,7 +3745,8 @@ function dashRibbonEl() {
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
     <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dash-ribbon-tools"></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
     <div class="dash-ribbon-more" hidden></div>`
@@ -3753,14 +3772,46 @@ function dashRibbonEl() {
   return panel
 }
 
+// The tools line is rebuilt only when its words change, so the Settings button keeps its node and focus.
+function renderDashTools(host, lines, off) {
+  const says = JSON.stringify([lines, off])
+  if (host.dataset.says === says) return
+  host.dataset.says = says
+  host.replaceChildren(...lines.map(({ name, rest }) => {
+    const el = document.createElement('span')
+    el.className = 'dash-ribbon-tool'
+    const label = document.createElement('span')
+    label.className = 'dash-ribbon-tool-name'
+    label.textContent = name
+    el.append(label, ` ${rest}`)
+    return el
+  }))
+  if (!off) return
+  const el = document.createElement('span')
+  el.className = 'dash-ribbon-tool dash-ribbon-tokens-off'
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'dash-ribbon-settings chats-usage-settings'
+  button.textContent = 'Turn on in Settings'
+  button.addEventListener('click', () => {
+    openSettingsGroup('general')
+    const toggle = document.querySelector('#setup .count-tokens-toggle')
+    toggle?.focus()
+    toggle?.scrollIntoView?.({ block: 'nearest' })
+  })
+  el.append('Tokens off · ', button)
+  host.append(el)
+}
+
 function renderDashRibbon(panel, model) {
   if (!panel) return
   const [title, from] = RIBBON_RANGES.get(dashboardRangeMs) ?? RIBBON_RANGES.get(RIBBON_DEFAULT_MS)
   setText(panel.querySelector('.dash-ribbon-title'), title)
   const history = dashboardHistory()
   const endMs = Date.now()
+  const spans = history.state === 'ready' ? lensSpans(history) : []
   const ribbon = buildRibbon({
-    spans: history.state === 'ready' ? lensSpans(history) : [],
+    spans,
     asks: model.marks.asks,
     outcomes: model.marks.outcomes,
     startMs: endMs - dashboardRangeMs,
@@ -3792,6 +3843,16 @@ function renderDashRibbon(panel, model) {
   panel.classList.toggle('is-empty', Boolean(kind))
   for (const part of ['.dashboard-activity-total', '.dash-ribbon', '.dash-ribbon-axis']) setHidden(panel.querySelector(part), Boolean(kind))
   setText(panel.querySelector('.dashboard-activity-total strong'), formatDuration(ribbon.totalMs))
+  if (!kind) dashUsage.poke()
+  const times = agentTime(spans, endMs - dashboardRangeMs, endMs)
+  const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
+  const mode = tokenMode({ owner: ownerPage(), on: countTokensOn(localStorage), timeline, failed: readFailed })
+  dashTokens = { mode, timeline, byProject: times.byProject }
+  const { figure, uncounted } = totalFigure(dashTokens)
+  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure))
+  const toolsHost = panel.querySelector('.dash-ribbon-tools')
+  renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure, uncounted, mode }), mode === 'off')
+  setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.
   // A read the range waits on that failed says so beside the note (#392).
@@ -3815,9 +3876,9 @@ function renderDashRibbon(panel, model) {
       el.className = 'dash-ribbon-lane'
       el.dataset.ribbonProject = lane.project
       el.setAttribute('role', 'img')
-      el.innerHTML = '<span class="dash-ribbon-name"></span><span class="dash-ribbon-track"></span>'
+      el.innerHTML = '<span class="dash-ribbon-name"></span><span class="dash-ribbon-track"></span><span class="dash-ribbon-tail"></span>'
     }
-    updateRibbonLane(el, lane)
+    updateRibbonLane(el, lane, times.byProject.get(lane.project), mode, timeline)
     return el
   })
   for (const el of existing.values()) el.remove()
@@ -3826,12 +3887,16 @@ function renderDashRibbon(panel, model) {
   })
 }
 
-function updateRibbonLane(el, lane) {
+function updateRibbonLane(el, lane, use, mode, timeline) {
   const color = pcolor(lane.project).dot
   if (el.style.getPropertyValue('--lane-color') !== color) el.style.setProperty('--lane-color', color)
   setText(el.querySelector('.dash-ribbon-name'), lane.project)
+  const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
+  setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))
+  const sentence = laneSentence({ project: lane.project, workMs: lane.workMs, chats: use?.chats ?? 0, tools: use?.tools, figure })
+  setAttr(el, 'title', sentence)
   setAttr(el, 'aria-label', [
-    `${lane.project}: ${formatDuration(lane.workMs)} of work`,
+    sentence,
     lane.live ? 'working now' : '',
     lane.asks ? `${plural(lane.asks, 'ask')}${lane.openAsks ? ` (${lane.openAsks} open)` : ''}` : '',
     lane.outcomes ? plural(lane.outcomes, 'outcome') : '',
@@ -4238,6 +4303,7 @@ function frameInputs() {
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
     agentsHome.state(),
+    dashUsage.state(),
     meshAgentPage.state(),
     meshSetup.state(),
     chatsView.state(),
@@ -7635,7 +7701,8 @@ let liveVersion = null
 // #701 slice 5: this page is a hub's, shown on a guest's Mac: it lists the projects it shares here
 const guestHub = () => Array.isArray(liveVersion?.scope?.projects)
 // a hub's page waits for its version to know whether it is a guest's (#701)
-const sharedFilesReadable = () => !guestHub() && (versionSettled || hubMode.local())
+const ownerPage = () => !guestHub() && (versionSettled || hubMode.local())
+const sharedFilesReadable = ownerPage
 // ...and every answer names that list in a tag; a new tag means the owner changed it
 let scopeTag = null
 // a new tag makes this Mac check the hub again, and the hub refuses /api/version until that passes,
@@ -14110,6 +14177,7 @@ function renderTokenSettings(host) {
       return
     }
     chatsView.countingChanged()
+    dashUsage.reset()
   })
   host.appendChild(row)
 }

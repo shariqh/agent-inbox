@@ -13,7 +13,7 @@ import { DEFAULT_TAB, TAB_IDS, tabCounts } from '/tabs.js'
 import { projectColor } from '/colors.js'
 import {
   PRESS_GRACE_MS, SCROLL_IDLE_MS, pressHeld, scrollActive, shouldDeferRender,
-  suspendHint, pinOrder, reconcileOpenRow, pollMaySkipPaint, draftInUse, recentInput,
+  suspendHint, pinOrder, reconcileOpenRow, pollMaySkipPaint, sameInputs, draftInUse, recentInput,
 } from '/poll.js'
 import { createStagedSend } from '/star.js'
 import {
@@ -28,8 +28,10 @@ import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenId
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
-import { runtimesAction, runtimesNote } from '/runtimes.js'
+import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { renderSettingsGroups } from '/settings-groups.js'
+import { GUIDE_PAGES } from '/guide-pages.js'
+import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
 import { segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
@@ -130,6 +132,7 @@ let searchResultSignature = ''
 let searchUpdating = false
 let searchJumpSource = null
 let keyboardUI = null
+let guideSheet = null
 
 function nativeKeyOwner(event) {
   if (!(event.target instanceof Element)) return false
@@ -365,6 +368,9 @@ let lastInteractionScrollAt = null // bounded inspector/page scroll activity; ne
 let interactionScrollTimer = null
 let renderDirty = false // fresh data arrived while an editable rebuild was deferred
 let paintedFrame = null // { inputs, at } of the last complete frame (#298)
+let listBuilt = null    // the inputs Home's list of asks on screen was built from, or null (#747)
+let listShows = null    // this frame's rows of that list, as text, or null before renderNeedsYou (#747)
+let listClock = []      // what that list shows of the clock: { read, shown } (#747)
 let outsideChanges = 0  // human input and settled writes since boot (#298)
 let pinnedIds = []      // sort order pinned for this render session
 let pressedAt = null    // pointerdown → pointerup, hard-bounded by PRESS_GRACE_MS (#38)
@@ -688,7 +694,7 @@ function bringAskToFront({ fromPanel = false, steady = false } = {}) {
   frontAutoId = id
   first.dataset.open = '1'
   first.setAttribute('aria-expanded', 'true')
-  first.appendChild(rowCardBodyEl(build.entry, build.m, build.nowMs))
+  first.appendChild(readingListClock(() => rowCardBodyEl(build.entry, build.m, build.nowMs)))
   markSelectedRow(id)
   if (listFocus && document.activeElement !== first) first.focus({ preventScroll: true })
   syncAskFront()
@@ -1308,10 +1314,14 @@ async function load() {
       // answered 304 resolves to the very representation it revalidated, and
       // the fresh reads compare by what they can show (activity without its
       // liveness heartbeat). Fallback bodies are new values every tick, so
-      // they are reduced to what they mean.
-      reads: [
-        [...marks].join(' '), historyUrl, g, boards, archivedBrief, activityFrameKey(activity),
+      // they are reduced to what they mean. The activity reads are kept apart:
+      // Home's list of asks is not painted from them (#747).
+      activityReads: [
+        activityFrameKey(activity),
         activityHistory.state, activityHistory.message, activityHistory.state === 'ready' ? activityHistory.spans : null,
+      ],
+      reads: [
+        [...marks].join(' '), historyUrl, g, boards, archivedBrief,
         links.length ? links : null, issues, older?.done ?? null, older?.error ?? null,
         complete?.plans ?? null, complete?.error ?? null, lingerReadUrl, linger?.plans ?? null, linger?.error ?? null,
         messages, launches ?? null, launchesReadFailed(wantLaunches, launches), mesh.body, mesh.stale, runs?.key ?? null, runs?.body ?? null, runs?.stale ?? null,
@@ -2898,6 +2908,10 @@ const sharedCopy = (entity) => (link) => sharedFiles.linkFor(entity, link)
 const agentsHome = installAgentsHome({
   // #701: a guest is told what it sees, not how the owner sets sessions up
   emptyText: () => (guestHub() ? GUEST_SESSIONS_EMPTY : SESSIONS_EMPTY),
+  // the first step offered on This Mac's own window only: another Mac's Inbox and a guest's are not this Mac's agents to set up
+  connectAgents: () => hubMode.local() && !guestHub(),
+  onSetUpAgents: () => { openSettingsGroup('agents') },
+  openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
@@ -4367,7 +4381,8 @@ function paintEditableSurfaces({ agents, g, boards, archived, dashboard, paintAl
   renderDashboard(dashboard)
   // Keep the action/recovery queue and overlays current. Only inactive document
   // panes skip ordinary polls; boot and explicit human repaints remain complete.
-  const restoreQueueView = renderNeedsYou(g, boards, Date.now())
+  // A poll's frame keeps the list when nothing it shows changed (#747).
+  const restoreQueueView = renderNeedsYou(g, boards, Date.now(), { mayKeep: !paintAllPanes })
   if (paintAllPanes || !document.getElementById('find').hidden) renderFind()
   for (const board of boards) sessionActiveBoards.add(board.id)
   if (paintAllPanes || !document.getElementById('boards').hidden) renderBoards(boards, archived)
@@ -4400,10 +4415,18 @@ function paintEditableSurfaces({ agents, g, boards, archived, dashboard, paintAl
 // file links open here) is named below, since it lands after the input that
 // asked for it. Only a window nobody is using skips its frames.
 function frameInputs() {
+  return [...lastData.activityReads, ...listInputs()]
+}
+
+// frameInputs() without the activity reads: what Home's list of asks is painted
+// from besides the sessions it names and the clock (#747).
+function listInputs() {
   return [
     ...lastData.reads, JSON.stringify(lastData.closed), navigationKey(), openRowId,
     focusSession, outsideChanges, liveVersion, fileLinksCopy(), Boolean(linkFileActions()), hubFiles.available(),
     triageHeld,
+    // project colours are inline styles picked for the theme
+    renderedTheme,
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
     agentsHome.state(),
@@ -4411,6 +4434,21 @@ function frameInputs() {
     meshSetup.state(),
     chatsView.state(),
     launchUi?.version() ?? null,
+  ]
+}
+
+// Everything Home's list of asks is built from but the clock (#747): the frame's
+// inputs without its activity reads, the sessions the list names (live or ended,
+// and their stream), whether the open ask has a card on the Agents view, and
+// `shows`, its rows as text. A call, a new doing text or the 30 s clock alone
+// leaves the list as it is.
+function homeListInputs(shows) {
+  return [
+    ...listInputs(),
+    JSON.stringify((lastData.activity ?? []).map((a) => `${a.session} ${a.stream ?? ''}`).sort()),
+    openRowId ? agentsHome.askKey(openRowId) : null,
+    revealDraftIds.size,
+    shows,
   ]
 }
 
@@ -4435,6 +4473,7 @@ function initIdleFrame() {
 function render() {
   // A frame that throws part way is not a frame the poll may keep (#298).
   paintedFrame = null
+  listShows = null
   // A prepared frame belongs to the poll; explicit forceRender enters without one.
   const paintAllPanes = preparedFrame === null || !editablePanesPainted
   // The rebuild below detaches the nodes a text selection lives in (#223).
@@ -4499,12 +4538,35 @@ function render() {
   // for the new one. An open-row move alone is fine: setOpenRow runs before the
   // panes paint, so they already show it.
   paintedFrame = navigationKey() === frameLens ? { inputs: frameInputs(), at: Date.now() } : null
+  // after every focus this frame put back, as for paintedFrame
+  listBuilt = listShows !== null && paintedFrame ? homeListInputs(listShows) : null
 }
 
 // one age vocabulary for every surface (§6): rows, chips, Live and tooltips all
 // format through relMs()
 function rel(iso) {
-  return relMs(Date.now() - Date.parse(iso))
+  return clockRead((now) => relMs(now - Date.parse(iso)))
+}
+
+// Home's list of asks is kept through a frame that changed nothing it shows
+// (#747), so what it shows of the clock is recorded as it is built: each read is
+// a function of now and what it gave. While `clockReads` is the list's record,
+// every text the list draws from the clock goes through clockRead().
+let clockReads = null
+function clockRead(read, nowMs = Date.now()) {
+  const shown = read(nowMs)
+  clockReads?.push({ read, shown })
+  return shown
+}
+
+// A card built into the list after it was painted (bringAskToFront) adds its reads to the list's.
+function readingListClock(build) {
+  clockReads = listClock
+  try {
+    return build()
+  } finally {
+    clockReads = null
+  }
 }
 
 // ── triage mode: step through the needs-input set one card at a time ──
@@ -5286,8 +5348,11 @@ function waitStopEl(ask, { answered = false, pickedUp = false, key = '', onStop 
   if (answered) return null
   const wrap = document.createElement('div')
   wrap.className = 'wait-stop'
-  const quietLeft = ask.watch_stopped_at ? Date.parse(ask.watch_stopped_until) - Date.now() : Number.NaN
-  if (quietLeft > 0) wrap.appendChild(note(`Agent waits quietly · ${relMs(quietLeft)} left · answering still wakes it`))
+  const quietLeft = clockRead((now) => {
+    const left = ask.watch_stopped_at ? Date.parse(ask.watch_stopped_until) - now : Number.NaN
+    return left > 0 ? relMs(left) : null
+  })
+  if (quietLeft !== null) wrap.appendChild(note(`Agent waits quietly · ${quietLeft} left · answering still wakes it`))
   const menu = document.createElement('details')
   menu.className = 'disposition-menu wait-menu'
   menu.open = openDispositionMenus.has(key)
@@ -5376,7 +5441,7 @@ function rowHandledEl(b, r) {
   // Undoable only while it is still the human's own business: store.ts's
   // clearRowHandled refuses once handled_seen_at is set, because un-marking
   // cannot un-tell an agent that already has it.
-  const refusal = handledUndoRefusal(r, Date.now())
+  const refusal = clockRead((now) => handledUndoRefusal(r, now))
   if (!refusal) {
     const undo = btn(UNHANDLED_LABEL, () => set(false))
     undo.className = 'handled-btn undo-btn'
@@ -5976,7 +6041,7 @@ function cardDetailsHtml(entity, identity, key, presentation, { includeAsked = t
     ${identity.title && entity.label !== undefined ? `<div class="meta">Plan · ${esc(identity.title)} <span class="board-id">#${esc(identity.id.slice(0, 6))}</span></div>` : ''}
     ${entity.next_step && entity.next_step !== presentation.headline ? `<div class="card-recorded-request"><span class="card-tracking-label">Recorded request</span>${renderStructuredText(entity.next_step, textContext(identity, entity))}</div>` : ''}
     ${entity.context ? `<div class="card-context-body">${renderStructuredText(entity.context, textContext(identity, entity))}</div>` : ''}
-    ${sourceBlockHtml(linkIndex, identity, Date.now(), sourceOptions(entity, identity))}
+    ${clockRead((now) => sourceBlockHtml(linkIndex, identity, now, sourceOptions(entity, identity)))}
     ${lifecycleHtml(entity, { includeAsked })}
     ${historyHtml(entity, identity)}
   </details>`
@@ -6058,7 +6123,7 @@ function cardOriginHtml(entity, identity, { showProject = true } = {}) {
   const parts = [
     showProject ? `<span>${esc(identity.project)}</span>` : '',
     entity.label !== undefined ? `<span>Plan · ${esc(identity.title)}</span>` : '',
-    sourceChipsHtml(linkIndex, identity, Date.now(), { ...sourceOptions(entity, identity), tabbable: true }),
+    clockRead((now) => sourceChipsHtml(linkIndex, identity, now, { ...sourceOptions(entity, identity), tabbable: true })),
   ].filter((part) => part.trim())
   return parts.length ? `<div class="card-origin">${parts.join('')}</div>` : ''
 }
@@ -6067,7 +6132,9 @@ function cardOriginHtml(entity, identity, { showProject = true } = {}) {
 function cardSourcesHtml(entity, identity) {
   const parts = [
     entity.action_owner ? `<span class="action-owner">${esc(actionOwnerLabel(entity))}</span>` : '',
-    entity !== identity && Array.isArray(identity.rows) ? rowWaitsChipHtml(entity, identity, Date.now(), { issues: issueView, tabbable: true }) : '',
+    entity !== identity && Array.isArray(identity.rows)
+      ? clockRead((now) => rowWaitsChipHtml(entity, identity, now, { issues: issueView, tabbable: true }))
+      : '',
   ].filter((part) => part.trim())
   return parts.length ? `<div class="card-sources">${parts.join('')}</div>` : ''
 }
@@ -6121,7 +6188,7 @@ function rowPanelEl(b, r, readOnly = false) {
     ${cardLinksHtml(r, b)}
     ${rowHumanStateHtml(r, b.project)}
     ${outcomeHtml(r.outcome, r.outcome_at, textContext(b, r))}
-    ${rowWaitsHtml(r, b, Date.now(), { issues: issueView })}
+    ${clockRead((now) => rowWaitsHtml(r, b, now, { issues: issueView }))}
     ${cardDetailsHtml(r, b, `row:${r.id}`, presentation)}`
   bindContextDisclosures(wrap)
   if (!readOnly) wrap.appendChild(rowAnswerEl(b, r))
@@ -7659,6 +7726,9 @@ function initAgentSelect() {
   })
 }
 
+// The agents with a guide page of their own, which the Agent cards ? opens on their page; the tab and every other agent open agent-cards.
+const CARD_GUIDES = new Set(['unslop', 'unslop-code', 'request-post'])
+
 // The top bar's kicker and title for the panel showing; the Agent cards names an open agent.
 function paintPageHeading(id) {
   const page = PAGE_META[id] ?? PAGE_META.dashboard
@@ -7668,6 +7738,12 @@ function paintPageHeading(id) {
   setText(kicker, named ? page.title : page.kicker)
   setHidden(kicker, !kicker.textContent)
   setText(document.getElementById('pageTitle'), named ?? page.title)
+  const guide = document.getElementById('cardsGuide')
+  setHidden(guide, id !== 'cards')
+  if (id === 'cards') {
+    const agent = meshSetup.open() ? null : meshAgentPage.current()?.name
+    guide.dataset.guide = CARD_GUIDES.has(agent) ? agent : 'agent-cards'
+  }
 }
 
 // which content panel is visible; the tab strip drives this in Task 8. Settings slice 2: on the page another
@@ -7686,6 +7762,7 @@ function showPanel(id, { here = false } = {}) {
   for (const p of document.querySelectorAll('main > .panel')) p.hidden = !shows(p)
   for (const t of document.querySelectorAll('#tabs .tab')) t.setAttribute('aria-selected', String(t.dataset.tab === id))
   document.body.classList.toggle('settings-open', id === 'setup')
+  if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
   // UX pass, slice 4: on Find its own field stands in for the top bar's search and its heading
   document.getElementById('pageTitle').classList.toggle('visually-hidden', id === 'find')
@@ -7793,6 +7870,25 @@ function initGear() {
   document.getElementById('gear').addEventListener('click', toggleSettings)
   window.agentInboxSetup?.onToggleSettings?.(toggleSettings)
   window.agentInboxUpdates?.onOpenUpdates?.(openUpdates)
+  window.agentInboxSetup?.onOpenHelp?.(openHelp)
+}
+
+// A Help item from the app menu. The sheet opens over whichever page is showing. Logs and "What agents
+// are told" are read each time they open, and an answer that comes after another Help item was chosen is dropped.
+let helpRequest = 0
+function openHelp(what) {
+  const mine = ++helpRequest
+  const showRead = (url, view) =>
+    fetch(url, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((body) => {
+        if (mine === helpRequest) guideSheet?.showView(view(body))
+      })
+  if (what === 'guide') guideSheet?.contents()
+  else if (what === 'keyboard') keyboardUI?.open()
+  else if (what === 'logs') showRead('/api/logs', (body) => logsView(document, Array.isArray(body?.logs) ? body.logs : null))
+  else if (what === 'told') showRead('/api/agents-told', (body) => toldView(document, body && typeof body.block === 'string' && Array.isArray(body.hosts) && Array.isArray(body.skills) ? body : null))
 }
 
 // Issue #197 — the /api/version body: the build a restarted session would load,
@@ -8693,7 +8789,7 @@ function replaceNeedsYouBody(host, header) {
 // one quiet chip at the very foot of the Needs-you list — notes are seen in the
 // flow the user actually opens, without entering the attention set (spec §8)
 function renderNeedsYouExtras(host, notes) {
-  const n = unreadNoteCount(notes, notesSeenAt, Date.now(), notesSeenIds)
+  const n = clockRead((now) => unreadNoteCount(notes, notesSeenAt, now, notesSeenIds))
   if (!n) return
   // UX pass, slice 4: Find with Notes selected and the query cleared
   const chip = btn(`${n} new note${n > 1 ? 's' : ''}`, () => openFind({ chip: 'notes', clearQuery: true }))
@@ -8717,24 +8813,9 @@ function renderEmptyState(host, laterCount = 0) {
 }
 
 // flat, ranked, two-line rows — no project/agent heading levels (§3, §15)
-function renderNeedsYou(g, boardsInView, nowMs) {
+function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const host = document.getElementById('needsYouList')
   const protectedIds = protectedNeedsYouIds()
-  const scrollOwnerId = openRowId
-  const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
-  const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
-  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : reloadRowTop
-  reloadRowTop = null
-  const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
-  const askedTimeFocusId = focusedAskedTimeId()
-  // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
-  // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
-  const homeShown = !host.closest('[hidden]')
-  if (openCard && homeShown && !homeOffsetsLost) captureOpenRowOffsets(openCard)
-  // §13: this rebuilds every row from scratch (poll tick or user action) — capture
-  // this BEFORE the list gets cleared below, since clearing a focused element's
-  // subtree shifts document.activeElement immediately (to <body>, typically).
-  const hadListFocus = !!activeFocusElement()?.closest?.('#needsYouList .nrow[data-card-id]')
   const items = g.needsYou.flatMap((gr) => gr.items)
   const live = liveSessionIds()
   // §7: the LIST is scoped by the rail + search (boardsInView); the tab count is
@@ -8773,7 +8854,32 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live, reader)))
   // #701: another person's asks, out of every count, listed apart at the foot (none on an owner-only Inbox)
   const others = filterActionEntries(othersEntries(items, boardsInView, nowMs, live, closedSet(), reader))
+  const homeShown = !host.closest('[hidden]')
+  // #747: where its rows sit and what they say, at this clock
+  listShows = JSON.stringify([[visible, later, stale, others].map((list) => list.map((entry) => rowModel(entry, opts))), remaining, entries.length])
+  if (mayKeep && listBuilt && !(homeOffsetsLost && homeShown) && sameInputs(listBuilt, homeListInputs(listShows))
+    && listClock.every(({ read, shown }) => read(nowMs) === shown)) {
+    for (const el of host.querySelectorAll('.nrow[data-card-id]')) ageRowInPlace(el, nowMs)
+    return () => {}
+  }
+  listBuilt = null
+  const scrollOwnerId = openRowId
+  const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
+  const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
+  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : reloadRowTop
+  reloadRowTop = null
+  const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
+  const askedTimeFocusId = focusedAskedTimeId()
+  // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
+  // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
+  if (openCard && homeShown && !homeOffsetsLost) captureOpenRowOffsets(openCard)
+  // §13: this rebuilds every row from scratch (poll tick or user action) — capture
+  // this BEFORE the list gets cleared below, since clearing a focused element's
+  // subtree shifts document.activeElement immediately (to <body>, typically).
+  const hadListFocus = !!activeFocusElement()?.closest?.('#needsYouList .nrow[data-card-id]')
   const header = needsYouHeader()
+  listClock = []
+  clockReads = listClock
   replaceNeedsYouBody(host, header)
   if (!entries.length) {
     // A demoted stale item is, by definition, not something that needs you.
@@ -8811,6 +8917,7 @@ function renderNeedsYou(g, boardsInView, nowMs) {
   // count is computed from (render()'s `g.notes`). It used to read the GLOBAL
   // lastData.g.notes, so the chip and the badge disagreed under any rail filter.
   renderNeedsYouExtras(host, g.notes.flatMap((gr) => gr.items))
+  clockReads = null
   // Badges and editor sizing change the footer's scroll range. Restore against
   // their final geometry, otherwise the browser clamps a valid saved offset early.
   const restoreQueueView = () => {
@@ -9102,7 +9209,7 @@ function laterSectionEl(entries, opts, nowMs) {
   title.textContent = `Later · ${entries.length}`
   const breakdown = document.createElement('span')
   breakdown.className = 'later-breakdown'
-  breakdown.textContent = laterBreakdown(entries, nowMs)
+  breakdown.textContent = clockRead((now) => laterBreakdown(entries, now), nowMs)
   summary.append(title, ' ', breakdown)
   section.appendChild(summary)
   for (const entry of entries) section.appendChild(needsRowEl(rowModel(entry, opts), entry, nowMs))
@@ -9125,6 +9232,29 @@ function staleFoldEl(entries, opts, nowMs) {
   fold.appendChild(summary)
   for (const e of entries) fold.appendChild(needsRowEl(rowModel(e, opts), e, nowMs))
   return fold
+}
+
+// A row the list kept (#747) shows the clock as a rebuild would: its chip and when it was asked.
+// Only what changed is written, so a kept row with nothing new to say is not touched.
+function ageRowInPlace(el, nowMs) {
+  const m = rowBuilds.get(el)?.m
+  if (!m) return
+  const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value) }
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text }
+  const chip = urgencyChip(m, nowMs)
+  setAttr(el, 'aria-label', `${m.title}. ${m.ownerLabel}. ${chip.text}.`)
+  const chipEl = el.querySelector(':scope > .nrow-l1 > .nrow-meta > .chip')
+  if (chipEl?.lastChild) {
+    setAttr(chipEl, 'class', `chip chip-${chip.tone}${chip.rest ? ' chip-rest' : ''}`)
+    setText(chipEl.lastChild, ` ${chip.text}`)
+  }
+  const asked = askTimeModel(m.askedAt, nowMs)
+  const time = el.querySelector(':scope > .nrow-l1 > .nrow-meta > .nrow-asked')
+  if (asked && time) {
+    setText(time, asked.short)
+    setAttr(time, 'title', asked.text)
+    setAttr(time, 'aria-label', asked.accessibleLabel)
+  }
 }
 
 function needsRowEl(m, entry, nowMs) {
@@ -9184,7 +9314,7 @@ function needsRowEl(m, entry, nowMs) {
         ${askedBit}
         ${sessionBit}
         <span class="chip chip-${chip.tone}${chip.rest ? ' chip-rest' : ''}"><span aria-hidden="true">${livenessGlyph(m.liveness).glyph}</span> ${esc(chip.text)}</span>
-        <span class="nrow-src">${sourceChipsHtml(linkIndex, sourceIdentity, nowMs, sourceOptions(sourceAction, sourceIdentity))}</span>
+        <span class="nrow-src">${clockRead((now) => sourceChipsHtml(linkIndex, sourceIdentity, now, sourceOptions(sourceAction, sourceIdentity)), nowMs)}</span>
         <span class="nrow-star"></span>
         ${wakeBit}
         ${dismissBit}
@@ -13809,10 +13939,11 @@ function renderAgents(host, s, canInstall) {
   paintAgents(s.agents)
 }
 
-function agentsHint(text) {
+function agentsHint(text, guide = null) {
   const p = document.createElement('p')
   p.className = 'setup-hint'
   p.textContent = text
+  if (guide) p.append(' ', guideLink(document, guide))
   agentsBlock.actions.appendChild(p)
 }
 
@@ -13831,6 +13962,7 @@ function agentLine(host, label, mark) {
     state.setAttribute('aria-label', 'set up')
   } else {
     state.textContent = mark.text
+    if (mark.guide) state.append(' ', guideLink(document, mark.guide))
   }
   item.append(name, ' ', state)
   return item
@@ -13871,7 +14003,7 @@ function paintAgents(agents) {
   } else if (canRun) {
     const both = setUp.every((h) => hostLine(h, agents[h], current).kind !== 'none')
     const run = btn(both ? 'Set up again' : 'Set up agents', () => setUpAgents(setUp, run))
-    run.className = 'agents-setup-btn'
+    run.className = 'agents-setup-btn secondary-btn'
     run.disabled = block.running
     block.actions.appendChild(run)
   } else {
@@ -13885,7 +14017,7 @@ function paintAgents(agents) {
   // leave that line without a next step (#278).
   const hooks = hooksNextStep(agents, canRun)
   if (hooks) {
-    agentsHint(hooks.text)
+    agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
   }
 }
@@ -14131,6 +14263,7 @@ function paintRuntimes(runtimes) {
     block.actions.appendChild(run)
   }
   block.note.textContent = note ?? ''
+  if (note?.includes(RELEASED_ONLY)) block.note.append(' ', guideLink(document, 'agents'))
   block.note.hidden = !note
 }
 
@@ -14181,24 +14314,6 @@ async function refreshSetupAvailability() {
   if (agentsBlock) agentsBlock.canInstall = true
   if (runtimesBlock) runtimesBlock.canInstall = true
   await refreshAgents()
-}
-
-// The guide's section on setting up by hand, opened through the app's own web-link opener
-// (public/link-open.js), so the person's Settings → Opening files choice holds.
-const SET_UP_BY_HAND = 'https://github.com/shariqh/agent-inbox/blob/main/docs/INSTALL.md#manual-mcp-registration'
-
-function renderSetUpByHand(host) {
-  const line = document.createElement('p')
-  line.className = 'settings-link-line'
-  const link = document.createElement('a')
-  link.className = 'settings-link'
-  link.href = SET_UP_BY_HAND
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  link.dataset.linkKind = 'web'
-  link.textContent = 'Set up by hand'
-  line.append(link)
-  host.appendChild(line)
 }
 
 // General and Inbox (Settings in groups): a row is a label and a control, as the drawings show.
@@ -14720,13 +14835,13 @@ function renderBuildLine(host, s) {
 // Settings in groups: the list on the left and one group's rows on the right
 // (public/settings-groups.js). /api/setup is fetched once, not on the poll.
 const SETTINGS_GROUPS = [
-  { id: 'general', label: 'General' },
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'drive', label: 'Google Drive' },
-  { id: 'files', label: 'Opening files' },
-  { id: 'macs', label: 'Macs' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'updates', label: 'Updates' },
+  { id: 'general', label: 'General', guide: 'general' },
+  { id: 'inbox', label: 'Inbox', guide: 'inbox' },
+  { id: 'drive', label: 'Google Drive', guide: 'google-drive' },
+  { id: 'files', label: 'Opening files', guide: 'opening-files' },
+  { id: 'macs', label: 'Macs', guide: 'macs' },
+  { id: 'agents', label: 'Agents', guide: 'agents' },
+  { id: 'updates', label: 'Updates', guide: 'updates' },
 ]
 // What the other Mac's page sets, until slice 2: its look and its Google Drive
 const HUB_SETTINGS_GROUPS = new Set(['general', 'inbox', 'drive'])
@@ -14830,13 +14945,12 @@ async function renderSetup() {
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
   renderConnectSettings(pane('macs'), { projects: ownProjects })
   renderRelaySettings(pane('macs'))
-  // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
+  // Agents: the status and its one button, the sessions switch, then old runtimes
   const agentsHost = document.createElement('div')
   const runtimesHost = document.createElement('div')
   pane('agents').append(agentsHost)
   renderLaunchSettings(pane('agents'), { onChange: (state) => launchUi?.setState(state) })
   pane('agents').append(runtimesHost)
-  renderSetUpByHand(pane('agents'))
   renderUpdateSettings(pane('updates'))
   try {
     const s = await (await fetch('/api/setup')).json()
@@ -14908,6 +15022,7 @@ initViewPreferences()
 initGear()
 initSessionsIndicator()
 initLaunches()
+guideSheet = installGuideSheet({ documentRef: document, pages: GUIDE_PAGES })
 renderSetup()
 // The LAST two lines that may ever call the gated load() directly: the boot paint
 // and the poll itself. Every other caller is a human action and goes through

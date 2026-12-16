@@ -255,7 +255,7 @@ describe('release mode (issue #74) — truthful Setup API + conditional renderin
     await settle()
     expect(document.body.textContent).not.toContain('has not been installed yet')
     noCommands(dir, payloadDir)
-    expect([...document.querySelectorAll<HTMLAnchorElement>('#settings-group-agents a')].map((a) => a.textContent)).toEqual(['Set up by hand'])
+    expect(document.querySelectorAll('#settings-group-agents a')).toHaveLength(0)
   })
 
   it('never renders an unverifiable runtime-source path — a payload with no manifest', async () => {

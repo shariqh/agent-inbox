@@ -45,6 +45,7 @@ const { registerLaunchIpc } = require('./launch-ipc.cjs')
 const { createMeshBridge, registerMeshIpc } = require('./mesh-process.cjs')
 const { createChatResume, registerChatResumeIpc } = require('./chat-resume.cjs')
 const { createRemoteConnect } = require('./remote-connect.cjs')
+const { helpMenuTemplate, viewMenuTemplate } = require('./help-menu.cjs')
 const { CONNECT_CHANNELS, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')
 const { createDeskOpen, deskConfirmation } = require('./desk-open.cjs')
 const { createHubUpdate } = require('./hub-update.cjs')
@@ -1660,6 +1661,13 @@ function createWindow() {
 
 nativeTheme.on('updated', () => syncThemeChrome())
 
+// Help items live on This Mac's page too: it comes forward, then the page opens what was chosen
+function showHelp(win, what) {
+  openSettings(hubView, () => {
+    if (!win.isDestroyed()) win.webContents.send('agent-inbox:open-help', what)
+  })
+}
+
 // Settings…, from the menu or from the shortcut pressed in the hub view (#617). Settings is on This
 // Mac's page, so it comes forward first. The page hears whether the hub was on top: then it opens
 // Settings instead of toggling them, and shows the hub again when they are closed.
@@ -1688,22 +1696,13 @@ function installApplicationMenu(win) {
   // #617 PR 3b: This Mac and <the hub's label>, a radio pair, only while a hub exists; PR 3c: and only
   // while it may be shown (this window's page is the owned one, which draws the strip)
   const hubItems = hubMenuItems({ connection: hubView?.canShow() ? remoteConnect?.connection() : null, showing: hubView?.current() ?? null, show: (id) => hubView?.show(id, true) })
-  const viewMenu = hubItems.length === 0
-    ? { role: 'viewMenu' }
-    : {
-        label: 'View',
-        submenu: [
-          ...hubItems,
-          { type: 'separator' },
-          { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' },
-          { type: 'separator' },
-          // the roles' own work, then the hub view laid out at the local page's new zoom (#617 PR 3c)
-          ...zoomMenuItems({ focused: () => webContents.getFocusedWebContents() ?? win.webContents, after: () => hubView?.layout() }),
-          { type: 'separator' },
-          { role: 'togglefullscreen' },
-        ],
-      }
-  const standardMenus = [{ role: 'editMenu' }, viewMenu, { role: 'windowMenu' }]
+  // the roles' own zoom, then the hub view laid out at the local page's new zoom (#617 PR 3c)
+  const viewMenu = viewMenuTemplate({
+    developer: !app.isPackaged,
+    hubItems,
+    zoomItems: hubItems.length === 0 ? null : zoomMenuItems({ focused: () => webContents.getFocusedWebContents() ?? win.webContents, after: () => hubView?.layout() }),
+  })
+  const standardMenus = [{ role: 'editMenu' }, viewMenu, { role: 'windowMenu' }, helpMenuTemplate((what) => showHelp(win, what))]
   const template = process.platform === 'darwin'
     ? [{
         label: app.name,

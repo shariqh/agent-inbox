@@ -8,6 +8,9 @@
 // script decides again under the setup lock, and also keeps a runtime that a
 // running process uses.
 
+/** The note when this build cannot remove old runtimes; the Agents guide page says what to do instead. */
+export const RELEASED_ONLY = 'Only the released app removes old runtimes.'
+
 /** A size as Settings says it: 171 MB, 850 KB. */
 export function formatBytes(bytes) {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return ''
@@ -69,7 +72,7 @@ export function runtimesNote(runtimes, canRun) {
   }
   if (!entriesOf(runtimes).some((e) => e.status === 'unused')) return join(null)
   if (runtimes.removable !== true) {
-    return join('Only the released app removes old runtimes; docs/INSTALL.md says how to from a terminal.')
+    return join(RELEASED_ONLY)
   }
   return join(canRun ? null : 'Remove them in the Agent Inbox app.')
 }

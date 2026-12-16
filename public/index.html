@@ -87,7 +87,10 @@ FORM: Dark-first Live Operations Desk with a complete light counterpart and stru
       <header id="topbar">
         <div class="page-heading">
           <span class="page-kicker" id="pageKicker" hidden></span>
-          <h1 id="pageTitle">Home</h1>
+          <div class="page-title-row">
+            <h1 id="pageTitle">Home</h1>
+            <button type="button" id="cardsGuide" class="guide-button" data-guide="agent-cards" aria-label="Guide: Agent cards" hidden>?</button>
+          </div>
         </div>
         <div class="floating-search" role="search" aria-label="Workspace search">
           <svg class="floating-search-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -162,6 +165,17 @@ FORM: Dark-first Live Operations Desk with a complete light counterpart and stru
       </main>
     </div>
   </div>
+  <aside id="guideSheet" class="guide-sheet" aria-labelledby="guideSheetTitle" hidden>
+    <div class="guide-sheet-head">
+      <h2 id="guideSheetTitle"></h2>
+      <button type="button" class="guide-link guide-all" hidden>All guides</button>
+      <button type="button" class="guide-close" aria-label="Close">×</button>
+    </div>
+    <div class="guide-scroll">
+      <p class="guide-lead"></p>
+      <div class="guide-body"></div>
+    </div>
+  </aside>
   <div id="lightbox" hidden>
     <div class="lb-backdrop"></div>
     <div class="lb-panel" role="dialog" aria-modal="true" aria-label="Review queue" tabindex="-1">

@@ -119,7 +119,8 @@ export function reconcileOpenRow(openId, renderedIds) {
 // minutes or longer, so a 30 s clock keeps each one within half a minute.
 const CLOCK_REPAINT_MS = 30_000
 
-function sameInputs(a, b) {
+/** Whether two frames' inputs are the same values, compared by identity. */
+export function sameInputs(a, b) {
   return a.length === b.length && a.every((value, index) => Object.is(value, b[index]))
 }
 

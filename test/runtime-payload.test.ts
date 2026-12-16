@@ -2054,6 +2054,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'claude-code.md'), '# fixture claude instructions\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'copilot-cli.md'), '# fixture copilot instructions\n')
   writeFileSync(join(repoRoot, 'docs', 'instructions', 'opencode.md'), '# fixture opencode instructions\n')
+  mkdirSync(join(repoRoot, 'docs', 'skills', 'agent-inbox', 'references'), { recursive: true })
+  for (const file of ['SKILL.md', 'references/claude-code.md', 'references/copilot-cli.md', 'references/opencode.md']) {
+    writeFileSync(join(repoRoot, 'docs', 'skills', 'agent-inbox', file), `# fixture skill file ${file}\n`)
+  }
 
   // #694: packages/mesh, the separate package whose runners meshctl starts from the
   // runtime: one production dependency (with typings and a README to prune), one
@@ -2180,6 +2184,7 @@ describe.skipIf(!REAL_NODE_ROOT || !['darwin', 'linux'].includes(process.platfor
         expect(paths).toContain('docs/reporting-snippet.md')
         expect(paths).toContain('docs/instructions/claude-code.md')
         expect(paths).toContain('docs/instructions/opencode.md')
+        expect(paths).toContain('docs/skills/agent-inbox/SKILL.md')
 
         // #694: packages/mesh ships where meshctl looks for it (<runtime>/packages/mesh/dist),
         // with exactly its lockfile's production graph, pruned like the runtime's own, and

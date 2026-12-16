@@ -477,7 +477,7 @@ describe('action lifecycle storage', () => {
       next_after: 'Review replies and schedule interviews.',
       options: [],
     })
-    expect(advanced).toEqual({ ok: true, action_version: 2, revision: row.revision + 1 })
+    expect(advanced).toEqual({ ok: true, action_version: 2, revision: row.revision + 1, board_version: getBoard(db, 'p', 'Launch')!.revision })
 
     board = getBoard(db, 'p', 'Launch')!
     row = board.rows[0]!
@@ -894,7 +894,7 @@ describe('action lifecycle storage', () => {
         next_step: 'Confirm the store listing.',
         action_owner: 'task',
         impact: 'Required before release.',
-      })).toEqual({ ok: true, action_version: upload!.action_version + 1, revision: upload!.revision + 1 })
+      })).toEqual({ ok: true, action_version: upload!.action_version + 1, revision: upload!.revision + 1, board_version: board().revision })
       expect(labels()).toEqual(['Build', 'Deploy', 'Upload'])
     })
   })

@@ -91,6 +91,13 @@ describe('the Today ribbon (#305)', () => {
     expect(alpha.querySelector('.dash-ribbon-mark.outcome')?.getAttribute('title')).toMatch(/^Landed: Alpha release · /)
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
     expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
+    // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
+    const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
+    expect(marks.length).toBeGreaterThan(0)
+    for (const mark of marks) {
+      expect(mark.style.left).toBe('')
+      expect(mark.style.getPropertyValue('--at')).toMatch(/^\d+(\.\d+)?%$/)
+    }
   })
 
   it('keeps the range menu, its value and its focus across polls, a changed ribbon and a history error', async () => {
@@ -140,7 +147,7 @@ describe('the Today ribbon (#305)', () => {
     expect(track.firstElementChild).toBe(bar)
   })
 
-  // #305 review: a live bar grows with the clock; its node and tooltip stay.
+  // #305 review: a live bar grows with the clock; its node and data stay.
   it('moves a live bar in place across ticks instead of rewriting its track', async () => {
     const d = open()
     vi.setSystemTime(T0 - 10 * MIN)
@@ -150,6 +157,7 @@ describe('the Today ribbon (#305)', () => {
     const track = document.querySelector<HTMLElement>('.dash-ribbon-track')!
     const bar = track.querySelector<HTMLElement>('.dash-ribbon-bar.live')!
     const before = bar.getAttribute('style')
+    const endedBefore = bar.dataset.to
     const writes = vi.spyOn(Element.prototype, 'innerHTML', 'set')
     for (let tick = 0; tick < 4; tick += 1) {
       advanceClock(5 * MIN)
@@ -159,7 +167,9 @@ describe('the Today ribbon (#305)', () => {
     expect(writes.mock.contexts.filter((el) => el === track)).toEqual([])
     expect(track.querySelector('.dash-ribbon-bar.live')).toBe(bar)
     expect(bar.getAttribute('style')).not.toBe(before)
-    expect(bar.getAttribute('title')).toMatch(/–now \(working\)$/)
+    expect(bar.dataset.live).toBe('1')
+    expect(bar.dataset.to).not.toBe(endedBefore)
+    expect(bar.hasAttribute('title')).toBe(false)
   })
 
   it('draws no marker before what the page proves complete, and says so (#184)', async () => {

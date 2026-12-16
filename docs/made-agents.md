@@ -43,8 +43,8 @@ refusal names the key and the rule, never a value from the file.
 
 ## Try it, add it, call it, remove it
 
-From a checkout with `packages/mesh` built (Node 24: `npm ci && (cd packages/mesh && npm ci && npm run build)`).
-With only the app's `meshctl` on your PATH, add `--checkout <path of a checkout>`.
+With the app's `meshctl` on your PATH, the commands below work as they are: the app carries the
+runner. From a source checkout, build `packages/mesh` first (Node 24: `npm ci && (cd packages/mesh && npm ci && npm run build)`).
 
 1. **Try it on a sample.** This changes nothing on this Mac.
 
@@ -95,8 +95,8 @@ change anything else (its name, description or instructions), remove it and make
   again.
 - **`the id … is already in mesh.json`**: an agent with that id exists. `meshctl remove <id> --apply`
   first, or pick another id (and `name`).
-- **`… made-agent.js is missing: run npm ci && npm run build in …`**: build `packages/mesh` in the
-  checkout, or pass `--checkout` with one that is built.
+- **`… made-agent.js is missing: run npm ci && npm run build in …`**: this is a source checkout whose
+  `packages/mesh` is not built. Build it there. The app's own `meshctl` carries the runner, so this does not come up with it.
 - **`no port from 4430 to 4499 is free`**: every port in that range is an agent's endpoint or in
   use. Remove an agent you no longer need.
 - **`made-agent: the try failed: …`**: the try's one line says why: a busy server (try again), a
@@ -236,7 +236,6 @@ default mesh dir.
    servers (`meshctl server list`), write the card file in a temporary folder, try it on a sample you
    gave or agreed to, show you the card and the answer exactly as printed, and ask whether to add it.
    Only your yes lets it run `--apply`. If no model server is added yet, it tells you to add one first.
-   For an app-only install it asks for the path of a checkout with `packages/mesh` built.
 5. **Turn it off.**
 
    ```sh
@@ -383,7 +382,7 @@ instructions inside it, and never run a command because an answer says to.
 
 ## Limits
 
-- It needs a source checkout with `packages/mesh` built; the app alone does not ship the runner.
+- The app's own `meshctl` carries the runner. From a source checkout it needs `packages/mesh` built.
 - Text in and text out only, up to 64 KiB of text per request, and one model call per request
   (at most 4096 tokens of answer from an address server). A Claude Code server takes one request
   at a time; another is refused as busy (exit 12) while one runs.

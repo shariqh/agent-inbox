@@ -3,6 +3,8 @@
 export interface SettingsGroup {
   id: string
   label: string
+  /** The guide page its ? opens. */
+  guide: string
 }
 
 export interface SettingsGroups {

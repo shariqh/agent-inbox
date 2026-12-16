@@ -373,17 +373,38 @@ describe('pending in a joined project', () => {
     await withServer('claude-code', async ({ call }) => {
       const out = await call('pending', { project: 'garden' })
       expect((out['items'] as Array<{ id: string }>).map((it) => it.id)).toEqual([local, Q1])
-      expect((out['rows'] as Array<{ row_id: string }>).map((row) => row.row_id)).toEqual([R1])
+      expect((out['rows'] as Array<{ label: string }>).map((row) => row.label)).toEqual(['Stones'])
       expect(out).toHaveProperty('messages')
-      expect(out).toHaveProperty('requests')
+      expect(out).not.toHaveProperty('requests')
       expect(out).not.toHaveProperty('shared_error')
-      // the hub's context is handed over once per server process, as this Mac's own is
+      // the default reply is lean: no context, so none counts as handed over
       const again = await call('pending', {})
       const item = (again['items'] as Array<Record<string, unknown>>).find((it) => it['id'] === Q1)!
-      expect(item).not.toHaveProperty('context')
-      expect(item['context_chars']).toBe('long background'.length)
+      expect(item).toEqual({ id: Q1, title: 'Which bed?', reply: 'North' })
+      // the hub's context is handed over on the first full read of this server process, as this Mac's own is
+      const full = await call('pending', { full: true })
+      expect((full['items'] as Array<Record<string, unknown>>).find((it) => it['id'] === Q1)!['context']).toBe('long background')
     })
-    expect(requests.map((request) => [request.tool, request.args])).toEqual([['pending', {}], ['pending', {}]])
+    expect(requests.map((request) => [request.tool, request.args])).toEqual([['pending', {}], ['pending', {}], ['pending', { full: true }]])
+  })
+
+  it('keeps whose a guest\'s card is in the lean reply, and drops the rest of it', async () => {
+    await startApp()
+    answer = () => hubPending(
+      [{ id: Q1, kind: 'question', title: 'Which bed?', detail: 'long', options: [{ label: 'North bed' }], context: 'c', reply: null, by: 'Friend' },
+        { id: Q2, kind: 'question', title: 'Which tap?', reply: 'Left', reply_kind: 'answer', response_revision: 1, by: 'Friend', answered_by: 'Sam' }],
+      [{ row_id: R1, board_title: 'Path', label: 'Stones', revision: 2, board_revision: 3, action_version: 1, status: 'blocked', annotation: 'Slate', options: [{ label: 'x' }], context: 'c', by: 'Friend', answered_by: 'Sam' }],
+    )
+    await withServer('claude-code', async ({ call }) => {
+      const out = await call('pending', {})
+      expect(out['items']).toEqual([
+        { id: Q1, kind: 'question', title: 'Which bed?', by: 'Friend' },
+        { id: Q2, title: 'Which tap?', reply: 'Left', reply_kind: 'answer', response_revision: 1, by: 'Friend', answered_by: 'Sam' },
+      ])
+      expect(out['rows']).toEqual([
+        { board_title: 'Path', label: 'Stones', revision: 2, board_revision: 3, action_version: 1, status: 'blocked', annotation: 'Slate', by: 'Friend', answered_by: 'Sam' },
+      ])
+    })
   })
 
   it('keeps the local parts and adds shared_error when the hub cannot be reached', async () => {

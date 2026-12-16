@@ -8,13 +8,12 @@ Guidance for Claude Code (and any coding agent) working in this repo.
 stdio **MCP server** lets agents `flag` open questions and non-blocking notes and maintain
 **tracking boards** (titled status tables); everything lands in one SQLite hub
 (`~/.agent-inbox/inbox.db`); a local **Hono viewer** renders the cross-project inbox and
-boards. No LLM/model calls anywhere — this is dumb infra (store + viewer + thin MCP
-server). See `README.md` for the full picture and
+boards. No LLM/model calls anywhere: dumb infra. See `README.md` for the full picture and
 `docs/superpowers/specs/` for the design docs.
 
 MCP tools: `flag`, `pending`, `answer`, `resolve`, `register`, `whoami` (items/scope),
 `board_upsert`, `board_row`, `board_advance`, `board_get`, `board_archive` (boards), `ack_message`
-(session messages, #411), `request` (asked work, #612) and `status` (live presence) — all in `src/mcp.ts`.
+(session messages, #411), `request` (asked work, #612), `guide` (in-app guide pages, read-only) and `status` (live presence) — all in `src/mcp.ts`.
 
 ## Commands
 
@@ -162,5 +161,5 @@ Release history: `CHANGELOG.md`. Open backlog (each item has a GitHub issue):
 - Node 26 default → `better-sqlite3` fails to load; use Node 24.
 - Register the MCP server with the absolute Node 24 path, not bare `node`.
 - New MCP-server registration is picked up only on a **fresh** CLI session.
-- The **reporting snippet** (`docs/reporting-snippet.md`) is what makes agents flag at all —
-  code shipping ≠ agents using it; the snippet must be in the user's global instructions.
+- The **reporting snippet** (`docs/reporting-snippet.md`) is the always-loaded core
+  that makes agents flag; the how-to is the `agent-inbox` skill (`docs/skills/agent-inbox/`).

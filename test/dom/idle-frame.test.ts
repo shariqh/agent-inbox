@@ -127,24 +127,28 @@ describe('an idle tick (#298)', () => {
 
   it('repaints when what a session card shows changed, and not for the liveness heartbeat', async () => {
     const d = open()
-    const id = insertItem(d, { ...AGENT, kind: 'question', title: 'Live changes' })
+    upsertBoard(d, { ...AGENT, title: 'Plan', rows: [{ label: 'Step', status: 'tracked' }] })
     upsertActivity(d, { ...AGENT, session: 'worker', doing: 'Building the idle frame' })
     recordActivityCall(d, 'worker')
     await bootApp(d)
-    await showInbox()
+    // Home's list of asks keeps its nodes through a claim (#747); an open Plans
+    // tab is rebuilt by every painted frame, so it shows whether one painted.
+    click(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
     await pollTick()
-    const before = row(id)!
+    const plan = () => document.querySelector('#boards .board')
+    const before = plan()
+    expect(before).not.toBeNull()
     // The five-minute heartbeat moves only `updated_at`, which nothing shows.
     advanceClock()
     touchActivity(d, 'worker')
     await pollTick()
-    expect(row(id), 'a heartbeat repainted an unchanged frame').toBe(before)
+    expect(plan(), 'a heartbeat repainted an unchanged frame').toBe(before)
     // A new claim changes only /api/activity, which is never a 304.
     upsertActivity(d, { ...AGENT, session: 'worker', doing: 'Reviewing the idle frame' })
     await pollTick()
-    expect(row(id)).not.toBe(before)
-    click(document.querySelector('.tab[data-tab="dashboard"]'))
-    await settle()
+    expect(plan()).not.toBe(before)
+    await showInbox()
     expect(document.querySelector('[data-session-card="session:worker"] .sc-doing')?.textContent).toBe('Reviewing the idle frame')
   })
 

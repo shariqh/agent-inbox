@@ -6,6 +6,8 @@ claude: removed existing agent-inbox MCP registration
 copilot: removed existing agent-inbox MCP registration
 backed up → <HOME>/.claude/CLAUDE.md.bak.<TS>.<PID>
 backed up → <HOME>/.copilot/copilot-instructions.md.bak.<TS>.<PID>
+claude: removed skill <HOME>/.claude/skills/agent-inbox
+copilot: removed skill <HOME>/.copilot/skills/agent-inbox
 Start a fresh agent session to load MCP and instruction changes.
 === host CLI log ===
 claude mcp get agent-inbox
@@ -24,3 +26,7 @@ Keep this too.
 {"mcpServers":{}}
 === ~/.copilot/mcp-config.json ===
 {"mcpServers":{}}
+=== ~/.claude/skills/agent-inbox/ ===
+(absent)
+=== ~/.copilot/skills/agent-inbox/ ===
+(absent)

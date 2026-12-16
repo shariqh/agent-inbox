@@ -1,12 +1,13 @@
 // #693 release 1: the two routes that count tokens, GET /api/chats?usage=1 and GET /api/usage, and the plain
 // GET /api/chats, which Resume and the launch controller also read and which never counts.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createChatIndex } from '../src/chat-index.js'
+import type { ChatIndex } from '../src/chat-index.js'
 import { createChatUsage } from '../src/chat-usage.js'
 import type { ChatUsageCounter } from '../src/chat-usage.js'
 import { openDb } from '../src/store.js'
@@ -14,7 +15,10 @@ import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
-afterEach(() => removeScratchDirs())
+afterEach(() => {
+  vi.useRealTimers()
+  removeScratchDirs()
+})
 
 const A = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
 const C = '2a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
@@ -98,7 +102,7 @@ describe('the usage routes (#693)', () => {
       req.end()
     })
     try {
-      for (const path of ['/api/usage', '/api/chats?usage=1']) {
+      for (const path of ['/api/usage', '/api/usage?range=24h', '/api/chats?usage=1']) {
         for (const headers of <Array<Record<string, string>>>[
           { host: `inbox.attacker.example:${port}` },
           { host: `127.0.0.1:${port}`, origin: 'https://attacker.example', 'sec-fetch-site': 'cross-site' },
@@ -121,6 +125,7 @@ describe('the usage routes (#693)', () => {
       summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0, readAt: null }),
       work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
       counts: () => { throw new Error('not used') },
+      timeline: () => { throw new Error('not used') },
     }
     const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
       agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage: stuck,
@@ -130,5 +135,138 @@ describe('the usage routes (#693)', () => {
     expect(body.chats.find((c) => c['tool'] === 'claude')!['usage']).toEqual({ state: 'counting' })
     expect((await (await app.request('/api/usage')).json() as Record<string, any>)['claude']).toMatchObject({ counting: true })
     expect(performance.now() - t0).toBeLessThan(5000)
+  })
+})
+
+describe("the timeline on /api/usage (#693, Home's card)", () => {
+  it('adds a timeline for each range, with its bucket size and count', async () => {
+    const { app } = rig()
+    for (const [range, bucketMs, count] of [['24h', 300_000, 288], ['7d', 1_800_000, 336], ['30d', 7_200_000, 360]] as const) {
+      const res = await app.request(`/api/usage?range=${range}`)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      const body = await res.json() as Record<string, any>
+      const t = body['timeline']
+      expect(t.bucketMs).toBe(bucketMs)
+      expect(t.projects.garden.in.length).toBe(count)
+      expect(t.projects.garden.out.length).toBe(count)
+      const span = { '24h': 86_400_000, '7d': 604_800_000, '30d': 2_592_000_000 }[range]
+      expect(Math.abs(t.startMs + span - Date.now())).toBeLessThan(1000)
+    }
+  })
+
+  it('lays the window on whole seconds, so a record keeps the bucket its millisecond belongs to (now 123 ms past a second)', async () => {
+    const T0 = Date.UTC(2026, 11, 15, 12, 0, 0) + 123
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(T0)
+    const { app, h } = rig()
+    const B = 300_000
+    const unaligned = T0 - 86_400_000
+    const aligned = Math.ceil(T0 / 1000) * 1000 - 86_400_000
+    // a record 400 ms after a bucket edge of the window as asked from now, and of the window on whole seconds
+    const at = [unaligned + 100 * B + 400, aligned + 100 * B + 400, aligned + 200 * B - 1, aligned + 86_400_000 - 1, aligned + 86_400_000]
+    const tokens = [1_000_000, 2_000_000, 4_000_000, 8_000_000, 16_000_000]
+    put(join(h, '.claude', 'projects', '-garden', '3a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl'),
+      JSON.stringify({ type: 'user', cwd: join(h, 'garden'), entrypoint: 'cli', timestamp: new Date(T0).toISOString(), message: { role: 'user', content: 'x' } }) + '\n' +
+      at.map((ms, i) => asst(`msg_E${i}`, [tokens[i]!, 0, 0, 1], new Date(ms).toISOString())).join(''))
+    const t = (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+    expect(t.startMs % 1000).toBe(0)
+    expect(t.projects.garden.in).toHaveLength(288)
+    const want = new Array<number>(288).fill(0)
+    for (const [ms, n] of [[T0, 5073], ...at.slice(0, 4).map((ms, i) => [ms, tokens[i]!] as const)] as Array<readonly [number, number]>) want[Math.floor((ms - t.startMs) / B)]! += n
+    expect(t.projects.garden.in).toEqual(want)
+    // the record on the window's end is outside it, as with milliseconds
+    expect(t.total.in).toBe(5073 + tokens.slice(0, 4).reduce((a, b) => a + b, 0))
+  })
+
+  it("puts the garden chat's tokens under garden, and nothing for the Copilot chat", async () => {
+    const { app } = rig()
+    const t = (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+    expect(t.total).toEqual({ in: 5073, out: 165 })
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
+    expect(sum(t.projects.garden.in)).toBe(5073)
+    expect(sum(t.projects.garden.out)).toBe(165)
+    const all = await (await app.request('/api/chats?all=1')).json() as { chats: Array<Record<string, any>> }
+    const claude = all.chats.filter((c) => c['tool'] === 'claude').map((c) => c['project'])
+    expect(claude).toEqual(['garden'])
+    expect(Object.keys(t.projects)).toEqual(claude)
+  })
+
+  it('answers 400 for any other range, before anything is counted', async () => {
+    const { app, passes } = rig()
+    for (const range of ['1d', '', '24H', '__proto__']) {
+      const res = await app.request(`/api/usage?range=${range}`)
+      expect(res.status, range).toBe(400)
+      expect(await res.json()).toEqual({ ok: false, error: 'expected ?range=24h, 7d or 30d' })
+    }
+    expect(passes()).toBe(0)
+  })
+
+  it('answers not counted when the counter never answers a timeline, within the wait', async () => {
+    const h = scratchDir('usage-routes-')
+    const stuck: ChatUsageCounter = {
+      pass: () => Promise.resolve({ files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }),
+      chat: () => null,
+      summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, readAt: null }),
+      work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
+      counts: () => { throw new Error('not used') },
+      timeline: () => new Promise(() => {}),
+    }
+    const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+      agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage: stuck, usageTimelineWaitMs: 200,
+    })
+    const t0 = performance.now()
+    const res = await app.request('/api/usage?range=7d')
+    expect(res.status).toBe(200)
+    const body = await res.json() as Record<string, any>
+    expect(body['timeline']).toMatchObject({ bucketMs: 1_800_000, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false })
+    expect(body['timeline'].uncounted).toBeGreaterThanOrEqual(1)
+    expect(Math.abs(body['timeline'].startMs + 604_800_000 - Date.now())).toBeLessThan(5000)
+    expect(body['claude']).toBeDefined()
+    expect(performance.now() - t0).toBeLessThan(3000)
+  })
+
+  describe('the chat index behind the timeline', () => {
+    const counted = () => {
+      const base = rig()
+      let reads = 0
+      const real = createChatIndex({ home: base.h })
+      const index: ChatIndex = { ...real, read: () => { reads++; return real.read() } }
+      const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+        agentHome: base.h, setupInfoPath: join(base.h, 'none.json'), chatIndex: index, chatUsage: base.counter,
+      })
+      return { ...base, app, reads: () => reads }
+    }
+    const timeline = async (app: ReturnType<typeof counted>['app']) => (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+
+    it('scans the chat index once for two polls in a row', async () => {
+      const { app, reads } = counted()
+      const first = await timeline(app)
+      const second = await timeline(app)
+      expect(reads()).toBe(1)
+      expect(second.projects).toEqual(first.projects)
+      expect(Object.keys(first.projects)).toEqual(['garden'])
+    })
+
+    it('scans again when a chat folder gains a transcript, and the new chat has its project', async () => {
+      const { app, reads, h } = counted()
+      await timeline(app)
+      const kitchen = join(h, 'kitchen')
+      mkdirSync(kitchen)
+      const dir = join(h, '.claude', 'projects', '-garden')
+      put(join(dir, '3a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl'),
+        JSON.stringify({ type: 'user', cwd: kitchen, entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: 'x' } }) + '\n' +
+        asst('msg_K', [7, 0, 0, 3]))
+      const later = new Date(Date.now() + 10_000)
+      utimesSync(dir, later, later)
+      const t = await timeline(app)
+      expect(reads()).toBe(2)
+      expect(t.projects.kitchen.in.reduce((a: number, b: number) => a + b, 0)).toBe(7)
+    })
+  })
+
+  it('keeps the reply without range exactly as it was', async () => {
+    const { app } = rig()
+    const body = await (await app.request('/api/usage')).json() as Record<string, unknown>
+    expect(Object.keys(body).sort()).toEqual(['claude', 'models'])
   })
 })

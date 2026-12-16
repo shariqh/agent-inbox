@@ -225,7 +225,13 @@ function createAttentionWatch(options) {
       if (stopped) return OK
       const at = now()
       const items = g.needsYou.flatMap((gr) => gr.items)
-      const { newTargets, reminders } = responseWatch.scan(g, boards, at)
+      // #701: the reader the shared module counts for, and its rule for an approval that is not theirs;
+      // #755: and whose answered asks the reminders are about
+      let reader = OWNER
+      try {
+        reader = viewer() ?? OWNER
+      } catch { /* the owner's reading */ }
+      const { newTargets, reminders } = responseWatch.scan(g, boards, at, reader)
       const dueByKey = new Map([...newTargets, ...reminders].map((target) => [target.key, target]))
       const due = [...dueByKey.values()]
       if (wake && due.length) {
@@ -243,11 +249,6 @@ function createAttentionWatch(options) {
         retainer.show(note)
       }
       const liveSessions = new Set(activity.map((a) => a.session))
-      // #701: the reader the shared module counts for, and its rule for an approval that is not theirs
-      let reader = OWNER
-      try {
-        reader = viewer() ?? OWNER
-      } catch { /* the owner's reading */ }
       const othersApproval = (ask) => typeof isOthersApproval === 'function' && isOthersApproval(reader, ask)
       // THE §7 attention set: the exact same call the viewer's badge, rail, tab count and triage
       // deck all read from (spec §7 / tenet 3). No inline re-derivation, and no local copy of the

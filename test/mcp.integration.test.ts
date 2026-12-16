@@ -12,6 +12,8 @@ import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/s
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { acknowledgeHandoff, chooseSharedProjects, recordSharedCards, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, sendSessionMessage, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
+import { GUIDE_ORDER } from '../scripts/guide-pages.mjs'
+import { GUIDE_INSTRUCTION } from '../src/guide.js'
 import { scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -523,8 +525,10 @@ describe('mcp round-trip', () => {
       const claudePending = await claude.call('pending')
       expect(claudePending.message_watch).toBeUndefined()
       expect((await claude.call('status', { done: true })).message_watch).toBeUndefined()
-      const refused = await claude.client.callTool({ name: 'board_get', arguments: { title: 'Release', watch: true } })
-      expect(refused.isError).toBe(true)
+      // #638: Claude Code is not offered watch, and one it sends anyway is ignored
+      const ignored = await claude.client.callTool({ name: 'board_get', arguments: { title: 'Release', watch: true } })
+      expect(ignored.isError).toBeFalsy()
+      expect(JSON.parse((ignored.content as Array<{ text: string }>)[0]!.text)).not.toHaveProperty('watches')
     } finally {
       db.close()
       await opencode.client.close()
@@ -627,7 +631,7 @@ describe('mcp round-trip', () => {
       ])
       expect((await call('pending', {})).rows).toHaveLength(0)
       const pending = await call('pending', { project: 'original-project' })
-      expect(pending.rows).toEqual([expect.objectContaining({ row_id: row.id, handled_at: expect.any(String) })])
+      expect(pending.rows).toEqual([expect.objectContaining({ label: row.label, handled_at: expect.any(String) })])
       expect((await call('whoami', {})).project).toBe('different-project')
       await call('register', { project: board.project })
       await call('board_row', {
@@ -717,9 +721,12 @@ describe('mcp round-trip', () => {
     const p1 = await c1.callTool({ name: 'pending', arguments: {} })
     const items1 = JSON.parse((p1.content as Array<{ text: string }>)[0]!.text).items
     expect(items1).toHaveLength(1)
-    expect(items1[0].reply).toBeNull()
-    expect(items1[0].options[0].label).toBe('flags')
-    expect(items1[0].context).toMatch(/checkout revamp/)
+    expect(items1[0]).toEqual({ id, kind: 'question', title: 'flags or branch?' })
+    // the whole card is one targeted read away
+    const whole = JSON.parse(((await c1.callTool({ name: 'pending', arguments: { item_id: id } })).content as Array<{ text: string }>)[0]!.text).items[0]
+    expect(whole.reply).toBeNull()
+    expect(whole.options[0].label).toBe('flags')
+    expect(whole.context).toMatch(/checkout revamp/)
 
     // human answers (viewer path)
     const reply = 'Use flags:\n\n1. Canary at 10%\n2. Watch errors\n3. Continue'
@@ -1113,8 +1120,7 @@ describe('mcp round-trip', () => {
     const again = (await call(c1, 'pending', {})).rows
     expect(again).toHaveLength(1)
     expect(again[0].annotation).toBe(annotation)
-    expect(again[0].annotation_seen_at).toBe(row.annotation_seen_at)
-    expect(again[0].annotation_seen_by).toBe('claude-code')
+    expect(again[0]).not.toHaveProperty('annotation_seen_at')
 
     // the status flip IS the acknowledgement, and it is the only thing that stops it
     const activeBoard = getBoard(openDb(dbPath), project, 'rollout')!
@@ -1276,7 +1282,7 @@ describe('mcp round-trip', () => {
   // #37 made a blocked annotated row re-ship on EVERY poll — with its whole
   // context each time. The human's words must keep coming back; the agent's own
   // backstory must not.
-  it('pending hands each context over once per process, then only its size (#42)', async () => {
+  it('the lean poll hands no context and records none; a full read hands it, then item reads only its size (#42)', async () => {
     const dbPath = join(scratchDir('mcp-once-'), 'inbox.db')
     const t = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
     const c1 = new Client({ name: 'claude-code', version: '1.0.0' }); await c1.connect(t)
@@ -1290,20 +1296,22 @@ describe('mcp round-trip', () => {
     const project = listBoards(openDb(dbPath))[0]!.project
     annotateBoardRow(openDb(dbPath), getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!.id, 'merge it')
 
-    const first = await call('pending', {})
-    expect(first.rows[0].context).toBe(ROW_CTX)
-    expect(first.items[0].context).toBe(ITEM_CTX)
-
-    // …and every poll after it: the human's annotation still, the backstory never
+    // every lean poll: the human's annotation, never the backstory or its size
     for (const _ of [1, 2, 3]) {
-      const again = await call('pending', {})
-      expect(again.rows[0].annotation).toBe('merge it')     // #37 at-least-once, untouched
-      expect(again.rows[0].note).toBeDefined()
-      expect(again.rows[0].context).toBeUndefined()
-      expect(again.rows[0].context_chars).toBe(ROW_CTX.length)
-      expect(again.items[0].context).toBeUndefined()
-      expect(again.items[0].context_chars).toBe(ITEM_CTX.length)
+      const lean = await call('pending', {})
+      expect(lean.rows[0].annotation).toBe('merge it')     // #37 at-least-once, untouched
+      expect(lean.rows[0].note).toBeDefined()
+      expect(lean.rows[0]).not.toHaveProperty('context')
+      expect(lean.rows[0]).not.toHaveProperty('context_chars')
+      expect(lean.items[0]).not.toHaveProperty('context')
+      expect(lean.items[0]).not.toHaveProperty('context_chars')
     }
+
+    // none of them handed the context over, so the first item read still carries it, and the next only its size
+    const itemId = (await call('pending', {})).items[0].id
+    expect((await call('pending', { item_id: itemId })).items[0].context).toBe(ITEM_CTX)
+    expect((await call('pending', { item_id: itemId })).items[0].context_chars).toBe(ITEM_CTX.length)
+    expect((await call('pending', { full: true })).rows[0].context).toBe(ROW_CTX)
 
     // delivery semantics are untouched: still blocked, still stamped once
     const row = getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!
@@ -1339,14 +1347,16 @@ describe('mcp round-trip', () => {
 
     // a subagent — same client NAME, different process — polls twice and drains its own first delivery
     const subagent = await conn()
-    expect((await call(subagent, 'pending', {})).rows[0].context).toBe(ROW_CTX)
-    expect((await call(subagent, 'pending', {})).rows[0].context).toBeUndefined()
+    expect((await call(subagent, 'pending', {})).rows[0]).not.toHaveProperty('context')
+    expect((await call(subagent, 'pending', {})).rows[0]).not.toHaveProperty('context')
+    expect((await call(subagent, 'pending', { full: true })).rows[0].context).toBe(ROW_CTX)
 
     // the manager has still never seen it, and the row is stamped delivered — it gets it anyway
     expect(getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!.annotation_seen_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     const managerRows = (await call(manager, 'pending', {})).rows
     expect(managerRows[0].annotation).toBe('merge it')
-    expect(managerRows[0].context).toBe(ROW_CTX)
+    expect(managerRows[0]).not.toHaveProperty('context')
+    expect((await call(manager, 'pending', { full: true })).rows[0].context).toBe(ROW_CTX)
 
     await manager.close()
     await subagent.close()
@@ -1358,7 +1368,7 @@ describe('mcp round-trip', () => {
   // and the agent gets the human's new note next poll with the backstory it was
   // never actually handed. Same trigger technique as F2 — a deterministic stand-in
   // for the human's hand, firing from inside the handler.
-  it('a row dropped mid-poll is not recorded as delivered — its context still ships next time (#42)', async () => {
+  it('a row dropped mid-poll is withheld, and its newer text arrives on the next poll (#42)', async () => {
     const dbPath = join(scratchDir('mcp-cas-'), 'inbox.db')
     const t = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
     const c1 = new Client({ name: 'claude-code', version: '1.0.0' }); await c1.connect(t)
@@ -1388,10 +1398,9 @@ describe('mcp round-trip', () => {
     expect(dropped.map((r) => r.label)).toEqual(['first'])
 
     store.exec(`DROP TRIGGER human_changes_mind`)
-    const next = (await call('pending', {})).rows as Array<{ label: string; annotation: string; context?: string }>
-    const second = next.find((r) => r.label === 'second')!
-    expect(second.annotation).toBe('actually — do NOT merge')
-    expect(second.context, 'never delivered, so the context must still come with it').toBe(CTX)
+    const next = (await call('pending', {})).rows as Array<{ label: string; annotation: string }>
+    expect(next.find((r) => r.label === 'second')!.annotation).toBe('actually — do NOT merge')
+
     await c1.close()
   }, 20000)
 
@@ -1418,11 +1427,14 @@ describe('mcp round-trip', () => {
     const project = listBoards(openDb(dbPath))[0]!.project
     annotateBoardRow(openDb(dbPath), getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!.id, 'merge it')
 
-    // whoever polled first drained both deliveries; the next caller sees only sizes
+    // lean polls hand over no context and record none
     await call('pending', {})
-    const drained = await call('pending', {})
-    expect(drained.rows[0].context).toBeUndefined()
-    expect(drained.items[0].context).toBeUndefined()
+    const lean = await call('pending', {})
+    expect(lean.rows[0]).not.toHaveProperty('context')
+    expect(lean.items[0]).not.toHaveProperty('context')
+    // whoever read the item first drained its delivery; the next caller sees only its size
+    await call('pending', { item_id: lean.items[0].id })
+    expect((await call('pending', { item_id: lean.items[0].id })).items[0].context).toBeUndefined()
 
     // …and can always get them back, as often as it needs to
     for (const _ of [1, 2]) {
@@ -1432,10 +1444,9 @@ describe('mcp round-trip', () => {
       expect(recovered.rows[0].annotation).toBe('merge it') // the human's words, as always
     }
 
-    // a full delivery is still a delivery — the ordinary poll stays cheap
-    const after = await call('pending', {})
-    expect(after.rows[0].context).toBeUndefined()
-    expect(after.rows[0].context_chars).toBe(ROW_CTX.length)
+    // a full delivery is still a delivery — the next item read stays cheap
+    const after = await call('pending', { item_id: lean.items[0].id })
+    expect(after.items[0].context).toBeUndefined()
     expect(after.items[0].context_chars).toBe(ITEM_CTX.length)
     await c1.close()
   }, 20000)
@@ -1465,9 +1476,9 @@ describe('mcp round-trip', () => {
     expect(status.description).not.toContain('never outlive')
 
     const flag = tools.get('flag')!
-    expect(flag.description).toContain('watch')
-    expect(flag.description).toMatch(/detached.*background/i)
-    expect(flag.description).toMatch(/completion.*pending/i)
+    // #638: the watch launch words are Copilot's and OpenCode's; a Claude Code client is not sent them
+    expect(flag.description).not.toContain('watch')
+    expect(flag.description).not.toMatch(/detached.*background/i)
     expect(flag.description).toMatch(/TL;DR/)
     expect(flag.description).toMatch(/next_step/)
     const flagSchema = flag.inputSchema as unknown as {
@@ -1480,10 +1491,12 @@ describe('mcp round-trip', () => {
     expect(flagSchema.properties['detail']?.description).toMatch(/commit hashes.*context/)
     expect(flagSchema.properties['next_step']?.description).toMatch(/ONE concrete action/)
     expect(pending.inputSchema.properties).toHaveProperty('project')
-    expect(tools.get('board_get')!.inputSchema.properties).toHaveProperty('watch')
+    expect(pending.description).not.toContain('message_watch')
+    expect(status.description).not.toContain('message_watch')
+    expect(tools.get('board_get')!.inputSchema.properties).not.toHaveProperty('watch')
     for (const name of ['board_upsert', 'board_row', 'board_advance']) {
-      expect(tools.get(name)!.description).toMatch(/watch/)
-      expect(tools.get(name)!.description).toMatch(/host|Copilot/)
+      expect(tools.get(name)!.description).not.toMatch(/watch/)
+      expect(tools.get(name)!.description).not.toMatch(/Copilot/)
     }
 
     expect(tools.get('board_get')!.description).toContain('full: true')
@@ -1491,7 +1504,26 @@ describe('mcp round-trip', () => {
     // the write side: omission keeps, '' clears
     expect(tools.get('board_upsert')!.description).toMatch(/context:""/)
     await c1.close()
-  }, 20000)
+
+    // the hosts that launch watchers find the launch steps where they call
+    for (const name of ['copilot', 'opencode']) {
+      const transport = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
+      const client = new Client({ name, version: '1.0.0' }); await client.connect(transport)
+      const hosted = new Map((await client.listTools()).tools.map((x) => [x.name, x]))
+      const hostFlag = hosted.get('flag')!.description
+      expect(hostFlag, name).toContain('watch')
+      expect(hostFlag, name).toMatch(/detached.*background/i)
+      expect(hostFlag, name).toMatch(/completion.*pending/i)
+      expect(hosted.get('pending')!.description, name).toContain('message_watch')
+      expect(hosted.get('status')!.description, name).toContain('message_watch')
+      expect(hosted.get('board_get')!.inputSchema.properties, name).toHaveProperty('watch')
+      for (const tool of ['board_upsert', 'board_row', 'board_advance']) {
+        expect(hosted.get(tool)!.description, `${name} ${tool}`).toMatch(/watch/)
+        expect(hosted.get(tool)!.description, `${name} ${tool}`).toMatch(/host|Copilot/)
+      }
+      await client.close()
+    }
+  }, 40000)
 
   // Issue #44 — `blocked` is the ONE row status that escalates to the human,
   // but in ordinary usage the word means "blocked BY something", so an agent
@@ -1531,7 +1563,7 @@ describe('mcp round-trip', () => {
     expect(delivered).toHaveLength(1)
     expect(delivered[0].label).toBe('Paddle account')
     expect(delivered[0].handled_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
-    expect(delivered[0].annotation, 'the human wrote no words — only the mark').toBeNull()
+    expect(delivered[0].annotation, 'the human wrote no words — only the mark').toBeUndefined()
 
     // …and it is stamped, so the human's card can stop saying "waiting for pickup"
     const row = getBoard(openDb(dbPath), project, 'wave 0')!.rows[0]!
@@ -1543,7 +1575,7 @@ describe('mcp round-trip', () => {
     // labelled as already delivered, until the status flip acknowledges it
     const again = (await call('pending', {})).rows
     expect(again).toHaveLength(1)
-    expect(again[0].handled_seen_at).toBe(row.handled_seen_at)
+    expect(again[0].handled_at).toBe(delivered[0].handled_at)
 
     const activeBoard = getBoard(openDb(dbPath), project, 'wave 0')!
     await call('board_row', {
@@ -1644,7 +1676,7 @@ describe('mcp round-trip', () => {
 
     const flagged = await call('flag', { kind: 'question', title: 'Which build?', ...QUESTION_SHAPE })
     await call('board_upsert', { title: 'wave 0', rows: [blockedRow('Upload'), blockedRow('Sign')] })
-    expect(await call('pending', {})).toMatchObject({ rows: [], items: [expect.objectContaining({ id: flagged.id, pinned_at: null })] })
+    expect(await call('pending', {})).toMatchObject({ rows: [], items: [{ id: flagged.id, kind: 'question', title: 'Which build?' }] })
 
     // the human pins both in the VIEWER — a different process
     const hub = openDb(dbPath)
@@ -1661,8 +1693,8 @@ describe('mcp round-trip', () => {
     expect(again.rows, 'a pin is not an acknowledgement').toEqual([expect.objectContaining({ label: 'Upload', pinned_at: first.rows[0].pinned_at })])
 
     const read = await call('board_get', { title: 'wave 0' })
-    expect(read.rows.map((r: { label: string; pinned_at: string | null }) => [r.label, r.pinned_at]))
-      .toEqual([['Upload', first.rows[0].pinned_at], ['Sign', null]])
+    expect(read.rows.map((r: { label: string; pinned_at?: string }) => [r.label, r.pinned_at]))
+      .toEqual([['Upload', first.rows[0].pinned_at], ['Sign', undefined]])
     const summary = await call('board_get', {})
     expect(summary.boards[0].rows[0]).toMatchObject({ label: 'Upload', pinned_at: first.rows[0].pinned_at })
     expect(summary.boards[0].rows[1]).not.toHaveProperty('pinned_at')
@@ -2361,10 +2393,18 @@ describe('channel push into Claude Code (#411)', () => {
       // only Claude Code is told this server is a channel, and what an event means
       expect(claude.client.getServerCapabilities()?.experimental).toEqual({ 'claude/channel': {} })
       expect(claude.client.getInstructions()).toContain('<channel source="agent-inbox"')
+      expect(claude.client.getInstructions()).toContain(GUIDE_INSTRUCTION)
       expect(copilot.client.getServerCapabilities()?.experimental).toBeUndefined()
       expect(copilot.client.getInstructions()).toBeUndefined()
+      // the same tools with the same arguments; since #638 only the watch launch words and
+      // board_get's watch argument are Copilot's alone (test/mcp-tool-text.test.ts)
       const tools = async (client: Client) => (await client.listTools()).tools
-      expect(await tools(copilot.client)).toEqual(await tools(claude.client))
+      const copilotTools = await tools(copilot.client)
+      const claudeTools = await tools(claude.client)
+      expect(copilotTools.map((tool) => tool.name)).toEqual(claudeTools.map((tool) => tool.name))
+      for (const tool of claudeTools.filter((t) => t.name !== 'board_get')) {
+        expect(copilotTools.find((t) => t.name === tool.name)!.inputSchema, tool.name).toEqual(tool.inputSchema)
+      }
 
       await call(claude.client, 'pending', {})
       await call(copilot.client, 'pending', {})
@@ -2400,6 +2440,48 @@ describe('channel push into Claude Code (#411)', () => {
     } finally {
       await claude.client.close()
       await copilot.client.close()
+    }
+  }, 30000)
+})
+
+// The guide tool: Agent Inbox's own guide pages, read-only, and the one line telling Claude Code to use
+// them. Copilot and OpenCode are told nothing in their handshake (they read the line in the snippet).
+describe('the guide tool', () => {
+  const text = (r: unknown) => ((r as { content: Array<{ text: string }> }).content)[0]!.text
+  it('lists the pages, reads one, and refuses an unknown page by naming the valid ids', async () => {
+    const dbPath = join(scratchDir('mcp-guide-'), 'inbox.db')
+    const connect = async (name: string) => {
+      const client = new Client({ name, version: '1.0.0' })
+      await client.connect(new StdioClientTransport({
+        command: 'npx', args: ['tsx', 'src/mcp-server.ts'],
+        env: { ...process.env, AGENT_INBOX_DB: dbPath },
+      }))
+      return client
+    }
+    const claude = await connect('claude-code')
+    const copilot = await connect('copilot')
+    const opencode = await connect('opencode')
+    try {
+      expect((await claude.listTools()).tools.map((tool) => tool.name)).toContain('guide')
+      expect(claude.getInstructions()).toContain(GUIDE_INSTRUCTION)
+      expect(copilot.getInstructions()).toBeUndefined()
+      expect(opencode.getInstructions()).toBeUndefined()
+
+      const all = JSON.parse(text(await copilot.callTool({ name: 'guide', arguments: {} }))) as { pages: { page: string; title: string; summary: string }[] }
+      expect(all.pages.map((entry) => entry.page)).toEqual([...GUIDE_ORDER])
+      expect(all.pages).toHaveLength(13)
+
+      const macs = JSON.parse(text(await copilot.callTool({ name: 'guide', arguments: { page: 'macs' } }))) as { page: string; title: string; text: string }
+      expect(macs).toMatchObject({ page: 'macs', title: 'Macs' })
+      expect(macs.text.startsWith('# Macs')).toBe(true)
+
+      const refused = await copilot.callTool({ name: 'guide', arguments: { page: 'nope' } })
+      expect(refused.isError).toBe(true)
+      for (const id of GUIDE_ORDER) expect(text(refused), id).toContain(id)
+    } finally {
+      await claude.close()
+      await copilot.close()
+      await opencode.close()
     }
   }, 30000)
 })
@@ -2602,7 +2684,7 @@ describe('reserved projects and driven sessions (#412)', () => {
 // Issue #612 (PR 2): the `request` tool and pending()'s two keys. A request is the work
 // the human asked THIS session to do; every write is scoped to the calling server's own
 // session, and no call takes a session or project argument.
-const REQUEST_DESCRIPTION = `Track what the human asked THIS session to do, so nothing they hand you is lost. One request is one piece of work they asked for. With the Claude Code hooks, every prompt they submit opens an UNFILED request, and the hook names its id. File each one as soon as you know what it is: action "file" with as:"new" and a short title for new work, as:"part_of" with parent (an open request's id) when it adds to work in hand, or as:"reply" when it asks for no new work (an answer, a yes, a question about what you just did); a reply is never shown. Use action "open" with a title for work they asked for where no hook opened a request, such as an Inbox message you take on. Keep their view current with action "update" and a one-line note at real progress, not at every step. When the work ends, action "close" with a one-line outcome: state "done" (the default) or "dropped" (say why). Work finished in the same turn it was asked needs only this one call: close the unfiled request with a title and an outcome. Set review:true with next_step when they should look at or try the result: it goes to their Needs you until they acknowledge it, and that IS the hand-off, so do not also flag a milestone for it. A done outcome shows in their Just landed and in Find. An id is the full id or its first 8 characters. status says what phase you are in now; request says what was asked and where it stands. A subagent never files, updates or closes a request: it reports to its parent, which does. pending() returns this session's unfiled and open requests in requests, and the reviews they acknowledged since your last poll in requests_acknowledged, once. Returns {ok:true, request:{id, short, state, title, note}} or {ok:false, reason}: not_found, ambiguous_id, not_unfiled (filed already; its state is returned), not_open, parent_not_open, title_required, next_step_required, too_many_open.`
+const REQUEST_DESCRIPTION = `Track what the human asked THIS session to do, so nothing they hand you is lost. One request is one piece of work they asked for. File each one as soon as you know what it is: action "file" with as:"new" and a short title for new work, as:"part_of" with parent (an open request's id) when it adds to work in hand, or as:"reply" when it asks for no new work (an answer, a yes, a question about what you just did); a reply is never shown. Use action "open" with a title for work they asked for where no hook opened a request, such as an Inbox message you take on. Keep their view current with action "update" and a one-line note at real progress, not at every step. When the work ends, action "close" with a one-line outcome: state "done" (the default) or "dropped" (say why). Work finished in the same turn it was asked needs only this one call: close the unfiled request with a title and an outcome. Set review:true with next_step when they should look at or try the result: it goes to their Needs you until they acknowledge it, and that IS the hand-off, so do not also flag a milestone for it. A done outcome shows in their Just landed and in Find. An id is the full id or its first 8 characters. status says what phase you are in now; request says what was asked and where it stands. A subagent never files, updates or closes a request: it reports to its parent, which does. pending() returns this session's unfiled and open requests in requests, and the reviews they acknowledged since your last poll in requests_acknowledged, once.`
 
 describe('requests (#612)', () => {
   const connect = async (dbPath: string, name: string) => {
@@ -2649,7 +2731,7 @@ describe('requests (#612)', () => {
         id, short, state: 'open', title: 'Write the release notes', note: 'Reading the changelog.', issue: 'shariqh/agent-inbox#612',
         origin: 'agent', opened_at: expect.any(String), updated_at: expect.any(String),
       }])
-      expect(poll.requests_acknowledged).toEqual([])
+      expect(poll).not.toHaveProperty('requests_acknowledged')
       expect(poll).not.toHaveProperty('requests_more')
       // at-least-once: every poll carries it again
       expect((await call(client, 'pending', {})).requests).toHaveLength(1)
@@ -2660,7 +2742,7 @@ describe('requests (#612)', () => {
 
       const closed = await request(client, { action: 'close', id, outcome: 'Release notes are in CHANGELOG.md.' })
       expect(closed).toEqual({ ok: true, request: { id, short, state: 'done', title: 'Write the release notes', note: 'Drafted.' } })
-      expect((await call(client, 'pending', {})).requests).toEqual([])
+      expect(await call(client, 'pending', {})).not.toHaveProperty('requests')
       expect(await request(client, { action: 'close', id, outcome: 'Again.' })).toEqual({ ok: false, reason: 'not_open', state: 'done' })
 
       const db = openDb(dbPath)
@@ -2731,14 +2813,14 @@ describe('requests (#612)', () => {
       expect(handoff).toMatchObject({ kind: 'done', handoff: 1, action_owner: 'task', status: 'open', title: 'Try the new login flow', next_step: 'Sign in once and check the redirect.' })
       // a review is not an open request: pending() no longer lists it, and nothing was acknowledged yet
       const waiting = await call(client, 'pending', {})
-      expect(waiting.requests).toEqual([])
-      expect(waiting.requests_acknowledged).toEqual([])
+      expect(waiting).not.toHaveProperty('requests')
+      expect(waiting).not.toHaveProperty('requests_acknowledged')
 
       expect(acknowledgeHandoff(db, handoff!.id)).toEqual({ ok: true })
       const acked = await call(client, 'pending', {})
       expect(acked.requests_acknowledged).toEqual([{ id: opened.id, short: opened.short, title: 'Try the new login flow', acked_at: expect.any(String) }])
       // handed over once
-      expect((await call(client, 'pending', {})).requests_acknowledged).toEqual([])
+      expect(await call(client, 'pending', {})).not.toHaveProperty('requests_acknowledged')
     } finally {
       db.close()
       await client.close()
@@ -2804,7 +2886,7 @@ describe('requests (#612)', () => {
     try {
       const { request: mine } = await request(a, { action: 'open', title: 'Mine' })
       await call(b, 'pending', {})
-      expect((await call(b, 'pending', {})).requests).toEqual([])
+      expect(await call(b, 'pending', {})).not.toHaveProperty('requests')
       for (const id of [mine.id, mine.short]) {
         expect(await request(b, { action: 'update', id, note: 'Taken.' })).toEqual({ ok: false, reason: 'not_found' })
         expect(await request(b, { action: 'close', id, outcome: 'Taken.' })).toEqual({ ok: false, reason: 'not_found' })
@@ -2833,7 +2915,7 @@ describe('requests (#612)', () => {
         const result = await client.callTool({ name: 'request', arguments: args })
         expect(result.isError, JSON.stringify(args)).toBe(true)
       }
-      expect((await call(client, 'pending', {})).requests).toEqual([])
+      expect(await call(client, 'pending', {})).not.toHaveProperty('requests')
     } finally {
       await client.close()
     }

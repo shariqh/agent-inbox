@@ -131,6 +131,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const host of ['claude-code.md', 'copilot-cli.md', 'opencode.md']) {
     copy(join(REPO, 'docs', 'instructions', host), join(root, 'docs', 'instructions', host))
   }
+  for (const file of ['SKILL.md', 'references/claude-code.md', 'references/copilot-cli.md', 'references/opencode.md']) {
+    copy(join(REPO, 'docs', 'skills', 'agent-inbox', file), join(root, 'docs', 'skills', 'agent-inbox', file))
+  }
 
   const result = spawnSync(process.execPath, [
     PAYLOAD_CLI,
@@ -248,8 +251,8 @@ esac
     copilotConfig,
     tmp,
     env: {
-      // a CLAUDE_CONFIG_DIR or an opencode config root exported by the test shell never reaches a fixture (#641, #714)
-      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !['CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR'].includes(name))),
+      // a host config root exported by the test shell never reaches a fixture (#641, #714, #638)
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME'].includes(name))),
       HOME: home,
       XDG_CONFIG_HOME: join(home, '.config'),
       TMPDIR: tmp,

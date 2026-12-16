@@ -89,7 +89,7 @@ describe('Live Operations Desk dashboard', () => {
     expect(lane.querySelectorAll('.dash-ribbon-bar.live')).toHaveLength(1)
     expect([...lane.querySelectorAll('.dash-ribbon-mark')].map((mark) => mark.getAttribute('title')?.split(':')[0]).sort())
       .toEqual(['Asked you', 'Asking you', 'Landed'])
-    expect(lane.getAttribute('aria-label')).toBe('alpha: 1m of work, working now, 2 asks (1 open), 1 outcome')
+    expect(lane.getAttribute('aria-label')).toBe('alpha: 1m of agent time over 1 chat · Copilot: tokens n/a, working now, 2 asks (1 open), 1 outcome')
     expect(document.querySelector('.dashboard-outcomes h2')?.textContent).toBe('Just landed')
     // lanes PR 6 (§3.5): Just landed, then the ribbon, the page's last lane, its range select inside it
     const grid = document.querySelector('#dashboard .dashboard-grid')!

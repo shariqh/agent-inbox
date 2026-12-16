@@ -39,7 +39,7 @@ Settings says "This build can’t connect to Google Drive. The released Mac app 
 Agent Inbox signs in to Google in your browser. You can do it on the Mac that holds the Inbox or on a
 paired Mac; the browser opens on the Mac you are sitting at. There is nothing to paste or set up first.
 
-1. In Agent Inbox, open Settings → Shared location and press **Connect Google Drive**.
+1. In Agent Inbox, open Settings → Google Drive and press **Connect Google Drive**.
    Expect: your browser opens at Google's sign-in, and Settings says "Finish in your browser: choose
    your Google account, press Allow, then let the browser open Agent Inbox." with the time the
    sign-in waits until (10 minutes).
@@ -77,7 +77,7 @@ Connecting again later makes a new Agent Inbox folder.
 
 - The browser does not open, or "The browser couldn’t be opened for the sign-in. Try again.": check
   that web links open in a browser on the Mac you are sitting at (on the Mac that holds the Inbox,
-  Settings → Links chooses which browser), then press **Connect Google Drive** again.
+  Settings → Opening files chooses which browser), then press **Connect Google Drive** again.
 - "Agent Inbox couldn’t get ready for the sign-in on this Mac. Try again.": the app on this Mac could
   not get ready to take Google's answer. Press **Connect Google Drive** again; if it keeps saying
   so, quit and reopen Agent Inbox.

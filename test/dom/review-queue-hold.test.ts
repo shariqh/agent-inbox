@@ -94,6 +94,8 @@ describe('Review queue and unsent responses (#407)', () => {
     const after = getBoard(db, 'alpha', 'Launch plan')!.rows[0]!
     expect(after.action_version).not.toBe(before.action_version)
     seed(rowRecovery(before.id, before.revision, before.action_version, 'Approve the old ask.'))
+    // Home's token read (#693) answers after boot and repaints, which moves the response into the row's card
+    localStorage.setItem('agent-inbox-count-tokens', 'false')
     await bootApp(db)
 
     // the list's toolbar button on Home (the Needs you lane's own button went with the lane)

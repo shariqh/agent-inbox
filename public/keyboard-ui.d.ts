@@ -7,6 +7,8 @@ export interface KeyboardUIOptions {
 export function createKeyboardUI(options: KeyboardUIOptions): {
   refresh(): void
   destroy(): void
+  /** Opens the shortcuts panel, as the Keyboard button does. */
+  open(): void
 }
 /** Scroll `target` into view through the scrolling ancestors inside `scope` only. */
 export function revealControl(target: Element, scope: Element): void

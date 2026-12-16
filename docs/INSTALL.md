@@ -1,5 +1,9 @@
 # Install
 
+Agent Inbox connects Claude Code, GitHub Copilot CLI and OpenCode to one local Inbox. This page
+covers installing the app, setting up each host, and uninstalling. The guide in `docs/guide/` is
+the shorter path for people who use the app.
+
 ## Supported hosts
 
 | Surface | Support |
@@ -8,7 +12,7 @@
 | Portable Linux desktop app | x64/arm64 AppImage; kernel 4.18+, glibc 2.34+, GLIBCXX_3.4.29+ |
 | Debian package | Ubuntu 22.04+/Debian 12+ on amd64 or arm64 |
 | MCP server and browser viewer | macOS and Linux with Node 24 |
-| Agent setup installer | Claude Code and GitHub Copilot CLI on macOS/Linux |
+| Agent setup installer | Claude Code, GitHub Copilot CLI and OpenCode on macOS/Linux |
 | Electron source package | Apple silicon macOS with Node 24 |
 | Windows | Not currently supported by the shell installers or Electron packager |
 
@@ -358,6 +362,40 @@ run prints the same line. `--target opencode` stops with the reason instead (exi
 what `--apply` would do with OpenCode's entry: merged, kept (already registered; `--force`
 replaces it), replaced, or removed.
 
+Where OpenCode's rules come from: with a global `AGENTS.md` in OpenCode's config folder, the
+installer writes its managed block there. Without one, it writes the block to a file of its own,
+`agent-inbox-instructions.md` beside `opencode.json` (in `$OPENCODE_CONFIG_DIR`, else
+`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), and adds that file's absolute path to the
+`instructions` list in `opencode.json`, keeping your own entries, keys and comments. It never
+creates an `AGENTS.md`, because OpenCode reads `~/.claude/CLAUDE.md` only while there is none, and
+it never writes OpenCode's block into `CLAUDE.md`, so Claude Code reads the rules once. OpenCode
+reads that `CLAUDE.md` too, so when Claude Code's block there already carries the reporting rules
+in full (your `CLAUDE.md` does not `@`-import `docs/reporting-snippet.md`), OpenCode's file holds
+only its own appendix and a line saying where the rules are, and OpenCode reads them once as well.
+A Claude Code install or uninstall rewrites that file to match. If you set
+`OPENCODE_DISABLE_CLAUDE_CODE` or `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` when you run the installer,
+OpenCode's file keeps the rules in full, since OpenCode then skips `CLAUDE.md`. An install from
+before this change that left OpenCode's part in `CLAUDE.md` is moved on the next OpenCode run
+(`--target opencode` or the default target), with or without an `AGENTS.md`: that part leaves
+`CLAUDE.md`, and Claude Code's block stays, even when `claude` is not on the run's PATH. Until then,
+`--target claude` keeps it there. Uninstalling OpenCode removes its entry from the list, and the
+file, and nothing else in the list.
+
+The installer also writes the `agent-inbox` skill, the on-demand part of the instructions, as one real
+folder per host it sets up: `~/.claude/skills/agent-inbox` for Claude Code, `<dir>/skills/agent-inbox`
+for a second Claude Code config folder, `$COPILOT_HOME/skills/agent-inbox` for Copilot (`~/.copilot`
+when `COPILOT_HOME` is unset or not an absolute path), and `skills/agent-inbox` in OpenCode's config
+folder (the same folder as above). It refuses to replace a folder it did not write (a link, a file, or
+a folder whose `SKILL.md` lacks its managed comment line): it stops before changing anything and names
+the path, and you move that folder aside and run it again. It rewrites its own folder only when the
+bytes differ. `--uninstall` removes only the folders it wrote and keeps the `skills` folder. After
+`--uninstall --target opencode` on a machine that also has Claude Code, OpenCode can still find Claude
+Code's copy through `~/.claude/skills`; that is harmless, since it is the same text.
+If a second Claude Code config folder shares the skills folder (its `skills` is a link to the same folder),
+`--uninstall --target claude` takes that folder's skill away too, and adding `--claude-config-dir` does not
+prevent it: it also uninstalls the second folder's registration and instruction block. To get the skill back
+there, run `--apply --target claude-config-dir --claude-config-dir <dir>` afterwards.
+
 When a run changes `opencode.json`, it keeps a dated, owner-only copy beside it. Of the copies of
 earlier runs it keeps the oldest, which is your own file from before the installer first changed it,
 and removes the ones in between, since a config can hold provider keys and an old copy may hold one
@@ -561,6 +599,21 @@ file. The shared block inlines the reporting snippet once, then appends the Clau
 and Copilot CLI host notes in that order, even when `--target` selects only one host,
 because both hosts may read the shared instructions.
 
+Each wake section says in its first lines which host it is for, so a host skips the others'.
+A file that several hosts read carries every reader's section: that is correct, only larger
+(the three sections are 3,576 characters together). Give each host its own file to keep each
+host's load to its own section.
+
+The installer also writes the on-demand `agent-inbox` skill, one real folder per host, in the
+same run as the instruction files:
+
+| Host | Skill folder |
+|---|---|
+| Claude Code | `~/.claude/skills/agent-inbox/` |
+| Claude Code, a second config folder (`--claude-config-dir <dir>`) | `<dir>/skills/agent-inbox/` |
+| GitHub Copilot CLI | `$COPILOT_HOME/skills/agent-inbox/`, else `~/.copilot/skills/agent-inbox/` |
+| OpenCode | `$OPENCODE_CONFIG_DIR/skills/agent-inbox/`, else `$XDG_CONFIG_HOME/opencode/skills/agent-inbox/`, else `~/.config/opencode/skills/agent-inbox/` |
+
 <details>
 <summary><strong>Claude Code</strong></summary>
 
@@ -717,7 +770,7 @@ Or write the same entry into `~/.copilot/mcp-config.json` yourself:
 { "mcpServers": { "agent-inbox": { "command": "/ABSOLUTE/PATH/TO/NODE24", "args": ["/ABSOLUTE/PATH/TO/agent-inbox/dist/mcp-server.js"] } } }
 ```
 
-The app's **Settings → Agents → Set up by hand** opens this section. Use the installer
+Use the installer
 (`npm run install:agents`, or **Set up agents** in the app) unless you manage the configuration
 by hand on purpose. The agent instructions are in [section 4](#4-add-instructions-manually-only-if-you-skipped-the-installer)
 and the optional wake hooks in [section 5](#5-optional-the-backstop-hooks-issues-10--21).
@@ -744,12 +797,17 @@ running on port 4319 after an upgrade, stop and restart it before opening the El
 
 ## 4. Add instructions manually (only if you skipped the installer)
 
-Paste `docs/reporting-snippet.md` plus the matching file under `docs/instructions/` into
-the host's global instructions. The installer is preferred because it can update its
-marked block idempotently without duplicating or overwriting personal instructions.
+Paste `docs/reporting-snippet.md` plus your host's file, `docs/instructions/<host>.md`
+(`claude-code`, `copilot-cli` or `opencode`), into that host's global instructions, and copy
+the folder `docs/skills/agent-inbox/` into your host's skills folder (the four paths in
+[Host-specific behavior](#host-specific-behavior)). Give each host its own instructions file:
+a file that several hosts read loads every host's section. The installer is preferred because
+it can update its marked block idempotently without duplicating or overwriting personal
+instructions.
 
 The snippet is what makes the reports useful: it tells agents when to raise questions and
-notes, attach options, poll for your replies and keep boards. Claude Code can instead import
+notes, attach options, poll for your replies and keep boards, and the skill holds the how-to
+they load before their first card. Claude Code can instead import
 `docs/reporting-snippet.md` with an `@path` line, which stays current by itself (the installer
 sees the import and skips its own copy; see [Host-specific behavior](#host-specific-behavior)).
 Copilot CLI cannot import, so it always gets the text.

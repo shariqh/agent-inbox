@@ -60,6 +60,9 @@ FIXED_PROJECT=""
 BEGIN='<!-- agent-inbox:begin -->'
 END='<!-- agent-inbox:end -->'
 SNIPPET_SOURCE="$ROOT/docs/reporting-snippet.md"
+SKILL_SOURCE="$ROOT/docs/skills/agent-inbox"
+SKILL_FILES=(SKILL.md references/claude-code.md references/copilot-cli.md references/opencode.md)
+SKILL_MANAGED_LINE="<!-- Managed by Agent Inbox's installer (install-agents); local edits are replaced. -->"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -241,6 +244,8 @@ instruction_file() {
     copilot) echo "$HOME/.copilot/copilot-instructions.md" ;;
     claude-config-dir) echo "$SECOND_DIR/CLAUDE.md" ;;
     opencode) opencode_instruction_file ;;
+    opencode-old) echo "$OPENCODE_OLD_FILE" ;;
+    opencode-own) opencode_owned_file ;;
     *) unknown_target "$1" ;;
   esac
 }
@@ -261,26 +266,114 @@ opencode_config_dir() {
 }
 
 # OpenCode counts only when it is installed: its command is on PATH or its
-# config folder exists. A machine without it never gains its appendix through
-# the ~/.claude/CLAUDE.md fallback below.
+# config folder exists. A machine without it never gains its appendix.
 opencode_present() {
   command -v opencode >/dev/null 2>&1 || [ -d "$(opencode_config_dir)" ]
 }
 
-# OpenCode reads its global AGENTS.md, and only when that cannot be read,
-# ~/.claude/CLAUDE.md (https://opencode.ai/docs/instructions). The installer
-# never creates AGENTS.md while CLAUDE.md exists or a claude target in this run
-# creates it, because that would turn the fallback off.
+# Whether OpenCode has a global AGENTS.md, decided once, before any change, so that
+# every step of a run (staging, commit, backup, rollback, the instructions entry)
+# acts on the same file even if one appears meanwhile.
+OPENCODE_HAS_AGENTS=0
+if [ -e "$(opencode_config_dir)/AGENTS.md" ] || [ -L "$(opencode_config_dir)/AGENTS.md" ]; then OPENCODE_HAS_AGENTS=1; fi
+opencode_has_agents() {
+  [ "$OPENCODE_HAS_AGENTS" -eq 1 ]
+}
+
+# The file of Agent Inbox's rules for OpenCode (#718), beside its config so it
+# moves with OPENCODE_CONFIG_DIR or XDG_CONFIG_HOME. OpenCode loads it because
+# the `instructions` list of its opencode.json names it by this absolute path;
+# OpenCode loads nothing else from the top of that folder but AGENTS.md.
+opencode_owned_file() {
+  echo "$(opencode_config_dir)/agent-inbox-instructions.md"
+}
+
+# OpenCode reads its global AGENTS.md, and only when there is none,
+# ~/.claude/CLAUDE.md (https://opencode.ai/docs/rules/). With an AGENTS.md the
+# block goes there; without one, into the file of its own above, never into
+# CLAUDE.md, which Claude Code would then read twice. The installer never
+# creates AGENTS.md: that would turn OpenCode's CLAUDE.md fallback off.
 opencode_instruction_file() {
-  local agents
-  agents="$(opencode_config_dir)/AGENTS.md"
-  if [ -e "$agents" ] || [ -L "$agents" ]; then
-    echo "$agents"
-  elif [ -e "$HOME/.claude/CLAUDE.md" ] || [ -L "$HOME/.claude/CLAUDE.md" ] || [[ " ${TARGETS[*]} " == *" claude "* ]]; then
-    echo "$HOME/.claude/CLAUDE.md"
+  if opencode_has_agents; then
+    echo "$(opencode_config_dir)/AGENTS.md"
   else
-    echo "$agents"
+    opencode_owned_file
   fi
+}
+
+# Whether a managed block in $1 has the line $2.
+block_has_line() {
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  awk -v begin="$BEGIN" -v end="$END" -v line="$2" '
+    $0 == begin { inside = 1; next }
+    $0 == end { inside = 0; next }
+    inside && $0 == line { found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "$1" 2>/dev/null
+}
+
+# Whether the managed block in $1 carries OpenCode's appendix, as an install
+# before #718 left ~/.claude/CLAUDE.md.
+opencode_appendix_in() {
+  local heading
+  heading="$(head -n 1 "$(instruction_appendix opencode)")" || return 1
+  block_has_line "$1" "$heading"
+}
+
+# Until an opencode target moves its rules out, a CLAUDE.md block from before
+# #718 is still what OpenCode reads, so a claude or copilot run keeps its part.
+opencode_reads_old_block() {
+  opencode_present && ! opencode_has_agents || return 1
+  [[ " ${TARGETS[*]} " != *" opencode "* ]] || return 1
+  same_instruction_file "$1" "$(instruction_write_file claude 2>/dev/null)" && opencode_appendix_in "$1"
+}
+
+# A CLAUDE.md block from before #718 that an opencode run takes OpenCode's part
+# out of (the opencode-old target), with or without an AGENTS.md. Set once,
+# before any change, so a rollback finds the same file.
+OPENCODE_OLD_FILE=""
+find_opencode_old_file() {
+  opencode_appendix_in "$HOME/.claude/CLAUDE.md" || return 1
+  OPENCODE_OLD_FILE="$HOME/.claude/CLAUDE.md"
+}
+
+# OpenCode's file of its own when a run other than its own install changes it
+# (the opencode-own target): deleted once an AGENTS.md holds the rules, and
+# rendered again after a claude run, whose block decides whether the snippet is
+# in it (opencode_fallback_inlines_snippet).
+opencode_own_wanted() {
+  local owned
+  owned="$(opencode_owned_file)"
+  [ -f "$owned" ] && [ ! -L "$owned" ] || return 1
+  if opencode_has_agents; then
+    [[ " ${TARGETS[*]} " == *" opencode "* ]]
+  else
+    opencode_present && [[ " ${TARGETS[*]} " != *" opencode "* ]] && [[ " ${TARGETS[*]} " == *" claude "* ]] &&
+      [ "$(marker_count "$BEGIN" "$owned")" -eq 1 ]
+  fi
+}
+
+opencode_truthy() {
+  case "$1" in 1 | [Tt][Rr][Uu][Ee]) return 0 ;; esac
+  return 1
+}
+
+# Whether OpenCode, with no AGENTS.md, reads the snippet itself from Claude
+# Code's block in ~/.claude/CLAUDE.md as this run leaves it. Its file of its
+# own then leaves the snippet out, so OpenCode reads it once. The targets that
+# write CLAUDE.md are staged before the ones that write OpenCode's file.
+opencode_fallback_inlines_snippet() {
+  local claude_md content="" target other heading
+  opencode_truthy "${OPENCODE_DISABLE_CLAUDE_CODE:-}" && return 1
+  opencode_truthy "${OPENCODE_DISABLE_CLAUDE_CODE_PROMPT:-}" && return 1
+  claude_md="$(instruction_write_file claude 2>/dev/null)" || return 1
+  for target in "${TARGETS[@]}"; do
+    case "$target" in opencode | opencode-own | claude-config-dir) continue ;; esac
+    other="$(instruction_write_file "$target" 2>/dev/null)" || continue
+    same_instruction_file "$claude_md" "$other" && [ -f "$WORK/$target.rendered" ] && content="$WORK/$target.rendered"
+  done
+  heading="$(grep -m 1 '^## ' "$SNIPPET_SOURCE")" || return 1
+  block_has_line "${content:-$claude_md}" "$heading"
 }
 
 instruction_write_file() {
@@ -314,7 +407,10 @@ instruction_readers() {
   fi
   file="$(instruction_write_file "$target" 2>/dev/null)" || { echo "$target"; return 0; }
   for host in claude copilot opencode; do
-    if [ "$host" = opencode ]; then opencode_present || continue; fi
+    if [ "$host" = opencode ]; then
+      opencode_present || continue
+      if opencode_reads_old_block "$file"; then readers="$readers $host"; continue; fi
+    fi
     other="$(instruction_write_file "$host" 2>/dev/null)" || continue
     same_instruction_file "$file" "$other" && readers="$readers $host"
   done
@@ -343,6 +439,148 @@ instruction_appendix() {
     opencode) echo "$ROOT/docs/instructions/opencode.md" ;;
     *) unknown_target "$1" ;;
   esac
+}
+
+# ── the agent-inbox skill (#638) ─────────────────────────────────────────────
+# One real folder per host, written beside the instruction files. A host's
+# skills folder: Copilot follows an absolute COPILOT_HOME (a relative or empty
+# one is ignored), OpenCode its config folder, the second Claude Code folder
+# its own.
+skill_target() {
+  case "$1" in
+    claude|copilot|opencode|claude-config-dir) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+skills_dir() {
+  case "$1" in
+    claude) echo "$HOME/.claude/skills" ;;
+    claude-config-dir) echo "$SECOND_DIR/skills" ;;
+    copilot)
+      case "${COPILOT_HOME:-}" in
+        /*) echo "${COPILOT_HOME%/}/skills" ;;
+        *) echo "$HOME/.copilot/skills" ;;
+      esac
+      ;;
+    opencode) echo "$(opencode_config_dir)/skills" ;;
+    *) unknown_target "$1" ;;
+  esac
+}
+
+skill_path() {
+  local dir
+  dir="$(skills_dir "$1")" || return 1
+  echo "$dir/agent-inbox"
+}
+
+# absent, foreign (not ours to touch), current or stale (ours, same or different bytes)
+skill_state() {
+  local path="$1"
+  if [ ! -e "$path" ] && [ ! -L "$path" ]; then echo absent; return; fi
+  if [ -L "$path" ] || [ ! -d "$path" ] || [ -L "$path/SKILL.md" ] || [ ! -f "$path/SKILL.md" ] ||
+      ! grep -Fxq -- "$SKILL_MANAGED_LINE" "$path/SKILL.md" 2>/dev/null; then
+    echo foreign
+    return
+  fi
+  # Only the declared files count: a stray file (a Finder .DS_Store, an editor's
+  # swap file) in the folder neither makes it stale nor is ever copied from a source.
+  local file
+  for file in "${SKILL_FILES[@]}"; do
+    if [ -L "$path/$file" ] || [ ! -f "$path/$file" ] || ! cmp -s "$SKILL_SOURCE/$file" "$path/$file"; then
+      echo stale
+      return
+    fi
+  done
+  echo current
+}
+
+# The skill path with its deepest existing folder resolved, so two targets
+# whose folders are one folder through a link get one key.
+skill_key() {
+  local probe rest="" resolved
+  probe="$(skill_path "$1")" || return 1
+  while [ ! -d "$probe" ] && [ "$probe" != "$(dirname "$probe")" ]; do
+    rest="/$(basename "$probe")$rest"
+    probe="$(dirname "$probe")"
+  done
+  resolved="$(cd -P "$probe" 2>/dev/null && pwd -P)" || resolved="$probe"
+  echo "${resolved%/}$rest"
+}
+
+skill_host_label() {
+  case "$1" in
+    claude-config-dir) echo "the second Claude Code config folder" ;;
+    *) host_label "$1" ;;
+  esac
+}
+
+# What each selected host's skill folder needs, decided before any change (the
+# dry run too): SKILL_TARGETS, SKILL_PATHS and SKILL_ACTIONS run in step, an
+# action being write, replace, remove, keep or none.
+SKILL_TARGETS=()
+SKILL_PATHS=()
+SKILL_ACTIONS=()
+plan_skills() {
+  local target path state action key other other_key file checked=0 i dup
+  local keys=()
+  for target in "${TARGETS[@]}"; do
+    skill_target "$target" || continue
+    if [ "$UNINSTALL" -eq 0 ] && [ "$checked" -eq 0 ]; then
+      checked=1
+      for file in "${SKILL_FILES[@]}"; do
+        [ -f "$SKILL_SOURCE/$file" ] || {
+          echo "install-agents: the agent-inbox skill is missing from $SKILL_SOURCE; this checkout or runtime is incomplete" >&2
+          return 1
+        }
+      done
+    fi
+    path="$(skill_path "$target")" || return 1
+    key="$(skill_key "$target")" || return 1
+    dup=0
+    for ((i = 0; i < ${#keys[@]}; i++)); do
+      [ "${keys[i]}" != "$key" ] || dup=1
+    done
+    keys+=("$key")
+    action=none
+    if [ "$dup" -eq 0 ]; then
+      state="$(skill_state "$path")"
+      if [ "$UNINSTALL" -eq 0 ]; then
+        case "$state" in
+          absent) action=write ;;
+          stale) action=replace ;;
+          foreign)
+            echo "install-agents: $path is in the way of the agent-inbox skill: it is a link, a file, or a folder Agent Inbox did not write. Move it aside, then run this again." >&2
+            return 1
+            ;;
+        esac
+      else
+        case "$state" in
+          foreign)
+            echo "$target: $path is not Agent Inbox's skill folder; leaving it in place" >&2
+            action=keep
+            ;;
+          current|stale)
+            action=remove
+            for other in claude copilot opencode claude-config-dir; do
+              [[ " ${TARGETS[*]} " == *" $other "* ]] && continue
+              if [ "$other" = opencode ]; then opencode_present || continue; fi
+              if [ "$other" = claude-config-dir ]; then [ "$SECOND_DIR_COUNT" -gt 0 ] || continue; fi
+              other_key="$(skill_key "$other")" || continue
+              if [ "$other_key" = "$key" ]; then
+                echo "$target: $path is also $(skill_host_label "$other")'s skill folder; keeping it" >&2
+                action=keep
+                break
+              fi
+            done
+            ;;
+        esac
+      fi
+    fi
+    SKILL_TARGETS+=("$target")
+    SKILL_PATHS+=("$path")
+    SKILL_ACTIONS+=("$action")
+  done
 }
 
 # The second folder's instruction file may not be a personal one (#641): two
@@ -532,6 +770,17 @@ snapshot that goes stale the next time the snippet changes.
 NOTE
 }
 
+# OpenCode's file of its own when OpenCode reads the snippet from Claude Code's
+# block through its CLAUDE.md fallback (#718).
+snippet_fallback_note() {
+  cat <<'NOTE'
+## Agent Inbox — reporting instructions
+
+Not inlined here: OpenCode already reads the shared reporting contract from the Agent Inbox
+block in `~/.claude/CLAUDE.md`, so a copy in this file would load it twice.
+NOTE
+}
+
 # Only in the second folder's block, and only with --project (#641).
 fixed_project_section() {
   printf '%s\n' '## This config folder reports under one project' ''
@@ -545,6 +794,8 @@ build_block() {
     echo "$BEGIN" || return 1
     if [ "$omit_snippet" -eq 1 ]; then
       snippet_import_note || return 1
+    elif [ "$omit_snippet" -eq 2 ]; then
+      snippet_fallback_note || return 1
     else
       sed '1s/^# /## /' "$SNIPPET_SOURCE" || return 1
     fi
@@ -670,7 +921,7 @@ second_registration_refusal() {
 # decides instead, and one line says so (#691, #640). If the file cannot decide
 # either, this fails and says which command it was waiting on.
 user_registration_state() {
-  local target="$1" config code status timed_out=0 command_text
+  local target="$1" config status command_text limit_text
   REGISTRATION_STATE=""
   has_user_registration "$target"
   status=$?
@@ -679,32 +930,44 @@ user_registration_state() {
     return 0
   fi
   config="$(registration_config_file "$target")" || return 1
-  if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
-    timed_out=1
-    command_text="$(host_cli_text "$target" get)"
-    echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text); reading $(shown_path "$config") instead" >&2
-  fi
+  [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] || { config_registration_state "$target"; return; }
+  command_text="$(host_cli_text "$target" get)"
+  limit_text="$(host_cli_limit_text)"
+  echo "install-agents: \`$command_text\` did not answer within $limit_text; reading $(shown_path "$config") instead" >&2
+  config_registration_state "$target" && return 0
+  echo "install-agents: \`$command_text\` did not answer within $limit_text, and $(shown_path "$config") could not be read to decide instead" >&2
+  host_cli_hang_hint "$target"
+  return 1
+}
+
+# The host's own config file alone decides REGISTRATION_STATE; no host CLI runs.
+config_registration_state() {
+  local target="$1" config code read_config
+  REGISTRATION_STATE=""
+  config="$(registration_config_file "$target")" || return 1
   if [ ! -e "$config" ] && [ ! -L "$config" ]; then
     REGISTRATION_STATE=absent
     return 0
   fi
   [ -n "$JSON_NODE" ] || return 1
-  run_node_step -- "$JSON_NODE" -e '
+  read_config='
     const fs = require("node:fs")
     const parsed = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
     process.exit(parsed.mcpServers && parsed.mcpServers["agent-inbox"] ? 10 : 0)
-  ' "$config" >/dev/null 2>&1
+  '
+  # A local read that starts no host CLI, so an interrupted rollback runs it
+  # directly rather than under its deadline (see INTERRUPT_BUDGET_MS). A repeat
+  # signal that stops it leaves the state undecided, which is reported.
+  if [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    "$JSON_NODE" -e "$read_config" "$config" >/dev/null 2>&1
+  else
+    run_node_step -- "$JSON_NODE" -e "$read_config" "$config" >/dev/null 2>&1
+  fi
   code=$?
   case "$code" in
     0) REGISTRATION_STATE=absent ;;
     10) REGISTRATION_STATE=present ;;
-    *)
-      if [ "$timed_out" -eq 1 ]; then
-        echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text), and $(shown_path "$config") could not be read to decide instead" >&2
-        host_cli_hang_hint "$target"
-      fi
-      return 1
-      ;;
+    *) return 1 ;;
   esac
 }
 
@@ -787,8 +1050,22 @@ OPENCODE_WARNING=""
 opencode_warn() {
   [ -z "$1" ] || OPENCODE_WARNING="install-agents: $1"
 }
+# The instructions list alone (#718), when the entry stays as it is.
+opencode_edit_instructions() {
+  local err
+  opencode_refuse_acl || { echo "install-agents: $OPENCODE_REFUSAL" >&2; return 1; }
+  err="$(opencode_config instructions --file "$OPENCODE_FILE" "$@" 2>&1)" && { opencode_warn "$err"; return 0; }
+  echo "install-agents: could not change the opencode instructions list (${err:-the edit failed}); rolling back the other hosts" >&2
+  return 1
+}
+
+# The instructions entry (#718) goes with the registration: listed while
+# OpenCode's rules are in the file of their own, dropped on uninstall and once an
+# AGENTS.md holds them, so OpenCode never reads them twice. It is changed in the
+# same publish as the entry, or alone when the entry stays as it is.
 register_opencode() {
-  local code err state=absent ownership expect=(--expect-absent)
+  local code err state=absent listed=0 ownership expect=(--expect-absent) owned instruction=() change=0 note=""
+  owned="$(opencode_owned_file)"
   if [ -e "$OPENCODE_FILE" ] || [ -L "$OPENCODE_FILE" ]; then
     cp -p "$OPENCODE_FILE" "$WORK/opencode.snapshot" || { echo "install-agents: could not copy $OPENCODE_FILE" >&2; return 1; }
     expect=(--expect "$WORK/opencode.snapshot")
@@ -802,6 +1079,23 @@ register_opencode() {
         return 1
         ;;
     esac
+    err="$(opencode_config listed --file "$WORK/opencode.snapshot" --path "$owned" 2>&1)"
+    code=$?
+    case "$code" in
+      0) ;;
+      10) listed=1 ;;
+      *)
+        echo "install-agents: could not read the opencode instructions list (${err:-the check failed}); refusing to change it" >&2
+        return 1
+        ;;
+    esac
+  fi
+  if [ "$UNINSTALL" -eq 0 ] && ! opencode_has_agents; then
+    instruction=(--add-instruction "$owned")
+    [ "$listed" -eq 1 ] || { change=1; note="opencode: listed $owned in the instructions of $OPENCODE_FILE"; }
+  else
+    instruction=(--drop-instruction "$owned")
+    [ "$listed" -eq 0 ] || { change=1; note="opencode: removed $owned from the instructions of $OPENCODE_FILE"; }
   fi
   if [ "$state" = present ]; then
     if [ "$RUNTIME_MODE" -eq 1 ]; then
@@ -811,48 +1105,53 @@ register_opencode() {
         return 1
       fi
     elif [ "$UNINSTALL" -eq 0 ] && [ "$FORCE" -eq 0 ]; then
-      OPENCODE_DONE="opencode: agent-inbox MCP is already registered (use --force to replace it)"
-      return 0
+      OPENCODE_DONE="opencode: agent-inbox MCP is already registered (use --force to replace it)${note:+
+$note}"
+      [ "$change" -eq 0 ] || opencode_edit_instructions "${instruction[@]}" "${expect[@]}"
+      return
     fi
   elif [ "$UNINSTALL" -eq 1 ]; then
-    OPENCODE_DONE="opencode: no user-scoped agent-inbox MCP registration found"
-    return 0
+    OPENCODE_DONE="opencode: no user-scoped agent-inbox MCP registration found${note:+
+$note}"
+    [ "$change" -eq 0 ] || opencode_edit_instructions "${instruction[@]}" "${expect[@]}"
+    return
   fi
   # the last check before the helper, so that nothing slower runs between it and the edit
   opencode_refuse_acl || { echo "install-agents: $OPENCODE_REFUSAL" >&2; return 1; }
   if [ "$UNINSTALL" -eq 1 ]; then
-    OPENCODE_DONE="opencode: removed existing agent-inbox MCP registration"
-    err="$(opencode_config remove --file "$OPENCODE_FILE" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
+    OPENCODE_DONE="opencode: removed existing agent-inbox MCP registration${note:+
+$note}"
+    err="$(opencode_config remove --file "$OPENCODE_FILE" "${instruction[@]}" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
   else
     OPENCODE_DONE="opencode: registered agent-inbox MCP with $NODE"
     [ "$state" = absent ] || OPENCODE_DONE="opencode: replaced existing agent-inbox MCP registration
 $OPENCODE_DONE"
-    err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
+    OPENCODE_DONE="$OPENCODE_DONE${note:+
+$note}"
+    err="$(opencode_config set --file "$OPENCODE_FILE" --node "$NODE" --entry "$ENTRY" "${instruction[@]}" "${expect[@]}" 2>&1)" && { opencode_warn "$err"; return 0; }
   fi
   echo "install-agents: could not change the opencode MCP registration (${err:-the edit failed}); rolling back the other hosts" >&2
   return 1
 }
 
+# The reason an isolated rollback step failed, for its warning: empty unless it ran out of time.
+rollback_step_reason() {
+  local what="$1" status="$2" limit="$3"
+  [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] || return 0
+  if [ "$limit" -eq 0 ]; then
+    echo ": the interrupted rollback had no time left for its $what"
+  elif [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    echo ": its $what did not finish in the time an interrupted rollback allows"
+  else
+    echo ": its $what did not finish within $limit ms"
+  fi
+}
+
+# Replaced registrations come back first, from their snapshots and with no
+# host CLI (#752), so a host CLI that hangs on every command cannot keep them
+# from being restored before Setup's force kill.
 rollback_mcp_changes() {
-  local target status reason
-  for target in $NEWLY_ADDED; do
-    mcp_commands "$target" remove || { ROLLBACK_INCOMPLETE=1; continue; }
-    isolated -- "${MCP_CMD[@]}" >/dev/null 2>&1
-    status=$?
-    if [ "$status" -eq 0 ]; then
-      echo "$target: rolled back MCP registration from failed install" >&2
-    elif ! user_registration_state "$target" || [ "$REGISTRATION_STATE" != absent ]; then
-      # A host refuses to remove a server it never registered, as after an add
-      # that failed outright: that leaves nothing to undo. Anything else,
-      # including a check that failed or ran out of time, is reported.
-      ROLLBACK_INCOMPLETE=1
-      reason=""
-      if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
-        reason=": its mcp remove did not finish within $ROLLBACK_STEP_TIMEOUT_MS ms"
-      fi
-      echo "install-agents: warning: could not roll back $target MCP registration$reason" >&2
-    fi
-  done
+  local target status limit reason
   for target in $NEEDS_RESTORE; do
     if restore_registration_config "$target"; then
       echo "$target: restored exact MCP configuration after failed install" >&2
@@ -861,6 +1160,28 @@ rollback_mcp_changes() {
       : > "$WORK/$target.preserve-mcp-snapshot"
       echo "install-agents: warning: could not restore $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
     fi
+  done
+  for target in $NEWLY_ADDED; do
+    mcp_commands "$target" remove || { ROLLBACK_INCOMPLETE=1; continue; }
+    isolated -- "${MCP_CMD[@]}" >/dev/null 2>&1
+    status=$?
+    limit="$STEP_LIMIT_MS"
+    if [ "$status" -eq 0 ]; then
+      echo "$target: rolled back MCP registration from failed install" >&2
+      continue
+    fi
+    # A host refuses to remove a server it never registered, as after an add
+    # that failed outright: that leaves nothing to undo. Anything else,
+    # including a check that failed or ran out of time, is reported. In an
+    # interrupted rollback the host is not asked again: its config file decides.
+    if [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+      config_registration_state "$target"
+    else
+      user_registration_state "$target"
+    fi && [ "$REGISTRATION_STATE" = absent ] && continue
+    ROLLBACK_INCOMPLETE=1
+    reason="$(rollback_step_reason "mcp remove" "$status" "$limit")"
+    echo "install-agents: warning: could not roll back $target MCP registration$reason" >&2
   done
   rollback_runtime
 }
@@ -881,7 +1202,8 @@ ISOLATE_NODE=""
 # run through run-isolated.mjs. It
 # starts each one in a session of its own, where no repeat signal sent to
 # this installer's process group reaches it, and stops it after
-# ROLLBACK_STEP_TIMEOUT_MS, a bound that holds even if this installer is
+# ROLLBACK_STEP_TIMEOUT_MS (less once a signal started the rollback, see
+# INTERRUPT_BUDGET_MS), a bound that holds even if this installer is
 # killed outright. The step gets none of this shell's output, only the setup
 # lock (fd 9), which stays held until the step has ended.
 ROLLBACK_ISOLATION=0
@@ -892,6 +1214,33 @@ ROLLBACK_STEP_TIMEOUT_MS="${AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS:-30000}"
 case "$ROLLBACK_STEP_TIMEOUT_MS" in
   ''|*[!0-9]*|0*|??????????*) ROLLBACK_STEP_TIMEOUT_MS=30000 ;;
 esac
+# A rollback that a signal started (#752) has to end before Setup's force kill,
+# SIGKILL 10 s after its SIGTERM (FORCE_KILL_MS in electron/setup-process.cjs):
+# killed partway, it never deletes its snapshots. Replaced registrations,
+# instruction files and the meshctl shim are put back first, from files and with
+# no Node or host CLI; then each isolated step (removing a newly added host and
+# the runtime steps) gets at most INTERRUPT_STEP_TIMEOUT_MS and never runs past
+# INTERRUPT_DEADLINE_MS, at most INTERRUPT_BUDGET_MS after the signal (counted
+# from `date +%s`, whole seconds rounded down, so it is never later). run-isolated
+# gets the deadline itself and reads its own clock, so a step's bound ends on
+# time, and it sends SIGKILL INTERRUPT_KILL_GRACE_MS after SIGTERM. A step with
+# no time left is not started, and is reported like one that timed out. A new
+# host whose remove failed is decided by its config file, read directly: a
+# local read that runs no host CLI, so it is not held to the deadline. The worst
+# case, every host CLI hanging and ignoring SIGTERM, from the signal: the trap
+# starts within 0.1 s; the deadline comes at most 6 s later; then 1 s before
+# SIGKILL and run-isolated's 1 s for a held pipe; 0.5 s for the last config read
+# on a loaded machine, and 0.1 s to tidy up. That is 0.1 + 6 + 1 + 1 + 0.5 + 0.1
+# = 8.7 s, inside the 10 s. 2 s is about twice what a healthy `claude mcp remove`
+# takes, so a cancel while three healthy hosts are being added still removes all
+# three.
+INTERRUPT_STEP_TIMEOUT_MS=2000
+INTERRUPT_BUDGET_MS=6000
+INTERRUPT_KILL_GRACE_MS=1000
+ROLLBACK_INTERRUPTED=0
+INTERRUPT_DEADLINE_MS=""
+# The bound of the latest isolated step, set by step_limit; 0 means it was not started.
+STEP_LIMIT_MS="$ROLLBACK_STEP_TIMEOUT_MS"
 # A repeat signal can still land while the helper's own Node is starting:
 # Node resets the signals this shell ignores before the helper can ignore
 # them itself. The helper then dies with 128 + that signal before it has
@@ -905,17 +1254,50 @@ for isolate_signal in HUP INT QUIT ALRM TERM XCPU; do
   ISOLATE_RESTART_STATUSES="$ISOLATE_RESTART_STATUSES $((128 + $(kill -l "$isolate_signal")))"
 done
 
+# Whole seconds since the epoch, in milliseconds: bash 3.2 has no finer clock.
+epoch_ms() {
+  local now
+  now="$(date +%s 2>/dev/null)"
+  case "$now" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  echo "$((now * 1000))"
+}
+
+# Sets STEP_LIMIT_MS for the next isolated step (see INTERRUPT_BUDGET_MS).
+step_limit() {
+  local now remaining
+  STEP_LIMIT_MS="$ROLLBACK_STEP_TIMEOUT_MS"
+  [ "$ROLLBACK_INTERRUPTED" -eq 1 ] || return 0
+  [ "$STEP_LIMIT_MS" -le "$INTERRUPT_STEP_TIMEOUT_MS" ] || STEP_LIMIT_MS="$INTERRUPT_STEP_TIMEOUT_MS"
+  [ -n "$INTERRUPT_DEADLINE_MS" ] || return 0
+  now="$(epoch_ms)" || return 0
+  remaining=$((INTERRUPT_DEADLINE_MS - now))
+  [ "$remaining" -gt 0 ] || remaining=0
+  [ "$STEP_LIMIT_MS" -le "$remaining" ] || STEP_LIMIT_MS="$remaining"
+}
+
 # Usage: isolated [--stdout] -- <command> [args...]. With --stdout, the
 # command's stdout is relayed to this function's; otherwise it is discarded.
+# A step with no time left (STEP_LIMIT_MS 0) is not started and returns 124.
 isolated() {
-  local attempt=1 status started="$WORK/isolated-step.started"
+  local attempt=1 status started="$WORK/isolated-step.started" bound
   while :; do
     rm -f "$started"
+    step_limit
+    if [ "$STEP_LIMIT_MS" -eq 0 ]; then
+      status="$ISOLATED_TIMEOUT_STATUS"
+      break
+    fi
+    bound=(--timeout-ms "$STEP_LIMIT_MS")
+    if [ "$ROLLBACK_INTERRUPTED" -eq 1 ] && [ -n "$INTERRUPT_DEADLINE_MS" ]; then
+      bound+=(--deadline-ms "$INTERRUPT_DEADLINE_MS" --kill-grace-ms "$INTERRUPT_KILL_GRACE_MS")
+    fi
     if [ "$_AGENT_INBOX_SETUP_LOCK_HELD" -eq 1 ]; then
-      "$ISOLATE_NODE" "$ISOLATE_HELPER" --timeout-ms "$ROLLBACK_STEP_TIMEOUT_MS" \
+      "$ISOLATE_NODE" "$ISOLATE_HELPER" "${bound[@]}" \
         --started-file "$started" --lease-fd 9 "$@" 3>&-
     else
-      "$ISOLATE_NODE" "$ISOLATE_HELPER" --timeout-ms "$ROLLBACK_STEP_TIMEOUT_MS" \
+      "$ISOLATE_NODE" "$ISOLATE_HELPER" "${bound[@]}" \
         --started-file "$started" "$@" 3>&-
     fi
     status=$?
@@ -958,7 +1340,9 @@ run_node_step() {
 # force-kills the installer 10 s after a cancel, and the rollback must be done
 # by then. interrupt_install stops the step first (stop_host_step), through a
 # file its guard watches, so no host CLI is still writing while it restores.
-HOST_STEP_PID=""
+# HOST_STEP_RUNNING is set before the step starts, so a signal that lands before
+# its pid is known still stops it and waits for it.
+HOST_STEP_RUNNING=0
 host_cli_run() {
   local target="$1" operation="$2" notice_ms status
   shift 2
@@ -970,24 +1354,27 @@ host_cli_run() {
   [ "$notice_ms" -le 5000 ] || notice_ms=5000
   [ "$notice_ms" -ge 1 ] || notice_ms=1
   rm -f "$WORK/host-step.stop"
+  # The step's own isolated sets the same bound; this copy words the messages.
+  step_limit
+  HOST_STEP_RUNNING=1
   (
     trap '' "${INTERRUPT_SIGNALS[@]}"
     isolated ${1+"$@"} --quiet --notice-after-ms "$notice_ms" --stop-file "$WORK/host-step.stop" \
       --notice "install-agents: still waiting for \`$(host_cli_text "$target" "$operation")\`; it is stopped after $(host_cli_limit_text)" \
       -- "${MCP_CMD[@]}"
   ) &
-  HOST_STEP_PID=$!
-  wait "$HOST_STEP_PID"
+  wait "$!"
   status=$?
-  HOST_STEP_PID=""
+  HOST_STEP_RUNNING=0
   return "$status"
 }
 
+# The host step is this shell's only background job, so a bare wait waits for it.
 stop_host_step() {
-  [ -n "$HOST_STEP_PID" ] || return 0
+  [ "$HOST_STEP_RUNNING" -eq 1 ] || return 0
   : > "$WORK/host-step.stop"
-  wait "$HOST_STEP_PID" 2>/dev/null
-  HOST_STEP_PID=""
+  wait 2>/dev/null
+  HOST_STEP_RUNNING=0
 }
 
 host_cli_text() {
@@ -995,10 +1382,10 @@ host_cli_text() {
 }
 
 host_cli_limit_text() {
-  if [ $((ROLLBACK_STEP_TIMEOUT_MS % 1000)) -eq 0 ]; then
-    echo "$((ROLLBACK_STEP_TIMEOUT_MS / 1000)) s"
+  if [ $((STEP_LIMIT_MS % 1000)) -eq 0 ]; then
+    echo "$((STEP_LIMIT_MS / 1000)) s"
   else
-    echo "$ROLLBACK_STEP_TIMEOUT_MS ms"
+    echo "$STEP_LIMIT_MS ms"
   fi
 }
 
@@ -1345,6 +1732,8 @@ if [ "$UNINSTALL" -eq 1 ] && [ "$RUNTIME_MODE" -eq 0 ]; then OPENCODE_STATE_ARGS
 # (absent or present), and, when it refuses, why, in words that follow
 # "install-agents: " (--target opencode) or "opencode: " (--target all).
 OPENCODE_STATE=absent
+# whether its instructions list already names the file of Agent Inbox's rules (#718)
+OPENCODE_LISTED=0
 OPENCODE_REFUSAL=""
 refuse_opencode() {
   OPENCODE_REFUSAL="$1"
@@ -1382,9 +1771,17 @@ check_opencode() {
     refuse_opencode "${out#install-agents: }"
     return 1
   }
-  if [ -e "$agents" ] || [ -L "$agents" ]; then
+  if opencode_has_agents; then
     [ -f "$agents" ] || refuse_opencode "$agents is not a regular file — refusing to guess what OpenCode reads" || return 1
     [ -r "$agents" ] || refuse_opencode "$agents is unreadable — OpenCode would skip it; make it readable or remove it, then run again" || return 1
+  elif [ "$UNINSTALL" -eq 0 ]; then
+    # opencode reads an instructions path as a glob, and substitutes {env:} and {file:} in its config
+    case "$(opencode_owned_file)" in
+      *'*'* | *'?'* | *'['* | *']'* | *'{'* | *'}'*)
+        refuse_opencode "opencode: $(shown_path "$(opencode_owned_file)") has a character OpenCode reads as a pattern or a variable (*, ?, [, ], { or }); set OPENCODE_CONFIG_DIR or XDG_CONFIG_HOME to a folder without one, then run again"
+        return 1
+        ;;
+    esac
   fi
   out="$(preflight_markers "$file" 2>&1)" || refuse_opencode "${out#install-agents: }" || return 1
   if opencode_config_twin "$file"; then
@@ -1426,6 +1823,13 @@ check_opencode() {
     10) OPENCODE_STATE=present ;;
     *) refuse_opencode "opencode: ${out:-the config could not be read}"; return 1 ;;
   esac
+  out="$(opencode_config listed --file "$OPENCODE_FILE" --path "$(opencode_owned_file)" 2>&1)"
+  code=$?
+  case "$code" in
+    0) OPENCODE_LISTED=0 ;;
+    10) OPENCODE_LISTED=1 ;;
+    *) refuse_opencode "opencode: ${out:-the config could not be read}"; return 1 ;;
+  esac
   if [ "$OPENCODE_STATE" = present ] && [ "$RUNTIME_MODE" -eq 1 ]; then
     ownership="$(release_registration_status opencode "$OPENCODE_FILE")"
     [ "$ownership" = owned ] || refuse_opencode "refusing to replace or remove the opencode registration because it is $ownership, not an exact manifest-owned release runtime" || return 1
@@ -1454,7 +1858,33 @@ for target in "${TARGETS[@]}"; do
   fi
 done
 
+# #718: the CLAUDE.md OpenCode's rules move out of, unless a selected target already writes it, staged
+# before opencode, whose file depends on it; and OpenCode's file of its own when another run changes it
+if [[ " ${TARGETS[*]} " == *" opencode "* ]] && find_opencode_old_file; then
+  old_file="$(instruction_write_file opencode-old)" || exit 1
+  old_writer=""
+  for target in "${TARGETS[@]}"; do
+    [ "$target" != opencode ] || continue
+    other="$(instruction_write_file "$target" 2>/dev/null)" || continue
+    same_instruction_file "$old_file" "$other" && old_writer="$target"
+  done
+  if [ -z "$old_writer" ]; then
+    preflight_markers "$old_file" || exit 1
+    ordered_targets=()
+    for target in "${TARGETS[@]}"; do
+      [ "$target" != opencode ] || ordered_targets+=(opencode-old)
+      ordered_targets+=("$target")
+    done
+    TARGETS=("${ordered_targets[@]}")
+  fi
+fi
+if opencode_own_wanted; then
+  preflight_markers "$(opencode_owned_file)" || exit 1
+  TARGETS+=(opencode-own)
+fi
+
 preflight_personal_files || exit 1
+plan_skills || exit 1
 
 # The second Claude Code config folder's own checks (#641), in the dry run
 # too, before any work folder and before any `claude` call.
@@ -1502,7 +1932,33 @@ cleanup() {
     keep_snapshots=1
     divert_report
   fi
-  for target in claude copilot opencode claude-config-dir; do
+  # the skill folders first: their parents sit inside the hosts' own folders
+  for target in skill-claude skill-copilot skill-opencode skill-claude-config-dir claude copilot opencode opencode-old opencode-own claude-config-dir; do
+    case "$target" in
+      skill-*)
+        if [ -f "$WORK/$target.stage" ]; then
+          temp_path="$(< "$WORK/$target.stage")"
+          case "${temp_path##*/}" in .agent-inbox.skill.*) rm -rf "$temp_path" ;; esac
+        fi
+        if [ -f "$WORK/$target.old" ]; then
+          temp_path="$(< "$WORK/$target.old")"
+          case "${temp_path##*/}" in
+            .agent-inbox.skill-old.*)
+              if [ "$keep_snapshots" -eq 1 ] && [ -e "$temp_path/agent-inbox" ]; then
+                echo "install-agents: warning: exited before restoring $(dirname "$temp_path")/agent-inbox; its earlier copy is retained at $temp_path/agent-inbox" >&2
+                kept=1
+              elif [ "$SKILLS_COMMITTED" -eq 1 ] && [ "$ROLLBACK_INCOMPLETE" -eq 0 ] && [ "$TRANSACTION_ACTIVE" -eq 0 ] && [ -e "$temp_path/agent-inbox" ]; then
+                # the run committed and no rollback failed: a signal came before finish_skills
+                # could drop the earlier copy, which is no longer needed
+                rm -rf "$temp_path" 2>/dev/null || true
+              else
+                rmdir "$temp_path" 2>/dev/null || true
+              fi
+              ;;
+          esac
+        fi
+        ;;
+    esac
     if [ -f "$WORK/$target.temp-path" ]; then
       temp_path="$(< "$WORK/$target.temp-path")"
       rm -f "$temp_path"
@@ -1513,7 +1969,8 @@ cleanup() {
       for ((made = ${#created_dirs[@]} - 1; made >= 0; made--)); do rmdir "${created_dirs[made]}" 2>/dev/null || true; done
     fi
     rm -f "$WORK/$target.new-dirs" "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
-      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot"
+      "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot" \
+      "$WORK/$target.delete" "$WORK/$target.stage" "$WORK/$target.old"
     if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-config" ]; then
       echo "install-agents: warning: exited before restoring $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
       kept=1
@@ -1589,9 +2046,7 @@ rollback_runtime() {
     echo "install-agents: retained newly installed runtime because a running agent-inbox-driver pinned it: $RUNTIME_PATH" >&2
   else
     ROLLBACK_INCOMPLETE=1
-    if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
-      reason=": its prune did not finish within $ROLLBACK_STEP_TIMEOUT_MS ms"
-    fi
+    reason="$(rollback_step_reason prune "$status" "$STEP_LIMIT_MS")"
     echo "install-agents: warning: could not remove runtime after failed install: $RUNTIME_PATH$reason" >&2
   fi
 }
@@ -1688,11 +2143,141 @@ rollback_files() {
   done
 }
 
+# The skill folders' part of the transaction (#638). Each host's folder is
+# staged inside its own skills folder, so a rename never crosses a filesystem
+# and no host sees a second top-level SKILL.md while a run is in flight:
+# stage_skills before the transaction, commit_skills after the meshctl shim and
+# before OpenCode's registration, rollback_skills with the other rollbacks,
+# finish_skills once the run has succeeded. Per target, $WORK/skill-<target>
+# .stage and .old hold the staging and the retired folder's holder, .applied
+# says the commit began, .new-dirs lists the parents this run made.
+skill_holder() {
+  [ -f "$WORK/skill-$1.$2" ] || return 1
+  cat "$WORK/skill-$1.$2"
+}
+
+stage_skills() {
+  local i target dir probe holder made pending_dirs file
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    case "${SKILL_ACTIONS[i]}" in write | replace) ;; *) continue ;; esac
+    target="${SKILL_TARGETS[i]}"
+    dir="$(dirname "${SKILL_PATHS[i]}")"
+    pending_dirs=()
+    probe="$dir"
+    while [ ! -e "$probe" ] && [ "$probe" != "$(dirname "$probe")" ]; do
+      pending_dirs+=("$probe")
+      probe="$(dirname "$probe")"
+    done
+    for ((made = ${#pending_dirs[@]} - 1; made >= 0; made--)); do
+      if mkdir "${pending_dirs[made]}" 2>/dev/null; then
+        printf '%s\0' "${pending_dirs[made]}" >> "$WORK/skill-$target.new-dirs"
+      elif [ ! -d "${pending_dirs[made]}" ]; then
+        echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+        return 1
+      fi
+    done
+    holder="$(mktemp -d "$dir/.agent-inbox.skill.XXXXXX")" || {
+      echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+      return 1
+    }
+    printf '%s\n' "$holder" > "$WORK/skill-$target.stage"
+    # only the declared files, never whatever else the source folder holds
+    for file in "${SKILL_FILES[@]}"; do
+      if ! mkdir -p "$holder/agent-inbox/$(dirname "$file")" || ! cp "$SKILL_SOURCE/$file" "$holder/agent-inbox/$file" ||
+          ! chmod u+rw "$holder/agent-inbox/$file" || ! chmod u+rwx "$holder/agent-inbox" "$holder/agent-inbox/$(dirname "$file")"; then
+        echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+        return 1
+      fi
+    done
+  done
+}
+
+# On failure SKILL_FAILED names the path, for the caller's message.
+SKILL_FAILED=""
+commit_skills() {
+  local i target path action dir holder old state
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    action="${SKILL_ACTIONS[i]}"
+    case "$action" in write | replace | remove) ;; *) continue ;; esac
+    target="${SKILL_TARGETS[i]}"
+    path="${SKILL_PATHS[i]}"
+    dir="$(dirname "$path")"
+    SKILL_FAILED="$path"
+    : > "$WORK/skill-$target.applied"
+    # a folder that changed since the plan is never touched, and a move onto a
+    # folder that appeared would land inside it
+    state="$(skill_state "$path")"
+    case "$action:$state" in
+      write:absent | replace:current | replace:stale | remove:current | remove:stale) ;;
+      *)
+        echo "install-agents: $path changed while installing; refusing to touch it" >&2
+        return 1
+        ;;
+    esac
+    if [ "$action" != write ]; then
+      old="$(mktemp -d "$dir/.agent-inbox.skill-old.XXXXXX")" || return 1
+      printf '%s\n' "$old" > "$WORK/skill-$target.old"
+      mv "$path" "$old/agent-inbox" || return 1
+    fi
+    if [ "$action" != remove ]; then
+      holder="$(skill_holder "$target" stage)" || return 1
+      mv "$holder/agent-inbox" "$path" || return 1
+    fi
+  done
+}
+
+rollback_skills() {
+  local i target path holder old moved_back
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    target="${SKILL_TARGETS[i]}"
+    [ -f "$WORK/skill-$target.applied" ] || continue
+    path="${SKILL_PATHS[i]}"
+    holder="$(skill_holder "$target" stage)" || holder=""
+    old="$(skill_holder "$target" old)" || old=""
+    moved_back=1
+    if [ -n "$holder" ] && [ ! -e "$holder/agent-inbox" ] && { [ -e "$path" ] || [ -L "$path" ]; }; then
+      mv "$path" "$holder/agent-inbox" || moved_back=0
+    fi
+    if [ "$moved_back" -eq 1 ] && [ -n "$old" ] && [ -e "$old/agent-inbox" ]; then
+      mv "$old/agent-inbox" "$path" || moved_back=0
+    fi
+    if [ "$moved_back" -eq 1 ]; then
+      echo "$target: restored the skill folder after failed install" >&2
+    else
+      ROLLBACK_INCOMPLETE=1
+      echo "install-agents: warning: could not restore $path; its earlier copy is at $old/agent-inbox" >&2
+    fi
+  done
+}
+
+finish_skills() {
+  local i target path old verb
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    target="${SKILL_TARGETS[i]}"
+    path="${SKILL_PATHS[i]}"
+    case "${SKILL_ACTIONS[i]}" in
+      write) verb=wrote ;;
+      replace) verb=replaced ;;
+      remove) verb=removed ;;
+      *) continue ;;
+    esac
+    if old="$(skill_holder "$target" old)"; then
+      case "${old##*/}" in
+        .agent-inbox.skill-old.*)
+          rm -rf "$old" || echo "install-agents: warning: could not remove the earlier skill folder at $old" >&2
+          ;;
+      esac
+    fi
+    echo "$target: $verb skill $path" >&2
+  done
+}
+
 # Every catchable signal whose default action ends the installer. SIGPIPE and
 # SIGHUP are how a run learns its reader is gone: Electron Setup pipes
 # stdout/stderr, so after an app crash or force quit the next write raises
 # SIGPIPE, and a closed terminal sends SIGHUP. All are handled like INT/TERM.
 INTERRUPT_SIGNALS=(HUP INT QUIT PIPE ALRM TERM XCPU XFSZ)
+SKILLS_COMMITTED=0
 TRANSACTION_ACTIVE=0
 REPORT_DIVERTED=0
 # Set by any rollback step that could not put its change back; cleanup then
@@ -1734,6 +2319,7 @@ rollback_transaction() {
   ROLLBACK_ISOLATION=1
   divert_report
   rollback_meshctl
+  rollback_skills
   rollback_files
   rollback_mcp_changes
   TRANSACTION_ACTIVE=0
@@ -1742,9 +2328,11 @@ rollback_transaction() {
 # Exits 128 + the signal number, the status a shell reports for a process that
 # signal killed.
 interrupt_install() {
-  local signal="$1" status="$2"
+  local signal="$1" status="$2" now
   trap '' "${INTERRUPT_SIGNALS[@]}"
   divert_report
+  ROLLBACK_INTERRUPTED=1
+  if now="$(epoch_ms)"; then INTERRUPT_DEADLINE_MS=$((now + INTERRUPT_BUDGET_MS)); fi
   stop_host_step
   if [ "$TRANSACTION_ACTIVE" -eq 1 ]; then
     echo "install-agents: interrupted by SIG$signal — restoring prior configuration" >&2
@@ -1770,7 +2358,15 @@ for target in "${TARGETS[@]}"; do
   rendered="$WORK/$target.rendered"
   readers="$(instruction_readers "$target")"
   remove="$UNINSTALL"
-  if [ "$UNINSTALL" -eq 1 ] && [ "$TARGET" != all ]; then
+  if [ "$target" = opencode-old ]; then
+    # #718: every other reader keeps its part, installed or not; only OpenCode's moves out
+    remove=0
+    [ -n "$readers" ] || remove=1
+  elif [ "$target" = opencode-own ]; then
+    readers=opencode
+    remove=0
+    if opencode_has_agents; then readers=""; remove=1; fi
+  elif [ "$UNINSTALL" -eq 1 ] && [ "$TARGET" != all ]; then
     # A one-host uninstall keeps the block for the readers still installed.
     readers="$(remaining_readers "$readers")"
     if [ -n "$readers" ] && [ "$(marker_count "$BEGIN" "$file")" -eq 1 ]; then
@@ -1796,7 +2392,13 @@ for target in "${TARGETS[@]}"; do
       echo "$target: $display_file imports docs/reporting-snippet.md, but OpenCode also reads it and resolves no imports — inlining the snippet" >&2
     fi
   fi
-  if ! build_block "$target" "$block" "$omit_snippet" "$readers"; then
+  if [ "$remove" -eq 0 ] && [ "$(instruction_file "$target")" = "$(opencode_owned_file)" ] && opencode_fallback_inlines_snippet; then
+    omit_snippet=2
+    echo "opencode: OpenCode reads the reporting snippet from Claude Code's block in ~/.claude/CLAUDE.md; $display_file carries the OpenCode appendix only" >&2
+  fi
+  if { [ "$target" = opencode-old ] || [ "$target" = opencode-own ]; } && [ -z "$readers" ]; then
+    : > "$block"
+  elif ! build_block "$target" "$block" "$omit_snippet" "$readers"; then
     echo "install-agents: could not build the $target instruction block" >&2
     exit 1
   fi
@@ -1826,7 +2428,14 @@ for target in "${TARGETS[@]}"; do
           exit 1
         }
       fi
-    else
+      if [ "$UNINSTALL" -eq 0 ] && ! opencode_has_agents && [ "$OPENCODE_LISTED" -eq 0 ]; then
+        echo "── opencode instructions entry added to $OPENCODE_FILE ──"
+        echo "  $(opencode_owned_file)"
+      elif { [ "$UNINSTALL" -eq 1 ] || opencode_has_agents; } && [ "$OPENCODE_LISTED" -eq 1 ]; then
+        echo "── opencode instructions entry removed from $OPENCODE_FILE ──"
+        echo "  $(opencode_owned_file)"
+      fi
+    elif [ "$target" != opencode-old ] && [ "$target" != opencode-own ]; then
       echo "── $target MCP command ──"
       if [ "$UNINSTALL" -eq 1 ]; then
         mcp_commands "$target" remove || exit 1
@@ -1844,6 +2453,13 @@ for target in "${TARGETS[@]}"; do
 done
 
 if [ "$APPLY" -eq 0 ]; then
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    case "${SKILL_ACTIONS[i]}" in
+      write) echo "── would write skill ${SKILL_PATHS[i]} (SKILL.md and 3 references) ──" ;;
+      replace) echo "── would replace skill ${SKILL_PATHS[i]} (SKILL.md and 3 references) ──" ;;
+      remove) echo "── would remove skill ${SKILL_PATHS[i]} ──" ;;
+    esac
+  done
   case "$MESHCTL_ACTION" in
     write)
       echo "── $MESHCTL_SHIM (0755) ──"
@@ -1861,6 +2477,20 @@ for target in "${TARGETS[@]}"; do
   rendered="$WORK/$target.rendered"
   if cmp -s "$file" "$rendered" 2>/dev/null; then
     : > "$WORK/$target.skip"
+    continue
+  fi
+  # #718: the file of OpenCode's rules is the installer's own, so one left with nothing in it goes
+  if [ ! -s "$rendered" ] && [ "$(instruction_file "$target")" = "$(opencode_owned_file)" ] && [ ! -L "$(opencode_owned_file)" ]; then
+    if [ ! -e "$file" ]; then
+      : > "$WORK/$target.skip"
+      continue
+    fi
+    cp -p "$file" "$WORK/$target.original" || {
+      echo "install-agents: could not preserve $file" >&2
+      exit 1
+    }
+    : > "$WORK/$target.existed"
+    : > "$WORK/$target.delete"
     continue
   fi
 
@@ -1907,6 +2537,8 @@ for target in "${TARGETS[@]}"; do
   fi
 done
 
+stage_skills || exit 1
+
 TRANSACTION_ACTIVE=1
 if [ "$RUNTIME_MODE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
   runtime_was_present=0
@@ -1948,7 +2580,7 @@ fi
 
 for target in "${TARGETS[@]}"; do
   # opencode's registration is the transaction's last step, below
-  [ "$target" != opencode ] || continue
+  case "$target" in opencode | opencode-old | opencode-own) continue ;; esac
   if ! command -v "$(target_cli "$target")" >/dev/null 2>&1; then
     if [ -f "$WORK/$target.kept" ]; then
       echo "$target: CLI is unavailable; updating the managed instruction block only" >&2
@@ -2052,7 +2684,7 @@ for target in "${TARGETS[@]}"; do
     rollback_transaction
     exit 1
   }
-  if [ -f "$WORK/$target.existed" ]; then
+  if [ -f "$WORK/$target.existed" ] && [ "$(instruction_file "$target")" != "$(opencode_owned_file)" ]; then
     backup="$file.bak.$(date +%Y%m%d%H%M%S).$$"
     suffix=0
     while [ -e "$backup" ]; do
@@ -2067,6 +2699,15 @@ for target in "${TARGETS[@]}"; do
     echo "backed up → $backup" >&2
   fi
 
+  if [ -f "$WORK/$target.delete" ]; then
+    : > "$WORK/$target.applied"
+    if ! rm -f "$file"; then
+      rollback_transaction
+      echo "install-agents: could not remove $file" >&2
+      exit 1
+    fi
+    continue
+  fi
   temp="$(< "$WORK/$target.temp-path")"
   : > "$WORK/$target.applied"
   if ! mv "$temp" "$file"; then
@@ -2082,13 +2723,21 @@ if ! apply_meshctl; then
   exit 1
 fi
 
-# The opencode publish is the commit (#714): nothing runs between it and TRANSACTION_ACTIVE=0, so the one
+if ! commit_skills; then
+  rollback_transaction
+  echo "install-agents: could not update $SKILL_FAILED; host configuration was not changed" >&2
+  exit 1
+fi
+
+# The opencode publish is the commit (#714): only the SKILLS_COMMITTED flag runs between it and TRANSACTION_ACTIVE=0, so the one
 # window left is a signal in between, which rolls the other hosts back and leaves the entry; the next run repairs it.
 if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
   rollback_transaction
   exit 1
 fi
+SKILLS_COMMITTED=1
 TRANSACTION_ACTIVE=0
+finish_skills
 if [ -n "$OPENCODE_DONE" ]; then
   echo "$OPENCODE_DONE" >&2
   [ -z "$OPENCODE_WARNING" ] || echo "$OPENCODE_WARNING" >&2

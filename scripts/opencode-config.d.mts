@@ -15,5 +15,10 @@ export function opencodeEntry(node: string, entry: string): { type: 'local'; com
 export function opencodeWriteTarget(home: string, env?: Env): { file: string; directory: string }
 export function opencodeLauncherVariable(launcher: Record<string, unknown>): boolean
 export function opencodeServerState(file: string, forRemoval?: boolean): 'absent' | 'present'
-export function setOpencodeServer(file: string, value: unknown, expected?: { absent: true } | { snapshot: string }): boolean
-export function removeOpencodeServer(file: string, expected?: { absent: true } | { snapshot: string }): boolean
+type Expected = { absent: true } | { snapshot: string }
+/** #718: the one `instructions` item added (once) or dropped (every copy). */
+export type Instruction = { path: string; add: boolean }
+export function setOpencodeServer(file: string, value: unknown, expected?: Expected, instruction?: Instruction): boolean
+export function removeOpencodeServer(file: string, expected?: Expected, instruction?: Instruction): boolean
+export function editOpencodeInstructions(file: string, instruction: Instruction, expected?: Expected): boolean
+export function opencodeInstructionListed(file: string, path: string): boolean

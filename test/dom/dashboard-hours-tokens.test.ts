@@ -2,7 +2,7 @@
 // #693: agent time and tokens on Home's activity card. The total, the tools line, each lane's tail and sentence, the read
 // of /api/usage?range= (only when the card shows, counting is on and the reader is the owner) and Settings' switch.
 // The route is answered by a made-up body, except the last test, which runs the real route over a scratch home. Synthetic only.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
@@ -211,6 +211,35 @@ describe("agent time and tokens on Home's card (#693)", () => {
     await settle()
     expect(document.getElementById('setup')!.hidden).toBe(false)
     expect(document.activeElement).toBe(document.querySelector('.count-tokens-toggle'))
+  })
+
+  it('brings the switch\'s whole row into view below the sticky header, and focuses the switch with its ring', async () => {
+    await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
+    const scrolled: Element[] = []
+    const focusCalls: Array<[Element, unknown]> = []
+    const scrollInto = vi.spyOn(Element.prototype, 'scrollIntoView' as never).mockImplementation(function (this: Element) { scrolled.push(this) } as never)
+    const realFocus = HTMLElement.prototype.focus
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      focusCalls.push([this, options])
+      return realFocus.call(this, options)
+    })
+    try {
+      click(document.querySelector('.dash-ribbon-tokens-off button'))
+      await settle()
+      const input = document.querySelector<HTMLInputElement>('#setup .count-tokens-toggle')!
+      const row = input.closest<HTMLElement>('.count-tokens-settings')!
+      expect(scrolled).toEqual([row])
+      expect(focusCalls.filter(([el]) => el === input).map(([, options]) => options)).toEqual([{ preventScroll: true, focusVisible: true }])
+      expect(document.activeElement).toBe(input)
+    } finally {
+      scrollInto.mockRestore()
+      focus.mockRestore()
+    }
+    // the row clears the sticky top bar (116px) and keeps a gap under it
+    const css = readFileSync(join(import.meta.dirname, '../../public/style.css'), 'utf8')
+    const rule = /\.count-tokens-settings\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(Number(/scroll-margin-top:\s*(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(124)
+    expect(Number(/scroll-margin-bottom:\s*(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(8)
   })
 
   it('reads at once when counting is turned on in Settings, and stops when it is turned off', async () => {

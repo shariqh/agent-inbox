@@ -3869,8 +3869,10 @@ function renderDashTools(host, lines, off) {
   button.addEventListener('click', () => {
     openSettingsGroup('general')
     const toggle = document.querySelector('#setup .count-tokens-toggle')
-    toggle?.focus()
-    toggle?.scrollIntoView?.({ block: 'nearest' })
+    // the row, not the switch, so the label shows whole under the sticky top bar (style.css gives the row its margins);
+    // focusVisible makes the ring show after a click in the browsers that know it
+    toggle?.focus({ preventScroll: true, focusVisible: true })
+    toggle?.closest('.count-tokens-settings')?.scrollIntoView?.({ block: 'nearest' })
   })
   el.append('Tokens off · ', button)
   host.append(el)

@@ -1547,6 +1547,8 @@ a.link-file-action { text-decoration: none; }
 .archived-fold > summary { color: var(--app-text-soft); opacity: 1; }
 .show-more { border-color: var(--app-border); border-radius: 8px; color: var(--app-muted); opacity: 1; }
 #setup { padding: 22px; }
+/* Turn on in Settings (#693) scrolls this row into view: clear the 116px sticky top bar and keep a gap under it */
+.count-tokens-settings { scroll-margin-top: 132px; scroll-margin-bottom: 24px; }
 .setup-body pre { background: var(--app-soft); }
 .link-rules { display: grid; }
 /* an added type sits under Other file types, a step in */

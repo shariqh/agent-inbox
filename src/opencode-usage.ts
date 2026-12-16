@@ -84,15 +84,22 @@ function query(path: string, live: boolean, sinceMs: number): OpencodeUsageRead 
       if (typeof row.id === 'string' && typeof row.directory === 'string') folders.set(row.id, row.directory)
     }
     // each figure alone, so no text of the message leaves SQLite; a row that is not JSON gives nulls
-    const t = (path: string) => `json_extract(CASE WHEN json_valid(data) THEN data END, '${path}')`
+    const t = (path: string) => `json_extract(CASE WHEN json_valid(m.data) THEN m.data END, '${path}')`
+    // A fork copies the parent's settled messages into the new session with their own time_created and tokens
+    // (projectFork in packages/core/src/session/projector.ts), so only a fork's messages from after it was made are
+    // its own. This is opencode's own condition (packages/core/src/session/stats.ts, read 2026-12-16 at dc83e8dd). A
+    // database without the columns has no forks to leave out.
+    const forks = sessions.has('fork_session_id') && sessions.has('time_created')
     const rows = db.prepare(`
-      SELECT session_id AS s, time_created AS created,
+      SELECT m.session_id AS s, m.time_created AS created,
         coalesce(${t('$.time.completed')}, ${t('$.time.created')}) AS at,
-        json_type(CASE WHEN json_valid(data) THEN data END, '$.tokens') AS kind,
+        json_type(CASE WHEN json_valid(m.data) THEN m.data END, '$.tokens') AS kind,
         ${t('$.tokens.input')} AS i, ${t('$.tokens.output')} AS o, ${t('$.tokens.reasoning')} AS r,
         ${t('$.tokens.cache.read')} AS cr, ${t('$.tokens.cache.write')} AS cw
-      FROM session_message
-      WHERE type IN ('assistant', 'compaction') AND time_created >= ?
+      FROM session_message AS m
+      ${forks ? 'LEFT JOIN session_v2 AS session ON session.id = m.session_id' : ''}
+      WHERE m.type IN ('assistant', 'compaction') AND m.time_created >= ?
+        ${forks ? 'AND (session.fork_session_id IS NULL OR m.time_created >= session.time_created)' : ''}
       LIMIT ${MAX_RECORDS}`).all(sinceMs) as Array<Record<string, unknown>>
     const records: OpencodeRecord[] = []
     const bad = new Map<string, number>()

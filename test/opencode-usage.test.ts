@@ -168,6 +168,29 @@ describe('OpenCode token counts (#693 release 2)', () => {
     expect(t).toMatchObject({ total: { in: 157, out: 16 }, chats: 3, counting: false, uncounted: 0 })
   })
 
+  it('counts a forked session\'s copies of its parent\'s messages once, as opencode\'s own stats do', () => {
+    // opencode's projectFork (packages/core/src/session/projector.ts) copies the parent's settled messages into the new
+    // session with their original time_created and tokens, and sets session_v2.fork_session_id on the new session
+    const dir = scratchDir('oc-usage-')
+    const d = makeDb(dir)
+    d.db.exec('ALTER TABLE session_v2 ADD COLUMN fork_session_id TEXT')
+    d.session('ses_a', '/w/garden')
+    d.message('ses_a', NOW - 2 * HOUR, tok(1000, 100))
+    d.db.prepare('INSERT INTO session_v2 (id, project_id, parent_id, fork_session_id, slug, directory, title, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run('ses_b', 'p', null, 'ses_a', 'ses_b', '/w/garden', 'SECRET title', NOW - HOUR, NOW)
+    d.message('ses_b', NOW - 2 * HOUR, tok(1000, 100))
+    d.close()
+    let r = opencodeUsageReader(() => d.path, () => NOW).read()
+    expect(opencodeSummary(r, NOW)).toMatchObject({ today: { in: 1000, out: 100 }, week: { in: 1000, out: 100 }, chats: 1 })
+    expect(opencodeTimeline(r, NOW - DAY, NOW, HOUR)).toMatchObject({ total: { in: 1000, out: 100 }, chats: 1 })
+    const again = new DatabaseSync(d.path)
+    again.prepare('INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('m-new', 'ses_b', 'assistant', 99, NOW - HOUR / 2, NOW - HOUR / 2, JSON.stringify({ tokens: tok(10, 1), time: { created: NOW - HOUR / 2, completed: NOW - HOUR / 2 } }))
+    again.close()
+    r = opencodeUsageReader(() => d.path, () => NOW).read()
+    expect(opencodeSummary(r, NOW)).toMatchObject({ week: { in: 1010, out: 101 }, chats: 2 })
+  })
+
   it('says not counted in the windows for a failed read and for a marked session', () => {
     const failed = { state: 'failed' as const, folders: new Map(), records: [], bad: new Map<string, number>() }
     expect(opencodeSummary(failed, NOW)).toMatchObject({ chats: 0, uncounted: 1 })

@@ -505,9 +505,9 @@ describe('createAttentionWatch: whose asks it counts and announces (#701, task 4
     expect(w.made).toHaveLength(1)
   })
 
-  // #755: the reminder that an answer waits for its agent is the reader's own: a guest's Mac is not
-  // reminded of the owner's answered ask, which the owner's own Mac reminds of
-  it('a guest Mac with its agents on is reminded of its own answered ask, never the owner\'s; a new ask of its own still announces', async () => {
+  // #755: a guest's Mac gives no reminder that an answer waits for its agent: the owner's answered ask is
+  // the owner's Mac's to remind of, and the guest's own agents are woken by shared-asks-watch.cjs
+  it('a guest Mac with its agents on is reminded of no answered ask, the owner\'s or its own; a new ask of its own still announces', async () => {
     src = source(HUB_BASE)
     const friend = upsertPerson(src.db, 'friend@example.com', 'Friend')
     const reader = { guest: true, self: friend, agents: ['release'] }
@@ -524,7 +524,7 @@ describe('createAttentionWatch: whose asks it counts and announces (#701, task 4
     await w.watch.poll()
     w.clock.t += 2 * MINUTE
     await w.watch.poll()
-    expect(w.made.slice(1).map((n) => [n.options.title, n.options.body])).toEqual([['Agent Inbox · studio — waiting for agent', 'release · Own question?']])
+    expect(w.made.slice(1), 'no reminder for its own answered ask').toEqual([])
   })
 
   it('viewerOf: the owner for This Mac and a full-access pairing; a guest with its person and agents from the connection', () => {

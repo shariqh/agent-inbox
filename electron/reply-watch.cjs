@@ -164,12 +164,12 @@ function knownNotificationIds(attention, later) {
 // adapter, which act for the owner's own agents. Another person's (a friend's)
 // answered card or step is theirs to hear about on their own Mac, so any item or
 // row with a person is skipped.
-// #755: `reader` is who reads this Inbox (attention-watch.cjs viewerOf). On a
-// guest's Mac its own person's are the ones it hears of, and the owner's (no
-// person) or a third person's are skipped; none while its person is unknown.
+// #755: `reader` is who reads this Inbox (attention-watch.cjs viewerOf). A
+// guest's Mac keeps none: the hub's answered asks with no person are the
+// owner's, which the owner's Mac reminds of, and the guest's own agents are
+// woken by shared-asks-watch.cjs.
 function ownAsk(person, reader) {
-  if (!reader?.guest) return person == null
-  return typeof reader.self === 'string' && person === reader.self
+  return !reader?.guest && person == null
 }
 
 function responseTargets(grouped, boards, reader) {

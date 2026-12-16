@@ -511,6 +511,7 @@ and dropped when it fails §3.1's rule; `current` must be a string. When the fir
 pairing is kept and the answer says the state. The node is checked again before every probe, online
 ones included, and a check counts only when no wake (`kick()`), failed probe, stop or forget
 distrusted the last one while it ran; until a check passes, `deviceHeaderFor` answers nothing.
+(#669: a probe whose own time ran out no longer distrusts the check that passed before it.)
 Tailscale that cannot be read sends nothing and is `retrying`. The store is read with the hub
 reader's checks (no symlink, no FIFO, this user's, no group or other bits). The full behaviour is in
 `docs/architecture/remote-inbox.md`, "Connecting from another Mac".)

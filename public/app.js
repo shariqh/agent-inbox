@@ -28,8 +28,10 @@ import { partitionNotes, unreadNoteCount, unreadNotes, seenWatermark, markSeenId
 import { FIND_CHIPS, FIND_PAGE, buildFindRows, findAge, findRow } from '/find.js'
 import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
-import { runtimesAction, runtimesNote } from '/runtimes.js'
+import { RELEASED_ONLY, runtimesAction, runtimesNote } from '/runtimes.js'
 import { renderSettingsGroups } from '/settings-groups.js'
+import { GUIDE_PAGES } from '/guide-pages.js'
+import { guideLink, installGuideSheet, logsView, toldView } from '/guide-sheet.js'
 import { segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
@@ -126,6 +128,7 @@ let searchResultSignature = ''
 let searchUpdating = false
 let searchJumpSource = null
 let keyboardUI = null
+let guideSheet = null
 
 function nativeKeyOwner(event) {
   if (!(event.target instanceof Element)) return false
@@ -2877,6 +2880,10 @@ const sharedCopy = (entity) => (link) => sharedFiles.linkFor(entity, link)
 const agentsHome = installAgentsHome({
   // #701: a guest is told what it sees, not how the owner sets sessions up
   emptyText: () => (guestHub() ? GUEST_SESSIONS_EMPTY : SESSIONS_EMPTY),
+  // the first step offered on This Mac's own window only: another Mac's Inbox and a guest's are not this Mac's agents to set up
+  connectAgents: () => hubMode.local() && !guestHub(),
+  onSetUpAgents: () => { openSettingsGroup('agents') },
+  openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
@@ -7507,6 +7514,9 @@ function initAgentSelect() {
   })
 }
 
+// The agents with a guide page of their own, which the Agent cards ? opens on their page; the tab and every other agent open agent-cards.
+const CARD_GUIDES = new Set(['unslop', 'unslop-code', 'request-post'])
+
 // The top bar's kicker and title for the panel showing; the Agent cards names an open agent.
 function paintPageHeading(id) {
   const page = PAGE_META[id] ?? PAGE_META.dashboard
@@ -7516,6 +7526,12 @@ function paintPageHeading(id) {
   setText(kicker, named ? page.title : page.kicker)
   setHidden(kicker, !kicker.textContent)
   setText(document.getElementById('pageTitle'), named ?? page.title)
+  const guide = document.getElementById('cardsGuide')
+  setHidden(guide, id !== 'cards')
+  if (id === 'cards') {
+    const agent = meshSetup.open() ? null : meshAgentPage.current()?.name
+    guide.dataset.guide = CARD_GUIDES.has(agent) ? agent : 'agent-cards'
+  }
 }
 
 // which content panel is visible; the tab strip drives this in Task 8. Settings slice 2: on the page another
@@ -7534,6 +7550,7 @@ function showPanel(id, { here = false } = {}) {
   for (const p of document.querySelectorAll('main > .panel')) p.hidden = !shows(p)
   for (const t of document.querySelectorAll('#tabs .tab')) t.setAttribute('aria-selected', String(t.dataset.tab === id))
   document.body.classList.toggle('settings-open', id === 'setup')
+  if (id !== 'setup') guideSheet?.settingsClosed()
   paintPageHeading(id)
   // UX pass, slice 4: on Find its own field stands in for the top bar's search and its heading
   document.getElementById('pageTitle').classList.toggle('visually-hidden', id === 'find')
@@ -7641,6 +7658,25 @@ function initGear() {
   document.getElementById('gear').addEventListener('click', toggleSettings)
   window.agentInboxSetup?.onToggleSettings?.(toggleSettings)
   window.agentInboxUpdates?.onOpenUpdates?.(openUpdates)
+  window.agentInboxSetup?.onOpenHelp?.(openHelp)
+}
+
+// A Help item from the app menu. The sheet opens over whichever page is showing. Logs and "What agents
+// are told" are read each time they open, and an answer that comes after another Help item was chosen is dropped.
+let helpRequest = 0
+function openHelp(what) {
+  const mine = ++helpRequest
+  const showRead = (url, view) =>
+    fetch(url, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((body) => {
+        if (mine === helpRequest) guideSheet?.showView(view(body))
+      })
+  if (what === 'guide') guideSheet?.contents()
+  else if (what === 'keyboard') keyboardUI?.open()
+  else if (what === 'logs') showRead('/api/logs', (body) => logsView(document, Array.isArray(body?.logs) ? body.logs : null))
+  else if (what === 'told') showRead('/api/agents-told', (body) => toldView(document, body && typeof body.block === 'string' && Array.isArray(body.hosts) && Array.isArray(body.skills) ? body : null))
 }
 
 // Issue #197 — the /api/version body: the build a restarted session would load,
@@ -13656,10 +13692,11 @@ function renderAgents(host, s, canInstall) {
   paintAgents(s.agents)
 }
 
-function agentsHint(text) {
+function agentsHint(text, guide = null) {
   const p = document.createElement('p')
   p.className = 'setup-hint'
   p.textContent = text
+  if (guide) p.append(' ', guideLink(document, guide))
   agentsBlock.actions.appendChild(p)
 }
 
@@ -13678,6 +13715,7 @@ function agentLine(host, label, mark) {
     state.setAttribute('aria-label', 'set up')
   } else {
     state.textContent = mark.text
+    if (mark.guide) state.append(' ', guideLink(document, mark.guide))
   }
   item.append(name, ' ', state)
   return item
@@ -13718,7 +13756,7 @@ function paintAgents(agents) {
   } else if (canRun) {
     const both = setUp.every((h) => hostLine(h, agents[h], current).kind !== 'none')
     const run = btn(both ? 'Set up again' : 'Set up agents', () => setUpAgents(setUp, run))
-    run.className = 'agents-setup-btn'
+    run.className = 'agents-setup-btn secondary-btn'
     run.disabled = block.running
     block.actions.appendChild(run)
   } else {
@@ -13732,7 +13770,7 @@ function paintAgents(agents) {
   // leave that line without a next step (#278).
   const hooks = hooksNextStep(agents, canRun)
   if (hooks) {
-    agentsHint(hooks.text)
+    agentsHint(hooks.text, hooks.guide)
     if (hooks.command) agentsCommand(hooks.command)
   }
 }
@@ -13978,6 +14016,7 @@ function paintRuntimes(runtimes) {
     block.actions.appendChild(run)
   }
   block.note.textContent = note ?? ''
+  if (note?.includes(RELEASED_ONLY)) block.note.append(' ', guideLink(document, 'agents'))
   block.note.hidden = !note
 }
 
@@ -14028,24 +14067,6 @@ async function refreshSetupAvailability() {
   if (agentsBlock) agentsBlock.canInstall = true
   if (runtimesBlock) runtimesBlock.canInstall = true
   await refreshAgents()
-}
-
-// The guide's section on setting up by hand, opened through the app's own web-link opener
-// (public/link-open.js), so the person's Settings → Opening files choice holds.
-const SET_UP_BY_HAND = 'https://github.com/shariqh/agent-inbox/blob/main/docs/INSTALL.md#manual-mcp-registration'
-
-function renderSetUpByHand(host) {
-  const line = document.createElement('p')
-  line.className = 'settings-link-line'
-  const link = document.createElement('a')
-  link.className = 'settings-link'
-  link.href = SET_UP_BY_HAND
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  link.dataset.linkKind = 'web'
-  link.textContent = 'Set up by hand'
-  line.append(link)
-  host.appendChild(line)
 }
 
 // General and Inbox (Settings in groups): a row is a label and a control, as the drawings show.
@@ -14566,13 +14587,13 @@ function renderBuildLine(host, s) {
 // Settings in groups: the list on the left and one group's rows on the right
 // (public/settings-groups.js). /api/setup is fetched once, not on the poll.
 const SETTINGS_GROUPS = [
-  { id: 'general', label: 'General' },
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'drive', label: 'Google Drive' },
-  { id: 'files', label: 'Opening files' },
-  { id: 'macs', label: 'Macs' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'updates', label: 'Updates' },
+  { id: 'general', label: 'General', guide: 'general' },
+  { id: 'inbox', label: 'Inbox', guide: 'inbox' },
+  { id: 'drive', label: 'Google Drive', guide: 'google-drive' },
+  { id: 'files', label: 'Opening files', guide: 'opening-files' },
+  { id: 'macs', label: 'Macs', guide: 'macs' },
+  { id: 'agents', label: 'Agents', guide: 'agents' },
+  { id: 'updates', label: 'Updates', guide: 'updates' },
 ]
 // What the other Mac's page sets, until slice 2: its look and its Google Drive
 const HUB_SETTINGS_GROUPS = new Set(['general', 'inbox', 'drive'])
@@ -14676,13 +14697,12 @@ async function renderSetup() {
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
   renderConnectSettings(pane('macs'), { projects: ownProjects })
   renderRelaySettings(pane('macs'))
-  // Agents: the status and its one button, the sessions switch, old runtimes, then the guide
+  // Agents: the status and its one button, the sessions switch, then old runtimes
   const agentsHost = document.createElement('div')
   const runtimesHost = document.createElement('div')
   pane('agents').append(agentsHost)
   renderLaunchSettings(pane('agents'), { onChange: (state) => launchUi?.setState(state) })
   pane('agents').append(runtimesHost)
-  renderSetUpByHand(pane('agents'))
   renderUpdateSettings(pane('updates'))
   try {
     const s = await (await fetch('/api/setup')).json()
@@ -14754,6 +14774,7 @@ initViewPreferences()
 initGear()
 initSessionsIndicator()
 initLaunches()
+guideSheet = installGuideSheet({ documentRef: document, pages: GUIDE_PAGES })
 renderSetup()
 // The LAST two lines that may ever call the gated load() directly: the boot paint
 // and the poll itself. Every other caller is a human action and goes through

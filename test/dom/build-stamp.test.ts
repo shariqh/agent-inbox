@@ -90,7 +90,7 @@ describe('the Setup panel answers "which build is this"', () => {
     await settle()
 
     expect(setupBlocks(), 'the agents\' lines must still be there').toBeGreaterThanOrEqual(3)
-    expect(setupText()).toContain('Set up by hand')
+    expect(setupText()).not.toContain('Set up by hand')
     expect(setupText()).not.toContain('package:app')
     expect(setupText()).not.toContain('⚠ This app')
   })

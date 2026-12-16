@@ -115,7 +115,8 @@ describe('the tab’s home (D2)', () => {
     expect(offer('unslop-code')!.querySelector('.ms-needs')?.textContent).toBe('Needs a model server')
     expect(offer('request-post')!.querySelector('.ms-needs')?.textContent).toBe('Needs an address and a token')
     expect(shown(buttonLabelled('Set up', offer('unslop')!))).toBe(false)
-    expect(offer('unslop')!.querySelector('.ms-terminal')?.textContent).toBe('Set up in a terminal for now (docs/unslop.md).')
+    expect(offer('unslop')!.querySelector('.ms-terminal')?.textContent).toBe('Set up in a terminal for now. Guide')
+    expect(offer('unslop')!.querySelector('.ms-terminal button.guide-link')?.getAttribute('data-guide')).toBe('unslop')
     expect(shown(offer('unslop')!.querySelector('.ms-terminal'))).toBe(true)
     expect(shown(document.querySelector('.ms-market .ms-line'))).toBe(false)
     // Model servers: name, address, key, users, Check and Remove; the inline agent; Add a server
@@ -736,8 +737,8 @@ describe('Check and Remove on a server’s row (D3)', () => {
     await enter()
     bridge.s.answers['check-server'] = () => checked('key')
     const WORDS: Record<string, string> = {
-      'by-command': 'The command gave no key. The app runs it without your terminal’s settings (docs/model-servers.md).',
-      'by-variable': 'The app cannot see your terminal’s variables, so it cannot read this key (docs/model-servers.md).',
+      'by-command': 'The command gave no key. The app runs it without your terminal’s settings. Guide',
+      'by-variable': 'The app cannot see your terminal’s variables, so it cannot read this key. Guide',
       'by-file': 'The key file could not be read: it is missing, empty or not a private file of yours.',
     }
     for (const [name, words] of Object.entries(WORDS)) {
@@ -1037,7 +1038,7 @@ describe('setting up an agent (D4)', () => {
     await settle()
     expect(shown(select('model'))).toBe(false)
     expect(shown(field('model'))).toBe(true)
-    expect(setup().querySelector('.ms-model-why')?.textContent).toBe('The command gave no key. The app runs it without your terminal’s settings (docs/model-servers.md).')
+    expect(setup().querySelector('.ms-model-why')?.textContent).toBe('The command gave no key. The app runs it without your terminal’s settings. Guide')
     expect(document.activeElement).toBe(field('model'))
     type(field('model'), 'coder-next')
     click(buttonLabelled('Check', setup()))

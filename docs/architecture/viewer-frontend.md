@@ -70,7 +70,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
 - A text selection is captured before and restored after each rebuild by both
   render entries (`public/selection.js`, #223). It never defers or suspends a
   frame, never focuses or scrolls, and is dropped when its text changed.
-  Copy text when selected (#222) is an opt-in setting that copies only a
+  Copy text when I select it (#222) is an opt-in setting that copies only a
   selection changed by the gesture, outside editors, through structured-copy's
   `writeClipboard`; it never stops or prevents an event.
 - Unsent drafts (#279) are mirrored into this profile's `localStorage`
@@ -737,7 +737,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   focus, and re-applying the old highlight would leave that field with no caret.
   `test/dom/text-selection.test.ts` pins survival, both drops, ambient refresh, the
   no-freeze run, focus/scroll neutrality and the focused reply box.
-- **Copy text when selected is opt-in and owns no event (#222).** Off by default
+- **Copy text when I select it is opt-in and owns no event (#222).** Off by default
   (`agent-inbox-copy-on-select` in localStorage; Settings → General).
   `public/copy-on-select.js` copies when a primary-button gesture ends (judged one
   task after mouseup) or a keyboard burst settles (400 ms after the last keyup), and

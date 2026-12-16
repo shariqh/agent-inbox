@@ -188,8 +188,9 @@ describe('hooksNextStep (#278)', () => {
   }
   const PROMISE = { text: 'Once this app\'s v1.5.0 runtime is installed, Setup can move Wake hooks to it.', command: null }
   const MANUAL = {
-    text: 'Setup can\'t move these hooks. Run Agent Inbox\'s hook installer in a terminal, as docs/hooks.md describes.',
+    text: 'Setup can\'t move these hooks.',
     command: null,
+    guide: 'agents',
   }
 
   it('hands over the hook command of the checkout Claude Code runs from, and no runtime promise: the reported case', () => {

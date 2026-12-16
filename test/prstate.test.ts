@@ -653,6 +653,8 @@ describe('the poller runs in the viewer process only', () => {
     'public/reserved-projects.js', 'src/session-place.ts', 'public/place.js', 'src/inbox-tools.ts',
     // the shared project's joins and wake mirror (PR 3), and the call to the app's local socket (task 3.2)
     'src/shared-local.ts', 'src/shared-client.ts',
+    // the guide tool for agents and the pages it shares with Settings' guides
+    'src/guide.ts', 'public/guide-pages.js',
   ]
   // Every relative module a file names, in either quote style: static
   // (`from '…'`), side-effect (`import '…'`), dynamic `import('…')` and

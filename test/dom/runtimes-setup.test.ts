@@ -264,7 +264,8 @@ describe('Setup lists the runtimes and removes the unused ones (#294)', () => {
     await boot(release)
 
     expect(removeButton()).toBeNull()
-    expect(blockText()).toContain('Only the released app removes old runtimes; docs/INSTALL.md says how to from a terminal.')
+    expect(blockText()).toContain('Only the released app removes old runtimes. Guide')
+    expect(document.querySelector('.runtimes-status button.guide-link')?.getAttribute('data-guide')).toBe('agents')
   })
 
   // #216: main proves a reloaded window again, which can finish after Setup was built.

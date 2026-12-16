@@ -155,7 +155,8 @@ const FAMILY_WORDS = Object.freeze({
   port_clash: {
     why: 'sharing would use the Inbox’s own port',
     was: 'sharing would have used the Inbox’s own port',
-    refused: 'Sharing can’t use the same port as the Inbox itself. Choose another AGENT_INBOX_REMOTE_PORT.',
+    refused: 'Sharing can’t use the same port as the Inbox itself.',
+    guide: 'macs',
   },
   port_in_use: {
     why: 'another program on this Mac is using port {port}',
@@ -246,6 +247,7 @@ export function familyWords(family, { port = 0, count = 0, label = null } = {}) 
   if (entry.paused) out.paused = fill(entry.paused)
   if (entry.command) out.command = entry.command
   if (entry.repair) out.repair = true
+  if (entry.guide) out.guide = entry.guide
   return out
 }
 

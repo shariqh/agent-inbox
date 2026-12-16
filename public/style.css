@@ -378,7 +378,8 @@ header { flex-wrap: wrap; }
 .agents-mark[role='img'] { color: var(--app-success); font-weight: 700; }
 .agents-hosts li.outdated, .agents-hosts li.newer { color: color-mix(in srgb, var(--app-warning) 80%, var(--app-text)); }
 .agents-actions .agents-update-btn { padding: 6px 11px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-accent); cursor: pointer; }
-.agents-actions .agents-setup-btn { margin: var(--sp-2) 0; padding: 6px 14px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.secondary-btn { padding: 6px 14px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.agents-actions .agents-setup-btn { margin: var(--sp-2) 0; }
 .agents-actions .agents-update-btn:disabled, .agents-actions .agents-setup-btn:disabled { cursor: wait; opacity: .55; }
 .agents-result { margin: 10px 0 0; }
 .agents-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-success) 7%, transparent); }
@@ -2121,6 +2122,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .ah-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: var(--sp-3); }
 .ah-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 12px; color: var(--app-muted); text-align: center; font-size: 13px; }
 .ah-empty p { max-width: 520px; margin: 0; }
+.ah-empty-setup { margin-left: var(--sp-3); }
 .ah-folds { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: var(--sp-4); padding-top: 10px; border-top: 1px solid var(--app-border); }
 .ah-folds:empty { display: none; }
 .ah-fold > summary, .ah-undelivered .msg-undelivered > summary { color: var(--app-muted); font-size: 12px; cursor: pointer; }
@@ -2821,6 +2823,68 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .rs-connection-keys { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-elevated); }
 
+/* The guide (public/guide-sheet.js): a ? beside each Settings heading opens a page in a sheet beside Settings, which
+   makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
+.settings-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--sp-2); }
+.settings-heading { margin: 0; font-size: var(--fs-title); }
+.guide-button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--app-border-strong); border-radius: 50%; background: transparent; color: var(--app-text-soft); font: inherit; font-size: var(--fs-meta); font-weight: 650; line-height: 1; cursor: pointer; }
+.guide-button:hover { color: var(--app-accent); border-color: var(--app-accent); }
+.page-title-row { display: flex; align-items: center; gap: var(--sp-2); }
+.guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.guide-sheet { position: fixed; top: 100px; right: 22px; bottom: 22px; z-index: 30; display: flex; flex-direction: column; width: 400px; overflow: hidden; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-shadow); }
+.guide-sheet[hidden] { display: none; }
+.guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }
+.guide-all { flex: none; }
+.guide-all[hidden] { display: none; }
+.guide-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-5) var(--sp-5); }
+.guide-sheet-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); }
+.guide-sheet-head h2:focus { outline: none; }
+.guide-close { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--app-border-strong); border-radius: 50%; background: transparent; color: var(--app-text-soft); font: inherit; line-height: 1; cursor: pointer; }
+.guide-close:hover { color: var(--app-accent); border-color: var(--app-accent); }
+.guide-close:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.guide-lead { margin: var(--sp-2) 0 var(--sp-3); font-weight: 650; }
+.guide-body ol, .guide-body ul { margin: 0 0 var(--sp-3); padding-left: var(--sp-5); line-height: 1.55; }
+.guide-body h3 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); }
+.guide-body p { margin: 0 0 var(--sp-2); }
+.guide-body ul.guide-contents { padding-left: 0; list-style: none; }
+.guide-contents li { margin: 0 0 var(--sp-2); }
+.guide-hint { display: block; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.guide-label { font-weight: inherit; }
+.guide-log { margin: 0 0 var(--sp-2); padding: var(--sp-2); overflow: auto; max-height: 40vh; border: 1px solid var(--app-border); border-radius: 6px; font: var(--fs-meta)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-link { padding: 0; border: 0; background: none; color: var(--app-accent); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.guide-link:hover { text-decoration: underline; }
+body:has(#guideSheet:not([hidden])) main { padding-right: 454px; }
+/* Home beside the open sheet: main's content box ends at the sheet, so the ask opens inline in the list as it does
+   below 1280px (the compact block's card rules, repeated here at the same weight) and the fixed card's gutter goes. */
+body.ask-front:where(:has(#guideSheet:not([hidden]))) #needsYouList { padding-right: 0; }
+body.ask-front:where(:has(#guideSheet:not([hidden]))) #dashboard { padding-right: 0; }
+body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
+:where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card {
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 10px 0 0;
+  overflow: visible;
+  padding: 16px 4px 4px 18px;
+  border: 0;
+  border-top: 1px solid var(--app-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+@container needs-queue (width > 440px) {
+  :where(body:has(#guideSheet:not([hidden]))) .nrow-card-head {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+    padding-top: 0;
+    background: none;
+  }
+}
+:where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card-compose > .actions { margin-top: 8px; justify-content: flex-start; pointer-events: auto; }
+
 @media (max-width: 1279px) {
   /* Settings: the list of groups becomes a row of buttons above the group */
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-height: 0; }
@@ -2828,6 +2892,8 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
   .settings-nav { display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   .settings-tab { flex: 0 0 auto; width: auto; padding: 8px 12px; }
   .settings-row { flex-wrap: wrap; }
+  body:has(#guideSheet:not([hidden])) main { padding-right: 16px; }
+  .guide-sheet { inset: 0; z-index: 90; width: auto; border: 0; border-radius: 0; }
   /* #307, #454: the session panel joins the flow after the list, never sticky
      over the masthead's selectors, tabs or project menu. */
   .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }

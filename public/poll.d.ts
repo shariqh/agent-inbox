@@ -38,6 +38,8 @@ export function reconcileOpenRow(
   openId: string | null | undefined,
   renderedIds: string[] | Set<string> | null | undefined,
 ): string | null
+/** Whether two frames' inputs are the same values, compared by identity. */
+export function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolean
 /** issue #298 — whether the poll may keep the frame on screen instead of repainting. */
 export function pollMaySkipPaint(state: {
   inputs: readonly unknown[]

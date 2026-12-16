@@ -522,6 +522,21 @@ describe('responseTargets', () => {
     expect(targets.map((target: { key: string }) => target.key)).toEqual(['item:question-1', 'row:row-1'])
   })
 
+  // #755: on a guest's Mac the reader is the guest: its own person's answered card and step are its
+  // reminders, and the owner's or a third person's are not, though they carry no person or another one
+  it('on a guest\'s Mac keeps only its own person\'s, and none while that person is unknown', () => {
+    const friend = 'p_0123456789abcdef'
+    const other = 'p_fedcba9876543210'
+    const asks = grouped([item(), item({ id: 'friend-question', person: friend }), item({ id: 'other-question', person: other })])
+    const plans = [board([boardRow(), boardRow({ id: 'friend-row', label: 'Friend step', person: friend }), boardRow({ id: 'other-row', label: 'Other step', person: other })])]
+    const keys = (reader?: unknown) => replyWatch.responseTargets(asks, plans, reader).map((target: { key: string }) => target.key)
+    expect(keys({ guest: true, self: friend, agents: ['release'] })).toEqual(['item:friend-question', 'row:friend-row'])
+    expect(keys({ guest: true, self: null, agents: [] })).toEqual([])
+    // the owner reads as before, with or without a reader
+    expect(keys({ guest: false, self: null, agents: [] })).toEqual(['item:question-1', 'row:row-1'])
+    expect(keys()).toEqual(['item:question-1', 'row:row-1'])
+  })
+
   it('skips them as the viewer\'s attention reads hand them to main', async () => {
     const dir = scratchDir('reply-watch-person-')
     const store = openDb(join(dir, 'inbox.db'))

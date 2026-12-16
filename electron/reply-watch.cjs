@@ -164,11 +164,19 @@ function knownNotificationIds(attention, later) {
 // adapter, which act for the owner's own agents. Another person's (a friend's)
 // answered card or step is theirs to hear about on their own Mac, so any item or
 // row with a person is skipped.
-function responseTargets(grouped, boards) {
+// #755: `reader` is who reads this Inbox (attention-watch.cjs viewerOf). On a
+// guest's Mac its own person's are the ones it hears of, and the owner's (no
+// person) or a third person's are skipped; none while its person is unknown.
+function ownAsk(person, reader) {
+  if (!reader?.guest) return person == null
+  return typeof reader.self === 'string' && person === reader.self
+}
+
+function responseTargets(grouped, boards, reader) {
   const targets = []
   for (const group of grouped?.needsYou ?? []) {
     for (const item of group.items ?? []) {
-      if (item.person != null || !nonEmpty(item.reply) || item.reply_seen_at !== null) continue
+      if (!ownAsk(item.person, reader) || !nonEmpty(item.reply) || item.reply_seen_at !== null) continue
       const acted = latestTimestamp(item.replied_at)
       targets.push({
         key: `item:${item.id}`,
@@ -196,7 +204,7 @@ function responseTargets(grouped, boards) {
     for (const row of board.rows ?? []) {
       const hasWords = nonEmpty(row.annotation)
       const humanMarkedDone = nonEmpty(row.handled_at)
-      if (row.person != null || row.status !== 'blocked' || (!hasWords && !humanMarkedDone)) continue
+      if (!ownAsk(row.person, reader) || row.status !== 'blocked' || (!hasWords && !humanMarkedDone)) continue
       const acted = latestTimestamp(row.annotated_at, row.handled_at)
       targets.push({
         key: `row:${row.id}`,
@@ -228,8 +236,8 @@ function createResponseWatch(options = {}) {
   const state = new Map()
 
   return {
-    scan(grouped, boards, now = Date.now()) {
-      const targets = responseTargets(grouped, boards)
+    scan(grouped, boards, now = Date.now(), reader = undefined) {
+      const targets = responseTargets(grouped, boards, reader)
       const current = new Set(targets.map((target) => target.key))
       const newTargets = []
       const reminders = []

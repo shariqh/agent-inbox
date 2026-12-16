@@ -505,6 +505,28 @@ describe('createAttentionWatch: whose asks it counts and announces (#701, task 4
     expect(w.made).toHaveLength(1)
   })
 
+  // #755: the reminder that an answer waits for its agent is the reader's own: a guest's Mac is not
+  // reminded of the owner's answered ask, which the owner's own Mac reminds of
+  it('a guest Mac with its agents on is reminded of its own answered ask, never the owner\'s; a new ask of its own still announces', async () => {
+    src = source(HUB_BASE)
+    const friend = upsertPerson(src.db, 'friend@example.com', 'Friend')
+    const reader = { guest: true, self: friend, agents: ['release'] }
+    replyItem(src.db, ask(src.db, 'Owner question?'), 'Go')
+    const w = watchOf(src, { base: HUB_BASE, label: 'studio', viewer: () => reader })
+    await w.watch.poll()
+    w.clock.t += 2 * MINUTE
+    await w.watch.poll()
+    expect(w.made, 'no reminder for the owner\'s answered ask').toEqual([])
+    const own = ask(src.db, 'Own question?', { person: friend, stream: `${friend}/main` })
+    await w.watch.poll()
+    expect(w.made.map((n) => [n.options.title, n.options.body])).toEqual([['Agent Inbox · studio — needs you', 'Own question?']])
+    replyItem(src.db, own, 'Blue', undefined, 'answer', undefined, undefined, friend)
+    await w.watch.poll()
+    w.clock.t += 2 * MINUTE
+    await w.watch.poll()
+    expect(w.made.slice(1).map((n) => [n.options.title, n.options.body])).toEqual([['Agent Inbox · studio — waiting for agent', 'release · Own question?']])
+  })
+
   it('viewerOf: the owner for This Mac and a full-access pairing; a guest with its person and agents from the connection', () => {
     const OWNER = { guest: false, self: null, agents: [] }
     expect(viewerOf(null)).toEqual(OWNER)

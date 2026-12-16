@@ -128,7 +128,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
   it('gives each lane the full sentence as its title and the start of its aria-label', async () => {
     await boot()
     const garden = lane('garden')
-    const gardenSentence = "garden: 1h 20m of agent time over 4 chats · 1.1M tokens (1.1M in · 40k out, may be low); Copilot's 20m not counted"
+    const gardenSentence = "garden: 1h 20m of agent time over 4 chats · 1.1M tokens (1.1M in · 40k out); Copilot's 20m not counted"
     expect(garden.getAttribute('title')).toBe(gardenSentence)
     expect(garden.getAttribute('aria-label')).toBe(gardenSentence)
     expect(lane('kitchen').getAttribute('title')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens n/a')

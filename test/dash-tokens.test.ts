@@ -296,14 +296,14 @@ describe('public/dash-tokens.js (#693)', () => {
       const claude = tools([['claude-code', 3 * H]])
       const split = tokens(1_100_000, 40_000)
       it('says tokens with the split', () => {
-        expect(laneSentence({ ...garden, tools: claude, figure: split })).toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out, may be low)')
+        expect(laneSentence({ ...garden, tools: claude, figure: split })).toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out)')
       })
 
       it('names the tools whose tokens are not counted', () => {
         expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M]]), figure: split }))
-          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out, may be low); Copilot\'s 1h 5m not counted')
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out); Copilot\'s 1h 5m not counted')
         expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M], ['opencode', 20 * M]]), figure: split }))
-          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out, may be low); Copilot\'s 1h 5m and OpenCode\'s 20m not counted')
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out); Copilot\'s 1h 5m and OpenCode\'s 20m not counted')
       })
 
       it('words a lane with no Claude Code time by its tool', () => {
@@ -331,8 +331,8 @@ describe('public/dash-tokens.js (#693)', () => {
       const claude = tools([['claude-code', H]])
       const base = { from: '10:05', to: '11:40', ms: H + 35 * M }
       it('says the block\'s times, length and tokens', () => {
-        expect(blockTip({ ...base, figure: tokens(170_000, 12_000), tools: claude })).toBe('10:05–11:40 · 1h 35m · 182k tokens (170k in · 12k out, may be low)')
-        expect(blockTip({ ...base, to: 'now', figure: tokens(170_000, 12_000), tools: claude })).toBe('10:05–now · 1h 35m · 182k tokens (170k in · 12k out, may be low)')
+        expect(blockTip({ ...base, figure: tokens(170_000, 12_000), tools: claude })).toBe('10:05–11:40 · 1h 35m · 182k tokens (170k in · 12k out)')
+        expect(blockTip({ ...base, to: 'now', figure: tokens(170_000, 12_000), tools: claude })).toBe('10:05–now · 1h 35m · 182k tokens (170k in · 12k out)')
       })
 
       it('says what a block with no tokens says', () => {

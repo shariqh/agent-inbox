@@ -18,11 +18,9 @@ export const UNCOUNTED_TEXT: string
 export const PLAN_LIMITS_TEXT: string
 export const OFF_TEXT: string
 export const OFF_LINK: string
-export const OUT_MAY_BE_LOW: boolean
 export function countTokensOn(storage: Pick<Storage, 'getItem'> | null | undefined): boolean
 export function formatTokens(n: number): string
 export function inOutText(span: UsageSpan): string
-export function splitText(span: UsageSpan): string
 export function readAgoText(iso: string | null | undefined, nowMs: number): string
 export function readChatUsage(value: unknown): ChatUsage | null
 export function chatTokensView(usage: ChatUsage | null | undefined, nowMs: number): { text: string; details: Array<[string, string]> } | null

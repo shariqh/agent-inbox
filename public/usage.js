@@ -13,10 +13,6 @@ export const UNCOUNTED_TEXT = 'not counted'
 export const PLAN_LIMITS_TEXT = 'Plan limits: see /usage in Claude Code'
 export const OFF_TEXT = 'Token counting is off'
 export const OFF_LINK = 'Settings'
-// Whether a transcript's output_tokens is the final count is not confirmed on a real transcript yet (the design's
-// question 9, check 1), so "out" says it may be low until the check shows it is final.
-export const OUT_MAY_BE_LOW = true
-const MAY_BE_LOW = 'may be low'
 
 /** Counting is on unless the person turned it off in Settings (on by default). */
 export function countTokensOn(storage) {
@@ -39,14 +35,9 @@ export function formatTokens(n) {
   return short(n / 1e9, 'B')
 }
 
-/** "1.2M in · 48k out", with "may be low" after "out" while that is not confirmed. */
+/** "1.2M in · 48k out". */
 export function inOutText(span) {
-  return `${formatTokens(span.in)} in · ${formatTokens(span.out)} out${OUT_MAY_BE_LOW ? ` (${MAY_BE_LOW})` : ''}`
-}
-
-/** "170k in · 12k out, may be low": inOutText without the parentheses, for a sentence that has its own. */
-export function splitText(span) {
-  return `${formatTokens(span.in)} in · ${formatTokens(span.out)} out${OUT_MAY_BE_LOW ? `, ${MAY_BE_LOW}` : ''}`
+  return `${formatTokens(span.in)} in · ${formatTokens(span.out)} out`
 }
 
 /** How long ago a source was read: "read just now", "read 2 min ago", "read 3 h ago", "read 2 d ago". */

@@ -93,7 +93,7 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     expect(p.querySelector('.chats-usage-ago')!.textContent).toBe('read 1 min ago')
     expect(p.querySelector('.chats-usage-refresh')!.textContent).toBe('Refresh')
     expect(p.querySelector('.chats-usage-claude .chats-usage-label')!.textContent).toBe('Claude Code')
-    expect(parts('.chats-usage-claude')).toEqual(['today 14M in · 160k out (may be low)', '7 days 182M in · 1.4M out (may be low)', '41 chats'])
+    expect(parts('.chats-usage-claude')).toEqual(['today 14M in · 160k out', '7 days 182M in · 1.4M out', '41 chats'])
     expect(p.querySelector('.chats-usage-plan')!.textContent).toBe('Plan limits: see /usage in Claude Code')
     expect(p.querySelector('.chats-usage-models .chats-usage-label')!.textContent).toBe('Model servers7 days')
     expect(p.querySelector('.chats-usage-models .chats-usage-window')!.textContent).toBe('7 days')
@@ -114,7 +114,7 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     const tokens = row.querySelector<HTMLElement>('.chats-tokens')!
     expect(shown(tokens)).toBe(true)
     expect(tokens.previousElementSibling!.textContent).toBe('Tokens')
-    expect(tokens.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out (may be low)')
+    expect(tokens.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out')
     const split = [...tokens.querySelectorAll('.chats-tokens-split > *')].map((el) => el.textContent)
     expect(split).toEqual(['input', '3.1k', 'cache write', '210k', 'cache read', '990k', 'of which subagents', '310k in · 12k out', 'Source', 'Claude Code transcript, read 2 min ago'])
     const copilot = await openChatRow(`copilot:${uuid(2)}`)
@@ -135,7 +135,7 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     await vi.advanceTimersByTimeAsync(2000)
     await settle()
     expect(reads.length - before).toBe(2)
-    expect(chatRowFor(`claude:${uuid(1)}`)!.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out (may be low)')
+    expect(chatRowFor(`claude:${uuid(1)}`)!.querySelector('.chats-tokens-text')!.textContent).toBe('1.2M in · 48k out')
     expect(parts('.chats-usage-claude').at(-1)).toBe('41 chats')
     // nothing is unfinished now: no more reads
     await vi.advanceTimersByTimeAsync(10_000)

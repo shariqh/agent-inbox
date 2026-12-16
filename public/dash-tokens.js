@@ -1,7 +1,7 @@
 // public/dash-tokens.js
 // Home's activity card, #693: agent time per project and tool, and the token figures beside it. Pure: no DOM, clock
 // or fetch. public/app.js paints these words; the reply they read is GET /api/usage?range= (src/chat-usage.ts).
-import { formatTokens, splitText } from './usage.js'
+import { formatTokens, inOutText } from './usage.js'
 
 export const RANGE_KEYS = new Map([[86_400_000, '24h'], [604_800_000, '7d'], [2_592_000_000, '30d']])
 export const TOOL_LABELS = { 'claude-code': 'Claude Code', copilot: 'Copilot', opencode: 'OpenCode', other: 'Other' }
@@ -233,7 +233,7 @@ export function laneSentence({ project, workMs, chats, tools, figure }) {
   const head = `${project}: ${formatDuration(workMs)} of agent time over ${plural(chats, 'chat')}`
   if (!showsTokens(figure)) return head
   if (claudeMs(tools) > 0) {
-    const detail = figure.kind === 'tokens' ? `${tokenWords(figure)} (${splitText(figure)})` : tokenWords(figure)
+    const detail = figure.kind === 'tokens' ? `${tokenWords(figure)} (${inOutText(figure)})` : tokenWords(figure)
     return `${head} · ${detail}${notCountedSuffix(tools)}`
   }
   const words = otherToolWords(tools)
@@ -243,7 +243,7 @@ export function laneSentence({ project, workMs, chats, tools, figure }) {
 export function blockTip({ from, to, ms, figure, tools }) {
   const head = `${from}–${to} · ${formatDuration(ms)}`
   if (!showsTokens(figure)) return head
-  if (figure.kind === 'tokens') return `${head} · ${tokenWords(figure)} (${splitText(figure)})`
+  if (figure.kind === 'tokens') return `${head} · ${tokenWords(figure)} (${inOutText(figure)})`
   if (figure.kind === 'none' && !(claudeMs(tools) > 0)) {
     const words = otherToolWords(tools)
     return words.length ? `${head} · ${words.join(', ')}` : head

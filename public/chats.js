@@ -8,6 +8,7 @@
 
 import { terminalName } from './launches.js'
 import { relMs } from './rowview.js'
+import { readChatUsage } from './usage.js'
 
 export const CHATS_HASH = '#chats'
 const STALE_MS = 60_000
@@ -66,8 +67,10 @@ export function isChatsHash(hash) {
   return hash === CHATS_HASH || hash === 'chats'
 }
 
-export function chatsUrl(all) {
-  return all ? '/api/chats?all=1' : '/api/chats'
+/** #693: `usage` asks for each Claude Code chat's tokens, which counts them; only the chats list asks, while counting is on. */
+export function chatsUrl(all, usage = false) {
+  const query = [...(all ? ['all=1'] : []), ...(usage ? ['usage=1'] : [])]
+  return query.length ? `/api/chats?${query.join('&')}` : '/api/chats'
 }
 
 const str = (value) => (typeof value === 'string' ? value : null)
@@ -99,6 +102,9 @@ function readChat(entry) {
   }
   // Jump to session: only a live chat has one, and a chat without one carries no key
   if (chat.live && typeof entry.session === 'string' && entry.session) chat.session = entry.session
+  // #693: a Claude Code chat's tokens, when the read asked for them
+  const usage = readChatUsage(entry.usage)
+  if (usage) chat.usage = usage
   return chat
 }
 

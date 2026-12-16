@@ -99,14 +99,14 @@ describe('reaching the chats from inside Find reads under the 60-second rule', (
   it('the Chats chip, pressed 61 s after the entry read, reads again and shows the new chat and Live', async () => {
     const { reads, index } = await boot()
     await openFindTab()
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
     index.chats = [...index.chats.map((c) => (c.id === uuid(3) ? { ...c, live: true } : c)), entry(9, { title: 'Brand new chat', lastActiveAt: ago(0) })]
     advanceClock(61_000)
     await pollTick()
     click(chip('chats'))
     await settle()
     await settle()
-    expect(reads).toEqual(['/api/chats', '/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1', '/api/chats?usage=1'])
     expect(Boolean(rowFor(9))).toBe(true)
     expect(Boolean(rowFor(3)?.querySelector('.find-live'))).toBe(true)
   })
@@ -117,7 +117,7 @@ describe('reaching the chats from inside Find reads under the 60-second rule', (
     advanceClock(20_000)
     click(chip('chats'))
     await settle()
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
   })
 
   it('G C, pressed from Find: Notes after the list went stale, reads again', async () => {
@@ -133,21 +133,21 @@ describe('reaching the chats from inside Find reads under the 60-second rule', (
     await settle()
     await settle()
     expect(chip('chats').getAttribute('aria-pressed')).toBe('true')
-    expect(reads).toEqual(['/api/chats', '/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1', '/api/chats?usage=1'])
     expect(Boolean(rowFor(9))).toBe(true)
   })
 
   it('G C, pressed while the Chats chip is already showing, reads again when stale', async () => {
     const { reads } = await boot()
     await openFindChats()
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
     advanceClock(5 * 60_000)
     ;(document.activeElement as HTMLElement | null)?.blur()
     key(document.body, 'g')
     key(document.body, 'c')
     await settle()
     await settle()
-    expect(reads).toEqual(['/api/chats', '/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1', '/api/chats?usage=1'])
   })
 })
 

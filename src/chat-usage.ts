@@ -1,0 +1,768 @@
+// VIEWER PROCESS ONLY (#693, release 1). Counts the tokens each Claude Code chat on this Mac used, from the `usage`
+// numbers of its transcripts' assistant records. Read docs/architecture/chats.md ("Token counts") first.
+//
+// Rules this file keeps:
+//  - It runs only when a pass is asked for: GET /api/usage and GET /api/chats?usage=1. Nothing is read at start.
+//  - It keeps numbers only: per message id an 8-byte hash and its output count, per chat a few sums. No text, no
+//    id string, nothing on disk. Totals go when Claude Code deletes the chat.
+//  - Each file is read once, then only from its saved offset, keyed by {dev, ino, size}. A file that shrank, changed
+//    inode or changed in place at the same size is counted again from zero, with its chat.
+//  - It reads 1 MiB slices and yields to the event loop between them, and a pass stops after 512 MiB or 5 s. The
+//    chats it did not reach say "counting" until a later pass.
+//  - It fails closed: an assistant record that does not read exactly as expected, or one too long to parse, makes
+//    its chat "not counted" rather than a wrong total.
+//  - Every read goes through the index's rule: no symlink, no FIFO, a regular file this user owns.
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import type { Dirent } from 'node:fs'
+import { join } from 'node:path'
+import { setImmediate as setImmediatePromise } from 'node:timers/promises'
+import { claudeUsageRecord, isChatId } from './chat-parse.js'
+
+export interface ChatUsageLimits {
+  /** bytes a pass may read before it stops */
+  passBytes: number
+  /** milliseconds a pass may run before it stops */
+  passMs: number
+  /** bytes per read; the counter yields to the event loop between reads */
+  sliceBytes: number
+  /** a line longer than this is never parsed (an assistant record that long makes its chat not counted) */
+  lineBytes: number
+  /**
+   * message ids kept across all chats; past it the remaining chats are not counted. Their tables are typed arrays,
+   * outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id measured (60 MB for 1.45M
+   * ids on the cost corpus, whose whole count peaked at 132 MB), so 2M ids keep the tables near 83 MB and the count
+   * under the design's 200 MB with the heap included.
+   */
+  maxIds: number
+  /** listing work between yields, in milliseconds */
+  yieldMs: number
+  claudeFiles: number
+  subagentFiles: number
+}
+
+export interface ChatTokens {
+  /** input + cache writes + cache reads */
+  in: number
+  out: number
+  input: number
+  cacheWrite: number
+  cacheRead: number
+  subagentsIn: number
+  subagentsOut: number
+}
+
+export type ChatUsage =
+  | ({ state: 'counted'; readAt: string } & ChatTokens)
+  | { state: 'counting' }
+  | { state: 'uncounted' }
+
+export interface UsageSpan { in: number; out: number }
+
+export interface ClaudeUsageSummary {
+  today: UsageSpan
+  week: UsageSpan
+  /** chats with tokens in the last 7 days */
+  chats: number
+  /** some chats are not counted yet */
+  counting: boolean
+  /** chats whose records did not read as expected */
+  uncounted: number
+  readAt: string | null
+}
+
+export interface UsagePassStats {
+  /** transcripts looked at (main and subagent) */
+  files: number
+  filesRead: number
+  bytesRead: number
+  ms: number
+  /** the longest stretch between two yields to the event loop */
+  longestSliceMs: number
+  /** the same stretch in this thread's CPU time, which a busy machine does not stretch */
+  longestSliceCpuMs: number
+  /** no chat is left counting */
+  done: boolean
+}
+
+export interface ChatUsageCounter {
+  /** One pass; a pass already running is joined, never doubled. Never throws. */
+  pass(): Promise<UsagePassStats>
+  /** A chat's usage by its id, or null when no pass has seen a transcript by that id. */
+  chat(id: string): ChatUsage | null
+  /** The day windows, each message id counted once across chats. */
+  summary(nowMs: number): ClaudeUsageSummary
+  /** What every pass so far has read, for tests and the check command. */
+  work(): { passes: number; filesRead: number; bytesRead: number }
+  /** Counts only, for the read-only check command (npm run usage:check). */
+  counts(): UsageCounts
+}
+
+export interface UsageCounts {
+  mainFiles: number
+  subagentFiles: number
+  chats: number
+  counting: number
+  uncounted: number
+  /** assistant records read */
+  records: number
+  /** message ids counted */
+  ids: number
+  /** records under an id already counted (parallel tool calls) */
+  repeats: number
+  /** records whose output count was higher than an earlier record's under the same id */
+  raised: number
+  /** messages whose output count is 5 or less */
+  smallOutput: number
+  /** assistant records that did not read as expected */
+  bad: number
+  /** lines too long to parse */
+  overlong: number
+  tokens: ChatTokens
+}
+
+export interface ChatUsageOpts {
+  home: string
+  now?: () => number
+  limits?: Partial<ChatUsageLimits>
+}
+
+const MiB = 1024 * 1024
+const DEFAULT_LIMITS: ChatUsageLimits = {
+  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 2_000_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
+}
+const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
+const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
+const SUBAGENT = /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/
+const DAY_MS = 86_400_000
+// records older than this when counted can never be in the 7-day window, so only their chat's sums keep them
+const RECENT_MS = 8 * DAY_MS
+const NL = 0x0a
+const ASSISTANT = Buffer.from('"assistant"')
+// what an overlong line's last bytes are checked for: its record type comes after the message
+const TYPE_ASSISTANT = [Buffer.from('"type":"assistant"'), Buffer.from('"type": "assistant"')]
+const SKIP_TAIL = 4096
+
+// an assistant line longer than this is parsed without its long strings (its message text, a tool's input), so
+// counting makes little garbage: a few hundred bytes a record instead of its whole text, twice
+const LONG_LINE = 1024
+const LONG_STRING = 256
+const QUOTE = 0x22
+const BACKSLASH = 0x5c
+let shrunk = Buffer.allocUnsafe(64 * 1024)
+
+/**
+ * One JSON line with every string longer than LONG_STRING bytes replaced by "": its keys, numbers, id and time are
+ * short and stay. Strings are found by their unescaped quotes, which JSON never lets appear inside one. The kept bytes
+ * are copied into one reused buffer, so only the result is a new string. A string that does not end is left as it
+ * is, so the line fails to parse as it would have.
+ */
+function shrinkLine(data: Buffer, start: number, end: number): string {
+  if (shrunk.length < end - start) shrunk = Buffer.allocUnsafe(end - start)
+  let w = 0
+  let i = start
+  while (i < end) {
+    const open = data.indexOf(QUOTE, i)
+    if (open === -1 || open >= end) {
+      w += data.copy(shrunk, w, i, end)
+      break
+    }
+    let close = -1
+    for (let j = open + 1; j < end;) {
+      const k = data.indexOf(QUOTE, j)
+      if (k === -1 || k >= end) break
+      let slashes = 0
+      while (data[k - 1 - slashes] === BACKSLASH) slashes++
+      if (slashes % 2 === 0) { close = k; break }
+      j = k + 1
+    }
+    if (close === -1) return data.toString('utf8', start, end)
+    w += data.copy(shrunk, w, i, open)
+    if (close - open - 1 > LONG_STRING) {
+      shrunk[w++] = QUOTE
+      shrunk[w++] = QUOTE
+    } else {
+      w += data.copy(shrunk, w, open, close + 1)
+    }
+    i = close + 1
+  }
+  const line = shrunk.toString('utf8', 0, w)
+  if (shrunk.length > 1024 * 1024) shrunk = Buffer.allocUnsafe(64 * 1024)
+  return line
+}
+
+// the module's own setImmediate: a page test's fake timers replace the global one, and a pass must still end
+const yieldNow = (): Promise<void> => setImmediatePromise()
+
+/** Two 32-bit FNV-1a style hashes of a message id: an 8-byte key, never the id itself. */
+function hashId(s: string): [number, number] {
+  let a = 0x811c9dc5
+  let b = 0x01000193 ^ s.length
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193)
+    b = Math.imul(b ^ c, 0x5bd1e995)
+    b ^= b >>> 15
+  }
+  a >>>= 0
+  b >>>= 0
+  // 0:0 marks an empty slot
+  return a === 0 && b === 0 ? [0, 1] : [a, b]
+}
+
+/** Message ids seen in one chat (open addressing, 8-byte keys) with the output count kept for each. */
+class IdTable {
+  hi = new Uint32Array(16)
+  lo = new Uint32Array(16)
+  out = new Uint32Array(16)
+  /** bit 0: a subagent's; the rest: the index in the chat's recent list plus one, or 0 */
+  meta = new Uint32Array(16)
+  size = 0
+
+  private slot(hi: number, lo: number): number {
+    const mask = this.hi.length - 1
+    let i = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
+    while (this.hi[i] !== 0 || this.lo[i] !== 0) {
+      if (this.hi[i] === hi && this.lo[i] === lo) return i
+      i = (i + 1) & mask
+    }
+    return i
+  }
+
+  find(hi: number, lo: number): number {
+    const i = this.slot(hi, lo)
+    return this.hi[i] === 0 && this.lo[i] === 0 ? -1 : i
+  }
+
+  add(hi: number, lo: number, out: number, meta: number): void {
+    if ((this.size + 1) * 4 > this.hi.length * 3) this.grow()
+    const i = this.slot(hi, lo)
+    this.hi[i] = hi
+    this.lo[i] = lo
+    this.out[i] = out
+    this.meta[i] = meta
+    this.size++
+  }
+
+  private grow(): void {
+    const { hi, lo, out, meta } = this
+    const n = hi.length * 2
+    this.hi = new Uint32Array(n)
+    this.lo = new Uint32Array(n)
+    this.out = new Uint32Array(n)
+    this.meta = new Uint32Array(n)
+    this.size = 0
+    for (let i = 0; i < hi.length; i++) if (hi[i] !== 0 || lo[i] !== 0) this.add(hi[i]!, lo[i]!, out[i]!, meta[i]!)
+  }
+}
+
+/** A chat's records from the last eight days when counted, for the panel's day windows: numbers only. */
+class Recent {
+  hi = new Uint32Array(0)
+  lo = new Uint32Array(0)
+  at = new Float64Array(0)
+  tokensIn = new Float64Array(0)
+  tokensOut = new Float64Array(0)
+  length = 0
+
+  push(hi: number, lo: number, at: number, tokensIn: number, out: number): number {
+    if (this.length === this.hi.length) {
+      const n = Math.max(16, this.length * 2)
+      const copy = <T extends Uint32Array | Float64Array>(a: T, b: T): T => { b.set(a); return b }
+      this.hi = copy(this.hi, new Uint32Array(n))
+      this.lo = copy(this.lo, new Uint32Array(n))
+      this.at = copy(this.at, new Float64Array(n))
+      this.tokensIn = copy(this.tokensIn, new Float64Array(n))
+      this.tokensOut = copy(this.tokensOut, new Float64Array(n))
+    }
+    const i = this.length++
+    this.hi[i] = hi
+    this.lo[i] = lo
+    this.at[i] = at
+    this.tokensIn[i] = tokensIn
+    this.tokensOut[i] = out
+    return i
+  }
+}
+
+interface FileState {
+  sub: boolean
+  dev: number
+  ino: number
+  /** the size the last read went to, and the file's mtime then */
+  size: number
+  mtimeMs: number
+  /** bytes consumed: up to the last complete line */
+  offset: number
+  /** the size at which only a line still being written was left; nothing more to read until it grows */
+  partialAt: number
+  /** inside a line past lineBytes: its last bytes, to tell whether it was an assistant record */
+  skipTail: Buffer | null
+}
+
+interface ChatState {
+  stats: { records: number; repeats: number; raised: number; bad: number; overlong: number }
+  id: string
+  main: string
+  files: Map<string, FileState>
+  ids: IdTable
+  recent: Recent
+  sums: ChatTokens
+  bad: boolean
+  /** some of its subagent files were past the listing cap: not counted rather than a low total */
+  cut: boolean
+  readAt: number | null
+  mtimeMs: number
+}
+
+interface Found { path: string; sub: boolean; dev: number; ino: number; size: number; mtimeMs: number }
+
+const emptyTokens = (): ChatTokens => ({ in: 0, out: 0, input: 0, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0 })
+
+export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all(): Array<[string, ChatUsage]> } {
+  const limits: ChatUsageLimits = { ...DEFAULT_LIMITS, ...opts.limits }
+  const now = opts.now ?? Date.now
+  const claudeRoot = join(opts.home, '.claude', 'projects')
+  const chats = new Map<string, ChatState>()
+  // one work buffer for every read: a slice, after the line it continues; it grows only for a long line
+  let buf = Buffer.allocUnsafe(limits.sliceBytes)
+  let inflight: Promise<UsagePassStats> | null = null
+  let generation = 0
+  let summaryCache: { key: string; value: ClaudeUsageSummary } | null = null
+  let lastPassAt: number | null = null
+  let listed = { mainFiles: 0, subagentFiles: 0 }
+  // transcripts a listing cap left out, which count as not counted, and the message ids every chat keeps
+  let dropped = 0
+  let idsKept = 0
+  const total = { passes: 0, filesRead: 0, bytesRead: 0 }
+
+  const listDir = (path: string): Dirent[] => {
+    try {
+      return readdirSync(path, { withFileTypes: true })
+    } catch {
+      return []
+    }
+  }
+
+  const lstat = (path: string, sub: boolean): Found | null => {
+    try {
+      const s = lstatSync(path)
+      return s.isFile() ? { path, sub, dev: s.dev, ino: s.ino, size: s.size, mtimeMs: s.mtimeMs } : null
+    } catch {
+      return null
+    }
+  }
+
+  const newChat = (id: string, main: string, cut: boolean): ChatState => ({
+    stats: { records: 0, repeats: 0, raised: 0, bad: 0, overlong: 0 },
+    id, main, files: new Map(), ids: new IdTable(), recent: new Recent(), sums: emptyTokens(), bad: cut, cut, readAt: null, mtimeMs: 0,
+  })
+  const forget = (id: string) => {
+    idsKept -= chats.get(id)?.ids.size ?? 0
+    chats.delete(id)
+  }
+
+  const pending = (f: FileState, s: Found): boolean => s.size > Math.max(f.offset, f.partialAt) || f.skipTail !== null && s.size > f.offset
+
+  function addRecord(chat: ChatState, line: string, sub: boolean, recentFrom: number): void {
+    const rec = claudeUsageRecord(line)
+    if (rec === null) return
+    if (rec === 'bad') {
+      chat.bad = true
+      chat.stats.bad++
+      return
+    }
+    chat.stats.records++
+    const [hi, lo] = hashId(rec.id)
+    const isSub = sub || rec.sidechain
+    const at = chat.ids.find(hi, lo)
+    const s = chat.sums
+    if (at === -1) {
+      if (idsKept >= limits.maxIds) {
+        chat.bad = true
+        return
+      }
+      idsKept++
+      const tokensIn = rec.input + rec.cacheWrite + rec.cacheRead
+      let recentIdx = 0
+      if (rec.atMs !== null && rec.atMs >= recentFrom) recentIdx = chat.recent.push(hi, lo, rec.atMs, tokensIn, rec.output) + 1
+      chat.ids.add(hi, lo, rec.output, (recentIdx << 1) | (isSub ? 1 : 0))
+      s.input += rec.input
+      s.cacheWrite += rec.cacheWrite
+      s.cacheRead += rec.cacheRead
+      s.in += tokensIn
+      s.out += rec.output
+      if (isSub) {
+        s.subagentsIn += tokensIn
+        s.subagentsOut += rec.output
+      }
+      return
+    }
+    // parallel tool calls repeat a message under one id, and an early record may hold a running output count:
+    // the record with the largest output_tokens is the one kept
+    chat.stats.repeats++
+    const old = chat.ids.out[at]!
+    if (rec.output <= old) return
+    chat.stats.raised++
+    const delta = rec.output - old
+    chat.ids.out[at] = rec.output
+    s.out += delta
+    const meta = chat.ids.meta[at]!
+    if (meta & 1) s.subagentsOut += delta
+    const recentIdx = meta >>> 1
+    if (recentIdx > 0) chat.recent.tokensOut[recentIdx - 1] = rec.output
+  }
+
+  /** The complete lines of `data` (assistant ones parsed), returning the bytes after the last newline. */
+  function scan(chat: ChatState, data: Buffer, sub: boolean, recentFrom: number): Buffer {
+    let from = 0
+    while (!chat.bad) {
+      const p = data.indexOf(ASSISTANT, from)
+      if (p === -1) break
+      const end = data.indexOf(NL, p)
+      if (end === -1) break
+      const start = p === 0 ? 0 : data.lastIndexOf(NL, p - 1) + 1
+      const from0 = Math.max(start, from)
+      addRecord(chat, end - from0 > LONG_LINE ? shrinkLine(data, from0, end) : data.toString('utf8', from0, end), sub, recentFrom)
+      from = end + 1
+    }
+    const last = data.lastIndexOf(NL)
+    return last === -1 ? data : data.subarray(last + 1)
+  }
+
+  const looksAssistant = (tail: Buffer): boolean => TYPE_ASSISTANT.some((t) => tail.includes(t))
+
+  /**
+   * Reads one file from its offset to `to` (its size when listed), slice by slice. 'budget' when the pass's budget ran
+   * out first (the offset says where the next pass starts); 'moved' when the file was replaced after it was listed.
+   * A file that cannot be opened as a regular file this user owns makes its chat not counted.
+   */
+  async function readFile(chat: ChatState, f: FileState, path: string, to: number, budget: Budget, recentFrom: number): Promise<'done' | 'budget' | 'moved'> {
+    let fd: number
+    try {
+      fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'moved'
+      chat.bad = true
+      return 'done'
+    }
+    try {
+      const s = fstatSync(fd)
+      if (s.isFile() && (s.dev !== f.dev || s.ino !== f.ino)) return 'moved'
+      if (!s.isFile() || (process.getuid && s.uid !== process.getuid())) {
+        chat.bad = true
+        return 'done'
+      }
+      budget.files++
+      total.filesRead++
+      let pos = f.offset
+      // a line still being written stays at the start of the work buffer, and the next slice is read after it
+      let carry = 0
+      while (pos < to && !chat.bad) {
+        // a pass stops only between lines, so a line longer than what is left of the budget still ends
+        if (carry === 0 && budget.out()) return 'budget'
+        const len = Math.min(limits.sliceBytes, to - pos)
+        if (buf.length < carry + len) {
+          const grown = Buffer.allocUnsafe(Math.max(carry + len, buf.length * 2))
+          buf.copy(grown, 0, 0, carry)
+          buf = grown
+        }
+        let got = 0
+        while (got < len) {
+          const n = readSync(fd, buf, carry + got, len - got, pos + got)
+          if (n === 0) break
+          got += n
+        }
+        if (got === 0) break
+        budget.bytes += got
+        total.bytesRead += got
+        pos += got
+        let data = buf.subarray(0, carry + got)
+        if (f.skipTail !== null) {
+          // inside an overlong line: drop it, keeping its last bytes to tell what it was
+          const nl = data.indexOf(NL)
+          const part = nl === -1 ? data : data.subarray(0, nl)
+          const tail = Buffer.concat([f.skipTail, part.subarray(Math.max(0, part.length - SKIP_TAIL))])
+          f.skipTail = tail.length > SKIP_TAIL ? Buffer.from(tail.subarray(tail.length - SKIP_TAIL)) : tail
+          if (nl === -1) {
+            f.offset = pos
+            await budget.yield()
+            continue
+          }
+          chat.stats.overlong++
+          if (looksAssistant(f.skipTail)) chat.bad = true
+          f.skipTail = null
+          data = data.subarray(nl + 1)
+        }
+        const rest = scan(chat, data, f.sub, recentFrom)
+        f.offset = pos - rest.length
+        if (rest.length > limits.lineBytes) {
+          // an overlong line: never parsed, its last bytes kept to tell whether it was an assistant record
+          f.skipTail = Buffer.from(rest.subarray(rest.length - SKIP_TAIL))
+          f.offset = pos
+          carry = 0
+        } else {
+          const at = rest.byteOffset - buf.byteOffset
+          buf.copyWithin(0, at, at + rest.length)
+          carry = rest.length
+        }
+        await budget.yield()
+      }
+      // what is left is a line still being written: it is read again once the file grows
+      f.partialAt = carry > 0 ? pos : 0
+      return 'done'
+    } catch {
+      chat.bad = true
+      return 'done'
+    } finally {
+      closeSync(fd)
+    }
+  }
+
+  interface Budget {
+    bytes: number; files: number; start: number; mark: number; cpuMark: number; longest: number; longestCpu: number
+    out(): boolean; yield(): Promise<void>; tick(): Promise<void>; end(): void
+  }
+
+  function budgetOf(): Budget {
+    const t = () => performance.now()
+    const cpu = () => {
+      const u = process.threadCpuUsage?.() ?? process.cpuUsage()
+      return (u.user + u.system) / 1000
+    }
+    const b: Budget = {
+      bytes: 0,
+      files: 0,
+      start: t(),
+      mark: t(),
+      cpuMark: cpu(),
+      longest: 0,
+      longestCpu: 0,
+      out: () => b.bytes >= limits.passBytes || t() - b.start >= limits.passMs,
+      end: () => {
+        b.longest = Math.max(b.longest, t() - b.mark)
+        b.longestCpu = Math.max(b.longestCpu, cpu() - b.cpuMark)
+      },
+      yield: async () => {
+        b.end()
+        await yieldNow()
+        b.mark = t()
+        b.cpuMark = cpu()
+      },
+      // listing work yields only once it has run yieldMs
+      tick: async () => {
+        if (t() - b.mark >= limits.yieldMs) await b.yield()
+      },
+    }
+    return b
+  }
+
+  /**
+   * Every transcript and its subagents' files, by chat id. One id in two project folders keeps the path it was counted
+   * from, else the first seen. Past a cap the newest transcripts are kept; the rest count as not counted, and a chat
+   * whose subagent files were cut is not counted.
+   */
+  async function list(budget: Budget): Promise<{ found: Map<string, { files: Found[]; cut: boolean }>; files: number }> {
+    const found = new Map<string, { files: Found[]; cut: boolean }>()
+    dropped = 0
+    let rootOk = false
+    try { rootOk = statSync(claudeRoot).isDirectory() } catch { /* no Claude Code here */ }
+    if (!rootOk) return { found, files: 0 }
+    const dirs = listDir(claudeRoot).filter((d) => d.isDirectory() && SLUG_DIR.test(d.name))
+    const mains = new Map<string, { main: Found; base: string; folders: Set<string> }>()
+    // every folder is listed (cheap), so the newest-first cap below sees every transcript
+    for (const dir of dirs) {
+      const base = join(claudeRoot, dir.name)
+      const entries = listDir(base)
+      const names = entries.filter((e) => e.isFile() && isChatId(TRANSCRIPT.exec(e.name)?.[1] ?? ''))
+      const folders = new Set(entries.filter((e) => e.isDirectory()).map((e) => e.name))
+      for (const e of names) {
+        await budget.tick()
+        const id = TRANSCRIPT.exec(e.name)![1]!
+        const main = lstat(join(base, e.name), false)
+        const prev = mains.get(id)
+        if (main && (!prev || (prev.main.path !== chats.get(id)?.main && main.path === chats.get(id)?.main))) mains.set(id, { main, base, folders })
+      }
+    }
+    const newest = [...mains].sort((x, y) => y[1].main.mtimeMs - x[1].main.mtimeMs)
+    // one id in two folders is one chat, so it counts once
+    dropped = Math.max(0, newest.length - limits.claudeFiles)
+    let subs = 0
+    for (const [id, { main, base, folders }] of newest.slice(0, limits.claudeFiles)) {
+      await budget.tick()
+      const files = [main]
+      let cut = false
+      // a subagent's records are in their own files beside the chat; a folder whose chat is gone is never listed
+      const subDir = join(base, id, 'subagents')
+      let real = false
+      if (folders.has(id)) try { real = lstatSync(subDir).isDirectory() } catch { /* none */ }
+      for (const s of real ? listDir(subDir) : []) {
+        if (!SUBAGENT.test(s.name) || !s.isFile()) continue
+        if (subs >= limits.subagentFiles) { cut = true; break }
+        const sub = lstat(join(subDir, s.name), true)
+        if (sub) { files.push(sub); subs++ }
+      }
+      found.set(id, { files, cut })
+    }
+    listed = { mainFiles: found.size, subagentFiles: subs }
+    return { found, files: found.size + subs }
+  }
+
+  async function run(): Promise<UsagePassStats> {
+    const budget = budgetOf()
+    total.passes++
+    const passAt = now()
+    const recentFrom = passAt - RECENT_MS
+    let done = true
+    let changed = false
+    try {
+      const { found, files } = await list(budget)
+      for (const id of chats.keys()) if (!found.has(id)) { forget(id); changed = true }
+      const work: Array<{ chat: ChatState; files: Found[]; mtimeMs: number }> = []
+      for (const [id, { files: listed, cut }] of found) {
+        await budget.tick()
+        let chat = chats.get(id)
+        const main = listed[0]!
+        // recounted from zero: another main file, a file gone, replaced, shrunk, or changed in place at the same size
+        const byPath = new Map(listed.map((l) => [l.path, l]))
+        const stale = chat !== undefined && (chat.main !== main.path || chat.cut !== cut || [...chat.files].some(([path, f]) => {
+          const s = byPath.get(path)
+          return !s || s.dev !== f.dev || s.ino !== f.ino || s.size < Math.max(f.size, f.offset) || (s.size === f.size && f.size > 0 && s.mtimeMs !== f.mtimeMs)
+        }))
+        if (!chat || stale) {
+          forget(id)
+          chat = newChat(id, main.path, cut)
+          chats.set(id, chat)
+          changed = true
+        }
+        chat.mtimeMs = Math.max(...listed.map((l) => l.mtimeMs))
+        for (const l of listed) {
+          if (!chat.files.has(l.path)) chat.files.set(l.path, { sub: l.sub, dev: l.dev, ino: l.ino, size: 0, mtimeMs: 0, offset: 0, partialAt: 0, skipTail: null })
+        }
+        const due = !chat.bad && listed.some((l) => pending(chat!.files.get(l.path)!, l))
+        if (due) work.push({ chat, files: listed, mtimeMs: chat.mtimeMs })
+        else if (chat.files.size) chat.readAt = passAt
+      }
+      // newest first, so the budget goes to the chats in use
+      work.sort((a, b) => b.mtimeMs - a.mtimeMs)
+      for (const { chat, files: listed } of work) {
+        if (budget.out()) { done = false; break }
+        let finished = true
+        let moved = false
+        for (const l of listed) {
+          const f = chat.files.get(l.path)!
+          if (chat.bad || !pending(f, l)) continue
+          changed = true
+          const read = await readFile(chat, f, l.path, l.size, budget, recentFrom)
+          if (read === 'budget') { finished = false; break }
+          // replaced since it was listed: the next pass sees the new file and counts the chat again
+          if (read === 'moved') { moved = true; continue }
+          f.size = l.size
+          f.mtimeMs = l.mtimeMs
+        }
+        chat.readAt = finished && !moved ? passAt : null
+        if (moved) done = false
+        // the rest waits for the next pass; until then the chat says counting
+        if (!finished) { done = false; break }
+      }
+      lastPassAt = passAt
+      if (changed) generation++
+      if (buf.length > 2 * limits.sliceBytes) buf = Buffer.allocUnsafe(limits.sliceBytes)
+      budget.end()
+      return { files, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done }
+    } catch {
+      budget.end()
+      return { files: 0, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done: false }
+    }
+  }
+
+  const iso = (ms: number) => new Date(ms).toISOString()
+
+  function usageOf(id: string): ChatUsage | null {
+    const chat = chats.get(id)
+    if (!chat) return null
+    if (chat.bad) return { state: 'uncounted' }
+    if (chat.readAt === null) return { state: 'counting' }
+    return { state: 'counted', readAt: iso(chat.readAt), ...chat.sums }
+  }
+
+  return {
+    pass() {
+      inflight ??= run().finally(() => { inflight = null })
+      return inflight
+    },
+
+    chat: usageOf,
+
+    /** every chat's usage, for the counter's thread to send */
+    all: () => [...chats.keys()].map((id) => [id, usageOf(id)!]),
+
+    summary(nowMs) {
+      const midnight = new Date(nowMs)
+      midnight.setHours(0, 0, 0, 0)
+      const today = midnight.getTime()
+      const weekStart = new Date(midnight)
+      weekStart.setDate(weekStart.getDate() - 6)
+      const week = weekStart.getTime()
+      const key = `${generation}:${today}:${dropped}`
+      if (summaryCache?.key === key) return { ...summaryCache.value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
+      // each message id once across chats: a /branch copy repeats its source's ids
+      let n = 0
+      for (const chat of chats.values()) if (!chat.bad) n += chat.recent.length
+      let cap = 16
+      while (cap < n * 2) cap *= 2
+      const seenHi = new Uint32Array(cap)
+      const seenLo = new Uint32Array(cap)
+      const mask = cap - 1
+      const value: ClaudeUsageSummary = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: dropped, readAt: null }
+      for (const chat of chats.values()) {
+        if (chat.bad) { value.uncounted++; continue }
+        if (chat.readAt === null) value.counting = true
+        const r = chat.recent
+        let used = false
+        for (let i = 0; i < r.length; i++) {
+          const at = r.at[i]!
+          if (at < week) continue
+          used = true
+          const hi = r.hi[i]!
+          const lo = r.lo[i]!
+          let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
+          let dup = false
+          while (seenHi[j] !== 0 || seenLo[j] !== 0) {
+            if (seenHi[j] === hi && seenLo[j] === lo) { dup = true; break }
+            j = (j + 1) & mask
+          }
+          if (dup) continue
+          seenHi[j] = hi
+          seenLo[j] = lo
+          value.week.in += r.tokensIn[i]!
+          value.week.out += r.tokensOut[i]!
+          if (at >= today) {
+            value.today.in += r.tokensIn[i]!
+            value.today.out += r.tokensOut[i]!
+          }
+        }
+        if (used) value.chats++
+      }
+      summaryCache = { key, value }
+      return { ...value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
+    },
+
+    work: () => ({ ...total }),
+
+    counts() {
+      const c: UsageCounts = {
+        ...listed, chats: chats.size, counting: 0, uncounted: dropped, records: 0, ids: 0, repeats: 0, raised: 0, smallOutput: 0, bad: 0, overlong: 0, tokens: emptyTokens(),
+      }
+      for (const chat of chats.values()) {
+        for (const k of ['records', 'repeats', 'raised', 'bad', 'overlong'] as const) c[k] += chat.stats[k]
+        if (chat.bad) { c.uncounted++; continue }
+        if (chat.readAt === null) c.counting++
+        c.ids += chat.ids.size
+        const { hi, lo, out } = chat.ids
+        for (let i = 0; i < hi.length; i++) if ((hi[i] !== 0 || lo[i] !== 0) && out[i]! <= 5) c.smallOutput++
+        for (const k of Object.keys(c.tokens) as Array<keyof ChatTokens>) c.tokens[k] += chat.sums[k]
+      }
+      return c
+    },
+  }
+}

@@ -345,7 +345,7 @@ export function syncPeople(db: Database.Database, setting: RemoteSetting): void 
  * the same for every route: a route is ALLOWED only when the page needs it to show or answer the
  * Inbox. It is REFUSED when it acts on the hub's processes or files, hands out a credential, or
  * belongs to setup or launching, which only make sense at the hub. GET /api/chats (each chat's
- * folder, Copilot's automatic titles), GET /api/mesh/agents (endpoint and fix hints) and
+ * folder, Copilot's automatic titles), GET /api/usage (the hub's token counts, #693), GET /api/mesh/agents (endpoint and fix hints) and
  * GET /api/mesh/agents/runs (a forget command) carry the owner's own hub-side details to the
  * owner's paired device, by decision. GET /api/shared-location and its four POSTs (Connect,
  * finish with the code the browser brought back, Disconnect, the projects) are allowed by decision: the owner sets up the shared location from
@@ -359,7 +359,7 @@ export const REMOTE_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string
     '/api/boards', '/api/boards/tags', '/api/boards/plans',
     '/api/boards/archived', '/api/boards/archived/summary', '/api/boards/archived/plans',
     '/api/activity', '/api/activity/history', '/api/version', '/api/links', '/api/issues', '/api/messages',
-    '/api/projects/closed', '/api/chats', '/api/mesh/agents', '/api/mesh/agents/runs',
+    '/api/projects/closed', '/api/chats', '/api/usage', '/api/mesh/agents', '/api/mesh/agents/runs',
     // the shared location's copies, and its status and setup (src/shared-location.ts)
     '/api/shared-location/files', '/api/shared-location',
   ].map((path) => ({ method: 'GET' as const, path })),

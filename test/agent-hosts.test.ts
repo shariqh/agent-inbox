@@ -611,6 +611,11 @@ describe('opencode\'s registration (#708)', () => {
       ['no entry', (s) => writeServers(opencodeJson(s), {}), 'none'],
       ['no mcp at all', (s) => write(opencodeJson(s), '{"theme": "dark"}'), 'none'],
       ['old runtime', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8'))) }), 'runtime'],
+      // #718: the installer lists its rules file under `instructions` beside the entry; Setup reads the entry alone
+      ['old runtime, beside the installer\'s instructions entry', (s) => write(opencodeJson(s), JSON.stringify({
+        instructions: ['CONTRIBUTING.md', join(folder(s), 'agent-inbox-instructions.md')],
+        mcp: { servers: { 'agent-inbox': server(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.2.8'))) } },
+      })), 'runtime'],
       ['current runtime, in a commented jsonc', (s) => write(opencodeJsonc(s), `// c\n{"mcp":{"servers":{"agent-inbox":{"type":"local","command":${JSON.stringify(runtimeCommand(installRuntimeVersion(s.runtimeRoot, '1.3.0')))},}}},}`), 'runtime'],
       ['the bridge (a checkout)', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server([process.execPath, join(checkout(), 'dist', 'mcp-server.js')], {}) }), 'checkout'],
       ['a runtime outside the root', (s) => writeServers(opencodeJson(s), { 'agent-inbox': server(runtimeCommand(elsewhere())) }), 'other'],

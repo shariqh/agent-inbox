@@ -48,8 +48,21 @@ describe('the guide sheet in the stylesheet', () => {
     expect(blockAt(inner)).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/)
     // main's content box already stops at the sheet, so the list and the lanes keep no second gutter for a fixed card
     expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #needsYouList\s*\{\s*padding-right:\s*0;?\s*\}/)
-    expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #dashboard\s*\{\s*padding-right:\s*32px;?\s*\}/)
+    expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #dashboard\s*\{\s*padding-right:\s*0;?\s*\}/)
     expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) \.inspector-resizer\s*\{\s*display:\s*none;?\s*\}/)
+  })
+
+  it('draws the covering sheet above the phone ask card, and under the dialogs and notices that must stay over it', () => {
+    const narrow = blockAt(css.indexOf(START))
+    expect(narrow).toMatch(/\.guide-sheet\s*\{[^}]*z-index:\s*90;/)
+    const phone = narrow.slice(narrow.indexOf('@container needs-queue (max-width: 440px)'))
+    const card = Number(/#needsYouList \.nrow-card\s*\{[^}]*z-index:\s*(\d+)/.exec(phone)?.[1])
+    expect(card).toBeLessThan(90)
+    for (const id of ['lightbox', 'relaybox', 'missionbox']) {
+      expect(Number(new RegExp(`#${id}\\s*\\{[^}]*z-index:\\s*(\\d+)`).exec(css)?.[1]), id).toBeGreaterThan(90)
+    }
+    expect(Number(/\.hub-strip\s*\{[^}]*z-index:\s*(\d+)/.exec(css)?.[1])).toBeGreaterThan(90)
+    expect(Number(/\.keyboard-box\s*\{[^}]*z-index:\s*(\d+)/.exec(css)?.[1])).toBeGreaterThan(90)
   })
 
   it('covers the whole window with an opaque surface below 1280px, leaving no sliver of the page', () => {

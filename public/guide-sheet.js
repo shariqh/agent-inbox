@@ -112,6 +112,7 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
   function syncInert() {
     const covered = !sheet.hidden && Boolean(covering?.matches)
     for (const part of beneath) part?.toggleAttribute('inert', covered)
+    if (covered && beneath.some((part) => part?.contains(documentRef.activeElement))) title.focus({ preventScroll: true })
   }
 
   function showView({ title: text, lead: leadText, body: node, all = false }, from) {

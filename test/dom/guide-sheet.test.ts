@@ -454,6 +454,30 @@ describe('the page beneath a sheet that covers the window', () => {
     expect(inert()).toEqual([false, false, false])
   })
 
+  it('moves the keyboard into the sheet when the window narrows while it is in the page', async () => {
+    setViewport(1440)
+    await bootApp(seed())
+    click(link())
+    const inPage = document.querySelector<HTMLButtonElement>('#tabs .tab')!
+    inPage.focus()
+    expect(document.activeElement).toBe(inPage)
+    setViewport(1100)
+    expect(document.activeElement).toBe(document.getElementById('guideSheetTitle'))
+    setViewport(1440)
+    inPage.focus()
+    expect(document.activeElement).toBe(inPage)
+  })
+
+  it('leaves the keyboard alone when it is already in the sheet', async () => {
+    setViewport(1440)
+    await bootApp(seed())
+    click(link())
+    const close = document.querySelector<HTMLButtonElement>('.guide-close')!
+    close.focus()
+    setViewport(1100)
+    expect(document.activeElement).toBe(close)
+  })
+
   it('gives the keyboard back to what opened the sheet', async () => {
     setViewport(1100)
     await bootApp(seed())

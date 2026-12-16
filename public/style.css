@@ -2857,7 +2857,7 @@ body:has(#guideSheet:not([hidden])) main { padding-right: 454px; }
 /* Home beside the open sheet: main's content box ends at the sheet, so the ask opens inline in the list as it does
    below 1280px (the compact block's card rules, repeated here at the same weight) and the fixed card's gutter goes. */
 body.ask-front:where(:has(#guideSheet:not([hidden]))) #needsYouList { padding-right: 0; }
-body.ask-front:where(:has(#guideSheet:not([hidden]))) #dashboard { padding-right: 32px; }
+body.ask-front:where(:has(#guideSheet:not([hidden]))) #dashboard { padding-right: 0; }
 body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 :where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card {
   position: static;
@@ -2893,7 +2893,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .settings-tab { flex: 0 0 auto; width: auto; padding: 8px 12px; }
   .settings-row { flex-wrap: wrap; }
   body:has(#guideSheet:not([hidden])) main { padding-right: 16px; }
-  .guide-sheet { inset: 0; width: auto; border: 0; border-radius: 0; }
+  .guide-sheet { inset: 0; z-index: 90; width: auto; border: 0; border-radius: 0; }
   /* #307, #454: the session panel joins the flow after the list, never sticky
      over the masthead's selectors, tabs or project menu. */
   .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }

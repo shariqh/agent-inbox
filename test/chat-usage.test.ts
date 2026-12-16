@@ -2,7 +2,7 @@
 import { appendFileSync, mkdirSync, renameSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createChatUsage, eachFirstSeen, TIMELINE_MAX_BUCKETS } from '../src/chat-usage.js'
+import { createChatUsage, eachFirstSeen, Recent, TIMELINE_MAX_BUCKETS } from '../src/chat-usage.js'
 import type { ChatUsageLimits } from '../src/chat-usage.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -527,6 +527,7 @@ describe('the timeline (#693, Home\'s card)', () => {
 describe('the dedupe set (#693, memory)', () => {
   const list = (keys: Array<[number, number, number]>) => ({
     length: keys.length, hi: Uint32Array.from(keys.map((k) => k[0])), lo: Uint32Array.from(keys.map((k) => k[1])), at: Float64Array.from(keys.map((k) => k[2])),
+    atMs(i: number) { return this.at[i]! },
   })
   const naive = (lists: Array<ReturnType<typeof list>>, from: number, to: number) => {
     const seen = new Set<string>()
@@ -590,5 +591,109 @@ describe('the dedupe set (#693, memory)', () => {
   it('answers an empty range', () => {
     expect(run([list([])], 0, 10).visits).toBe(0)
     expect(run([list([[1, 1, 50]])], 0, 10).visits).toBe(0)
+  })
+})
+
+describe('what the counter holds (#693, memory)', () => {
+  const MIN = 60_000
+  const P = (pairs: Array<[string, string]>) => new Map(pairs)
+  const midnight = new Date(NOW).setHours(0, 0, 0, 0)
+
+  it('keeps a record in the bucket its millisecond belongs to, at every edge of a 5-minute, 30-minute and 2-hour bucket', async () => {
+    const start = NOW - 24 * HOUR
+    for (const bucketMs of [5 * MIN, 30 * MIN, 2 * HOUR]) {
+      const h = scratchDir('usage-')
+      const times: number[] = []
+      for (const k of [1, 2, 7, 11]) for (const d of [-1000, -999, -1, 0, 1, 400, 999, 1000]) times.push(start + k * bucketMs + d)
+      main(h, S, times.map((at, i) => asst(`m${i}`, [1, 0, 0, 2], { at })).join(''))
+      const c = counter(h)
+      await full(c)
+      const want = new Array<number>(Math.ceil((NOW - start) / bucketMs)).fill(0)
+      for (const at of times) want[Math.floor((at - start) / bucketMs)]!++
+      const t = await c.timeline(start, NOW, bucketMs, P([[S, 'garden']]))
+      expect(t.projects.garden!.in, String(bucketMs)).toEqual(want)
+      expect(t.projects.garden!.out, String(bucketMs)).toEqual(want.map((n) => n * 2))
+    }
+  })
+
+  it('takes the day windows by the same edges: a record a millisecond before midnight is in the week and not today', async () => {
+    const h = scratchDir('usage-')
+    const week = midnight - 6 * 24 * HOUR
+    const at = [midnight - 1, midnight, midnight + 1, week - 1, week, week + 999, week - 999]
+    main(h, S, at.map((t, i) => asst(`m${i}`, [1, 0, 0, 1], { at: t })).join(''))
+    const c = counter(h)
+    await full(c)
+    const s = c.summary(NOW)
+    // today: midnight, midnight + 1; the week adds midnight - 1, week, week + 999
+    expect(s.today).toEqual({ in: 2, out: 2 })
+    expect(s.week).toEqual({ in: 5, out: 5 })
+  })
+
+  it('keeps a count above 2^32 in the chat\'s totals, clamps it in the records, and counts the clamp', async () => {
+    const h = scratchDir('usage-')
+    const big = 4_000_000_000
+    main(h, S, asst('big', [big, big, big, 7], { at: NOW - HOUR }) + asst('small', [1, 2, 3, 4], { at: NOW - HOUR }))
+    const c = counter(h)
+    await full(c)
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 3 * big + 6, out: 11 })
+    expect(c.counts().clamped).toBe(1)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, 24 * HOUR, P([[S, 'garden']]))
+    expect(t.total).toEqual({ in: 0xffffffff + 6, out: 11 })
+  })
+
+  it('counts no clamp for counts that fit, and keeps the largest output count a record can hold whole', async () => {
+    const h = scratchDir('usage-')
+    const most = 0xfffffffe
+    main(h, S, asst('a', [0xfffffffe, 0, 0, 5], { at: NOW - HOUR }) + asst('a', [0xfffffffe, 0, 0, most], { at: NOW - HOUR }))
+    const c = counter(h)
+    await full(c)
+    expect(c.counts().clamped).toBe(0)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, 24 * HOUR, P([[S, 'garden']]))
+    expect(t.total).toEqual({ in: 0xfffffffe, out: most })
+    expect(c.summary(NOW).today).toEqual({ in: 0xfffffffe, out: most })
+  })
+
+  it('holds no spare record slots once a pass is done, and again after a chat grows', async () => {
+    const h = scratchDir('usage-')
+    const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => asst(`m${from + i}`, [1, 0, 0, 1], { at: NOW - HOUR - (from + i) * 1000 })).join('')
+    const path = main(h, S, rows(0, 100))
+    main(h, B, rows(1000, 17))
+    const c = counter(h)
+    await full(c)
+    expect(c.counts().recentSlack).toBe(0)
+    appendFileSync(path, rows(100, 40))
+    await full(c)
+    const k = c.counts()
+    expect(k.recentSlack).toBe(0)
+    expect(k.ids).toBe(157)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'studio']]))
+    expect(t.total).toEqual({ in: 157, out: 157 })
+  })
+
+  it('gives the same records back from the class after its slack is cut, growing in steps that stay linear', () => {
+    const r = new Recent()
+    const n = 300_001
+    for (let i = 0; i < n; i++) {
+      r.push(i + 1, 2 * i + 1, 1_700_000_000_000 + i * 1000 + (i % 1000), i * 3, i)
+      if (i % 50_000 === 0) r.trim()
+    }
+    expect(r.length).toBe(n)
+    r.trim()
+    for (const a of [r.hi, r.lo, r.at, r.tokensIn, r.tokensOut]) expect(a.length).toBe(n)
+    for (const i of [0, 1, 49_999, 50_000, 123_456, n - 1]) {
+      expect([r.hi[i], r.lo[i], r.atMs(i), r.tokensIn[i], r.tokensOut[i]]).toEqual([i + 1, 2 * i + 1, 1_700_000_000_000 + i * 1000, i * 3, i])
+    }
+    r.push(9, 9, 5_000, 1, 1)
+    expect(r.length).toBe(n + 1)
+    expect(r.atMs(n)).toBe(5_000)
+  })
+
+  it('stores a time as whole seconds and answers in milliseconds, to the year 2106', () => {
+    const r = new Recent()
+    const last = 4_294_967_295_000
+    r.push(1, 1, last + 999, 0, 0)
+    r.push(1, 2, 1_999, 0, 0)
+    expect(r.atMs(0)).toBe(last)
+    expect(r.atMs(1)).toBe(1_000)
   })
 })

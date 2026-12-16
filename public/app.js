@@ -40,6 +40,7 @@ import {
 import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
+import { formatDuration } from '/dash-tokens.js'
 import { isChatsHash } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
 import { renderStructuredText } from '/structured-text.js'
@@ -3675,14 +3676,6 @@ function jumpToSession(session) {
   requestHistoryPaint()
   if (document.hasFocus()) document.getElementById('dashFocusTitle')?.focus({ preventScroll: true })
   return true
-}
-
-function formatDuration(ms) {
-  const totalMinutes = Math.round(ms / 60000)
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  if (!hours) return `${minutes}m`
-  return minutes ? `${hours}h ${minutes}m` : `${hours}h`
 }
 
 // ── the Today ribbon (#305, proposal §4) ─────────────────────────────────────

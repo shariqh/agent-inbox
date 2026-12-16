@@ -1,0 +1,358 @@
+// #693: Home's card, pure: agent time per project and tool, the token figures, and the exact words the owner approved.
+import { describe, expect, it } from 'vitest'
+import {
+  RANGE_KEYS, TOOL_LABELS, agentTime, blockTip, bucketSum, figureFor, formatDuration, laneSentence, laneTail, readTimelineBody,
+  sumText, tipPlacement, tokenMode, toolOf, toolsLine, totalFigure,
+} from '../public/dash-tokens.js'
+import type { Tool } from '../public/dash-tokens.js'
+
+const H = 3_600_000
+const M = 60_000
+const iso = (ms: number) => new Date(ms).toISOString()
+const span = (session: string, project: string, agent: string, from: number, to: number | null) => ({
+  session, project, agent, started_at: iso(from), ended_at: to == null ? null : iso(to), effective_ended_at: to == null ? null : iso(to),
+})
+const tools = (entries: Array<[Tool, number]>) => new Map(entries)
+const tokens = (inTokens: number, out: number) => ({ kind: 'tokens' as const, in: inTokens, out })
+const reply = (extra: Record<string, unknown> = {}) => ({
+  timeline: { startMs: 0, bucketMs: 10, projects: { garden: { in: [1, 2, 4, 8], out: [0, 0, 0, 1], uncounted: 0 } }, total: { in: 15, out: 1 }, chats: 1, counting: false, uncounted: 0, ...extra },
+})
+
+describe('public/dash-tokens.js (#693)', () => {
+  it('keys the three ranges the route answers', () => {
+    expect([...RANGE_KEYS]).toEqual([[86_400_000, '24h'], [604_800_000, '7d'], [2_592_000_000, '30d']])
+    expect(TOOL_LABELS).toEqual({ 'claude-code': 'Claude Code', copilot: 'Copilot', opencode: 'OpenCode', other: 'Other' })
+  })
+
+  it('formats a duration as the card always has', () => {
+    expect(formatDuration(0)).toBe('0m')
+    expect(formatDuration(65 * M)).toBe('1h 5m')
+    expect(formatDuration(2 * H)).toBe('2h')
+  })
+
+  it('names the tool behind an agent', () => {
+    expect(toolOf('claude-code')).toBe('claude-code')
+    expect(toolOf('claude')).toBe('claude-code')
+    expect(toolOf('copilot')).toBe('copilot')
+    expect(toolOf('opencode')).toBe('opencode')
+    expect(toolOf('gemini')).toBe('other')
+    expect(toolOf(undefined)).toBe('other')
+  })
+
+  describe('agentTime', () => {
+    const START = 100 * H
+    const END = START + 24 * H
+
+    it('clips to the range and adds up chats working at once', () => {
+      const spans = [
+        span('a', 'garden', 'claude-code', START + 2 * H, START + 3 * H),
+        span('b', 'garden', 'claude-code', START + 2 * H, START + 3 * H),
+        span('c', 'garden', 'claude', START + 2 * H, START + 3 * H),
+        span('d', 'garden', 'claude-code', START - H, START + 30 * M),
+        span('e', 'kitchen', 'copilot', END - H, null),
+        span('f', '', 'claude-code', START, START + H),
+        span('g', 'orchard', 'gemini', START + H, START + 2 * H),
+      ]
+      const got = agentTime(spans, START, END)
+      expect(got.byTool.get('claude-code')).toBe(3 * H + 30 * M)
+      expect(got.byTool.get('copilot')).toBe(H)
+      expect(got.byTool.get('other')).toBe(H)
+      expect(got.byProject.get('garden')?.chats).toBe(4)
+      expect(got.byProject.get('garden')?.tools.get('claude-code')).toBe(3 * H + 30 * M)
+      expect(got.byProject.has('')).toBe(false)
+      expect(got.totalMs).toBe([...got.byTool.values()].reduce((a, b) => a + b, 0))
+      expect(got.totalMs).toBe(5 * H + 30 * M)
+    })
+
+    it('counts a chat once however many spans it has, and skips spans outside the range or unreadable', () => {
+      const got = agentTime([
+        span('a', 'garden', 'copilot', START, START + H),
+        span('a', 'garden', 'copilot', START + 2 * H, START + 3 * H),
+        span('z', 'garden', 'copilot', START - 2 * H, START - H),
+        { session: 'y', project: 'garden', agent: 'copilot', started_at: 'nope', ended_at: null, effective_ended_at: null },
+      ], START, END)
+      expect(got.byProject.get('garden')).toEqual({ tools: tools([['copilot', 2 * H]]), chats: 1 })
+    })
+
+    it('counts a project named __proto__ like any other', () => {
+      const got = agentTime([span('a', '__proto__', 'copilot', START, START + H)], START, END)
+      expect(got.byProject.get('__proto__')?.chats).toBe(1)
+    })
+  })
+
+  describe('readTimelineBody', () => {
+    it('reads the reply into a Map of projects', () => {
+      const t = readTimelineBody(reply())
+      expect(t).toMatchObject({ startMs: 0, bucketMs: 10, buckets: 4, chats: 1, counting: false, uncounted: 0 })
+      expect(t?.projects.get('garden')).toEqual({ in: [1, 2, 4, 8], out: [0, 0, 0, 1], uncounted: 0 })
+    })
+
+    it('refuses what it cannot trust', () => {
+      const bad = (extra: Record<string, unknown>) => readTimelineBody(reply(extra))
+      expect(readTimelineBody({})).toBeNull()
+      expect(readTimelineBody(null)).toBeNull()
+      expect(bad({ bucketMs: 0 })).toBeNull()
+      expect(bad({ bucketMs: -5 })).toBeNull()
+      expect(bad({ startMs: Number.NaN })).toBeNull()
+      expect(bad({ counting: 'no' })).toBeNull()
+      expect(bad({ chats: -1 })).toBeNull()
+      expect(bad({ uncounted: Number.POSITIVE_INFINITY })).toBeNull()
+      expect(bad({ projects: { garden: { in: [1, 2], out: [1], uncounted: 0 } } })).toBeNull()
+      expect(bad({ projects: { garden: { in: [1], out: [1], uncounted: 0 }, kitchen: { in: [1, 2], out: [1, 2], uncounted: 0 } } })).toBeNull()
+      expect(bad({ projects: { garden: { in: new Array(1001).fill(0), out: new Array(1001).fill(0), uncounted: 0 } } })).toBeNull()
+      expect(bad({ projects: { garden: { in: [-1], out: [0], uncounted: 0 } } })).toBeNull()
+      expect(bad({ projects: { garden: { in: [Number.NaN], out: [0], uncounted: 0 } } })).toBeNull()
+      expect(bad({ projects: { garden: { in: [1], out: [0], uncounted: -1 } } })).toBeNull()
+      expect(bad({ projects: { garden: null } })).toBeNull()
+      expect(bad({ projects: [] })).toBeNull()
+    })
+
+    it('keeps projects named __proto__ and constructor as plain keys', () => {
+      const one = '{"in":[1],"out":[2],"uncounted":0}'
+      const t = readTimelineBody(JSON.parse(`{"timeline":{"startMs":0,"bucketMs":10,"chats":1,"counting":false,"uncounted":0,"projects":{"__proto__":${one},"constructor":${one}}}}`))
+      expect([...(t?.projects.keys() ?? [])].sort()).toEqual(['__proto__', 'constructor'])
+      expect(bucketSum(t, '__proto__')).toEqual({ in: 1, out: 2 })
+      expect(bucketSum(t, 'toString')).toBeNull()
+    })
+  })
+
+  describe('bucketSum', () => {
+    const t = readTimelineBody(reply())!
+
+    it('counts each bucket whole when its midpoint is in the window', () => {
+      expect(bucketSum(t, 'garden', 0, 40)).toEqual({ in: 15, out: 1 })
+      expect(bucketSum(t, 'garden', 5, 25)).toEqual({ in: 3, out: 0 })
+      expect(bucketSum(t, 'garden')).toEqual({ in: 15, out: 1 })
+    })
+
+    it('takes the bucket holding its own midpoint when the window has none', () => {
+      expect(bucketSum(t, 'garden', 16, 19)).toEqual({ in: 2, out: 0 })
+      expect(bucketSum(t, 'garden', 38, 99)).toEqual({ in: 8, out: 1 })
+    })
+
+    it('sums nothing for a window the timeline does not cover, and null for an unknown project', () => {
+      expect(bucketSum(t, 'garden', 50, 60)).toEqual({ in: 0, out: 0 })
+      expect(bucketSum(t, 'garden', -20, -10)).toEqual({ in: 0, out: 0 })
+      expect(bucketSum(t, 'kitchen')).toBeNull()
+      expect(bucketSum(null, 'garden')).toBeNull()
+    })
+  })
+
+  describe('tokenMode', () => {
+    const t = (extra: Record<string, unknown> = {}) => readTimelineBody(reply(extra))
+    it('picks the one thing the card says about tokens', () => {
+      expect(tokenMode({ owner: false, on: true, timeline: t(), failed: false })).toBe('hidden')
+      expect(tokenMode({ owner: true, on: false, timeline: t(), failed: false })).toBe('off')
+      expect(tokenMode({ owner: true, on: true, timeline: null, failed: false })).toBe('counting')
+      expect(tokenMode({ owner: true, on: true, timeline: null, failed: true })).toBe('uncounted')
+      expect(tokenMode({ owner: true, on: true, timeline: t({ counting: true }), failed: false })).toBe('counting')
+      expect(tokenMode({ owner: true, on: true, timeline: t({ chats: 0, uncounted: 2 }), failed: false })).toBe('uncounted')
+      expect(tokenMode({ owner: true, on: true, timeline: t(), failed: false })).toBe('ready')
+      expect(tokenMode({ owner: true, on: true, timeline: t({ chats: 0, uncounted: 0 }), failed: false })).toBe('ready')
+    })
+
+    it('says "not counted" for the timeline of a failed counter thread, never 0 or "no tokens counted"', () => {
+      const failed = readTimelineBody({ timeline: { startMs: 0, bucketMs: 10, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 1 } })
+      const mode = tokenMode({ owner: true, on: true, timeline: failed, failed: false })
+      expect(mode).toBe('uncounted')
+      const lane = tools([['claude-code', 30 * M]])
+      expect(laneTail(30 * M, figureFor({ mode, timeline: failed, project: 'garden', tools: lane }))).toBe('30m · not counted')
+    })
+  })
+
+  describe('figureFor', () => {
+    const timeline = readTimelineBody(reply())
+    const claude = tools([['claude-code', H]])
+    const copilot = tools([['copilot', H]])
+    it('gives a lane without Claude Code time no tokens', () => {
+      for (const mode of ['ready', 'counting', 'uncounted']) expect(figureFor({ mode, timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'none' })
+      expect(figureFor({ mode: 'off', timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'off' })
+      expect(figureFor({ mode: 'hidden', timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'hidden' })
+    })
+
+    it('reads the buckets of a lane with Claude Code time', () => {
+      expect(figureFor({ mode: 'ready', timeline, project: 'garden', tools: claude })).toEqual(tokens(15, 1))
+      expect(figureFor({ mode: 'ready', timeline, project: 'garden', tools: claude, fromMs: 0, toMs: 20 })).toEqual(tokens(3, 0))
+      expect(figureFor({ mode: 'ready', timeline, project: 'garden', tools: claude, fromMs: 50, toMs: 60 })).toEqual({ kind: 'none' })
+      expect(figureFor({ mode: 'ready', timeline, project: 'kitchen', tools: claude })).toEqual({ kind: 'none' })
+      expect(figureFor({ mode: 'counting', timeline: null, project: 'garden', tools: claude })).toEqual({ kind: 'counting' })
+      expect(figureFor({ mode: 'uncounted', timeline: null, project: 'garden', tools: claude })).toEqual({ kind: 'uncounted' })
+    })
+  })
+
+  describe('totalFigure', () => {
+    const timeline = readTimelineBody({
+      timeline: {
+        startMs: 0, bucketMs: 10, total: { in: 0, out: 0 }, chats: 2, counting: false, uncounted: 3,
+        projects: {
+          garden: { in: [100, 0], out: [10, 0], uncounted: 1 },
+          kitchen: { in: [5, 0], out: [5, 0], uncounted: 0 },
+          orchard: { in: [1000, 0], out: [0, 0], uncounted: 2 },
+        },
+      },
+    })
+    const byProject = new Map([
+      ['garden', { tools: tools([['claude-code', H]]), chats: 1 }],
+      ['kitchen', { tools: tools([['copilot', H]]), chats: 1 }],
+      ['orchard', { tools: tools([['claude-code', H]]), chats: 1 }],
+    ])
+
+    it('sums only the projects with Claude Code time, and their uncounted chats', () => {
+      expect(totalFigure({ mode: 'ready', timeline, byProject })).toEqual({ figure: tokens(1100, 10), uncounted: 3 })
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', byProject.get('garden')!]]) })).toEqual({ figure: tokens(100, 10), uncounted: 1 })
+    })
+
+    it('has no figure without such a project, and follows the mode otherwise', () => {
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) })).toEqual({ figure: null, uncounted: 0 })
+      expect(totalFigure({ mode: 'counting', timeline: null, byProject }).figure).toEqual({ kind: 'counting' })
+      expect(totalFigure({ mode: 'uncounted', timeline: null, byProject }).figure).toEqual({ kind: 'uncounted' })
+      expect(totalFigure({ mode: 'off', timeline: null, byProject }).figure).toEqual({ kind: 'off' })
+      expect(totalFigure({ mode: 'hidden', timeline: null, byProject }).figure).toEqual({ kind: 'hidden' })
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]]), }).figure).toEqual(tokens(100, 10))
+      const empty = readTimelineBody({ timeline: { startMs: 0, bucketMs: 10, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, projects: {} } })
+      expect(totalFigure({ mode: 'ready', timeline: empty, byProject }).figure).toEqual({ kind: 'none' })
+    })
+  })
+
+  describe('the owner-approved words', () => {
+    it('sumText', () => {
+      expect(sumText(tokens(2_000_000, 200_000))).toBe(' of agent time · 2.2M tokens')
+      expect(sumText({ kind: 'counting' })).toBe(' of agent time · counting…')
+      expect(sumText({ kind: 'uncounted' })).toBe(' of agent time · not counted')
+      expect(sumText({ kind: 'none' })).toBe(' of agent time · no tokens counted')
+      for (const figure of [{ kind: 'off' as const }, { kind: 'hidden' as const }, null]) expect(sumText(figure)).toBe(' of agent time')
+    })
+
+    describe('toolsLine', () => {
+      const byTool = tools([['claude-code', 5 * H + 47 * M], ['copilot', H + 35 * M], ['opencode', 20 * M], ['other', 20 * M]])
+      it('lists each tool in order with its words', () => {
+        expect(toolsLine({ byTool, figure: tokens(2_000_000, 200_000), uncounted: 0, mode: 'ready' })).toEqual([
+          { name: 'Claude Code', rest: '5h 47m · 2.2M tokens' },
+          { name: 'Copilot', rest: '1h 35m · tokens not counted yet' },
+          { name: 'OpenCode', rest: '20m · no token counts' },
+          { name: 'Other', rest: '20m' },
+        ])
+      })
+
+      it('leaves out a tool with no time', () => {
+        expect(toolsLine({ byTool: tools([['claude-code', H], ['copilot', 0], ['other', 5 * M]]), figure: tokens(1000, 0), uncounted: 0, mode: 'ready' }).map((l) => l.name)).toEqual(['Claude Code', 'Other'])
+        expect(toolsLine({ byTool: new Map(), figure: null, uncounted: 0, mode: 'ready' })).toEqual([])
+      })
+
+      it('adds the chats that could not be counted, only when tokens are ready', () => {
+        const one = (uncounted: number, mode: string, figure: Parameters<typeof toolsLine>[0]['figure']) =>
+          toolsLine({ byTool: tools([['claude-code', H]]), figure, uncounted, mode })[0]!.rest
+        expect(one(2, 'ready', tokens(2_000_000, 200_000))).toBe('1h · 2.2M tokens · 2 chats not counted')
+        expect(one(1, 'ready', tokens(2_000_000, 200_000))).toBe('1h · 2.2M tokens · 1 chat not counted')
+        expect(one(2, 'counting', { kind: 'counting' })).toBe('1h · counting…')
+        expect(one(2, 'uncounted', { kind: 'uncounted' })).toBe('1h · not counted')
+        expect(one(0, 'ready', { kind: 'none' })).toBe('1h · no tokens counted')
+      })
+
+      it('shows times only while tokens are off', () => {
+        expect(toolsLine({ byTool, figure: { kind: 'off' }, uncounted: 2, mode: 'off' })).toEqual([
+          { name: 'Claude Code', rest: '5h 47m' }, { name: 'Copilot', rest: '1h 35m' }, { name: 'OpenCode', rest: '20m' }, { name: 'Other', rest: '20m' },
+        ])
+        expect(toolsLine({ byTool, figure: { kind: 'hidden' }, uncounted: 0, mode: 'hidden' }).map((l) => l.rest)).toEqual(['5h 47m', '1h 35m', '20m', '20m'])
+      })
+    })
+
+    it('laneTail', () => {
+      expect(laneTail(3 * H + 12 * M, tokens(1_000_000, 200_000))).toBe('3h 12m · 1.2M')
+      expect(laneTail(30 * M, { kind: 'none' })).toBe('30m · —')
+      expect(laneTail(3 * H + 12 * M, { kind: 'counting' })).toBe('3h 12m · counting…')
+      expect(laneTail(3 * H + 12 * M, { kind: 'uncounted' })).toBe('3h 12m · not counted')
+      expect(laneTail(3 * H + 12 * M, { kind: 'off' })).toBe('3h 12m')
+      expect(laneTail(3 * H + 12 * M, { kind: 'hidden' })).toBe('3h 12m')
+    })
+
+    describe('laneSentence', () => {
+      const garden = { project: 'garden', workMs: 3 * H + 12 * M, chats: 3 }
+      const claude = tools([['claude-code', 3 * H]])
+      const split = tokens(1_100_000, 40_000)
+      it('says tokens with the split', () => {
+        expect(laneSentence({ ...garden, tools: claude, figure: split })).toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out, may be low)')
+      })
+
+      it('names the tools whose tokens are not counted', () => {
+        expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M]]), figure: split }))
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out, may be low); Copilot\'s 1h 5m not counted')
+        expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M], ['opencode', 20 * M]]), figure: split }))
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out, may be low); Copilot\'s 1h 5m and OpenCode\'s 20m not counted')
+      })
+
+      it('words a lane with no Claude Code time by its tool', () => {
+        const lane = (project: string, workMs: number, entries: Array<[Tool, number]>) => laneSentence({ project, workMs, chats: 1, tools: tools(entries), figure: { kind: 'none' } })
+        expect(lane('kitchen', H + 5 * M, [['copilot', H + 5 * M]])).toBe('kitchen: 1h 5m of agent time over 1 chat · Copilot: tokens not counted yet')
+        expect(lane('greenhouse', 20 * M, [['opencode', 20 * M]])).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: no token counts')
+        expect(lane('orchard', H, [['copilot', 40 * M], ['opencode', 20 * M]])).toBe('orchard: 1h of agent time over 1 chat · Copilot: tokens not counted yet, OpenCode: no token counts')
+        expect(lane('studio', 20 * M, [['other', 20 * M]])).toBe('studio: 20m of agent time over 1 chat')
+      })
+
+      it('says counting, not counted and no tokens counted', () => {
+        expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'counting' } })).toBe('garden: 3h 12m of agent time over 3 chats · counting…')
+        expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'uncounted' } })).toBe('garden: 3h 12m of agent time over 3 chats · not counted')
+        expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'none' } })).toBe('garden: 3h 12m of agent time over 3 chats · no tokens counted')
+      })
+
+      it('adds nothing while tokens are off or hidden', () => {
+        const mixed = tools([['claude-code', 3 * H], ['copilot', H]])
+        expect(laneSentence({ ...garden, tools: mixed, figure: { kind: 'off' } })).toBe('garden: 3h 12m of agent time over 3 chats')
+        expect(laneSentence({ ...garden, tools: mixed, figure: { kind: 'hidden' } })).toBe('garden: 3h 12m of agent time over 3 chats')
+      })
+    })
+
+    describe('blockTip', () => {
+      const claude = tools([['claude-code', H]])
+      const base = { from: '10:05', to: '11:40', ms: H + 35 * M }
+      it('says the block\'s times, length and tokens', () => {
+        expect(blockTip({ ...base, figure: tokens(170_000, 12_000), tools: claude })).toBe('10:05–11:40 · 1h 35m · 182k tokens (170k in · 12k out, may be low)')
+        expect(blockTip({ ...base, to: 'now', figure: tokens(170_000, 12_000), tools: claude })).toBe('10:05–now · 1h 35m · 182k tokens (170k in · 12k out, may be low)')
+      })
+
+      it('says what a block with no tokens says', () => {
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · no tokens counted')
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['copilot', H]]) })).toBe('10:05–11:40 · 1h 35m · Copilot: tokens not counted yet')
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['opencode', H]]) })).toBe('10:05–11:40 · 1h 35m · OpenCode: no token counts')
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['other', H]]) })).toBe('10:05–11:40 · 1h 35m')
+        expect(blockTip({ ...base, figure: { kind: 'counting' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · counting…')
+        expect(blockTip({ ...base, figure: { kind: 'uncounted' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · not counted')
+      })
+
+      it('says only times and length while tokens are off', () => {
+        expect(blockTip({ ...base, figure: { kind: 'off' }, tools: claude })).toBe('10:05–11:40 · 1h 35m')
+        expect(blockTip({ ...base, figure: { kind: 'hidden' }, tools: claude })).toBe('10:05–11:40 · 1h 35m')
+      })
+    })
+  })
+
+  describe('tipPlacement', () => {
+    const card = { left: 100, top: 50, right: 500, bottom: 400, width: 400, height: 350 }
+    const tip = { width: 200, height: 30 }
+    const bar = (top: number) => ({ left: 250, right: 350, top, bottom: top + 14, width: 100, height: 14 })
+    const place = (b: ReturnType<typeof bar>, pointerX: number, t = tip) => tipPlacement({ bar: b, card, tip: t, pointerX })
+
+    it('centres on the pointer above the bar, with a gap', () => {
+      expect(place(bar(150), 300)).toEqual({ left: 100, top: 64 })
+    })
+
+    it('stays inside the card sideways', () => {
+      expect(place(bar(150), 480).left).toBe(192)
+      expect(place(bar(150), 105).left).toBe(8)
+      expect(place(bar(150), 300, { width: 390, height: 30 }).left).toBe(8)
+    })
+
+    it('goes below the bar when there is no room above', () => {
+      expect(place(bar(60), 300)).toEqual({ left: 100, top: 30 })
+    })
+
+    it('never covers the bar', () => {
+      for (const top of [60, 150, 300]) for (const pointerX of [105, 300, 480]) {
+        const b = bar(top)
+        const { top: y } = place(b, pointerX)
+        const [from, to] = [b.top - card.top, b.bottom - card.top]
+        expect(y + tip.height <= from || y >= to, `bar at ${top}, pointer ${pointerX}`).toBe(true)
+      }
+    })
+  })
+})

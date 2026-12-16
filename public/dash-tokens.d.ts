@@ -1,0 +1,47 @@
+export type Tool = 'claude-code' | 'copilot' | 'opencode' | 'other'
+export type Mode = 'hidden' | 'off' | 'counting' | 'uncounted' | 'ready'
+export type Figure =
+  | { kind: 'hidden' | 'off' | 'counting' | 'uncounted' | 'none' }
+  | { kind: 'tokens'; in: number; out: number }
+
+export interface AgentSpan {
+  session?: string
+  project?: string
+  agent?: string
+  started_at: string
+  ended_at?: string | null
+  effective_ended_at?: string | null
+}
+
+export interface ProjectTime { tools: Map<Tool, number>; chats: number }
+export interface AgentTime { totalMs: number; byTool: Map<Tool, number>; byProject: Map<string, ProjectTime> }
+
+export interface TimelineProject { in: number[]; out: number[]; uncounted: number }
+export interface Timeline {
+  startMs: number
+  bucketMs: number
+  buckets: number
+  projects: Map<string, TimelineProject>
+  chats: number
+  counting: boolean
+  uncounted: number
+}
+
+export interface Rect { left: number; top: number; right: number; bottom: number; width: number; height: number }
+
+export const RANGE_KEYS: Map<number, string>
+export const TOOL_LABELS: Record<Tool, string>
+export function formatDuration(ms: number): string
+export function toolOf(agent: unknown): Tool
+export function agentTime(spans: readonly AgentSpan[] | null | undefined, startMs: number, endMs: number): AgentTime
+export function readTimelineBody(body: unknown): Timeline | null
+export function bucketSum(timeline: Timeline | null | undefined, project: string, fromMs?: number, toMs?: number): { in: number; out: number } | null
+export function tokenMode(input: { owner: boolean; on: boolean; timeline: Timeline | null | undefined; failed: boolean }): Mode
+export function figureFor(input: { mode: Mode | string; timeline: Timeline | null | undefined; project: string; tools: Map<Tool | string, number> | undefined; fromMs?: number; toMs?: number }): Figure
+export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined }): { figure: Figure | null; uncounted: number }
+export function sumText(figure: Figure | null | undefined): string
+export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string }): Array<{ name: string; rest: string }>
+export function laneTail(workMs: number, figure: Figure | null | undefined): string
+export function laneSentence(input: { project: string; workMs: number; chats: number; tools: Map<Tool | string, number> | undefined; figure: Figure | null | undefined }): string
+export function blockTip(input: { from: string; to: string; ms: number; figure: Figure | null | undefined; tools: Map<Tool | string, number> | undefined }): string
+export function tipPlacement(input: { bar: Rect; card: Rect; tip: Pick<Rect, 'width' | 'height'>; pointerX: number; gap?: number; inset?: number }): { left: number; top: number }

@@ -1,6 +1,6 @@
 // #693: the token counts' pure model (public/usage.js): number format, read time, the chat's Tokens fact and the panel.
 import { describe, expect, it } from 'vitest'
-import { chatTokensView, countTokensOn, formatTokens, panelView, readAgoText, readChatUsage, readUsageBody } from '../public/usage.js'
+import { chatTokensView, countTokensOn, formatTokens, panelView, readAgoText, readChatUsage, readUsageBody, splitText } from '../public/usage.js'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -12,6 +12,10 @@ describe('public/usage.js (#693)', () => {
     for (const [n, text] of cases) expect(formatTokens(n), String(n)).toBe(text)
     expect(formatTokens(-1)).toBe('—')
     expect(formatTokens(Number.NaN)).toBe('—')
+  })
+
+  it('writes the split for a sentence that has its own parentheses', () => {
+    expect(splitText({ in: 170_000, out: 12_000 })).toBe('170k in · 12k out, may be low')
   })
 
   it('says how long ago a source was read', () => {

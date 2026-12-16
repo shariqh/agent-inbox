@@ -44,6 +44,11 @@ export function inOutText(span) {
   return `${formatTokens(span.in)} in · ${formatTokens(span.out)} out${OUT_MAY_BE_LOW ? ` (${MAY_BE_LOW})` : ''}`
 }
 
+/** "170k in · 12k out, may be low": inOutText without the parentheses, for a sentence that has its own. */
+export function splitText(span) {
+  return `${formatTokens(span.in)} in · ${formatTokens(span.out)} out${OUT_MAY_BE_LOW ? `, ${MAY_BE_LOW}` : ''}`
+}
+
 /** How long ago a source was read: "read just now", "read 2 min ago", "read 3 h ago", "read 2 d ago". */
 export function readAgoText(iso, nowMs) {
   const ms = typeof iso === 'string' ? Date.parse(iso) : NaN

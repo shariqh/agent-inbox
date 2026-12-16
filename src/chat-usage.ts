@@ -5,6 +5,8 @@
 //  - It runs only when a pass is asked for: GET /api/usage and GET /api/chats?usage=1. Nothing is read at start.
 //  - It keeps numbers only: per message id an 8-byte hash and its output count, per chat a few sums. No text, no
 //    id string, nothing on disk. Totals go when Claude Code deletes the chat.
+//  - It keeps each assistant record's time and counts for 31 days, for Home's card (timeline()); older ones live
+//    only in their chat's sums.
 //  - Each file is read once, then only from its saved offset, keyed by {dev, ino, size}. A file that shrank, changed
 //    inode or changed in place at the same size is counted again from zero, with its chat.
 //  - It reads 1 MiB slices and yields to the event loop between them, and a pass stops after 512 MiB or 5 s. The
@@ -68,6 +70,22 @@ export interface ClaudeUsageSummary {
   /** chats whose records did not read as expected */
   uncounted: number
   readAt: string | null
+}
+
+export const TIMELINE_MAX_BUCKETS = 1000
+
+export interface UsageTimelineProject { in: number[]; out: number[]; uncounted: number }
+
+export interface UsageTimeline {
+  startMs: number
+  bucketMs: number
+  /** own keys only (built with Object.fromEntries) */
+  projects: Record<string, UsageTimelineProject>
+  total: UsageSpan
+  /** counted chats with a record in the window */
+  chats: number
+  counting: boolean
+  uncounted: number
 }
 
 export interface UsagePassStats {
@@ -134,8 +152,8 @@ const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
 const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
 const SUBAGENT = /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/
 const DAY_MS = 86_400_000
-// records older than this when counted can never be in the 7-day window, so only their chat's sums keep them
-const RECENT_MS = 8 * DAY_MS
+// records older than this when counted can never be in Home's 30-day card, so only their chat's sums keep them
+const RECENT_MS = 31 * DAY_MS
 const NL = 0x0a
 const ASSISTANT = Buffer.from('"assistant"')
 // what an overlong line's last bytes are checked for: its record type comes after the message
@@ -255,7 +273,7 @@ class IdTable {
   }
 }
 
-/** A chat's records from the last eight days when counted, for the panel's day windows: numbers only. */
+/** A chat's records from the last 31 days when counted, for the day windows and Home's timeline: numbers only. */
 class Recent {
   hi = new Uint32Array(0)
   lo = new Uint32Array(0)
@@ -318,7 +336,29 @@ interface Found { path: string; sub: boolean; dev: number; ino: number; size: nu
 
 const emptyTokens = (): ChatTokens => ({ in: 0, out: 0, input: 0, cacheWrite: 0, cacheRead: 0, subagentsIn: 0, subagentsOut: 0 })
 
-export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all(): Array<[string, ChatUsage]> } {
+/** Open-addressing set of 8-byte message keys sized for `n` records; the function it returns says whether a key was new. */
+function seenSet(n: number): (hi: number, lo: number) => boolean {
+  let cap = 16
+  while (cap < n * 2) cap *= 2
+  const seenHi = new Uint32Array(cap)
+  const seenLo = new Uint32Array(cap)
+  const mask = cap - 1
+  return (hi, lo) => {
+    let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
+    while (seenHi[j] !== 0 || seenLo[j] !== 0) {
+      if (seenHi[j] === hi && seenLo[j] === lo) return false
+      j = (j + 1) & mask
+    }
+    seenHi[j] = hi
+    seenLo[j] = lo
+    return true
+  }
+}
+
+export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
+  all(): Array<[string, ChatUsage]>
+  timeline(startMs: number, endMs: number, bucketMs: number, projectOf: ReadonlyMap<string, string>): Promise<UsageTimeline>
+} {
   const limits: ChatUsageLimits = { ...DEFAULT_LIMITS, ...opts.limits }
   const now = opts.now ?? Date.now
   const claudeRoot = join(opts.home, '.claude', 'projects')
@@ -707,12 +747,12 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
       if (summaryCache?.key === key) return { ...summaryCache.value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
       // each message id once across chats: a /branch copy repeats its source's ids
       let n = 0
-      for (const chat of chats.values()) if (!chat.bad) n += chat.recent.length
-      let cap = 16
-      while (cap < n * 2) cap *= 2
-      const seenHi = new Uint32Array(cap)
-      const seenLo = new Uint32Array(cap)
-      const mask = cap - 1
+      for (const chat of chats.values()) {
+        if (chat.bad) continue
+        const r = chat.recent
+        for (let i = 0; i < r.length; i++) if (r.at[i]! >= week) n++
+      }
+      const isNew = seenSet(n)
       const value: ClaudeUsageSummary = { today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: dropped, readAt: null }
       for (const chat of chats.values()) {
         if (chat.bad) { value.uncounted++; continue }
@@ -723,17 +763,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
           const at = r.at[i]!
           if (at < week) continue
           used = true
-          const hi = r.hi[i]!
-          const lo = r.lo[i]!
-          let j = (lo ^ Math.imul(hi, 0x9e3779b1)) & mask
-          let dup = false
-          while (seenHi[j] !== 0 || seenLo[j] !== 0) {
-            if (seenHi[j] === hi && seenLo[j] === lo) { dup = true; break }
-            j = (j + 1) & mask
-          }
-          if (dup) continue
-          seenHi[j] = hi
-          seenLo[j] = lo
+          if (!isNew(r.hi[i]!, r.lo[i]!)) continue
           value.week.in += r.tokensIn[i]!
           value.week.out += r.tokensOut[i]!
           if (at >= today) {
@@ -745,6 +775,49 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & { all()
       }
       summaryCache = { key, value }
       return { ...value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
+    },
+
+    async timeline(startMs, endMs, bucketMs, projectOf) {
+      const n = Math.ceil((endMs - startMs) / bucketMs)
+      if (![startMs, endMs, bucketMs].every(Number.isFinite) || bucketMs <= 0 || endMs <= startMs || n > TIMELINE_MAX_BUCKETS) {
+        throw new RangeError('timeline window')
+      }
+      const projects = new Map<string, UsageTimelineProject>()
+      const out: UsageTimeline = { startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: lastPassAt === null, uncounted: 0 }
+      const mapped: Array<[ChatState, UsageTimelineProject]> = []
+      let inWindow = 0
+      for (const [id, chat] of chats) {
+        const name = projectOf.get(id)
+        if (name === undefined) continue
+        let project = projects.get(name)
+        if (!project) projects.set(name, project = { in: new Array<number>(n).fill(0), out: new Array<number>(n).fill(0), uncounted: 0 })
+        if (chat.bad) {
+          if (chat.mtimeMs >= startMs) { project.uncounted++; out.uncounted++ }
+          continue
+        }
+        if (chat.readAt === null && chat.mtimeMs >= startMs) out.counting = true
+        mapped.push([chat, project])
+        const r = chat.recent
+        for (let i = 0; i < r.length; i++) if (r.at[i]! >= startMs && r.at[i]! < endMs) inWindow++
+      }
+      const isNew = seenSet(inWindow)
+      for (const [chat, project] of mapped) {
+        const r = chat.recent
+        let used = false
+        for (let i = 0; i < r.length; i++) {
+          const at = r.at[i]!
+          if (at < startMs || at >= endMs || !isNew(r.hi[i]!, r.lo[i]!)) continue
+          used = true
+          const k = Math.floor((at - startMs) / bucketMs)
+          project.in[k]! += r.tokensIn[i]!
+          project.out[k]! += r.tokensOut[i]!
+          out.total.in += r.tokensIn[i]!
+          out.total.out += r.tokensOut[i]!
+        }
+        if (used) out.chats++
+      }
+      out.projects = Object.fromEntries(projects)
+      return out
     },
 
     work: () => ({ ...total }),

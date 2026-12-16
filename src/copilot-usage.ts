@@ -7,8 +7,8 @@
 //  - each leg's part (src/chat-parse.ts copilotLegDeltas) is placed at its shutdown's time, never spread over the work.
 //
 // Rules this file keeps:
-//  - Only lines that hold `"session.shutdown"` or `"session.compaction_complete"` are parsed, and only a shutdown's
-//    numbers and a compaction's `success` are kept. Every other line is passed over as bytes.
+//  - Only lines that hold `"session.shutdown"` are parsed, and only their numbers are kept. Every other line is
+//    passed over as bytes.
 //  - Each log is read once, then only from its saved offset, keyed by {dev, ino, size, mtime}; a log that shrank,
 //    changed inode or changed in place at the same size is read again from zero. Nothing changed means an lstat only.
 //  - It reads in slices and yields between them, within the pass's own budget, newest chat first; the chats it did
@@ -18,7 +18,7 @@
 //  - Every read is the index's rule: no symlink, no FIFO, a regular file this user owns; a chat folder is a UUID.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { copilotCompacted, copilotLegDeltas, copilotShutdownRecord, isChatId } from './chat-parse.js'
+import { copilotLegDeltas, copilotShutdownRecord, isChatId } from './chat-parse.js'
 import type { CopilotLeg } from './chat-parse.js'
 import type { ChatUsage, ClaudeUsageSummary, UsageSpan, UsageTimelineProject } from './chat-usage.js'
 
@@ -55,8 +55,6 @@ const MiB = 1024 * 1024
 export const COPILOT_LIMITS: CopilotUsageLimits = { sliceBytes: MiB, lineBytes: 8 * MiB, files: 20000 }
 const NL = 0x0a
 const MARKER = Buffer.from('"session.shutdown"')
-// a successful compaction resets the counters the next shutdown reports (src/chat-parse.ts copilotLegDeltas)
-const COMPACTED = Buffer.from('"session.compaction_complete"')
 
 interface ChatState {
   dev: number
@@ -69,8 +67,6 @@ interface ChatState {
   skip: { marker: boolean; tail: Buffer } | null
   legs: CopilotLeg[]
   parts: CopilotLeg[]
-  /** a successful compaction since the last shutdown read */
-  compacted: boolean
   bad: boolean
   readAt: number | null
   /** the log's mtime when last listed: a chat not counted or not reached yet is in a window it was written in */
@@ -111,30 +107,21 @@ export function createCopilotUsage(opts: { home: string; limits?: Partial<Copilo
     return found.slice(0, limits.files)
   }
 
-  const fresh = (f: Found): ChatState => ({ dev: f.dev, ino: f.ino, size: 0, mtimeMs: 0, offset: 0, partialAt: 0, skip: null, legs: [], parts: [], compacted: false, bad: false, readAt: null, seenMs: f.mtimeMs })
+  const fresh = (f: Found): ChatState => ({ dev: f.dev, ino: f.ino, size: 0, mtimeMs: 0, offset: 0, partialAt: 0, skip: null, legs: [], parts: [], bad: false, readAt: null, seenMs: f.mtimeMs })
 
   function addLine(chat: ChatState, line: string): void {
-    if (copilotCompacted(line)) { chat.compacted = true; return }
     const leg = copilotShutdownRecord(line)
     if (leg === null) return
     if (leg === 'bad') { chat.bad = true; return }
-    if (chat.compacted) leg.compacted = true
-    chat.compacted = false
     chat.legs.push(leg)
   }
 
-  /** The complete lines of `data` that name a shutdown or a compaction, parsed; returns the bytes after the last newline. */
+  /** The complete lines of `data` that name a shutdown, parsed; returns the bytes after the last newline. */
   function scan(chat: ChatState, data: Buffer): Buffer {
     let from = 0
-    // the next place each name is at, searched for again only once passed (Infinity: none left in `data`)
-    const find = (name: Buffer) => { const i = data.indexOf(name, from); return i === -1 ? Infinity : i }
-    let shut = -1
-    let compact = -1
     while (!chat.bad) {
-      if (shut < from) shut = find(MARKER)
-      if (compact < from) compact = find(COMPACTED)
-      const p = Math.min(shut, compact)
-      if (p === Infinity) break
+      const p = data.indexOf(MARKER, from)
+      if (p === -1) break
       const end = data.indexOf(NL, p)
       if (end === -1) break
       const start = Math.max(from, p === 0 ? 0 : data.lastIndexOf(NL, p - 1) + 1)

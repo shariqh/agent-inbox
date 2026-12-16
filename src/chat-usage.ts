@@ -32,8 +32,8 @@ export interface ChatUsageLimits {
   /**
    * message ids kept across all chats; past it the remaining chats are not counted. Their tables and recent records
    * are typed arrays, outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id in the
-   * tables and 32 more in the 31-day records. The cost corpus's 1.45M ids (1.88M records, all within 31 days) peaked at
-   * 188 to 195 MB, close to the design's 200 MB, so 2M ids may pass it.
+   * tables and 32 more in the 31-day records, about 73 in all. The cost corpus's 1.45M ids (1.88M records, all within
+   * 31 days) peaked at 188 to 195 MB above start, so the design's 200 MB leaves room for about 1.5M ids.
    */
   maxIds: number
   /** listing work between yields, in milliseconds */
@@ -155,7 +155,7 @@ export interface ChatUsageOpts {
 
 const MiB = 1024 * 1024
 const DEFAULT_LIMITS: ChatUsageLimits = {
-  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 2_000_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
+  passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 1_500_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
 }
 const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
 const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/

@@ -105,6 +105,17 @@ describe('the counter thread (#693)', () => {
       expect(failed).toEqual({ startMs: 0, bucketMs: HOUR, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false })
       expect(uncounted).toBeGreaterThanOrEqual(1)
       expect(c.summary(Date.now())).toMatchObject({ counting: false, uncounted: 1, today: { in: 0, out: 0 } })
+      for (const ask of [(t: ChatUsageCounter) => t.timeline(0, DAY, HOUR, new Map()), (t: ChatUsageCounter) => Promise.all([t.pass(), t.timeline(0, DAY, HOUR, new Map())]).then(([, got]) => got)]) {
+        // a timeline already waiting when the thread fails gets the failed answer, not silence
+        const waiting = createChatUsageThread({ home: scratchDir('usage-thread-'), entry: fixture(entry), ...(resourceLimits ? { resourceLimits } : {}) })
+        try {
+          const { uncounted: n, ...got } = await ask(waiting)
+          expect(got).toEqual({ startMs: 0, bucketMs: HOUR, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false })
+          expect(n).toBeGreaterThanOrEqual(1)
+        } finally {
+          await waiting.close()
+        }
+      }
       // no thread starts again this run
       expect(await c.pass()).toMatchObject({ done: true, bytesRead: 0 })
       const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), { agentHome: scratchDir('usage-home-'), setupInfoPath: '/nonexistent', chatUsage: c })

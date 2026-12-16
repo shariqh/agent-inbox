@@ -3781,7 +3781,8 @@ const blockTipState = { tip: null, bar: null, touch: false, x: 0 }
 function blockTipText(bar) {
   const lane = bar.closest('.dash-ribbon-lane')
   const project = lane.dataset.ribbonProject
-  const tools = dashTokens.byProject.get(project)?.tools
+  // the tools whose spans this block is, not the lane's
+  const tools = new Map((bar.dataset.tools ?? '').split(' ').filter(Boolean).map((tool) => [tool, 1]))
   const fromMs = Date.parse(bar.dataset.from)
   const toMs = Date.parse(bar.dataset.to)
   return blockTip({
@@ -3948,7 +3949,7 @@ function renderDashRibbon(panel, model) {
       el.className = 'dash-ribbon-lane'
       el.dataset.ribbonProject = lane.project
       el.setAttribute('role', 'img')
-      el.innerHTML = '<span class="dash-ribbon-name"></span><span class="dash-ribbon-track"></span><span class="dash-ribbon-tail"></span>'
+      el.innerHTML = '<span class="dash-ribbon-name"></span><span class="dash-ribbon-track" title=""></span><span class="dash-ribbon-tail"></span>'
     }
     updateRibbonLane(el, lane, times.byProject.get(lane.project), mode, timeline)
     return el
@@ -3995,6 +3996,7 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
     setAttr(nodes[index], 'style', `left:${bar.left}%;width:${bar.width}%${live ? `;--live-from:${bar.liveFrom}%` : ''}`)
     setAttr(nodes[index], 'data-from', bar.from)
     setAttr(nodes[index], 'data-to', bar.to)
+    setAttr(nodes[index], 'data-tools', bar.tools.join(' '))
     if (live) setAttr(nodes[index], 'data-live', '1')
     else if (nodes[index].hasAttribute('data-live')) nodes[index].removeAttribute('data-live')
   })

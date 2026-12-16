@@ -418,14 +418,55 @@ describe('the block tooltip', () => {
     expect(tip().textContent!.endsWith(' · Copilot: tokens not counted yet')).toBe(true)
   })
 
+  it("describes the tool whose block it is, in a lane that mixes tools", async () => {
+    await boot({
+      body: () => timelineBody({ projects: BLOCK_TOKENS }),
+      before: () => {
+        span(db!, 'garden-opencode', 'garden', 'opencode', at + 2 * HOUR, at + 2 * HOUR + 20 * MIN)
+        span(db!, 'garden-other', 'garden', 'gemini', at + 4 * HOUR, at + 4 * HOUR + 20 * MIN)
+      },
+    })
+    const [claude, copilot, opencode, other] = bars('garden')
+    expect(bars('garden').map((bar) => bar.dataset.tools)).toEqual(['claude-code', 'copilot', 'opencode', 'other'])
+    enter(claude!)
+    expect(tip().textContent).toContain(`${formatTokens(220_000)} tokens`)
+    expect(tip().textContent).not.toContain('not counted')
+    enter(copilot!)
+    expect(tip().textContent).toMatch(/ · Copilot: tokens not counted yet$/)
+    expect(tip().textContent).not.toContain('no tokens counted')
+    enter(opencode!)
+    expect(tip().textContent).toMatch(/ · OpenCode: no token counts$/)
+    expect(tip().textContent).not.toContain('Copilot')
+    enter(other!)
+    expect(tip().textContent).toMatch(/^[^·]+ · 20m$/)
+  })
+
+  it('a block of touching Claude Code and Copilot spans keeps the token figure', async () => {
+    await boot({
+      body: () => timelineBody({ projects: BLOCK_TOKENS }),
+      before: () => span(db!, 'garden-next', 'garden', 'copilot', at + 20 * MIN, at + 30 * MIN),
+    })
+    expect(bars('garden')[0]!.dataset.tools).toBe('claude-code copilot')
+    enter(bars('garden')[0]!)
+    expect(tip().textContent).toContain('tokens (')
+  })
+
   it("keeps blocks out of the tab order and drops the browser's own tooltip", async () => {
     await boot()
     const all = [...document.querySelectorAll('.dash-ribbon-bar')]
     expect(all.length).toBeGreaterThan(0)
+    // the title a browser would show: the nearest ancestor's that has one, an empty one meaning none
+    const shownTitle = (el: Element) => el.closest('[title]')?.getAttribute('title') ?? ''
     for (const bar of all) {
       expect(bar.hasAttribute('tabindex')).toBe(false)
       expect(bar.hasAttribute('title')).toBe(false)
+      expect(shownTitle(bar)).toBe('')
     }
+    // the lane's sentence is still the tooltip of its name and tail
+    const garden = lane('garden')
+    expect(garden.getAttribute('title')).toContain('garden: ')
+    expect(shownTitle(garden.querySelector('.dash-ribbon-name')!)).toBe(garden.getAttribute('title'))
+    expect(shownTitle(garden.querySelector('.dash-ribbon-tail')!)).toBe(garden.getAttribute('title'))
   })
 
   it('hides when a poll rebuilds the lane under it, and stays put when nothing changed', async () => {

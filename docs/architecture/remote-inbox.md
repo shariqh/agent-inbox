@@ -1164,14 +1164,15 @@ and `https:/\@host/` are all refused, though each parses to the hub's own origin
   input that is not a string or `URL` on the hub's origin, sets the header (replacing one the
   caller set), forces `redirect: 'error'` and a 5-second timeout joined to the caller's signal, and
   rejects a 3xx response a `fetch` handed back anyway. A caller may ask for a longer timeout with
-  `timeoutMs` (up to 2 minutes); the version probe asks for 15 seconds (#669) and every other caller
-  keeps 5 seconds unless it says otherwise. Its own refusals carry a fixed message and
+  `timeoutMs` (up to 2 minutes); the version probe asks for 46 seconds as an outer bound under its
+  own limits (#669, below) and every other caller keeps 5 seconds unless it says otherwise. Its own refusals carry a fixed message and
   code (`not_hub_origin`, `redirect`); a network error passes through as the runtime's own error,
   and none of those seen holds the secret.
 
 **The node check.** Before every probe, online ones included, `findHub(host)` runs again (a peer
 list of about 600 KB parses in a few milliseconds). A check counts only when nothing distrusted the
-last one while it ran: a `kick()`, a failed probe, a dropped secret, `stop()` or `forget()` each
+last one while it ran: a `kick()`, a failed probe (but not one whose own time ran out, below), a
+dropped secret, `stop()` or `forget()` each
 make a check already in flight stale, so a peer list read before a wake event never lets the secret
 out, and the round the kick asked for reads the peers again. When the node differs
 from the stored one, or the hub is no longer this person's untagged device, nothing is sent, the
@@ -1197,10 +1198,17 @@ with no usable `ID` also gets, which stays refused at once. When Tailscale canno
 guess. A stored secret that cannot be decrypted is `refused` (`secret_unreadable`); a Keychain that
 is not available is `retrying` (`no_keychain`).
 
-**The probe.** `probeHub()` sends `GET <origin>/api/version` through `hubFetch`, with a 15-second
-timeout (`PROBE_TIMEOUT_MS`, #669) for the headers and the body together: on a slow link a new TLS
-connection costs about three round trips before the request is sent. It answers `{ ok: true, state,
-version, machine }`: `online` only for a 200 with the marker and a JSON body (at most 64 KiB) whose
+**The probe.** `probeHub()` sends `GET <origin>/api/version` through `hubFetch` with limits of its own
+(#669): 15 seconds until the response headers (`PROBE_CONNECT_MS`), then 30 seconds more for the
+body (`PROBE_BODY_MS`), counted from the headers. On a slow link a new TLS connection costs about
+three round trips before the request is sent, and a dropout of a few seconds can stall a body that
+has started. The TCP and TLS connect inside the first 15 seconds is still capped by the runtime's own
+connect timeout (undici's 10 seconds, in Node's `fetch`): a connect that takes longer fails as a plain
+network error, not as the probe's own timeout, and so still distrusts the check. The 15 seconds cover
+the wait for the headers once connected. The two limits abort one controller of the probe's own,
+joined to the connection state's signal; `hubFetch`'s own timeout is their sum plus a second, so it
+doesn't end first.
+It answers `{ ok: true, state, version, machine }`: `online` only for a 200 with the marker and a JSON body (at most 64 KiB) whose
 `current` is a string of 1 to 64 characters with no control character, with `machine` kept only
 when it passes the place-name rule; `refused` for a 403 (this Mac is no longer paired, or its login
 is no longer allowed); `unreachable` for a network error, a timeout wherever the time runs out (the
@@ -1210,6 +1218,22 @@ a body over the cap, bad UTF-8 and bad JSON are still `not_agent_inbox`), a cert
 `not_agent_inbox` for anything else (a non-200, no marker, a body that is not JSON, of the wrong
 shape or over 64 KiB). When the node check holds the
 request back, it answers `{ ok: false, reason }` with the check's word and sends nothing.
+
+**A probe whose own time ran out (#669).** Every probe that is not `online` distrusts the node check
+and so withholds the device header until a later check passes, with one exception: a probe that is
+`unreachable` because one of its own two limits ran out (its controller aborted, nothing else). That
+probe ran only after its node check passed, and a time that runs out says nothing about who holds
+the hub's name, so the header that check allowed stays allowed: the hub's loaded page keeps sending
+it to the hub's exact origin, and may get through on a slow link, while the state is `retrying`. A
+timeout proves nothing about who would have answered, so this is not the proof an online probe gives;
+it rests on the node check alone, and lasts no longer than one node check plus one probe (at most 46
+seconds) plus one backoff step (at most 60), about 105 seconds: the next try checks the node before
+anything else, and a moved node, a missing peer, an
+unreadable Tailscale or a kick drops it as before. A kick or a stop during the probe has already
+distrusted the check; the timed-out probe gives nothing back. Every other failure still distrusts:
+a refused socket, a certificate error, a redirect, a body cut by a reset, a timeout that is not the
+probe's own (the runtime's connect timeout, a `TimeoutError` from elsewhere), a non-200, a missing
+marker, a wrong body and a 403.
 
 **The connection state.** `start()` sets a 1-second timer that calls `tick()`; tests call `tick()`
 themselves. `connection()` answers `{ mode: 'local' }` with no active hub, else `{ mode: 'hub', id,
@@ -1230,7 +1254,7 @@ function and calls back only when the answer changes; a callback that throws sto
 - `stop()` clears the timer, drops the secret, makes any node check in flight stale and aborts the
   version probe in flight (#669: one `AbortController` lives per connection state, `newState()`
   aborts it and the probe passes its signal to `hubFetch`, so a stop, a forget or a new hub leaves
-  no request with the device header open for the probe's 15 seconds; the probe's answer is dropped
+  no request with the device header open for the probe's 46 seconds; the probe's answer is dropped
   because the epoch changed), and nothing more is sent until `start()`. For an active hub `connection()` then answers `state: 'retrying',
   reason: 'stopped'`; `deviceHeaderFor` answers null; `probeHub()`, `kick()` and `tick()` do nothing
   and answer `{ ok: false, reason: 'stopped' }`. `connect()` and `forget()` still change the store,
@@ -1266,7 +1290,8 @@ below, says how each is met.
   before it sets the one `deviceHeaderFor(details.url)` gives.
 - `wss://` gets no header: the hub's page must not depend on one there.
 - While the header is withheld (before the first check after `start()`, after a `kick()` until the
-  next check passes, after a failed probe, while `refused` or `stopped`), the hub answers the page's
+  next check passes, after a failed probe other than one whose own time ran out, while `refused` or
+  `stopped`), the hub answers the page's
   requests with bare 403s. The view shows the offline page before the first hub page has loaded and
   whenever the state is `refused`; a hub page already loaded stays through `retrying`, so drafts
   survive a short drop, and the bridge tells the page the state (below).
@@ -1656,7 +1681,8 @@ is blank. In hub mode:
   Online again, both go.
 
 **Requests that fail while reconnecting.** While `retrying` the controller withholds the device
-header, so the hub answers the page's requests with bare 403s (or the network fails). The poll
+header (except after a probe whose own time ran out, #669, when the page's requests still carry it and
+may get through), so the hub answers the page's requests with bare 403s (or the network fails). The poll
 (`load()`) throws on the 403 of `/api/items`, logs it, sets `#status` to "disconnected" (hidden
 above) and keeps the last frame; the next poll that is answered paints and clears it, so the page
 leaves that state by itself within 3 seconds of the hub answering again. A write (`postJSON`) fails

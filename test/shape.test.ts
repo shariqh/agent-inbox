@@ -487,7 +487,10 @@ describe('issue links and issue_rel — titled board_get only (#103 PR2)', () =>
   it('an unlinked board keeps its previous key order, rows where they always were', () => {
     const { board } = boardWith([{ label: 'Plain', status: 'tracked' }])
     const { issue_pin_repo: _repo, issue_pin_number: _number, repo_root: _root, session: _session, person: _person, ...before } = { ...board, rows: [] }
-    expect(Object.keys(shapeBoard(board, { ledger: makeContextLedger() }))).toEqual(Object.keys(before))
+    // the unset link columns and the unread time are left out of a titled read; the rest keeps its order
+    const { last_read_at: _read, repo: _r, issue_ref: _i, head_repo: _h, ...kept } = before
+    expect(Object.keys(shapeBoard(board, { ledger: makeContextLedger() }))).toEqual(Object.keys(kept))
+    expect(Object.keys(shapeBoard(board, { full: true, ledger: makeContextLedger() }))).toEqual(Object.keys(before))
   })
 
   it('the title-less summary carries neither links nor issue_rel', () => {

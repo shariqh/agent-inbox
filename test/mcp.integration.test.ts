@@ -1661,8 +1661,8 @@ describe('mcp round-trip', () => {
     expect(again.rows, 'a pin is not an acknowledgement').toEqual([expect.objectContaining({ label: 'Upload', pinned_at: first.rows[0].pinned_at })])
 
     const read = await call('board_get', { title: 'wave 0' })
-    expect(read.rows.map((r: { label: string; pinned_at: string | null }) => [r.label, r.pinned_at]))
-      .toEqual([['Upload', first.rows[0].pinned_at], ['Sign', null]])
+    expect(read.rows.map((r: { label: string; pinned_at?: string }) => [r.label, r.pinned_at]))
+      .toEqual([['Upload', first.rows[0].pinned_at], ['Sign', undefined]])
     const summary = await call('board_get', {})
     expect(summary.boards[0].rows[0]).toMatchObject({ label: 'Upload', pinned_at: first.rows[0].pinned_at })
     expect(summary.boards[0].rows[1]).not.toHaveProperty('pinned_at')

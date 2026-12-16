@@ -143,7 +143,7 @@ describe('MCP action lifecycle contract', () => {
       impact: 'Starts the design-partner evidence loop.',
       next_after: 'Review replies and schedule interviews.',
     })
-    expect(advanced.body).toEqual({ ok: true, action_version: 2, revision: 3 })
+    expect(advanced.body).toEqual({ ok: true, action_version: 2, revision: 3, board_version: 3 })
     const advancedBoard = getBoard(openDb(dbPath), board.project, 'Launch')!
     const next = advancedBoard.rows[0]!
     expect(next).toMatchObject({

@@ -2711,8 +2711,16 @@ interface UpsertBoardInput {
   person?: string | null
 }
 
-export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { boardId: string; rowCount: number } {
-  const run = db.transaction((inp: UpsertBoardInput): { boardId: string; rowCount: number } => {
+interface UpsertBoardResult {
+  boardId: string
+  rowCount: number
+  /** the board's revision after this write, read in the same transaction */
+  board_version: number
+  rows: Array<{ label: string; revision: number }>
+}
+
+export function upsertBoard(db: Database.Database, input: UpsertBoardInput): UpsertBoardResult {
+  const run = db.transaction((inp: UpsertBoardInput): UpsertBoardResult => {
     const labels = new Set(inp.rows.map((row) => row.label))
     if (labels.size !== inp.rows.length) throw new Error(`duplicate board row label in "${inp.title}"`)
     // refuse a bad link or waits_on shape before anything is written
@@ -2881,7 +2889,12 @@ export function upsertBoard(db: Database.Database, input: UpsertBoardInput): { b
     if (waits.size) checkWaitsOn(db, boardId, priorWaits, waits)
     boardChanged = syncBoardStatus(db, boardId, writer) || boardChanged
     if (before && boardChanged) bumpBoardRevision(db, boardId, now)
-    return { boardId, rowCount: inp.rows.length }
+    return {
+      boardId,
+      rowCount: inp.rows.length,
+      board_version: boardRevisionOf(db, boardId),
+      rows: db.prepare(`SELECT label, revision FROM board_rows WHERE board_id = ? ORDER BY position`).all(boardId) as Array<{ label: string; revision: number }>,
+    }
   })
   return run.immediate(input)
 }
@@ -2951,6 +2964,10 @@ function incrementRowRevision(db: Database.Database, rowId: string): number {
     .get(rowId) as { revision: number } | undefined
   if (!row) throw new Error(`board row not found: ${rowId}`)
   return row.revision
+}
+
+function boardRevisionOf(db: Database.Database, boardId: string): number {
+  return (db.prepare(`SELECT revision FROM boards WHERE id = ?`).get(boardId) as { revision: number }).revision
 }
 
 function bumpBoardRevision(db: Database.Database, boardId: string, now: string): number {
@@ -3053,7 +3070,7 @@ export interface AdvanceBoardRowInput {
 }
 
 export type AdvanceBoardRowResult =
-  | { ok: true; action_version: number; revision: number }
+  | { ok: true; action_version: number; revision: number; board_version: number }
   | {
       ok: false
       reason: 'not_found' | 'version_mismatch' | 'board_version_mismatch'
@@ -3106,15 +3123,29 @@ export function advanceBoardRow(
         row.id,
       )
     syncBoardStatus(db, board.id, inp.person)
-    bumpBoardRevision(db, board.id, now)
+    const boardVersion = bumpBoardRevision(db, board.id, now)
     const revision = (db.prepare(`SELECT revision FROM board_rows WHERE id = ?`).get(row.id) as { revision: number }).revision
-    return { ok: true, action_version: version, revision }
+    return { ok: true, action_version: version, revision, board_version: boardVersion }
   })
   return run.immediate(input)
 }
 
-export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { boardId: string; rowId: string } {
-  const run = db.transaction((inp: UpdateRowInput): { boardId: string; rowId: string } => {
+interface UpdateBoardRowResult {
+  boardId: string
+  rowId: string
+  /** the board's revision and this row's revision after the write, read in the same transaction */
+  board_version: number
+  revision: number
+}
+
+export function updateBoardRow(db: Database.Database, input: UpdateRowInput): UpdateBoardRowResult {
+  const rowResult = (db: Database.Database, boardId: string, rowId: string): UpdateBoardRowResult => ({
+    boardId,
+    rowId,
+    board_version: boardRevisionOf(db, boardId),
+    revision: (db.prepare(`SELECT revision FROM board_rows WHERE id = ?`).get(rowId) as { revision: number }).revision,
+  })
+  const run = db.transaction((inp: UpdateRowInput): UpdateBoardRowResult => {
     const issue = inp.issue === undefined ? undefined : issueLinkColumns(inp.issue)
     const waits = inp.waits_on === undefined ? undefined : waitsOnLabels(inp.label, inp.waits_on)
     const now = new Date().toISOString()
@@ -3176,7 +3207,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
       if (!newAction && rowChanged) incrementRowRevision(db, existing.id)
       const boardChanged = syncBoardStatus(db, boardId, inp.person) || rowChanged || metadataChanged
       if (boardChanged) bumpBoardRevision(db, boardId, now)
-      return { boardId, rowId: existing.id }
+      return rowResult(db, boardId, existing.id)
     }
     const rowId = randomUUID()
     const pos = (db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS p FROM board_rows WHERE board_id = ?`).get(boardId) as { p: number }).p
@@ -3214,7 +3245,7 @@ export function updateBoardRow(db: Database.Database, input: UpdateRowInput): { 
     if (priorWaits && waits) checkWaitsOn(db, boardId, priorWaits, new Map([[inp.label, waits]]))
     syncBoardStatus(db, boardId, inp.person)
     if (before) bumpBoardRevision(db, boardId, now)
-    return { boardId, rowId }
+    return rowResult(db, boardId, rowId)
   })
   return run.immediate(input)
 }

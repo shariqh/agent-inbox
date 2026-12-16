@@ -642,7 +642,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   while the Dashboard is the tab shown, Settings is closed, the page is visible, "Count tokens
   in chats" is on and the page is the owner's (`ownerPage()`; a guest's page shows hours only);
   turning the setting on or off drops what was read. `public/dash-tokens.js` (pure) turns the
-  spans and the reply into the total, the tools line, each lane's tail and sentence. The ribbon replaced the Agent activity
+  spans and the reply into the total, the tools line, each lane's tail and sentence; a lane or total whose project has chats the counter could not count and no counted tokens says "not counted", never "no tokens counted". The ribbon replaced the Agent activity
   bar chart; the range menu is the same native `<select>`, mounted once in the panel head,
   so polls, ribbon changes and history errors keep its identity, value and focus.
   `buildRibbon` (`public/ribbon.js`, pure) draws one thin lane per project over the range:

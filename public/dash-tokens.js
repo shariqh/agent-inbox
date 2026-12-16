@@ -130,7 +130,12 @@ export function figureFor({ mode, timeline, project, tools, fromMs, toMs }) {
   if (!(claudeMs(tools) > 0)) return { kind: 'none' }
   if (mode === 'counting' || mode === 'uncounted') return { kind: mode }
   const sum = bucketSum(timeline, project, fromMs, toMs)
-  return sum && sum.in + sum.out > 0 ? { kind: 'tokens', in: sum.in, out: sum.out } : { kind: 'none' }
+  if (sum && sum.in + sum.out > 0) return { kind: 'tokens', in: sum.in, out: sum.out }
+  if ((timeline?.projects.get(project)?.uncounted ?? 0) > 0) {
+    const whole = bucketSum(timeline, project)
+    if (!whole || whole.in + whole.out === 0) return { kind: 'uncounted' }
+  }
+  return { kind: 'none' }
 }
 
 /** The total's figure over the projects with Claude Code time, and how many chats of theirs could not be counted. */
@@ -152,7 +157,8 @@ export function totalFigure({ mode, timeline, byProject }) {
   if (!any) return { figure: null, uncounted: 0 }
   if (mode === 'hidden' || mode === 'off') return { figure: { kind: mode }, uncounted: 0 }
   if (mode === 'counting' || mode === 'uncounted') return { figure: { kind: mode }, uncounted }
-  return { figure: tokensIn + tokensOut > 0 ? { kind: 'tokens', in: tokensIn, out: tokensOut } : { kind: 'none' }, uncounted }
+  if (tokensIn + tokensOut > 0) return { figure: { kind: 'tokens', in: tokensIn, out: tokensOut }, uncounted }
+  return { figure: { kind: uncounted > 0 ? 'uncounted' : 'none' }, uncounted }
 }
 
 const tokenTotal = (figure) => formatTokens(figure.in + figure.out)
@@ -190,7 +196,7 @@ export function toolsLine({ byTool, figure, uncounted, mode }) {
     if (mode !== 'off' && mode !== 'hidden') {
       if (tool === 'claude-code') {
         if (showsTokens(figure)) rest += ` · ${tokenWords(figure)}`
-        if (mode === 'ready' && uncounted > 0) rest += ` · ${plural(uncounted, 'chat')} not counted`
+        if (mode === 'ready' && uncounted > 0 && figure?.kind !== 'uncounted') rest += ` · ${plural(uncounted, 'chat')} not counted`
       } else if (tool === 'copilot') rest += ` · ${COPILOT_WORDS}`
       else if (tool === 'opencode') rest += ` · ${OPENCODE_WORDS}`
     }

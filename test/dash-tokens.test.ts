@@ -178,6 +178,22 @@ describe('public/dash-tokens.js (#693)', () => {
       expect(figureFor({ mode: 'counting', timeline: null, project: 'garden', tools: claude })).toEqual({ kind: 'counting' })
       expect(figureFor({ mode: 'uncounted', timeline: null, project: 'garden', tools: claude })).toEqual({ kind: 'uncounted' })
     })
+
+    it('says not counted for a lane whose chats could not be counted while other projects counted', () => {
+      const mixed = readTimelineBody(reply({
+        projects: { garden: { in: [1, 2, 4, 8], out: [0, 0, 0, 1], uncounted: 0 }, orchard: { in: [0, 0, 0, 0], out: [0, 0, 0, 0], uncounted: 1 }, kitchen: { in: [0, 0, 0, 0], out: [0, 0, 0, 0], uncounted: 0 } },
+      }))
+      expect(tokenMode({ owner: true, on: true, timeline: mixed, failed: false })).toBe('ready')
+      expect(figureFor({ mode: 'ready', timeline: mixed, project: 'orchard', tools: claude })).toEqual({ kind: 'uncounted' })
+      expect(figureFor({ mode: 'ready', timeline: mixed, project: 'orchard', tools: claude, fromMs: 0, toMs: 20 })).toEqual({ kind: 'uncounted' })
+      expect(figureFor({ mode: 'ready', timeline: mixed, project: 'kitchen', tools: claude })).toEqual({ kind: 'none' })
+      expect(figureFor({ mode: 'ready', timeline: mixed, project: 'garden', tools: claude })).toEqual(tokens(15, 1))
+    })
+
+    it('keeps no tokens counted for a lane with some counted tokens elsewhere in its range', () => {
+      const some = readTimelineBody(reply({ projects: { garden: { in: [1, 2, 4, 8], out: [0, 0, 0, 1], uncounted: 2 } } }))
+      expect(figureFor({ mode: 'ready', timeline: some, project: 'garden', tools: claude, fromMs: 50, toMs: 60 })).toEqual({ kind: 'none' })
+    })
   })
 
   describe('totalFigure', () => {
@@ -200,6 +216,15 @@ describe('public/dash-tokens.js (#693)', () => {
     it('sums only the projects with Claude Code time, and their uncounted chats', () => {
       expect(totalFigure({ mode: 'ready', timeline, byProject })).toEqual({ figure: tokens(1100, 10), uncounted: 3 })
       expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', byProject.get('garden')!]]) })).toEqual({ figure: tokens(100, 10), uncounted: 1 })
+    })
+
+    it('says not counted when the projects in view have no counted tokens and chats that could not be counted', () => {
+      const bad = readTimelineBody({
+        timeline: { startMs: 0, bucketMs: 10, total: { in: 0, out: 0 }, chats: 1, counting: false, uncounted: 1, projects: { garden: { in: [5, 0], out: [0, 0], uncounted: 0 }, orchard: { in: [0, 0], out: [0, 0], uncounted: 1 } } },
+      })
+      const only = new Map([['orchard', byProject.get('orchard')!]])
+      expect(totalFigure({ mode: 'ready', timeline: bad, byProject: only })).toEqual({ figure: { kind: 'uncounted' }, uncounted: 1 })
+      expect(toolsLine({ byTool: tools([['claude-code', H]]), figure: { kind: 'uncounted' }, uncounted: 1, mode: 'ready' })[0]!.rest).toBe('1h · not counted')
     })
 
     it('has no figure without such a project, and follows the mode otherwise', () => {

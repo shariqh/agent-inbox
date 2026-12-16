@@ -185,6 +185,19 @@ describe("agent time and tokens on Home's card (#693)", () => {
     expect(tail('garden')).toBe('1h 20m · not counted')
   })
 
+  it('says not counted on a lane whose chats could not be counted while other projects counted', async () => {
+    const orchard = () => span(db!, 'orchard-1', 'orchard', 'claude-code', T0 - 3 * HOUR, T0 - 3 * HOUR + 20 * MIN)
+    await boot({
+      before: () => { orchard(); vi.setSystemTime(T0) },
+      body: () => timelineBody({ projects: { ...GARDEN_TOKENS, orchard: [] }, uncountedBy: { orchard: 1 }, uncounted: 1 }),
+    })
+    expect(tail('garden')).toBe('1h 20m · 1.1M')
+    expect(tail('orchard')).toBe('20m · not counted')
+    expect(lane('orchard').getAttribute('title')).toBe('orchard: 20m of agent time over 1 chat · not counted')
+    expect(lane('orchard').getAttribute('title')).not.toContain('no tokens counted')
+    expect(tools()[0]).toBe('Claude Code 1h 20m · 1.1M tokens · 1 chat not counted')
+  })
+
   it('with counting off, reads nothing and offers Settings at the switch', async () => {
     const rig = await boot({ before: () => localStorage.setItem(COUNT_KEY, 'false') })
     await pollTick()

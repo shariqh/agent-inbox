@@ -684,6 +684,8 @@ interface LeanScope {
   project: string
   stream: string
   agent: string
+  /** the calling session's id */
+  session: string
   /** the project pending({project}) read */
   read: string
 }
@@ -703,12 +705,17 @@ function withAnnotation(out: Entry, entry: Entry): Entry {
   return out
 }
 
-// a card carries the human's reply, their note, or both: a question can have each
-export function leanItem(entry: Entry): Entry {
+// a card carries the human's reply, their note, or both: a question can have each. Every open question in
+// the project is listed, so a card another session or stream raised says so; the caller's own do not.
+export function leanItem(entry: Entry, scope: LeanScope): Entry {
   const replied = entry['kind'] === 'question' && present(entry['reply'])
   const noted = present(entry['annotated_at']) || present(entry['annotation'])
   const out = pick(entry, replied ? ITEM_REPLIED : ITEM_ASKED)
+  // an unanswered question with response history still needs its revision for resolve
+  if (!replied && Number(entry['response_revision']) > 0) out['response_revision'] = entry['response_revision']
   if (noted) Object.assign(out, withAnnotation(pick(entry, ITEM_NOTED), entry))
+  if (present(entry['watch_stopped_at'])) Object.assign(out, { watch_stopped_at: entry['watch_stopped_at'], watch_stopped_until: entry['watch_stopped_until'] ?? null })
+  for (const key of ['stream', 'agent', 'session'] as const) if (present(entry[key]) && entry[key] !== scope[key]) out[key] = entry[key]
   return { ...out, ...pick(entry, ALWAYS) }
 }
 

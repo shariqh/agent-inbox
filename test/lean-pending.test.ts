@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildMcpServer } from '../src/mcp.js'
 import { leanItem, leanRow } from '../src/inbox-tools.js'
-import { annotateBoardRow, annotateItem, getBoard, markRowHandled, openDb, replyItem } from '../src/store.js'
+import { annotateBoardRow, annotateItem, getBoard, insertItem, markRowHandled, openDb, replyItem, stopItemWatch } from '../src/store.js'
 import { quietPlace } from './quiet-place.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -92,6 +92,41 @@ describe('the lean default reply', () => {
     const [both] = list(await call('pending'), 'items')
     expect(both).toMatchObject({ id, reply: 'North bed', annotation: 'Mind the frost' })
     expect(both).not.toHaveProperty('kind')
+  })
+
+  it('says whose ask it is when another session or stream raised it, and nothing when it is the caller\'s own', async () => {
+    const own = await flagged(ASK)
+    const theirs = insertItem(db, { project: 'garden', stream: 'feat-y', agent: 'copilot', session: 'asking-session', kind: 'question', title: 'Merge PR #12?' })
+    replyItem(db, own, 'North bed')
+    replyItem(db, theirs, 'Yes')
+    const items = list(await call('pending'), 'items')
+    expect(items.find((it) => it['id'] === own)).not.toHaveProperty('agent')
+    expect(items.find((it) => it['id'] === own)).not.toHaveProperty('stream')
+    expect(items.find((it) => it['id'] === own)).not.toHaveProperty('session')
+    expect(items.find((it) => it['id'] === theirs)).toMatchObject({ stream: 'feat-y', agent: 'copilot', session: 'asking-session', reply: 'Yes' })
+    const asked = insertItem(db, { project: 'garden', stream: 'feat-y', agent: 'copilot', session: 'asking-session', kind: 'question', title: 'Which tap?' })
+    expect(list(await call('pending'), 'items').find((it) => it['id'] === asked)).toMatchObject({ kind: 'question', stream: 'feat-y', agent: 'copilot', session: 'asking-session' })
+  })
+
+  it('an unanswered question with response history still carries its revision, so resolve can use it', async () => {
+    const id = await flagged(ASK)
+    replyItem(db, id, 'North bed')
+    replyItem(db, id, '')
+    const [item] = list(await call('pending'), 'items')
+    expect(item).toMatchObject({ id, kind: 'question', response_revision: 2 })
+    expect(item).not.toHaveProperty('reply')
+    expect(await call('resolve', { id, outcome: 'Moot', expected_response_revision: item!['response_revision'] })).toMatchObject({ ok: true })
+  })
+
+  it('a question whose watch the human stopped says so, for good or until a time', async () => {
+    const id = await flagged(ASK)
+    expect(list(await call('pending'), 'items')[0]).not.toHaveProperty('watch_stopped_at')
+    expect(stopItemWatch(db, id, null)).toBe(true)
+    expect(list(await call('pending'), 'items')[0]).toMatchObject({ id, watch_stopped_at: expect.any(String), watch_stopped_until: null })
+    const later = await flagged({ ...ASK, title: 'Which tap?' })
+    expect(stopItemWatch(db, later, '2099-01-01T00:00:00.000Z')).toBe(true)
+    replyItem(db, later, 'Left')
+    expect(list(await call('pending'), 'items').find((it) => it['id'] === later)).toMatchObject({ reply: 'Left', watch_stopped_until: '2099-01-01T00:00:00.000Z' })
   })
 
   it('leaves reply_context out when the human sent none', async () => {
@@ -187,14 +222,15 @@ describe('the recovery reads are unchanged', () => {
   })
 })
 
+const SCOPE = { project: 'garden', stream: 'main', agent: 'claude-code', session: 's1', read: 'garden' }
 describe('whose card it is', () => {
   it('keeps the names the hub added, and the shared files', () => {
     const asked = { id: 'q1', kind: 'question', title: 'Which bed?', detail: 'long', options: [{ label: 'a' }], context: 'c', reply: null, by: 'Friend', shared_files: [{ path: '/x', state: 'copied' }] }
-    expect(leanItem(asked)).toEqual({ id: 'q1', kind: 'question', title: 'Which bed?', by: 'Friend', shared_files: [{ path: '/x', state: 'copied' }] })
+    expect(leanItem(asked, SCOPE)).toEqual({ id: 'q1', kind: 'question', title: 'Which bed?', by: 'Friend', shared_files: [{ path: '/x', state: 'copied' }] })
     const answered = { id: 'q1', kind: 'question', title: 'Which bed?', reply: 'North', reply_kind: 'answer', response_revision: 2, by: 'Friend', answered_by: 'Sam' }
-    expect(leanItem(answered)).toEqual({ id: 'q1', title: 'Which bed?', reply: 'North', reply_kind: 'answer', response_revision: 2, by: 'Friend', answered_by: 'Sam' })
+    expect(leanItem(answered, SCOPE)).toEqual({ id: 'q1', title: 'Which bed?', reply: 'North', reply_kind: 'answer', response_revision: 2, by: 'Friend', answered_by: 'Sam' })
     const row = { row_id: 'r1', board_title: 'Path', label: 'Stones', revision: 3, board_revision: 4, action_version: 1, status: 'blocked', annotation: 'Slate', project: 'garden', stream: 'main', agent: 'claude-code', by: 'Friend', answered_by: 'Sam', context: 'c' }
-    expect(leanRow(row, { project: 'garden', stream: 'main', agent: 'claude-code', read: 'garden' })).toEqual({
+    expect(leanRow(row, SCOPE)).toEqual({
       board_title: 'Path', label: 'Stones', revision: 3, board_revision: 4, action_version: 1, status: 'blocked', annotation: 'Slate', by: 'Friend', answered_by: 'Sam',
     })
   })

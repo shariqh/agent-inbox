@@ -136,8 +136,11 @@ describe('item annotation delivery', () => {
     const pending = await call('pending')
     expect(pending.items).toHaveLength(1)
     expect(pending.items[0]).toMatchObject({
-      id, kind, annotation: HUMAN_TEXT, response_revision: before.response_revision,
+      id, kind, agent: 'copilot', session: 'asking-session',
+      annotation: HUMAN_TEXT, response_revision: before.response_revision,
     })
+    // raised on this caller's own stream, so the stream is not repeated
+    expect(pending.items[0]).not.toHaveProperty('stream')
     expect(pending.items[0]).not.toHaveProperty('context')
     expect(getItem(human, id)).toMatchObject({
       status: 'open', annotation: HUMAN_TEXT,

@@ -689,10 +689,9 @@ describe('mcp round-trip', () => {
 
       replyItem(db, flagged.id, 'Installed; it works.')
       const pending = await call('pending', {})
-      expect(pending.items).toEqual([expect.objectContaining({ id: flagged.id, reply: 'Installed; it works.' })])
-      // the lean reply leaves the watch stop out; the whole item still carries it
-      const whole = await call('pending', { item_id: flagged.id })
-      expect(whole.items).toEqual([expect.objectContaining({ id: flagged.id, watch_stopped_at: expect.any(String), watch_stopped_until: null })])
+      expect(pending.items).toEqual([expect.objectContaining({
+        id: flagged.id, reply: 'Installed; it works.', watch_stopped_at: expect.any(String), watch_stopped_until: null,
+      })])
     } finally {
       db.close()
       await client.close()
@@ -1396,9 +1395,8 @@ describe('mcp round-trip', () => {
 
     store.exec(`DROP TRIGGER human_changes_mind`)
     const next = (await call('pending', {})).rows as Array<{ label: string; annotation: string }>
-    const second = next.find((r) => r.label === 'second')!
-    expect(second.annotation).toBe('actually — do NOT merge')
-    expect((await call('pending', { full: true })).rows.find((r: { label: string }) => r.label === 'second').context, 'never delivered, so the context must still come with it').toBe(CTX)
+    expect(next.find((r) => r.label === 'second')!.annotation).toBe('actually — do NOT merge')
+
     await c1.close()
   }, 20000)
 

@@ -368,10 +368,10 @@ describe('response lifecycle safety', () => {
     expect(await call('resolve', { id: note.id })).toEqual({ ok: true })
 
     const annotated = await call('flag', APPROVAL)
-    const original = (await call('pending', { item_id: annotated.id })).items[0]
+    const original = (await call('pending')).items.find((candidate: { id: string }) => candidate.id === annotated.id)
     annotateItem(human, annotated.id, 'Please stop.')
     expect(await call('resolve', {
-      id: annotated.id, expected_response_revision: original.response_revision,
+      id: annotated.id, expected_response_revision: original.response_revision ?? 0,
     })).toEqual({ ok: false, reason: 'response_changed' })
     const corrected = (await call('pending')).items.find((candidate: { id: string }) => candidate.id === annotated.id)
     expect(corrected.annotation).toBe('Please stop.')

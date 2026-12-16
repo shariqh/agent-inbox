@@ -651,10 +651,10 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       })() : {}
       const items = hub !== undefined && 'items' in hub ? [...(answers.items as Array<Record<string, unknown>>), ...hub.items] : answers.items as Array<Record<string, unknown>>
       const rows = hub !== undefined && 'rows' in hub ? [...(answers.rows as Array<Record<string, unknown>>), ...hub.rows] : answers.rows as Array<Record<string, unknown>>
-      const leanScope = { project: s.project, stream: s.stream, agent: s.agent, read: responseProject }
+      const leanScope = { project: s.project, stream: s.stream, agent: s.agent, session: me.id, read: responseProject }
       return {
         content: [{ type: 'text', text: JSON.stringify({
-          items: lean ? items.map(leanItem) : items,
+          items: lean ? items.map((item) => leanItem(item, leanScope)) : items,
           rows: lean ? rows.map((row) => leanRow(row, leanScope)) : rows,
           messages,
           ...(lean ? Object.fromEntries(Object.entries(requestKeys).filter(([key, value]) => key === 'requests_more' || (Array.isArray(value) && value.length > 0))) : requestKeys),

@@ -825,26 +825,30 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
     async timeline(startMs, endMs, bucketMs, projectOf) {
       const n = timelineBuckets(startMs, endMs, bucketMs)
       const projects = new Map<string, UsageTimelineProject>()
-      const out: UsageTimeline = { startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: lastPassAt === null, uncounted: 0 }
-      const mapped: Array<[ChatState, UsageTimelineProject]> = []
+      // a project is named once it has a first-seen record in the window or a chat that could not be counted
+      const named = (name: string): UsageTimelineProject => {
+        let project = projects.get(name)
+        if (!project) projects.set(name, project = { in: new Array<number>(n).fill(0), out: new Array<number>(n).fill(0), uncounted: 0 })
+        return project
+      }
+      const out: UsageTimeline = { startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: lastPassAt === null, uncounted: dropped }
+      const mapped: Array<[ChatState, string]> = []
       for (const [id, chat] of chats) {
         const name = projectOf.get(id)
         if (name === undefined) continue
-        let project = projects.get(name)
-        if (!project) projects.set(name, project = { in: new Array<number>(n).fill(0), out: new Array<number>(n).fill(0), uncounted: 0 })
         if (chat.bad) {
-          if (chat.mtimeMs >= startMs) { project.uncounted++; out.uncounted++ }
+          if (chat.mtimeMs >= startMs) { named(name).uncounted++; out.uncounted++ }
           continue
         }
         if (chat.readAt === null && chat.mtimeMs >= startMs) out.counting = true
-        mapped.push([chat, project])
+        mapped.push([chat, name])
       }
       const used = new Uint8Array(mapped.length)
       eachFirstSeen(mapped.map(([chat]) => chat.recent), startMs, endMs, (l, i, isNew) => {
         if (!isNew) return
         used[l] = 1
         const r = mapped[l]![0].recent
-        const project = mapped[l]![1]
+        const project = named(mapped[l]![1])
         const k = Math.floor((r.at[i]! - startMs) / bucketMs)
         project.in[k]! += r.tokensIn[i]!
         project.out[k]! += r.tokensOut[i]!

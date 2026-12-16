@@ -445,6 +445,32 @@ describe('the timeline (#693, Home\'s card)', () => {
     expect((await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'kitchen']]))).uncounted).toBe(0)
   })
 
+  it('names only the projects that have a record in the window, or a chat that could not be counted', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('m1', [10, 0, 0, 5], { at: NOW - 2 * HOUR }))
+    main(h, B, asst('m2', [20, 0, 0, 7], { at: NOW - 5 * DAY }))
+    const c = counter(h)
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[S, 'garden'], [B, 'orchard']]))
+    expect(Object.keys(t.projects)).toEqual(['garden'])
+    expect(t.chats).toBe(1)
+    const wide = await c.timeline(NOW - 7 * DAY, NOW, HOUR, P([[S, 'garden'], [B, 'orchard']]))
+    expect(Object.keys(wide.projects).sort()).toEqual(['garden', 'orchard'])
+  })
+
+  it('counts the transcripts a listing cap left out in uncounted, as the day windows do', async () => {
+    const h = scratchDir('usage-')
+    main(h, S, asst('msg_1', [1, 0, 0, 1], { at: NOW - HOUR }))
+    main(h, B, asst('msg_2', [1, 0, 0, 1], { at: NOW - HOUR }))
+    utimesSync(join(h, '.claude', 'projects', SLUG, `${S}.jsonl`), new Date(NOW - 2 * HOUR), new Date(NOW - 2 * HOUR))
+    const c = counter(h, { claudeFiles: 1 })
+    await full(c)
+    const t = await c.timeline(NOW - 24 * HOUR, NOW, HOUR, P([[B, 'garden']]))
+    expect(t.uncounted).toBe(1)
+    expect(t.uncounted).toBe(c.summary(NOW).uncounted)
+    expect(t.chats).toBe(1)
+  })
+
   it('keeps a 20-day-old record and not a 32-day-old one (31 days kept)', async () => {
     const h = scratchDir('usage-')
     main(h, S, asst('a', [5, 0, 0, 6], { at: NOW - 20 * DAY }) + asst('b', [50, 0, 0, 60], { at: NOW - 32 * DAY }))

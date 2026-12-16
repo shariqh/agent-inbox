@@ -769,6 +769,9 @@ function runMigrations(db: Database.Database): void {
   // issue #724 — until when a status call that listed a running child holds the
   // claim past the normal cold cutoff. NULL when it listed none.
   ensureColumn(db, 'activity', 'claim_hold_until', 'TEXT')
+  // issue #744 — the same hold on the claim's open span, so the ribbon's span
+  // runs while the card says working. NULL when the claim holds nothing.
+  ensureColumn(db, 'activity_spans', 'held_until', 'TEXT')
   // issue #197 — the Agent Inbox build the session's MCP server runs, and
   // whether it runs from an installed agent runtime or a checkout, written by
   // that server's own presence and status writes. NULL on legacy rows and on
@@ -4266,6 +4269,7 @@ const upsertActivityTxn = (db: Database.Database, a: ActivityUpdate): void => {
       agent: a.agent,
       doing: a.doing,
       isMeaningful,
+      holdUntil,
       nowIso: now,
       nowMs,
     })
@@ -4425,17 +4429,15 @@ export function recordActivityCall(db: Database.Database, session: string): void
          updated_at = @now
        WHERE session = @session AND ended_at IS NULL`,
     ).run({ session, now, cold, ...trace })
-    // Mirror the same warm/cold split onto the open span, if any: still warm
-    // just proves continued work (bump last_active_at to now); already cold
-    // closes it at the exact cap it went stale at — never extended to now, or
+    // Mirror the same warm/cold split onto the open span, if any: still warm or
+    // held (#744) just proves continued work (bump last_active_at to now); already
+    // cold closes it at the exact cap it went stale at — never extended to now, or
     // a routine poll after a long silence would overstate how long it ran.
-    const open = db
-      .prepare(`SELECT id, last_active_at FROM activity_spans WHERE session = ? AND ended_at IS NULL`)
-      .get(session) as { id: number; last_active_at: string } | undefined
+    const open = openSpan(db, session)
     if (open) {
-      if (open.last_active_at < cold) {
+      if (spanIsStale(open, nowMs)) {
         db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`)
-          .run(cappedSpanEnd(open.last_active_at, nowMs), open.id)
+          .run(cappedSpanEnd(open, nowMs), open.id)
       } else {
         db.prepare(`UPDATE activity_spans SET last_active_at = ? WHERE id = ?`).run(now, open.id)
       }
@@ -6395,6 +6397,7 @@ export interface ActivitySpan {
    * the read-time cold cap (`last_active_at + CLAIM_COLD_MS`) once it has gone
    * stale without anything (a heartbeat, a call, a clean exit) closing it —
    * the kill-9 case. Never mutates the row; purely a read-time projection.
+   * #744: a held claim's span stays warm, and caps no earlier than, its hold.
    */
   effective_ended_at: string | null
 }
@@ -6404,23 +6407,32 @@ export interface ActivitySpan {
 // the way up to whenever `listActivitySpans` happens to be read. The cap
 // matches `recordActivityCall`'s and `listActivity`'s own decay: an untouched
 // claim is only ever truthful up to `last_active_at + CLAIM_COLD_MS`.
-function cappedSpanEnd(lastActiveAt: string, nowMs: number): string {
-  const cap = Date.parse(lastActiveAt) + CLAIM_COLD_MS
+//
+// #744: or up to its hold, when that is later, as `listActivity` keeps the claim.
+interface SpanEnds { last_active_at: string; held_until: string | null }
+
+function cappedSpanEnd(span: SpanEnds, nowMs: number): string {
+  const cap = Math.max(Date.parse(span.last_active_at) + CLAIM_COLD_MS, Date.parse(span.held_until ?? '') || -Infinity)
   return cap < nowMs ? new Date(cap).toISOString() : new Date(nowMs).toISOString()
 }
 
-type OpenSpan = Pick<ActivitySpan, 'id' | 'project' | 'stream' | 'agent' | 'doing' | 'last_active_at'>
+// Past the cold cutoff and not held: what `listActivity` shows as no longer working.
+function spanIsStale(span: SpanEnds, nowMs: number): boolean {
+  return span.last_active_at < claimCutoff(nowMs) && !(span.held_until !== null && span.held_until > new Date(nowMs).toISOString())
+}
+
+type OpenSpan = Pick<ActivitySpan, 'id' | 'project' | 'stream' | 'agent' | 'doing' | 'last_active_at'> & { held_until: string | null }
 
 function openSpan(db: Database.Database, session: string): OpenSpan | undefined {
   return db
-    .prepare(`SELECT id, project, stream, agent, doing, last_active_at FROM activity_spans WHERE session = ? AND ended_at IS NULL`)
+    .prepare(`SELECT id, project, stream, agent, doing, last_active_at, held_until FROM activity_spans WHERE session = ? AND ended_at IS NULL`)
     .get(session) as OpenSpan | undefined
 }
 
 function closeOpenSpan(db: Database.Database, session: string, nowMs: number): void {
   const open = openSpan(db, session)
   if (!open) return
-  db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open.last_active_at, nowMs), open.id)
+  db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open, nowMs), open.id)
 }
 
 interface ClaimSpanInput {
@@ -6430,6 +6442,7 @@ interface ClaimSpanInput {
   agent: string
   doing: string
   isMeaningful: boolean
+  holdUntil: string | null
   nowIso: string
   nowMs: number
 }
@@ -6451,24 +6464,25 @@ interface ClaimSpanInput {
 // Scope is part of a claim's identity (#162). Presence takes the latest scope on
 // every write, so comparing `doing` alone kept crediting a claim re-reported after
 // register() or a branch checkout to the OLD project and stream.
+// #744: the span takes this write's hold as `activity.claim_hold_until` does, so
+// a claim that lists no running child clears it.
 function transitionClaimSpan(db: Database.Database, input: ClaimSpanInput): void {
-  const { session, project, stream, agent, doing, isMeaningful, nowIso, nowMs } = input
+  const { session, project, stream, agent, doing, isMeaningful, holdUntil, nowIso, nowMs } = input
   const open = openSpan(db, session)
   if (open) {
-    const stale = open.last_active_at < claimCutoff(nowMs)
     const sameScope = open.project === project && open.stream === stream && open.agent === agent
-    const sameLiveClaim = isMeaningful && open.doing === doing && sameScope && !stale
+    const sameLiveClaim = isMeaningful && open.doing === doing && sameScope && !spanIsStale(open, nowMs)
     if (sameLiveClaim) {
-      db.prepare(`UPDATE activity_spans SET last_active_at = ? WHERE id = ?`).run(nowIso, open.id)
+      db.prepare(`UPDATE activity_spans SET last_active_at = ?, held_until = ? WHERE id = ?`).run(nowIso, holdUntil, open.id)
       return
     }
-    db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open.last_active_at, nowMs), open.id)
+    db.prepare(`UPDATE activity_spans SET ended_at = ? WHERE id = ?`).run(cappedSpanEnd(open, nowMs), open.id)
   }
   if (isMeaningful) {
     db.prepare(
-      `INSERT INTO activity_spans (session, project, stream, agent, doing, started_at, last_active_at, ended_at)
-       VALUES (@session, @project, @stream, @agent, @doing, @now, @now, NULL)`,
-    ).run({ session, project, stream, agent, doing, now: nowIso })
+      `INSERT INTO activity_spans (session, project, stream, agent, doing, started_at, last_active_at, ended_at, held_until)
+       VALUES (@session, @project, @stream, @agent, @doing, @now, @now, NULL, @held_until)`,
+    ).run({ session, project, stream, agent, doing, now: nowIso, held_until: holdUntil })
   }
 }
 
@@ -6483,9 +6497,11 @@ function pruneActivitySpans(db: Database.Database, opts: { nowMs?: number } = {}
   const closedCutoff = new Date(nowMs - ACTIVITY_SPAN_RETENTION_MS).toISOString()
   db.prepare(`DELETE FROM activity_spans WHERE ended_at IS NOT NULL AND ended_at < ?`).run(closedCutoff)
   // A still-open span whose EFFECTIVE (capped) end already fell out of
-  // retention is a kill-9 leftover: last_active_at + CLAIM_COLD_MS < cutoff.
+  // retention is a kill-9 leftover: last_active_at + CLAIM_COLD_MS < cutoff,
+  // and its hold (#744), if any, ended before the cutoff too.
   const staleOpenCutoff = new Date(nowMs - ACTIVITY_SPAN_RETENTION_MS - CLAIM_COLD_MS).toISOString()
-  db.prepare(`DELETE FROM activity_spans WHERE ended_at IS NULL AND last_active_at < ?`).run(staleOpenCutoff)
+  db.prepare(`DELETE FROM activity_spans WHERE ended_at IS NULL AND last_active_at < ? AND COALESCE(held_until, '') < ?`)
+    .run(staleOpenCutoff, closedCutoff)
 }
 
 // Read-only, for the dashboard. `project`/`sinceMs` narrow the result, but
@@ -6503,18 +6519,20 @@ function pruneActivitySpans(db: Database.Database, opts: { nowMs?: number } = {}
 // `since - CLAIM_COLD_MS`. An extended-year `since` ('+010000-…') sorts below
 // every four-digit stamp, so it admits every stale span, as before. `id` pins
 // the tie order the old full scan produced, whatever plan the index allows.
+// #744: a held span is warm while `held_until > now`, and its end is the later
+// of that cap and `held_until`, so it also reaches `since` when `held_until` does.
 export function listActivitySpans(
   db: Database.Database,
   opts: { project?: string; sinceMs?: number; projects?: ProjectScope } = {},
 ): ActivitySpan[] {
   const nowMs = Date.now()
   const cold = claimCutoff(nowMs)
-  const select = `SELECT id, session, project, stream, agent, doing, started_at, last_active_at, ended_at
+  const select = `SELECT id, session, project, stream, agent, doing, started_at, last_active_at, ended_at, held_until
          FROM activity_spans
         WHERE (@project IS NULL OR project = @project)${scopeClause('project', opts.projects, '@projects')}`
   const project = opts.project ?? null
   const scoped = opts.projects === undefined ? {} : { projects: JSON.stringify(opts.projects) }
-  let rows: Array<Omit<ActivitySpan, 'effective_ended_at'>>
+  let rows: Array<Omit<ActivitySpan, 'effective_ended_at'> & { held_until: string | null }>
   if (opts.sinceMs === undefined) {
     rows = db.prepare(`${select} ORDER BY started_at ASC, id ASC`).all({ project, ...scoped }) as typeof rows
   } else {
@@ -6525,14 +6543,15 @@ export function listActivitySpans(
       .prepare(
         `${select}
           AND (ended_at >= @since
-               OR (ended_at IS NULL AND (last_active_at >= @cold OR last_active_at >= @staleSince)))
+               OR (ended_at IS NULL AND (last_active_at >= @cold OR held_until > @now
+                                         OR last_active_at >= @staleSince OR held_until >= @since)))
         ORDER BY started_at ASC, id ASC`,
       )
-      .all({ project, since, cold, staleSince, ...scoped }) as typeof rows
+      .all({ project, since, cold, now: new Date(nowMs).toISOString(), staleSince, ...scoped }) as typeof rows
   }
-  return rows.map((r): ActivitySpan => {
-    const stillOpenButStale = r.ended_at === null && r.last_active_at < cold
-    return { ...r, effective_ended_at: r.ended_at ?? (stillOpenButStale ? cappedSpanEnd(r.last_active_at, nowMs) : null) }
+  return rows.map(({ held_until, ...r }): ActivitySpan => {
+    const stillOpenButStale = r.ended_at === null && spanIsStale({ last_active_at: r.last_active_at, held_until }, nowMs)
+    return { ...r, effective_ended_at: r.ended_at ?? (stillOpenButStale ? cappedSpanEnd({ last_active_at: r.last_active_at, held_until }, nowMs) : null) }
   })
 }
 

@@ -1521,6 +1521,132 @@ describe('live activity — a claim holds while its listed children run (#724)',
   })
 })
 
+// ── issue #744: the ribbon's span runs while the hold keeps the card working ──
+//
+// #724 held the claim for its running children, but the span still ended 30
+// minutes after its last call, so the Today ribbon's bar stopped while the card
+// said working. A span now runs while the hold applies and ends where it would
+// have once the hold lapses or is cleared.
+describe('activity spans follow a held claim (#744)', () => {
+  let db: Database.Database
+  const START = Date.parse('2026-07-25T09:00:00.000Z')
+  const MIN = 60_000
+  const HOUR = 60 * MIN
+  const scope = { project: 'garden', stream: 'main', agent: 'opencode' }
+  const RUNNING = [{ name: 'writer', doing: 'fixing', state: 'running' }]
+  const iso = (ms: number): string => new Date(START + ms).toISOString()
+
+  beforeEach(() => {
+    db = freshDb()
+    vi.useFakeTimers()
+    vi.setSystemTime(START)
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  const status = (children?: Array<{ name: string; doing: string; state?: string }>, doing = 'Running the fleet'): void => {
+    recordActivityCall(db, 'c1')
+    upsertActivity(db, { session: 'c1', ...scope, doing, ...(children ? { children } : {}) })
+  }
+  const at = (ms: number): void => {
+    vi.setSystemTime(START + ms)
+    touchActivity(db, 'c1')
+  }
+  const spans = () => listActivitySpans(db).map((s) => ({ doing: s.doing, ended_at: s.ended_at, effective_ended_at: s.effective_ended_at }))
+
+  it('a claim with a running child and no call for 45 minutes is still a running span, as the card says', () => {
+    status(RUNNING)
+    at(45 * MIN)
+    expect(listActivity(db)[0]).toMatchObject({ doing: 'Running the fleet', idle: false })
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: null, effective_ended_at: null }])
+    expect(listActivitySpans(db, { sinceMs: START + 40 * MIN })).toHaveLength(1)
+  })
+
+  it('once the hold lapses with no call, the span reads as ended at the hold end, and still overlaps a window after the cold cap', () => {
+    status(RUNNING)
+    at(4 * HOUR)
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: null, effective_ended_at: iso(3 * HOUR) }])
+    const since = listActivitySpans(db, { sinceMs: START + 2 * HOUR })
+    expect(since.map((s) => s.effective_ended_at)).toEqual([iso(3 * HOUR)])
+  })
+
+  it('a call inside the hold keeps the span open, and a last call within 30 minutes of the hold end ends it 30 minutes after that call', () => {
+    status(RUNNING)
+    at(45 * MIN)
+    recordActivityCall(db, 'c1')
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: null, effective_ended_at: null }])
+    at(2 * HOUR + 50 * MIN)
+    recordActivityCall(db, 'c1')
+    at(3 * HOUR + 10 * MIN)
+    expect(spans()[0]!.effective_ended_at).toBeNull()
+    at(4 * HOUR)
+    expect(spans()[0]!.effective_ended_at).toBe(iso(3 * HOUR + 20 * MIN))
+  })
+
+  it('the first call after the hold lapses closes the span at the hold end, not at now', () => {
+    status(RUNNING)
+    at(4 * HOUR)
+    recordActivityCall(db, 'c1')
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: iso(3 * HOUR), effective_ended_at: iso(3 * HOUR) }])
+  })
+
+  it('done or the session ending inside the hold closes the span then', () => {
+    status(RUNNING)
+    at(45 * MIN)
+    upsertActivity(db, { session: 'c1', ...scope, doing: 'open', idle: true, children: [] })
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: iso(45 * MIN), effective_ended_at: iso(45 * MIN) }])
+    status(RUNNING, 'Second round')
+    at(2 * HOUR)
+    endActivity(db, 'c1')
+    expect(spans()[1]).toEqual({ doing: 'Second round', ended_at: iso(2 * HOUR), effective_ended_at: iso(2 * HOUR) })
+  })
+
+  it('a later status call with no running child clears the hold: the span ends 30 minutes after that call', () => {
+    status(RUNNING)
+    at(40 * MIN)
+    status([{ name: 'writer', doing: 'fixing', state: 'done' }])
+    at(40 * MIN + CLAIM_COLD_MS - MIN)
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: null, effective_ended_at: null }])
+    at(4 * HOUR)
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: null, effective_ended_at: iso(40 * MIN + CLAIM_COLD_MS) }])
+  })
+
+  it('a new claim with no running child closes the held span at now and opens one that decays as before', () => {
+    status(RUNNING)
+    at(45 * MIN)
+    status([{ name: 'writer', doing: 'fixing', state: 'done' }], 'Reviewing')
+    at(4 * HOUR)
+    expect(spans()).toEqual([
+      { doing: 'Running the fleet', ended_at: iso(45 * MIN), effective_ended_at: iso(45 * MIN) },
+      { doing: 'Reviewing', ended_at: null, effective_ended_at: iso(45 * MIN + CLAIM_COLD_MS) },
+    ])
+  })
+
+  it.each([
+    ['no children', undefined],
+    ['only finished children', [{ name: 'writer', doing: 'fixing', state: 'done' }]],
+  ])('a span with %s ends 30 minutes after its last call, as before', (_label, children) => {
+    status(children)
+    at(45 * MIN)
+    expect(spans()).toEqual([{ doing: 'Running the fleet', ended_at: null, effective_ended_at: iso(CLAIM_COLD_MS) }])
+    expect(listActivitySpans(db, { sinceMs: START + 40 * MIN })).toEqual([])
+    recordActivityCall(db, 'c1')
+    expect(spans()[0]!.ended_at).toBe(iso(CLAIM_COLD_MS))
+  })
+
+  it('pruning keeps an open span while its hold end is inside retention, and drops it once that has passed', () => {
+    status(RUNNING)
+    const DAY = 24 * HOUR
+    const prune = (ms: number): void => {
+      vi.setSystemTime(START + ms)
+      upsertActivity(db, { session: 'other', ...scope, doing: 'other work' })
+    }
+    prune(90 * DAY + HOUR)
+    expect(listActivitySpans(db).map((s) => s.session)).toContain('c1')
+    prune(90 * DAY + 3 * HOUR + MIN)
+    expect(listActivitySpans(db).map((s) => s.session)).not.toContain('c1')
+  })
+})
+
 // ── registering presence is not claiming work ────────────────────────────────
 //
 // src/mcp.ts arms `setTimeout(registerPresence, 2000)` in case the initialize

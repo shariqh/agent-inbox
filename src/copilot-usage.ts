@@ -52,7 +52,7 @@ export interface ToolTimeline {
 }
 
 const MiB = 1024 * 1024
-export const COPILOT_LIMITS: CopilotUsageLimits = { sliceBytes: MiB, lineBytes: 8 * MiB, files: 20000 }
+const COPILOT_LIMITS: CopilotUsageLimits = { sliceBytes: MiB, lineBytes: 8 * MiB, files: 20000 }
 const NL = 0x0a
 const MARKER = Buffer.from('"session.shutdown"')
 

@@ -891,7 +891,8 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
 
     tools(nowMs: number) {
       const readAt = lastPassAt === null ? null : iso(lastPassAt)
-      return { copilot: copilot.summary(nowMs), opencode: { ...opencodeSummary(opencodeRead, nowMs, readAt), counting: lastPassAt === null } }
+      const days = opencodeSummary(opencodeRead, nowMs, readAt)
+      return { copilot: copilot.summary(nowMs), opencode: { ...days, counting: lastPassAt === null } }
     },
 
     summary(nowMs) {
@@ -964,7 +965,8 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       for (const u of used) out.chats += u
       out.projects = Object.fromEntries(projects)
       out.copilot = copilot.timeline(startMs, endMs, bucketMs, copilotProjectOf)
-      out.opencode = { ...opencodeTimeline(opencodeRead, startMs, endMs, bucketMs), counting: lastPassAt === null }
+      const opencodePart = opencodeTimeline(opencodeRead, startMs, endMs, bucketMs)
+      out.opencode = { ...opencodePart, counting: lastPassAt === null }
       return out
     },
 

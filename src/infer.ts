@@ -54,9 +54,17 @@ export const OPENCODE_AGENT = 'opencode'
 // `opencode` alone, or followed by a separator: not `opencoder`.
 const OPENCODE_NAME = /^opencode(?:[-_/ .]|$)/
 
+// Copilot clients whose MCP clientInfo name does not say "copilot": the GitHub
+// Copilot app (Projects and sessions, in every mode) connects as
+// `github/autopilot`, and Copilot CLI reports `github/cli` as its client name.
+// An exact list, not a `github/` prefix, so another GitHub-made client is not
+// handed a watcher it may not run.
+const COPILOT_CLIENT_NAMES = new Set(['github/autopilot', 'github/cli'])
+
 export function inferAgent(clientName: string | undefined): string {
   if (!clientName) return 'unknown'
   const lower = clientName.toLowerCase()
+  if (COPILOT_CLIENT_NAMES.has(lower)) return 'copilot'
   // Before the substring rules, so a name that mentions another host (such as
   // `opencode-claude`) still reads as opencode.
   if (OPENCODE_NAME.test(lower)) return OPENCODE_AGENT

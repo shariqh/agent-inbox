@@ -576,6 +576,46 @@ describe('board_get({watch:true}) watches only the caller\'s own person\'s steps
   })
 })
 
+// The Copilot app's Projects and sessions connect as `github/autopilot`, a name with no
+// "copilot" in it, and so got no watcher: an Inbox answer never woke them.
+describe('the Copilot app (github/autopilot) gets the Copilot watch contract', () => {
+  it('hands a watch to its question flag, blocked board rows and board_get({watch:true})', async () => {
+    const db = fresh()
+    const events: EventEmitter = process
+    const listeners = new Map((['exit', 'SIGHUP', 'SIGINT', 'SIGTERM'] as const).map((signal) => [signal, events.listeners(signal)]))
+    const server = buildMcpServer(db, process.cwd(), { place: quietPlace })
+    const client = new Client({ name: 'github/autopilot', version: 'test' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args })
+      expect(result.isError, JSON.stringify(result)).not.toBe(true)
+      return JSON.parse((result.content as Array<{ text: string }>)[0]!.text)
+    }
+    const ask = (label: string) => ({ label, status: 'blocked', note: 'Human input is required.', next_step: 'Do it.', action_owner: 'task', impact: 'Unblocks it.' })
+    try {
+      await server.connect(serverTransport)
+      await client.connect(clientTransport)
+      await call('register', { project: 'garden' })
+      const flagged = await call('flag', { kind: 'question', title: 'Plant tomatoes?', detail: 'The bed is ready.', next_step: 'Choose one.', action_owner: 'decision', impact: 'Sets the bed.', options: [{ label: 'Yes', recommended: true }, { label: 'No' }] })
+      expect(flagged.watch).toMatchObject({ mode: 'async', detach: true })
+      expect(flagged.watch.shell_command).toContain(flagged.id)
+      const upserted = await call('board_upsert', { title: 'Beds', rows: [ask('Owner step')] })
+      expect(upserted.watches.map((watch: { label: string }) => watch.label)).toEqual(['Owner step'])
+      const read = await call('board_get', { title: 'Beds', watch: true })
+      expect(read.watches.map((watch: { label: string }) => watch.label)).toEqual(['Owner step'])
+    } finally {
+      await client.close()
+      await server.close()
+      for (const [signal, before] of listeners) {
+        for (const listener of events.listeners(signal)) {
+          if (!before.includes(listener)) events.removeListener(signal, listener as (...args: unknown[]) => void)
+        }
+      }
+      db.close()
+    }
+  })
+})
+
 // The contract the MCP server hands out sizes the same wait the watcher will
 // take, from the ask's age on an injected clock, so a re-arm reports it too.
 describe('Copilot watch contracts size their wait (#217)', () => {

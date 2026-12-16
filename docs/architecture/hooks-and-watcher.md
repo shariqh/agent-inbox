@@ -25,6 +25,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   Its wait backs off statelessly from the ask's age through one function
   (`watchTimeoutMs`) that both the contract and the watcher evaluate (#217).
   opencode gets the same watcher in its own contract shape (#704, below).
+  "Copilot" is `inferAgent(clientName) === 'copilot'`, which `wakeHost` reads: a name
+  containing `copilot`, or exactly `github/autopilot` (the Copilot app's Projects and
+  sessions, in every mode) or `github/cli`. Those two are an exact list in `src/infer.ts`,
+  not a `github/` prefix; without the first, app sessions got no watcher and an Inbox
+  answer never woke them.
 
 - A joined project's asks live on the other Mac (shared project, task 3.2), so their
   wake is this Mac's mirror, `shared_asks`, which the app marks answered or closed. Copilot

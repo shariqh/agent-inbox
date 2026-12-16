@@ -1,6 +1,6 @@
 ## Copilot CLI wake behavior
 
-In Copilot CLI sessions only (Claude Code and OpenCode follow their own wake section):
+In Copilot CLI and Copilot app sessions only (Claude Code and OpenCode follow their own wake section):
 
 - A question `flag`, and a new blocked row from `board_row` or `board_advance`, return a
   `watch`; `board_upsert` returns `watches`. Immediately launch each returned `shell_command`

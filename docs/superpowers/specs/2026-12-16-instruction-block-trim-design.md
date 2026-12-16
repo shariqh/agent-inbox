@@ -242,7 +242,7 @@ results, not writing). The description cannot be the only trigger: Claude Code m
 crowded listing, and Copilot surfaces skills by prompt match. So the core and each wake section
 also say when and how to load it.
 
-**Size:** `SKILL.md` 9,248 characters with frontmatter, 128 lines (Claude Code's guidance is
+**Size:** `SKILL.md` 9,300 characters with frontmatter, 129 lines (Claude Code's guidance is
 under 500 lines). After compaction Claude Code "re-attaches the most recent invocation of each
 skill after the summary, keeping the first 5,000 tokens of each" within a shared 25,000-token
 budget (https://code.claude.com/docs/en/skills), so this file survives whole unless many skills
@@ -354,8 +354,9 @@ Watches, hook nudges and channel events: read `references/<your host>.md` (`clau
   `context`.
 - `board_upsert` sends the whole table, `board_row` one row, `board_advance` archives the step
   and reuses the row for the next human action. Every write to an existing board or row carries
-  `board_version` or the row `revision` from `board_get` or `pending`. `issue` links, `waits_on`
-  labels and `board_get`'s `context_chars` and `full: true`: see those tools' descriptions.
+  `board_version` or the row `revision`: from `board_get` or `pending`, or from your own last
+  write, which returns both. `issue` links, `waits_on` labels and `board_get`'s `context_chars`
+  and `full: true`: see those tools' descriptions.
 
 ## Status, requests and messages in depth
 

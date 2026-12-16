@@ -101,8 +101,9 @@ Watches, hook nudges and channel events: read `references/<your host>.md` (`clau
   `context`.
 - `board_upsert` sends the whole table, `board_row` one row, `board_advance` archives the step
   and reuses the row for the next human action. Every write to an existing board or row carries
-  `board_version` or the row `revision` from `board_get` or `pending`. `issue` links, `waits_on`
-  labels and `board_get`'s `context_chars` and `full: true`: see those tools' descriptions.
+  `board_version` or the row `revision`: from `board_get` or `pending`, or from your own last
+  write, which returns both. `issue` links, `waits_on` labels and `board_get`'s `context_chars`
+  and `full: true`: see those tools' descriptions.
 
 ## Status, requests and messages in depth
 

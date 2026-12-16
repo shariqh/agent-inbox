@@ -32,7 +32,7 @@
   | Block | File | Code points (`wc -m`) | SHA-256 |
   |---|---|---|---|
   | 1 | `docs/reporting-snippet.md` (P3) | 5,973 | `c5e9340f6bb3d32194db6a63e7ad19ad7d585f23c96c12c415010734fbd7cf3d` |
-  | 3 | `docs/skills/agent-inbox/SKILL.md` (P2) | 9,248 | `dc2f5ede5f7676711fc563c1f095dbaf8d11d47d45f3076c0a84d06510d0ea5a` |
+  | 3 | `docs/skills/agent-inbox/SKILL.md` (P2) | 9,300 | `1bcc3cab0723cc1e25daa3362fb31f20e3d79c7840562e8f65a8549e3cb92fc7` |
   | 4 | `docs/skills/agent-inbox/references/claude-code.md` (P2) | 1,713 | `c933796ca900ffb22a9fb10d1ec76a577dc9e2da101ee1c7fbda2c65da01f7d2` |
   | 5 | `docs/skills/agent-inbox/references/copilot-cli.md` (P2) | 1,759 | `ea88e6970991c7d789a16eaee9b00e89984c08c7c8dfa3f7f9dc09c078f28d70` |
   | 6 | `docs/skills/agent-inbox/references/opencode.md` (P2) | 748 | `391df5bb866127a46647cb39dadaefdb6ebefecd342baae7f8ead4c3e0ed294a` |

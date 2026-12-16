@@ -35,6 +35,23 @@ describe('the guide sheet in the stylesheet', () => {
     expect(css.indexOf('padding-right: 454px')).toBeLessThan(css.indexOf(START))
   })
 
+  it('lays Home out beside the open sheet as it does below 1280px: the ask inline in the list, nothing fixed under the sheet', () => {
+    const OPEN = ':where(body:has(#guideSheet:not([hidden])))'
+    const media = css.indexOf(START)
+    const card = css.indexOf(`${OPEN} #needsYouList .nrow-card {`)
+    expect(card, 'inline ask card rule').toBeGreaterThan(-1)
+    expect(card).toBeLessThan(media)
+    expect(blockAt(card)).toMatch(/position:\s*static;[^}]*width:\s*100%;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/)
+    const inner = css.indexOf(`@container needs-queue (width > 440px) {`, card)
+    expect(inner).toBeGreaterThan(card)
+    expect(inner).toBeLessThan(media)
+    expect(blockAt(inner)).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/)
+    // main's content box already stops at the sheet, so the list and the lanes keep no second gutter for a fixed card
+    expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #needsYouList\s*\{\s*padding-right:\s*0;?\s*\}/)
+    expect(css).toMatch(/body\.ask-front:where\(:has\(#guideSheet:not\(\[hidden\]\)\)\) #dashboard\s*\{\s*padding-right:\s*32px;?\s*\}/)
+    expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) \.inspector-resizer\s*\{\s*display:\s*none;?\s*\}/)
+  })
+
   it('covers the whole window with an opaque surface below 1280px, leaving no sliver of the page', () => {
     const narrow = blockAt(css.indexOf(START))
     expect(narrow).toMatch(/\.guide-sheet\s*\{[^}]*inset:\s*0;[^}]*width:\s*auto;/)

@@ -8,7 +8,7 @@ import { GUIDE_PAGES } from '../../public/guide-pages.js'
 import { insertItem } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import { scratchDir } from '../scratch.js'
-import { bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
+import { bootApp, click, freshDb, pollTick, settle, setViewport, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -404,5 +404,63 @@ describe('the other Mac’s page and a guest’s page', () => {
       expect({ label, title: sheetTitle() }).toEqual({ label, title: PAGES.get(page) })
     }
     expect(requests.slice(before).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+})
+
+describe('the page beneath a sheet that covers the window', () => {
+  const covered = () => [document.querySelector('.sidebar-shell')!, document.querySelector('.workspace-shell')!, document.querySelector('main')!]
+  const inert = () => covered().map((part) => part.hasAttribute('inert') || Boolean(part.closest('[inert]')))
+  const link = () => {
+    const button = document.createElement('button')
+    button.dataset.guide = 'general'
+    document.body.append(button)
+    return button
+  }
+
+  it('is unreachable by Tab below 1280px while the sheet is open, and reachable again once it closes', async () => {
+    setViewport(1100)
+    await bootApp(seed())
+    expect(inert()).toEqual([false, false, false])
+    click(link())
+    expect(sheet().hidden).toBe(false)
+    expect(inert()).toEqual([true, true, true])
+    expect(sheet().closest('[inert]')).toBeNull()
+    click(document.querySelector('.guide-close'))
+    expect(inert()).toEqual([false, false, false])
+  })
+
+  it('stays usable beside the sheet at 1280px and wider', async () => {
+    setViewport(1440)
+    await bootApp(seed())
+    click(link())
+    expect(sheet().hidden).toBe(false)
+    expect(inert()).toEqual([false, false, false])
+  })
+
+  it('follows the window across 1280px while the sheet stays open', async () => {
+    setViewport(1440)
+    await bootApp(seed())
+    click(link())
+    expect(inert()).toEqual([false, false, false])
+    setViewport(1100)
+    expect(inert()).toEqual([true, true, true])
+    setViewport(1440)
+    expect(inert()).toEqual([false, false, false])
+    setViewport(1100)
+    click(document.querySelector('.guide-close'))
+    expect(inert()).toEqual([false, false, false])
+    setViewport(1440)
+    expect(sheet().hidden).toBe(true)
+    expect(inert()).toEqual([false, false, false])
+  })
+
+  it('gives the keyboard back to what opened the sheet', async () => {
+    setViewport(1100)
+    await bootApp(seed())
+    const opener = link()
+    opener.focus()
+    click(opener)
+    click(document.querySelector('.guide-close'))
+    expect(document.activeElement).toBe(opener)
   })
 })

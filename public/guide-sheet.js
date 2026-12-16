@@ -3,6 +3,7 @@
 // the keyboard in the sheet closes only the sheet, giving the keyboard back to what opened it. It lives
 // outside Settings, so neither the poll nor a group redrawing its rows touches it.
 import { renderGuideBody } from './guide-render.js'
+import { NARROW_MAX } from './layout.js'
 
 const CONTENTS_TITLE = 'Agent Inbox Guide'
 const CONTENTS_LEAD = 'Short pages for what Settings can do. Choose one.'
@@ -102,8 +103,16 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
   const scroll = sheet.querySelector('.guide-scroll')
   const allButton = sheet.querySelector('.guide-all')
   const closeButton = sheet.querySelector('.guide-close')
+  const covering = documentRef.defaultView?.matchMedia?.(`(max-width: ${NARROW_MAX}px)`)
+  const beneath = [documentRef.querySelector('.sidebar-shell'), documentRef.querySelector('.workspace-shell')]
   let opener = null
   let fromSettings = false
+
+  // Below 1280px the sheet covers the window, so the page under it is out of Tab's reach until the sheet closes
+  function syncInert() {
+    const covered = !sheet.hidden && Boolean(covering?.matches)
+    for (const part of beneath) part?.toggleAttribute('inert', covered)
+  }
 
   function showView({ title: text, lead: leadText, body: node, all = false }, from) {
     if (from && !sheet.contains(from)) {
@@ -115,6 +124,7 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     lead.hidden = leadText === ''
     body.replaceChildren(node)
     sheet.hidden = false
+    syncInert()
     scroll.scrollTop = 0
     allButton.hidden = !all
     title.tabIndex = -1
@@ -147,6 +157,7 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
   function close() {
     if (sheet.hidden) return
     sheet.hidden = true
+    syncInert()
     const back = opener
     opener = null
     fromSettings = false
@@ -162,6 +173,7 @@ export function installGuideSheet({ documentRef = globalThis.document, pages }) 
     if (fromSettings) close()
   }
 
+  covering?.addEventListener('change', syncInert)
   allButton.addEventListener('click', () => contents(allButton))
   closeButton.addEventListener('click', close)
   sheet.addEventListener('keydown', (event) => {

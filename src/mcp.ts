@@ -25,6 +25,7 @@ import { inferAgent, inferProcessArgs, OPENCODE_AGENT } from './infer.js'
 import { realPlaceSource, startPlaceRefresh } from './session-place.js'
 import type { PlaceSource } from './session-place.js'
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS, CHANNEL_METHOD, namesChannel, startChannelPush } from './channel.js'
+import { GUIDE_INPUT, GUIDE_INSTRUCTION, GUIDE_TOOL_DESCRIPTION, guideList, guideRead } from './guide.js'
 import { joinedProject, recordSharedAsk, seeSharedAnswers, sharedAsk } from './shared-local.js'
 import { callShared, SHARED_ASK_KEY } from './shared-client.js'
 
@@ -53,7 +54,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // Only Claude Code clients are told (see the initialize handler below).
   const server = new McpServer(
     { name: 'agent-inbox', version: AGENT_INBOX_VERSION },
-    { capabilities: { experimental: { [CHANNEL_CAPABILITY]: {} } }, instructions: CHANNEL_INSTRUCTIONS },
+    { capabilities: { experimental: { [CHANNEL_CAPABILITY]: {} } }, instructions: `${CHANNEL_INSTRUCTIONS} ${GUIDE_INSTRUCTION}` },
   )
   const isClaude = (name: string | undefined): boolean => inferAgent(name) === 'claude-code'
   // The SDK declares capabilities and instructions for every client alike, and
@@ -741,6 +742,18 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       const joined = joinOf(me.scope.get(clientName()).project)
       const report = scopeReport(me)
       return { content: [{ type: 'text', text: joined === null ? report : JSON.stringify({ ...JSON.parse(report) as object, shared_with: joined.hubLabel }) }] }
+    },
+  )
+
+  server.registerTool(
+    'guide',
+    { description: GUIDE_TOOL_DESCRIPTION, inputSchema: GUIDE_INPUT },
+    async ({ page }, extra) => {
+      heartbeat(callSession(extra))
+      if (page === undefined) return textResult({ pages: guideList() })
+      const found = guideRead(page)
+      if (found === null) throw new Error(`no guide page ${page}`)
+      return textResult(found)
     },
   )
 

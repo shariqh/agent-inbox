@@ -575,6 +575,7 @@ text you select in a reply box or other field.
 | `board_archive` | Archive a finished board |
 | `register` | Override automatically inferred project, stream, repository, or issue scope |
 | `whoami` | Report the current inferred scope |
+| `guide` | Read Agent Inbox’s own guide pages, read-only, to tell the person which Settings path turns something on |
 
 The recommended agent behavior is defined in
 [`docs/reporting-snippet.md`](docs/reporting-snippet.md). The installer adds that

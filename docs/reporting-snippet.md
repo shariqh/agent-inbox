@@ -5,6 +5,8 @@ otherwise miss in the terminal firehose, and to keep standing status they can
 watch live. For customer-facing drafts, also use it as the review-before-send
 source of truth. project/stream/agent are inferred automatically.
 
+To help the person turn something on, call guide, tell them the Settings path, and never change their settings or Agent Inbox's files yourself.
+
 ## Flags (one-shot attention)
 
 Call `flag` when:

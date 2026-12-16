@@ -43,7 +43,6 @@ export interface OpencodeUsageRead {
 
 const DAY_MS = 86_400_000
 const RECENT_MS = 31 * DAY_MS
-const MAX_SESSIONS = 20000
 const MAX_RECORDS = 500_000
 // a cached read is used again for at most this long, so the 31-day edge moves on a database nobody writes
 const KEEP_MS = 3_600_000
@@ -79,10 +78,6 @@ function query(path: string, live: boolean, sinceMs: number): OpencodeUsageRead 
     const messages = columnsOf(db, 'session_message')
     if (!['id', 'directory'].every((c) => sessions.has(c))) return nothing('failed')
     if (!['session_id', 'type', 'time_created', 'data'].every((c) => messages.has(c))) return nothing('failed')
-    const folders = new Map<string, string>()
-    for (const row of db.prepare(`SELECT id, directory FROM session_v2 LIMIT ${MAX_SESSIONS}`).all() as Array<{ id: unknown; directory: unknown }>) {
-      if (typeof row.id === 'string' && typeof row.directory === 'string') folders.set(row.id, row.directory)
-    }
     // each figure alone, so no text of the message leaves SQLite; a row that is not JSON gives nulls
     const t = (path: string) => `json_extract(CASE WHEN json_valid(m.data) THEN m.data END, '${path}')`
     // A fork copies the parent's settled messages into the new session with their own time_created and tokens
@@ -91,26 +86,30 @@ function query(path: string, live: boolean, sinceMs: number): OpencodeUsageRead 
     // database without the columns has no forks to leave out.
     const forks = sessions.has('fork_session_id') && sessions.has('time_created')
     const rows = db.prepare(`
-      SELECT m.session_id AS s, m.time_created AS created,
+      SELECT m.session_id AS s, m.time_created AS created, session.directory AS dir,
         coalesce(${t('$.time.completed')}, ${t('$.time.created')}) AS at,
         json_type(CASE WHEN json_valid(m.data) THEN m.data END, '$.tokens') AS kind,
         ${t('$.tokens.input')} AS i, ${t('$.tokens.output')} AS o, ${t('$.tokens.reasoning')} AS r,
         ${t('$.tokens.cache.read')} AS cr, ${t('$.tokens.cache.write')} AS cw
       FROM session_message AS m
-      ${forks ? 'LEFT JOIN session_v2 AS session ON session.id = m.session_id' : ''}
+      LEFT JOIN session_v2 AS session ON session.id = m.session_id
       WHERE m.type IN ('assistant', 'compaction') AND m.time_created >= ?
         ${forks ? 'AND (session.fork_session_id IS NULL OR m.time_created >= session.time_created)' : ''}
       LIMIT ${MAX_RECORDS}`).all(sinceMs) as Array<Record<string, unknown>>
+    // the folder comes with each message, from its own session's row, so every session counted has one
+    const folders = new Map<string, string>()
     const records: OpencodeRecord[] = []
     const bad = new Map<string, number>()
     for (const row of rows) {
       const session = row['s']
       if (typeof session !== 'string') continue
+      if (typeof row['dir'] === 'string') folders.set(session, row['dir'])
       const at = typeof row['at'] === 'number' && Number.isFinite(row['at']) ? row['at'] : typeof row['created'] === 'number' ? row['created'] : NaN
       // a message with no tokens yet (still streaming, or one that failed before any) adds nothing
       if (row['kind'] === null || row['kind'] === undefined) continue
       const [i, o, r, cr, cw] = ['i', 'o', 'r', 'cr', 'cw'].map((k) => row[k] ?? 0)
-      if (row['kind'] !== 'object' || ![i, o, r, cr, cw].every(count) || !Number.isFinite(at)) {
+      // a message whose session has no folder could not be placed on Home: not counted anywhere, so the two agree
+      if (row['kind'] !== 'object' || ![i, o, r, cr, cw].every(count) || !Number.isFinite(at) || !folders.has(session)) {
         bad.set(session, Math.max(bad.get(session) ?? 0, Number.isFinite(at) ? at : 0))
         continue
       }
@@ -197,9 +196,9 @@ export function opencodeTimeline(read: OpencodeUsageRead, startMs: number, endMs
     out.total.out += r.out
   }
   for (const [session, at] of read.bad) {
+    if (at < startMs || at >= endMs) continue
     const folder = read.folders.get(session)
-    if (folder === undefined || at < startMs || at >= endMs) continue
-    named(folder).uncounted++
+    if (folder !== undefined) named(folder).uncounted++
     out.uncounted++
   }
   out.chats = used.size

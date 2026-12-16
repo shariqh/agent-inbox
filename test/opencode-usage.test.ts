@@ -191,6 +191,34 @@ describe('OpenCode token counts (#693 release 2)', () => {
     expect(opencodeSummary(r, NOW)).toMatchObject({ week: { in: 1010, out: 101 }, chats: 2 })
   })
 
+  it('names the folder of every session it counts, however many sessions the database has', () => {
+    const dir = scratchDir('oc-usage-')
+    const d = makeDb(dir)
+    d.db.exec('BEGIN')
+    for (let i = 0; i < 20000; i++) d.session(`ses_old${i}`, `/w/old${i}`)
+    d.db.exec('COMMIT')
+    d.session('ses_new', '/w/garden')
+    d.message('ses_new', NOW - HOUR, tok(30, 3))
+    d.close()
+    const r = opencodeUsageReader(() => d.path, () => NOW).read()
+    expect(opencodeSummary(r, NOW)).toMatchObject({ week: { in: 30, out: 3 }, chats: 1 })
+    const t = opencodeTimeline(r, NOW - DAY, NOW, DAY)
+    expect(t.projects['/w/garden']).toEqual({ in: [30], out: [3], uncounted: 0 })
+    expect(t).toMatchObject({ total: { in: 30, out: 3 }, chats: 1, uncounted: 0 })
+  })
+
+  it('says not counted, in the windows and on Home alike, for a message whose session has no folder', () => {
+    const dir = scratchDir('oc-usage-')
+    const d = makeDb(dir)
+    d.session('ses_a', '/w/garden')
+    d.message('ses_a', NOW - HOUR, tok(5, 5))
+    d.message('ses_gone', NOW - HOUR, tok(7, 7))
+    d.close()
+    const r = opencodeUsageReader(() => d.path, () => NOW).read()
+    expect(opencodeSummary(r, NOW)).toMatchObject({ week: { in: 5, out: 5 }, chats: 1, uncounted: 1 })
+    expect(opencodeTimeline(r, NOW - DAY, NOW, DAY)).toMatchObject({ total: { in: 5, out: 5 }, chats: 1, uncounted: 1 })
+  })
+
   it('says not counted in the windows for a failed read and for a marked session', () => {
     const failed = { state: 'failed' as const, folders: new Map(), records: [], bad: new Map<string, number>() }
     expect(opencodeSummary(failed, NOW)).toMatchObject({ chats: 0, uncounted: 1 })

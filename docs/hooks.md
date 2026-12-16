@@ -663,10 +663,6 @@ means you will not notice. So the installer:
 3. bakes the absolute path into exec-form `args`, so no shell parser ever sees
    a path containing a quote, `$` or a backtick.
 
-The viewer's Setup panel offers the same block for hand-merging, but it can
-only bake the Node the viewer itself is running under and cannot run the
-selftest — so prefer `npm run install:hooks`.
-
 ## Migrating off the legacy shell hooks
 
 Two hand-written scripts predate this: `~/.claude/hooks/agent-inbox-pending.sh`

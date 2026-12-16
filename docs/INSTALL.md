@@ -1,5 +1,9 @@
 # Install
 
+Agent Inbox connects Claude Code, GitHub Copilot CLI and OpenCode to one local Inbox. This page
+covers installing the app, setting up each host, and uninstalling. The guide in `docs/guide/` is
+the shorter path for people who use the app.
+
 ## Supported hosts
 
 | Surface | Support |
@@ -8,7 +12,7 @@
 | Portable Linux desktop app | x64/arm64 AppImage; kernel 4.18+, glibc 2.34+, GLIBCXX_3.4.29+ |
 | Debian package | Ubuntu 22.04+/Debian 12+ on amd64 or arm64 |
 | MCP server and browser viewer | macOS and Linux with Node 24 |
-| Agent setup installer | Claude Code and GitHub Copilot CLI on macOS/Linux |
+| Agent setup installer | Claude Code, GitHub Copilot CLI and OpenCode on macOS/Linux |
 | Electron source package | Apple silicon macOS with Node 24 |
 | Windows | Not currently supported by the shell installers or Electron packager |
 

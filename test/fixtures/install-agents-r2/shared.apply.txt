@@ -6,6 +6,8 @@ claude: registered agent-inbox MCP with <NODE>
 copilot: registered agent-inbox MCP with <NODE>
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+claude: wrote skill <HOME>/.claude/skills/agent-inbox
+copilot: wrote skill <HOME>/.copilot/skills/agent-inbox
 meshctl: no shim: <HOME>/meshctl.js is missing (run npm run build first)
 Start a fresh agent session to load MCP and instruction changes.
 === host CLI log ===
@@ -41,3 +43,15 @@ Keep this shared.
 {"mcpServers":{"agent-inbox":{"command":"mcp add --scope user agent-inbox -- <NODE> <HOME>/mcp-server.js"}}}
 === ~/.copilot/mcp-config.json ===
 {"mcpServers":{"agent-inbox":{"command":"mcp add agent-inbox -- <NODE> <HOME>/mcp-server.js"}}}
+=== ~/.claude/skills/agent-inbox/ ===
+SKILL.md
+references/claude-code.md
+references/copilot-cli.md
+references/opencode.md
+(matches docs/skills/agent-inbox)
+=== ~/.copilot/skills/agent-inbox/ ===
+SKILL.md
+references/claude-code.md
+references/copilot-cli.md
+references/opencode.md
+(matches docs/skills/agent-inbox)

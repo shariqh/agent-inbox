@@ -33,7 +33,8 @@ const SCRIPTS = [
   'run-isolated.mjs',
 ]
 // What install-agents.sh renders into the instruction files, for a runtime it runs from.
-const INSTRUCTION_DOCS = ['reporting-snippet.md', 'instructions/claude-code.md', 'instructions/copilot-cli.md', 'instructions/opencode.md']
+const INSTRUCTION_DOCS = ['reporting-snippet.md', 'instructions/claude-code.md', 'instructions/copilot-cli.md', 'instructions/opencode.md',
+  'skills/agent-inbox/SKILL.md', 'skills/agent-inbox/references/claude-code.md', 'skills/agent-inbox/references/copilot-cli.md', 'skills/agent-inbox/references/opencode.md']
 
 export interface HooksHome {
   home: string
@@ -62,9 +63,8 @@ export function hooksHome(): HooksHome {
   symlinkSync(lock, join(bin, basename(lock)))
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin` }
   for (const name of Object.keys(env)) if (name.startsWith('AGENT_INBOX_')) delete env[name]
-  // opencode's config root: never the runner's own
-  delete env['XDG_CONFIG_HOME']
-  delete env['OPENCODE_CONFIG_DIR']
+  // the hosts' config roots: never the runner's own
+  for (const name of ['CLAUDE_CONFIG_DIR', 'COPILOT_HOME', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME']) delete env[name]
   return {
     home,
     runtimeRoot: join(home, '.agent-inbox', 'runtime'),

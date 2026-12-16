@@ -5,10 +5,11 @@ paths:
   - "src/viewer.ts"
   - "docs/reporting-snippet.md"
   - "docs/instructions/**"
+  - "docs/skills/agent-inbox/**"
   - "public/action.js"
   - "public/card.js"
   - "public/rowview.js"
-applyTo: "src/store.ts,src/mcp.ts,src/viewer.ts,docs/reporting-snippet.md,docs/instructions/**,public/action.js,public/card.js,public/rowview.js"
+applyTo: "src/store.ts,src/mcp.ts,src/viewer.ts,docs/reporting-snippet.md,docs/instructions/**,docs/skills/agent-inbox/**,public/action.js,public/card.js,public/rowview.js"
 ---
 
 # Delivery, responses and boards

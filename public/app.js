@@ -30,6 +30,8 @@ import { sessionBuild, sessionsSummary, activityFrameKey } from '/livebar.js'
 import { agentsAction, cliMark, hooksGuidance, hooksNextStep, hostLabel, hostLine, hostMark, needsRestart, restartGuidance, setupGuidance, setupHosts } from '/agents.js'
 import { runtimesAction, runtimesNote } from '/runtimes.js'
 import { renderSettingsGroups } from '/settings-groups.js'
+import { GUIDE_PAGES } from '/guide-pages.js'
+import { installGuideSheet } from '/guide-sheet.js'
 import { segmentedRow, switchRow } from '/settings-rows.js'
 import { esc } from '/esc.js'
 import { initStructuredTextCopy, writeClipboard } from '/structured-copy.js'
@@ -14472,13 +14474,13 @@ function renderBuildLine(host, s) {
 // Settings in groups: the list on the left and one group's rows on the right
 // (public/settings-groups.js). /api/setup is fetched once, not on the poll.
 const SETTINGS_GROUPS = [
-  { id: 'general', label: 'General' },
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'drive', label: 'Google Drive' },
-  { id: 'files', label: 'Opening files' },
-  { id: 'macs', label: 'Macs' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'updates', label: 'Updates' },
+  { id: 'general', label: 'General', guide: 'general' },
+  { id: 'inbox', label: 'Inbox', guide: 'inbox' },
+  { id: 'drive', label: 'Google Drive', guide: 'google-drive' },
+  { id: 'files', label: 'Opening files', guide: 'opening-files' },
+  { id: 'macs', label: 'Macs', guide: 'macs' },
+  { id: 'agents', label: 'Agents', guide: 'agents' },
+  { id: 'updates', label: 'Updates', guide: 'updates' },
 ]
 // What the other Mac's page sets, until slice 2: its look and its Google Drive
 const HUB_SETTINGS_GROUPS = new Set(['general', 'inbox', 'drive'])
@@ -14660,6 +14662,7 @@ initViewPreferences()
 initGear()
 initSessionsIndicator()
 initLaunches()
+installGuideSheet({ documentRef: document, pages: GUIDE_PAGES })
 renderSetup()
 // The LAST two lines that may ever call the gated load() directly: the boot paint
 // and the poll itself. Every other caller is a human action and goes through

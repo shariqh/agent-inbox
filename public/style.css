@@ -2821,6 +2821,33 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .rs-connection-keys { color: var(--app-text-soft); font-size: var(--fs-meta); }
 .rs-confirm, .rs-made { margin-top: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-elevated); }
 
+/* The guide (public/guide-sheet.js): a ? beside each Settings heading opens a page in a sheet beside Settings, which
+   makes room for it. Under 1280px the sheet covers the page instead (the one media block below). */
+.settings-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--sp-2); }
+.settings-heading { margin: 0; font-size: var(--fs-title); }
+.guide-button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--app-border-strong); border-radius: 50%; background: transparent; color: var(--app-text-soft); font: inherit; font-size: var(--fs-meta); font-weight: 650; line-height: 1; cursor: pointer; }
+.guide-button:hover { color: var(--app-accent); border-color: var(--app-accent); }
+.guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.guide-sheet { position: fixed; top: 100px; right: 22px; bottom: 22px; z-index: 30; width: 400px; padding: var(--sp-5); overflow: auto; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-shadow); }
+.guide-sheet[hidden] { display: none; }
+.guide-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.guide-sheet-head h2 { margin: 0; font-size: var(--fs-title); }
+.guide-sheet-head h2:focus { outline: none; }
+.guide-close { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--app-border-strong); border-radius: 50%; background: transparent; color: var(--app-text-soft); font: inherit; line-height: 1; cursor: pointer; }
+.guide-close:hover { color: var(--app-accent); border-color: var(--app-accent); }
+.guide-close:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.guide-lead { margin: var(--sp-2) 0 var(--sp-3); font-weight: 650; }
+.guide-body ol, .guide-body ul { margin: 0 0 var(--sp-3); padding-left: var(--sp-5); line-height: 1.55; }
+.guide-body h3 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); }
+.guide-body p { margin: 0 0 var(--sp-2); }
+.guide-body ul.guide-contents { padding-left: 0; list-style: none; }
+.guide-contents li { margin: 0 0 var(--sp-2); }
+.guide-hint { display: block; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.guide-label { font-weight: inherit; }
+.guide-link { padding: 0; border: 0; background: none; color: var(--app-accent); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.guide-link:hover { text-decoration: underline; }
+body:has(#guideSheet:not([hidden])) #setup { margin-right: 422px; }
+
 @media (max-width: 1279px) {
   /* Settings: the list of groups becomes a row of buttons above the group */
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-height: 0; }
@@ -2828,6 +2855,8 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
   .settings-nav { display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
   .settings-tab { flex: 0 0 auto; width: auto; padding: 8px 12px; }
   .settings-row { flex-wrap: wrap; }
+  body:has(#guideSheet:not([hidden])) #setup { margin-right: 0; }
+  .guide-sheet { left: 16px; width: auto; }
   /* #307, #454: the session panel joins the flow after the list, never sticky
      over the masthead's selectors, tabs or project menu. */
   .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }

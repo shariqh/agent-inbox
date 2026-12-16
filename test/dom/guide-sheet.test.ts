@@ -1,0 +1,210 @@
+// @vitest-environment jsdom
+// test/dom/guide-sheet.test.ts — the ? on every Settings group and the guide sheet it opens: the page
+// each group names, Escape closing only the sheet, the sheet surviving the poll and a Google Drive
+// redraw, and the other Mac's page and a guest's page having the ? too.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { GUIDE_PAGES } from '../../public/guide-pages.js'
+import { insertItem } from '../../src/store.js'
+import { createViewer } from '../../src/viewer.js'
+import { scratchDir } from '../scratch.js'
+import { bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
+
+useDomTest()
+
+let db: Database.Database | null = null
+afterEach(() => {
+  db?.close()
+  db = null
+  for (const name of ['agentInboxDesk', 'agentInboxConnect', 'agentInboxSetup']) Reflect.deleteProperty(window, name)
+})
+
+const PAGES = new Map(GUIDE_PAGES.map((page) => [page.id, page.title]))
+const GROUPS: [string, string][] = [
+  ['General', 'general'], ['Inbox', 'inbox'], ['Google Drive', 'google-drive'], ['Opening files', 'opening-files'],
+  ['Macs', 'macs'], ['Agents', 'agents'], ['Updates', 'updates'],
+]
+
+function seed() {
+  db = freshDb()
+  insertItem(db, { project: 'garden', agent: 'claude', stream: 'main', kind: 'question', title: 'Water it?', detail: 'One ask.' })
+  return db
+}
+
+const tab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('#setup .settings-nav [role="tab"]')].find((t) => t.textContent === label)!
+const sheet = () => document.getElementById('guideSheet') as HTMLElement
+const sheetTitle = () => document.getElementById('guideSheetTitle')!.textContent
+const question = () => document.querySelector<HTMLButtonElement>('#setup .settings-head button')!
+const settingsShown = () => !document.getElementById('setup')!.hidden
+
+async function openSettings() {
+  click(document.getElementById('gear'))
+  await settle()
+}
+
+describe('the ? on a Settings group', () => {
+  it('every Settings group has a ? that opens its page', async () => {
+    await bootApp(seed())
+    await openSettings()
+    expect(sheet().hidden).toBe(true)
+    for (const [label, page] of GROUPS) {
+      click(tab(label))
+      expect(document.querySelector('#setup .settings-heading')?.textContent).toBe(label)
+      expect(question().getAttribute('aria-label')).toBe(`Guide: ${label}`)
+      click(question())
+      expect({ label, shown: !sheet().hidden, title: sheetTitle() }).toEqual({ label, shown: true, title: PAGES.get(page) })
+      click(document.querySelector('.guide-close'))
+      expect(sheet().hidden).toBe(true)
+    }
+  })
+
+  it('draws the page: the summary as the lead, its sections, and a way to the list of guides', async () => {
+    await bootApp(seed())
+    await openSettings()
+    click(tab('Agents'))
+    click(question())
+    const page = GUIDE_PAGES.find((candidate) => candidate.id === 'agents')!
+    expect(document.querySelector('.guide-lead')?.textContent).toBe(page.summary)
+    expect(document.querySelectorAll('#guideSheet .guide-body h3').length).toBeGreaterThan(2)
+    expect(document.querySelectorAll('#guideSheet .guide-body ol').length).toBeGreaterThan(0)
+    const all = [...document.querySelectorAll<HTMLButtonElement>('#guideSheet .guide-body button')].find((b) => b.textContent === 'All guides')!
+    click(all)
+    expect(sheetTitle()).toBe('Agent Inbox Guide')
+    const links = [...document.querySelectorAll<HTMLButtonElement>('#guideSheet .guide-contents button')]
+    expect(links.map((b) => b.dataset.guide)).toEqual(GUIDE_PAGES.map((candidate) => candidate.id))
+    click(links[1])
+    expect(sheetTitle()).toBe(PAGES.get('general'))
+  })
+
+  it('× closes the sheet and gives the keyboard back to the ?', async () => {
+    await bootApp(seed())
+    await openSettings()
+    click(question())
+    expect(document.activeElement).toBe(document.getElementById('guideSheetTitle'))
+    click(document.querySelector('.guide-close'))
+    expect(sheet().hidden).toBe(true)
+    expect(document.activeElement).toBe(question())
+  })
+
+  it('Escape in the sheet closes only the sheet', async () => {
+    await bootApp(seed())
+    await openSettings()
+    click(question())
+    const step = document.querySelector<HTMLElement>('#guideSheet .guide-body li')!
+    step.tabIndex = -1
+    step.focus()
+    expect(document.activeElement).toBe(step)
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    step.dispatchEvent(event)
+    expect(sheet().hidden).toBe(true)
+    expect(settingsShown()).toBe(true)
+    expect(document.activeElement).toBe(question())
+    // with the sheet closed, Escape closes Settings as before
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await settle()
+    expect(settingsShown()).toBe(false)
+  })
+
+  it('opens a guide link inside a page without losing where the keyboard goes back to', async () => {
+    await bootApp(seed())
+    await openSettings()
+    click(tab('Macs'))
+    click(question())
+    const inner = document.querySelector<HTMLButtonElement>('#guideSheet .guide-body button[data-guide]')!
+    const target = inner.dataset.guide!
+    click(inner)
+    expect(sheetTitle()).toBe(PAGES.get(target))
+    click(document.querySelector('.guide-close'))
+    expect(document.activeElement).toBe(question())
+  })
+
+  it('the sheet survives the poll and a Drive redraw, with its page and scroll position', async () => {
+    const listeners = new Set<() => void>()
+    const hub = { id: '0123abcd', label: 'studio', origin: 'https://studio.example.ts.net', machine: 'studio', state: 'online', reason: null }
+    let current: { available: boolean; keychain: boolean; hub: typeof hub | null; problem: null; showing: null } = { available: true, keychain: true, hub: null, problem: null, showing: null }
+    Object.defineProperty(window, 'agentInboxConnect', {
+      configurable: true,
+      value: {
+        view: vi.fn(async () => current),
+        connect: vi.fn(async () => ({ ok: false, reason: 'failed' })),
+        forget: vi.fn(async () => ({ ok: true })),
+        setDeskCommand: vi.fn(async () => ({ ok: false, reason: 'cancelled' })),
+        show: vi.fn(async () => ({ ok: true, showing: null })),
+        onChange: (callback: () => void) => { listeners.add(callback); return () => listeners.delete(callback) },
+      },
+    })
+    await bootApp(seed())
+    await openSettings()
+    click(tab('Agents'))
+    click(question())
+    const title = sheetTitle()
+    sheet().scrollTop = 120
+    await pollTick()
+    await pollTick()
+    expect(sheetTitle()).toBe(title)
+    expect(sheet().hidden).toBe(false)
+    expect(sheet().scrollTop).toBe(120)
+    // the Drive group draws again for a connection that changed
+    current = { ...current, hub }
+    for (const listener of [...listeners]) listener()
+    await settle()
+    expect(sheetTitle()).toBe(title)
+    expect(sheet().hidden).toBe(false)
+    expect(sheet().scrollTop).toBe(120)
+    expect(document.activeElement?.closest('#guideSheet')).not.toBeNull()
+  })
+})
+
+describe('the other Mac’s page and a guest’s page', () => {
+  const requests: string[] = []
+
+  it('the other Mac’s page has the ? on its three groups, and no page is fetched', async () => {
+    Object.defineProperty(window, 'agentInboxDesk', {
+      configurable: true,
+      value: {
+        available: vi.fn(async () => ({ open: false })),
+        connection: vi.fn(async () => ({ mode: 'hub', label: 'studio', state: 'online', version: '3.3.1' })),
+        onConnection: vi.fn(() => () => {}),
+        retry: vi.fn(async () => ({ ok: false })),
+      },
+    })
+    requests.length = 0
+    await bootApp(seed(), { interceptFetch: async (input, _init, next) => { requests.push(String(input)); return await next() } })
+    await openSettings()
+    const before = requests.length
+    for (const [label, page] of GROUPS.slice(0, 3)) {
+      click(tab(label))
+      click(question())
+      expect({ label, title: sheetTitle() }).toEqual({ label, title: PAGES.get(page) })
+    }
+    expect(requests.slice(before).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+
+  it('a guest’s page has the ? on General and Inbox', async () => {
+    const d = seed()
+    const home = scratchDir('guide-sheet-guest-')
+    const viewer = createViewer(d, { agentHome: home, scope: ['garden'], guestOf: () => ({ login: 'friend@example.com', name: null, projects: ['garden'], agents: [] }) })
+    Object.defineProperty(window, 'agentInboxDesk', {
+      configurable: true,
+      value: {
+        available: vi.fn(async () => ({ open: false })),
+        connection: vi.fn(async () => ({ mode: 'hub', label: 'studio', state: 'online', version: '3.3.1' })),
+        onConnection: vi.fn(() => () => {}),
+        retry: vi.fn(async () => ({ ok: false })),
+      },
+    })
+    requests.length = 0
+    await bootApp(d, { interceptFetch: async (input, init) => { requests.push(String(input)); return await viewer.request(String(input), init) } })
+    await openSettings()
+    expect(document.documentElement.hasAttribute('data-guest')).toBe(true)
+    const labels = [...document.querySelectorAll('#setup .settings-nav [role="tab"]')].map((t) => t.textContent)
+    expect(labels).toEqual(['General', 'Inbox'])
+    const before = requests.length
+    for (const [label, page] of GROUPS.slice(0, 2)) {
+      click(tab(label))
+      click(question())
+      expect({ label, title: sheetTitle() }).toEqual({ label, title: PAGES.get(page) })
+    }
+    expect(requests.slice(before).filter((url) => url.startsWith('/api/'))).toEqual([])
+  })
+})

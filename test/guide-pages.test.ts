@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GUIDE_ORDER, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
+import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
 
 const root = resolve(process.cwd())
 const guideDir = join(root, 'docs', 'guide')
@@ -32,7 +32,8 @@ const GOOD = [
 const swap = (from: string, to: string) => GOOD.replace(from, to)
 
 function drawnSources(): string[] {
-  const files = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js')).map((name) => join(root, 'public', name))
+  // not the generated pages themselves: they hold every label in quotes and would vouch for themselves
+  const files = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
   files.push(join(root, 'public', 'index.html'), join(root, 'electron', 'help-menu.cjs'))
   return files.filter((file) => existsSync(file)).map((file) => readFileSync(file, 'utf8'))
 }
@@ -118,5 +119,20 @@ describe('guide pages', () => {
 
   it('guideLabels lists the text of every bold span', () => {
     expect(guideLabels('Press **Check now** or **Cancel**, not *this*.')).toEqual(['Check now', 'Cancel'])
+  })
+
+  it('public/guide-pages.js is what the generator writes', () => {
+    expect(readFileSync(join(root, 'public', 'guide-pages.js'), 'utf8')).toBe(buildGuideModule(guideDir))
+  })
+
+  it('the generated module lists every page in order with its title and one-sentence summary', async () => {
+    const { GUIDE_PAGES } = await import('../public/guide-pages.js')
+    expect(GUIDE_PAGES.map((page: { id: string }) => page.id)).toEqual([...GUIDE_ORDER])
+    expect(Object.isFrozen(GUIDE_PAGES)).toBe(true)
+    for (const page of GUIDE_PAGES as { id: string; title: string; summary: string; markdown: string }[]) {
+      expect(page.markdown).toBe(read(page.id))
+      expect(page.markdown.startsWith(`# ${page.title}\n`)).toBe(true)
+      expect(page.markdown).toContain(`\n\n${page.summary}\n\n## `)
+    }
   })
 })

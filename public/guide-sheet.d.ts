@@ -1,0 +1,25 @@
+// Types for public/guide-sheet.js: the guide's side sheet and the buttons that open it.
+import type { GuidePage } from './guide-pages.js'
+
+export interface GuideView {
+  title: string
+  lead: string
+  body: Node
+}
+
+export interface GuideSheet {
+  /** Shows a page; false for a page that does not exist. `from` is what gets the keyboard back on close. */
+  open(id: string, from?: Element): boolean
+  /** Shows the list of every page. */
+  contents(from?: Element): void
+  /** Shows any other view in the sheet, such as Logs. */
+  showView(view: GuideView, from?: Element): void
+  close(): void
+}
+
+/** The ? beside a heading, labelled "Guide: <groupLabel>". */
+export function guideButton(documentRef: Document, pageId: string, groupLabel: string): HTMLButtonElement
+/** A link-style button that opens a page; its text is "Guide" unless given. */
+export function guideLink(documentRef: Document, pageId: string, text?: string): HTMLButtonElement
+/** Wires #guideSheet: its ×, Escape, and one click listener for every [data-guide] element. */
+export function installGuideSheet(opts: { documentRef?: Document; pages: readonly GuidePage[] }): GuideSheet

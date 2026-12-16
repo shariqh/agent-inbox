@@ -226,9 +226,12 @@ describe('runInboxTool', () => {
     it('board_get with a title: the plan and its rows', () => {
       seed()
       const board = run(null, 'board_get', { title: 'beds' }).result as { rows: Array<Record<string, unknown>> }
-      expect(keys(board)).toEqual(BEFORE['board_get plan'])
-      expect(keys(board.rows.find((r) => r.label === 'dig')!)).toEqual(BEFORE['board_get row (annotated, handled)'])
-      expect(keys(board.rows.find((r) => r.label === 'rake')!)).toEqual(BEFORE['board_get row (plain)'])
+      // a titled read leaves out what is empty; every other key is the one the owner's agents had
+      const without = (list: string[] | undefined, empty: string[]) => list!.filter((k) => !empty.includes(k))
+      const unsetRow = ['next_after', 'options', 'outcome', 'outcome_at', 'pinned_at', 'snoozed_until', 'watch_stopped_at', 'watch_stopped_until', 'annotation_seen_at', 'annotation_seen_by', 'handled_seen_at', 'handled_seen_by']
+      expect(keys(board)).toEqual(without(BEFORE['board_get plan'], ['repo', 'issue_ref', 'head_repo']))
+      expect(keys(board.rows.find((r) => r.label === 'dig')!)).toEqual(without(BEFORE['board_get row (annotated, handled)'], unsetRow))
+      expect(keys(board.rows.find((r) => r.label === 'rake')!)).toEqual(without(BEFORE['board_get row (plain)'], [...unsetRow, 'action_owner', 'annotated_at', 'annotation', 'annotation_kind', 'handled_at', 'impact', 'next_step', 'note']))
     })
 
     it('board_get with no title: the summary', () => {

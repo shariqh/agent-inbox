@@ -44,7 +44,6 @@ const UNREAD: Record<string, string> = {
   item_reply_intents: "replyItem's replay ledger (#322)",
   joined_projects: "the friend's Mac's joins to another Mac's shared project (PR 3): the stdio server and Electron main read them fresh, no page does",
   launch_asks: "which launch filed each @sessions approval (#412 step 3): its driver and Electron main read it, never a page",
-  people: "who is who in a shared project, and the owner's name: no snapshot reads it yet",
   shared_copies: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_links: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
   shared_location: 'the shared location: its routes are built fresh per read with an ETag; no conditional snapshot reads them',
@@ -91,6 +90,7 @@ const REVIEWED_COLUMNS: Record<string, string[]> = {
 // Writes to their table move their version and rebuild no body, which the write cases pin.
 const AWAITING_ROUTE: Record<string, string> = {
   requests: '#612: GET /api/requests, the snapshot built from this domain, arrives with the viewer in PR 4',
+  people: "#755: no route snapshot reads who is who; guestScope (src/shared-calls.ts) keeps a guest's scope until it moves",
 }
 
 const REPO = 'shariqh/agent-inbox'

@@ -32,7 +32,9 @@
 // or opencode.jsonc, never .opencode/, which opencode loads only when started
 // there), `state` whether it holds an agent-inbox entry,
 // `set` and `remove` edit `mcp.servers.agent-inbox` from jsonc-parser's syntax
-// tree, so comments and every other key stay as they were, and publish the file
+// tree, so comments and every other key stay as they were (#718: `instructions`
+// lists the file of Agent Inbox's rules, and only that one entry is added or
+// dropped), and publish the file
 // whole through a temporary file beside it only if it is unchanged since it was
 // read (one rename, owner, group and mode kept, a new file 0600). install-agents.sh
 // runs them as the last step of its transaction, whose commit they are; it never undoes them.
@@ -256,6 +258,7 @@ export function opencodeLauncherPaths(launcher) {
 // ── the write side (#707) ───────────────────────────────────────────────
 
 export const OPENCODE_SERVER = 'agent-inbox'
+const INSTRUCTIONS = 'instructions'
 const SCHEMA_URL = 'https://opencode.ai/config.json'
 const MAX_BYTES = 64 * 1024 * 1024
 
@@ -311,7 +314,7 @@ function duplicateOnPath(text) {
   const twice = (node, key) => node?.type === 'object' && node.children.filter((property) => property.children[0].value === key).length > 1
   const mcp = root?.type === 'object' ? propertyOf(root, 'mcp')?.children[1] : undefined
   const servers = mcp?.type === 'object' ? propertyOf(mcp, 'servers')?.children[1] : undefined
-  return [[root, 'mcp'], [mcp, 'servers'], [mcp, OPENCODE_SERVER], [servers, OPENCODE_SERVER]].find(([node, key]) => twice(node, key))?.[1] ?? null
+  return [[root, 'mcp'], [root, INSTRUCTIONS], [mcp, 'servers'], [mcp, OPENCODE_SERVER], [servers, OPENCODE_SERVER]].find(([node, key]) => twice(node, key))?.[1] ?? null
 }
 
 // The JSONC value of `text`, which must be an object, or a Refusal about `file`.
@@ -423,8 +426,8 @@ function pruned(config) {
 const lineStart = (body, at) => body.lastIndexOf('\n', at - 1) + 1
 const lineIndent = (body, at) => /^[ \t]*/.exec(body.slice(lineStart(body, at)))[0]
 const firstOnLine = (body, at) => body.slice(lineStart(body, at), at).trim() === ''
-// A property node runs on to the comma or brace after it; its value ends where the property does.
-const valueEnd = (property) => property.children[1].offset + property.children[1].length
+// A property node runs on to the comma or brace after it; its value ends where the property does. An array item is its own value.
+const valueEnd = (node) => (node.type === 'property' ? node.children[1].offset + node.children[1].length : node.offset + node.length)
 const propertyOf = (object, key) => object.children.find((property) => property.children[0].value === key)
 
 // The end of a comment that starts after `from` (blanks only between) and ends on the same line, else `from`.
@@ -489,7 +492,7 @@ function insertEdits(body, object, key, value, style) {
   return [{ offset: afterLineComment(body, comma + 1), length: 0, content: `${style.eol}${child}${property},` }]
 }
 
-// The edits that remove `property` from `object`: the property itself, from the line break before
+// The edits that remove `property` from `object` (or an item from an array): the property itself, from the line break before
 // it when it starts its line, and one comma on its own (its own after it, else the one before it).
 // Comments around it stay where they are.
 function removeEdits(body, object, property) {
@@ -568,6 +571,112 @@ function checkShape(file, config) {
   }
 }
 
+// ── the instructions entry (#718) ───────────────────────────────────────
+// opencode loads each file its `instructions` list names after AGENTS.md, and the
+// lists of every config it reads add up. `instruction` is {path, add}: the one
+// item this adds (once) or drops (every copy), leaving every other item, comment
+// and key as it was; a list the drop leaves empty goes with it.
+
+function instructionList(file, config) {
+  const list = config[INSTRUCTIONS]
+  if (list !== undefined && !Array.isArray(list)) throw new Refusal(`${file} has an instructions that is not a list`)
+  return list ?? []
+}
+
+/** Does the config file at `file` list `path` under `instructions`? A missing file lists nothing. */
+export function opencodeInstructionListed(file, path) {
+  const seen = inspect(file)
+  if (seen.missing) return false
+  if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
+  return instructionList(file, parseObject(file, seen.text)).includes(path)
+}
+
+// The edits that add `value` as the last item of `array`: on a line of its own when the last item has one.
+function appendEdits(body, array, value, style) {
+  const item = JSON.stringify(value)
+  const last = array.children.at(-1)
+  const close = array.offset + array.length - 1
+  if (last === undefined) {
+    const inner = body.slice(array.offset + 1, close)
+    if (inner.trim() !== '') return [{ offset: close, length: 0, content: `${style.eol}${lineIndent(body, array.offset)}${style.unit}${item}${style.eol}${lineIndent(body, array.offset)}` }]
+    return [{ offset: array.offset + 1, length: inner.length, content: item }]
+  }
+  const end = valueEnd(last)
+  const gap = firstOnLine(body, last.offset) ? `${style.eol}${lineIndent(body, last.offset)}` : ' '
+  const comma = commaAfter(body, end)
+  if (comma < 0) {
+    return [
+      { offset: end, length: 0, content: ',' },
+      { offset: afterLineComment(body, end), length: 0, content: `${gap}${item}` },
+    ]
+  }
+  return [{ offset: afterLineComment(body, comma + 1), length: 0, content: `${gap}${item},` }]
+}
+
+// The edits that remove `item` from `array`. An item sharing its line with the one before or after it
+// goes with the comma and blanks between them, so a list on one line reads as it did before the append.
+function removeItemEdits(body, array, item) {
+  if (firstOnLine(body, item.offset)) return removeEdits(body, array, item)
+  const at = array.children.indexOf(item)
+  const [previous, next] = [array.children[at - 1], array.children[at + 1]]
+  const plain = (from, to) => !/\/[/*]|\n/.test(body.slice(from, to))
+  if (next !== undefined && plain(valueEnd(item), next.offset)) return [{ offset: item.offset, length: next.offset - item.offset, content: '' }]
+  if (next === undefined && previous !== undefined && plain(valueEnd(previous), item.offset)) {
+    return [{ offset: valueEnd(previous), length: valueEnd(item) - valueEnd(previous), content: '' }]
+  }
+  return removeEdits(body, array, item)
+}
+
+// `text` with `instruction` applied, or `text` itself when the list already says so.
+function editInstructions(file, text, instruction) {
+  const jsonc = loadParser()
+  if (jsonc === null) throw new Refusal(`${file} ${PARSER_MISSING}`)
+  const config = parseObject(file, text)
+  const list = instructionList(file, config)
+  const { path, add } = instruction
+  if (add === list.includes(path)) return text
+  const stuck = () => new Refusal(`${file} could not be edited without changing something else; edit it by hand`)
+  const bom = text.charCodeAt(0) === 0xfeff ? '\ufeff' : ''
+  let body = bom === '' ? text : text.slice(1)
+  const tree = () => {
+    const errors = []
+    const root = jsonc.parseTree(body, errors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true })
+    if (errors.length > 0 || root?.type !== 'object') throw stuck()
+    return root
+  }
+  const first = tree().children[0]
+  const indent = first !== undefined && firstOnLine(body, first.offset) ? lineIndent(body, first.offset) : ''
+  const style = { unit: indent === '' ? '  ' : indent, eol: body.includes('\r\n') ? '\r\n' : '\n' }
+  const expected = structuredClone(config)
+  if (add) {
+    expected[INSTRUCTIONS] = [...list, path]
+    const array = propertyOf(tree(), INSTRUCTIONS)?.children[1]
+    body = applyEdits(body, array === undefined ? insertEdits(body, tree(), INSTRUCTIONS, [path], style) : appendEdits(body, array, path, style))
+  } else {
+    expected[INSTRUCTIONS] = list.filter((item) => item !== path)
+    for (;;) {
+      const array = propertyOf(tree(), INSTRUCTIONS).children[1]
+      const item = array.children.find((node) => node.type === 'string' && node.value === path)
+      if (item === undefined) break
+      body = applyEdits(body, removeItemEdits(body, array, item))
+    }
+    const root = tree()
+    const property = propertyOf(root, INSTRUCTIONS)
+    const array = property.children[1]
+    if (array.children.length === 0 && body.slice(array.offset + 1, array.offset + array.length - 1).trim() === '') {
+      body = applyEdits(body, removeEdits(body, root, property))
+    }
+  }
+  const dropEmpty = (value) => {
+    const copy = structuredClone(value)
+    if (Array.isArray(copy[INSTRUCTIONS]) && copy[INSTRUCTIONS].length === 0) delete copy[INSTRUCTIONS]
+    return copy
+  }
+  const result = parseJsonc(body)
+  if (!result.ok || !isDeepStrictEqual(dropEmpty(result.value), dropEmpty(expected))) throw stuck()
+  return `${bom}${body}`
+}
+
 // Publishes `text` at `file`, read as `seen`: a temporary file beside it, staged 0600 and given the
 // original's owner, group and mode, renamed over it only if it is still exactly what was read, or
 // linked in where there was none and still is none.
@@ -631,7 +740,7 @@ function checkExpected(file, seen, expected) {
  * creating a plain file with `$schema` (mode 0600) when there is none. Returns
  * whether the file changed.
  */
-export function setOpencodeServer(file, value, expected) {
+export function setOpencodeServer(file, value, expected, instruction) {
   const seen = inspect(file)
   if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
   checkExpected(file, seen, expected)
@@ -641,14 +750,19 @@ export function setOpencodeServer(file, value, expected) {
   const config = blank ? {} : parseObject(file, text)
   if (definition(config).legacy) refuseLegacy(file)
   checkShape(file, config)
-  const next = editText(file, blank ? '{}\n' : text, value, config)
+  if (instruction !== undefined) instructionList(file, config)
+  let next = editText(file, blank ? '{}\n' : text, value, config)
+  if (instruction !== undefined) next = editInstructions(file, next, instruction)
   if (!created && next === text) return false
   writeAtomic(file, next, seen)
   return true
 }
 
-/** Removes mcp.servers.agent-inbox from the config file at `file`, and the `servers` and `mcp` that leaves empty; never deletes the file. Returns whether it changed. */
-export function removeOpencodeServer(file, expected) {
+/**
+ * Removes mcp.servers.agent-inbox from the config file at `file`, and the `servers` and `mcp` that leaves empty, and
+ * applies `instruction` when given; never deletes the file. Returns whether it changed.
+ */
+export function removeOpencodeServer(file, expected, instruction) {
   const seen = inspect(file)
   checkExpected(file, seen, expected)
   if (seen.missing) return false
@@ -656,19 +770,38 @@ export function removeOpencodeServer(file, expected) {
   const config = parseObject(file, seen.text)
   const defined = definition(config)
   if (defined.legacy) refuseLegacy(file)
-  if (!defined.current) return false
-  writeAtomic(file, editText(file, seen.text, undefined, config), seen)
+  if (instruction !== undefined) instructionList(file, config)
+  let next = defined.current ? editText(file, seen.text, undefined, config) : seen.text
+  if (instruction !== undefined) next = editInstructions(file, next, instruction)
+  if (next === seen.text) return false
+  writeAtomic(file, next, seen)
+  return true
+}
+
+/** Applies `instruction` alone to the config file at `file`, creating a plain file with `$schema` for an add when there is none. Returns whether it changed. */
+export function editOpencodeInstructions(file, instruction, expected) {
+  const seen = inspect(file)
+  if (seen.problem !== undefined) throw new Refusal(`${file} ${seen.problem}`)
+  checkExpected(file, seen, expected)
+  if (seen.missing && !instruction.add) return false
+  const created = seen.missing === true
+  const text = created ? `{\n  "$schema": "${SCHEMA_URL}"\n}\n` : seen.text
+  const blank = !created && text.trim() === ''
+  if (!blank) parseObject(file, text)
+  const next = editInstructions(file, blank ? '{}\n' : text, instruction)
+  if (!created && (next === text || (blank && next === '{}\n'))) return false
+  writeAtomic(file, next, seen)
   return true
 }
 
 const STATE_PRESENT = 10
-const USAGE = 'usage: opencode-config.mjs <locate --home|state --file [--removal]|set --file --node --entry [--expect-absent|--expect <snapshot>]|remove --file [--expect <snapshot>]|show --node --entry>'
+const USAGE = 'usage: opencode-config.mjs <locate --home|state --file [--removal]|listed --file --path|set --file --node --entry [--add-instruction <path>|--drop-instruction <path>] [--expect-absent|--expect <snapshot>]|remove --file [--drop-instruction <path>] [--expect <snapshot>]|instructions --file (--add-instruction <path>|--drop-instruction <path>) [--expect-absent|--expect <snapshot>]|show --node --entry>'
 
 function runCommand(argv, env) {
   const [command, ...rest] = argv
   let values
   try {
-    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, expect: { type: 'string' }, 'expect-absent': { type: 'boolean' }, removal: { type: 'boolean' } } }).values
+    values = parseArgs({ args: rest, options: { file: { type: 'string' }, home: { type: 'string' }, node: { type: 'string' }, entry: { type: 'string' }, expect: { type: 'string' }, 'expect-absent': { type: 'boolean' }, removal: { type: 'boolean' }, path: { type: 'string' }, 'add-instruction': { type: 'string' }, 'drop-instruction': { type: 'string' } } }).values
   } catch {
     throw new TypeError(USAGE)
   }
@@ -677,17 +810,27 @@ function runCommand(argv, env) {
     return values[name]
   }
   const expected = values['expect-absent'] ? { absent: true } : values.expect === undefined ? undefined : { snapshot: values.expect }
+  const [add, drop] = [values['add-instruction'], values['drop-instruction']]
+  if ([add, drop].some((path) => path !== undefined && path === '') || (add !== undefined && drop !== undefined)) throw new TypeError(USAGE)
+  const instruction = add !== undefined ? { path: add, add: true } : drop !== undefined ? { path: drop, add: false } : undefined
   switch (command) {
     case 'locate':
       process.stdout.write(`${opencodeWriteTarget(need('home'), env).file}\n`)
       return 0
     case 'state':
       return opencodeServerState(need('file'), values.removal === true) === 'present' ? STATE_PRESENT : 0
+    case 'listed':
+      return opencodeInstructionListed(need('file'), need('path')) ? STATE_PRESENT : 0
     case 'set':
-      setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')), expected)
+      setOpencodeServer(need('file'), opencodeEntry(need('node'), need('entry')), expected, instruction)
       return 0
     case 'remove':
-      removeOpencodeServer(need('file'), expected)
+      if (instruction?.add) throw new TypeError(USAGE)
+      removeOpencodeServer(need('file'), expected, instruction)
+      return 0
+    case 'instructions':
+      if (instruction === undefined) throw new TypeError(USAGE)
+      editOpencodeInstructions(need('file'), instruction, expected)
       return 0
     case 'show':
       process.stdout.write(`${JSON.stringify({ mcp: { servers: { [OPENCODE_SERVER]: opencodeEntry(need('node'), need('entry')) } } }, null, 2)}\n`)
@@ -705,7 +848,7 @@ function isMain() {
   }
 }
 
-// Exit 0 done (state: absent), 10 present (state only), 1 refused (one fixed-word line on stderr), 2 usage.
+// Exit 0 done (state, listed: absent), 10 present (state, listed only), 1 refused (one fixed-word line on stderr), 2 usage.
 if (isMain()) {
   try {
     process.exitCode = runCommand(process.argv.slice(2), process.env)

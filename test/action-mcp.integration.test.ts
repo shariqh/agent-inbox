@@ -126,11 +126,10 @@ describe('MCP action lifecycle contract', () => {
     const pending = (await call(client, 'pending', {})).body
     expect(pending.rows[0]).toMatchObject({
       annotation_kind: 'clarify',
-      action_owner: 'decision',
-      impact: 'Required before outreach starts.',
       action_version: 1,
       revision: 2,
     })
+    expect(pending.rows[0]).not.toHaveProperty('impact')
 
     const advanced = await call(client, 'board_advance', {
       title: 'Launch',
@@ -143,7 +142,7 @@ describe('MCP action lifecycle contract', () => {
       impact: 'Starts the design-partner evidence loop.',
       next_after: 'Review replies and schedule interviews.',
     })
-    expect(advanced.body).toEqual({ ok: true, action_version: 2, revision: 3 })
+    expect(advanced.body).toEqual({ ok: true, action_version: 2, revision: 3, board_version: 3 })
     const advancedBoard = getBoard(openDb(dbPath), board.project, 'Launch')!
     const next = advancedBoard.rows[0]!
     expect(next).toMatchObject({

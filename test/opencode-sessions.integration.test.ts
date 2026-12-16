@@ -105,7 +105,7 @@ describe('one Agent Inbox session per opencode session (#705)', () => {
     const { db, call } = await connect('opencode')
     const opened = await call('request', { action: 'open', title: 'Port the importer' }, 'ses_A')
     expect(opened.ok).toBe(true)
-    expect((await call('pending', {}, 'ses_B')).requests).toEqual([])
+    expect(await call('pending', {}, 'ses_B')).not.toHaveProperty('requests')
     expect((await call('pending', {}, 'ses_A')).requests.map((r: { id: string }) => r.id)).toEqual([opened.request.id])
     // another session's request reads not_found
     expect(await call('request', { action: 'update', id: opened.request.id, note: 'halfway' }, 'ses_B')).toMatchObject({ ok: false, reason: 'not_found' })
@@ -181,7 +181,7 @@ describe('one Agent Inbox session per opencode session (#705)', () => {
     expect(await call('status', { done: true })).not.toHaveProperty('message_watch')
     expect(await call('ack_message', { id: '00000000-0000-4000-8000-0000000705b1', outcome: 'Done.' })).toEqual({ ok: false, reason: 'not_found' })
     expect(await call('request', { action: 'open', title: 'Shared work' })).toMatchObject({ ok: false, reason: 'no_session' })
-    expect(polled.requests).toEqual([])
+    expect(polled).not.toHaveProperty('requests')
   })
 
   // #705 review: past 256 sessions a valid id used to fall back to the process session,
@@ -208,7 +208,7 @@ describe('one Agent Inbox session per opencode session (#705)', () => {
     expect(mine!.session).not.toBe(theirs!.session)
     expect(listActivity(db).filter((r) => r.host_session === undefined)).toEqual([])
     const opened = await call('request', { action: 'open', title: 'Only 257 sees this' }, 'ses_256')
-    expect((await call('pending', {}, 'ses_257')).requests).toEqual([])
+    expect(await call('pending', {}, 'ses_257')).not.toHaveProperty('requests')
     expect((await call('pending', {}, 'ses_256')).messages.map((m: { id: string }) => m.id)).toEqual([id])
     expect((await call('pending', {}, 'ses_256')).requests.map((r: { id: string }) => r.id)).toEqual([opened.request.id])
     // the two hold different message-watch leases

@@ -627,7 +627,7 @@ describe('mcp round-trip', () => {
       ])
       expect((await call('pending', {})).rows).toHaveLength(0)
       const pending = await call('pending', { project: 'original-project' })
-      expect(pending.rows).toEqual([expect.objectContaining({ row_id: row.id, handled_at: expect.any(String) })])
+      expect(pending.rows).toEqual([expect.objectContaining({ label: row.label, handled_at: expect.any(String) })])
       expect((await call('whoami', {})).project).toBe('different-project')
       await call('register', { project: board.project })
       await call('board_row', {
@@ -717,9 +717,12 @@ describe('mcp round-trip', () => {
     const p1 = await c1.callTool({ name: 'pending', arguments: {} })
     const items1 = JSON.parse((p1.content as Array<{ text: string }>)[0]!.text).items
     expect(items1).toHaveLength(1)
-    expect(items1[0].reply).toBeNull()
-    expect(items1[0].options[0].label).toBe('flags')
-    expect(items1[0].context).toMatch(/checkout revamp/)
+    expect(items1[0]).toEqual({ id, kind: 'question', title: 'flags or branch?' })
+    // the whole card is one targeted read away
+    const whole = JSON.parse(((await c1.callTool({ name: 'pending', arguments: { item_id: id } })).content as Array<{ text: string }>)[0]!.text).items[0]
+    expect(whole.reply).toBeNull()
+    expect(whole.options[0].label).toBe('flags')
+    expect(whole.context).toMatch(/checkout revamp/)
 
     // human answers (viewer path)
     const reply = 'Use flags:\n\n1. Canary at 10%\n2. Watch errors\n3. Continue'
@@ -1113,8 +1116,7 @@ describe('mcp round-trip', () => {
     const again = (await call(c1, 'pending', {})).rows
     expect(again).toHaveLength(1)
     expect(again[0].annotation).toBe(annotation)
-    expect(again[0].annotation_seen_at).toBe(row.annotation_seen_at)
-    expect(again[0].annotation_seen_by).toBe('claude-code')
+    expect(again[0]).not.toHaveProperty('annotation_seen_at')
 
     // the status flip IS the acknowledgement, and it is the only thing that stops it
     const activeBoard = getBoard(openDb(dbPath), project, 'rollout')!
@@ -1276,7 +1278,7 @@ describe('mcp round-trip', () => {
   // #37 made a blocked annotated row re-ship on EVERY poll — with its whole
   // context each time. The human's words must keep coming back; the agent's own
   // backstory must not.
-  it('pending hands each context over once per process, then only its size (#42)', async () => {
+  it('the lean poll hands no context and records none; a full read hands it, then item reads only its size (#42)', async () => {
     const dbPath = join(scratchDir('mcp-once-'), 'inbox.db')
     const t = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
     const c1 = new Client({ name: 'claude-code', version: '1.0.0' }); await c1.connect(t)
@@ -1290,20 +1292,22 @@ describe('mcp round-trip', () => {
     const project = listBoards(openDb(dbPath))[0]!.project
     annotateBoardRow(openDb(dbPath), getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!.id, 'merge it')
 
-    const first = await call('pending', {})
-    expect(first.rows[0].context).toBe(ROW_CTX)
-    expect(first.items[0].context).toBe(ITEM_CTX)
-
-    // …and every poll after it: the human's annotation still, the backstory never
+    // every lean poll: the human's annotation, never the backstory or its size
     for (const _ of [1, 2, 3]) {
-      const again = await call('pending', {})
-      expect(again.rows[0].annotation).toBe('merge it')     // #37 at-least-once, untouched
-      expect(again.rows[0].note).toBeDefined()
-      expect(again.rows[0].context).toBeUndefined()
-      expect(again.rows[0].context_chars).toBe(ROW_CTX.length)
-      expect(again.items[0].context).toBeUndefined()
-      expect(again.items[0].context_chars).toBe(ITEM_CTX.length)
+      const lean = await call('pending', {})
+      expect(lean.rows[0].annotation).toBe('merge it')     // #37 at-least-once, untouched
+      expect(lean.rows[0].note).toBeDefined()
+      expect(lean.rows[0]).not.toHaveProperty('context')
+      expect(lean.rows[0]).not.toHaveProperty('context_chars')
+      expect(lean.items[0]).not.toHaveProperty('context')
+      expect(lean.items[0]).not.toHaveProperty('context_chars')
     }
+
+    // none of them handed the context over, so the first item read still carries it, and the next only its size
+    const itemId = (await call('pending', {})).items[0].id
+    expect((await call('pending', { item_id: itemId })).items[0].context).toBe(ITEM_CTX)
+    expect((await call('pending', { item_id: itemId })).items[0].context_chars).toBe(ITEM_CTX.length)
+    expect((await call('pending', { full: true })).rows[0].context).toBe(ROW_CTX)
 
     // delivery semantics are untouched: still blocked, still stamped once
     const row = getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!
@@ -1339,14 +1343,16 @@ describe('mcp round-trip', () => {
 
     // a subagent — same client NAME, different process — polls twice and drains its own first delivery
     const subagent = await conn()
-    expect((await call(subagent, 'pending', {})).rows[0].context).toBe(ROW_CTX)
-    expect((await call(subagent, 'pending', {})).rows[0].context).toBeUndefined()
+    expect((await call(subagent, 'pending', {})).rows[0]).not.toHaveProperty('context')
+    expect((await call(subagent, 'pending', {})).rows[0]).not.toHaveProperty('context')
+    expect((await call(subagent, 'pending', { full: true })).rows[0].context).toBe(ROW_CTX)
 
     // the manager has still never seen it, and the row is stamped delivered — it gets it anyway
     expect(getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!.annotation_seen_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     const managerRows = (await call(manager, 'pending', {})).rows
     expect(managerRows[0].annotation).toBe('merge it')
-    expect(managerRows[0].context).toBe(ROW_CTX)
+    expect(managerRows[0]).not.toHaveProperty('context')
+    expect((await call(manager, 'pending', { full: true })).rows[0].context).toBe(ROW_CTX)
 
     await manager.close()
     await subagent.close()
@@ -1358,7 +1364,7 @@ describe('mcp round-trip', () => {
   // and the agent gets the human's new note next poll with the backstory it was
   // never actually handed. Same trigger technique as F2 — a deterministic stand-in
   // for the human's hand, firing from inside the handler.
-  it('a row dropped mid-poll is not recorded as delivered — its context still ships next time (#42)', async () => {
+  it('a row dropped mid-poll is withheld, and its newer text arrives on the next poll (#42)', async () => {
     const dbPath = join(scratchDir('mcp-cas-'), 'inbox.db')
     const t = new StdioClientTransport({ command: 'npx', args: ['tsx', 'src/mcp-server.ts'], env: { ...process.env, AGENT_INBOX_DB: dbPath } })
     const c1 = new Client({ name: 'claude-code', version: '1.0.0' }); await c1.connect(t)
@@ -1388,10 +1394,9 @@ describe('mcp round-trip', () => {
     expect(dropped.map((r) => r.label)).toEqual(['first'])
 
     store.exec(`DROP TRIGGER human_changes_mind`)
-    const next = (await call('pending', {})).rows as Array<{ label: string; annotation: string; context?: string }>
-    const second = next.find((r) => r.label === 'second')!
-    expect(second.annotation).toBe('actually — do NOT merge')
-    expect(second.context, 'never delivered, so the context must still come with it').toBe(CTX)
+    const next = (await call('pending', {})).rows as Array<{ label: string; annotation: string }>
+    expect(next.find((r) => r.label === 'second')!.annotation).toBe('actually — do NOT merge')
+
     await c1.close()
   }, 20000)
 
@@ -1418,11 +1423,14 @@ describe('mcp round-trip', () => {
     const project = listBoards(openDb(dbPath))[0]!.project
     annotateBoardRow(openDb(dbPath), getBoard(openDb(dbPath), project, 'rollout')!.rows[0]!.id, 'merge it')
 
-    // whoever polled first drained both deliveries; the next caller sees only sizes
+    // lean polls hand over no context and record none
     await call('pending', {})
-    const drained = await call('pending', {})
-    expect(drained.rows[0].context).toBeUndefined()
-    expect(drained.items[0].context).toBeUndefined()
+    const lean = await call('pending', {})
+    expect(lean.rows[0]).not.toHaveProperty('context')
+    expect(lean.items[0]).not.toHaveProperty('context')
+    // whoever read the item first drained its delivery; the next caller sees only its size
+    await call('pending', { item_id: lean.items[0].id })
+    expect((await call('pending', { item_id: lean.items[0].id })).items[0].context).toBeUndefined()
 
     // …and can always get them back, as often as it needs to
     for (const _ of [1, 2]) {
@@ -1432,10 +1440,9 @@ describe('mcp round-trip', () => {
       expect(recovered.rows[0].annotation).toBe('merge it') // the human's words, as always
     }
 
-    // a full delivery is still a delivery — the ordinary poll stays cheap
-    const after = await call('pending', {})
-    expect(after.rows[0].context).toBeUndefined()
-    expect(after.rows[0].context_chars).toBe(ROW_CTX.length)
+    // a full delivery is still a delivery — the next item read stays cheap
+    const after = await call('pending', { item_id: lean.items[0].id })
+    expect(after.items[0].context).toBeUndefined()
     expect(after.items[0].context_chars).toBe(ITEM_CTX.length)
     await c1.close()
   }, 20000)
@@ -1531,7 +1538,7 @@ describe('mcp round-trip', () => {
     expect(delivered).toHaveLength(1)
     expect(delivered[0].label).toBe('Paddle account')
     expect(delivered[0].handled_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
-    expect(delivered[0].annotation, 'the human wrote no words — only the mark').toBeNull()
+    expect(delivered[0].annotation, 'the human wrote no words — only the mark').toBeUndefined()
 
     // …and it is stamped, so the human's card can stop saying "waiting for pickup"
     const row = getBoard(openDb(dbPath), project, 'wave 0')!.rows[0]!
@@ -1543,7 +1550,7 @@ describe('mcp round-trip', () => {
     // labelled as already delivered, until the status flip acknowledges it
     const again = (await call('pending', {})).rows
     expect(again).toHaveLength(1)
-    expect(again[0].handled_seen_at).toBe(row.handled_seen_at)
+    expect(again[0].handled_at).toBe(delivered[0].handled_at)
 
     const activeBoard = getBoard(openDb(dbPath), project, 'wave 0')!
     await call('board_row', {
@@ -1644,7 +1651,7 @@ describe('mcp round-trip', () => {
 
     const flagged = await call('flag', { kind: 'question', title: 'Which build?', ...QUESTION_SHAPE })
     await call('board_upsert', { title: 'wave 0', rows: [blockedRow('Upload'), blockedRow('Sign')] })
-    expect(await call('pending', {})).toMatchObject({ rows: [], items: [expect.objectContaining({ id: flagged.id, pinned_at: null })] })
+    expect(await call('pending', {})).toMatchObject({ rows: [], items: [{ id: flagged.id, kind: 'question', title: 'Which build?' }] })
 
     // the human pins both in the VIEWER — a different process
     const hub = openDb(dbPath)
@@ -1661,8 +1668,8 @@ describe('mcp round-trip', () => {
     expect(again.rows, 'a pin is not an acknowledgement').toEqual([expect.objectContaining({ label: 'Upload', pinned_at: first.rows[0].pinned_at })])
 
     const read = await call('board_get', { title: 'wave 0' })
-    expect(read.rows.map((r: { label: string; pinned_at: string | null }) => [r.label, r.pinned_at]))
-      .toEqual([['Upload', first.rows[0].pinned_at], ['Sign', null]])
+    expect(read.rows.map((r: { label: string; pinned_at?: string }) => [r.label, r.pinned_at]))
+      .toEqual([['Upload', first.rows[0].pinned_at], ['Sign', undefined]])
     const summary = await call('board_get', {})
     expect(summary.boards[0].rows[0]).toMatchObject({ label: 'Upload', pinned_at: first.rows[0].pinned_at })
     expect(summary.boards[0].rows[1]).not.toHaveProperty('pinned_at')
@@ -2649,7 +2656,7 @@ describe('requests (#612)', () => {
         id, short, state: 'open', title: 'Write the release notes', note: 'Reading the changelog.', issue: 'shariqh/agent-inbox#612',
         origin: 'agent', opened_at: expect.any(String), updated_at: expect.any(String),
       }])
-      expect(poll.requests_acknowledged).toEqual([])
+      expect(poll).not.toHaveProperty('requests_acknowledged')
       expect(poll).not.toHaveProperty('requests_more')
       // at-least-once: every poll carries it again
       expect((await call(client, 'pending', {})).requests).toHaveLength(1)
@@ -2660,7 +2667,7 @@ describe('requests (#612)', () => {
 
       const closed = await request(client, { action: 'close', id, outcome: 'Release notes are in CHANGELOG.md.' })
       expect(closed).toEqual({ ok: true, request: { id, short, state: 'done', title: 'Write the release notes', note: 'Drafted.' } })
-      expect((await call(client, 'pending', {})).requests).toEqual([])
+      expect(await call(client, 'pending', {})).not.toHaveProperty('requests')
       expect(await request(client, { action: 'close', id, outcome: 'Again.' })).toEqual({ ok: false, reason: 'not_open', state: 'done' })
 
       const db = openDb(dbPath)
@@ -2731,14 +2738,14 @@ describe('requests (#612)', () => {
       expect(handoff).toMatchObject({ kind: 'done', handoff: 1, action_owner: 'task', status: 'open', title: 'Try the new login flow', next_step: 'Sign in once and check the redirect.' })
       // a review is not an open request: pending() no longer lists it, and nothing was acknowledged yet
       const waiting = await call(client, 'pending', {})
-      expect(waiting.requests).toEqual([])
-      expect(waiting.requests_acknowledged).toEqual([])
+      expect(waiting).not.toHaveProperty('requests')
+      expect(waiting).not.toHaveProperty('requests_acknowledged')
 
       expect(acknowledgeHandoff(db, handoff!.id)).toEqual({ ok: true })
       const acked = await call(client, 'pending', {})
       expect(acked.requests_acknowledged).toEqual([{ id: opened.id, short: opened.short, title: 'Try the new login flow', acked_at: expect.any(String) }])
       // handed over once
-      expect((await call(client, 'pending', {})).requests_acknowledged).toEqual([])
+      expect(await call(client, 'pending', {})).not.toHaveProperty('requests_acknowledged')
     } finally {
       db.close()
       await client.close()
@@ -2804,7 +2811,7 @@ describe('requests (#612)', () => {
     try {
       const { request: mine } = await request(a, { action: 'open', title: 'Mine' })
       await call(b, 'pending', {})
-      expect((await call(b, 'pending', {})).requests).toEqual([])
+      expect(await call(b, 'pending', {})).not.toHaveProperty('requests')
       for (const id of [mine.id, mine.short]) {
         expect(await request(b, { action: 'update', id, note: 'Taken.' })).toEqual({ ok: false, reason: 'not_found' })
         expect(await request(b, { action: 'close', id, outcome: 'Taken.' })).toEqual({ ok: false, reason: 'not_found' })
@@ -2833,7 +2840,7 @@ describe('requests (#612)', () => {
         const result = await client.callTool({ name: 'request', arguments: args })
         expect(result.isError, JSON.stringify(args)).toBe(true)
       }
-      expect((await call(client, 'pending', {})).requests).toEqual([])
+      expect(await call(client, 'pending', {})).not.toHaveProperty('requests')
     } finally {
       await client.close()
     }

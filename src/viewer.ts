@@ -12,7 +12,7 @@ import {
   stopItemWatch, stopBoardRowWatch, pinItem, pinBoardRow, listArchivedSummary, listArchivedPlans,
   listBoards, listBoardsWithBlockedRows, archiveBoard, unarchiveBoard, annotateBoardRow, snoozeBoardRow,
   markRowHandled, clearRowHandled, listActivity, listActivitySpans, listSourceLinks, listSharedFiles, defaultDbPath,
-  closeProject, reopenProject, closedProjects, readSnapshotState, listIssueEntities, listIssueSnapshots,
+  closeProject, reopenProject, closedProjects, readSnapshotState, sameSnapshotState, listIssueEntities, listIssueSnapshots,
   listSessionMessages, sendSessionMessage, whileInScope, withdrawSessionMessage, validMessageId, validMessageText, MESSAGE_MAX_TEXT,
   listLaunches, launchForChat, getLaunch, launchView, launchDriverAlive, isLaunchAsk, requestLaunchStop, closeLostLaunch, getLaunchAsk, handOffForTerminal, withdrawLaunchHandOff,
   forgetLaunch, NotYoursError, upsertPerson, listPeople,
@@ -749,16 +749,6 @@ export const SNAPSHOT_SOURCES = {
 } as const satisfies Record<string, readonly SnapshotDomain[]>
 
 type SnapshotName = keyof typeof SNAPSHOT_SOURCES
-
-// Equal tokens of the snapshot's own domains, read outside any transaction
-// under one schema, prove that no write that could change its bytes committed
-// between the two reads. A domain whose version proves nothing (the hub has no
-// row for it, or lacks one of its triggers) carries the commit token instead,
-// so such a body is rebuilt after any commit, as every body was before #297.
-function sameSnapshotState(domains: readonly SnapshotDomain[], a: SnapshotReadState, b: SnapshotReadState): boolean {
-  return !a.inTransaction && !b.inTransaction && a.schemaVersion === b.schemaVersion
-    && domains.every((domain) => a.domains[domain] === b.domains[domain])
-}
 
 // GET/HEAD use weak comparison, as in Hono's ETag middleware. Generated opaque
 // tags contain no commas; trim list OWS before comparing members.

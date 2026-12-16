@@ -136,9 +136,12 @@ describe('item annotation delivery', () => {
     const pending = await call('pending')
     expect(pending.items).toHaveLength(1)
     expect(pending.items[0]).toMatchObject({
-      id, kind, project: PROJECT, stream: 'topic', agent: 'copilot', session: 'asking-session',
-      annotation: HUMAN_TEXT, response_revision: before.response_revision, context: CONTEXT,
+      id, kind, agent: 'copilot', session: 'asking-session',
+      annotation: HUMAN_TEXT, response_revision: before.response_revision,
     })
+    // raised on this caller's own stream, so the stream is not repeated
+    expect(pending.items[0]).not.toHaveProperty('stream')
+    expect(pending.items[0]).not.toHaveProperty('context')
     expect(getItem(human, id)).toMatchObject({
       status: 'open', annotation: HUMAN_TEXT,
       annotation_seen_at: new Date(NOW.getTime() + 1000).toISOString(),
@@ -163,9 +166,12 @@ describe('item annotation delivery', () => {
       annotated_at: pickedUp.annotated_at,
       annotation_seen_at: pickedUp.annotation_seen_at,
       annotation_seen_by: 'claude-code',
-      context_chars: CONTEXT.length,
+      context: CONTEXT,
     })
-    expect(reread.items[0].context).toBeUndefined()
+    // the lean poll above handed over no context, so this read was its first delivery
+    const again = await call('pending', { item_id: id })
+    expect(again.items[0]).toMatchObject({ context_chars: CONTEXT.length })
+    expect(again.items[0].context).toBeUndefined()
     expect((await call('pending', { item_id: id, full: true })).items[0].context).toBe(CONTEXT)
     expect(getItem(human, id)).toEqual(pickedUp)
     expect((await call('pending')).items).toHaveLength(0)

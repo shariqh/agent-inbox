@@ -74,6 +74,13 @@ describe('the counter thread (#693)', () => {
     }
   }, 60_000)
 
+  it('refuses a window the counter would refuse, without starting a thread', async () => {
+    const c = createChatUsageThread({ home: scratchDir('usage-thread-') })
+    await expect(c.timeline(DAY, 0, HOUR, new Map())).rejects.toThrow(RangeError)
+    await expect(c.timeline(0, 2000 * HOUR, HOUR, new Map())).rejects.toThrow(RangeError)
+    expect(c.work().passes).toBe(0)
+  })
+
   it('shares one pass between two callers', async () => {
     const c = createChatUsageThread({ home: scratchDir('usage-thread-') })
     try {

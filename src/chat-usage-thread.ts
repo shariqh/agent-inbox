@@ -97,7 +97,7 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
     },
     async timeline(startMs, endMs, bucketMs, projectOf) {
       timelineBuckets(startMs, endMs, bucketMs)
-      if (failed) return Promise.resolve(failedTimeline(startMs, bucketMs))
+      if (failed) return failedTimeline(startMs, bucketMs)
       return new Promise<UsageTimeline>((resolve) => {
         const id = ++seq
         pendingTimelines.set(id, { startMs, bucketMs, resolve })

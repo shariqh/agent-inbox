@@ -9,6 +9,7 @@ import { openDb } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { buildCorpus } from './usage-corpus.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
+import { COPILOT_CHAT, copilotChat, opencodeDb } from './usage-tools-fixture.js'
 
 afterEach(() => removeScratchDirs())
 
@@ -20,6 +21,37 @@ const untilDone = async (c: ChatUsageCounter) => {
 }
 
 describe('the counter thread (#693)', () => {
+  it('sends Copilot\'s chats and both tools\' windows and timeline parts across, numbers only (release 2)', async () => {
+    const dir = scratchDir('usage-thread-')
+    const now = Date.now()
+    copilotChat(dir, COPILOT_CHAT, [[now - 2 * HOUR, 400, 40]])
+    const db = opencodeDb(join(dir, 'data', 'opencode', 'opencode.db'), [['ses_a', '/w/garden', now - HOUR, 30, 3]])
+    const c = createChatUsageThread({ home: dir, opencodeDb: db })
+    try {
+      await untilDone(c)
+      expect(c.copilotChat!(COPILOT_CHAT)).toMatchObject({ state: 'counted', in: 400, out: 40 })
+      expect(c.tools!(now).copilot.week).toEqual({ in: 400, out: 40 })
+      expect(c.tools!(now).opencode.week).toEqual({ in: 30, out: 3 })
+      const t = await c.timeline(now - 3 * HOUR, now, HOUR, new Map(), new Map([[COPILOT_CHAT, 'garden']]))
+      expect(t.copilot?.total).toEqual({ in: 400, out: 40 })
+      expect(Object.keys(t.opencode?.projects ?? {})).toEqual(['/w/garden'])
+    } finally {
+      await c.close()
+    }
+  })
+
+  it('looks for OpenCode\'s database under the home it counts, unless told where', async () => {
+    const dir = scratchDir('usage-thread-')
+    opencodeDb(join(dir, '.local', 'share', 'opencode', 'opencode.db'), [['ses_a', '/w/garden', Date.now() - HOUR, 30, 3]])
+    const c = createChatUsageThread({ home: dir })
+    try {
+      await untilDone(c)
+      expect(c.tools!(Date.now()).opencode.chats).toBe(1)
+    } finally {
+      await c.close()
+    }
+  })
+
   it('counts the corpus in its own thread to the same totals, and sends numbers only', async () => {
     const dir = scratchDir('usage-thread-')
     const expected = buildCorpus(dir, 0.002, Date.now())

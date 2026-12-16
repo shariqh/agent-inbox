@@ -1,4 +1,5 @@
-// #693 question 9: the read-only check of the token counter on this Mac's real Claude Code transcripts.
+// #693 question 9: the read-only check of the token counter on this Mac's real Claude Code transcripts, and (release 2)
+// its Copilot CLI session logs and OpenCode database.
 //
 //   npm run usage:check
 //
@@ -69,6 +70,27 @@ async function main(argv: string[]): Promise<number> {
     `Longest event-loop stall: ${fmt(stalls.max / 1e6)} ms (longest slice of CPU work: ${fmt(longestSliceCpu)} ms)`,
     `Peak memory above start: ${mb(peakRss - startRss)} (counting thread limits: young ${USAGE_THREAD_LIMITS.maxYoungGenerationSizeMb} MB, old ${USAGE_THREAD_LIMITS.maxOldGenerationSizeMb} MB)`,
   ]
+  const cp = c.copilot
+  if (cp) {
+    const counted = cp.chats - cp.pending - cp.counting - Math.min(cp.chats, cp.uncounted)
+    lines.push(
+      '',
+      'Copilot CLI session logs (counts only)',
+      `Logs: ${fmt(cp.files)}, chats with a shutdown: ${fmt(counted)}, shutdowns (resume legs): ${fmt(cp.legs)}, no shutdown yet: ${fmt(cp.pending)}, not counted: ${fmt(cp.uncounted)}, still counting: ${fmt(cp.counting)}`,
+      `Tokens: ${fmt(cp.tokens.in)} in (cache read ${fmt(cp.tokens.cacheRead)}, cache write ${fmt(cp.tokens.cacheWrite)}), ${fmt(cp.tokens.out)} out; of which subagents ${fmt(cp.tokens.subagentsIn)} in, ${fmt(cp.tokens.subagentsOut)} out`,
+      `Read: ${mb(cp.bytesRead)} (included in the cost above)`,
+    )
+  }
+  const oc = c.opencode
+  if (oc) {
+    const state = { read: 'read', absent: 'not found', failed: 'could not be read' }[oc.state]
+    lines.push(
+      '',
+      'OpenCode database (counts only)',
+      `Database: ${state}; sessions with tokens in the last 31 days: ${fmt(oc.sessions)}, messages counted: ${fmt(oc.messages)}, sessions not counted: ${fmt(oc.uncounted)}`,
+      `Tokens over those 31 days: ${fmt(oc.tokens.in)} in, ${fmt(oc.tokens.out)} out`,
+    )
+  }
   const o = outputFigure(home)
   lines.push(
     '',

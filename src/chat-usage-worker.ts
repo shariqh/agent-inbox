@@ -5,13 +5,16 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { createChatUsage } from './chat-usage.js'
 import type { FromUsageThread, ToUsageThread } from './chat-usage-thread.js'
 
-const counter = createChatUsage(workerData as { home: string })
+const counter = createChatUsage(workerData as { home: string; opencodeDb?: string | null })
 const reply = (m: FromUsageThread) => parentPort!.postMessage(m)
 parentPort!.on('message', async (m: ToUsageThread) => {
   if (m.kind === 'timeline') {
-    reply({ kind: 'timeline', seq: m.seq, timeline: await counter.timeline(m.startMs, m.endMs, m.bucketMs, new Map(m.projectOf)) })
+    reply({ kind: 'timeline', seq: m.seq, timeline: await counter.timeline(m.startMs, m.endMs, m.bucketMs, new Map(m.projectOf), new Map(m.copilotProjectOf)) })
     return
   }
   const stats = await counter.pass()
-  reply({ kind: 'pass', stats, chats: counter.all(), summary: counter.summary(m.nowMs), work: counter.work(), counts: counter.counts() })
+  reply({
+    kind: 'pass', stats, chats: counter.all(), copilot: counter.copilotAll(), summary: counter.summary(m.nowMs), tools: counter.tools(m.nowMs),
+    work: counter.work(), counts: counter.counts(),
+  })
 })

@@ -19,6 +19,10 @@ import type { Dirent } from 'node:fs'
 import { join } from 'node:path'
 import { setImmediate as setImmediatePromise } from 'node:timers/promises'
 import { claudeUsageRecord, isChatId } from './chat-parse.js'
+import { createCopilotUsage } from './copilot-usage.js'
+import type { CopilotUsageLimits, ToolTimeline, ToolUsageSummary } from './copilot-usage.js'
+import { opencodeSummary, opencodeTimeline, opencodeUsageReader } from './opencode-usage.js'
+import type { OpencodeUsageRead } from './opencode-usage.js'
 
 export interface ChatUsageLimits {
   /** bytes a pass may read before it stops */
@@ -40,6 +44,10 @@ export interface ChatUsageLimits {
   yieldMs: number
   claudeFiles: number
   subagentFiles: number
+  /** #693 release 2: Copilot's logs get a budget of their own in each pass, after Claude Code's */
+  copilotPassBytes: number
+  copilotPassMs: number
+  copilot: Partial<CopilotUsageLimits>
 }
 
 export interface ChatTokens {
@@ -88,7 +96,14 @@ export interface UsageTimeline {
   chats: number
   counting: boolean
   uncounted: number
+  /** #693 release 2: Copilot's legs by the project of their chat */
+  copilot?: ToolTimeline
+  /** #693 release 2: OpenCode's messages by the folder their session ran in (the viewer names the project) */
+  opencode?: ToolTimeline
 }
+
+/** #693 release 2: the panel's day windows for the tools counted besides Claude Code. */
+export interface ToolSummaries { copilot: ToolUsageSummary; opencode: ToolUsageSummary }
 
 /** The number of buckets of a timeline window, or a RangeError when the window is not one the counter answers. */
 export function timelineBuckets(startMs: number, endMs: number, bucketMs: number): number {
@@ -122,8 +137,15 @@ export interface ChatUsageCounter {
   work(): { passes: number; filesRead: number; bytesRead: number }
   /** Counts only, for the read-only check command (npm run usage:check). */
   counts(): UsageCounts
-  /** Per project, tokens in fixed buckets over [startMs, endMs), each message id once across chats; chats projectOf does not name are left out. */
-  timeline(startMs: number, endMs: number, bucketMs: number, projectOf: ReadonlyMap<string, string>): Promise<UsageTimeline>
+  /**
+   * Per project, tokens in fixed buckets over [startMs, endMs), each message id once across chats; chats projectOf does
+   * not name are left out. Copilot's chats are named by copilotProjectOf; OpenCode's come keyed by folder.
+   */
+  timeline(startMs: number, endMs: number, bucketMs: number, projectOf: ReadonlyMap<string, string>, copilotProjectOf?: ReadonlyMap<string, string>): Promise<UsageTimeline>
+  /** #693 release 2: a Copilot chat's usage by its id, or null when no pass has seen its log. Absent in a stand-in. */
+  copilotChat?(id: string): ChatUsage | null
+  /** #693 release 2: Copilot's and OpenCode's day windows. Absent in a stand-in. */
+  tools?(nowMs: number): ToolSummaries
 }
 
 export interface UsageCounts {
@@ -151,10 +173,15 @@ export interface UsageCounts {
   /** spare record slots the counter holds: 0 once a pass is done */
   recentSlack: number
   tokens: ChatTokens
+  /** #693 release 2 */
+  copilot?: { files: number; chats: number; legs: number; pending: number; counting: number; uncounted: number; bytesRead: number; tokens: ChatTokens }
+  opencode?: { state: OpencodeUsageRead['state']; sessions: number; messages: number; uncounted: number; tokens: { in: number; out: number } }
 }
 
 export interface ChatUsageOpts {
   home: string
+  /** #693 release 2: OpenCode's database file, or null for none (the thread passes src/opencode-sessions.ts opencodeDbPath) */
+  opencodeDb?: string | null
   now?: () => number
   limits?: Partial<ChatUsageLimits>
 }
@@ -162,6 +189,7 @@ export interface ChatUsageOpts {
 const MiB = 1024 * 1024
 export const DEFAULT_LIMITS: ChatUsageLimits = {
   passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 1_500_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
+  copilotPassBytes: 256 * MiB, copilotPassMs: 2500, copilot: {},
 }
 export const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
 export const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
@@ -448,6 +476,9 @@ export function eachFirstSeen(
 
 export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
   all(): Array<[string, ChatUsage]>
+  copilotAll(): Array<[string, ChatUsage]>
+  copilotChat(id: string): ChatUsage | null
+  tools(nowMs: number): ToolSummaries
 } {
   const limits: ChatUsageLimits = { ...DEFAULT_LIMITS, ...opts.limits }
   const now = opts.now ?? Date.now
@@ -464,6 +495,11 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
   let dropped = 0
   let idsKept = 0
   const total = { passes: 0, filesRead: 0, bytesRead: 0 }
+  // #693 release 2: the other tools, read in the same pass after Claude Code
+  const copilot = createCopilotUsage({ home: opts.home, limits: limits.copilot })
+  const opencodeFile = opts.opencodeDb ?? null
+  const opencode = opencodeUsageReader(() => opencodeFile, now)
+  let opencodeRead: OpencodeUsageRead = { state: 'absent', folders: new Map(), records: [], bad: new Map() }
 
   const listDir = (path: string): Dirent[] => {
     try {
@@ -653,7 +689,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
     out(): boolean; yield(): Promise<void>; tick(): Promise<void>; end(): void
   }
 
-  function budgetOf(): Budget {
+  function budgetOf(passBytes = limits.passBytes, passMs = limits.passMs): Budget {
     const t = () => performance.now()
     const cpu = () => {
       const u = process.threadCpuUsage?.() ?? process.cpuUsage()
@@ -667,7 +703,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       cpuMark: cpu(),
       longest: 0,
       longestCpu: 0,
-      out: () => b.bytes >= limits.passBytes || t() - b.start >= limits.passMs,
+      out: () => b.bytes >= passBytes || t() - b.start >= passMs,
       end: () => {
         b.longest = Math.max(b.longest, t() - b.mark)
         b.longestCpu = Math.max(b.longestCpu, cpu() - b.cpuMark)
@@ -799,7 +835,25 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       if (changed) generation++
       if (buf.length > 2 * limits.sliceBytes) buf = Buffer.allocUnsafe(limits.sliceBytes)
       budget.end()
-      return { files, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done }
+      // #693 release 2: Copilot's logs on a budget of their own, so neither tool's first count starves the other
+      const side = budgetOf(limits.copilotPassBytes, limits.copilotPassMs)
+      const before = copilot.work()
+      if (!(await copilot.pass(side, passAt))) done = false
+      const after = copilot.work()
+      total.filesRead += after.filesRead - before.filesRead
+      total.bytesRead += after.bytesRead - before.bytesRead
+      // a query of a few thousand rows, read again only when opencode's database or its log changed
+      opencodeRead = opencode.read()
+      side.end()
+      return {
+        files: files + copilot.counts().files,
+        filesRead: budget.files + side.files,
+        bytesRead: budget.bytes + side.bytes,
+        ms: performance.now() - budget.start,
+        longestSliceMs: Math.max(budget.longest, side.longest),
+        longestSliceCpuMs: Math.max(budget.longestCpu, side.longestCpu),
+        done,
+      }
     } catch {
       budget.end()
       return { files: 0, filesRead: budget.files, bytesRead: budget.bytes, ms: performance.now() - budget.start, longestSliceMs: budget.longest, longestSliceCpuMs: budget.longestCpu, done: false }
@@ -826,6 +880,13 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
 
     /** every chat's usage, for the counter's thread to send */
     all: () => [...chats.keys()].map((id) => [id, usageOf(id)!]),
+    copilotAll: () => copilot.all(),
+    copilotChat: (id: string) => copilot.chat(id),
+
+    tools(nowMs: number) {
+      const readAt = lastPassAt === null ? null : iso(lastPassAt)
+      return { copilot: copilot.summary(nowMs), opencode: { ...opencodeSummary(opencodeRead, nowMs, readAt), counting: lastPassAt === null } }
+    },
 
     summary(nowMs) {
       const midnight = new Date(nowMs)
@@ -861,7 +922,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       return { ...value, readAt: lastPassAt === null ? null : iso(lastPassAt) }
     },
 
-    async timeline(startMs, endMs, bucketMs, projectOf) {
+    async timeline(startMs, endMs, bucketMs, projectOf, copilotProjectOf = new Map()) {
       const n = timelineBuckets(startMs, endMs, bucketMs)
       const projects = new Map<string, UsageTimelineProject>()
       // a project is named once it has a first-seen record in the window or a chat that could not be counted
@@ -896,6 +957,8 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
       })
       for (const u of used) out.chats += u
       out.projects = Object.fromEntries(projects)
+      out.copilot = copilot.timeline(startMs, endMs, bucketMs, copilotProjectOf)
+      out.opencode = { ...opencodeTimeline(opencodeRead, startMs, endMs, bucketMs), counting: lastPassAt === null }
       return out
     },
 
@@ -916,6 +979,13 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
         for (let i = 0; i < hi.length; i++) if ((hi[i] !== 0 || lo[i] !== 0) && out[i]! <= 5) c.smallOutput++
         for (const k of Object.keys(c.tokens) as Array<keyof ChatTokens>) c.tokens[k] += chat.sums[k]
       }
+      const cc = copilot.counts()
+      const ct = emptyTokens()
+      for (const [, u] of copilot.all()) if (u.state === 'counted') for (const k of Object.keys(ct) as Array<keyof ChatTokens>) ct[k] += u[k]
+      c.copilot = { ...cc, bytesRead: copilot.work().bytesRead, tokens: ct }
+      const ot = { in: 0, out: 0 }
+      for (const r of opencodeRead.records) { ot.in += r.in; ot.out += r.out }
+      c.opencode = { state: opencodeRead.state, sessions: new Set(opencodeRead.records.map((r) => r.session)).size, messages: opencodeRead.records.length, uncounted: opencodeRead.bad.size, tokens: ot }
       return c
     },
   }

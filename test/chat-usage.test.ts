@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createChatUsage, eachFirstSeen, Recent, TIMELINE_MAX_BUCKETS } from '../src/chat-usage.js'
 import type { ChatUsageLimits } from '../src/chat-usage.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
+import { COPILOT_CHAT, copilotChat, opencodeDb } from './usage-tools-fixture.js'
 
 afterEach(() => removeScratchDirs())
 
@@ -695,5 +696,48 @@ describe('what the counter holds (#693, memory)', () => {
     r.push(1, 2, 1_999, 0, 0)
     expect(r.atMs(0)).toBe(last)
     expect(r.atMs(1)).toBe(1_000)
+  })
+})
+
+describe('Copilot and OpenCode in the same pass (#693 release 2)', () => {
+  it('counts both after Claude Code, and answers their chats, day windows and timeline parts', async () => {
+    const h = scratchDir('usage-tools-')
+    worked(h)
+    copilotChat(h, COPILOT_CHAT, [[NOW - 3 * HOUR, 1000, 50], [NOW - HOUR, 2500, 90]])
+    const db = opencodeDb(join(h, 'oc', 'opencode.db'), [['ses_a', '/w/garden', NOW - HOUR, 100, 10, 5, 1000], ['ses_b', '/w/kitchen', NOW - 2 * HOUR, 7, 1]])
+    const c = createChatUsage({ home: h, now: () => NOW, opencodeDb: db })
+    await full(c)
+    expect(c.chat(S)).toMatchObject({ state: 'counted', in: 5073 })
+    expect(c.copilotChat(COPILOT_CHAT)).toMatchObject({ state: 'counted', in: 2500, out: 90 })
+    const tools = c.tools(NOW)
+    expect(tools.copilot).toMatchObject({ today: { in: 2500, out: 90 }, chats: 1, counting: false, uncounted: 0 })
+    expect(tools.opencode).toMatchObject({ today: { in: 1107, out: 16 }, chats: 2, counting: false, uncounted: 0 })
+    const t = await c.timeline(NOW - 4 * HOUR, NOW, HOUR, new Map(), new Map([[COPILOT_CHAT, 'garden']]))
+    expect(t.copilot?.projects['garden']).toEqual({ in: [0, 1000, 0, 1500], out: [0, 50, 0, 40], uncounted: 0 })
+    expect(t.opencode?.projects['/w/garden']).toEqual({ in: [0, 0, 0, 1100], out: [0, 0, 0, 15], uncounted: 0 })
+    expect(t.opencode?.projects['/w/kitchen']).toEqual({ in: [0, 0, 7, 0], out: [0, 0, 1, 0], uncounted: 0 })
+    const counts = c.counts()
+    expect(counts.copilot).toMatchObject({ files: 1, chats: 1, legs: 2, tokens: { in: 2500, out: 90 } })
+    expect(counts.opencode).toMatchObject({ state: 'read', sessions: 2, messages: 2, tokens: { in: 1107, out: 16 } })
+    expect(JSON.stringify([c.copilotAll(), tools, t, counts])).not.toContain('SECRET')
+  })
+
+  it('reads no Copilot log again when nothing changed', async () => {
+    const h = scratchDir('usage-tools-')
+    copilotChat(h, COPILOT_CHAT, [[NOW - HOUR, 10, 1]])
+    const c = counter(h)
+    await full(c)
+    const before = c.work().bytesRead
+    expect(before).toBeGreaterThan(0)
+    await full(c)
+    expect(c.work().bytesRead).toBe(before)
+  })
+
+  it('has no OpenCode figures without a database, and says so', async () => {
+    const h = scratchDir('usage-tools-')
+    const c = counter(h)
+    await full(c)
+    expect(c.tools(NOW).opencode).toMatchObject({ chats: 0, uncounted: 0, counting: false })
+    expect((await c.timeline(NOW - HOUR, NOW, HOUR, new Map())).opencode).toMatchObject({ projects: {}, chats: 0, uncounted: 0 })
   })
 })

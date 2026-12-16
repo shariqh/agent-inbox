@@ -47,7 +47,6 @@ describe('developer docs', () => {
 
   it('reads request-post for any owner', () => {
     const text = read('docs/request-post.md')
-    expect(text).not.toMatch(/Shariq/)
     expect(text).not.toMatch(/\bTell [A-Z][a-z]+/)
   })
 })

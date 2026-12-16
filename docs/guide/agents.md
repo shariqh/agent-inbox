@@ -28,7 +28,7 @@ Agents connects Claude Code, Copilot and OpenCode to Agent Inbox, and keeps them
 
 1. Check the Wake hooks line in the list. A tick means they run this app’s version.
 2. Open the **Help** menu at the top of the screen and choose **Logs**.
-3. Read the Wake hooks log first, and the log named after your agent next. The last lines say what happened most recently.
+3. Read the Wake hooks log. If Agent Inbox started the session, read its Started session entry too. The last lines say what happened most recently.
 
 ## Remove old runtimes
 

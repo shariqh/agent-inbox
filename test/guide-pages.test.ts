@@ -142,6 +142,13 @@ describe('guide pages', () => {
     expect(guideLabels('Press **Check now** or **Cancel**, not *this*.')).toEqual(['Check now', 'Cancel'])
   })
 
+  it('the agents page sends a missed wake to logs that exist', () => {
+    const text = read('agents')
+    expect(text).toContain('Read the Wake hooks log.')
+    expect(text).toContain('Started session entry')
+    expect(text).not.toContain('named after your agent')
+  })
+
   it('public/guide-pages.js is what the generator writes', () => {
     expect(readFileSync(join(root, 'public', 'guide-pages.js'), 'utf8')).toBe(buildGuideModule(guideDir))
   })

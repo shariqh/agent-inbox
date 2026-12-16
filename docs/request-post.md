@@ -1,14 +1,14 @@
 # request-post through the publishing service's agent
 
 Agent Inbox can send content requests (a blog post, an X thread or post, a LinkedIn post) to the
-request-post agent that Shariq's private publishing service hosts (#500, mesh phase M2b). The
+request-post agent of a publishing service you have a device token for (#500, mesh phase M2b). The
 service validates and screens each request, files one queue row for it, and nothing publishes
-without Shariq's approval. The design is
+without a person's approval. The design is
 [`docs/superpowers/specs/2026-11-07-request-post-a2a-agent-design.md`](superpowers/specs/2026-11-07-request-post-a2a-agent-design.md);
 the implementation notes are in [`docs/architecture/mesh.md`](architecture/mesh.md).
 
 It is opt-in and off by default. Turn it on below, then call `<mesh dir>/bin/request-post`
-(`file`, `status` or `wait`). Media uploads, repair and approval stay in-session.
+(`file`, `status` or `wait`). Media uploads, repair and approval stay in-session. In the Mac app, the Agent cards tab sets it up without a terminal: see the [guide page](guide/request-post.md).
 
 ## Turn it on (from a checkout)
 
@@ -30,7 +30,7 @@ Use Node 24 in every step (`fnm use 24`).
    `~/.agent-inbox` unless `AGENT_INBOX_MESH_DIR` (or `AGENT_INBOX_DB`) says otherwise. You can
    delete the file you passed afterwards.
 
-The endpoint is the service's `tailscale serve` name on Shariq's personal tailnet,
+The endpoint is the service's `tailscale serve` name on your own tailnet,
 `https://<name>.<tailnet>.ts.net` (a port only if the runbook gives one). When the service's host
 is not on that tailnet and its SSH fallback is set, forward a local port with `ssh -L` and use
 `http://127.0.0.1:<port>` instead. Nothing else is accepted: not a public host, an IP address or
@@ -74,7 +74,7 @@ terminal and never asks anything; the brief comes on stdin or from `--brief-file
 <mesh dir>/bin/request-post file --brand <brand> --channels x-thread,linkedin --title "…" [--source-url https://…] < brief.md
 # read one request and its drafts, by request key or page id
 <mesh dir>/bin/request-post status --key <key>
-# wait (in the background) until it needs Shariq or ends; --through-go follows a blog request past the go
+# wait (in the background) until it needs a person or ends; --through-go follows a blog request past the go
 <mesh dir>/bin/request-post wait --key <key> [--through-go]
 ```
 
@@ -104,14 +104,14 @@ terminal and never asks anything; the brief comes on stdin or from `--brief-file
 
 | Exit | Meaning | What the caller does |
 |---|---|---|
-| 0 | Filed and read back, or already filed (`created: false`); for `status` and `wait`, the snapshot | Report the row. For blog, say it waits for Shariq's go |
+| 0 | Filed and read back, or already filed (`created: false`); for `status` and `wait`, the snapshot | Report the row. For blog, say it waits for a person's go |
 | 11 | Refused: the named fields (with the allowed values) or the screen's classes | Fix the named fields, or ask the user, and send again |
 | 12 | Busy: a rate limit, the filing lock or the daily budget | Try again after the time it gives |
 | 13 | Outcome unknown: sent, then cut off, timed out, failed or answered with a redirect on the call | Run the same command once more (the key makes it safe) or `status --key`; never file it in-session |
 | 14 | Off: no `agents.request-post`, or the device token is missing | The in-session path is fine |
 | 15 | Unavailable: DNS, TLS, refused, a redirect on the card, a refused token, a card that does not match ("update agent-inbox or the service"), or this Mac not on the endpoint's tailnet or its tailnet unreadable; nothing was filed | Retry once, then report to the user; no in-session filing |
 | 16 | Conflict: another row already covers this | Report that row; never change the slug, title or channels to get around it |
-| 18 | The shim is stale (its Node or `meshctl.js` is gone); the shim itself exits 18 before the client runs, and nothing was sent | Tell Shariq to run `meshctl enable --request-post --endpoint <url> --token-file <path> --apply` again (the same endpoint and token file as before); the in-session path is fine |
+| 18 | The shim is stale (its Node or `meshctl.js` is gone); the shim itself exits 18 before the client runs, and nothing was sent | Tell the person to run `meshctl enable --request-post --endpoint <url> --token-file <path> --apply` again (the same endpoint and token file as before); the in-session path is fine |
 | 124 | `wait` ran 4 hours without a final phase | Run the same `wait` again if it still matters |
 | 4 | Usage, a terminal on stdin, or an unreadable `--brief-file` | Fix the command |
 
@@ -169,21 +169,21 @@ history; nothing reads them today.
 
 ## The caller's `SKILL.md`
 
-The private request-post skill keeps the brief guidance (audience, angle, facts, exclusions, call
-to action; only material Shariq would publish) and routes with this text. meshctl does not generate
+A request-post skill of your own keeps the brief guidance (audience, angle, facts, exclusions, call
+to action; only material you would publish) and routes with this text. meshctl does not generate
 it (#513): the routing text cannot stand apart from that guidance, since a skill holding only the
 routing would let an assistant file a brief without it, and a second `request-post` skill would
-compete with the private one. So `enable --request-post` writes no routing skill and
+compete with yours. So `enable --request-post` writes no routing skill and
 `skills link` links none for it.
 
 > Run `<mesh dir>/bin/request-post file --brand … --channels … --title … [--category … --slug …] < brief.md`.
-> **0:** report the row; for blog, say it awaits Shariq's go (follow it with `wait --through-go --key <key>`).
+> **0:** report the row; for blog, say it awaits a person's go (follow it with `wait --through-go --key <key>`).
 > **11:** fix the named fields or ask the user. **12:** wait the seconds the stderr line gives ("try again in about N s"), then send again.
 > **13:** run the same command once more (the key makes it safe) or `status --key`; never file in-session.
 > **16:** report the existing row; never change fields to get around it.
 > **15:** retry once, then report to the user; no in-session filing.
 > **14:** the agent is off; the in-session path is fine on the Mac.
-> **18:** the shim is stale; tell Shariq to run `meshctl enable --request-post --endpoint <url> --token-file <path> --apply` again
+> **18:** the shim is stale; tell the person to run `meshctl enable --request-post --endpoint <url> --token-file <path> --apply` again
 > (the same endpoint and token file as before).
 > Monitoring uses `status` and `wait`; repair is in-session. Ready is not approval: at
 > `awaiting-go`, `ready-for-human` or `proposed`, report `humanAction` and stop.

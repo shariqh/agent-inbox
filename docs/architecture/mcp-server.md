@@ -158,6 +158,12 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   revision 2026-07-28: SDK 1.x answers on the earlier revision, so upgrading
   `@modelcontextprotocol/sdk` to 2.x turns the push off (`MCP_PROTOCOL_NEGOTIATION=legacy`
   is Claude Code's escape hatch).
+- **`guide` is read-only and offline (Settings piece 1).** `src/guide.ts` serves the in-app guide pages from
+  the committed module `public/guide-pages.js`: no argument lists every page (id, title, one line), a `page`
+  returns its Markdown, and an id outside the enum is the SDK's input error, which names the valid ids. It
+  reads no file and makes no call. Its one-line instruction (`GUIDE_INSTRUCTION`) is joined to the channel
+  instructions, so only Claude Code's handshake carries it; Copilot and OpenCode still get no instructions
+  and read the same line in `docs/reporting-snippet.md`.
 - **Reserved projects are unreachable from MCP (issue #412, driven sessions §4.2, mesh
   §10.3).** A driver files its approval alerts in `@sessions` (and the mesh will file its
   asks in `@mesh`) under the driven agent's own MCP session, so no session in the asks' real

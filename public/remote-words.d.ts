@@ -8,6 +8,8 @@ export interface FamilyWords {
   /** true: this build's `tailscale serve --bg <port>`; a string: that command */
   command?: true | string
   repair?: true
+  /** the guide page that says what to do */
+  guide?: string
 }
 
 /** A reason word's family; a word this build does not know is `failed`. */

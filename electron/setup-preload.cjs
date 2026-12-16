@@ -20,6 +20,7 @@ const OFFERED_UPDATE_STATES = new Set(['available', 'downloading', 'verified', '
 const DOWNLOAD_STATES = new Set(['downloading', 'verified', 'download-failed'])
 // An install exists only for an installable offer and carries no byte progress.
 const INSTALL_STATES = new Set(['installing', 'install-failed'])
+const HELP_TARGETS = new Set(['guide', 'keyboard', 'told', 'logs'])
 const updatesAvailable = process.argv.includes('--agent-inbox-updates=1')
 
 contextBridge.exposeInMainWorld('agentInboxSetup', {
@@ -36,6 +37,15 @@ contextBridge.exposeInMainWorld('agentInboxSetup', {
     const listener = (_event, fromHub) => callback(fromHub === true)
     ipcRenderer.on('agent-inbox:toggle-settings', listener)
     return () => ipcRenderer.removeListener('agent-inbox:toggle-settings', listener)
+  },
+  // A Help item was chosen: exactly one of the four targets, anything else is dropped.
+  onOpenHelp(callback) {
+    if (typeof callback !== 'function') return () => {}
+    const listener = (_event, what) => {
+      if (HELP_TARGETS.has(what)) callback(what)
+    }
+    ipcRenderer.on('agent-inbox:open-help', listener)
+    return () => ipcRenderer.removeListener('agent-inbox:open-help', listener)
   },
 })
 

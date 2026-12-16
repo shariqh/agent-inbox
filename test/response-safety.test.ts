@@ -274,7 +274,7 @@ describe('response lifecycle safety', () => {
     }, async () => { first = await call('pending') })
     expect(first!.rows).toHaveLength(0)
     expect(getBoard(human, PROJECT, 'Task')!.rows[0]!.handled_seen_at).toBeNull()
-    expect((await call('pending')).rows[0].row_id).toBe(rowId)
+    expect((await call('pending')).rows[0].label).toBe('Upload')
   })
 
   it('revalidates an already-delivered board annotation before returning another snapshot', async () => {
@@ -368,7 +368,7 @@ describe('response lifecycle safety', () => {
     expect(await call('resolve', { id: note.id })).toEqual({ ok: true })
 
     const annotated = await call('flag', APPROVAL)
-    const original = (await call('pending')).items.find((candidate: { id: string }) => candidate.id === annotated.id)
+    const original = (await call('pending', { item_id: annotated.id })).items[0]
     annotateItem(human, annotated.id, 'Please stop.')
     expect(await call('resolve', {
       id: annotated.id, expected_response_revision: original.response_revision,

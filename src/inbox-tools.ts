@@ -660,3 +660,61 @@ export function runInboxTool(
     }
   }
 }
+
+// pending()'s default reply: what an agent needs to act on a poll, not the whole card.
+//
+// An agent polls twice a turn and every later turn re-reads those replies, so the default carries the
+// human's words and the revision tokens the next call needs, and leaves the agent's own backstory out
+// (options, detail, context). `full: true` and `item_id` keep the whole shapes as the recovery reads.
+// Shaped from the entries the store and the hub produced, after the delivery stamps and the stale-text
+// drop have run, so it changes nothing about what is delivered.
+type Entry = Record<string, unknown>
+
+const ITEM_ASKED = ['id', 'kind', 'title', 'snoozed_until', 'pinned_at'] as const
+const ITEM_REPLIED = ['id', 'title', 'reply', 'reply_kind', 'response_revision', 'reply_context'] as const
+const ITEM_NOTED = ['annotation', 'annotation_kind', 'annotated_at', 'response_revision'] as const
+const ROW_KEPT = [
+  'board_title', 'label', 'revision', 'board_revision', 'action_version', 'status', 'note', 'next_step',
+  'annotation', 'annotation_kind', 'annotated_at', 'handled_at', 'snoozed_until', 'pinned_at',
+] as const
+// whose card or answer it is, in a shared project, and the shared location's copies of its files
+const ALWAYS = ['by', 'answered_by', 'shared_files'] as const
+
+interface LeanScope {
+  project: string
+  stream: string
+  agent: string
+  /** the project pending({project}) read */
+  read: string
+}
+
+const present = (value: unknown): boolean => value !== null && value !== undefined && value !== ''
+const filled = (value: unknown): boolean => typeof value === 'string' && value.trim() !== ''
+
+function pick(entry: Entry, keys: readonly string[]): Entry {
+  const out: Entry = {}
+  for (const key of keys) if (present(entry[key])) out[key] = entry[key]
+  return out
+}
+
+// a cleared note is an empty annotation with annotated_at set, and it keeps saying so
+function withAnnotation(out: Entry, entry: Entry): Entry {
+  if (!('annotation' in out) && present(entry['annotated_at']) && entry['annotation'] !== undefined) out['annotation'] = ''
+  return out
+}
+
+// a card carries the human's reply, their note, or both: a question can have each
+export function leanItem(entry: Entry): Entry {
+  const replied = entry['kind'] === 'question' && present(entry['reply'])
+  const noted = present(entry['annotated_at']) || present(entry['annotation'])
+  const out = pick(entry, replied ? ITEM_REPLIED : ITEM_ASKED)
+  if (noted) Object.assign(out, withAnnotation(pick(entry, ITEM_NOTED), entry))
+  return { ...out, ...pick(entry, ALWAYS) }
+}
+
+export function leanRow(entry: Entry, scope: LeanScope): Entry {
+  const out = withAnnotation(pick(entry, ROW_KEPT), entry)
+  if (scope.read !== scope.project) Object.assign(out, pick(entry, ['project']))
+  for (const key of ['stream', 'agent'] as const) if (present(entry[key]) && entry[key] !== scope[key]) out[key] = entry[key]
+  return { ...out, ...pick(entry, ALWAYS) }
+}

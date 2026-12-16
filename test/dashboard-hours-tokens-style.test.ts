@@ -48,4 +48,13 @@ describe("Home's activity card styles (#693)", () => {
     expect(ruleBody('.dash-ribbon-tools', cardStart)).toMatch(/flex-direction:\s*column;/)
     expect(cardBlock).not.toMatch(/\border\s*:/)
   })
+
+  it('floats the block tooltip inside the card, without catching the pointer, and animates nothing', () => {
+    const tip = ruleBody('.dash-ribbon-tip')
+    expect(tip).toMatch(/position:\s*absolute;/)
+    expect(tip).toMatch(/pointer-events:\s*none;/)
+    expect(tip).toMatch(/max-width:\s*calc\(100% - 16px\);/)
+    expect(tip).not.toMatch(/transition|animation/)
+    expect(ruleBody('.dash-ribbon-bar')).not.toMatch(/transition/)
+  })
 })

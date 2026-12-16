@@ -41,7 +41,7 @@ import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import {
-  RANGE_KEYS, agentTime, figureFor, formatDuration, laneSentence, laneTail, sumText, tokenMode, toolsLine, totalFigure,
+  RANGE_KEYS, agentTime, blockTip, figureFor, formatDuration, laneSentence, laneTail, sumText, tipPlacement, tokenMode, toolsLine, totalFigure,
 } from '/dash-tokens.js'
 import { createDashUsage } from '/dash-usage.js'
 import { isChatsHash } from '/chats.js'
@@ -3749,7 +3749,8 @@ function dashRibbonEl() {
     <div class="dash-ribbon-tools"></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
-    <div class="dash-ribbon-more" hidden></div>`
+    <div class="dash-ribbon-more" hidden></div>
+    <div class="dash-ribbon-tip" role="tooltip" hidden></div>`
   const range = document.createElement('select')
   range.className = 'dashboard-range'
   range.dataset.dashboardFocusKey = 'activity-range'
@@ -3769,7 +3770,78 @@ function dashRibbonEl() {
     requestHistoryPaint()
   })
   panel.querySelector('.dashboard-card-head').appendChild(range)
+  wireBlockTip(panel)
   return panel
+}
+
+// The block tooltip (#693): one tip per card, shown at once. pointerenter does not bubble, so the card listens in the
+// capture phase; on touch the browser sends pointerleave right after a tap, so a touch tip waits for a tap elsewhere.
+const blockTipState = { tip: null, bar: null, touch: false, x: 0 }
+
+function blockTipText(bar) {
+  const lane = bar.closest('.dash-ribbon-lane')
+  const project = lane.dataset.ribbonProject
+  const tools = dashTokens.byProject.get(project)?.tools
+  const fromMs = Date.parse(bar.dataset.from)
+  const toMs = Date.parse(bar.dataset.to)
+  return blockTip({
+    from: ribbonTime(bar.dataset.from),
+    to: bar.dataset.live === '1' ? 'now' : ribbonTime(bar.dataset.to),
+    ms: toMs - fromMs,
+    figure: figureFor({ ...dashTokens, project, tools, fromMs, toMs }),
+    tools,
+  })
+}
+
+function placeBlockTip() {
+  const { tip, bar, x } = blockTipState
+  const card = tip.parentElement.getBoundingClientRect()
+  const size = tip.getBoundingClientRect()
+  const { left, top } = tipPlacement({ bar: bar.getBoundingClientRect(), card, tip: { width: size.width, height: size.height }, pointerX: x })
+  tip.style.left = `${Math.round(left)}px`
+  tip.style.top = `${Math.round(top)}px`
+}
+
+function showBlockTip(bar, touch, x) {
+  Object.assign(blockTipState, { bar, touch, x })
+  const { tip } = blockTipState
+  tip.hidden = false
+  setText(tip, blockTipText(bar))
+  placeBlockTip()
+}
+
+function hideBlockTip() {
+  blockTipState.bar = null
+  blockTipState.tip.hidden = true
+}
+
+let blockTipDocumentWired = false
+
+function wireBlockTip(panel) {
+  blockTipState.tip = panel.querySelector('.dash-ribbon-tip')
+  blockTipState.bar = null
+  const barOf = (event) => event.target.closest?.('.dash-ribbon-bar') ?? null
+  panel.addEventListener('pointerenter', (event) => {
+    const bar = barOf(event)
+    if (bar) showBlockTip(bar, event.pointerType === 'touch', event.clientX)
+  }, true)
+  panel.addEventListener('pointerleave', (event) => {
+    if (barOf(event) && event.pointerType !== 'touch') hideBlockTip()
+  }, true)
+  panel.querySelector('.dash-ribbon').addEventListener('pointermove', (event) => {
+    if (!blockTipState.bar || blockTipState.touch) return
+    blockTipState.x = event.clientX
+    placeBlockTip()
+  })
+  if (blockTipDocumentWired) return
+  blockTipDocumentWired = true
+  document.addEventListener('pointerdown', (event) => {
+    const { bar, touch } = blockTipState
+    if (bar && touch && barOf(event) !== bar) hideBlockTip()
+  }, true)
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && blockTipState.bar) hideBlockTip()
+  })
 }
 
 // The tools line is rebuilt only when its words change, so the Settings button keeps its node and focus.
@@ -3885,6 +3957,10 @@ function renderDashRibbon(panel, model) {
   nodes.forEach((el, index) => {
     if (list.children[index] !== el) list.insertBefore(el, list.children[index] ?? null)
   })
+  if (blockTipState.bar) {
+    if (blockTipState.bar.isConnected) showBlockTip(blockTipState.bar, blockTipState.touch, blockTipState.x)
+    else hideBlockTip()
+  }
 }
 
 function updateRibbonLane(el, lane, use, mode, timeline) {
@@ -3917,7 +3993,10 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
   lane.bars.forEach((bar, index) => {
     const live = bar.liveFrom != null
     setAttr(nodes[index], 'style', `left:${bar.left}%;width:${bar.width}%${live ? `;--live-from:${bar.liveFrom}%` : ''}`)
-    setAttr(nodes[index], 'title', `${ribbonTime(bar.from)}–${live ? 'now (working)' : ribbonTime(bar.to)}`)
+    setAttr(nodes[index], 'data-from', bar.from)
+    setAttr(nodes[index], 'data-to', bar.to)
+    if (live) setAttr(nodes[index], 'data-live', '1')
+    else if (nodes[index].hasAttribute('data-live')) nodes[index].removeAttribute('data-live')
   })
   lane.marks.forEach((mark, index) => {
     const node = nodes[lane.bars.length + index]

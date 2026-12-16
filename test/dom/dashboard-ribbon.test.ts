@@ -140,7 +140,7 @@ describe('the Today ribbon (#305)', () => {
     expect(track.firstElementChild).toBe(bar)
   })
 
-  // #305 review: a live bar grows with the clock; its node and tooltip stay.
+  // #305 review: a live bar grows with the clock; its node and data stay.
   it('moves a live bar in place across ticks instead of rewriting its track', async () => {
     const d = open()
     vi.setSystemTime(T0 - 10 * MIN)
@@ -150,6 +150,7 @@ describe('the Today ribbon (#305)', () => {
     const track = document.querySelector<HTMLElement>('.dash-ribbon-track')!
     const bar = track.querySelector<HTMLElement>('.dash-ribbon-bar.live')!
     const before = bar.getAttribute('style')
+    const endedBefore = bar.dataset.to
     const writes = vi.spyOn(Element.prototype, 'innerHTML', 'set')
     for (let tick = 0; tick < 4; tick += 1) {
       advanceClock(5 * MIN)
@@ -159,7 +160,9 @@ describe('the Today ribbon (#305)', () => {
     expect(writes.mock.contexts.filter((el) => el === track)).toEqual([])
     expect(track.querySelector('.dash-ribbon-bar.live')).toBe(bar)
     expect(bar.getAttribute('style')).not.toBe(before)
-    expect(bar.getAttribute('title')).toMatch(/–now \(working\)$/)
+    expect(bar.dataset.live).toBe('1')
+    expect(bar.dataset.to).not.toBe(endedBefore)
+    expect(bar.hasAttribute('title')).toBe(false)
   })
 
   it('draws no marker before what the page proves complete, and says so (#184)', async () => {

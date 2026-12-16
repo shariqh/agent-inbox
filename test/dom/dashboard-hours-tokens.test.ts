@@ -10,6 +10,7 @@ import { createChatUsage } from '../../src/chat-usage.js'
 import { endActivity, insertItem, upsertActivity } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import type { ViewerOpts } from '../../src/viewer.js'
+import { blockTip } from '../../public/dash-tokens.js'
 import { formatTokens } from '../../public/usage.js'
 import { scratchDir } from '../scratch.js'
 import { T0, bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
@@ -324,5 +325,112 @@ describe("agent time and tokens on Home's card (#693)", () => {
     await bootApp(db, { viewer: { agentHome: home, chatUsage: createChatUsage({ home }) } })
     for (let i = 0; i < 4 && !tail('garden').includes(formatTokens(3750)); i++) await vi.advanceTimersByTimeAsync(5_000)
     expect(tail('garden')).toBe(`20m · ${formatTokens(3750)}`)
+  })
+})
+
+describe('the block tooltip', () => {
+  const at = T0 - 5 * HOUR
+  // Inside garden's first block (20m of Claude Code), and nowhere else, so the block's sum differs from the lane's.
+  const BLOCK_TOKENS = { garden: [[DAY - 5 * HOUR + 5 * MIN, 200_000, 20_000], [DAY - 10 * MIN, 1_000_000, 30_000]] as Array<[number, number, number]> }
+  const clock = (ms: number) => new Date(ms).toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' })
+  const bars = (project: string) => [...lane(project).querySelectorAll<HTMLElement>('.dash-ribbon-bar')]
+  const tip = () => document.querySelector<HTMLElement>('.dash-ribbon-tip')!
+  const enter = (bar: Element, pointerType = 'mouse') => bar.dispatchEvent(new PointerEvent('pointerenter', { clientX: 120, clientY: 60, pointerType }))
+  const leave = (bar: Element, pointerType = 'mouse') => bar.dispatchEvent(new PointerEvent('pointerleave', { pointerType }))
+  const press = (target: Element, type: string, pointerType: string) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
+  const running = () => {
+    vi.setSystemTime(T0 - 10 * MIN)
+    upsertActivity(db!, { project: 'orchard', stream: 'main', agent: 'claude-code', session: 'orchard-1', doing: 'Work for orchard-1' })
+    vi.setSystemTime(T0)
+  }
+
+  it("shows a block's own times, length and tokens on the first pointerenter, with no delay", async () => {
+    await boot({ body: () => timelineBody({ projects: BLOCK_TOKENS }) })
+    expect(tip().hidden).toBe(true)
+    expect(tip().getAttribute('role')).toBe('tooltip')
+    const bar = bars('garden')[0]!
+    enter(bar)
+    expect(tip().hidden).toBe(false)
+    const expected = blockTip({
+      from: clock(at),
+      to: clock(at + 20 * MIN),
+      ms: 20 * MIN,
+      figure: { kind: 'tokens', in: 200_000, out: 20_000 },
+      tools: new Map([['claude-code', 20 * MIN]]),
+    })
+    expect(bar.dataset.from).toBe(new Date(at).toISOString())
+    expect(bar.dataset.to).toBe(new Date(at + 20 * MIN).toISOString())
+    expect(tip().textContent).toBe(expected)
+    expect(tip().textContent).toContain(`${formatTokens(220_000)} tokens`)
+    expect(tail('garden')).not.toContain(formatTokens(220_000))
+  })
+
+  it('says now for a running block', async () => {
+    await boot({ before: running })
+    const bar = lane('orchard').querySelector<HTMLElement>('.dash-ribbon-bar.live')!
+    expect(bar.dataset.live).toBe('1')
+    expect(bars('garden').some((other) => other.hasAttribute('data-live'))).toBe(false)
+    enter(bar)
+    expect(tip().textContent).toContain('–now ·')
+  })
+
+  it('hides on pointerleave and on Escape', async () => {
+    await boot()
+    const bar = bars('garden')[0]!
+    enter(bar)
+    expect(tip().hidden).toBe(false)
+    leave(bar)
+    expect(tip().hidden).toBe(true)
+    enter(bar)
+    expect(tip().hidden).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(tip().hidden).toBe(true)
+  })
+
+  it('on touch, a tap shows it and a tap elsewhere hides it', async () => {
+    await boot()
+    const bar = bars('garden')[0]!
+    enter(bar, 'touch')
+    press(bar, 'pointerdown', 'touch')
+    press(bar, 'pointerup', 'touch')
+    leave(bar, 'touch')
+    expect(tip().hidden).toBe(false)
+    press(document.body, 'pointerdown', 'touch')
+    expect(tip().hidden).toBe(true)
+  })
+
+  it("uses the lane's wording on a lane without Claude Code time", async () => {
+    await boot()
+    enter(bars('kitchen')[0]!)
+    expect(tip().textContent!.endsWith(' · Copilot: tokens not counted yet')).toBe(true)
+  })
+
+  it("keeps blocks out of the tab order and drops the browser's own tooltip", async () => {
+    await boot()
+    const all = [...document.querySelectorAll('.dash-ribbon-bar')]
+    expect(all.length).toBeGreaterThan(0)
+    for (const bar of all) {
+      expect(bar.hasAttribute('tabindex')).toBe(false)
+      expect(bar.hasAttribute('title')).toBe(false)
+    }
+  })
+
+  it('hides when a poll rebuilds the lane under it, and stays put when nothing changed', async () => {
+    await boot({ body: () => timelineBody({ projects: BLOCK_TOKENS }) })
+    const bar = bars('garden')[0]!
+    enter(bar)
+    const text = tip().textContent
+    await pollTick()
+    await settle()
+    expect(bar.isConnected).toBe(true)
+    expect(tip().hidden).toBe(false)
+    expect(tip().textContent).toBe(text)
+    span(db!, 'garden-later', 'garden', 'claude-code', T0 - 2 * HOUR, T0 - 2 * HOUR + 10 * MIN)
+    vi.setSystemTime(T0)
+    await pollTick()
+    await settle()
+    expect(bar.isConnected).toBe(false)
+    expect(bars('garden').length).toBe(3)
+    expect(tip().hidden).toBe(true)
   })
 })

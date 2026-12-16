@@ -466,7 +466,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   and no marker before what the page proves complete (#184's `before`, #299's newest
   omitted outcome), past 120 markers the floor rises to the newest cut, and the
   "Asks and outcomes from …" note is audible. Lanes are keyed and a track is rebuilt
-  only when its shape changes; geometry and tooltips update in place. The range
+  only when its shape changes; geometry and the bars' data attributes update in place. The range
   `<select>` keeps identity, value and focus. Just landed proves the newest four exactly
   as before (reads byte-identical to main), then leaves out only proven rows whose OPEN
   PR (`linkIndex`) is an open ask's open PR, named as "N on PRs still waiting on you";
@@ -668,8 +668,14 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   `test/motion-css.test.ts` refuses any animation or transition on a ribbon rule. Lanes are
   keyed by project; a lane's track is rebuilt only when its SHAPE changes (how many bars,
   which are live, which markers), never for its geometry: positions, `--live-from` and
-  tooltips are written in place with `setAttr`, so a live bar growing with the clock keeps
-  its node and an unchanged poll writes nothing. Just landed is the former Recent outcomes
+  the bars' `data-from`, `data-to` and `data-live` (a running bar) are written in place with `setAttr`, so a live bar
+  growing with the clock keeps its node and an unchanged poll writes nothing. A bar has no `title` and no `tabindex`:
+  the card holds one `div.dash-ribbon-tip[role="tooltip"]`, shown at once (no delay, no transition) with the block's
+  times (`now` for a running block), length and tokens (`blockTip`). The card listens in the capture phase for
+  `pointerenter` and `pointerleave` on a bar (`pointerenter` does not bubble); a mouse tip follows the pointer
+  (`pointermove`, placed by `tipPlacement` inside the card, above the bar or else below it) and a touch tip ignores the
+  `pointerleave` the browser sends after a tap, hiding on a tap elsewhere. Escape hides either. A render that rebuilt
+  the bar under a shown tip hides it; otherwise it rewrites the tip's text. Just landed is the former Recent outcomes
   list: the newest four are proven EXACTLY as before #305 (`listed`, `keepsUnproven`,
   `recentOutcomesComplete` and so `historyWanted`/`archivedWanted` over the unfiltered
   outcomes, so its reads are byte-identical to main's), and only then are the proven rows

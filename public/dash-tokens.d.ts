@@ -17,7 +17,7 @@ export interface ProjectTime { tools: Map<Tool, number>; chats: number }
 export interface AgentTime { totalMs: number; byTool: Map<Tool, number>; byProject: Map<string, ProjectTime> }
 
 export interface TimelineProject { in: number[]; out: number[]; uncounted: number }
-export interface Timeline {
+export interface TimelinePart {
   startMs: number
   bucketMs: number
   buckets: number
@@ -25,6 +25,10 @@ export interface Timeline {
   chats: number
   counting: boolean
   uncounted: number
+}
+/** Claude Code's part, with Copilot's and OpenCode's beside it (#693 release 2), each null when the reply has none. */
+export interface Timeline extends TimelinePart {
+  parts: { copilot: TimelinePart | null; opencode: TimelinePart | null }
 }
 
 export interface Rect { left: number; top: number; right: number; bottom: number; width: number; height: number }
@@ -35,13 +39,18 @@ export function formatDuration(ms: number): string
 export function toolOf(agent: unknown): Tool
 export function agentTime(spans: readonly AgentSpan[] | null | undefined, startMs: number, endMs: number): AgentTime
 export function readTimelineBody(body: unknown): Timeline | null
-export function bucketSum(timeline: Timeline | null | undefined, project: string, fromMs?: number, toMs?: number): { in: number; out: number } | null
+export function bucketSum(timeline: TimelinePart | null | undefined, project: string, fromMs?: number, toMs?: number): { in: number; out: number } | null
 export function tokenMode(input: { owner: boolean; on: boolean; timeline: Timeline | null | undefined; failed: boolean }): Mode
-export function figureFor(input: { mode: Mode | string; timeline: Timeline | null | undefined; project: string; tools: Map<Tool | string, number> | undefined; fromMs?: number; toMs?: number }): Figure
+export const COPILOT_BLOCK_WORDS: string
+export function toolMode(tool: Tool | string, mode: Mode | string, timeline: Timeline | null | undefined): Mode | string
+type FigureInput = { mode: Mode | string; timeline: Timeline | null | undefined; project: string; tools: Map<Tool | string, number> | undefined; fromMs?: number; toMs?: number; block?: boolean }
+export function figuresFor(input: FigureInput): Map<Tool, Figure>
+export function figureFor(input: FigureInput): Figure
+export function toolFigures(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined }): Map<Tool, Figure>
 export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined }): { figure: Figure | null; uncounted: number }
 export function sumText(figure: Figure | null | undefined): string
-export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string }): Array<{ name: string; rest: string }>
+export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string; figures?: Map<Tool | string, Figure> }): Array<{ name: string; rest: string }>
 export function laneTail(workMs: number, figure: Figure | null | undefined): string
-export function laneSentence(input: { project: string; workMs: number; chats: number; tools: Map<Tool | string, number> | undefined; figure: Figure | null | undefined }): string
-export function blockTip(input: { from: string; to: string; ms: number; figure: Figure | null | undefined; tools: Map<Tool | string, number> | undefined }): string
+export function laneSentence(input: { project: string; workMs: number; chats: number; tools: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; figures?: Map<Tool | string, Figure> }): string
+export function blockTip(input: { from: string; to: string; ms: number; figure: Figure | null | undefined; tools: Map<Tool | string, number> | undefined; figures?: Map<Tool | string, Figure> }): string
 export function tipPlacement(input: { bar: Rect; card: Rect; tip: Pick<Rect, 'width' | 'height'>; pointerX: number; gap?: number; inset?: number; avoid?: readonly Rect[] }): { left: number; top: number }

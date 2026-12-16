@@ -642,7 +642,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   while the Dashboard is the tab shown, Settings is closed, the page is visible, "Count tokens
   in chats" is on and the page is the owner's (`ownerPage()`; a guest's page shows hours only);
   turning the setting on or off drops what was read. `public/dash-tokens.js` (pure) turns the
-  spans and the reply into the total, the tools line, each lane's tail and sentence; a lane or total whose project has chats the counter could not count and no counted tokens says "not counted", never "no tokens counted". The ribbon replaced the Agent activity
+  spans and the reply into the total, the tools line, each lane's tail and sentence, counting Claude Code's, Copilot's and OpenCode's parts of the reply (release 2: a tool with time and no tokens says why, "counted when chats end" for Copilot; a reply without a tool's part shows its time only); a lane or total whose project has chats the counter could not count and no counted tokens says "not counted", never "no tokens counted". The ribbon replaced the Agent activity
   bar chart; the range menu is the same native `<select>`, mounted once in the panel head,
   so polls, ribbon changes and history errors keep its identity, value and focus.
   `buildRibbon` (`public/ribbon.js`, pure) draws one thin lane per project over the range:
@@ -671,7 +671,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   the bars' `data-from`, `data-to`, `data-tools` and `data-live` (a running bar) are written in place with `setAttr`, so a live bar
   growing with the clock keeps its node and an unchanged poll writes nothing. A bar has no `title` and no `tabindex`, and its track carries an empty `title`, so the lane's sentence (the title of its name and tail) does not show over it as a second, delayed tooltip:
   the card holds one `div.dash-ribbon-tip[role="tooltip"]`, shown at once (no delay, no transition) with the block's
-  times (`now` for a running block), length and tokens (`blockTip`), in the words of the tools whose spans the block is (`data-tools`, from `buildRibbon`), so a Copilot block says "Copilot: tokens n/a" even in a lane that also has Claude Code time. The card listens in the capture phase for
+  times (`now` for a running block), length and tokens (`blockTip`), in the words of the tools whose spans the block is (`data-tools`, from `buildRibbon`), so a Copilot block says "Copilot tokens are counted per chat" even in a lane that also has Claude Code time: Copilot writes a chat's tokens only when it ends, so a block never holds them (#693 release 2), while OpenCode's and Claude Code's sit at each message's time. The card listens in the capture phase for
   `pointerenter` and `pointerleave` on a bar (`pointerenter` does not bubble); a mouse tip follows the pointer
   (`pointermove`, placed by `tipPlacement` inside the card, above the bar or else below it, and below it when above would cover its own lane's name and tail, which sit over the track on a narrow card; the tip is measured with its left at 0, so one near the right edge is not squeezed narrow) and a touch tip ignores the
   `pointerleave` the browser sends after a tap, hiding on a tap elsewhere. Escape hides either. A render that rebuilt

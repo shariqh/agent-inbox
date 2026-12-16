@@ -50,11 +50,9 @@ export function guideLabels(markdown) {
   return [...markdown.matchAll(/\*\*([^*\n]+)\*\*/g)].map((match) => match[1])
 }
 
-/** Whether a label is in some source as a whole quoted string or as element text; Electron's own role labels always are. */
-export function labelDrawn(label, sources) {
-  if (ELECTRON_LABELS.has(label)) return true
-  const spellings = [`'${label}'`, `"${label}"`, `\`${label}\``, `>${label}<`]
-  return sources.some((source) => spellings.some((spelling) => source.includes(spelling)))
+/** Whether a label is a whole drawn text: a string the app's scripts hold or text between tags in its page. Comments never count; Electron's own role labels always do. */
+export function labelDrawn(label, texts) {
+  return ELECTRON_LABELS.has(label) || texts.some((text) => text.trim() === label)
 }
 
 function sections(lines) {

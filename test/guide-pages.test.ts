@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { GUIDE_ORDER, buildGuideModule, checkGuidePage, guideLabels, labelDrawn } from '../scripts/guide-pages.mjs'
 
@@ -31,11 +32,26 @@ const GOOD = [
 
 const swap = (from: string, to: string) => GOOD.replace(from, to)
 
-function drawnSources(): string[] {
+function literalTexts(name: string, source: string): string[] {
+  const texts: string[] = []
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS)
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) texts.push(node.text)
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return texts
+}
+
+// the text a label can be drawn from: string literals of the scripts, element text of the page; never comments
+function drawnTexts(): string[] {
   // not the generated pages themselves: they hold every label in quotes and would vouch for themselves
-  const files = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
-  files.push(join(root, 'public', 'index.html'), join(root, 'electron', 'help-menu.cjs'))
-  return files.filter((file) => existsSync(file)).map((file) => readFileSync(file, 'utf8'))
+  const scripts = readdirSync(join(root, 'public')).filter((name) => name.endsWith('.js') && name !== 'guide-pages.js').map((name) => join(root, 'public', name))
+  scripts.push(join(root, 'electron', 'help-menu.cjs'))
+  const texts = scripts.filter((file) => existsSync(file)).flatMap((file) => literalTexts(file, readFileSync(file, 'utf8')))
+  const html = readFileSync(join(root, 'public', 'index.html'), 'utf8')
+  for (const match of html.matchAll(/>([^<>]+)</g)) texts.push(match[1]!)
+  return texts
 }
 
 describe('guide pages', () => {
@@ -96,25 +112,30 @@ describe('guide pages', () => {
   })
 
   it('every bold label is drawn by the app', () => {
-    const sources = drawnSources()
+    const texts = drawnTexts()
     for (const id of GUIDE_ORDER) {
       for (const label of guideLabels(read(id))) {
-        expect({ page: id, label, drawn: labelDrawn(label, sources) }).toEqual({ page: id, label, drawn: true })
+        expect({ page: id, label, drawn: labelDrawn(label, texts) }).toEqual({ page: id, label, drawn: true })
       }
     }
   })
 
-  it('labelDrawn matches whole quoted strings only', () => {
-    expect(labelDrawn('Check now', ["x('Check now')"])).toBe(true)
-    expect(labelDrawn('Check', ["x('Check now')"])).toBe(false)
-    expect(labelDrawn('Check now', ['x("Check now")'])).toBe(true)
-    expect(labelDrawn('Check now', ['x(`Check now`)'])).toBe(true)
-    expect(labelDrawn('Keyboard', ['<button>Keyboard</button>'])).toBe(true)
-    expect(labelDrawn('Key', ['<button>Keyboard</button>'])).toBe(false)
+  it('labelDrawn matches whole drawn texts only', () => {
+    expect(labelDrawn('Check now', ['Check now'])).toBe(true)
+    expect(labelDrawn('Check now', ['  Check now '])).toBe(true)
+    expect(labelDrawn('Check', ['Check now'])).toBe(false)
+    expect(labelDrawn('Key', ['Keyboard'])).toBe(false)
+    expect(labelDrawn('X', ['// "X"'])).toBe(false)
+    expect(labelDrawn('X', ['see "X" for more'])).toBe(false)
     expect(labelDrawn('Zoom In', [])).toBe(true)
     expect(labelDrawn('Zoom Out', [])).toBe(true)
     expect(labelDrawn('Actual Size', [])).toBe(true)
     expect(labelDrawn('Zoom', [])).toBe(false)
+  })
+
+  it('literalTexts reads string literals and templates, not comments', () => {
+    const source = "// 'Start here'\n/* \"Start here\" */\nconst a = 'Alpha'\nconst b = `Beta ${a} Gamma`\n"
+    expect(literalTexts('x.js', source)).toEqual(['Alpha', 'Beta ', ' Gamma'])
   })
 
   it('guideLabels lists the text of every bold span', () => {

@@ -39,6 +39,7 @@ import {
 } from '/messages.js'
 import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
+import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import { isChatsHash } from '/chats.js'
 import { createCopyOnSelect } from '/copy-on-select.js'
 import { renderStructuredText } from '/structured-text.js'
@@ -431,6 +432,13 @@ function noteScrollActivity() {
 
 function cardScrollHost(card) {
   return card?.querySelector('.nrow-card-scroll') ?? card
+}
+
+function captureOpenRowOffsets(openCard) {
+  openRowScrollTop = cardScrollHost(openCard).scrollTop
+  openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
+  openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
+  openRowCardScrollTop = openCard.scrollTop
 }
 
 function noteInspectorScroll(id, card) {
@@ -931,6 +939,10 @@ const chatsView = installChatsView({
   // since the last poll is read once before the answer is no.
   jump: async (session) => jumpToSession(session) || (await reloadAndPaint(), jumpToSession(session)),
   rowEl: (key) => document.querySelector(`#findList > [data-find-key="${CSS.escape(`chat:${key}`)}"]`),
+  // #693: Settings' "Count tokens in chats"; an unfinished count is read again only while Find shows chats
+  countTokens: () => countTokensOn(localStorage),
+  openSettings: () => openSettingsGroup('general'),
+  visible: () => !document.getElementById('find').hidden && (findChip === 'chats' || findChip === 'all') && !guestHub(),
   changed: (change) => chatsChanged(change),
   // a note for an action pressed on a collapsed row opens it, after the person's own press
   // The row is open the next time it is listed; it is kept in place only when it is drawn now, so
@@ -1145,6 +1157,7 @@ async function load() {
     if ([...marks].some((mark) => mark !== bootId)) refreshPending = true
     if (refreshPending && !shouldDeferBootReload()) {
       reloadRequested = true
+      saveReloadView()
       location.reload()
       return false
     }
@@ -1292,6 +1305,8 @@ async function load() {
       ],
     }
     applyProjectMutationIntents()
+    // a restored ask is newer than any deep-link hash the window still carries
+    if (placeReloadView()) bootFocusDone = true
     // #279: drafts restored at boot learn where they belong from the first data.
     placeRestoredDrafts()
     // An idle tick leaves the frame on screen alone (#298): nothing it shows
@@ -8662,17 +8677,13 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const scrollOwnerId = openRowId
   const openQueueRow = openRowId ? needsYouRowEl(openRowId) : null
   const openCard = openQueueRow?.querySelector('.nrow-card') ?? null
-  const openRowViewportTop = openQueueRow?.getBoundingClientRect().top ?? null
+  const openRowViewportTop = openQueueRow ? openQueueRow.getBoundingClientRect().top : reloadRowTop
+  reloadRowTop = null
   const cardFocus = openCard ? captureCardFocus(openCard, openRowId) : null
   const askedTimeFocusId = focusedAskedTimeId()
   // A hidden panel gives its card no layout: it reads 0 and ignores writes, and when Home shows
   // again the card still reads 0. Keep the saved offsets and restore them on the first visible paint.
-  if (openCard && homeShown && !homeOffsetsLost) {
-    openRowScrollTop = cardScrollHost(openCard).scrollTop
-    openRowHeadScrollTop = openCard.querySelector('.nrow-card-head')?.scrollTop ?? 0
-    openRowComposeScrollTop = openCard.querySelector('.nrow-card-compose')?.scrollTop ?? 0
-    openRowCardScrollTop = openCard.scrollTop
-  }
+  if (openCard && homeShown && !homeOffsetsLost) captureOpenRowOffsets(openCard)
   // §13: this rebuilds every row from scratch (poll tick or user action) — capture
   // this BEFORE the list gets cleared below, since clearing a focused element's
   // subtree shifts document.activeElement immediately (to <body>, typically).
@@ -10091,6 +10102,7 @@ function setFindChip(chip) {
   endFindStay()
   // reaching the chats from inside Find is an entry into them: the 60-second rule and the
   // bridges' asks run as on entering Find (the tab's own entry already did when Find was hidden)
+  chatsView.chipChanged()
   if (chip === 'chats' && !document.getElementById('find').hidden) chatsView.opened()
   forceRender()
   requestHistoryPaint()
@@ -10121,6 +10133,7 @@ function enterFind() {
 }
 
 function leaveFind() {
+  chatsView.left()
   if (findTimer) {
     clearTimeout(findTimer)
     findTimer = null
@@ -10144,6 +10157,7 @@ function openFind({ chip = null, clearQuery = false, focus = 'field' } = {}) {
     findChip = chip
     findActiveKey = null
     shown.find = FIND_PAGE
+    chatsView.chipChanged()
   }
   // G C, #chats and the "Continued from a Copilot chat" link from inside Find enter the chats
   // too (selectTab did when Find was hidden)
@@ -10173,6 +10187,7 @@ function prepareFindLanding(item) {
     setFindQueryText('')
     const type = findRow(item).type
     findChip = type === 'note' ? 'notes' : type === 'answer' ? 'answers' : 'all'
+    chatsView.chipChanged()
     // outside the lens is decided again now the query is gone: the no-query list hides a
     // closed project, so it is peeked as for any landing
     if (closed.has(item.project) && projectFilter !== item.project) {
@@ -12039,6 +12054,94 @@ function placeRestoredDraft(key, draft) {
 function awaitsArchivedRow(draft) {
   return (draft.type === 'row' || draft.type === 'row-recovery')
     && omitsArchived() && !lastData.archivedError && !currentRow(draft.rowId)
+}
+
+// #746: the reload a viewer restart makes keeps the open ask. Just before it, the
+// open row, its offsets and its open disclosures go to this tab's sessionStorage;
+// the reloaded page reads them once and reopens that ask with the first data, only
+// while it still waits on the person (in Needs you, the stale fold or Later). An
+// ask answered, resolved or removed meanwhile is not brought back, nor is a row in
+// the replied foot, which no longer waits on them; nothing else is restored. A
+// reopened ask wins over the #item/<id> deep link the window may still carry from
+// an earlier notification click, search jump or plan link.
+const RELOAD_VIEW_SESSION_KEY = 'agent-inbox-reload-view-v1'
+
+function saveReloadView() {
+  if (openRowId === null) return
+  const openRow = needsYouRowEl(openRowId)
+  const openCard = openRow?.querySelector('.nrow-card') ?? null
+  const shown = Boolean(openCard) && !openCard.closest('[hidden]')
+  if (shown && !homeOffsetsLost) captureOpenRowOffsets(openCard)
+  const view = {
+    id: openRowId,
+    scroll: openRowScrollTop,
+    head: openRowHeadScrollTop,
+    compose: openRowComposeScrollTop,
+    card: openRowCardScrollTop,
+    top: shown ? openRow.getBoundingClientRect().top : null,
+    // the open disclosures set the card's height, and so how far it can scroll
+    open: [...(openRow?.querySelectorAll('.nrow-card details[data-context-key][open]') ?? [])]
+      .map((details) => details.dataset.contextKey).filter(Boolean),
+  }
+  try {
+    sessionStorage.setItem(RELOAD_VIEW_SESSION_KEY, JSON.stringify(view))
+  } catch {
+    // storage unavailable: the reload lands on Home as it always did
+  }
+}
+
+let reloadView = (() => {
+  let raw = null
+  try {
+    raw = sessionStorage.getItem(RELOAD_VIEW_SESSION_KEY)
+    sessionStorage.removeItem(RELOAD_VIEW_SESSION_KEY)
+  } catch {
+    return null
+  }
+  if (!raw || !isVerifiedReload()) return null
+  try {
+    const view = JSON.parse(raw)
+    const offset = (value) => (Number.isFinite(value) && value >= 0 ? value : 0)
+    if (typeof view?.id !== 'string' || !view.id) return null
+    return {
+      id: view.id,
+      scroll: offset(view.scroll),
+      head: offset(view.head),
+      compose: offset(view.compose),
+      card: offset(view.card),
+      top: Number.isFinite(view.top) ? view.top : null,
+      open: Array.isArray(view.open) ? view.open.filter((key) => typeof key === 'string' && key).slice(0, 20) : [],
+    }
+  } catch {
+    return null
+  }
+})()
+// where the reopened row sat in the viewport, for the first frame that draws it
+let reloadRowTop = null
+
+function placeReloadView() {
+  const view = reloadView
+  reloadView = null
+  if (!view || openRowId !== null) return false
+  const items = allItems(lastData.g)
+  const nowMs = Date.now()
+  const live = liveSessionIds()
+  const waiting = [
+    ...attentionEntries(items, lastData.boards, nowMs, live, lastData.closed ?? []),
+    ...staleEntries(items, nowMs, live),
+    ...laterEntries(items, lastData.boards, nowMs, closedSet()),
+  ].some((entry) => needsEntryId(entry) === view.id)
+  if (!waiting) return false
+  selectedId = view.id
+  setOpenRow(view.id, { resume: false })
+  for (const key of view.open) openContexts.add(key)
+  openRowScrollTop = view.scroll
+  openRowHeadScrollTop = view.head
+  openRowComposeScrollTop = view.compose
+  openRowCardScrollTop = view.card
+  reloadRowTop = view.top
+  noteOutsideChange()
+  return true
 }
 
 // Once, with the first data and before the first render reads a draft. It
@@ -14187,6 +14290,25 @@ function initCopyOnSelect() {
   copyOnSelect = createCopyOnSelect({ storage: localStorage })
 }
 
+// #693: on by default; off, nothing counts tokens and the usage panel says so
+function renderTokenSettings(host) {
+  const input = document.createElement('input')
+  input.className = 'count-tokens-toggle'
+  const row = switchRow(document, { label: COUNT_TOKENS_LABEL, input })
+  row.classList.add('count-tokens-settings')
+  input.checked = countTokensOn(localStorage)
+  input.addEventListener('change', () => {
+    try {
+      localStorage.setItem(COUNT_TOKENS_KEY, String(input.checked))
+    } catch {
+      input.checked = countTokensOn(localStorage)
+      return
+    }
+    chatsView.countingChanged()
+  })
+  host.appendChild(row)
+}
+
 function renderCopySettings(host) {
   if (!copyOnSelect) return
   const input = document.createElement('input')
@@ -14618,6 +14740,7 @@ async function renderSetup() {
   renderThemeSettings(pane('general'))
   renderMotionSettings(pane('general'))
   renderCopySettings(pane('general'))
+  renderTokenSettings(pane('general'))
   renderSortSettings(pane('inbox'))
   renderLaterSettings(pane('inbox'))
   renderPlanSettings(pane('inbox'))

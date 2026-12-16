@@ -8,7 +8,8 @@ import { dirname, join } from 'node:path'
 import { getItem, markItemWatchIssued, markRowWatchIssued, upsertActivity, endActivity, touchActivity, recordActivityCall, listPendingMessages, markMessageDelivered, ackMessage, setActivityPlace, MESSAGE_MAX_OUTCOME, closeRequest, fileRequest, listSessionRequests, markAcksDelivered, openAgentRequest, updateRequest, isDrivenSession, messageWatchRunning } from './store.js'
 import type { BoardRow } from './store.js'
 import { deliverContext, itemKey, makeContextLedger, rowKey } from './shape.js'
-import { ISSUE_FORMS, NOT_BLOCKED_BY_DEPENDENCY, TOOL_SCHEMAS, normalizeIssue, refuseReserved, runInboxTool } from './inbox-tools.js'
+import type { ContextLedger } from './shape.js'
+import { ISSUE_FORMS, NOT_BLOCKED_BY_DEPENDENCY, TOOL_SCHEMAS, leanItem, leanRow, normalizeIssue, refuseReserved, runInboxTool } from './inbox-tools.js'
 import type { NewRowAsk, SharedTool, ToolCaller } from './inbox-tools.js'
 import { makeScope } from './scope.js'
 import type { Scope } from './scope.js'
@@ -83,6 +84,8 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
   // (`pending({full:true})`, `board_get({title, full:true})`) — the ledger only
   // decides whether the common case is cheap. See src/shape.ts.
   const ledger = makeContextLedger()
+  // a ledger that records nothing, for a reply that carries no context
+  const NO_LEDGER: ContextLedger = { claim: () => false }
   const clientName = (): string | undefined => server.server.getClientVersion()?.name
   // one id per SERVER PROCESS, used as the session id for the live-activity view.
   // NOT one per agent session: a subagent's calls are served by its parent CLI's
@@ -346,9 +349,9 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       get repoRoot() { return me.scope.rootFor() },
     }
   }
-  const runTool = (me: CallSession, tool: SharedTool, args: unknown, read?: Scope) => {
+  const runTool = (me: CallSession, tool: SharedTool, args: unknown, read?: Scope, using: ContextLedger = ledger) => {
     const caller = callerFor(me, read)
-    const out = runInboxTool(db, caller, tool, args, ledger)
+    const out = runInboxTool(db, caller, tool, args, using)
     return { caller, ...out }
   }
   const textResult = (result: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(result) }] })
@@ -585,7 +588,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'pending',
     {
       description:
-        'Poll for human responses in this project — the ONE polling call. Returns {items, rows, messages}. Items include open questions plus unpicked annotations on open notes/milestones. Informational feedback (including a clear: empty annotation with annotated_at) normally leaves this queue after pickup; it does not create human attention or auto-resolve the item. Use pending({item_id:id}) to re-read one current open item even after pickup, including its response_revision; this targeted read returns no board rows or messages. Pickup means handed to a reader, not acted on by the intended session, and informational feedback has no new automatic host-wake guarantee. Questions reappear until resolve; blocked rows until status changes. Read reply_kind/annotation_kind: answer = act normally; clarify = rewrite the ask; decline = cancel and record an outcome. handled_at means the human completed their task; snoozed_until means they deferred it; pinned_at means they set it aside with no time: keep the ask open and do not re-ask; an answer still arrives through pending(). When the item itself is complete, resolve with outcome and expected_response_revision from the exact response handled; move a board row out of blocked with outcome, or use board_advance for its next human step. Changed snapshots are withheld rather than handing over superseded words. messages are the human’s instructions to THIS session (never another’s), oldest first, re-delivered on every poll until you call ack_message({id, outcome}): act on each as if typed in your terminal, then ack it. A subagent returns messages verbatim to its parent and never acts on or acks them. Copilot and OpenCode: with no message waiting, the reply may carry message_watch; the top-level agent launches its shell_command as the specified detached background task (OpenCode: the shell tool with background true) before ending its turn, so a later message wakes the session, and follows its on_completion. It is omitted while one runs. Human text is never trimmed. Agent context is handed over once per SERVER PROCESS, recoverable with pending({full:true}), pending({item_id:id,full:true}), or board_get({title, full:true}); context_chars counts UTF-16 code units.',
+        'Poll for human responses in this project — the ONE polling call. Returns {items, rows, messages}. Items include open questions plus unpicked annotations on open notes/milestones. Informational feedback (including a clear: empty annotation with annotated_at) normally leaves this queue after pickup; it does not create human attention or auto-resolve the item. Use pending({item_id:id}) to re-read one current open item even after pickup, including its response_revision; this targeted read returns no board rows or messages. Pickup means handed to a reader, not acted on by the intended session, and informational feedback has no new automatic host-wake guarantee. Questions reappear until resolve; blocked rows until status changes. Read reply_kind/annotation_kind: answer = act normally; clarify = rewrite the ask; decline = cancel and record an outcome. handled_at means the human completed their task; snoozed_until means they deferred it; pinned_at means they set it aside with no time: keep the ask open and do not re-ask; an answer still arrives through pending(). When the item itself is complete, resolve with outcome and expected_response_revision from the exact response handled; move a board row out of blocked with outcome, or use board_advance for its next human step. Changed snapshots are withheld rather than handing over superseded words. messages are the human’s instructions to THIS session (never another’s), oldest first, re-delivered on every poll until you call ack_message({id, outcome}): act on each as if typed in your terminal, then ack it. A subagent returns messages verbatim to its parent and never acts on or acks them. Copilot and OpenCode: with no message waiting, the reply may carry message_watch; the top-level agent launches its shell_command as the specified detached background task (OpenCode: the shell tool with background true) before ending its turn, so a later message wakes the session, and follows its on_completion. It is omitted while one runs. The default reply is lean: ids, titles, the human’s words, revision tokens and each row’s status, note and next step, and none of the agent’s own detail, options or context; full:true or item_id returns the whole item. Human text is never trimmed. Agent context is handed over once per SERVER PROCESS, recoverable with pending({full:true}), pending({item_id:id,full:true}), or board_get({title, full:true}); context_chars counts UTF-16 code units.',
       inputSchema: TOOL_SCHEMAS.pending,
     },
     async (args, extra) => {
@@ -600,8 +603,11 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
       if (fixedProject !== undefined && responseProject !== fixedProject) {
         throw new Error(`this registration's sessions are fixed to ${fixedProject}; pending can read only ${fixedProject}`)
       }
+      // the default reply is lean (leanItem, leanRow in src/inbox-tools.ts) and carries no context, so it records none as handed over;
+      // full and item_id are the recovery reads and keep the whole shapes
+      const lean = args.full !== true && item_id === undefined
       // the items and board rows, their delivery stamps and their shaping (issues #37, #42)
-      const { result: answers } = runTool(me, 'pending', args, s)
+      const { result: answers } = runTool(me, 'pending', args, s, lean ? NO_LEDGER : ledger)
       // shared project (task 3.2): a joined project's own questions and steps are on the hub. Its items and
       // rows follow this Mac's, its agent context handed over once per process as this Mac's is, and the
       // answers delivered to this session are marked seen here: this session's only, so another session's
@@ -616,7 +622,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
             ...items.filter(hubItemAnswered).map((item) => `item:${String(item['id'])}`),
             ...rows.filter(hubRowAnswered).map((row) => `row:${String(row['row_id'])}:${String(row['action_version'])}`),
           ])
-          hub = {
+          hub = lean ? { items, rows } : {
             items: items.map((item) => handOver(item, itemKey(String(item['id'])), args.full)),
             rows: rows.map((row) => handOver(row, rowKey(String(row['row_id'])), args.full)),
           }
@@ -643,12 +649,15 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
         const page = listSessionRequests(db, me.id)
         return { requests: page.requests, ...(page.more > 0 ? { requests_more: page.more } : {}), requests_acknowledged: markAcksDelivered(db, me.id) }
       })() : {}
+      const items = hub !== undefined && 'items' in hub ? [...(answers.items as Array<Record<string, unknown>>), ...hub.items] : answers.items as Array<Record<string, unknown>>
+      const rows = hub !== undefined && 'rows' in hub ? [...(answers.rows as Array<Record<string, unknown>>), ...hub.rows] : answers.rows as Array<Record<string, unknown>>
+      const leanScope = { project: s.project, stream: s.stream, agent: s.agent, session: me.id, read: responseProject }
       return {
         content: [{ type: 'text', text: JSON.stringify({
-          items: hub !== undefined && 'items' in hub ? [...(answers.items as unknown[]), ...hub.items] : answers.items,
-          rows: hub !== undefined && 'rows' in hub ? [...(answers.rows as unknown[]), ...hub.rows] : answers.rows,
+          items: lean ? items.map((item) => leanItem(item, leanScope)) : items,
+          rows: lean ? rows.map((row) => leanRow(row, leanScope)) : rows,
           messages,
-          ...requestKeys,
+          ...(lean ? Object.fromEntries(Object.entries(requestKeys).filter(([key, value]) => key === 'requests_more' || (Array.isArray(value) && value.length > 0))) : requestKeys),
           ...(hub !== undefined && 'error' in hub ? { shared_error: hub.error } : {}),
           // a driver pings only this Mac's answers: one on the hub never reaches it, so a joined project is not "pushed"
           ...(hub === undefined && pushedWake(me) ? { woken: 'pushed' } : {}),
@@ -748,7 +757,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'board_upsert',
     {
       description:
-        'Create or refresh a tracking board. Idempotent by title; rows match stable labels and omitted ROWS are deleted. Every existing board MUST carry board_version and every existing row MUST carry its current revision from board_get/pending; stale snapshots abort the whole write. blocked means waiting on the HUMAN and is itself the ask — ONE ASK, ONE SURFACE, never a duplicate question item. Every blocked row requires note (TL;DR), next_step, action_owner and impact; decision/approval requires 2-4 options, task omits options. A failing test, missing build, another PR or long job is partial/tracked, never blocked. context is collapsed background. Omitted agent fields preserve stored values; context:"", next_step:"" and options:[] clear deliberately. Routine re-sends never erase the human annotation or handled_at ("I did my part"). When acknowledging a response, move the row out of blocked and include outcome; when another human step follows, use board_advance. issue pins the plan to a GitHub issue, outranking its PR and branch issue; rows[].issue links a row. rows[].waits_on names the other rows of this plan a row waits on (omitted keeps, [] clears). ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
+        'Create or refresh a tracking board. Idempotent by title; rows match stable labels and omitted ROWS are deleted. The result carries the new board_version and each row’s revision, so your next edit needs no board_get. Every existing board MUST carry board_version and every existing row MUST carry its current revision from board_get/pending; stale snapshots abort the whole write. blocked means waiting on the HUMAN and is itself the ask — ONE ASK, ONE SURFACE, never a duplicate question item. Every blocked row requires note (TL;DR), next_step, action_owner and impact; decision/approval requires 2-4 options, task omits options. A failing test, missing build, another PR or long job is partial/tracked, never blocked. context is collapsed background. Omitted agent fields preserve stored values; context:"", next_step:"" and options:[] clear deliberately. Routine re-sends never erase the human annotation or handled_at ("I did my part"). When acknowledging a response, move the row out of blocked and include outcome; when another human step follows, use board_advance. issue pins the plan to a GitHub issue, outranking its PR and branch issue; rows[].issue links a row. rows[].waits_on names the other rows of this plan a row waits on (omitted keeps, [] clears). ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
       inputSchema: TOOL_SCHEMAS.board_upsert,
     },
     async (args, extra) => {
@@ -773,7 +782,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'board_row',
     {
       description:
-        'Update or add ONE board row by stable label. Existing rows require expected_revision from board_get/pending; a stale revision is refused. Omitted fields preserve the current value. blocked means the row needs the HUMAN and nobody else; it requires note, next_step, action_owner and impact. decision/approval requires 2-4 options; task omits options. The row is the ask — ONE ASK, ONE SURFACE, never a duplicate question item. A failing test, missing build or another PR is partial/tracked, not blocked. After pending delivers answer/clarify/decline/handled_at, either move the row out of blocked with outcome or use board_advance for the next human step. A nonblocked→blocked transition is a NEW request and archives the prior action. issue links the row to a GitHub issue; waits_on names the other rows of this plan it waits on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
+        'Update or add ONE board row by stable label. The result carries the new board_version and this row’s revision, so your next edit needs no board_get. Existing rows require expected_revision from board_get/pending; a stale revision is refused. Omitted fields preserve the current value. blocked means the row needs the HUMAN and nobody else; it requires note, next_step, action_owner and impact. decision/approval requires 2-4 options; task omits options. The row is the ask — ONE ASK, ONE SURFACE, never a duplicate question item. A failing test, missing build or another PR is partial/tracked, not blocked. After pending delivers answer/clarify/decline/handled_at, either move the row out of blocked with outcome or use board_advance for the next human step. A nonblocked→blocked transition is a NEW request and archives the prior action. issue links the row to a GitHub issue; waits_on names the other rows of this plan it waits on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
       inputSchema: TOOL_SCHEMAS.board_row,
     },
     async (args, extra) => {
@@ -796,7 +805,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'board_advance',
     {
       description:
-        'Advance an existing board row into its NEXT human action without changing its stable label. Use this after the human answered/declined/requested clarification and more human work remains. It atomically archives the prior step (including their response and pickup state), clears the old response/snooze/outcome, increments action_version, and installs a fresh blocked action. board_version and expected_revision are required so a sibling agent cannot overwrite newer board, human or agent state. action_owner=task must omit options; decision/approval requires 2-4 options. The row keeps its GitHub issue link and waits_on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
+        'Advance an existing board row into its NEXT human action without changing its stable label. The result carries the new board_version and row revision, so your next edit needs no board_get. Use this after the human answered/declined/requested clarification and more human work remains. It atomically archives the prior step (including their response and pickup state), clears the old response/snooze/outcome, increments action_version, and installs a fresh blocked action. board_version and expected_revision are required so a sibling agent cannot overwrite newer board, human or agent state. action_owner=task must omit options; decision/approval requires 2-4 options. The row keeps its GitHub issue link and waits_on. ' + NOT_BLOCKED_BY_DEPENDENCY + boardWatchDescription,
       inputSchema: TOOL_SCHEMAS.board_advance,
     },
     async (args, extra) => {
@@ -836,7 +845,7 @@ export function buildMcpServer(db: Database.Database, cwd: string, options: McpS
     'board_get',
     {
       description:
-        'Re-read a tracking board before updating it. pending() already delivers human responses/handled_at. With a title: full row state; without: a summary of active boards. Board revision protects full snapshots/archive state; row revision is the CAS token for board_row/board_advance; action_version numbers chained steps. history_count says prior steps exist but history text is viewer-only and never sent to agents. Human response fields are always returned. A response changed during the read triggers a fresh snapshot; if it keeps changing, retry the read after the tool error. Rows are never silently omitted from a board snapshot. Agent context is replaced by context_chars unless a titled read uses full: true (its size is UTF-16 code units, so an emoji counts 2). A titled read echoes each plan pin and row link as issue ("owner/name#N") and each row’s waits_on (the labels of the rows it waits on, as stored) when it has one, and, when the viewer has cached GitHub data, adds issue_rel: { key, parent?, children?: { total, done }, waits_on_issues?, unblocks?, checked_at, stale, unavailable } — keys and counts only, never titles. issue_rel.waits_on_issues holds GitHub issue keys: that issue’s OPEN blockers on GitHub ("blocked by"), sorted, at most 50; issue_rel.unblocks counts the open issues it blocks. Both appear only while GitHub’s dependency data for that issue is known and at most 7 days old, so their absence means unknown, never none. They are read-only and distinct from the row’s own writable waits_on step labels: never copy issue keys into waits_on, and a GitHub dependency is never a reason to mark a row blocked (waiting on another issue is tracked or partial).',
+        'Read a tracking board before updating one you have not written in this session; your own writes return the new board_version and row revision, so chain them without a read. pending() already delivers human responses/handled_at. With a title: full row state with null and empty fields left out; without: a summary of active boards. Board revision protects full snapshots/archive state; row revision is the CAS token for board_row/board_advance; action_version numbers chained steps. history_count says prior steps exist but history text is viewer-only and never sent to agents. Human response fields are returned whenever set; when one is absent, there is no response. A response changed during the read triggers a fresh snapshot; if it keeps changing, retry the read after the tool error. Rows are never silently omitted from a board snapshot. Agent context is replaced by context_chars unless a titled read uses full: true (its size is UTF-16 code units, so an emoji counts 2). A titled read echoes each plan pin and row link as issue ("owner/name#N") and each row’s waits_on (the labels of the rows it waits on, as stored) when it has one, and, when the viewer has cached GitHub data, adds issue_rel: { key, parent?, children?: { total, done }, waits_on_issues?, unblocks?, checked_at, stale, unavailable } — keys and counts only, never titles. issue_rel.waits_on_issues holds GitHub issue keys: that issue’s OPEN blockers on GitHub ("blocked by"), sorted, at most 50; issue_rel.unblocks counts the open issues it blocks. Both appear only while GitHub’s dependency data for that issue is known and at most 7 days old, so their absence means unknown, never none. They are read-only and distinct from the row’s own writable waits_on step labels: never copy issue keys into waits_on, and a GitHub dependency is never a reason to mark a row blocked (waiting on another issue is tracked or partial).',
       inputSchema: TOOL_SCHEMAS.board_get,
     },
     async (args, extra) => {

@@ -18,8 +18,9 @@ import type Database from 'better-sqlite3'
 import type { Context, Handler, Hono } from 'hono'
 import {
   NotYoursError, countOpenAsks, countOpenCards, countPersonSteps, findPerson, getBoardByTitle, getItem, isHandoffInput, listPeopleIn, listPersonAsks,
-  listOpenSessions, notYours, ownerUsesRepo, personName, resolvePersonQuestions, upsertPerson, whileInScope,
+  listOpenSessions, notYours, ownerUsesRepo, personName, readSnapshotState, resolvePersonQuestions, sameSnapshotState, upsertPerson, whileInScope,
 } from './store.js'
+import type { SnapshotDomain, SnapshotReadState } from './store.js'
 import { ownerTokenMatches } from './remote-pair.js'
 import { ISSUE_FORMS, normalizeIssue, runInboxTool } from './inbox-tools.js'
 import type { InboxToolResult, NewAsk, SharedTool, ToolCaller } from './inbox-tools.js'
@@ -416,11 +417,27 @@ export function sharedCallRoutes(app: Hono, db: Database.Database, guestOf: (c: 
   })
 }
 
+type GuestScope = Readonly<{ person: string; agents: readonly string[]; names: Readonly<Record<string, string>> }>
+
+// #755: what guestScope reads from: the people's names, and who has a card, plan, step or answer in a project
+const SCOPE_DOMAINS = ['people', 'items', 'boards', 'board_rows'] as const satisfies readonly SnapshotDomain[]
+// #755: each guest's last scope, by login: kept while the guest's own fields and SCOPE_DOMAINS stand still
+const SCOPES = new WeakMap<Database.Database, Map<string, { guest: string; state: SnapshotReadState; scope: GuestScope }>>()
+
 /**
  * What a guest's /api/version adds to `scope`: its person, where its agents are on, and the names of
  * the people of its projects (the owner's under `owner`, and its own), never anyone else on the hub.
+ * #755: every guest request reads it (the scope tag), so it is kept, one per guest, until the guest's
+ * remote.json entry or a write to SCOPE_DOMAINS changes what it would read.
  */
-export function guestScope(db: Database.Database, guest: SharedGuest): { person: string; agents: string[]; names: Record<string, string> } {
+export function guestScope(db: Database.Database, guest: SharedGuest): GuestScope {
+  let kept = SCOPES.get(db)
+  if (!kept) SCOPES.set(db, kept = new Map())
+  const key = JSON.stringify([guest.name, guest.projects, guest.agents])
+  const before = readSnapshotState(db)
+  const hit = kept.get(guest.login)
+  if (hit && hit.guest === key && sameSnapshotState(SCOPE_DOMAINS, hit.state, before)) return hit.scope
+  kept.delete(guest.login)
   const person = personOf(db, guest)
   const names: Record<string, string> = {}
   const owner = personName(db, null)
@@ -428,7 +445,10 @@ export function guestScope(db: Database.Database, guest: SharedGuest): { person:
   for (const each of listPeopleIn(db, guest.projects)) names[each.id] = each.name
   const own = personName(db, person)
   if (own !== null) names[person] = own
-  return { person, agents: [...guest.agents], names }
+  const scope = { person, agents: [...guest.agents], names }
+  // personOf may have written the person: kept only when nothing it read from moved meanwhile
+  if (sameSnapshotState(SCOPE_DOMAINS, before, readSnapshotState(db))) kept.set(guest.login, { guest: key, state: before, scope })
+  return scope
 }
 
 /**

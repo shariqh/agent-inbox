@@ -89,6 +89,7 @@ function fakeMesh(first: Json = body(unslop(), requestPost())) {
       s.runsRead.push(name)
       return { on: true, name, runs: s.runs[name] ?? [], older: s.older, skipped: 0, truncated: false, keptDays: 30, forget: `npm run meshctl -- forget-runs --${name}` }
     },
+    usage: () => ({ on: false }),
     trigger: async (trigger, name) => {
       s.triggers.push(name === undefined ? trigger : `${trigger} ${name}`)
       if (s.hold) await s.hold

@@ -18,6 +18,7 @@ export function fakeMesh(agents: Json[]) {
     version: () => s.version,
     body: () => s.body,
     runs: (name) => ({ on: true, name, runs: [], older: false, skipped: 0, truncated: false, keptDays: 30, forget: '' }),
+    usage: () => ({ on: false }),
     trigger: async (trigger, name) => {
       s.triggers.push(name === undefined ? trigger : `${trigger} ${name}`)
       return true

@@ -20,6 +20,7 @@
 // before trusting a passing assertion. In particular: `@media` never matches,
 // `var()` is never resolved, and window/document listeners accumulate across boots
 // within one file.
+import { createChatUsage } from '../../src/chat-usage.js'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -124,7 +125,9 @@ export function mountViewer(db: Database.Database, { holdFetch = false, viewer, 
   // #197 part 2: /api/setup and /api/version read each host's registration from
   // a home directory's config files. A test reads an empty scratch home unless
   // it brings its own — never the real one.
-  const app = createViewer(db, { agentHome: scratchDir('inbox-dom-home-'), ...viewer })
+  // #693: the token counter in this thread; a page test never starts the counter's own thread (test/chat-usage-thread.test.ts does)
+  const agentHome = scratchDir('inbox-dom-home-')
+  const app = createViewer(db, { agentHome, chatUsage: createChatUsage({ home: agentHome }), ...viewer })
   const posts: PostRecord[] = []
   let failStatus: number | null = null
   let release: (() => void) | null = null

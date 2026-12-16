@@ -1626,7 +1626,7 @@ describe('the node check before the first probe', () => {
 // ── the connection state ──────────────────────────────────────────────────────
 
 interface AppOptions {
-  version?: (n: number) => Response | Promise<Response>
+  version?: (n: number, init: RequestInit) => Response | Promise<Response>
   peers?: () => unknown
   safeStorage?: ReturnType<typeof fakeSafeStorage>
 }
@@ -1663,10 +1663,10 @@ async function app(options: AppOptions = {}) {
   const checkTimes: number[] = []
   const fetchTimes: number[] = []
   let peers = options.peers ?? (() => ({ raw: peersText() }))
-  let version = options.version ?? (() => json({ current: '2.12.0', machine: 'studio' }))
+  let version: (n: number, init: RequestInit) => Response | Promise<Response> = options.version ?? (() => json({ current: '2.12.0', machine: 'studio' }))
   let n = 0
   const execFile = heldTailscale(() => { checkTimes.push(clock.t - t0); return peers() })
-  const fetch = fakeFetch({ pair: pairOk, version: () => { fetchTimes.push(clock.t - t0); n += 1; return version(n) } })
+  const fetch = fakeFetch({ pair: pairOk, version: (_url, init) => { fetchTimes.push(clock.t - t0); n += 1; return version(n, init) } })
   const timers: { fn: () => void; ms: number }[] = []
   let cleared = 0
   let reloads = 0
@@ -1692,7 +1692,7 @@ async function app(options: AppOptions = {}) {
     rc, clock, execFile, fetch, timers, events, checkTimes, fetchTimes, safeStorage, id: first.id, filePath: first.filePath, run, unsubscribe,
     cleared: () => cleared, reloads: () => reloads,
     setPeers: (next: () => unknown) => { peers = next },
-    setVersion: (next: (n: number) => Response | Promise<Response>) => { version = next },
+    setVersion: (next: (n: number, init: RequestInit) => Response | Promise<Response>) => { version = next },
   }
 }
 
@@ -2338,8 +2338,8 @@ describe('review round 1: what the answers say', () => {
 // ── slow links, step 3 (#669): a connection check that is patient ─────────────
 //
 // On a link of 0.8 s per round trip with drops of several seconds, the check must not read a slow
-// hub as broken. Nothing here changes when the device secret is sent: every probe that is not
-// online still withholds it until a later check passes.
+// hub as broken. Every probe that is not online withholds the device secret until a later check
+// passes, except one whose own time ran out after its node check passed (below, "the probe on a weak link").
 
 const { readJson } = remoteConnectRules
 
@@ -2359,6 +2359,7 @@ function virtualTimeouts() {
   })
   return {
     made,
+    now: () => elapsed,
     after(ms: number, signal?: AbortSignal | null) {
       return new Promise<void>((resolve, reject) => {
         if (elapsed >= ms) {
@@ -2392,8 +2393,8 @@ const endless = (signal?: AbortSignal | null) => new Response(new ReadableStream
   },
 }), { status: 200, headers: { 'content-type': 'application/json', ...MARKER } })
 
-describe('slow links, step 3: the version probe has 15 seconds (#669, 1a)', () => {
-  it('gives GET /api/version 15 seconds, so an answer after 6 seconds is online', async () => {
+describe('slow links, step 3: the version probe has 15 seconds to connect (#669, 1a)', () => {
+  it('gives GET /api/version 15 seconds until its headers, so an answer after 6 seconds is online', async () => {
     let slow = false
     const fetch = fakeFetch({ pair: pairOk, version: async (_url, init) => { if (slow) await vt.after(6_000, init.signal); return json({ current: '2.13.0', machine: 'studio' }) } })
     const vt = virtualTimeouts()
@@ -2403,7 +2404,8 @@ describe('slow links, step 3: the version probe has 15 seconds (#669, 1a)', () =
       const before = fetch.calls.length
       const probing = h.connect.probeHub()
       await until(() => fetch.calls.length === before + 1)
-      expect(vt.made.at(-1)!.ms).toBe(15_000)
+      // the connection's own limit, then hubFetch's outer one
+      expect(vt.made.slice(-2).map((m) => m.ms)).toEqual([15_000, 46_000])
       vt.advance(6_000)
       expect(await probing).toEqual({ ok: true, state: 'online', version: '2.13.0', machine: 'studio' })
       expect(h.connect.connection()).toMatchObject({ state: 'online', reason: null })
@@ -2429,10 +2431,11 @@ describe('slow links, step 3: the version probe has 15 seconds (#669, 1a)', () =
     }
   })
 
-  it('still sends the probe through hubFetch only, with the header, no redirect and one signal for the headers and the body', async () => {
+  it('still sends the probe through hubFetch only, with the header, no redirect, the state\u2019s signal and its own limits', async () => {
     const code = readFileSync(new URL('../electron/remote-connect.cjs', import.meta.url), 'utf8')
-    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, { method: 'GET', timeoutMs: PROBE_TIMEOUT_MS, signal: stateAbort.signal })")
-    expect(code).toContain('const PROBE_TIMEOUT_MS = 15_000')
+    expect(code).toContain("hubFetch()(`${snapshot.origin}/api/version`, {\n          method: 'GET', timeoutMs: PROBE_CONNECT_MS + PROBE_BODY_MS + 1_000, signal: AbortSignal.any([stateAbort.signal, limit.signal]),")
+    expect(code).toContain('const PROBE_CONNECT_MS = 15_000')
+    expect(code).toContain('const PROBE_BODY_MS = 30_000')
     expect(code).toContain('const FETCH_TIMEOUT_MS = 5_000')
   })
 })
@@ -2467,7 +2470,7 @@ describe('slow links, step 3: a probe in flight is aborted when its connection s
 })
 
 describe('slow links, step 3: a probe whose time ran out is unreachable (#669, 1b)', () => {
-  it('is unreachable, not not_agent_inbox, when the time runs out during the body read', async () => {
+  it('is unreachable, not not_agent_inbox, when the time runs out during the body read, 30 s after the headers', async () => {
     const fetch = fakeFetch({ pair: pairOk, version: versionOk() })
     const h = await connected({ fetch })
     const vt = virtualTimeouts()
@@ -2478,11 +2481,12 @@ describe('slow links, step 3: a probe whose time ran out is unreachable (#669, 1
         safeStorage: fakeSafeStorage(), platform: 'darwin', hostname: () => 'laptop', now: () => 0,
       })
       const probing = again.probeHub()
-      await until(() => slow.calls.length === 1)
-      vt.advance(15_000)
+      await until(() => vt.made.some((m) => m.ms === 30_000))
+      vt.advance(30_000)
       expect(await probing).toEqual({ ok: true, state: 'unreachable', version: null, machine: null })
       expect(again.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
-      expect(again.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+      // the probe's own time ran out after its node check passed: the header that check allowed stays
+      expect(again.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
     } finally {
       vt.restore()
     }
@@ -2665,6 +2669,227 @@ describe('slow links, step 3: a peer list without the hub is soft for 30 seconds
     expect(await h.connect.connect({ address: HOST, code: CODE })).toEqual({ ok: false, reason: 'not_found' })
     expect(await h.connect.findHub(HOST)).toEqual({ ok: false, reason: 'not_found' })
     expect(parsePeers(peersText({ hub: null }), HOST)).toEqual({ ok: false, reason: 'not_found' })
+  })
+})
+
+// ── slow links (#669): the probe on a weak link ──────────────────────────────
+//
+// A weak link at the module boundary: the version route answers on the virtual clock, so a probe can
+// be slow, stall in its body or be dropped, while the peer list can miss the hub. The probe gets 15
+// seconds for the connection (until the headers) and 30 more for the body. When its own time runs
+// out after the node check passed, nothing about the hub's identity was learned, so the header the
+// check allowed stays allowed until the next check; every other failure still withholds it.
+
+/** The version route of a weak link: `up`, `slow(headersAfter, bodyAfter)` or `drop()`, on `vt`'s clock. */
+function weakLink(vt: ReturnType<typeof virtualTimeouts>) {
+  type Mode = { kind: 'up' } | { kind: 'slow'; headersAfter: number; bodyAfter: number } | { kind: 'dropped' }
+  let mode: Mode = { kind: 'up' }
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const route = async (_n: number, init: RequestInit): Promise<Response> => {
+    const signal = init.signal
+    const start = vt.now()
+    const now = mode
+    if (now.kind === 'up') return json({ current: '2.12.0', machine: 'studio' })
+    if (now.kind === 'dropped') {
+      // a real fetch fails with the signal's reason when the signal aborts
+      return new Promise<Response>((_resolve, reject) => {
+        if (signal?.aborted) reject(signal.reason)
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    }
+    await vt.after(start + now.headersAfter, signal)
+    const bodyAt = start + now.headersAfter + now.bodyAfter
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encode('{"current":"2.1'))
+        vt.after(bodyAt, signal).then(() => {
+          controller.enqueue(encode('2.0","machine":"studio"}'))
+          controller.close()
+        }, (reason: unknown) => controller.error(reason))
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json', ...MARKER } })
+  }
+  return {
+    route,
+    up: () => { mode = { kind: 'up' } },
+    slow: (headersAfter: number, bodyAfter: number) => { mode = { kind: 'slow', headersAfter, bodyAfter } },
+    drop: () => { mode = { kind: 'dropped' } },
+  }
+}
+
+/** An online app on a weak link, with the virtual clock started after its first probe. */
+async function weakApp(options: { peers?: () => unknown } = {}) {
+  let vt: ReturnType<typeof virtualTimeouts> | null = null
+  let link: ReturnType<typeof weakLink> | null = null
+  const a = await app({ ...options, version: (n, init) => (link ? link.route(n, init) : json({ current: '2.12.0', machine: 'studio' })) })
+  await a.rc.start()
+  expect(a.rc.connection()).toMatchObject({ state: 'online' })
+  vt = virtualTimeouts()
+  link = weakLink(vt)
+  return { ...a, vt, link }
+}
+
+const OTHER_ORIGIN = 'https://laptop.example.ts.net'
+
+describe('slow links (#669): the probe on a weak link', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('a slow body is online: headers in 10 s, the body 25 s after them, past the old 15 s for both', async () => {
+    const a = await weakApp()
+    a.link.slow(10_000, 25_000)
+    const probing = a.rc.probeHub()
+    await until(() => a.fetchTimes.length === 2)
+    expect(a.vt.made.map((m) => m.ms)).toContain(15_000)
+    a.vt.advance(10_000)
+    await until(() => a.vt.made.some((m) => m.ms === 30_000 && m.at === 10_000))
+    a.vt.advance(10_000)
+    a.vt.advance(15_000)
+    expect(await probing).toEqual({ ok: true, state: 'online', version: '2.12.0', machine: 'studio' })
+    expect(a.rc.connection()).toMatchObject({ state: 'online', reason: null })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+  })
+
+  it('a dropped probe is unreachable at 15 s, not before', async () => {
+    const a = await weakApp()
+    a.link.drop()
+    let settled = false
+    const probing = a.rc.probeHub().finally(() => { settled = true })
+    await until(() => a.fetchTimes.length === 2)
+    a.vt.advance(14_000)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
+    a.vt.advance(1_000)
+    expect(await probing).toEqual({ ok: true, state: 'unreachable', version: null, machine: null })
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+  })
+
+  it('a body that stalls is unreachable 30 s after its headers, not at 15 s, and never not_agent_inbox', async () => {
+    const a = await weakApp()
+    a.link.slow(1_000, 120_000)
+    let settled = false
+    const probing = a.rc.probeHub().finally(() => { settled = true })
+    await until(() => a.fetchTimes.length === 2)
+    a.vt.advance(1_000)
+    await until(() => a.vt.made.some((m) => m.ms === 30_000 && m.at === 1_000))
+    a.vt.advance(15_000)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
+    a.vt.advance(15_000)
+    expect(await probing).toEqual({ ok: true, state: 'unreachable', version: null, machine: null })
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+  })
+
+  it.each([
+    ['dropped before its headers', (link: ReturnType<typeof weakLink>) => link.drop(), [15_000]],
+    ['stalled in its body', (link: ReturnType<typeof weakLink>) => link.slow(1_000, 120_000), [1_000, 30_000]],
+  ] as const)('a probe %s after a passed node check keeps the header for the hub’s origin only', async (_label, set, steps) => {
+    const a = await weakApp()
+    set(a.link)
+    const probing = a.rc.probeHub()
+    await until(() => a.fetchTimes.length === 2)
+    for (const step of steps) {
+      const made = a.vt.made.length
+      a.vt.advance(step)
+      if (step !== steps.at(-1)) await until(() => a.vt.made.length > made)
+    }
+    expect(await probing).toMatchObject({ ok: true, state: 'unreachable' })
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/api/items`)).toBe(SECRET)
+    // still the hub's exact origin over https, and nothing else
+    expect(a.rc.deviceHeaderFor(`${OTHER_ORIGIN}/`)).toBeNull()
+    expect(a.rc.deviceHeaderFor(`http://${HOST}/`)).toBeNull()
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}:8443/`)).toBeNull()
+    await expect(a.rc.hubFetch()(`${OTHER_ORIGIN}/api/version`)).rejects.toThrow(/not the hub/)
+  })
+
+  it('after a timed-out probe the next try checks the node first: a node moved behind the name is refused, nothing sent, the header dropped', async () => {
+    const a = await weakApp()
+    a.link.drop()
+    const probing = a.rc.probeHub()
+    await until(() => a.fetchTimes.length === 2)
+    a.vt.advance(15_000)
+    await probing
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+    a.setPeers(() => ({ raw: peersText({ hub: { ID: 'nSomeoneElseCNTRL' } }) }))
+    a.link.up()
+    const checks = a.checkTimes.length
+    await a.run(2_000)
+    expect(a.checkTimes.length).toBe(checks + 1)
+    expect(a.fetchTimes).toHaveLength(2)
+    expect(a.rc.connection()).toMatchObject({ state: 'refused', reason: 'node_changed' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+  })
+
+  it('after a timed-out probe, a peer list that misses the hub drops the header until a check finds it again', async () => {
+    const a = await weakApp()
+    a.link.drop()
+    const probing = a.rc.probeHub()
+    await until(() => a.fetchTimes.length === 2)
+    a.vt.advance(15_000)
+    await probing
+    a.setPeers(() => ({ raw: peersText({ hub: null }) }))
+    a.link.up()
+    await a.run(2_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'retrying', reason: 'unreachable' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    expect(a.fetchTimes).toHaveLength(2)
+    a.setPeers(() => ({ raw: peersText() }))
+    await a.run(4_000)
+    expect(a.rc.connection()).toMatchObject({ state: 'online' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+  })
+
+  it('a kick during a probe that then times out still withholds the header until the kick’s own check passes', async () => {
+    const a = await weakApp()
+    a.link.drop()
+    const probing = a.rc.probeHub()
+    await until(() => a.fetchTimes.length === 2)
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    a.setPeers(() => held.then(() => ({ raw: peersText() })))
+    const kicking = a.rc.kick()
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    a.vt.advance(15_000)
+    await probing
+    // the timed-out probe gives nothing back that the kick took away
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    await until(() => a.checkTimes.length === 2)
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    a.link.up()
+    release()
+    await kicking
+    expect(a.rc.connection()).toMatchObject({ state: 'online' })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+  })
+
+  it.each([
+    ['a refused socket', () => { throw REFUSED_SOCKET() }],
+    ['a connect timeout of the runtime’s own', () => { throw fetchFailed('UND_ERR_CONNECT_TIMEOUT', 'Connect Timeout Error') }],
+    ['a TimeoutError that is not the probe’s own limit', () => { throw TIMEOUT() }],
+    ['a self-signed certificate', () => { throw SELF_SIGNED() }],
+    ['a certificate for another name', () => { throw ALTNAME() }],
+    ['a redirect', () => new Response(null, { status: 302, headers: { location: `${ORIGIN}/elsewhere`, ...MARKER } })],
+    ['a 502', () => new Response('Bad Gateway', { status: 502 })],
+    ['a 200 without the marker', () => new Response(JSON.stringify({ current: '2.12.0' }), { status: 200, headers: { 'content-type': 'application/json' } })],
+    ['a body that is not JSON', () => json('<html>')],
+    ['a body cut by a reset', () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"current":"2.1'))
+        controller.error(new TypeError('terminated'))
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json', ...MARKER } })],
+    ['a 403', () => new Response('Forbidden', { status: 403 })],
+  ] as const)('every other failure still withholds the header until a later check passes: %s', async (_label, answer) => {
+    const a = await app()
+    await a.rc.start()
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBe(SECRET)
+    a.setVersion(answer as () => Response)
+    await a.rc.probeHub()
+    expect(a.rc.connection()).toMatchObject({ state: expect.stringMatching(/^(retrying|refused)$/) })
+    expect(a.rc.deviceHeaderFor(`${ORIGIN}/`)).toBeNull()
+    await expect(a.rc.hubFetch()(`${ORIGIN}/api/version`)).rejects.toThrow(/not the hub/)
   })
 })
 

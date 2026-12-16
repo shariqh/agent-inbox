@@ -203,9 +203,11 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   out keeps the stored list and counts it. Other calls never move it, so the hold ends 3 h
   after the status call whatever the session does between; after it, the 30-minute rule counts
   from the last call as before. `listActivity` serves `claim_until` only while it holds, and
-  `isWorking` (`public/lanes.js`) reads it, so the page and the store agree. The span cap
-  (`cappedSpanEnd`, the ribbon) does not read the hold and still ends a span 30 minutes after
-  its last call. **The decay is in two places on
+  `isWorking` (`public/lanes.js`) reads it, so the page and the store agree. The claim's open
+  span carries the same hold as `activity_spans.held_until` (#744), written by the same `status`
+  call, so the ribbon's span runs while the hold reaches now and, once it lapses, ends at the
+  later of the hold's end and 30 minutes after its last call (`cappedSpanEnd`, `spanIsStale`,
+  the overlap in `listActivitySpans`, and the stale-open prune all read it). **The decay is in two places on
   purpose.** It is derived on every read in `listActivity` (a session that goes quiet forever needs
   no further write to stop lying) *and* cleared by `recordActivityCall` when the call it is
   stamping lands after a cold gap — read-side alone would let a routine `pending()` poll resurrect

@@ -141,13 +141,16 @@ export function knownNotificationIds(
   later: Array<NotifiableEntry & { later: 'snoozed' | 'pinned' }> | null | undefined,
 ): Set<string>
 
-export function responseTargets(grouped: unknown, boards: unknown[]): ResponseTarget[]
+/** #755: who reads this Inbox (attention-watch viewerOf); omitted is the owner. */
+type ResponseReader = { guest: boolean; self: string | null }
+
+export function responseTargets(grouped: unknown, boards: unknown[], reader?: ResponseReader): ResponseTarget[]
 
 export function createResponseWatch(options?: {
   initialDelayMs?: number
   repeatMs?: number
 }): {
-  scan(grouped: unknown, boards: unknown[], now?: number): ResponseScan
+  scan(grouped: unknown, boards: unknown[], now?: number, reader?: ResponseReader): ResponseScan
 }
 
 export function wakeAdapterFromEnv(

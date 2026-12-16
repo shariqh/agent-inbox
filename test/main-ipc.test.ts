@@ -600,6 +600,32 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     shown.length = shownBefore
   })
 
+  it('Help items bring This Mac forward, then tell its page which one (showHelp)', () => {
+    const sent: unknown[][] = []
+    const shownBefore = shown.length
+    const target = { isDestroyed: () => false, webContents: { send: (...args: unknown[]) => { sent.push([...args, `after ${shown.length - shownBefore} show`]) } } }
+    const closed = { isDestroyed: () => true, webContents: { send: (...args: unknown[]) => { sent.push(args) } } }
+    ;(globalThis as Record<string, unknown>).__helpTarget = target
+    ;(globalThis as Record<string, unknown>).__helpClosed = closed
+    try {
+      onTop.value = ID
+      main.evaluate("showHelp(globalThis.__helpTarget, 'guide')")
+      onTop.value = null
+      main.evaluate("showHelp(globalThis.__helpTarget, 'keyboard')")
+      main.evaluate("showHelp(globalThis.__helpClosed, 'guide')")
+    } finally {
+      onTop.value = null
+      delete (globalThis as Record<string, unknown>).__helpTarget
+      delete (globalThis as Record<string, unknown>).__helpClosed
+    }
+    expect(shown.slice(shownBefore)).toEqual([null, null, null])
+    expect(sent).toEqual([
+      ['agent-inbox:open-help', 'guide', 'after 1 show'],
+      ['agent-inbox:open-help', 'keyboard', 'after 2 show'],
+    ])
+    shown.length = shownBefore
+  })
+
   it('agentInboxDesk answers the hub view’s top frame only, and retry only from the offline file', async () => {
     const e = events()
     const connection = main.handlers.get('agent-inbox:desk-connection')!
@@ -929,9 +955,11 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     // #635: the View menu's pair is the person's choice of Inbox, so it is remembered
     expect(menu).toContain('hubMenuItems({ connection: hubView?.canShow() ? remoteConnect?.connection() : null, showing: hubView?.current() ?? null, show: (id) => hubView?.show(id, true) })')
     // the zoom items lay the hub view out again, at the local page's new zoom
-    expect(menu).toContain('...zoomMenuItems({ focused: () => webContents.getFocusedWebContents() ?? win.webContents, after: () => hubView?.layout() })')
+    expect(menu).toContain('zoomItems: hubItems.length === 0 ? null : zoomMenuItems({ focused: () => webContents.getFocusedWebContents() ?? win.webContents, after: () => hubView?.layout() })')
     expect(menu).not.toContain("{ role: 'zoomIn' }")
-    expect(menu).toContain("{ role: 'viewMenu' }")
+    // developer tools only in a developer build, and Help last on every platform
+    expect(menu).toContain('developer: !app.isPackaged,')
+    expect(menu).toContain("{ role: 'windowMenu' }, helpMenuTemplate((what) => showHelp(win, what))]")
   })
 
   // #617 PR 4a: every click of This Mac's attention notifications goes through its watch's one

@@ -65,6 +65,22 @@ describe('the Settings toggle from the app menu', () => {
     expect(setup.onToggleSettings('not a function')()).toBeUndefined()
   })
 
+  it('Help items pass the page one of the four targets and nothing else', () => {
+    const { exposed, heard } = loadPreload(() => null)
+    const setup = exposed.agentInboxSetup as { onOpenHelp(callback: unknown): () => void }
+    const got: unknown[][] = []
+    const off = setup.onOpenHelp((...args: unknown[]) => { got.push(args) })
+    const opens = heard.filter((entry) => entry.channel === 'agent-inbox:open-help')
+    expect(opens).toHaveLength(1)
+    const send = (...args: unknown[]) => opens[0]!.listener({ sender: 'event' }, ...args)
+    for (const what of ['guide', 'keyboard', 'told', 'logs']) send(what)
+    for (const other of [undefined, 'other', 1, {}, null, ['guide']]) send(other)
+    expect(got).toEqual([['guide'], ['keyboard'], ['told'], ['logs']])
+    off()
+    expect(heard.filter((entry) => entry.channel === 'agent-inbox:open-help')).toHaveLength(0)
+    expect(setup.onOpenHelp('not a function')()).toBeUndefined()
+  })
+
   it('Check for Updates… passes the page the same boolean', () => {
     const { exposed, heard } = loadPreload(() => null, ['--agent-inbox-updates=1'])
     const updates = exposed.agentInboxUpdates as { onOpenUpdates(callback: unknown): () => void }

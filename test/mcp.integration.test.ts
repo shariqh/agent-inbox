@@ -12,6 +12,8 @@ import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/s
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { acknowledgeHandoff, chooseSharedProjects, recordSharedCards, updateSharedCopy, setSharedConnection, openAgentRequest, openPromptRequest, openDb, listItems, listBoards, getBoard, updateBoardRow, annotateBoardRow, markRowHandled, listPendingRows, pinBoardRow, pinItem, replyItem, sendSessionMessage, listActivity, listActivitySpans, upsertIssueSnapshot, insertItem, getItem, upsertBoard, claimHookWatch, releaseHookWatch, isDrivenSession } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
+import { GUIDE_ORDER } from '../scripts/guide-pages.mjs'
+import { GUIDE_INSTRUCTION } from '../src/guide.js'
 import { scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -2391,6 +2393,7 @@ describe('channel push into Claude Code (#411)', () => {
       // only Claude Code is told this server is a channel, and what an event means
       expect(claude.client.getServerCapabilities()?.experimental).toEqual({ 'claude/channel': {} })
       expect(claude.client.getInstructions()).toContain('<channel source="agent-inbox"')
+      expect(claude.client.getInstructions()).toContain(GUIDE_INSTRUCTION)
       expect(copilot.client.getServerCapabilities()?.experimental).toBeUndefined()
       expect(copilot.client.getInstructions()).toBeUndefined()
       // the same tools with the same arguments; since #638 only the watch launch words and
@@ -2437,6 +2440,48 @@ describe('channel push into Claude Code (#411)', () => {
     } finally {
       await claude.client.close()
       await copilot.client.close()
+    }
+  }, 30000)
+})
+
+// The guide tool: Agent Inbox's own guide pages, read-only, and the one line telling Claude Code to use
+// them. Copilot and OpenCode are told nothing in their handshake (they read the line in the snippet).
+describe('the guide tool', () => {
+  const text = (r: unknown) => ((r as { content: Array<{ text: string }> }).content)[0]!.text
+  it('lists the pages, reads one, and refuses an unknown page by naming the valid ids', async () => {
+    const dbPath = join(scratchDir('mcp-guide-'), 'inbox.db')
+    const connect = async (name: string) => {
+      const client = new Client({ name, version: '1.0.0' })
+      await client.connect(new StdioClientTransport({
+        command: 'npx', args: ['tsx', 'src/mcp-server.ts'],
+        env: { ...process.env, AGENT_INBOX_DB: dbPath },
+      }))
+      return client
+    }
+    const claude = await connect('claude-code')
+    const copilot = await connect('copilot')
+    const opencode = await connect('opencode')
+    try {
+      expect((await claude.listTools()).tools.map((tool) => tool.name)).toContain('guide')
+      expect(claude.getInstructions()).toContain(GUIDE_INSTRUCTION)
+      expect(copilot.getInstructions()).toBeUndefined()
+      expect(opencode.getInstructions()).toBeUndefined()
+
+      const all = JSON.parse(text(await copilot.callTool({ name: 'guide', arguments: {} }))) as { pages: { page: string; title: string; summary: string }[] }
+      expect(all.pages.map((entry) => entry.page)).toEqual([...GUIDE_ORDER])
+      expect(all.pages).toHaveLength(13)
+
+      const macs = JSON.parse(text(await copilot.callTool({ name: 'guide', arguments: { page: 'macs' } }))) as { page: string; title: string; text: string }
+      expect(macs).toMatchObject({ page: 'macs', title: 'Macs' })
+      expect(macs.text.startsWith('# Macs')).toBe(true)
+
+      const refused = await copilot.callTool({ name: 'guide', arguments: { page: 'nope' } })
+      expect(refused.isError).toBe(true)
+      for (const id of GUIDE_ORDER) expect(text(refused), id).toContain(id)
+    } finally {
+      await claude.close()
+      await copilot.close()
+      await opencode.close()
     }
   }, 30000)
 })

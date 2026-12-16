@@ -655,6 +655,8 @@ describe('the poller runs in the viewer process only', () => {
     'src/shared-local.ts', 'src/shared-client.ts',
     // the tool text each client is sent (#638)
     'src/tool-text.ts',
+    // the guide tool for agents and the pages it shares with Settings' guides
+    'src/guide.ts', 'public/guide-pages.js',
   ]
   // Every relative module a file names, in either quote style: static
   // (`from '…'`), side-effect (`import '…'`), dynamic `import('…')` and

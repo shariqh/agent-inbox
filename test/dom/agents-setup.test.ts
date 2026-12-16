@@ -762,7 +762,8 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
     expect(lines()[2]).toBe('Wake hooks v1.2.4, older than this app')
     expect(agentsText()).not.toMatch(/runtime is installed|move them|Open Settings/)
     // #278: never an older line without a next step
-    expect(agentsText()).toContain('Setup can\'t move these hooks. Run Agent Inbox\'s hook installer in a terminal, as docs/hooks.md describes.')
+    expect(agentsText()).toContain('Setup can\'t move these hooks. Guide')
+    expect(document.querySelector('.agents-status button.guide-link')?.getAttribute('data-guide')).toBe('agents')
     expect(hooksCommand()).toBeNull()
     expect(updateButton()).toBeNull()
   })

@@ -30,6 +30,21 @@ describe('buildRibbon', () => {
     expect(ribbon.lanes[0]!.bars[0]!.from).toBe(iso(START))
   })
 
+  it('names the tools whose spans make a bar, a merged bar holding all of them', () => {
+    const ribbon = buildRibbon({
+      spans: [
+        span('alpha', START + HOUR, START + 2 * HOUR, { agent: 'claude-code' }),
+        span('alpha', START + 2 * HOUR, START + 3 * HOUR, { agent: 'copilot' }),
+        span('alpha', START + 6 * HOUR, START + 7 * HOUR, { agent: 'opencode' }),
+        span('alpha', START + 9 * HOUR, START + 10 * HOUR, { agent: 'gemini' }),
+        span('alpha', START + 12 * HOUR, START + 13 * HOUR, { agent: 'claude' }),
+      ],
+      startMs: START,
+      endMs: END,
+    })
+    expect(ribbon.lanes[0]!.bars.map((bar) => bar.tools)).toEqual([['claude-code', 'copilot'], ['opencode'], ['other'], ['claude-code']])
+  })
+
   it('draws work happening now as a live tail reaching the end of the range', () => {
     const ribbon = buildRibbon({
       spans: [span('alpha', END - 6 * HOUR, END - 3 * HOUR), span('alpha', END - 3 * HOUR, null)],

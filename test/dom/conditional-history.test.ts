@@ -20,7 +20,7 @@ interface Read { url: string; sent: string | null; tag: string | null; status: n
 const isHistory = (input: RequestInfo | URL): boolean => String(input).split('?')[0] === '/api/activity/history'
 const total = (): string | null | undefined => document.querySelector('.dashboard-activity-total strong')?.textContent
 const bars = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>('.dash-ribbon-bar')].map((bar) => `${bar.style.left} ${bar.style.width} ${bar.title}`)
+  [...document.querySelectorAll<HTMLElement>('.dash-ribbon-bar')].map((bar) => `${bar.style.left} ${bar.style.width} ${bar.dataset.from} ${bar.dataset.to}`)
 
 function span(d: Database.Database, session: string, startMs: number, endMs: number): void {
   vi.setSystemTime(startMs)

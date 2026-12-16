@@ -526,7 +526,7 @@ describe('with the switch off, Find draws and reads exactly what phase 1 did (§
     .replace(/find-row-\d+/g, 'find-row-#')
     .replace(/<section class="chats-usage"[\s\S]*?<\/section>/g, '')
     .replace(/<dt[^>]*>Tokens<\/dt><dd class="chats-tokens"[^>]*><span class="chats-tokens-text"><\/span><dl class="chats-tokens-split"[^>]*><\/dl><\/dd>/g, '')
-  const phase1Reads = (reads: string[]) => reads.filter((u) => !u.startsWith('/api/version') && u !== '/api/usage').map((u) => u.replace(/[?&]usage=1$/, ''))
+  const phase1Reads = (reads: string[]) => reads.filter((u) => !u.startsWith('/api/version') && u !== '/api/usage' && !u.startsWith('/api/usage?range=')).map((u) => u.replace(/[?&]usage=1$/, ''))
 
   it.each([
     ['in a browser', null, false],

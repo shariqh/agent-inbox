@@ -499,6 +499,9 @@ function fixtureRepo(
     [ELECTRON_MAIN, "'use strict'\n"],
     ['release/update-keys.json', '{}\n'],
     ['docs/reporting-snippet.md', '# snippet\n'],
+    ['docs/instructions/claude-code.md', '## Claude Code\n'],
+    ['docs/instructions/copilot-cli.md', '## Copilot\n'],
+    ['docs/instructions/opencode.md', '## OpenCode\n'],
     ['LICENSE', 'MIT\n'],
   ] as const) {
     mkdirSync(join(repo, path, '..'), { recursive: true })
@@ -527,7 +530,8 @@ describe('stageDevelopmentApp', () => {
     expect(staged['dependencies']).toEqual(lock.packages['']?.['dependencies'])
     expect(staged['devDependencies']).toEqual(lock.packages['']?.['devDependencies'])
     for (const path of [ELECTRON_MAIN, 'public/index.html', 'dist/viewer-server.js', 'release/update-keys.json',
-      'docs/reporting-snippet.md', 'LICENSE.agent-inbox']) {
+      'docs/reporting-snippet.md', 'docs/instructions/claude-code.md', 'docs/instructions/copilot-cli.md', 'docs/instructions/opencode.md',
+      'LICENSE.agent-inbox']) {
       expect(existsSync(join(stage, path)), path).toBe(true)
     }
   })

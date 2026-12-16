@@ -21,8 +21,9 @@ const SELF_RELOADING = new Set(['opencode'])
 const APPLIES_ITSELF = 'OpenCode applies the change in running sessions on its own, so none needs a restart.'
 // Why the installer cannot go on with OpenCode's config, by the closed words the viewer sends
 // (src/agent-hosts.ts OpencodeReason): never a path, a value or a parser's message. Any other word is not shown.
+// The reasons in GUIDED have a page of the guide that says what to do.
 const OPENCODE_REASONS = {
-  folder: 'XDG_CONFIG_HOME or OPENCODE_CONFIG_DIR is not an absolute path',
+  folder: 'its config folder setting is not a full path',
   unreadable: 'its config file can’t be read',
   link: 'its config file is a symlink or has another hard link, which the installer won’t edit',
   duplicate: 'agent-inbox appears twice in its config file',
@@ -52,6 +53,7 @@ function registration(reg) {
 const notInstalled = (host, r) => host === 'opencode' && r.kind === 'none' && r.installed === false
 
 // Why a registration cannot be verified, when the viewer says so in one of the closed words, else null.
+const GUIDED = new Set(['folder'])
 const reasonWords = (host, r) => (host === 'opencode' && r.kind === 'unknown' && typeof r.reason === 'string' && Object.hasOwn(OPENCODE_REASONS, r.reason)
   ? OPENCODE_REASONS[r.reason] : null)
 
@@ -92,7 +94,7 @@ export function hostLine(host, reg, current) {
  * One agent's mark on Settings' Agents list: `{ set: true }` (drawn ✓) when Setup's runtime of this
  * app's version (or one it cannot compare) is registered, otherwise the few words for what stands in
  * the way.
- * @returns {{set: true} | {set: false, text: string}}
+ * @returns {{set: true} | {set: false, text: string, guide?: string}}
  */
 export function hostMark(host, reg, current) {
   const r = registration(reg)
@@ -111,7 +113,8 @@ export function hostMark(host, reg, current) {
       return words(host === 'hooks' ? 'custom hooks' : 'custom command')
     default: {
       const why = reasonWords(host, r)
-      return words(why ? `can’t be checked: ${why}` : 'can’t be checked')
+      const mark = words(why ? `can’t be checked: ${why}` : 'can’t be checked')
+      return why && GUIDED.has(r.reason) ? { ...mark, guide: 'agents' } : mark
     }
   }
 }
@@ -237,7 +240,7 @@ export function agentsAction(agents) {
 // custom one, and a failed install removes a runtime it had just published.
 const SETUP_REGISTERS = new Set(['none', 'runtime'])
 const CHECKOUT_HOOKS = 'Claude Code runs from your source checkout. To point Wake hooks at it too, run this in a terminal with Node 24:'
-const MANUAL_HOOKS = "Setup can't move these hooks. Run Agent Inbox's hook installer in a terminal, as docs/hooks.md describes."
+const MANUAL_HOOKS = "Setup can't move these hooks."
 const commandText = (value) => (typeof value === 'string' && value !== '' ? value : null)
 
 /**
@@ -253,9 +256,9 @@ const commandText = (value) => (typeof value === 'string' && value !== '' ? valu
  *   switches a checkout and so never installs this app's runtime for it;
  * - where a Setup install could put this app's runtime in place: the promise
  *   that Setup moves the hooks once it is installed;
- * - otherwise: Setup cannot move them, and docs/hooks.md has the commands.
+ * - otherwise: Setup cannot move them, and the Agents guide page says what to do.
  * Both commands are built and quoted by the viewer, never here.
- * @returns {{text: string, command: string | null} | null}
+ * @returns {{text: string, command: string | null, guide?: string} | null}
  */
 export function hooksNextStep(agents, canRun) {
   if (!agents || typeof agents !== 'object') return null
@@ -274,7 +277,7 @@ export function hooksNextStep(agents, canRun) {
     && ['claude', 'copilot'].some((host) => SETUP_REGISTERS.has(registration(agents[host]).kind))
   return installs
     ? { text: `Once this app's v${current} runtime is installed, Setup can move Wake hooks to it.`, command: null }
-    : { text: MANUAL_HOOKS, command: null }
+    : { text: MANUAL_HOOKS, command: null, guide: 'agents' }
 }
 
 /**

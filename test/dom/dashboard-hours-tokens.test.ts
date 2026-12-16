@@ -13,7 +13,7 @@ import type { ViewerOpts } from '../../src/viewer.js'
 import { blockTip } from '../../public/dash-tokens.js'
 import { formatTokens } from '../../public/usage.js'
 import { scratchDir } from '../scratch.js'
-import { T0, bootApp, click, freshDb, pollTick, settle, useDomTest } from './harness.js'
+import { T0, answerInput, bootApp, click, expectConsoleError, freshDb, pollTick, row, settle, showInbox, type, useDomTest } from './harness.js'
 
 useDomTest()
 
@@ -557,5 +557,48 @@ describe('the block tooltip', () => {
     expect(bar.isConnected).toBe(false)
     expect(bars('garden').length).toBe(3)
     expect(tip().hidden).toBe(true)
+  })
+})
+
+// The card's reads repaint the card alone. While every other read stalls (offline, a slow link), a usage read that stalls
+// or fails must not rebuild the asks: the open ask's answer box, and the draft in it, stay the very node they were. The
+// wall clock at boot is varied, since the reads' timers fall on different seconds then.
+describe('a usage read that stalls or fails changes only the card', () => {
+  it.each([
+    ['stalls', 0], ['stalls', 29_750], ['stalls', 59_500],
+    ['fails', 0], ['fails', 29_750], ['fails', 59_500],
+  ] as const)('keeps a typed draft in an open ask when the read %s (boot at +%i ms)', async (how, offsetMs) => {
+    // the other reads, stalled, end after 30 s and fail their round (public/stall.js), logged
+    expectConsoleError(/TimeoutError/)
+    db = freshDb()
+    seed(db)
+    vi.setSystemTime(T0 + offsetMs)
+    const id = insertItem(db, { project: 'garden', agent: 'claude-code', stream: 'main', kind: 'question', title: 'Pick a bed', action_owner: 'decision' })
+    let offline = false
+    const usageReads: string[] = []
+    await bootApp(db, {
+      interceptFetch: async (input, _init, next) => {
+        const url = String(input)
+        if (url.startsWith('/api/usage')) {
+          usageReads.push(url)
+          if (how === 'stalls') return await new Promise<Response>(() => {})
+          return new Response('no', { status: 500 })
+        }
+        return offline ? await new Promise<Response>(() => {}) : await next()
+      },
+    })
+    await showInbox()
+    click(row(id))
+    await settle()
+    const input = answerInput(id)!
+    type(input, 'Plant the beans by the fence')
+    offline = true
+    // past the draft's two idle minutes, so only a hold that never asks for the poll's frame keeps the box
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(usageReads.length).toBeGreaterThan(2)
+    expect(total()).toBe('2h 20m of agent time · not counted')
+    expect(answerInput(id)).toBe(input)
+    expect(input.isConnected).toBe(true)
+    expect(input.value).toBe('Plant the beans by the fence')
   })
 })

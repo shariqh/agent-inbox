@@ -12,7 +12,8 @@ export const REFRESH_EVERY_MS = 60_000
 
 /**
  * wanted(): '24h' | '7d' | '30d' | null. Null when the card is not shown, the page is hidden, counting is off or the
- * page is a guest's. changed(): a reply landed (the page repaints through renderIfIdle).
+ * page is a guest's. changed(): a reply landed or a read failed (the page repaints the card alone, never the
+ * poll's frame).
  */
 export function createDashUsage({ fetch, now, setTimeout, clearTimeout, wanted, changed }) {
   let entries = new Map()

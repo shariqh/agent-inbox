@@ -157,7 +157,9 @@ const dashUsage = createDashUsage({
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id),
   wanted: dashUsageWanted,
-  changed: () => renderIfIdle(),
+  // a reply, or a read that stalled or failed, repaints this card alone: never the poll's frame, which would rebuild
+  // the asks and the open card (and the box a draft is typed in) while the other reads are stalled
+  changed: () => paintDashUsage(),
 })
 function dashUsageWanted() {
   const shown = activeTab === 'dashboard' && !settingsOpen() && document.visibilityState !== 'hidden'
@@ -3893,6 +3895,10 @@ function renderDashTools(host, lines, off) {
   host.append(el)
 }
 
+function paintDashUsage() {
+  if (lastDashModel) renderDashRibbon(document.querySelector('#dashboard .dashboard-activity'), lastDashModel)
+}
+
 function renderDashRibbon(panel, model) {
   if (!panel) return
   const [title, from] = RIBBON_RANGES.get(dashboardRangeMs) ?? RIBBON_RANGES.get(RIBBON_DEFAULT_MS)
@@ -4401,7 +4407,6 @@ function frameInputs() {
     // an ask held back while the lanes were in use comes forward on the tick after they no longer are
     frontWaitsOnLanes && (lanesHoldFocus() || lanesUnderPointer()),
     agentsHome.state(),
-    dashUsage.state(),
     meshAgentPage.state(),
     meshSetup.state(),
     chatsView.state(),

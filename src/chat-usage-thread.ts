@@ -5,7 +5,8 @@
 // panel say "not counted", and no thread starts again until the viewer does.
 import { Worker } from 'node:worker_threads'
 import type { ResourceLimits } from 'node:worker_threads'
-import type { ChatUsage, ChatUsageCounter, ChatUsageLimits, ClaudeUsageSummary, UsageCounts, UsagePassStats } from './chat-usage.js'
+import { timelineBuckets } from './chat-usage.js'
+import type { ChatUsage, ChatUsageCounter, ChatUsageLimits, ClaudeUsageSummary, UsageCounts, UsagePassStats, UsageTimeline } from './chat-usage.js'
 
 /** The thread's V8 heap limits: a small young generation keeps the count's short-lived garbage from growing it. */
 export const USAGE_THREAD_LIMITS: ResourceLimits = { maxYoungGenerationSizeMb: 4, maxOldGenerationSizeMb: 128 }
@@ -18,6 +19,13 @@ export interface ChatUsageThreadOpts {
   entry?: URL
   now?: () => number
 }
+
+export type ToUsageThread =
+  | { kind: 'pass'; nowMs: number }
+  | { kind: 'timeline'; seq: number; startMs: number; endMs: number; bucketMs: number; projectOf: Array<[string, string]> }
+export type FromUsageThread =
+  | { kind: 'pass'; stats: UsagePassStats; chats: Array<[string, ChatUsage]>; summary: ClaudeUsageSummary; work: { passes: number; filesRead: number; bytesRead: number }; counts: UsageCounts }
+  | { kind: 'timeline'; seq: number; timeline: UsageTimeline }
 
 const NOTHING: UsagePassStats = { files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }
 const empty = () => ({ in: 0, out: 0 })
@@ -33,6 +41,10 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
   let summary: ClaudeUsageSummary | null = null
   let work = { passes: 0, filesRead: 0, bytesRead: 0 }
   let counts: UsageCounts | null = null
+  let seq = 0
+  const pendingTimelines = new Map<number, { startMs: number; bucketMs: number; resolve: (t: UsageTimeline) => void }>()
+  const failedTimeline = (startMs: number, bucketMs: number): UsageTimeline =>
+    ({ startMs, bucketMs, projects: {}, total: empty(), chats: 0, counting: false, uncounted: Math.max(1, chats.size) })
 
   const fail = () => {
     if (worker) void worker.terminate()
@@ -40,6 +52,8 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
     failed = true
     settle?.(NOTHING)
     settle = null
+    for (const p of pendingTimelines.values()) p.resolve(failedTimeline(p.startMs, p.bucketMs))
+    pendingTimelines.clear()
   }
   const start = (): Worker => {
     const w = new Worker(entry, {
@@ -49,7 +63,12 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
       ...(entry.pathname.endsWith('.ts') ? { execArgv: ['--import', 'tsx'] } : {}),
     })
     w.unref()
-    w.on('message', (m: { stats: UsagePassStats; chats: Array<[string, ChatUsage]>; summary: ClaudeUsageSummary; work: typeof work; counts: UsageCounts }) => {
+    w.on('message', (m: FromUsageThread) => {
+      if (m.kind === 'timeline') {
+        pendingTimelines.get(m.seq)?.resolve(m.timeline)
+        pendingTimelines.delete(m.seq)
+        return
+      }
       chats = new Map(m.chats)
       summary = m.summary
       work = m.work
@@ -69,12 +88,26 @@ export function createChatUsageThread(opts: ChatUsageThreadOpts): ChatUsageCount
         settle = resolve
         try {
           worker ??= start()
-          worker.postMessage({ nowMs: now() })
+          worker.postMessage({ kind: 'pass', nowMs: now() } satisfies ToUsageThread)
         } catch {
           fail()
         }
       }).finally(() => { running = null })
       return running
+    },
+    async timeline(startMs, endMs, bucketMs, projectOf) {
+      timelineBuckets(startMs, endMs, bucketMs)
+      if (failed) return Promise.resolve(failedTimeline(startMs, bucketMs))
+      return new Promise<UsageTimeline>((resolve) => {
+        const id = ++seq
+        pendingTimelines.set(id, { startMs, bucketMs, resolve })
+        try {
+          worker ??= start()
+          worker.postMessage({ kind: 'timeline', seq: id, startMs, endMs, bucketMs, projectOf: [...projectOf] } satisfies ToUsageThread)
+        } catch {
+          fail()
+        }
+      })
     },
     chat: (id) => (failed ? { state: 'uncounted' } : chats.get(id) ?? null),
     summary: () => (failed || !summary

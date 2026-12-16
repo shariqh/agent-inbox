@@ -41,6 +41,7 @@ function fakeCounter(state: { chat: (id: string) => ChatUsage | null; summary: C
     summary: () => state.summary,
     work: () => ({ passes: c.passes, filesRead: 0, bytesRead: 0 }),
     counts: () => { throw new Error('not used') },
+    timeline: () => { throw new Error('not used') },
   }
   return c
 }

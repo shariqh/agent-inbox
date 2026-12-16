@@ -121,6 +121,7 @@ describe('the usage routes (#693)', () => {
       summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0, readAt: null }),
       work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
       counts: () => { throw new Error('not used') },
+      timeline: () => { throw new Error('not used') },
     }
     const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
       agentHome: h, setupInfoPath: join(h, 'none.json'), chatIndex: createChatIndex({ home: h }), chatUsage: stuck,

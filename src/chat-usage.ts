@@ -30,10 +30,10 @@ export interface ChatUsageLimits {
   /** a line longer than this is never parsed (an assistant record that long makes its chat not counted) */
   lineBytes: number
   /**
-   * message ids kept across all chats; past it the remaining chats are not counted. Their tables are typed arrays,
-   * outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id measured (60 MB for 1.45M
-   * ids on the cost corpus, whose whole count peaked at 132 MB), so 2M ids keep the tables near 83 MB and the count
-   * under the design's 200 MB with the heap included.
+   * message ids kept across all chats; past it the remaining chats are not counted. Their tables and recent records
+   * are typed arrays, outside the V8 heap and its limits, so this is what bounds them: about 41 bytes an id in the
+   * tables and 32 more in the 31-day records. The cost corpus's 1.45M ids (1.88M records, all within 31 days) peaked at
+   * 188 to 195 MB, close to the design's 200 MB, so 2M ids may pass it.
    */
   maxIds: number
   /** listing work between yields, in milliseconds */
@@ -88,6 +88,13 @@ export interface UsageTimeline {
   uncounted: number
 }
 
+/** The number of buckets of a timeline window, or a RangeError when the window is not one the counter answers. */
+export function timelineBuckets(startMs: number, endMs: number, bucketMs: number): number {
+  const n = Math.ceil((endMs - startMs) / bucketMs)
+  if (![startMs, endMs, bucketMs].every(Number.isFinite) || bucketMs <= 0 || endMs <= startMs || n > TIMELINE_MAX_BUCKETS) throw new RangeError('timeline window')
+  return n
+}
+
 export interface UsagePassStats {
   /** transcripts looked at (main and subagent) */
   files: number
@@ -113,6 +120,8 @@ export interface ChatUsageCounter {
   work(): { passes: number; filesRead: number; bytesRead: number }
   /** Counts only, for the read-only check command (npm run usage:check). */
   counts(): UsageCounts
+  /** Per project, tokens in fixed buckets over [startMs, endMs), each message id once across chats; chats projectOf does not name are left out. */
+  timeline(startMs: number, endMs: number, bucketMs: number, projectOf: ReadonlyMap<string, string>): Promise<UsageTimeline>
 }
 
 export interface UsageCounts {
@@ -357,7 +366,6 @@ function seenSet(n: number): (hi: number, lo: number) => boolean {
 
 export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
   all(): Array<[string, ChatUsage]>
-  timeline(startMs: number, endMs: number, bucketMs: number, projectOf: ReadonlyMap<string, string>): Promise<UsageTimeline>
 } {
   const limits: ChatUsageLimits = { ...DEFAULT_LIMITS, ...opts.limits }
   const now = opts.now ?? Date.now
@@ -778,10 +786,7 @@ export function createChatUsage(opts: ChatUsageOpts): ChatUsageCounter & {
     },
 
     async timeline(startMs, endMs, bucketMs, projectOf) {
-      const n = Math.ceil((endMs - startMs) / bucketMs)
-      if (![startMs, endMs, bucketMs].every(Number.isFinite) || bucketMs <= 0 || endMs <= startMs || n > TIMELINE_MAX_BUCKETS) {
-        throw new RangeError('timeline window')
-      }
+      const n = timelineBuckets(startMs, endMs, bucketMs)
       const projects = new Map<string, UsageTimelineProject>()
       const out: UsageTimeline = { startMs, bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: lastPassAt === null, uncounted: 0 }
       const mapped: Array<[ChatState, UsageTimelineProject]> = []

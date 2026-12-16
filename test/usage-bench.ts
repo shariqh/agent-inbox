@@ -21,6 +21,8 @@ if (!dir) {
 }
 const gc = (globalThis as { gc?: () => void }).gc
 const MB = 1024 * 1024
+const DAY = 86_400_000
+const HOUR = 3_600_000
 const expected = JSON.parse(readFileSync(join(dir, 'expected.json'), 'utf8')) as CorpusExpected
 
 /** Runs `fn`, measuring wall time, CPU, the longest event-loop stall and the peak RSS above the start. */
@@ -122,6 +124,12 @@ const grown = await measure(() => counter.pass())
 // the corpus as it was, so the bench can run again on it
 truncateSync(live, liveSize)
 
+// Home's card: 30 days in 2-hour buckets, the corpus's chats spread over five project names
+const NAMES = ['garden', 'garden-wt-x', 'studio', 'laptop', 'notes']
+const projectOf = new Map(Object.keys(expected.chats).map((id, i) => [id, NAMES[i % NAMES.length]!] as const))
+const now = Date.now()
+const timeline = await measure(() => counter.timeline(now - 30 * DAY, now, 2 * HOUR, projectOf))
+
 const t = performance.now()
 counter.summary(Date.now())
 const summaryMs = Math.round(performance.now() - t)
@@ -135,6 +143,10 @@ console.log(JSON.stringify({
   mainThreadHeldAfterFirstCountMB: heldHeapMB,
   laterNothingNew: { ...idle, value: undefined, bytesRead: idle.value.bytesRead, files: idle.value.files, longestSliceMs: Math.round(idle.value.longestSliceMs), longestSliceCpuMs: Math.round(idle.value.longestSliceCpuMs) },
   laterOneChatGrew5MB: { ...grown, value: undefined, bytesRead: grown.value.bytesRead, appended: added, longestSliceMs: Math.round(grown.value.longestSliceMs), longestSliceCpuMs: Math.round(grown.value.longestSliceCpuMs) },
+  timeline30d: {
+    wallMs: timeline.wallMs, stallMs: timeline.stallMs, peakRssAboveStartMB: timeline.peakRssAboveStartMB, mainHeapPeakMB: timeline.mainHeapPeakMB,
+    buckets: timeline.value.projects.garden?.in.length ?? 0, projects: Object.keys(timeline.value.projects).length, total: timeline.value.total,
+  },
   summaryMs,
 }, null, 2))
 await counter.close()

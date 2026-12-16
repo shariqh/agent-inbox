@@ -3,6 +3,7 @@
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createChatUsageThread, USAGE_THREAD_LIMITS } from '../src/chat-usage-thread.js'
+import { createChatUsage } from '../src/chat-usage.js'
 import type { ChatUsageCounter } from '../src/chat-usage.js'
 import { openDb } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
@@ -11,6 +12,8 @@ import { removeScratchDirs, scratchDir } from './scratch.js'
 
 afterEach(() => removeScratchDirs())
 
+const DAY = 86_400_000
+const HOUR = 3_600_000
 const fixture = (name: string) => new URL(`./fixtures/usage-thread/${name}`, import.meta.url)
 const untilDone = async (c: ChatUsageCounter) => {
   for (let i = 0; i < 100 && !(await c.pass()).done; i++) { /* until every chat is counted */ }
@@ -34,6 +37,43 @@ describe('the counter thread (#693)', () => {
     expect(USAGE_THREAD_LIMITS).toEqual({ maxYoungGenerationSizeMb: 4, maxOldGenerationSizeMb: 128 })
   }, 60_000)
 
+  it("answers a timeline in its own thread with the counter's own buckets", async () => {
+    const dir = scratchDir('usage-thread-')
+    const now = Date.now()
+    const expected = buildCorpus(dir, 0.002, now)
+    const projectOf = new Map(Object.keys(expected.chats).map((id) => [id, 'garden'] as const))
+    const own = createChatUsage({ home: dir, now: () => now })
+    while (!(await own.pass()).done) { /* until every chat is counted */ }
+    const c = createChatUsageThread({ home: dir, now: () => now, limits: { sliceBytes: 64 * 1024 } })
+    try {
+      await untilDone(c)
+      const got = await c.timeline(now - 30 * DAY, now, 2 * HOUR, projectOf)
+      expect(got).toEqual(await own.timeline(now - 30 * DAY, now, 2 * HOUR, projectOf))
+      expect(got.total.in).toBeGreaterThan(0)
+      expect(JSON.stringify(got)).not.toMatch(/SECRET|msg_/)
+    } finally {
+      await c.close()
+    }
+  }, 60_000)
+
+  it('answers two timelines at once, each its own', async () => {
+    const dir = scratchDir('usage-thread-')
+    const now = Date.now()
+    const expected = buildCorpus(dir, 0.002, now)
+    const projectOf = new Map(Object.keys(expected.chats).map((id) => [id, 'garden'] as const))
+    const c = createChatUsageThread({ home: dir, now: () => now })
+    try {
+      await untilDone(c)
+      const [hours, days] = await Promise.all([c.timeline(now - 3 * DAY, now, HOUR, projectOf), c.timeline(now - 30 * DAY, now, DAY, projectOf)])
+      expect(hours.bucketMs).toBe(3_600_000)
+      expect(days.bucketMs).toBe(86_400_000)
+      expect(hours.projects.garden?.in).toHaveLength(72)
+      expect(days.projects.garden?.in).toHaveLength(30)
+    } finally {
+      await c.close()
+    }
+  }, 60_000)
+
   it('shares one pass between two callers', async () => {
     const c = createChatUsageThread({ home: scratchDir('usage-thread-') })
     try {
@@ -54,6 +94,9 @@ describe('the counter thread (#693)', () => {
       const c = createChatUsageThread({ home: scratchDir('usage-thread-'), entry: fixture(entry), ...(resourceLimits ? { resourceLimits } : {}) })
       expect(await c.pass()).toMatchObject({ done: true, bytesRead: 0 })
       expect(c.chat('anything')).toEqual({ state: 'uncounted' })
+      const { uncounted, ...failed } = await c.timeline(0, DAY, HOUR, new Map())
+      expect(failed).toEqual({ startMs: 0, bucketMs: HOUR, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false })
+      expect(uncounted).toBeGreaterThanOrEqual(1)
       expect(c.summary(Date.now())).toMatchObject({ counting: false, uncounted: 1, today: { in: 0, out: 0 } })
       // no thread starts again this run
       expect(await c.pass()).toMatchObject({ done: true, bytesRead: 0 })

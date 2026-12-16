@@ -87,7 +87,8 @@ describe('tools/list per client (#638)', () => {
     expect(tools.get('board_get')!.inputSchema.properties).toHaveProperty('full')
   })
 
-  it.each(['copilot', 'opencode'])('%s: the short launch steps at each call site', async (name) => {
+  // github/autopilot: the Copilot app's Projects and sessions read as Copilot (#767)
+  it.each(['copilot', 'opencode', 'github/autopilot'])('%s: the short launch steps at each call site', async (name) => {
     const tools = await toolsFor(name)
     for (const tool of ['board_upsert', 'board_row', 'board_advance']) expect(description(tools, tool), tool).toContain(BOARD_WATCH)
     expect(description(tools, 'board_upsert').endsWith(' ' + BOARD_WATCH + ' ' + SUBAGENT_ASKS)).toBe(true)

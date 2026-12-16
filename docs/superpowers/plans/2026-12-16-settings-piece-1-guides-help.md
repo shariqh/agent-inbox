@@ -32,9 +32,9 @@ Calls this plan makes where the spec is silent, each marked "(planner's call)" w
 - **P6. The sheet also hosts Logs, "What agents are told" and a contents list** ("Agent Inbox Guide"), each with a heading and a short lead line. The drawings show only a guide page in the sheet.
 - **P7. Logs shows the last 64 KiB** of the wake-hook log, each local agent's log and the three newest started sessions' logs. Control characters other than newline and tab are dropped, and links and non-regular files are skipped.
 - **P8. "What agents are told" shows what this build installs:** the reporting block, each program's own extra lines, and which agent skills are linked into which program. It does not read the person's instruction files. Packaging copies `docs/instructions/*.md` beside the reporting snippet so the release app has them.
-- **P9. The MCP instructions line goes to every client.** Claude Code gets the channel text plus the guide line; Copilot and OpenCode get only the guide line. Until now they got no instructions at all, by an earlier deliberate choice, so this changes their handshake by one line.
+- **P9. The MCP instructions line goes to Claude Code only** (coordinator's ruling, replacing the planner's call). Copilot and OpenCode keep getting no MCP instructions, by the earlier deliberate choice; they still read the same line through `docs/reporting-snippet.md`, which every host loads. So Claude Code gets the channel text plus the guide line, and the other handshakes do not change.
 - **P10. Existing developer docs keep their paths.** `docs/dev/README.md` is a new index that holds the README's developer material and links the existing files (`docs/INSTALL.md`, `docs/hooks.md`, and the others). Moving files would break code comments, packaging lists and tests.
-- **P11. README sections about features that no guide page covers** (messaging a session, unsent drafts, PR previews, dependencies in Plans, links in cards) move unchanged to `docs/dev/README.md` under "Features in detail", with their stale names fixed. A later piece can fold them into guides.
+- **P11. README sections about features that no guide page covers** (messaging a session, unsent drafts, PR previews, dependencies in Plans, links in cards) **stay in README.md** (coordinator's ruling, replacing the planner's call): they describe what people use, so they do not belong under developer docs. Fix their stale names and drop any command lines from them; developer material (install commands, variables, file paths, test seams) moves to `docs/dev/README.md`. A later piece folds the feature sections into guides.
 - **P12. The MCP tool table is checked rather than generated.** It lives in `docs/dev/README.md`, and a test fails when its names differ from the tools `src/mcp.ts` registers.
 - **P13. The empty Home line shows only on This Mac's own window,** when no session exists, never for a guest.
 - **P14. Row 36's "Log" on an agent's page is left to piece 5,** whose row in section 7 lists it. Piece 1 ships Help → Logs only.
@@ -344,14 +344,14 @@ The new words and the page each link opens:
     - `guide({ page: 'macs' })` returns `{ page: 'macs', title, text }`.
     - `guide({ page: 'nope' })` is a tool error that names the valid ids.
     - Claude Code's `getInstructions()` contains both the channel text and `GUIDE_INSTRUCTION`.
-    - Copilot's `getInstructions()` equals `GUIDE_INSTRUCTION` (P9).
+    - Copilot's and OpenCode's `getInstructions()` stay as they are today: no instructions (P9).
 
 - [ ] **Step 2: Run them and watch them fail**
 
   Run: `fnm exec --using=24 npx vitest run test/guide-tool.test.ts test/mcp.integration.test.ts`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Register `guide` in `buildMcpServer` with `heartbeat(callSession(extra))` and a JSON text result. Join the instructions as `` `${CHANNEL_INSTRUCTIONS} ${GUIDE_INSTRUCTION}` ``. In the initialize handler, return `instructions: GUIDE_INSTRUCTION` to clients other than Claude Code instead of none. Add the same line as its own paragraph right after the snippet's opening paragraph, and add `guide` to the tool lists.
+- [ ] **Step 3: Implement.** Register `guide` in `buildMcpServer` with `heartbeat(callSession(extra))` and a JSON text result. Join the instructions as `` `${CHANNEL_INSTRUCTIONS} ${GUIDE_INSTRUCTION}` ``. Leave the initialize handler's answer to clients other than Claude Code unchanged (P9). Add the same line as its own paragraph right after the snippet's opening paragraph, and add `guide` to the tool lists.
 
 - [ ] **Step 4: Run the tests and make them pass,** with the same command plus `test/instructions-budget.test.ts test/install-agents.test.ts test/viewer.test.ts test/dead-exports.test.ts`, then `npx tsc --noEmit`.
   Expected: PASS.
@@ -380,11 +380,10 @@ The new words and the page each link opens:
   Expected: FAIL.
 
 - [ ] **Step 3: Write the docs.**
-  - **README:** keep the title and pitch, and add a Download section with the releases link. Add "Read the guide", which links each page in `docs/guide/`, and "For developers", which links `docs/dev/README.md`. Keep Project links and License.
+  - **README:** keep the title and pitch, and add a Download section with the releases link. Add "Read the guide", which links each page in `docs/guide/`, and "For developers", which links `docs/dev/README.md`. Keep the feature sections no guide page covers (P11), with stale names fixed and any command lines moved to `docs/dev/README.md`. Keep Project links and License.
   - **`docs/dev/README.md`** gets the rest of the README:
     - building from source, the browser viewer, architecture, the local security model, development and the roadmap;
     - "## MCP tools", the table plus `request` and `guide`;
-    - "Features in detail" (P11);
     - "Set up by hand", which points to `docs/INSTALL.md#manual-mcp-registration`;
     - "Environment variables and test seams", one line per inventory C row. If the inventory file is gone, rebuild the list with `grep -rhoE "process\.env\.[A-Z_]+" src electron scripts | sort -u`;
     - links to every existing developer doc (P10).

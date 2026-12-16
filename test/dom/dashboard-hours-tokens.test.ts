@@ -108,8 +108,8 @@ describe("agent time and tokens on Home's card (#693)", () => {
     expect(total()).toBe('2h 20m of agent time · 1.1M tokens')
     expect(tools()).toEqual([
       'Claude Code 1h · 1.1M tokens',
-      'Copilot 40m · tokens not counted yet',
-      'OpenCode 20m · no token counts',
+      'Copilot 40m · tokens n/a',
+      'OpenCode 20m · tokens n/a',
       'Other 20m',
     ])
     expect([...document.querySelectorAll('.dash-ribbon-tool-name')].map((el) => el.textContent)).toEqual(['Claude Code', 'Copilot', 'OpenCode', 'Other'])
@@ -131,9 +131,9 @@ describe("agent time and tokens on Home's card (#693)", () => {
     const gardenSentence = "garden: 1h 20m of agent time over 4 chats · 1.1M tokens (1.1M in · 40k out, may be low); Copilot's 20m not counted"
     expect(garden.getAttribute('title')).toBe(gardenSentence)
     expect(garden.getAttribute('aria-label')).toBe(gardenSentence)
-    expect(lane('kitchen').getAttribute('title')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens not counted yet')
-    expect(lane('kitchen').getAttribute('aria-label')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens not counted yet')
-    expect(lane('greenhouse').getAttribute('title')).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: no token counts')
+    expect(lane('kitchen').getAttribute('title')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens n/a')
+    expect(lane('kitchen').getAttribute('aria-label')).toBe('kitchen: 20m of agent time over 1 chat · Copilot: tokens n/a')
+    expect(lane('greenhouse').getAttribute('title')).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: tokens n/a')
     expect(lane('studio').getAttribute('title')).toBe('studio: 20m of agent time over 1 chat')
   })
 
@@ -149,17 +149,17 @@ describe("agent time and tokens on Home's card (#693)", () => {
     expect(label.slice(lane('garden').getAttribute('title')!.length)).toBe(', working now')
   })
 
-  it('says counting… until the reply comes, then until the counter has finished', async () => {
+  it('says calculating… until the reply comes, then until the counter has finished', async () => {
     let release: (r: Response) => void = () => {}
     const held = new Promise<Response>((resolve) => { release = resolve })
     const rig = await boot({ answer: () => held })
-    expect(total()).toMatch(/^2h 20m of agent time · counting…$/)
-    expect(tools()[0]).toBe('Claude Code 1h · counting…')
-    expect(tail('garden')).toBe('1h 20m · counting…')
+    expect(total()).toMatch(/^2h 20m of agent time · calculating…$/)
+    expect(tools()[0]).toBe('Claude Code 1h · calculating…')
+    expect(tail('garden')).toBe('1h 20m · calculating…')
     release(json(timelineBody({ projects: GARDEN_TOKENS, counting: true })))
     await settle()
-    expect(total()).toBe('2h 20m of agent time · counting…')
-    expect(tail('garden')).toBe('1h 20m · counting…')
+    expect(total()).toBe('2h 20m of agent time · calculating…')
+    expect(tail('garden')).toBe('1h 20m · calculating…')
     rig.answer.current = () => json(timelineBody({ projects: GARDEN_TOKENS, counting: false }))
     await vi.advanceTimersByTimeAsync(5_000)
     await settle()
@@ -308,7 +308,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     agents.dispatchEvent(new Event('change', { bubbles: true }))
     await settle()
     expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time')
-    expect(tools()).toEqual(['Copilot 40m · tokens not counted yet'])
+    expect(tools()).toEqual(['Copilot 40m · tokens n/a'])
     agents.value = ''
     agents.dispatchEvent(new Event('change', { bubbles: true }))
     await settle()
@@ -319,7 +319,7 @@ describe("agent time and tokens on Home's card (#693)", () => {
     click(document.querySelector('#rail button.rail-tab[data-project="kitchen"]'))
     await settle()
     expect(total()).toBe('20m of agent time')
-    expect(tools()).toEqual(['Copilot 20m · tokens not counted yet'])
+    expect(tools()).toEqual(['Copilot 20m · tokens n/a'])
   })
 
   it("a guest's page never reads /api/usage and shows hours only", async () => {
@@ -444,7 +444,7 @@ describe('the block tooltip', () => {
   it("uses the lane's wording on a lane without Claude Code time", async () => {
     await boot()
     enter(bars('kitchen')[0]!)
-    expect(tip().textContent!.endsWith(' · Copilot: tokens not counted yet')).toBe(true)
+    expect(tip().textContent!.endsWith(' · Copilot: tokens n/a')).toBe(true)
   })
 
   it("describes the tool whose block it is, in a lane that mixes tools", async () => {
@@ -461,10 +461,10 @@ describe('the block tooltip', () => {
     expect(tip().textContent).toContain(`${formatTokens(220_000)} tokens`)
     expect(tip().textContent).not.toContain('not counted')
     enter(copilot!)
-    expect(tip().textContent).toMatch(/ · Copilot: tokens not counted yet$/)
+    expect(tip().textContent).toMatch(/ · Copilot: tokens n\/a$/)
     expect(tip().textContent).not.toContain('no tokens counted')
     enter(opencode!)
-    expect(tip().textContent).toMatch(/ · OpenCode: no token counts$/)
+    expect(tip().textContent).toMatch(/ · OpenCode: tokens n\/a$/)
     expect(tip().textContent).not.toContain('Copilot')
     enter(other!)
     expect(tip().textContent).toMatch(/^[^·]+ · 20m$/)

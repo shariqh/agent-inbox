@@ -40,7 +40,7 @@ describe('public/usage.js (#693)', () => {
     expect(view.text).toBe('10 in · 5 out (may be low)')
     expect(view.details.map(([k]) => k)).toEqual(['input', 'cache write', 'cache read', 'Source'])
     expect(view.details[3]).toEqual(['Source', 'Claude Code transcript, read 2 min ago'])
-    expect(chatTokensView({ state: 'counting' }, NOW)).toEqual({ text: 'counting…', details: [] })
+    expect(chatTokensView({ state: 'counting' }, NOW)).toEqual({ text: 'calculating…', details: [] })
     expect(chatTokensView({ state: 'uncounted' }, NOW)).toEqual({ text: 'not counted', details: [] })
     expect(chatTokensView(null, NOW)).toBeNull()
   })
@@ -56,7 +56,7 @@ describe('public/usage.js (#693)', () => {
       claude: ['today 1 in · 1 out (may be low)', '7 days 2 in · 2 out (may be low)', '1 chat'],
       models: ['unslop 2 runs · 10 tokens'],
     })
-    expect(panelView({ ...body, claude: { ...body.claude, counting: true, uncounted: 2 } }, NOW)!.claude.slice(2)).toEqual(['1 chat · counting…', '2 not counted'])
+    expect(panelView({ ...body, claude: { ...body.claude, counting: true, uncounted: 2 } }, NOW)!.claude.slice(2)).toEqual(['1 chat · calculating…', '2 not counted'])
     expect(readUsageBody([])).toBeNull()
     expect(readUsageBody({ claude: { today: { in: -1, out: 0 }, week: { in: 0, out: 0 } } })).toBeNull()
   })

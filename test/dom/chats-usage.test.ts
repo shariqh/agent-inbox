@@ -121,14 +121,14 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     expect(shown(copilot.querySelector('.chats-tokens'))).toBe(false)
   })
 
-  it('says counting… and reads again while Find shows chats, until the count is done; not counted stays', async () => {
+  it('says calculating… and reads again while Find shows chats, until the count is done; not counted stays', async () => {
     let usage: ChatUsage = { state: 'counting' }
     const { reads, state } = await boot({ chat: (id) => (id === uuid(1) ? usage : null), summary: { ...SUMMARY, counting: true } })
     await openFindChats()
     const row = await openChatRow(`claude:${uuid(1)}`)
-    expect(row.querySelector('.chats-tokens-text')!.textContent).toBe('counting…')
+    expect(row.querySelector('.chats-tokens-text')!.textContent).toBe('calculating…')
     expect(shown(row.querySelector('.chats-tokens-split'))).toBe(false)
-    expect(parts('.chats-usage-claude').at(-1)).toBe('41 chats · counting…')
+    expect(parts('.chats-usage-claude').at(-1)).toBe('41 chats · calculating…')
     const before = reads.length
     usage = COUNTED
     state.summary = SUMMARY

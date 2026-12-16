@@ -8,7 +8,7 @@
 export const COUNT_TOKENS_KEY = 'agent-inbox-count-tokens'
 export const COUNT_TOKENS_LABEL = 'Count tokens in chats'
 export const PANEL_TITLE = 'Usage on this Mac'
-export const COUNTING_TEXT = 'counting…'
+export const COUNTING_TEXT = 'calculating…'
 export const UNCOUNTED_TEXT = 'not counted'
 export const PLAN_LIMITS_TEXT = 'Plan limits: see /usage in Claude Code'
 export const OFF_TEXT = 'Token counting is off'
@@ -123,7 +123,7 @@ export function panelView(usage, nowMs) {
   const claude = [
     `today ${inOutText(c.today)}`,
     `7 days ${inOutText(c.week)}`,
-    // "counting…" rides on the chats figure, so it stays on the numbers' line rather than wrapping alone
+    // "calculating…" rides on the chats figure, so it stays on the numbers' line rather than wrapping alone
     `${plural(c.chats, 'chat', 'chats')}${c.counting ? ` · ${COUNTING_TEXT}` : ''}`,
     ...(c.uncounted ? [`${c.uncounted.toLocaleString('en-US')} ${UNCOUNTED_TEXT}`] : []),
   ]

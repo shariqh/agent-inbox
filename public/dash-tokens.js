@@ -6,8 +6,8 @@ import { formatTokens, splitText } from './usage.js'
 export const RANGE_KEYS = new Map([[86_400_000, '24h'], [604_800_000, '7d'], [2_592_000_000, '30d']])
 export const TOOL_LABELS = { 'claude-code': 'Claude Code', copilot: 'Copilot', opencode: 'OpenCode', other: 'Other' }
 const TOOL_ORDER = ['claude-code', 'copilot', 'opencode', 'other']
-const COPILOT_WORDS = 'tokens not counted yet'
-const OPENCODE_WORDS = 'no token counts'
+const COPILOT_WORDS = 'tokens n/a'
+const OPENCODE_WORDS = 'tokens n/a'
 const TIMELINE_MAX_BUCKETS = 1000
 
 export function formatDuration(ms) {
@@ -167,7 +167,7 @@ export function sumText(figure) {
   const head = ' of agent time'
   switch (figure?.kind) {
     case 'tokens': return `${head} · ${tokenTotal(figure)} tokens`
-    case 'counting': return `${head} · counting…`
+    case 'counting': return `${head} · calculating…`
     case 'uncounted': return `${head} · not counted`
     case 'none': return `${head} · no tokens counted`
     default: return head
@@ -177,7 +177,7 @@ export function sumText(figure) {
 const tokenWords = (figure) => {
   switch (figure?.kind) {
     case 'tokens': return `${tokenTotal(figure)} tokens`
-    case 'counting': return 'counting…'
+    case 'counting': return 'calculating…'
     case 'uncounted': return 'not counted'
     case 'none': return 'no tokens counted'
     default: return ''
@@ -209,7 +209,7 @@ export function laneTail(workMs, figure) {
   const time = formatDuration(workMs)
   switch (figure?.kind) {
     case 'tokens': return `${time} · ${tokenTotal(figure)}`
-    case 'counting': return `${time} · counting…`
+    case 'counting': return `${time} · calculating…`
     case 'uncounted': return `${time} · not counted`
     case 'none': return `${time} · —`
     default: return time

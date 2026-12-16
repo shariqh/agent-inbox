@@ -242,7 +242,7 @@ describe('public/dash-tokens.js (#693)', () => {
   describe('the owner-approved words', () => {
     it('sumText', () => {
       expect(sumText(tokens(2_000_000, 200_000))).toBe(' of agent time · 2.2M tokens')
-      expect(sumText({ kind: 'counting' })).toBe(' of agent time · counting…')
+      expect(sumText({ kind: 'counting' })).toBe(' of agent time · calculating…')
       expect(sumText({ kind: 'uncounted' })).toBe(' of agent time · not counted')
       expect(sumText({ kind: 'none' })).toBe(' of agent time · no tokens counted')
       for (const figure of [{ kind: 'off' as const }, { kind: 'hidden' as const }, null]) expect(sumText(figure)).toBe(' of agent time')
@@ -253,8 +253,8 @@ describe('public/dash-tokens.js (#693)', () => {
       it('lists each tool in order with its words', () => {
         expect(toolsLine({ byTool, figure: tokens(2_000_000, 200_000), uncounted: 0, mode: 'ready' })).toEqual([
           { name: 'Claude Code', rest: '5h 47m · 2.2M tokens' },
-          { name: 'Copilot', rest: '1h 35m · tokens not counted yet' },
-          { name: 'OpenCode', rest: '20m · no token counts' },
+          { name: 'Copilot', rest: '1h 35m · tokens n/a' },
+          { name: 'OpenCode', rest: '20m · tokens n/a' },
           { name: 'Other', rest: '20m' },
         ])
       })
@@ -269,7 +269,7 @@ describe('public/dash-tokens.js (#693)', () => {
           toolsLine({ byTool: tools([['claude-code', H]]), figure, uncounted, mode })[0]!.rest
         expect(one(2, 'ready', tokens(2_000_000, 200_000))).toBe('1h · 2.2M tokens · 2 chats not counted')
         expect(one(1, 'ready', tokens(2_000_000, 200_000))).toBe('1h · 2.2M tokens · 1 chat not counted')
-        expect(one(2, 'counting', { kind: 'counting' })).toBe('1h · counting…')
+        expect(one(2, 'counting', { kind: 'counting' })).toBe('1h · calculating…')
         expect(one(2, 'uncounted', { kind: 'uncounted' })).toBe('1h · not counted')
         expect(one(0, 'ready', { kind: 'none' })).toBe('1h · no tokens counted')
       })
@@ -285,7 +285,7 @@ describe('public/dash-tokens.js (#693)', () => {
     it('laneTail', () => {
       expect(laneTail(3 * H + 12 * M, tokens(1_000_000, 200_000))).toBe('3h 12m · 1.2M')
       expect(laneTail(30 * M, { kind: 'none' })).toBe('30m · —')
-      expect(laneTail(3 * H + 12 * M, { kind: 'counting' })).toBe('3h 12m · counting…')
+      expect(laneTail(3 * H + 12 * M, { kind: 'counting' })).toBe('3h 12m · calculating…')
       expect(laneTail(3 * H + 12 * M, { kind: 'uncounted' })).toBe('3h 12m · not counted')
       expect(laneTail(3 * H + 12 * M, { kind: 'off' })).toBe('3h 12m')
       expect(laneTail(3 * H + 12 * M, { kind: 'hidden' })).toBe('3h 12m')
@@ -308,14 +308,14 @@ describe('public/dash-tokens.js (#693)', () => {
 
       it('words a lane with no Claude Code time by its tool', () => {
         const lane = (project: string, workMs: number, entries: Array<[Tool, number]>) => laneSentence({ project, workMs, chats: 1, tools: tools(entries), figure: { kind: 'none' } })
-        expect(lane('kitchen', H + 5 * M, [['copilot', H + 5 * M]])).toBe('kitchen: 1h 5m of agent time over 1 chat · Copilot: tokens not counted yet')
-        expect(lane('greenhouse', 20 * M, [['opencode', 20 * M]])).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: no token counts')
-        expect(lane('orchard', H, [['copilot', 40 * M], ['opencode', 20 * M]])).toBe('orchard: 1h of agent time over 1 chat · Copilot: tokens not counted yet, OpenCode: no token counts')
+        expect(lane('kitchen', H + 5 * M, [['copilot', H + 5 * M]])).toBe('kitchen: 1h 5m of agent time over 1 chat · Copilot: tokens n/a')
+        expect(lane('greenhouse', 20 * M, [['opencode', 20 * M]])).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: tokens n/a')
+        expect(lane('orchard', H, [['copilot', 40 * M], ['opencode', 20 * M]])).toBe('orchard: 1h of agent time over 1 chat · Copilot: tokens n/a, OpenCode: tokens n/a')
         expect(lane('studio', 20 * M, [['other', 20 * M]])).toBe('studio: 20m of agent time over 1 chat')
       })
 
       it('says counting, not counted and no tokens counted', () => {
-        expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'counting' } })).toBe('garden: 3h 12m of agent time over 3 chats · counting…')
+        expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'counting' } })).toBe('garden: 3h 12m of agent time over 3 chats · calculating…')
         expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'uncounted' } })).toBe('garden: 3h 12m of agent time over 3 chats · not counted')
         expect(laneSentence({ ...garden, tools: claude, figure: { kind: 'none' } })).toBe('garden: 3h 12m of agent time over 3 chats · no tokens counted')
       })
@@ -337,10 +337,10 @@ describe('public/dash-tokens.js (#693)', () => {
 
       it('says what a block with no tokens says', () => {
         expect(blockTip({ ...base, figure: { kind: 'none' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · no tokens counted')
-        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['copilot', H]]) })).toBe('10:05–11:40 · 1h 35m · Copilot: tokens not counted yet')
-        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['opencode', H]]) })).toBe('10:05–11:40 · 1h 35m · OpenCode: no token counts')
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['copilot', H]]) })).toBe('10:05–11:40 · 1h 35m · Copilot: tokens n/a')
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['opencode', H]]) })).toBe('10:05–11:40 · 1h 35m · OpenCode: tokens n/a')
         expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['other', H]]) })).toBe('10:05–11:40 · 1h 35m')
-        expect(blockTip({ ...base, figure: { kind: 'counting' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · counting…')
+        expect(blockTip({ ...base, figure: { kind: 'counting' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · calculating…')
         expect(blockTip({ ...base, figure: { kind: 'uncounted' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · not counted')
       })
 

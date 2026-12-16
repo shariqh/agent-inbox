@@ -158,12 +158,12 @@ export interface ChatUsageOpts {
 }
 
 const MiB = 1024 * 1024
-const DEFAULT_LIMITS: ChatUsageLimits = {
+export const DEFAULT_LIMITS: ChatUsageLimits = {
   passBytes: 512 * MiB, passMs: 5000, sliceBytes: MiB, lineBytes: 8 * MiB, maxIds: 1_500_000, yieldMs: 10, claudeFiles: 10000, subagentFiles: 50000,
 }
-const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
-const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
-const SUBAGENT = /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/
+export const SLUG_DIR = /^[A-Za-z0-9_-][\w.-]*$/
+export const TRANSCRIPT = /^([0-9a-f-]{36})\.jsonl$/
+export const SUBAGENT = /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/
 const DAY_MS = 86_400_000
 // records older than this when counted can never be in Home's 30-day card, so only their chat's sums keep them
 const RECENT_MS = 31 * DAY_MS

@@ -671,7 +671,7 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   the bars' `data-from`, `data-to`, `data-tools` and `data-live` (a running bar) are written in place with `setAttr`, so a live bar
   growing with the clock keeps its node and an unchanged poll writes nothing. A bar has no `title` and no `tabindex`, and its track carries an empty `title`, so the lane's sentence (the title of its name and tail) does not show over it as a second, delayed tooltip:
   the card holds one `div.dash-ribbon-tip[role="tooltip"]`, shown at once (no delay, no transition) with the block's
-  times (`now` for a running block), length and tokens (`blockTip`), in the words of the tools whose spans the block is (`data-tools`, from `buildRibbon`), so a Copilot block says "Copilot: tokens not counted yet" even in a lane that also has Claude Code time. The card listens in the capture phase for
+  times (`now` for a running block), length and tokens (`blockTip`), in the words of the tools whose spans the block is (`data-tools`, from `buildRibbon`), so a Copilot block says "Copilot: tokens n/a" even in a lane that also has Claude Code time. The card listens in the capture phase for
   `pointerenter` and `pointerleave` on a bar (`pointerenter` does not bubble); a mouse tip follows the pointer
   (`pointermove`, placed by `tipPlacement` inside the card, above the bar or else below it, and below it when above would cover its own lane's name and tail, which sit over the track on a narrow card; the tip is measured with its left at 0, so one near the right edge is not squeezed narrow) and a touch tip ignores the
   `pointerleave` the browser sends after a tap, hiding on a tap elsewhere. Escape hides either. A render that rebuilt

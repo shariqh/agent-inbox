@@ -515,7 +515,7 @@ export function installChatsView({
     return control
   }
 
-  // #693: "1.2M in · 48k out", then the split, the subagents' part and the source; or counting… / not counted.
+  // #693: "1.2M in · 48k out", then the split, the subagents' part and the source; or calculating… / not counted.
   // Only a Claude Code chat read with its tokens has the fact.
   function paintTokens(dd, chat, nowMs) {
     const view = counted ? chatTokensView(chat.usage, nowMs) : null

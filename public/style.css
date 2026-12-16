@@ -1863,8 +1863,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-ribbon-key-outcome { margin-left: 6px; color: var(--app-outcome); }
 .dash-ribbon { display: grid; gap: 6px; margin-top: var(--sp-4); padding-top: 12px; border-top: 1px solid var(--app-border); }
 /* Agent time and tokens (#693): each lane ends in one right-aligned tail column, so every lane's "3h 12m · 1.2M" lines up,
-   and the axis leaves the same room on its right. The column holds "12h 30m · counting…" at the tail's 11px. */
-.dashboard-activity { --dash-tail: 116px; position: relative; container: dash-activity / inline-size; }
+   and the axis leaves the same room on its right. The column holds "12h 30m · calculating…" at the tail's 11px. */
+.dashboard-activity { --dash-tail: 128px; position: relative; container: dash-activity / inline-size; }
 .dash-ribbon-lane { display: grid; grid-template-columns: minmax(64px, 120px) minmax(0, 1fr) var(--dash-tail); grid-template-areas: "name track tail"; align-items: center; gap: 10px; }
 .dash-ribbon-name { grid-area: name; overflow: hidden; color: var(--app-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .dash-ribbon-tail { grid-area: tail; overflow: hidden; color: var(--app-muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }

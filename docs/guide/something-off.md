@@ -36,6 +36,12 @@ This page says what each status word in Agent Inbox means and where to go for it
 7. Added means you added it by address, and the app does not check it.
 8. Not checked yet means no check has run. Press **Refresh**.
 
+## Read the logs
+
+1. Open the **Help** menu at the top of the screen and choose **Logs**.
+2. Look for the part that matches what went wrong: Wake hooks, an agent by name, or a started session. Each shows the end of what Agent Inbox wrote down, newest last.
+3. Press the × at the top of the sheet when you are done.
+
 ## What you should see
 
 After you follow a link above, the page for that part explains each word in more detail and says what to press.

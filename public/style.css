@@ -2844,6 +2844,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-contents li { margin: 0 0 var(--sp-2); }
 .guide-hint { display: block; color: var(--app-text-soft); font-size: var(--fs-meta); }
 .guide-label { font-weight: inherit; }
+.guide-log { margin: 0 0 var(--sp-2); padding: var(--sp-2); overflow: auto; max-height: 40vh; border: 1px solid var(--app-border); border-radius: 6px; font: var(--fs-meta)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-link { padding: 0; border: 0; background: none; color: var(--app-accent); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
 .guide-link:hover { text-decoration: underline; }
 body:has(#guideSheet:not([hidden])) #setup { margin-right: 422px; }

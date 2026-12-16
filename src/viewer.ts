@@ -25,6 +25,7 @@ import { issueKeySets } from '../public/issue-key.js'
 import { hooksSettingsBlock } from './hook.js'
 import { agentConfigFiles, readAgentHosts, readCliShim, registeredRuntimeVersion } from './agent-hosts.js'
 import type { AgentHosts, CliShim, HostRegistration, RuntimeVerifier } from './agent-hosts.js'
+import { readLogs } from './logs.js'
 import { measureRuntime, meshDirsOf, readRuntimes, referenceFiles } from './runtime-inventory.js'
 import type { RuntimeInventory, RuntimeMeasure, RuntimeMeasurer } from './runtime-inventory.js'
 import { buildStamp, readBakedInfo } from './stamp.js'
@@ -1286,6 +1287,12 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
   // through store.ts, and the previews it keeps follow open items and active
   // plans), so it is a retained representation with its own validator.
   app.get('/api/links', snapshot('links', () => listSourceLinks(db, scope)))
+
+  // Help → Logs: the tail of this Mac's own log files, read fresh each time (src/logs.ts). Hub-only.
+  app.get('/api/logs', (c) => {
+    c.header('Cache-Control', 'no-store')
+    return c.json({ logs: readLogs({ dbPath: db.name, meshDirs: meshDirsOf(agentHome) }) })
+  })
 
   // The shared location's copies of the files cards name (src/shared-location.ts): the newest 2,000
   // links, built fresh per read like /api/mesh/agents, with an ETag over the bytes; no snapshot reads

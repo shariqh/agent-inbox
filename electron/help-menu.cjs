@@ -4,6 +4,7 @@
 const HELP_ITEMS = [
   ['guide', 'Agent Inbox Guide'],
   ['keyboard', 'Keyboard shortcuts'],
+  ['logs', 'Logs'],
 ]
 
 /** The Help menu. `open` hears each item's target; main brings This Mac's page forward and tells it. */

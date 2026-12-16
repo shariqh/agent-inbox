@@ -186,6 +186,72 @@ describe('Help menu items', () => {
     hear('keyboard')
     expect(box.hidden).toBe(false)
   })
+
+  const logsAnswer = (logs: unknown[]) => async (input: RequestInfo | URL, _init: RequestInit | undefined, next: () => Promise<Response>) =>
+    String(input) === '/api/logs' ? new Response(JSON.stringify({ logs }), { headers: { 'content-type': 'application/json' } }) : await next()
+  const flush = async () => { for (let i = 0; i < 5; i++) await settle() }
+
+  it('Logs shows a heading and a pre for every log, fetched each time it opens', async () => {
+    const hear = fakeHelp()
+    const answers = [
+      [{ id: 'hook', title: 'Wake hooks', text: 'a hook ran\n', cut: false }, { id: 'agent-garden', title: 'garden', text: 'hello <b>\n', cut: true }],
+      [{ id: 'hook', title: 'Wake hooks', text: 'a second read\n', cut: false }],
+    ]
+    let reads = 0
+    await bootApp(seed(), {
+      interceptFetch: async (input, init, next) => (String(input) === '/api/logs' ? logsAnswer(answers[reads++]!)(input, init, next) : await next()),
+    })
+    hear('logs')
+    await flush()
+    expect(sheet().hidden).toBe(false)
+    expect(sheetTitle()).toBe('Logs')
+    expect(sheet().querySelector('.guide-lead')!.textContent).toBe('What Agent Inbox wrote down on this Mac, newest last.')
+    expect([...sheet().querySelectorAll('.guide-body h3')].map((h) => h.textContent)).toEqual(['Wake hooks', 'garden'])
+    expect([...sheet().querySelectorAll('.guide-body pre')].map((pre) => pre.textContent)).toEqual(['a hook ran\n', 'hello <b>\n'])
+    expect(sheet().querySelector('.guide-body b')).toBeNull()
+    click(document.querySelector('.guide-close'))
+    hear('logs')
+    await flush()
+    expect([...sheet().querySelectorAll('.guide-body pre')].map((pre) => pre.textContent)).toEqual(['a second read\n'])
+    expect(reads).toBe(2)
+  })
+
+  it('Logs says so when nothing is logged yet', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed(), { interceptFetch: logsAnswer([]) })
+    hear('logs')
+    await flush()
+    expect(sheetTitle()).toBe('Logs')
+    expect(sheet().querySelector('.guide-body')!.textContent).toBe('Nothing is logged yet.')
+    expect(sheet().querySelectorAll('pre').length).toBe(0)
+  })
+
+  it('Logs says so when the read fails', async () => {
+    const hear = fakeHelp()
+    await bootApp(seed(), { interceptFetch: async (input, _init, next) => (String(input) === '/api/logs' ? new Response('{}', { status: 500 }) : await next()) })
+    hear('logs')
+    await flush()
+    expect(sheetTitle()).toBe('Logs')
+    expect(sheet().querySelector('.guide-body')!.textContent).toBe('The logs could not be read.')
+  })
+
+  it('a Logs answer that arrives after another Help item does not replace it', async () => {
+    const hear = fakeHelp()
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await bootApp(seed(), {
+      interceptFetch: async (input, init, next) => {
+        if (String(input) !== '/api/logs') return await next()
+        await held
+        return await logsAnswer([{ id: 'hook', title: 'Wake hooks', text: 'late\n', cut: false }])(input, init, next)
+      },
+    })
+    hear('logs')
+    hear('guide')
+    release()
+    await flush()
+    expect(sheetTitle()).toBe('Agent Inbox Guide')
+  })
 })
 
 describe('the other Mac’s page and a guest’s page', () => {

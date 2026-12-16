@@ -5,19 +5,19 @@ import { describe, expect, it, vi } from 'vitest'
 const { HELP_ITEMS, helpMenuTemplate, viewMenuTemplate } = createRequire(import.meta.url)('../electron/help-menu.cjs') as typeof import('../electron/help-menu.cjs')
 
 describe('the Help menu', () => {
-  it('lists the guide and the keyboard shortcuts, in that order', () => {
-    expect(HELP_ITEMS).toEqual([['guide', 'Agent Inbox Guide'], ['keyboard', 'Keyboard shortcuts']])
+  it('lists the guide, the keyboard shortcuts and the logs, in that order', () => {
+    expect(HELP_ITEMS).toEqual([['guide', 'Agent Inbox Guide'], ['keyboard', 'Keyboard shortcuts'], ['logs', 'Logs']])
     const menu = helpMenuTemplate(() => {})
     expect(menu.role).toBe('help')
     expect(menu.label).toBe('Help')
-    expect(menu.submenu.map((item) => item.label)).toEqual(['Agent Inbox Guide', 'Keyboard shortcuts'])
-    expect(menu.submenu.map((item) => item.id)).toEqual(['help-guide', 'help-keyboard'])
+    expect(menu.submenu.map((item) => item.label)).toEqual(['Agent Inbox Guide', 'Keyboard shortcuts', 'Logs'])
+    expect(menu.submenu.map((item) => item.id)).toEqual(['help-guide', 'help-keyboard', 'help-logs'])
   })
 
   it('each item opens its own target', () => {
     const open = vi.fn()
     for (const item of helpMenuTemplate(open).submenu) item.click()
-    expect(open.mock.calls).toEqual([['guide'], ['keyboard']])
+    expect(open.mock.calls).toEqual([['guide'], ['keyboard'], ['logs']])
   })
 })
 

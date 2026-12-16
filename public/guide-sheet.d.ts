@@ -23,3 +23,6 @@ export function guideButton(documentRef: Document, pageId: string, groupLabel: s
 export function guideLink(documentRef: Document, pageId: string, text?: string): HTMLButtonElement
 /** Wires #guideSheet: its ×, Escape, and one click listener for every [data-guide] element. */
 export function installGuideSheet(opts: { documentRef?: Document; pages: readonly GuidePage[] }): GuideSheet
+
+/** The Logs view for what GET /api/logs returned, or null when it could not be read. */
+export function logsView(documentRef: Document, logs: ReadonlyArray<{ title: string; text: string; cut: boolean }> | null): GuideView

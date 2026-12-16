@@ -28,6 +28,33 @@ export function guideLink(documentRef, pageId, text = 'Guide') {
   return button
 }
 
+const LOGS_LEAD = 'What Agent Inbox wrote down on this Mac, newest last.'
+
+/** The Logs view: a heading and the text of each log, or a line saying why there is none. `logs` is null when they could not be read. */
+export function logsView(documentRef, logs) {
+  const body = documentRef.createDocumentFragment()
+  if (!logs || logs.length === 0) {
+    const none = documentRef.createElement('p')
+    none.textContent = logs ? 'Nothing is logged yet.' : 'The logs could not be read.'
+    body.append(none)
+  }
+  for (const log of logs ?? []) {
+    const heading = documentRef.createElement('h3')
+    heading.textContent = log.title
+    const text = documentRef.createElement('pre')
+    text.className = 'guide-log'
+    text.textContent = log.text
+    body.append(heading, text)
+    if (log.cut) {
+      const note = documentRef.createElement('p')
+      note.className = 'guide-hint'
+      note.textContent = 'Earlier lines are not shown.'
+      body.append(note)
+    }
+  }
+  return { title: 'Logs', lead: LOGS_LEAD, body }
+}
+
 export function installGuideSheet({ documentRef = globalThis.document, pages }) {
   const sheet = documentRef.getElementById('guideSheet')
   const title = documentRef.getElementById('guideSheetTitle')

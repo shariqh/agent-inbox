@@ -23,6 +23,12 @@ Agents connects Claude Code, Copilot and OpenCode to Agent Inbox, and keeps them
 3. If you answer in Agent Inbox while the agent is sitting idle, a hook nudges it to pick the answer up.
 4. The Wake hooks line has a tick when they run this app’s version. Set up agents and Update agents keep them current.
 
+## When an agent did not wake
+
+1. Check the Wake hooks line in the list. A tick means they run this app’s version.
+2. Open the **Help** menu at the top of the screen and choose **Logs**.
+3. Read the Wake hooks log first, and the log named after your agent next. The last lines say what happened most recently.
+
 ## Remove old runtimes
 
 1. After several updates, Agent Inbox may keep older copies of itself. A line such as 2 old runtimes, with their size, appears with a **Remove** button.

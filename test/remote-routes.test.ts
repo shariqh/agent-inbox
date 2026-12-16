@@ -38,6 +38,7 @@ const REFUSED = new Map<string, string>([
   ['GET /api/launches/:id', 'belongs to launching: one driven session the hub runs'],
   ['GET /api/launches/:id/prompt', 'belongs to launching: a launch\'s prompt'],
   ['GET /api/launches/:id/events', 'belongs to launching: a driven session\'s event log'],
+  ['GET /api/logs', 'reads the hub\'s log files'],
   ['GET /api/launch-folders', 'belongs to launching: the hub\'s folders to start in'],
   ['GET /api/launch-asks/:id', 'belongs to launching: a driven session\'s approval ask'],
   ['GET /api/chats/copilot/:id', 'belongs to launching: Continue here starts a driven session on the hub'],

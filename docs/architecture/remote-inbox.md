@@ -231,7 +231,8 @@ credential, or belongs to setup or launching, which only make sense at the hub. 
 and `GET /api/mesh/agents/runs` (a forget command) carry the owner's own hub-side details to the
 owner's paired device, by decision. Refused:
 `/api/owner`, `/api/setup`, every `/api/launches…` and `/api/launch-asks…` route,
-`/api/launch-folders`, `/api/chats/copilot/:id`, `/api/remote-entry` and `/api/remote-entry/code`.
+`/api/launch-folders`, `/api/logs` (Help → Logs reads this Mac's log files), `/api/chats/copilot/:id`,
+`/api/remote-entry` and `/api/remote-entry/code`.
 `test/remote-routes.test.ts` lists every route `createViewer` registers and every route
 `src/viewer-server.ts` adds to the loopback app, and fails until each new one is classified.
 Messaging a session is allowed: that is the owner's accepted risk (design §3.2).

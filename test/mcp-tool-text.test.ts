@@ -66,6 +66,12 @@ describe('tools/list per client (#638)', () => {
     expect(pending).toContain(PENDING_REPLY)
     expect(pending).toContain('then ack it. ' + PENDING_DELIVERED)
     expect(pending).toContain(PENDING_SHARED)
+
+    // T6: no promise of a hook that opens requests, and no reason list
+    const request = description(tools, 'request')
+    expect(request).not.toContain('UNFILED')
+    expect(request).not.toContain('too_many_open')
+    expect(request).toContain('A subagent never files, updates or closes a request')
   })
 
   it.each(['claude-code', 'some-other-client'])('%s: no watch launch words and no board_get watch property', async (name) => {

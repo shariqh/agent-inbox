@@ -43,7 +43,8 @@ import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import {
-  RANGE_KEYS, agentTime, blockTip, figureFor, formatDuration, laneSentence, laneTail, sumText, tipPlacement, tokenMode, toolsLine, totalFigure,
+  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
+  totalFigure,
 } from '/dash-tokens.js'
 import { createDashUsage } from '/dash-usage.js'
 import { isChatsHash } from '/chats.js'
@@ -3815,7 +3816,9 @@ function blockTipText(bar) {
     from: ribbonTime(bar.dataset.from),
     to: bar.dataset.live === '1' ? 'now' : ribbonTime(bar.dataset.to),
     ms: toMs - fromMs,
-    figure: figureFor({ ...dashTokens, project, tools, fromMs, toMs }),
+    // #693 release 2: a block never holds Copilot's tokens, which sit where its chat ended
+    figure: figureFor({ ...dashTokens, project, tools, fromMs, toMs, block: true }),
+    figures: figuresFor({ ...dashTokens, project, tools, fromMs, toMs, block: true }),
     tools,
   })
 }
@@ -3961,7 +3964,9 @@ function renderDashRibbon(panel, model) {
   const { figure, uncounted } = totalFigure(dashTokens)
   setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure))
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
-  renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure, uncounted, mode }), mode === 'off')
+  // each tool's own figure on its line; the sum above adds them
+  const figures = toolFigures(dashTokens)
+  renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures }), mode === 'off')
   setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.
@@ -4007,7 +4012,8 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
   setText(el.querySelector('.dash-ribbon-name'), lane.project)
   const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
   setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))
-  const sentence = laneSentence({ project: lane.project, workMs: lane.workMs, chats: use?.chats ?? 0, tools: use?.tools, figure })
+  const figures = figuresFor({ mode, timeline, project: lane.project, tools: use?.tools })
+  const sentence = laneSentence({ project: lane.project, workMs: lane.workMs, chats: use?.chats ?? 0, tools: use?.tools, figure, figures })
   setAttr(el, 'title', sentence)
   setAttr(el, 'aria-label', [
     sentence,

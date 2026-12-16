@@ -426,3 +426,132 @@ export function claudeUsageRecord(line: string): ClaudeUsageRecord | 'bad' | nul
   const at = stamp(r['timestamp'])
   return { id, input, cacheWrite, cacheRead, output, sidechain: r['isSidechain'] === true, atMs: at === null ? null : Date.parse(at) }
 }
+
+/**
+ * One resume leg of a Copilot CLI chat (#693 release 2), from its `session.shutdown` event: the per-model totals summed.
+ * `in` holds cache reads and writes, as Copilot's own `inputTokens` does; `cacheRead` and `cacheWrite` are the part of it
+ * that the cache served or filled.
+ */
+export interface CopilotLeg {
+  atMs: number | null
+  in: number
+  out: number
+  cacheRead: number
+  cacheWrite: number
+  subagentsIn: number
+  subagentsOut: number
+}
+
+// session totals can run past a single message's 2^32 - 1, so any safe whole number is a count
+const total = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * One model's figures in a shutdown. Copilot CLI has written two shapes: `usage` ({inputTokens, outputTokens,
+ * cacheReadTokens, cacheWriteTokens}, where the SDK's types say input includes both cache figures) and `tokenDetails`
+ * ({input, output, cache_read, cache_write}.tokenCount, input apart from the cache, as packages/mesh/src/copilot-post.ts
+ * reads Copilot's usage file). `usage` wins when both are there. An input smaller than its cache is taken as leaving the
+ * cache out. Null when neither shape reads as whole numbers.
+ * Source: github/copilot-sdk nodejs/src/generated/session-events.ts (ShutdownData, ShutdownModelMetric,
+ * UsageMetricsModelMetricUsage), read 2026-12-16.
+ */
+function copilotModel(v: unknown): { in: number; out: number; cacheRead: number; cacheWrite: number } | null {
+  if (!isObj(v)) return null
+  const u = v['usage']
+  if (isObj(u) && u['inputTokens'] !== undefined) {
+    const input = u['inputTokens']
+    const out = u['outputTokens']
+    const cacheRead = u['cacheReadTokens'] ?? 0
+    const cacheWrite = u['cacheWriteTokens'] ?? 0
+    if (!total(input) || !total(out) || !total(cacheRead) || !total(cacheWrite)) return null
+    return { in: input >= cacheRead + cacheWrite ? input : input + cacheRead + cacheWrite, out, cacheRead, cacheWrite }
+  }
+  const d = v['tokenDetails']
+  if (!isObj(d)) return null
+  const figure = (name: string): unknown => {
+    const entry = d[name]
+    return entry === undefined ? undefined : isObj(entry) ? entry['tokenCount'] : null
+  }
+  const input = figure('input')
+  const out = figure('output')
+  const cacheRead = figure('cache_read') ?? 0
+  const cacheWrite = figure('cache_write') ?? 0
+  if (!total(input) || !total(out) || !total(cacheRead) || !total(cacheWrite)) return null
+  return { in: input + cacheRead + cacheWrite, out, cacheRead, cacheWrite }
+}
+
+/** A `modelMetrics` object summed over its models, or null when it is not one or a model does not read. */
+function copilotModels(v: unknown): { in: number; out: number; cacheRead: number; cacheWrite: number } | null {
+  if (!isObj(v)) return null
+  const sum = { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 }
+  for (const m of Object.values(v)) {
+    const one = copilotModel(m)
+    if (!one) return null
+    sum.in += one.in
+    sum.out += one.out
+    sum.cacheRead += one.cacheRead
+    sum.cacheWrite += one.cacheWrite
+  }
+  return sum
+}
+
+/**
+ * One events.jsonl line's leg (#693 release 2). null when the line is not the session's own `session.shutdown` (a
+ * subagent's forwarded event, a replay checkpoint's copy and an ephemeral one are not). 'bad' when it is one without
+ * the expected numbers, so its chat is not counted rather than counted wrong. The session's total is the top-level
+ * `modelMetrics` alone: `agentMetrics` splits the same usage by agent (`main` and each subagent) and
+ * `accountingSnapshot` repeats it, so adding either would count it twice. Subagents are `agentMetrics` minus `main`.
+ * Only numbers are kept; file paths, model names and the rest of the event are dropped.
+ */
+export function copilotShutdownRecord(line: string): CopilotLeg | 'bad' | null {
+  let rec: unknown
+  try { rec = JSON.parse(line) } catch { return /"type"\s*:\s*"session\.shutdown"/.test(line) ? 'bad' : null }
+  if (!isObj(rec) || rec['type'] !== 'session.shutdown') return null
+  if (rec['agentId'] !== undefined || rec['checkpoint'] === true || rec['ephemeral'] === true) return null
+  const data = rec['data']
+  if (!isObj(data)) return 'bad'
+  const sum = copilotModels(data['modelMetrics'])
+  if (!sum) return 'bad'
+  let subagentsIn = 0
+  let subagentsOut = 0
+  const agents = data['agentMetrics']
+  if (isObj(agents)) {
+    for (const [name, agent] of Object.entries(agents)) {
+      if (name === 'main' || !isObj(agent)) continue
+      const one = copilotModels(agent['modelMetrics'])
+      if (!one) continue
+      subagentsIn += one.in
+      subagentsOut += one.out
+    }
+  }
+  const at = stamp(rec['timestamp'])
+  return {
+    atMs: at === null ? null : Date.parse(at),
+    ...sum,
+    subagentsIn: Math.min(subagentsIn, sum.in),
+    subagentsOut: Math.min(subagentsOut, sum.out),
+  }
+}
+
+const LEG_KEYS = ['in', 'out', 'cacheRead', 'cacheWrite', 'subagentsIn', 'subagentsOut'] as const
+
+/**
+ * Each leg's own part of a chat's total, in log order. Copilot CLI 1.0.80 and later restore their counters on resume, so
+ * a leg's shutdown holds every leg before it and the part is the difference from the previous leg. A leg whose in or out
+ * went down starts again (a build that counts per leg, or one that resets at compaction), and is taken whole. A
+ * compaction alone changes nothing: on the owner's logs (counts only, 2026-12-16, CLI 1.0.72-1 to 1.0.113-0) every leg
+ * after a successful one was the same or higher than the leg before. The parts add up to the chat's total, and each
+ * sits at its own shutdown's time.
+ */
+export function copilotLegDeltas(legs: readonly CopilotLeg[]): CopilotLeg[] {
+  const out: CopilotLeg[] = []
+  let prev: CopilotLeg | null = null
+  for (const leg of legs) {
+    const cumulative = prev !== null && leg.in >= prev.in && leg.out >= prev.out
+    const part: CopilotLeg = { ...leg }
+    if (cumulative) for (const k of LEG_KEYS) part[k] = Math.max(0, leg[k] - prev![k])
+    out.push(part)
+    prev = leg
+  }
+  return out
+}

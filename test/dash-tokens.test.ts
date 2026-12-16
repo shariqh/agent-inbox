@@ -1,8 +1,8 @@
 // #693: Home's card, pure: agent time per project and tool, the token figures, and the exact words the owner approved.
 import { describe, expect, it } from 'vitest'
 import {
-  RANGE_KEYS, TOOL_LABELS, agentTime, blockTip, bucketSum, figureFor, formatDuration, laneSentence, laneTail, readTimelineBody,
-  sumText, tipPlacement, tokenMode, toolOf, toolsLine, totalFigure,
+  RANGE_KEYS, TOOL_LABELS, agentTime, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, readTimelineBody,
+  sumText, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, totalFigure,
 } from '../public/dash-tokens.js'
 import type { Tool } from '../public/dash-tokens.js'
 
@@ -164,8 +164,11 @@ describe('public/dash-tokens.js (#693)', () => {
     const timeline = readTimelineBody(reply())
     const claude = tools([['claude-code', H]])
     const copilot = tools([['copilot', H]])
-    it('gives a lane without Claude Code time no tokens', () => {
-      for (const mode of ['ready', 'counting', 'uncounted']) expect(figureFor({ mode, timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'none' })
+    // release 1 gave a Copilot lane no tokens in every mode; release 2 counts Copilot, and a reply without a Copilot
+    // part (a stalled timeline, a failed thread) words it as Claude Code's
+    it('words a Copilot lane as Claude Code\'s when the reply has no Copilot part', () => {
+      expect(figureFor({ mode: 'ready', timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'none' })
+      for (const mode of ['counting', 'uncounted']) expect(figureFor({ mode, timeline, project: 'garden', tools: copilot })).toEqual({ kind: mode })
       expect(figureFor({ mode: 'off', timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'off' })
       expect(figureFor({ mode: 'hidden', timeline, project: 'garden', tools: copilot })).toEqual({ kind: 'hidden' })
     })
@@ -228,7 +231,10 @@ describe('public/dash-tokens.js (#693)', () => {
     })
 
     it('has no figure without such a project, and follows the mode otherwise', () => {
+      // release 2: a Copilot project (kitchen) has a figure when the reply has a Copilot part, and none without one
       expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) })).toEqual({ figure: null, uncounted: 0 })
+      const withParts = { ...timeline!, parts: { copilot: { ...timeline!, projects: new Map(), chats: 0, uncounted: 0 }, opencode: null } }
+      expect(totalFigure({ mode: 'ready', timeline: withParts, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) })).toEqual({ figure: { kind: 'none' }, uncounted: 0 })
       expect(totalFigure({ mode: 'counting', timeline: null, byProject }).figure).toEqual({ kind: 'counting' })
       expect(totalFigure({ mode: 'uncounted', timeline: null, byProject }).figure).toEqual({ kind: 'uncounted' })
       expect(totalFigure({ mode: 'off', timeline: null, byProject }).figure).toEqual({ kind: 'off' })
@@ -251,12 +257,21 @@ describe('public/dash-tokens.js (#693)', () => {
     describe('toolsLine', () => {
       const byTool = tools([['claude-code', 5 * H + 47 * M], ['copilot', H + 35 * M], ['opencode', 20 * M], ['other', 20 * M]])
       it('lists each tool in order with its words', () => {
-        expect(toolsLine({ byTool, figure: tokens(2_000_000, 200_000), uncounted: 0, mode: 'ready' })).toEqual([
+        // release 2: Copilot and OpenCode show their own figures (release 1 said "tokens n/a")
+        const figures = new Map([['copilot', tokens(300_000, 10_000)], ['opencode', tokens(40_000, 8_000)]])
+        expect(toolsLine({ byTool, figure: tokens(2_000_000, 200_000), uncounted: 0, mode: 'ready', figures })).toEqual([
           { name: 'Claude Code', rest: '5h 47m · 2.2M tokens' },
-          { name: 'Copilot', rest: '1h 35m · tokens n/a' },
-          { name: 'OpenCode', rest: '20m · tokens n/a' },
+          { name: 'Copilot', rest: '1h 35m · 310k tokens' },
+          { name: 'OpenCode', rest: '20m · 48k tokens' },
           { name: 'Other', rest: '20m' },
         ])
+      })
+
+      it('says why Copilot or OpenCode has no tokens, and shows only their time without a figure (release 2)', () => {
+        const rest = (figures: Map<string, Parameters<typeof sumText>[0]>) => toolsLine({ byTool, figure: tokens(1, 0), uncounted: 0, mode: 'ready', figures: figures as never }).slice(1, 3).map((l) => l.rest)
+        expect(rest(new Map([['copilot', { kind: 'none' }], ['opencode', { kind: 'none' }]]))).toEqual(['1h 35m · counted when chats end', '20m · no tokens counted'])
+        expect(rest(new Map([['copilot', { kind: 'counting' }], ['opencode', { kind: 'uncounted' }]]))).toEqual(['1h 35m · calculating…', '20m · not counted'])
+        expect(rest(new Map())).toEqual(['1h 35m', '20m'])
       })
 
       it('leaves out a tool with no time', () => {
@@ -299,19 +314,29 @@ describe('public/dash-tokens.js (#693)', () => {
         expect(laneSentence({ ...garden, tools: claude, figure: split })).toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out)')
       })
 
-      it('names the tools whose tokens are not counted', () => {
-        expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M]]), figure: split }))
-          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out); Copilot\'s 1h 5m not counted')
-        expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M], ['opencode', 20 * M]]), figure: split }))
+      it('names the tools whose tokens are not in the figure, and why (release 2)', () => {
+        const mixed = tools([['claude-code', 3 * H], ['copilot', H + 5 * M], ['opencode', 20 * M]])
+        const figures = (copilot: string, opencode: string) => new Map<string, unknown>([['claude-code', split], ['copilot', { kind: copilot }], ['opencode', { kind: opencode }]]) as never
+        expect(laneSentence({ ...garden, tools: mixed, figure: split, figures: figures('none', 'none') }))
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out); Copilot\'s 1h 5m counted when its chats end')
+        expect(laneSentence({ ...garden, tools: mixed, figure: split, figures: figures('uncounted', 'uncounted') }))
           .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out); Copilot\'s 1h 5m and OpenCode\'s 20m not counted')
+        expect(laneSentence({ ...garden, tools: mixed, figure: split, figures: figures('counting', 'none') }))
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out); Copilot\'s 1h 5m still calculating')
+        expect(laneSentence({ ...garden, tools: tools([['claude-code', 3 * H], ['copilot', H + 5 * M]]), figure: split }))
+          .toBe('garden: 3h 12m of agent time over 3 chats · 1.1M tokens (1.1M in · 40k out)')
       })
 
       it('words a lane with no Claude Code time by its tool', () => {
         const lane = (project: string, workMs: number, entries: Array<[Tool, number]>) => laneSentence({ project, workMs, chats: 1, tools: tools(entries), figure: { kind: 'none' } })
-        expect(lane('kitchen', H + 5 * M, [['copilot', H + 5 * M]])).toBe('kitchen: 1h 5m of agent time over 1 chat · Copilot: tokens n/a')
-        expect(lane('greenhouse', 20 * M, [['opencode', 20 * M]])).toBe('greenhouse: 20m of agent time over 1 chat · OpenCode: tokens n/a')
-        expect(lane('orchard', H, [['copilot', 40 * M], ['opencode', 20 * M]])).toBe('orchard: 1h of agent time over 1 chat · Copilot: tokens n/a, OpenCode: tokens n/a')
+        // release 2: a Copilot lane says when its tokens come; an OpenCode one is counted like Claude Code's
+        expect(lane('kitchen', H + 5 * M, [['copilot', H + 5 * M]])).toBe('kitchen: 1h 5m of agent time over 1 chat · Copilot: counted when its chats end')
+        expect(lane('greenhouse', 20 * M, [['opencode', 20 * M]])).toBe('greenhouse: 20m of agent time over 1 chat · no tokens counted')
+        const both = laneSentence({ project: 'orchard', workMs: H, chats: 1, tools: tools([['copilot', 40 * M], ['opencode', 20 * M]]), figure: { kind: 'none' }, figures: new Map([['copilot', { kind: 'none' }], ['opencode', { kind: 'none' }]]) as never })
+        expect(both).toBe('orchard: 1h of agent time over 1 chat · no tokens counted; Copilot\'s 40m counted when its chats end')
         expect(lane('studio', 20 * M, [['other', 20 * M]])).toBe('studio: 20m of agent time over 1 chat')
+        expect(laneSentence({ project: 'kitchen', workMs: H, chats: 1, tools: tools([['copilot', H]]), figure: tokens(300_000, 10_000) }))
+          .toBe('kitchen: 1h of agent time over 1 chat · 310k tokens (300k in · 10k out)')
       })
 
       it('says counting, not counted and no tokens counted', () => {
@@ -337,8 +362,12 @@ describe('public/dash-tokens.js (#693)', () => {
 
       it('says what a block with no tokens says', () => {
         expect(blockTip({ ...base, figure: { kind: 'none' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · no tokens counted')
-        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['copilot', H]]) })).toBe('10:05–11:40 · 1h 35m · Copilot: tokens n/a')
-        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['opencode', H]]) })).toBe('10:05–11:40 · 1h 35m · OpenCode: tokens n/a')
+        // release 2: a block never holds Copilot's tokens (they sit where its chat ended), and its tip says so
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['copilot', H]]) })).toBe('10:05–11:40 · 1h 35m · Copilot tokens are counted per chat')
+        expect(blockTip({ ...base, figure: tokens(170_000, 12_000), tools: tools([['claude-code', H], ['copilot', H]]) }))
+          .toBe('10:05–11:40 · 1h 35m · 182k tokens (170k in · 12k out) · Copilot tokens are counted per chat')
+        expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['opencode', H]]) })).toBe('10:05–11:40 · 1h 35m · no tokens counted')
+        expect(blockTip({ ...base, figure: tokens(9_000, 1_000), tools: tools([['opencode', H]]) })).toBe('10:05–11:40 · 1h 35m · 10k tokens (9k in · 1k out)')
         expect(blockTip({ ...base, figure: { kind: 'none' }, tools: tools([['other', H]]) })).toBe('10:05–11:40 · 1h 35m')
         expect(blockTip({ ...base, figure: { kind: 'counting' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · calculating…')
         expect(blockTip({ ...base, figure: { kind: 'uncounted' }, tools: claude })).toBe('10:05–11:40 · 1h 35m · not counted')
@@ -348,6 +377,63 @@ describe('public/dash-tokens.js (#693)', () => {
         expect(blockTip({ ...base, figure: { kind: 'off' }, tools: claude })).toBe('10:05–11:40 · 1h 35m')
         expect(blockTip({ ...base, figure: { kind: 'hidden' }, tools: claude })).toBe('10:05–11:40 · 1h 35m')
       })
+    })
+  })
+
+  describe('Copilot and OpenCode (release 2)', () => {
+    const part = (projects: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ projects, chats: 1, counting: false, uncounted: 0, total: { in: 0, out: 0 }, ...extra })
+    // garden: Claude Code 15 in over four buckets; Copilot ended a chat in bucket 3; OpenCode worked in buckets 1 and 2
+    const body = (extra: Record<string, unknown> = {}) => reply({
+      copilot: part({ garden: { in: [0, 0, 0, 300], out: [0, 0, 0, 30], uncounted: 0 }, kitchen: { in: [0, 50, 0, 0], out: [0, 5, 0, 0], uncounted: 0 } }),
+      opencode: part({ garden: { in: [0, 40, 60, 0], out: [0, 4, 6, 0], uncounted: 0 } }),
+      ...extra,
+    })
+    const t = readTimelineBody(body())!
+    const all = tools([['claude-code', H], ['copilot', H], ['opencode', H]])
+
+    it('reads each tool\'s part beside Claude Code\'s, and drops only a part it cannot trust', () => {
+      expect(t.parts.copilot?.projects.get('garden')).toEqual({ in: [0, 0, 0, 300], out: [0, 0, 0, 30], uncounted: 0 })
+      expect(t.parts.opencode).toMatchObject({ startMs: 0, bucketMs: 10, buckets: 4, chats: 1, counting: false })
+      expect(readTimelineBody(reply())!.parts).toEqual({ copilot: null, opencode: null })
+      const bad = readTimelineBody(body({ copilot: part({ garden: { in: [1, 2], out: [1, 2], uncounted: 0 } }), opencode: part({}, { counting: 'no' }) }))!
+      expect(bad.parts).toEqual({ copilot: null, opencode: null })
+      expect(bad.projects.get('garden')).toEqual({ in: [1, 2, 4, 8], out: [0, 0, 0, 1], uncounted: 0 })
+    })
+
+    it('gives each tool its own mode from its part, and Claude Code\'s when the reply has none', () => {
+      expect(toolMode('copilot', 'ready', readTimelineBody(body({ copilot: part({}, { counting: true }) })))).toBe('counting')
+      expect(toolMode('opencode', 'ready', readTimelineBody(body({ opencode: part({}, { chats: 0, uncounted: 1 }) })))).toBe('uncounted')
+      expect(toolMode('opencode', 'counting', t)).toBe('ready')
+      expect(toolMode('copilot', 'uncounted', readTimelineBody(reply()))).toBe('uncounted')
+      expect(toolMode('copilot', 'off', t)).toBe('off')
+      expect(toolMode('claude-code', 'counting', t)).toBe('counting')
+    })
+
+    it('adds every counted tool on a lane, and leaves Copilot out of a block', () => {
+      expect(figureFor({ mode: 'ready', timeline: t, project: 'garden', tools: all })).toEqual(tokens(15 + 300 + 100, 1 + 30 + 10))
+      expect(figureFor({ mode: 'ready', timeline: t, project: 'garden', tools: all, fromMs: 20, toMs: 40, block: true })).toEqual(tokens(4 + 8 + 60, 1 + 6))
+      expect(figureFor({ mode: 'ready', timeline: t, project: 'garden', tools: all, fromMs: 20, toMs: 40 })).toEqual(tokens(4 + 8 + 300 + 60, 1 + 30 + 6))
+      expect([...figuresFor({ mode: 'ready', timeline: t, project: 'garden', tools: all, block: true }).keys()]).toEqual(['claude-code', 'opencode'])
+      expect(figureFor({ mode: 'ready', timeline: t, project: 'garden', tools: tools([['copilot', H]]), block: true })).toEqual({ kind: 'none' })
+      expect(figureFor({ mode: 'ready', timeline: t, project: 'kitchen', tools: tools([['copilot', H]]) })).toEqual(tokens(50, 5))
+    })
+
+    it('counts a tool\'s tokens while Claude Code is still calculating', () => {
+      expect(figureFor({ mode: 'counting', timeline: t, project: 'garden', tools: all })).toEqual(tokens(400, 40))
+      expect(figureFor({ mode: 'counting', timeline: t, project: 'garden', tools: tools([['claude-code', H]]) })).toEqual({ kind: 'counting' })
+    })
+
+    it('totals each tool over the projects it has time in, and all of them in the total', () => {
+      const byProject = new Map([
+        ['garden', { tools: all, chats: 3 }],
+        ['kitchen', { tools: tools([['copilot', H]]), chats: 1 }],
+      ])
+      const figures = toolFigures({ mode: 'ready', timeline: t, byProject })
+      expect(figures).toEqual(new Map([['claude-code', tokens(15, 1)], ['copilot', tokens(350, 35)], ['opencode', tokens(100, 10)]]))
+      expect(totalFigure({ mode: 'ready', timeline: t, byProject })).toEqual({ figure: tokens(465, 46), uncounted: 0 })
+      expect(totalFigure({ mode: 'counting', timeline: t, byProject }).figure).toEqual({ kind: 'counting' })
+      expect(totalFigure({ mode: 'counting', timeline: t, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) }).figure).toEqual(tokens(50, 5))
+      expect(toolFigures({ mode: 'off', timeline: t, byProject })).toEqual(new Map([['claude-code', { kind: 'off' }], ['copilot', { kind: 'off' }], ['opencode', { kind: 'off' }]]))
     })
   })
 

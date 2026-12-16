@@ -84,6 +84,16 @@ describe('public/dash-usage.js (#693)', () => {
     expect(r.times).toHaveLength(26)
   })
 
+  it('reads every 5 s while Copilot\'s or OpenCode\'s part says counting too (#693 release 2)', async () => {
+    const r = rig()
+    const part = (counting: boolean) => ({ projects: {}, chats: 0, counting, uncounted: 0 })
+    r.state.auto = () => ok({ timeline: { ...body(false).timeline, copilot: part(false), opencode: part(true) } })
+    r.usage.poke()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(r.times).toEqual([0, 5_000])
+  })
+
   it('reads once a minute once counting is done', async () => {
     const r = rig()
     r.state.auto = () => ok(body(false))

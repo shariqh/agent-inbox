@@ -205,7 +205,7 @@ export function installChatsView({
     }
     // a counting read that failed is tried again later and later; one that left a count unfinished, soon
     const ok = !failed && (!counting || panel !== null)
-    unfinished = counting && Boolean(usage?.claude.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
+    unfinished = counting && Boolean(usage?.claude.counting || usage?.copilot?.counting || usage?.opencode?.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
     failures = ok ? 0 : failures + 1
     const wait = !counting ? null : !ok ? Math.min(RECOUNT_MS * 2 ** (failures - 1), RETRY_MAX_MS) : unfinished ? RECOUNT_MS : null
     if (wait !== null) {
@@ -515,10 +515,10 @@ export function installChatsView({
     return control
   }
 
-  // #693: "1.2M in · 48k out", then the split, the subagents' part and the source; or calculating… / not counted.
-  // Only a Claude Code chat read with its tokens has the fact.
+  // #693: "1.2M in · 48k out", then the split, the subagents' part and the source; or calculating… / not counted /
+  // (Copilot, release 2) counted when the chat ends. Only a chat read with its tokens has the fact.
   function paintTokens(dd, chat, nowMs) {
-    const view = counted ? chatTokensView(chat.usage, nowMs) : null
+    const view = counted ? chatTokensView(chat.usage, nowMs, chat.tool) : null
     showFact(dd, Boolean(view))
     if (!view) return
     setText(dd.querySelector('.chats-tokens-text'), view.text)
@@ -673,6 +673,13 @@ export function installChatsView({
     const claudeValues = make('span', 'chats-usage-values')
     claudeRow.append(make('span', 'chats-usage-label', 'Claude Code'), claudeValues)
     const plan = make('p', 'chats-usage-plan', PLAN_LIMITS_TEXT)
+    // #693 release 2: Copilot CLI's and OpenCode's rows, under Claude Code's plan line
+    const copilotRow = make('div', 'chats-usage-row chats-usage-copilot')
+    const copilotValues = make('span', 'chats-usage-values')
+    copilotRow.append(make('span', 'chats-usage-label', 'Copilot CLI'), copilotValues)
+    const opencodeRow = make('div', 'chats-usage-row chats-usage-opencode')
+    const opencodeValues = make('span', 'chats-usage-values')
+    opencodeRow.append(make('span', 'chats-usage-label', 'OpenCode'), opencodeValues)
     const modelsRow = make('div', 'chats-usage-row chats-usage-models')
     const modelsValues = make('span', 'chats-usage-values')
     const modelsLabel = make('span', 'chats-usage-label', 'Model servers')
@@ -680,8 +687,8 @@ export function installChatsView({
     modelsRow.append(modelsLabel, modelsValues)
     const off = make('p', 'chats-usage-off')
     off.append(`${OFF_TEXT} · `, button('chats-usage-settings', OFF_LINK, () => openSettings()))
-    root.append(head, claudeRow, plan, modelsRow, off)
-    return { root, head, ago, refresh, claudeRow, claudeValues, plan, modelsRow, modelsValues, off }
+    root.append(head, claudeRow, plan, copilotRow, opencodeRow, modelsRow, off)
+    return { root, head, ago, refresh, claudeRow, claudeValues, plan, copilotRow, copilotValues, opencodeRow, opencodeValues, modelsRow, modelsValues, off }
   }
 
   const fillValues = (el, parts) => {
@@ -699,12 +706,16 @@ export function installChatsView({
     setHidden(panel.off, on)
     for (const el of [panel.head, panel.claudeRow, panel.plan]) setHidden(el, !view)
     setHidden(panel.modelsRow, !view?.models)
+    setHidden(panel.copilotRow, !view?.copilot)
+    setHidden(panel.opencodeRow, !view?.opencode)
     if (!view) return
     setText(panel.ago, view.readAgo)
     setText(panel.refresh, loading ? 'Refreshing…' : 'Refresh')
     setAttr(panel.refresh, 'aria-disabled', loading ? 'true' : null)
     fillValues(panel.claudeValues, view.claude)
     if (view.models) fillValues(panel.modelsValues, view.models)
+    if (view.copilot) fillValues(panel.copilotValues, view.copilot)
+    if (view.opencode) fillValues(panel.opencodeValues, view.opencode)
   }
 
   const errorWords = () => {

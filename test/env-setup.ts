@@ -12,3 +12,7 @@ delete process.env['TMUX_PANE']
 // A test that wants one sets it itself (vi.stubEnv, or the env it hands readAgentHosts).
 delete process.env['XDG_CONFIG_HOME']
 delete process.env['OPENCODE_CONFIG_DIR']
+// Nor the developer's opencode database (#693): the token counter reads it from the data folder these two name
+// (src/opencode-sessions.ts opencodeDbPath), so a counter over a scratch home reads only that home's.
+delete process.env['XDG_DATA_HOME']
+delete process.env['OPENCODE_DB']

@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { removeScratchDirs, scratchDir } from './scratch.js'
+import { COPILOT_CHAT, copilotChat, opencodeDb } from './usage-tools-fixture.js'
 
 afterEach(() => removeScratchDirs())
 
@@ -45,6 +46,21 @@ describe('npm run usage:check (#693)', () => {
     expect(out).toMatch(/Peak memory above start: [\d,]+ MB/)
     expect(out).not.toMatch(/SECRET|msg_|garden|example|claude-secret|\/|agent-x/i)
     expect(listing()).toBe(before)
+  }, 90_000)
+
+  it('prints Copilot\'s and OpenCode\'s counts too, with no path, name or text (release 2)', () => {
+    const h = scratchDir('usage-check-tools-')
+    const now = Date.now()
+    copilotChat(h, COPILOT_CHAT, [[now - 3 * 3_600_000, 1000, 50], [now - 3_600_000, 2500, 90]])
+    opencodeDb(join(h, '.local', 'share', 'opencode', 'opencode.db'), [['ses_a', '/w/garden', now - 3_600_000, 100, 10, 5, 1000]])
+    const run = spawnSync(process.execPath, ['--import', 'tsx', join(REPO, 'src', 'chat-usage-check.ts'), '--home', h], { cwd: REPO, encoding: 'utf8', timeout: 60_000 })
+    expect(run.status, run.stderr).toBe(0)
+    const out = run.stdout
+    expect(out).toContain('Logs: 1, chats with a shutdown: 1, shutdowns (resume legs): 2, no shutdown yet: 0, not counted: 0, still counting: 0')
+    expect(out).toContain('Tokens: 2,500 in (cache read 0, cache write 0), 90 out; of which subagents 0 in, 0 out')
+    expect(out).toContain('Database: read; sessions with tokens in the last 31 days: 1, messages counted: 1, sessions not counted: 0')
+    expect(out).toContain('Tokens over those 31 days: 1,100 in, 15 out')
+    expect(out).not.toMatch(/SECRET|garden|example|ses_a|model-a|\//i)
   }, 90_000)
 
   it('refuses anything but --home with an absolute folder', () => {

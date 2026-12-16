@@ -67,6 +67,11 @@ export interface ChatIndex {
    * folder and of each folder in it, with no file listed. Empty when there is nothing to read. Absent in a stand-in.
    */
   claudeStamp?(): string
+  /**
+   * #693 release 2: the project a folder belongs to, named as a chat in it would be (its git origin from git's own files,
+   * else the folder's name), for OpenCode's sessions, which the index does not list. Absent in a stand-in.
+   */
+  projectOfFolder?(folder: string): string
 }
 
 export interface ChatIndexLimits {
@@ -528,6 +533,12 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
     return { raws, truncated }
   }
 
+  /** A project's name, as the MCP server names it. */
+  function nameOf(folder: string | null, origin: string | null, slug: string | null): string {
+    // inferProject is always given its origin (a string or null), so it never runs git
+    return inferProject(folder ?? '', origin ?? slug ?? null)
+  }
+
   /** One raw chat to its index entry. `info` says whether a folder exists and what its git origin is. */
   function finish(raw: Raw, info: (folder: string) => { exists: boolean; origin?: string | null }): ChatEntry {
     const found = raw.folder === null ? null : info(raw.folder)
@@ -539,8 +550,7 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
     return {
       ...raw.entry,
       hidden: cwdInfo?.exists ? raw.entry.hidden : [...raw.entry.hidden, 'folder-gone'],
-      // inferProject is always given its origin (a string or null), so it never runs git
-      project: inferProject(raw.folder ?? '', origin ?? slug ?? null),
+      project: nameOf(raw.folder, origin, slug),
       live: raw.live,
     }
   }
@@ -621,6 +631,12 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
       }
     },
 
+    projectOfFolder(folder) {
+      // an absolute path with no control character, as the index takes a chat's folder; anything else names nothing
+      if (typeof folder !== 'string' || !folder.startsWith('/') || folder.length > 4096 || /[\u0000-\u001f\u007f]/.test(folder)) return 'unknown'
+      return nameOf(folder, originOf(folder, folderInfo(folder, now())), null)
+    },
+
     claudeStamp() {
       if (platform === 'win32') return ''
       let root
@@ -645,6 +661,13 @@ export function createChatIndex(opts: ChatIndexOpts): ChatIndex {
       return days
     },
   }
+}
+
+/** #693 release 2: Copilot CLI chats by id to their project, as claudeProjectOf below. */
+export function copilotProjectOf(chats: readonly ChatEntry[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const chat of chats) if (chat.tool === 'copilot' && chat.project !== 'unknown') out.set(chat.id, chat.project)
+  return out
 }
 
 /** Claude Code chats by id to their project, hidden ones included and `unknown` left out: what a usage timeline counts under. */

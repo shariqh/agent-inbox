@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import type { ChatEntry, ChatIndex } from '../../src/chat-index.js'
-import type { ChatUsage, ChatUsageCounter, ClaudeUsageSummary } from '../../src/chat-usage.js'
+import type { ChatUsage, ChatUsageCounter, ClaudeUsageSummary, ToolSummaries } from '../../src/chat-usage.js'
 import type { MeshAgents } from '../../src/mesh-agents.js'
 import { bootApp, chatRowFor, click, freshDb, openChatRow, openFindChats, settle, T0, useDomTest } from './harness.js'
 
@@ -30,8 +30,11 @@ const SUMMARY: ClaudeUsageSummary = {
   today: { in: 14_000_000, out: 160_000 }, week: { in: 182_000_000, out: 1_400_000 }, chats: 41, counting: false, uncounted: 0, readAt: ago(1),
 }
 
-function fakeCounter(state: { chat: (id: string) => ChatUsage | null; summary: ClaudeUsageSummary }): ChatUsageCounter & { passes: number } {
+function fakeCounter(state: { chat: (id: string) => ChatUsage | null; summary: ClaudeUsageSummary; copilot?: (id: string) => ChatUsage | null; tools?: ToolSummaries }): ChatUsageCounter & { passes: number } {
   const c = {
+    // #693 release 2: present only when a test gives them, as a release 1 counter had neither
+    ...(state.copilot ? { copilotChat: (id: string) => state.copilot!(id) } : {}),
+    ...(state.tools ? { tools: () => state.tools! } : {}),
     passes: 0,
     pass: async () => {
       c.passes++
@@ -54,12 +57,15 @@ const mesh = (agents: Array<{ name: string; runs: number; tokens: number }>): Me
   usage: () => ({ on: true, agents }),
 })
 
-async function boot(opts: { chat?: (id: string) => ChatUsage | null; summary?: ClaudeUsageSummary; models?: Array<{ name: string; runs: number; tokens: number }> } = {}) {
+async function boot(opts: {
+  chat?: (id: string) => ChatUsage | null; summary?: ClaudeUsageSummary; models?: Array<{ name: string; runs: number; tokens: number }>
+  copilot?: (id: string) => ChatUsage | null; tools?: ToolSummaries; copilotLive?: boolean
+} = {}) {
   db = freshDb()
-  const state = { chat: opts.chat ?? ((id: string) => (id === uuid(1) ? COUNTED : null)), summary: opts.summary ?? SUMMARY }
+  const state = { chat: opts.chat ?? ((id: string) => (id === uuid(1) ? COUNTED : null)), summary: opts.summary ?? SUMMARY, copilot: opts.copilot, tools: opts.tools }
   const counter = fakeCounter(state)
   const chatIndex: ChatIndex = {
-    read: () => ({ chats: [entry(1), entry(2, { tool: 'copilot', title: 'Copilot chat' })], truncated: false, work: { filesRead: 0, bytesRead: 0 } }),
+    read: () => ({ chats: [entry(1), entry(2, { tool: 'copilot', title: 'Copilot chat', live: opts.copilotLive ?? false })], truncated: false, work: { filesRead: 0, bytesRead: 0 } }),
     readCopilot: () => null,
     claudeDays: () => 30,
   }
@@ -305,5 +311,49 @@ describe('token counts in Find\'s Chats list (#693)', () => {
     expect(reads).toContain('/api/chats')
     expect(document.querySelectorAll('#findList > .find-row[data-find-type="chat"]').length).toBeGreaterThan(0)
     expect(panel()!.querySelector('.chats-usage-off')!.textContent).toBe('Token counting is off · Settings')
+  })
+})
+
+describe('Copilot and OpenCode in Find\'s Chats list (#693 release 2)', () => {
+  const COPILOT: ChatUsage = { state: 'counted', readAt: ago(3), in: 2_500_000, out: 90_000, input: 500_000, cacheWrite: 0, cacheRead: 2_000_000, subagentsIn: 0, subagentsOut: 0 }
+  const windows = (o: Partial<ClaudeUsageSummary> = {}): ClaudeUsageSummary => ({ today: { in: 1_200_000, out: 40_000 }, week: { in: 3_100_000, out: 90_000 }, chats: 18, counting: false, uncounted: 0, readAt: ago(1), ...o })
+  const TOOLS: ToolSummaries = { copilot: windows(), opencode: windows({ today: { in: 48_000, out: 6_000 }, week: { in: 410_000, out: 22_000 }, chats: 3 }) }
+
+  it('gives an ended Copilot chat its Tokens fact, sourced from its session log', async () => {
+    await boot({ copilot: (id) => (id === uuid(2) ? COPILOT : null), tools: TOOLS })
+    await openFindChats()
+    const row = await openChatRow(`copilot:${uuid(2)}`)
+    const tokens = row.querySelector<HTMLElement>('.chats-tokens')!
+    expect(shown(tokens)).toBe(true)
+    expect(tokens.querySelector('.chats-tokens-text')!.textContent).toBe('2.5M in · 90k out')
+    const split = [...tokens.querySelectorAll('.chats-tokens-split > *')].map((el) => el.textContent)
+    expect(split).toEqual(['input', '500k', 'cache write', '0', 'cache read', '2M', 'Source', 'Copilot CLI session log, read 3 min ago'])
+  })
+
+  it('says a running Copilot chat is counted when it ends', async () => {
+    await boot({ copilot: () => COPILOT, tools: TOOLS, copilotLive: true })
+    await openFindChats()
+    const row = await openChatRow(`copilot:${uuid(2)}`)
+    expect(row.querySelector('.chats-tokens-text')!.textContent).toBe('counted when the chat ends')
+    expect(shown(row.querySelector('.chats-tokens-split'))).toBe(false)
+  })
+
+  it('adds a Copilot CLI row and an OpenCode row to the panel, under Claude Code\'s plan line', async () => {
+    await boot({ copilot: () => null, tools: TOOLS })
+    await openFindChats()
+    const p = panel()!
+    const rows = [...p.querySelectorAll<HTMLElement>('.chats-usage-row')].filter(shown).map((el) => el.querySelector('.chats-usage-label')!.textContent)
+    expect(rows).toEqual(['Claude Code', 'Copilot CLI', 'OpenCode'])
+    expect(p.querySelector('.chats-usage-plan')!.nextElementSibling).toBe(p.querySelector('.chats-usage-copilot'))
+    expect(parts('.chats-usage-copilot')).toEqual(['today 1.2M in · 40k out', '7 days 3.1M in · 90k out', '18 chats that ended'])
+    expect(parts('.chats-usage-opencode')).toEqual(['today 48k in · 6k out', '7 days 410k in · 22k out', '3 chats'])
+  })
+
+  it('leaves a tool\'s row out when it has nothing in the 7 days', async () => {
+    const none = windows({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0 })
+    await boot({ copilot: () => null, tools: { copilot: none, opencode: none } })
+    await openFindChats()
+    expect(shown(panel()!.querySelector('.chats-usage-copilot'))).toBe(false)
+    expect(shown(panel()!.querySelector('.chats-usage-opencode'))).toBe(false)
   })
 })

@@ -6480,7 +6480,8 @@ exec "${process.execPath}" "$@"
     expect(again.err).not.toContain('wrote skill')
     expect(statSync(skillDir(f, 'claude')).ino).toBe(inode)
     expect(readFileSync(join(skillDir(f, 'claude'), '.DS_Store'), 'utf8')).toBe('finder\n')
-    expect(run(f).out.split('\n').filter((line) => line.includes('skill'))).toEqual([])
+    // the dry run's own skill lines; the instruction text it also prints names the skill since #638's cut
+    expect(run(f).out.split('\n').filter((line) => /^── would (write|replace|remove) skill /.test(line))).toEqual([])
   })
 
   it('a declared file that is a link, or missing, makes the installed folder stale', () => {

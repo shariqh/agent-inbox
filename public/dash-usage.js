@@ -28,8 +28,10 @@ export function createDashUsage({ fetch, now, setTimeout, clearTimeout, wanted, 
     timer = null
   }
 
+  // #693 release 2: Copilot's or OpenCode's part still counting counts too
+  const counting = (reply) => Boolean(reply?.counting || reply?.parts?.copilot?.counting || reply?.parts?.opencode?.counting)
   const intervalOf = (entry) =>
-    entry.reply?.counting && !entry.failed && now() - entry.firstAt < COUNTING_FOR_MS ? COUNTING_EVERY_MS : REFRESH_EVERY_MS
+    counting(entry.reply) && !entry.failed && now() - entry.firstAt < COUNTING_FOR_MS ? COUNTING_EVERY_MS : REFRESH_EVERY_MS
 
   function read(key) {
     const entry = entries.get(key) ?? { reply: null, failed: false, nextAt: null, inflight: false, firstAt: now() }

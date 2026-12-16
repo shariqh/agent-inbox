@@ -6,6 +6,9 @@ copilot: removed existing agent-inbox MCP registration
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+claude: removed skill <HOME>/.claude/skills/agent-inbox
+copilot: removed skill <HOME>/.copilot/skills/agent-inbox
+opencode: removed skill <HOME>/.config/opencode/skills/agent-inbox
 opencode: removed existing agent-inbox MCP registration
 backed up → <HOME>/.config/opencode/opencode.json.bak.<TS>.<PID>
 Start a fresh agent session to load MCP and instruction changes.

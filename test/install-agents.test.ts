@@ -335,7 +335,9 @@ function workDirs(f: Fixture): string[] {
 // Staged instruction copies and MCP restore temporaries are created beside the
 // files they replace; none may outlive the run.
 function stagedLeftovers(f: Fixture): string[] {
-  return [f.home, dirname(f.claudeFile), dirname(f.copilotFile)].flatMap((dir) =>
+  const skillFolders = [join(f.home, '.claude', 'skills'), join(f.home, '.copilot', 'skills'), join(f.home, '.claude-work', 'skills'), join(f.home, '.config', 'opencode', 'skills')]
+    .filter((dir) => existsSync(dir))
+  return [f.home, dirname(f.claudeFile), dirname(f.copilotFile), ...skillFolders].flatMap((dir) =>
     readdirSync(dir).filter((name) => name.startsWith('.agent-inbox.') || name.startsWith('.agent-inbox-mcp.')))
 }
 
@@ -2666,7 +2668,7 @@ describe('a second Claude Code config folder (#641)', () => {
     expect(config.numStartups).toBe(3)
     expect(config.mcpServers['agent-inbox']!.args!.slice(-3)).toEqual([f.env.AGENT_INBOX_MCP_ENTRY, '--project', 'work'])
     expect(readFileSync(join(second.dir, 'settings.json'), 'utf8')).toBe(settings)
-    expect(readdirSync(second.dir).sort()).toEqual(['.claude.json', 'CLAUDE.md', 'settings.json'])
+    expect(readdirSync(second.dir).sort()).toEqual(['.claude.json', 'CLAUDE.md', 'settings.json', 'skills'])
     // the personal registration carries no project argument
     expect(readFileSync(f.env.CLAUDE_CONFIG!, 'utf8')).not.toContain('--project')
     const calls = logLines(f)
@@ -3883,7 +3885,7 @@ describe('registering with OpenCode (#707)', () => {
     const rules = join(opencodeDir(f), 'agent-inbox-instructions.md')
     expect(readJson(file)).toEqual({ $schema: OPENCODE_SCHEMA, mcp: { servers: { 'agent-inbox': entryFor(f) } }, instructions: [rules] })
     expect(statSync(file).mode & 0o777).toBe(0o600)
-    expect(readdirSync(opencodeDir(f))).toEqual(['agent-inbox-instructions.md', 'opencode.json'])
+    expect(readdirSync(opencodeDir(f))).toEqual(['agent-inbox-instructions.md', 'opencode.json', 'skills'])
     expect(result.err).toContain(`opencode: registered agent-inbox MCP with ${stableNode()}\n`)
     expect(result.err).toContain('OpenCode applies MCP and instruction changes in running sessions on its own')
     expect(existsSync(f.log)).toBe(false)
@@ -4399,6 +4401,7 @@ exec "${process.execPath}" "$@"
     const EARLIER: Array<[string, (f: Fixture) => void]> = [
       ['a Claude registration', (f) => { f.env.FAIL_ADD = 'claude' }],
       ['an instruction file move', (f) => { useFakeMv(f); f.env.FAIL_MV_TO = f.copilotFile }],
+      ['the skill folder', (f) => { useFakeMv(f); f.env.FAIL_MV_TO = join(f.home, '.claude', 'skills', 'agent-inbox') }],
       ['the meshctl shim', (f) => {
         writeFileSync(join(f.home, 'meshctl.js'), 'process.exit(0)\n')
         mkdirSync(join(f.home, '.agent-inbox'), { recursive: true })
@@ -6122,6 +6125,269 @@ describe('the agent-inbox skill (#638)', () => {
     expect(all.out.split('\n').filter((line) => line.includes('skill'))).toEqual([`── would remove skill ${skillDir(f, 'claude')} ──`])
     expect(all.err).not.toContain('keeping it')
   })
+
+  it('writes a real folder per host that matches docs/skills/agent-inbox', () => {
+    const f = fixture()
+
+    const result = run(f, ['--apply'])
+
+    expect(result.code, result.err).toBe(0)
+    for (const host of ['claude', 'copilot'] as const) {
+      const path = skillDir(f, host)
+      expect(lstatSync(path).isDirectory(), host).toBe(true)
+      expect(lstatSync(path).isSymbolicLink(), host).toBe(false)
+      expect(spawnSync('diff', ['-rq', SKILL_SOURCE, path]).status, host).toBe(0)
+      expect(result.err).toContain(`${host}: wrote skill ${path}\n`)
+    }
+    expect(stagedLeftovers(f)).toEqual([])
+    expect(workDirs(f)).toEqual([])
+  })
+
+  it('writes OpenCode’s and the second config folder’s too', () => {
+    const f = fixture()
+    installOpencode(f)
+    const second = secondFolder(f)
+
+    const result = run(f, ['--apply', ...second.args()])
+
+    expect(result.code, result.err).toBe(0)
+    for (const host of ['claude', 'copilot', 'opencode', 'claude-config-dir'] as const) {
+      expect(spawnSync('diff', ['-rq', SKILL_SOURCE, skillDir(f, host)]).status, host).toBe(0)
+      expect(result.err).toContain(`${host}: wrote skill ${skillDir(f, host)}\n`)
+    }
+    expect(stagedLeftovers(f)).toEqual([])
+  })
+
+  it('leaves a current folder alone on a second apply', () => {
+    const f = fixture()
+    expect(run(f, ['--apply']).code).toBe(0)
+    const inodes = (['claude', 'copilot'] as const).map((host) => statSync(skillDir(f, host)).ino)
+
+    const again = run(f, ['--apply'])
+
+    expect(again.code, again.err).toBe(0)
+    expect((['claude', 'copilot'] as const).map((host) => statSync(skillDir(f, host)).ino)).toEqual(inodes)
+    expect(again.err).not.toContain('wrote skill')
+    expect(again.err).not.toContain('replaced skill')
+    expect(stagedLeftovers(f)).toEqual([])
+  })
+
+  it('replaces a stale folder whole', () => {
+    const f = fixture()
+    seedSkill(skillDir(f, 'claude'), 'stale')
+    writeFileSync(join(skillDir(f, 'claude'), 'extra.md'), 'left over\n')
+
+    const result = run(f, ['--apply'])
+
+    expect(result.code, result.err).toBe(0)
+    expect(spawnSync('diff', ['-rq', SKILL_SOURCE, skillDir(f, 'claude')]).status).toBe(0)
+    expect(existsSync(join(skillDir(f, 'claude'), 'extra.md'))).toBe(false)
+    expect(result.err).toContain(`claude: replaced skill ${skillDir(f, 'claude')}\n`)
+    expect(result.err).toContain(`copilot: wrote skill ${skillDir(f, 'copilot')}\n`)
+    expect(stagedLeftovers(f)).toEqual([])
+  })
+
+  it('removes every managed folder on --uninstall and keeps the skills folder', () => {
+    const f = fixture()
+    expect(run(f, ['--apply']).code).toBe(0)
+
+    const result = run(f, ['--apply', '--uninstall'])
+
+    expect(result.code, result.err).toBe(0)
+    for (const host of ['claude', 'copilot'] as const) {
+      expect(existsSync(skillDir(f, host)), host).toBe(false)
+      expect(existsSync(dirname(skillDir(f, host))), host).toBe(true)
+      expect(result.err).toContain(`${host}: removed skill ${skillDir(f, host)}\n`)
+    }
+    expect(stagedLeftovers(f)).toEqual([])
+    expect(workDirs(f)).toEqual([])
+  })
+
+  it('a one-host uninstall removes only that host’s folder', () => {
+    const f = fixture()
+    expect(run(f, ['--apply']).code).toBe(0)
+
+    const result = run(f, ['--apply', '--uninstall', '--target', 'copilot'])
+
+    expect(result.code, result.err).toBe(0)
+    expect(existsSync(skillDir(f, 'copilot'))).toBe(false)
+    expect(spawnSync('diff', ['-rq', SKILL_SOURCE, skillDir(f, 'claude')]).status).toBe(0)
+    expect(result.err).not.toContain(`removed skill ${skillDir(f, 'claude')}`)
+  })
+
+  it('writes through a linked skills folder', () => {
+    const f = fixture()
+    const real = join(f.home, 'dotfiles', 'skills')
+    mkdirSync(real, { recursive: true })
+    symlinkSync(real, join(f.home, '.claude', 'skills'))
+
+    const result = run(f, ['--apply', '--target', 'claude'])
+
+    expect(result.code, result.err).toBe(0)
+    expect(lstatSync(join(f.home, '.claude', 'skills')).isSymbolicLink()).toBe(true)
+    expect(spawnSync('diff', ['-rq', SKILL_SOURCE, join(real, 'agent-inbox')]).status).toBe(0)
+    expect(readdirSync(real)).toEqual(['agent-inbox'])
+    const before = tree(real)
+
+    const again = run(f, ['--apply', '--target', 'claude'])
+
+    expect(again.code, again.err).toBe(0)
+    expect(again.err).not.toContain('skill')
+    expect(tree(real)).toEqual(before)
+  })
+
+  it('a skills folder two hosts share is written once and kept for the other host', () => {
+    const f = fixture()
+    const claudeSkills = join(f.home, '.claude', 'skills')
+    mkdirSync(claudeSkills, { recursive: true })
+    symlinkSync(claudeSkills, join(f.home, '.copilot', 'skills'))
+
+    const written = run(f, ['--apply'])
+
+    expect(written.code, written.err).toBe(0)
+    expect(count(written.err, 'wrote skill')).toBe(1)
+    expect(readdirSync(claudeSkills)).toEqual(['agent-inbox'])
+
+    const result = run(f, ['--apply', '--uninstall', '--target', 'copilot'])
+
+    expect(result.code, result.err).toBe(0)
+    expect(result.err).toContain(`copilot: ${skillDir(f, 'copilot')} is also Claude Code's skill folder; keeping it\n`)
+    expect(result.err).not.toContain('removed skill')
+    expect(spawnSync('diff', ['-rq', SKILL_SOURCE, skillDir(f, 'claude')]).status).toBe(0)
+  })
+
+  it.skipIf(process.getuid?.() === 0)('refuses a skills folder it cannot write, changing nothing', () => {
+    const f = fixture()
+    const skills = join(f.home, '.claude', 'skills')
+    mkdirSync(skills)
+    const instructions = [f.claudeFile, f.copilotFile].map((path) => readFileSync(path, 'utf8'))
+    chmodSync(skills, 0o555)
+    try {
+      const before = unlocked(f)
+
+      const result = run(f, ['--apply'])
+
+      expect(result.code).toBe(1)
+      expect(result.err).toContain(`install-agents: could not stage the agent-inbox skill in ${skills}\n`)
+      expect([f.claudeFile, f.copilotFile].map((path) => readFileSync(path, 'utf8'))).toEqual(instructions)
+      expect(existsSync(f.log) ? readFileSync(f.log, 'utf8') : '').not.toContain('mcp add')
+      expect(existsSync(join(f.state, 'claude'))).toBe(false)
+      expect(unlocked(f)).toEqual(before)
+      expect(stagedLeftovers(f)).toEqual([])
+      expect(workDirs(f)).toEqual([])
+    } finally {
+      chmodSync(skills, 0o755)
+    }
+  })
+
+  it.each(['absent', 'stale'] as const)('a failed commit puts back the %s state', (state) => {
+    const f = fixture()
+    const path = skillDir(f, 'claude')
+    if (state === 'stale') seedSkill(path, 'stale')
+    const skillBefore = state === 'stale' ? tree(path) : []
+    const instructions = [f.claudeFile, f.copilotFile].map((file) => readFileSync(file, 'utf8'))
+    useFakeMv(f)
+    f.env.FAIL_MV_TO = path
+
+    const result = run(f, ['--apply'])
+
+    expect(result.code).toBe(1)
+    expect(result.err).toContain(`install-agents: could not update ${path}; host configuration was not changed\n`)
+    expect(result.err).toContain('claude: restored the skill folder after failed install\n')
+    expect([f.claudeFile, f.copilotFile].map((file) => readFileSync(file, 'utf8'))).toEqual(instructions)
+    expect(existsSync(join(f.state, 'claude'))).toBe(false)
+    expect(existsSync(join(f.state, 'copilot'))).toBe(false)
+    if (state === 'absent') {
+      expect(existsSync(path)).toBe(false)
+      expect(existsSync(join(f.home, '.claude', 'skills'))).toBe(false)
+    } else {
+      expect(tree(path)).toEqual(skillBefore)
+    }
+    expect(existsSync(join(f.home, '.copilot', 'skills'))).toBe(false)
+    expect(stagedLeftovers(f)).toEqual([])
+    expect(workDirs(f)).toEqual([])
+  })
+
+  it('a rollback that cannot put the old folder back says where it is and keeps it', () => {
+    const f = fixture()
+    const path = skillDir(f, 'claude')
+    seedSkill(path, 'stale')
+    const skillBefore = tree(path)
+    writeFileSync(join(f.fakebin, 'mv'), `#!/bin/sh
+last=""
+for arg in "$@"; do last="$arg"; done
+if [ "$last" = "$FAIL_MV_TO" ]; then exit 9; fi
+exec /bin/mv "$@"
+`)
+    chmodSync(join(f.fakebin, 'mv'), 0o755)
+    f.env.FAIL_MV_TO = path
+
+    const result = run(f, ['--apply'])
+
+    expect(result.code).toBe(1)
+    const held = readdirSync(dirname(path)).filter((name) => name.startsWith('.agent-inbox.skill-old.'))
+    expect(held).toHaveLength(1)
+    const old = join(dirname(path), held[0]!)
+    expect(result.err).toContain(`install-agents: warning: could not restore ${path}; its earlier copy is at ${old}/agent-inbox\n`)
+    expect(result.err).not.toContain('claude: restored the skill folder')
+    expect(existsSync(path)).toBe(false)
+    expect(tree(join(old, 'agent-inbox'))).toEqual(skillBefore.map((line) => line.replace(path, join(old, 'agent-inbox'))))
+    expect(readdirSync(dirname(path)).filter((name) => name.startsWith('.agent-inbox.skill.'))).toEqual([])
+  })
+
+  it('a refused OpenCode registration after the commit puts every skill folder back', () => {
+    const f = fixture()
+    const config = opencodeFile(f)
+    seed(config, REAL_SHAPE)
+    const loggingPath = join(f.home, 'logging-node')
+    writeFileSync(loggingPath, `#!/bin/sh
+case "$1" in *opencode-config.mjs) if [ "$2" = set ]; then echo "refused by the test" >&2; exit 1; fi ;; esac
+exec "${process.execPath}" "$@"
+`)
+    chmodSync(loggingPath, 0o755)
+    f.env.AGENT_INBOX_NODE = loggingPath
+    seedSkill(skillDir(f, 'claude'), 'stale')
+    const skillBefore = tree(skillDir(f, 'claude'))
+    const instructions = [f.claudeFile, f.copilotFile].map((file) => readFileSync(file, 'utf8'))
+
+    const result = run(f, ['--apply'])
+
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('install-agents: could not change the opencode MCP registration (refused by the test); rolling back the other hosts\n')
+    expect(result.err).toContain('claude: restored the skill folder after failed install\n')
+    expect(tree(skillDir(f, 'claude'))).toEqual(skillBefore)
+    expect(existsSync(join(f.home, '.copilot', 'skills'))).toBe(false)
+    expect(existsSync(join(opencodeDir(f), 'skills'))).toBe(false)
+    expect([f.claudeFile, f.copilotFile].map((file) => readFileSync(file, 'utf8'))).toEqual(instructions)
+    expect(readFileSync(config, 'utf8')).toBe(REAL_SHAPE)
+    expect(stagedLeftovers(f)).toEqual([])
+    expect(workDirs(f)).toEqual([])
+  })
+
+  it('SIGTERM after the new folder moved in restores the old one', async () => {
+    const f = fixture()
+    const path = skillDir(f, 'claude')
+    seedSkill(path, 'stale')
+    const skillBefore = tree(path)
+    useFakeMv(f)
+    f.env.PAUSE_AFTER_MV = path
+    const installer = startInstaller(f, ['--apply'])
+    let exit: Exit
+    try {
+      await waitFor(join(f.state, 'mv.paused'), 30_000)
+      expect(spawnSync('diff', ['-rq', SKILL_SOURCE, path]).status).toBe(0)
+      process.kill(installer.child.pid!, 'SIGTERM')
+      release(f)
+      exit = await installer.exited
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(exit).toEqual({ code: 128 + constants.signals.SIGTERM, signal: null })
+    expect(tree(path)).toEqual(skillBefore)
+    expect(stagedLeftovers(f)).toEqual([])
+    expect(workDirs(f)).toEqual([])
+  }, SIGNAL_ROLLBACK_TIMEOUT_MS)
 
   it('stops when the checkout lacks the skill', () => {
     const f = fixture()

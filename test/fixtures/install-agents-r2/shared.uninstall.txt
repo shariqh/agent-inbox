@@ -6,6 +6,8 @@ claude: removed existing agent-inbox MCP registration
 copilot: removed existing agent-inbox MCP registration
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
 backed up → <HOME>/dotfiles/shared-agent-instructions.md.bak.<TS>.<PID>
+claude: removed skill <HOME>/.claude/skills/agent-inbox
+copilot: removed skill <HOME>/.copilot/skills/agent-inbox
 Start a fresh agent session to load MCP and instruction changes.
 === host CLI log ===
 claude mcp get agent-inbox

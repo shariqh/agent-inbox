@@ -1923,7 +1923,29 @@ cleanup() {
     keep_snapshots=1
     divert_report
   fi
-  for target in claude copilot opencode opencode-old opencode-own claude-config-dir; do
+  # the skill folders first: their parents sit inside the hosts' own folders
+  for target in skill-claude skill-copilot skill-opencode skill-claude-config-dir claude copilot opencode opencode-old opencode-own claude-config-dir; do
+    case "$target" in
+      skill-*)
+        if [ -f "$WORK/$target.stage" ]; then
+          temp_path="$(< "$WORK/$target.stage")"
+          case "${temp_path##*/}" in .agent-inbox.skill.*) rm -rf "$temp_path" ;; esac
+        fi
+        if [ -f "$WORK/$target.old" ]; then
+          temp_path="$(< "$WORK/$target.old")"
+          case "${temp_path##*/}" in
+            .agent-inbox.skill-old.*)
+              if [ "$keep_snapshots" -eq 1 ] && [ -e "$temp_path/agent-inbox" ]; then
+                echo "install-agents: warning: exited before restoring $(dirname "$temp_path")/agent-inbox; its earlier copy is retained at $temp_path/agent-inbox" >&2
+                kept=1
+              else
+                rmdir "$temp_path" 2>/dev/null || true
+              fi
+              ;;
+          esac
+        fi
+        ;;
+    esac
     if [ -f "$WORK/$target.temp-path" ]; then
       temp_path="$(< "$WORK/$target.temp-path")"
       rm -f "$temp_path"
@@ -1935,7 +1957,7 @@ cleanup() {
     fi
     rm -f "$WORK/$target.new-dirs" "$WORK/$target.block" "$WORK/$target.rendered" "$WORK/$target.original" \
       "$WORK/$target.temp-path" "$WORK/$target.existed" "$WORK/$target.skip" "$WORK/$target.applied" "$WORK/$target.snapshot" \
-      "$WORK/$target.delete"
+      "$WORK/$target.delete" "$WORK/$target.stage" "$WORK/$target.old"
     if [ "$keep_snapshots" -eq 1 ] && [ -f "$WORK/$target.mcp-config" ]; then
       echo "install-agents: warning: exited before restoring $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
       kept=1
@@ -2108,6 +2130,131 @@ rollback_files() {
   done
 }
 
+# The skill folders' part of the transaction (#638). Each host's folder is
+# staged inside its own skills folder, so a rename never crosses a filesystem
+# and no host sees a second top-level SKILL.md while a run is in flight:
+# stage_skills before the transaction, commit_skills after the meshctl shim and
+# before OpenCode's registration, rollback_skills with the other rollbacks,
+# finish_skills once the run has succeeded. Per target, $WORK/skill-<target>
+# .stage and .old hold the staging and the retired folder's holder, .applied
+# says the commit began, .new-dirs lists the parents this run made.
+skill_holder() {
+  [ -f "$WORK/skill-$1.$2" ] || return 1
+  cat "$WORK/skill-$1.$2"
+}
+
+stage_skills() {
+  local i target dir probe holder made pending_dirs
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    case "${SKILL_ACTIONS[i]}" in write | replace) ;; *) continue ;; esac
+    target="${SKILL_TARGETS[i]}"
+    dir="$(dirname "${SKILL_PATHS[i]}")"
+    pending_dirs=()
+    probe="$dir"
+    while [ ! -e "$probe" ] && [ "$probe" != "$(dirname "$probe")" ]; do
+      pending_dirs+=("$probe")
+      probe="$(dirname "$probe")"
+    done
+    for ((made = ${#pending_dirs[@]} - 1; made >= 0; made--)); do
+      if mkdir "${pending_dirs[made]}" 2>/dev/null; then
+        printf '%s\0' "${pending_dirs[made]}" >> "$WORK/skill-$target.new-dirs"
+      elif [ ! -d "${pending_dirs[made]}" ]; then
+        echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+        return 1
+      fi
+    done
+    holder="$(mktemp -d "$dir/.agent-inbox.skill.XXXXXX")" || {
+      echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+      return 1
+    }
+    printf '%s\n' "$holder" > "$WORK/skill-$target.stage"
+    if ! cp -R "$SKILL_SOURCE" "$holder/agent-inbox" || ! chmod -R u+rwX "$holder/agent-inbox"; then
+      echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+      return 1
+    fi
+  done
+}
+
+# On failure SKILL_FAILED names the path, for the caller's message.
+SKILL_FAILED=""
+commit_skills() {
+  local i target path action dir holder old state
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    action="${SKILL_ACTIONS[i]}"
+    case "$action" in write | replace | remove) ;; *) continue ;; esac
+    target="${SKILL_TARGETS[i]}"
+    path="${SKILL_PATHS[i]}"
+    dir="$(dirname "$path")"
+    SKILL_FAILED="$path"
+    : > "$WORK/skill-$target.applied"
+    # a folder that changed since the plan is never touched, and a move onto a
+    # folder that appeared would land inside it
+    state="$(skill_state "$path")"
+    case "$action:$state" in
+      write:absent | replace:current | replace:stale | remove:current | remove:stale) ;;
+      *)
+        echo "install-agents: $path changed while installing; refusing to touch it" >&2
+        return 1
+        ;;
+    esac
+    if [ "$action" != write ]; then
+      old="$(mktemp -d "$dir/.agent-inbox.skill-old.XXXXXX")" || return 1
+      printf '%s\n' "$old" > "$WORK/skill-$target.old"
+      mv "$path" "$old/agent-inbox" || return 1
+    fi
+    if [ "$action" != remove ]; then
+      holder="$(skill_holder "$target" stage)" || return 1
+      mv "$holder/agent-inbox" "$path" || return 1
+    fi
+  done
+}
+
+rollback_skills() {
+  local i target path holder old moved_back
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    target="${SKILL_TARGETS[i]}"
+    [ -f "$WORK/skill-$target.applied" ] || continue
+    path="${SKILL_PATHS[i]}"
+    holder="$(skill_holder "$target" stage)" || holder=""
+    old="$(skill_holder "$target" old)" || old=""
+    moved_back=1
+    if [ -n "$holder" ] && [ ! -e "$holder/agent-inbox" ] && { [ -e "$path" ] || [ -L "$path" ]; }; then
+      mv "$path" "$holder/agent-inbox" || moved_back=0
+    fi
+    if [ "$moved_back" -eq 1 ] && [ -n "$old" ] && [ -e "$old/agent-inbox" ]; then
+      mv "$old/agent-inbox" "$path" || moved_back=0
+    fi
+    if [ "$moved_back" -eq 1 ]; then
+      echo "$target: restored the skill folder after failed install" >&2
+    else
+      ROLLBACK_INCOMPLETE=1
+      echo "install-agents: warning: could not restore $path; its earlier copy is at $old/agent-inbox" >&2
+    fi
+  done
+}
+
+finish_skills() {
+  local i target path old verb
+  for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
+    target="${SKILL_TARGETS[i]}"
+    path="${SKILL_PATHS[i]}"
+    case "${SKILL_ACTIONS[i]}" in
+      write) verb=wrote ;;
+      replace) verb=replaced ;;
+      remove) verb=removed ;;
+      *) continue ;;
+    esac
+    if old="$(skill_holder "$target" old)"; then
+      case "${old##*/}" in
+        .agent-inbox.skill-old.*)
+          rm -rf "$old" || echo "install-agents: warning: could not remove the earlier skill folder at $old" >&2
+          ;;
+      esac
+    fi
+    echo "$target: $verb skill $path" >&2
+  done
+}
+
 # Every catchable signal whose default action ends the installer. SIGPIPE and
 # SIGHUP are how a run learns its reader is gone: Electron Setup pipes
 # stdout/stderr, so after an app crash or force quit the next write raises
@@ -2154,6 +2301,7 @@ rollback_transaction() {
   ROLLBACK_ISOLATION=1
   divert_report
   rollback_meshctl
+  rollback_skills
   rollback_files
   rollback_mcp_changes
   TRANSACTION_ACTIVE=0
@@ -2371,6 +2519,8 @@ for target in "${TARGETS[@]}"; do
   fi
 done
 
+stage_skills || exit 1
+
 TRANSACTION_ACTIVE=1
 if [ "$RUNTIME_MODE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
   runtime_was_present=0
@@ -2555,6 +2705,12 @@ if ! apply_meshctl; then
   exit 1
 fi
 
+if ! commit_skills; then
+  rollback_transaction
+  echo "install-agents: could not update $SKILL_FAILED; host configuration was not changed" >&2
+  exit 1
+fi
+
 # The opencode publish is the commit (#714): nothing runs between it and TRANSACTION_ACTIVE=0, so the one
 # window left is a signal in between, which rolls the other hosts back and leaves the entry; the next run repairs it.
 if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
@@ -2562,6 +2718,7 @@ if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
   exit 1
 fi
 TRANSACTION_ACTIVE=0
+finish_skills
 if [ -n "$OPENCODE_DONE" ]; then
   echo "$OPENCODE_DONE" >&2
   [ -z "$OPENCODE_WARNING" ] || echo "$OPENCODE_WARNING" >&2

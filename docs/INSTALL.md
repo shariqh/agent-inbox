@@ -377,6 +377,17 @@ before this change that left OpenCode's part in `CLAUDE.md` is moved on the next
 `--target claude` keeps it there. Uninstalling OpenCode removes its entry from the list, and the
 file, and nothing else in the list.
 
+The installer also writes the `agent-inbox` skill, the on-demand part of the instructions, as one real
+folder per host it sets up: `~/.claude/skills/agent-inbox` for Claude Code, `<dir>/skills/agent-inbox`
+for a second Claude Code config folder, `$COPILOT_HOME/skills/agent-inbox` for Copilot (`~/.copilot`
+when `COPILOT_HOME` is unset or not an absolute path), and `skills/agent-inbox` in OpenCode's config
+folder (the same folder as above). It refuses to replace a folder it did not write (a link, a file, or
+a folder whose `SKILL.md` lacks its managed comment line): it stops before changing anything and names
+the path, and you move that folder aside and run it again. It rewrites its own folder only when the
+bytes differ. `--uninstall` removes only the folders it wrote and keeps the `skills` folder. After
+`--uninstall --target opencode` on a machine that also has Claude Code, OpenCode can still find Claude
+Code's copy through `~/.claude/skills`; that is harmless, since it is the same text.
+
 When a run changes `opencode.json`, it keeps a dated, owner-only copy beside it. Of the copies of
 earlier runs it keeps the oldest, which is your own file from before the installer first changed it,
 and removes the ones in between, since a config can hold provider keys and an old copy may hold one

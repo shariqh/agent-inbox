@@ -738,6 +738,38 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   sourcing it by path extends the already retained verify-to-execute race
   rather than closing it.
 
+- **The agent-inbox skill folders** *(#638, P2)*. Beside each host's instruction file the installer writes the
+  `agent-inbox` skill (`docs/skills/agent-inbox/`: `SKILL.md` and three references) as one real folder, never a
+  link into the runtime payload, which a prune would leave dangling. The paths are `~/.claude/skills/agent-inbox`,
+  `<second dir>/skills/agent-inbox`, `$COPILOT_HOME/skills/agent-inbox` (an absolute `COPILOT_HOME`, else
+  `~/.copilot`) and `<OpenCode config folder>/skills/agent-inbox`.
+  - *Ownership.* A folder is the installer's when its `SKILL.md` is a regular file carrying the managed comment
+    line. `plan_skills` runs in the preflight, dry run too, before `$WORK` exists: a path that is a link, a file,
+    or a folder without that line stops the run (exit 1, nothing changed) and names the path. `--force` does not
+    override it. An uninstall leaves such a folder in place and says so.
+  - *Shared folders.* Targets whose skill paths resolve to one folder (`~/.copilot/skills` linked to
+    `~/.claude/skills`) get one write. A one-host uninstall keeps a folder another installed host also uses and
+    names that host. A skills folder that is itself a link is written through, and stays a link.
+  - *Staging.* `stage_skills`, after the instruction staging and before `TRANSACTION_ACTIVE=1`, makes each
+    missing parent with `mkdir` one level at a time (recorded in `$WORK/skill-<target>.new-dirs`, the #715 rule)
+    and copies the source to `<skills dir>/.agent-inbox.skill.XXXXXX/agent-inbox`. The holder sits in the skills
+    folder, so every rename stays on one filesystem and no host sees a second top-level `SKILL.md`. A failure
+    exits 1 before any registration or file write. An unchanged folder is never staged, so a re-run is a no-op.
+  - *Commit.* `commit_skills` runs after the meshctl shim and before OpenCode's registration. It checks the path
+    is still in the planned state, renames a managed folder into `.agent-inbox.skill-old.XXXXXX/agent-inbox`,
+    then renames the staged folder to `agent-inbox`. The old copy is removed by `finish_skills` after
+    `TRANSACTION_ACTIVE=0`, which also prints `wrote skill`, `replaced skill` or `removed skill`.
+  - *Rollback.* `rollback_skills` (after `rollback_meshctl`, before `rollback_files`) moves a new folder back into
+    its holder and the old one back to its path, so a failed commit, a refused OpenCode registration and a signal
+    each leave the earlier folder byte for byte. `cleanup` removes a leftover staging holder, `rmdir`s an empty old
+    holder, takes back the parents this run made, and, when the transaction is still active at exit, keeps a
+    non-empty old holder and warns where the earlier copy is.
+  - *Uninstall.* `--uninstall` removes only managed folders and never the skills folder: a run cannot know
+    whether an earlier run made it, and other skills may live there. After `--uninstall --target opencode` on a
+    machine with Claude Code, OpenCode can still read Claude Code's copy through `~/.claude/skills`; it is the same text.
+  - Tests: `test/install-agents.test.ts`, "the agent-inbox skill (#638)", and the twelve goldens, which list each
+    skill folder.
+
 ## History (shipped since v1)
 
 These landed after v1 and still hold invariants; the release history itself is in `CHANGELOG.md`.

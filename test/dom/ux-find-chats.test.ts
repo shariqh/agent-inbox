@@ -354,7 +354,7 @@ describe('B · the read', () => {
     await pollTick()
     expect(reads).toEqual([])
     await openFindTab()
-    expect(reads).toEqual(['/api/chats'])
+    expect(reads).toEqual(['/api/chats?usage=1'])
     await pollTick()
     await pollTick()
     expect(reads).toHaveLength(1)

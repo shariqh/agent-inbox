@@ -283,3 +283,26 @@ export function codeWords(reason) {
   if (reason === 'too_many_guests') return 'This Inbox is already shared with 64 other people’s Macs. Remove one before you add another.'
   return 'Agent Inbox couldn’t make a code. Try again.'
 }
+
+/**
+ * Shared project (task 4.2): why a guest's agents weren't let into a project. `guest` is the name the
+ * owner gave it, or its Mac's label; `count` is how many sessions there are too old.
+ */
+export function agentsWords(reason, { guest = '', project = '', count = 0 } = {}) {
+  if (reason === 'old_sessions') {
+    return count === 1
+      ? `1 session in ${project} runs an older Agent Inbox. Restart it first.`
+      : `${Number.isSafeInteger(count) && count > 1 ? count : 'Some'} sessions in ${project} run an older Agent Inbox. Restart them first.`
+  }
+  if (reason === 'no_name') return `Give ${guest} a name first.`
+  if (reason === 'other_guest') return `Another person’s agents already work in ${project}. Turn theirs off first.`
+  if (reason === 'not_shared') return `${project} isn’t shared with ${guest}.`
+  if (reason === 'unreachable') return `Couldn’t check ${project}’s sessions. Try again.`
+  return familyWords(reasonFamily('turnOn', reason, 'file')).refused
+}
+
+/** Shared project (task 4.2): why a name wasn't saved. */
+export function nameWords(reason) {
+  if (reason === 'bad_name') return 'Use a name of up to 40 characters.'
+  return familyWords(reasonFamily('turnOn', reason, 'file')).refused
+}

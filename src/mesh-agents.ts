@@ -62,6 +62,8 @@ const BUDGET_MAX = 4 * 1024
 // every agent a run record can name; web search is configurable from V5e, so until then it is "not configured"
 const RUN_AGENTS: readonly string[] = ['unslop', 'unslop-code', 'request-post', 'web-search']
 const RUNS_SHOWN = 200
+// the agents whose run records carry tokens (mesh-runs.ts SPENT)
+const TOKEN_AGENTS: readonly Agent[] = ['unslop', 'unslop-code']
 const NO_RUNS: RunsRead = { runs: [], skipped: 0, truncated: false, keptDays: 0 }
 
 /** YYYY-MM-DD in local time, as packages/mesh writes the budget's date. */
@@ -141,6 +143,11 @@ export interface MeshAgents {
   trigger(trigger: 'open' | 'refresh', name?: string): Promise<boolean>
   /** `GET /api/mesh/agents/runs`'s body (V5 §5.7), or undefined for a name no run record can carry. */
   runs(name: string): object | undefined
+  /**
+   * #693: the model servers' line of the usage panel, from the run records of the agents that record tokens: per
+   * configured agent, its runs since `since` and the tokens in and out they reported. Off when the mesh is off.
+   */
+  usage(since: number): { on: false } | { on: true; agents: Array<{ name: string; runs: number; tokens: number }> }
 }
 
 const isLocal = (name: Agent): boolean => name in LOCAL_BUDGET
@@ -422,6 +429,16 @@ export function meshAgents(opts: MeshAgentsOpts): MeshAgents {
       const due = (rec: Rec) => rec.running || rec.result.checkedAt === null || now() - rec.result.checkedAt >= SKIP_MS[trigger]
       await Promise.all(recs.filter(due).map(check))
       return true
+    },
+    usage: (since) => {
+      const cfg = read()
+      if (!cfg) return { on: false }
+      const agents = TOKEN_AGENTS.filter((name) => cfg.recs.has(name)).map((name) => {
+        const runs = runsOf(name).runs.filter((run) => Date.parse(run['at'] as string) >= since)
+        const tokens = runs.reduce((sum, run) => sum + (Number(run['tokensIn']) || 0) + (Number(run['tokensOut']) || 0), 0)
+        return { name, runs: runs.length, tokens }
+      })
+      return { on: true, agents }
     },
     runs: (name) => {
       // a built-in's name, or any id an added agent can have (D6)

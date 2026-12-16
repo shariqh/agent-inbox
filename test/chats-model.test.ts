@@ -241,6 +241,7 @@ describe('chats model (#586 PR 2)', () => {
   it('names the deep link and the two reads', () => {
     expect([isChatsHash('#chats'), isChatsHash('chats'), isChatsHash('#item/x'), isChatsHash(undefined)]).toEqual([true, true, false, false])
     expect([chatsUrl(false), chatsUrl(true)]).toEqual(['/api/chats', '/api/chats?all=1'])
+    expect([chatsUrl(false, true), chatsUrl(true, true)]).toEqual(['/api/chats?usage=1', '/api/chats?all=1&usage=1'])
   })
 
   describe('Resume in Terminal (#586 PR 3)', () => {

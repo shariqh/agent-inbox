@@ -1,4 +1,4 @@
-import type { AttentionEntry } from './attention.js'
+import type { AttentionEntry, Viewer } from './attention.js'
 
 export interface LaneActivity {
   session: string
@@ -36,7 +36,8 @@ export interface PlanBar {
   title: string
   done: number
   countable: number
-  segments: { done: number; partial: number; waiting: number; todo: number }
+  /** #701: `others`, the steps another person sees to, only when there is one */
+  segments: { done: number; partial: number; waiting: number; others?: number; todo: number }
 }
 
 export interface Lane {
@@ -64,24 +65,27 @@ export function linkedPlan<B extends LaneBoard>(row: LaneActivity, boards: B[], 
 export const TRACE_MINUTES: number
 export function callTrace(row: LaneActivity, nowMs: number): number[]
 export function tracePath(trace: number[]): string
-export function planBar(board: LaneBoard, nowMs: number): PlanBar
+export function planBar(board: LaneBoard, nowMs: number, viewer?: Viewer): PlanBar
 /** UX pass, slice 3: one vocabulary for a step's state (done, in progress, needs you, to do). */
-export type StepState = 'done' | 'progress' | 'needs' | 'todo'
-export interface StepCounts { done: number; progress: number; needs: number; todo: number }
+/** #701: `others`, a step another person sees to, waiting on them, for the reader. */
+export type StepState = 'done' | 'progress' | 'needs' | 'todo' | 'others'
+export interface StepCounts { done: number; progress: number; needs: number; todo: number; others?: number }
 export function planStepStates(
-  plan: { status?: string; rows?: Array<Record<string, any>> },
+  plan: { status?: string; project?: string; rows?: Array<Record<string, any>> },
   nowMs: number,
-): { states: StepState[]; counts: StepCounts }
+  viewer?: Viewer,
+): { states: StepState[]; counts: StepCounts; waitingOn?: Array<string | null> }
 export function planSegments(
   states: StepState[],
   maxPerStep: number,
 ): { runs: boolean; segments: Array<{ state: StepState; grow: number }> }
-export function planBarLabel(counts: StepCounts): string
+export function planBarLabel(counts: StepCounts, names?: string[]): string
 export function buildLanes(input: {
   activity: LaneActivity[]
   boards: LaneBoard[]
   asks: AttentionEntry[]
   nowMs: number
+  viewer?: Viewer
 }): { lanes: Lane[]; idle: number }
 export function pinLaneOrder(previous: string[], lanes: Array<{ session: string }>): string[]
 export function sessionFocus(lane: Lane, input: { items?: any[]; boards?: any[]; outcomes?: any[] }): {

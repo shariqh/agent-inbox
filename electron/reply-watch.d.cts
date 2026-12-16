@@ -119,8 +119,14 @@ export function attentionNotification(
       },
 ): AttentionNotification
 
-/** False for an app launch's approval: its notification offers no buttons (#412 step 3). */
-export function answerableByNotification(notification: AttentionNotification | null | undefined): boolean
+/**
+ * False for an app launch's approval: its notification offers no buttons (#412 step 3). #701: false
+ * too for an approval `othersApproval` says another person must give (none by default).
+ */
+export function answerableByNotification(
+  notification: AttentionNotification | null | undefined,
+  othersApproval?: (ask: unknown) => boolean,
+): boolean
 
 export function freshAttentionNotifications(
   known: ReadonlySet<string> | null,

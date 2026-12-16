@@ -776,7 +776,7 @@ second_registration_refusal() {
 # decides instead, and one line says so (#691, #640). If the file cannot decide
 # either, this fails and says which command it was waiting on.
 user_registration_state() {
-  local target="$1" config code status timed_out=0 command_text
+  local target="$1" config status command_text limit_text
   REGISTRATION_STATE=""
   has_user_registration "$target"
   status=$?
@@ -785,32 +785,44 @@ user_registration_state() {
     return 0
   fi
   config="$(registration_config_file "$target")" || return 1
-  if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
-    timed_out=1
-    command_text="$(host_cli_text "$target" get)"
-    echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text); reading $(shown_path "$config") instead" >&2
-  fi
+  [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] || { config_registration_state "$target"; return; }
+  command_text="$(host_cli_text "$target" get)"
+  limit_text="$(host_cli_limit_text)"
+  echo "install-agents: \`$command_text\` did not answer within $limit_text; reading $(shown_path "$config") instead" >&2
+  config_registration_state "$target" && return 0
+  echo "install-agents: \`$command_text\` did not answer within $limit_text, and $(shown_path "$config") could not be read to decide instead" >&2
+  host_cli_hang_hint "$target"
+  return 1
+}
+
+# The host's own config file alone decides REGISTRATION_STATE; no host CLI runs.
+config_registration_state() {
+  local target="$1" config code read_config
+  REGISTRATION_STATE=""
+  config="$(registration_config_file "$target")" || return 1
   if [ ! -e "$config" ] && [ ! -L "$config" ]; then
     REGISTRATION_STATE=absent
     return 0
   fi
   [ -n "$JSON_NODE" ] || return 1
-  run_node_step -- "$JSON_NODE" -e '
+  read_config='
     const fs = require("node:fs")
     const parsed = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
     process.exit(parsed.mcpServers && parsed.mcpServers["agent-inbox"] ? 10 : 0)
-  ' "$config" >/dev/null 2>&1
+  '
+  # A local read that starts no host CLI, so an interrupted rollback runs it
+  # directly rather than under its deadline (see INTERRUPT_BUDGET_MS). A repeat
+  # signal that stops it leaves the state undecided, which is reported.
+  if [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    "$JSON_NODE" -e "$read_config" "$config" >/dev/null 2>&1
+  else
+    run_node_step -- "$JSON_NODE" -e "$read_config" "$config" >/dev/null 2>&1
+  fi
   code=$?
   case "$code" in
     0) REGISTRATION_STATE=absent ;;
     10) REGISTRATION_STATE=present ;;
-    *)
-      if [ "$timed_out" -eq 1 ]; then
-        echo "install-agents: \`$command_text\` did not answer within $(host_cli_limit_text), and $(shown_path "$config") could not be read to decide instead" >&2
-        host_cli_hang_hint "$target"
-      fi
-      return 1
-      ;;
+    *) return 1 ;;
   esac
 }
 
@@ -977,26 +989,24 @@ $note}"
   return 1
 }
 
+# The reason an isolated rollback step failed, for its warning: empty unless it ran out of time.
+rollback_step_reason() {
+  local what="$1" status="$2" limit="$3"
+  [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ] || return 0
+  if [ "$limit" -eq 0 ]; then
+    echo ": the interrupted rollback had no time left for its $what"
+  elif [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+    echo ": its $what did not finish in the time an interrupted rollback allows"
+  else
+    echo ": its $what did not finish within $limit ms"
+  fi
+}
+
+# Replaced registrations come back first, from their snapshots and with no
+# host CLI (#752), so a host CLI that hangs on every command cannot keep them
+# from being restored before Setup's force kill.
 rollback_mcp_changes() {
-  local target status reason
-  for target in $NEWLY_ADDED; do
-    mcp_commands "$target" remove || { ROLLBACK_INCOMPLETE=1; continue; }
-    isolated -- "${MCP_CMD[@]}" >/dev/null 2>&1
-    status=$?
-    if [ "$status" -eq 0 ]; then
-      echo "$target: rolled back MCP registration from failed install" >&2
-    elif ! user_registration_state "$target" || [ "$REGISTRATION_STATE" != absent ]; then
-      # A host refuses to remove a server it never registered, as after an add
-      # that failed outright: that leaves nothing to undo. Anything else,
-      # including a check that failed or ran out of time, is reported.
-      ROLLBACK_INCOMPLETE=1
-      reason=""
-      if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
-        reason=": its mcp remove did not finish within $ROLLBACK_STEP_TIMEOUT_MS ms"
-      fi
-      echo "install-agents: warning: could not roll back $target MCP registration$reason" >&2
-    fi
-  done
+  local target status limit reason
   for target in $NEEDS_RESTORE; do
     if restore_registration_config "$target"; then
       echo "$target: restored exact MCP configuration after failed install" >&2
@@ -1005,6 +1015,28 @@ rollback_mcp_changes() {
       : > "$WORK/$target.preserve-mcp-snapshot"
       echo "install-agents: warning: could not restore $target MCP registration; recovery snapshot retained at $WORK/$target.mcp-config" >&2
     fi
+  done
+  for target in $NEWLY_ADDED; do
+    mcp_commands "$target" remove || { ROLLBACK_INCOMPLETE=1; continue; }
+    isolated -- "${MCP_CMD[@]}" >/dev/null 2>&1
+    status=$?
+    limit="$STEP_LIMIT_MS"
+    if [ "$status" -eq 0 ]; then
+      echo "$target: rolled back MCP registration from failed install" >&2
+      continue
+    fi
+    # A host refuses to remove a server it never registered, as after an add
+    # that failed outright: that leaves nothing to undo. Anything else,
+    # including a check that failed or ran out of time, is reported. In an
+    # interrupted rollback the host is not asked again: its config file decides.
+    if [ "$ROLLBACK_INTERRUPTED" -eq 1 ]; then
+      config_registration_state "$target"
+    else
+      user_registration_state "$target"
+    fi && [ "$REGISTRATION_STATE" = absent ] && continue
+    ROLLBACK_INCOMPLETE=1
+    reason="$(rollback_step_reason "mcp remove" "$status" "$limit")"
+    echo "install-agents: warning: could not roll back $target MCP registration$reason" >&2
   done
   rollback_runtime
 }
@@ -1025,7 +1057,8 @@ ISOLATE_NODE=""
 # run through run-isolated.mjs. It
 # starts each one in a session of its own, where no repeat signal sent to
 # this installer's process group reaches it, and stops it after
-# ROLLBACK_STEP_TIMEOUT_MS, a bound that holds even if this installer is
+# ROLLBACK_STEP_TIMEOUT_MS (less once a signal started the rollback, see
+# INTERRUPT_BUDGET_MS), a bound that holds even if this installer is
 # killed outright. The step gets none of this shell's output, only the setup
 # lock (fd 9), which stays held until the step has ended.
 ROLLBACK_ISOLATION=0
@@ -1036,6 +1069,33 @@ ROLLBACK_STEP_TIMEOUT_MS="${AGENT_INBOX_ROLLBACK_STEP_TIMEOUT_MS:-30000}"
 case "$ROLLBACK_STEP_TIMEOUT_MS" in
   ''|*[!0-9]*|0*|??????????*) ROLLBACK_STEP_TIMEOUT_MS=30000 ;;
 esac
+# A rollback that a signal started (#752) has to end before Setup's force kill,
+# SIGKILL 10 s after its SIGTERM (FORCE_KILL_MS in electron/setup-process.cjs):
+# killed partway, it never deletes its snapshots. Replaced registrations,
+# instruction files and the meshctl shim are put back first, from files and with
+# no Node or host CLI; then each isolated step (removing a newly added host and
+# the runtime steps) gets at most INTERRUPT_STEP_TIMEOUT_MS and never runs past
+# INTERRUPT_DEADLINE_MS, at most INTERRUPT_BUDGET_MS after the signal (counted
+# from `date +%s`, whole seconds rounded down, so it is never later). run-isolated
+# gets the deadline itself and reads its own clock, so a step's bound ends on
+# time, and it sends SIGKILL INTERRUPT_KILL_GRACE_MS after SIGTERM. A step with
+# no time left is not started, and is reported like one that timed out. A new
+# host whose remove failed is decided by its config file, read directly: a
+# local read that runs no host CLI, so it is not held to the deadline. The worst
+# case, every host CLI hanging and ignoring SIGTERM, from the signal: the trap
+# starts within 0.1 s; the deadline comes at most 6 s later; then 1 s before
+# SIGKILL and run-isolated's 1 s for a held pipe; 0.5 s for the last config read
+# on a loaded machine, and 0.1 s to tidy up. That is 0.1 + 6 + 1 + 1 + 0.5 + 0.1
+# = 8.7 s, inside the 10 s. 2 s is about twice what a healthy `claude mcp remove`
+# takes, so a cancel while three healthy hosts are being added still removes all
+# three.
+INTERRUPT_STEP_TIMEOUT_MS=2000
+INTERRUPT_BUDGET_MS=6000
+INTERRUPT_KILL_GRACE_MS=1000
+ROLLBACK_INTERRUPTED=0
+INTERRUPT_DEADLINE_MS=""
+# The bound of the latest isolated step, set by step_limit; 0 means it was not started.
+STEP_LIMIT_MS="$ROLLBACK_STEP_TIMEOUT_MS"
 # A repeat signal can still land while the helper's own Node is starting:
 # Node resets the signals this shell ignores before the helper can ignore
 # them itself. The helper then dies with 128 + that signal before it has
@@ -1049,17 +1109,50 @@ for isolate_signal in HUP INT QUIT ALRM TERM XCPU; do
   ISOLATE_RESTART_STATUSES="$ISOLATE_RESTART_STATUSES $((128 + $(kill -l "$isolate_signal")))"
 done
 
+# Whole seconds since the epoch, in milliseconds: bash 3.2 has no finer clock.
+epoch_ms() {
+  local now
+  now="$(date +%s 2>/dev/null)"
+  case "$now" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  echo "$((now * 1000))"
+}
+
+# Sets STEP_LIMIT_MS for the next isolated step (see INTERRUPT_BUDGET_MS).
+step_limit() {
+  local now remaining
+  STEP_LIMIT_MS="$ROLLBACK_STEP_TIMEOUT_MS"
+  [ "$ROLLBACK_INTERRUPTED" -eq 1 ] || return 0
+  [ "$STEP_LIMIT_MS" -le "$INTERRUPT_STEP_TIMEOUT_MS" ] || STEP_LIMIT_MS="$INTERRUPT_STEP_TIMEOUT_MS"
+  [ -n "$INTERRUPT_DEADLINE_MS" ] || return 0
+  now="$(epoch_ms)" || return 0
+  remaining=$((INTERRUPT_DEADLINE_MS - now))
+  [ "$remaining" -gt 0 ] || remaining=0
+  [ "$STEP_LIMIT_MS" -le "$remaining" ] || STEP_LIMIT_MS="$remaining"
+}
+
 # Usage: isolated [--stdout] -- <command> [args...]. With --stdout, the
 # command's stdout is relayed to this function's; otherwise it is discarded.
+# A step with no time left (STEP_LIMIT_MS 0) is not started and returns 124.
 isolated() {
-  local attempt=1 status started="$WORK/isolated-step.started"
+  local attempt=1 status started="$WORK/isolated-step.started" bound
   while :; do
     rm -f "$started"
+    step_limit
+    if [ "$STEP_LIMIT_MS" -eq 0 ]; then
+      status="$ISOLATED_TIMEOUT_STATUS"
+      break
+    fi
+    bound=(--timeout-ms "$STEP_LIMIT_MS")
+    if [ "$ROLLBACK_INTERRUPTED" -eq 1 ] && [ -n "$INTERRUPT_DEADLINE_MS" ]; then
+      bound+=(--deadline-ms "$INTERRUPT_DEADLINE_MS" --kill-grace-ms "$INTERRUPT_KILL_GRACE_MS")
+    fi
     if [ "$_AGENT_INBOX_SETUP_LOCK_HELD" -eq 1 ]; then
-      "$ISOLATE_NODE" "$ISOLATE_HELPER" --timeout-ms "$ROLLBACK_STEP_TIMEOUT_MS" \
+      "$ISOLATE_NODE" "$ISOLATE_HELPER" "${bound[@]}" \
         --started-file "$started" --lease-fd 9 "$@" 3>&-
     else
-      "$ISOLATE_NODE" "$ISOLATE_HELPER" --timeout-ms "$ROLLBACK_STEP_TIMEOUT_MS" \
+      "$ISOLATE_NODE" "$ISOLATE_HELPER" "${bound[@]}" \
         --started-file "$started" "$@" 3>&-
     fi
     status=$?
@@ -1102,7 +1195,9 @@ run_node_step() {
 # force-kills the installer 10 s after a cancel, and the rollback must be done
 # by then. interrupt_install stops the step first (stop_host_step), through a
 # file its guard watches, so no host CLI is still writing while it restores.
-HOST_STEP_PID=""
+# HOST_STEP_RUNNING is set before the step starts, so a signal that lands before
+# its pid is known still stops it and waits for it.
+HOST_STEP_RUNNING=0
 host_cli_run() {
   local target="$1" operation="$2" notice_ms status
   shift 2
@@ -1114,24 +1209,27 @@ host_cli_run() {
   [ "$notice_ms" -le 5000 ] || notice_ms=5000
   [ "$notice_ms" -ge 1 ] || notice_ms=1
   rm -f "$WORK/host-step.stop"
+  # The step's own isolated sets the same bound; this copy words the messages.
+  step_limit
+  HOST_STEP_RUNNING=1
   (
     trap '' "${INTERRUPT_SIGNALS[@]}"
     isolated ${1+"$@"} --quiet --notice-after-ms "$notice_ms" --stop-file "$WORK/host-step.stop" \
       --notice "install-agents: still waiting for \`$(host_cli_text "$target" "$operation")\`; it is stopped after $(host_cli_limit_text)" \
       -- "${MCP_CMD[@]}"
   ) &
-  HOST_STEP_PID=$!
-  wait "$HOST_STEP_PID"
+  wait "$!"
   status=$?
-  HOST_STEP_PID=""
+  HOST_STEP_RUNNING=0
   return "$status"
 }
 
+# The host step is this shell's only background job, so a bare wait waits for it.
 stop_host_step() {
-  [ -n "$HOST_STEP_PID" ] || return 0
+  [ "$HOST_STEP_RUNNING" -eq 1 ] || return 0
   : > "$WORK/host-step.stop"
-  wait "$HOST_STEP_PID" 2>/dev/null
-  HOST_STEP_PID=""
+  wait 2>/dev/null
+  HOST_STEP_RUNNING=0
 }
 
 host_cli_text() {
@@ -1139,10 +1237,10 @@ host_cli_text() {
 }
 
 host_cli_limit_text() {
-  if [ $((ROLLBACK_STEP_TIMEOUT_MS % 1000)) -eq 0 ]; then
-    echo "$((ROLLBACK_STEP_TIMEOUT_MS / 1000)) s"
+  if [ $((STEP_LIMIT_MS % 1000)) -eq 0 ]; then
+    echo "$((STEP_LIMIT_MS / 1000)) s"
   else
-    echo "$ROLLBACK_STEP_TIMEOUT_MS ms"
+    echo "$STEP_LIMIT_MS ms"
   fi
 }
 
@@ -1776,9 +1874,7 @@ rollback_runtime() {
     echo "install-agents: retained newly installed runtime because a running agent-inbox-driver pinned it: $RUNTIME_PATH" >&2
   else
     ROLLBACK_INCOMPLETE=1
-    if [ "$status" -eq "$ISOLATED_TIMEOUT_STATUS" ]; then
-      reason=": its prune did not finish within $ROLLBACK_STEP_TIMEOUT_MS ms"
-    fi
+    reason="$(rollback_step_reason prune "$status" "$STEP_LIMIT_MS")"
     echo "install-agents: warning: could not remove runtime after failed install: $RUNTIME_PATH$reason" >&2
   fi
 }
@@ -1929,9 +2025,11 @@ rollback_transaction() {
 # Exits 128 + the signal number, the status a shell reports for a process that
 # signal killed.
 interrupt_install() {
-  local signal="$1" status="$2"
+  local signal="$1" status="$2" now
   trap '' "${INTERRUPT_SIGNALS[@]}"
   divert_report
+  ROLLBACK_INTERRUPTED=1
+  if now="$(epoch_ms)"; then INTERRUPT_DEADLINE_MS=$((now + INTERRUPT_BUDGET_MS)); fi
   stop_host_step
   if [ "$TRANSACTION_ACTIVE" -eq 1 ]; then
     echo "install-agents: interrupted by SIG$signal — restoring prior configuration" >&2

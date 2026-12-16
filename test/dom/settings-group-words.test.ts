@@ -87,8 +87,9 @@ describe('General, Inbox and Updates', () => {
     click(document.getElementById('gear'))
     await settle()
 
-    expect(visibleText(pane('general'))).toBe('Appearance Light Dark System Motion Full Calm Copy text when I select it')
+    expect(visibleText(pane('general'))).toBe('Appearance Light Dark System Motion Full Calm Copy text when I select it Count tokens in chats')
     expect(expectSwitch('Copy text when I select it', pane('general')).checked).toBe(true)
+    expect(expectSwitch('Count tokens in chats', pane('general'))).toBeTruthy()
     for (const [name, values] of [['Appearance', ['light', 'dark', 'system']], ['Motion', ['full', 'calm']]] as const) {
       const group = pane('general').querySelector(`[role="radiogroup"][aria-label="${name}"]`)!
       expect(group, name).not.toBeNull()
@@ -229,11 +230,13 @@ describe('Macs', () => {
   function remote(view: Record<string, unknown>) {
     Object.defineProperty(window, 'agentInboxRemoteEntry', { configurable: true, value: { get: vi.fn(async () => structuredClone(view)), onChange: () => true } })
   }
-  function connect(hub: Record<string, unknown> | null, update: Record<string, unknown> | null = null) {
+  function connect(hub: Record<string, unknown> | null, update: Record<string, unknown> | null = null, joins: unknown[] = [], leave: Record<string, unknown> = { ok: true, posted: true }) {
     Object.defineProperty(window, 'agentInboxConnect', {
       configurable: true,
       value: {
-        view: vi.fn(async () => ({ available: true, keychain: true, hub, problem: null, showing: null })),
+        view: vi.fn(async () => ({ available: true, keychain: true, hub, problem: null, showing: null, joins })),
+        joinProject: vi.fn(async () => ({ ok: true })),
+        leaveProject: vi.fn(async () => leave),
         connect: vi.fn(), forget: vi.fn(), show: vi.fn(), setDeskCommand: vi.fn(),
         hubUpdate: vi.fn(async () => update),
         updateHub: vi.fn(async () => ({ ok: true })),
@@ -247,7 +250,7 @@ describe('Macs', () => {
     const host = document.createElement('div')
     document.body.append(host)
     remoteMod.renderRemoteSettings(host)
-    connectMod.renderConnectSettings(host)
+    connectMod.renderConnectSettings(host, { projects: () => ['garden', 'shed'] })
     await settle()
     await settle()
     return host
@@ -271,6 +274,159 @@ describe('Macs', () => {
     )
     const host = await draw()
     expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio runs 3.3.0 · Update Open desk command')
+  })
+
+  // Task 4.2 (shared project): the owner names a guest and himself, and lets a named guest's agents work in a project
+  const GUEST = { id: 'b'.repeat(16), label: 'lab', pairedAt: '2026-12-05T09:00:00.000Z', account: 'friend@example.com', projects: ['garden'], name: null, agents: [] }
+  const LAPTOP = { id: 'a'.repeat(16), label: 'laptop', pairedAt: '2026-07-19T09:00:00.000Z' }
+  const OWNER_START = 'Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. Paired Macs Add a Mac Add someone else’s Mac Test laptop Sees everything paired Jul 19 Remove lab Sees garden friend@example.com · paired Dec 5 Change projects Remove'
+
+  it('on the owner’s Mac with a guest: its Name, its switch off with the hint until named, then Your name', async () => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [GUEST], ownerName: null })
+    connect(null)
+    const host = await draw()
+    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let lab’s agents work in garden Your agents read lab’s steps and questions here. Only permission checks stop a command your agents run. Give lab a name first. Your name Save Connect to another Mac`)
+    const input = expectSwitch('Let lab’s agents work in garden', host)
+    expect([input.checked, input.disabled]).toEqual([false, true])
+  })
+
+  it('on the owner’s Mac with a named guest: the switch on offer, with no name hint', async () => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend' }], ownerName: 'Sam' })
+    connect(null)
+    const host = await draw()
+    expect(visibleText(host)).toBe(`${OWNER_START} Name Save Let Friend’s agents work in garden Your agents read Friend’s steps and questions here. Only permission checks stop a command your agents run. Your name Save Connect to another Mac`)
+    const input = expectSwitch('Let Friend’s agents work in garden', host)
+    expect([input.checked, input.disabled]).toEqual([false, false])
+  })
+
+  // PR 4 final review, F6: the spec's "Keeping it safe" line, under each switch, on or off
+  it('on the owner’s Mac, each agents switch says what only permission checks stop, on or off', async () => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend', projects: ['garden', 'shed'], agents: ['garden'] }], ownerName: 'Sam' })
+    connect(null)
+    const host = await draw()
+    const RISK = 'Your agents read Friend’s steps and questions here. Only permission checks stop a command your agents run.'
+    const rows = [...host.querySelectorAll('.remote-agents')]
+    expect(rows.map((row) => [row.querySelector('input')?.checked, visibleText(row)])).toEqual([
+      [true, `Let Friend’s agents work in garden ${RISK}`],
+      [false, `Let Friend’s agents work in shed ${RISK}`],
+    ])
+    for (const row of rows) {
+      const described = row.querySelector('input')!.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent)
+      expect(described).toContain(RISK)
+    }
+  })
+
+  it('on the owner’s Mac, emptying the name of a guest whose agents work asks first, in these words', async () => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend', agents: ['garden'] }], ownerName: 'Sam' })
+    connect(null)
+    const host = await draw()
+    const field = host.querySelector<HTMLInputElement>(`#remote-guest-name-${GUEST.id}`)!
+    field.value = ''
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    click(host.querySelector<HTMLButtonElement>(`#remote-guest-name-${GUEST.id}-save`))
+    await settle()
+    expect(visibleText(host.querySelector('.remote-guest-share .remote-confirm')!)).toBe('Clear Friend’s name? Their agents stop working in your projects. Clear Keep')
+  })
+
+  it.each([
+    ['old_sessions', 2, '2 sessions in garden run an older Agent Inbox. Restart them first.'],
+    ['old_sessions', 1, '1 session in garden runs an older Agent Inbox. Restart it first.'],
+    ['no_name', null, 'Give Friend a name first.'],
+    ['other_guest', null, 'Another person’s agents already work in garden. Turn theirs off first.'],
+    ['not_shared', null, 'garden isn’t shared with Friend.'],
+    ['unreachable', null, 'Couldn’t check garden’s sessions. Try again.'],
+  ])('a refused switch, %s (%s), says it in one line', async (reason, count, words) => {
+    desk()
+    remote({ ...ON, devices: [LAPTOP], guests: [{ ...GUEST, name: 'Friend' }], ownerName: 'Sam' })
+    const bridge = (window as unknown as { agentInboxRemoteEntry: Record<string, unknown> }).agentInboxRemoteEntry
+    bridge.setGuestAgents = vi.fn(async () => (count === null ? { ok: false, reason } : { ok: false, reason, count }))
+    connect(null)
+    const host = await draw()
+    click(expectSwitch('Let Friend’s agents work in garden', host))
+    await settle()
+    expect(host.querySelector('.remote-share-message')?.textContent).toBe(words)
+  })
+
+  it('a refused switch of a guest with no name yet names its Mac', async () => {
+    const { agentsWords } = await import('../../public/remote-words.js')
+    expect(agentsWords('no_name', { guest: 'lab', project: 'garden' })).toBe('Give lab a name first.')
+    expect(agentsWords('not_shared', { guest: 'lab', project: 'garden' })).toBe('garden isn’t shared with lab.')
+  })
+
+  // the friend's Mac, connected to the owner's studio as its guest
+  const STUDIO = { id: 'abcd0123', label: 'studio', origin: 'https://studio.example.ts.net', machine: 'studio', state: 'online', reason: null, deskCommand: null, scope: ['garden'], guest: true }
+
+  it('on the friend’s Mac: each project its agents may work in, the choice of the project that joins it, and where its asks go', async () => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' })
+    const host = await draw()
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio shares garden with you. You can read it and answer its asks. garden Your project that joins it Don’t join Once you join, your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans already in garden stay on this Mac, and your agents can’t update them after you join.')
+    expect([...host.querySelectorAll('#connect-join option')].map((option) => option.textContent)).toEqual(['Don’t join', 'garden (suggested)', 'shed'])
+  })
+
+  // PR 4 final review, F2 and F3: the plans line names the project chosen; leaving asks first, in these words
+  it('on the friend’s Mac, a joined project: the plans line names it, and leaving asks first', async () => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' }, null, [{ project: 'shed', hubProject: 'garden' }])
+    const host = await draw()
+    const join = host.querySelector('#connect-join')!
+    expect(visibleText(join)).toBe('garden Your project that joins it shed Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open. Plans made in shed before you joined stay on this Mac, and your agents can’t update them.')
+    const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
+    select.value = ''
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(visibleText(join)).toBe('garden Your project that joins it Don’t join Leave garden? Your agents’ open questions there close. Leave Stay Your agents’ questions and plans in this project go to Sam’s Mac. It must be on, and this app open.')
+  })
+
+  it('on the friend’s Mac, leaving when the owner’s Mac couldn’t be told says so', async () => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' }, null, [{ project: 'garden', hubProject: 'garden' }], { ok: true, posted: false })
+    const host = await draw()
+    const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
+    select.value = ''
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    click(host.querySelector('#connect-join .remote-confirm button'))
+    await settle()
+    await settle()
+    expect(host.querySelector('.connect-join-message')?.textContent).toBe('Left here. Sam’s Mac wasn’t told; its open questions stay until it’s back.')
+  })
+
+  it.each([
+    ['joined', 'shed already joins a shared project.'],
+    ['taken', 'Another of your projects already joins this one.'],
+    ['changed', 'The connection changed. Pick again.'],
+    ['offline', 'studio isn’t online. Try again when it is.'],
+    ['not_shared', 'Sam hasn’t let your agents work in garden.'],
+    ['failed', 'Couldn’t join. Try again.'],
+  ])('on the friend’s Mac, a join refused as %s says it in one line', async (reason, words) => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: ['garden'], ownerName: 'Sam' })
+    const bridge = (window as unknown as { agentInboxConnect: Record<string, unknown> }).agentInboxConnect
+    bridge.joinProject = vi.fn(async () => ({ ok: false, reason }))
+    const host = await draw()
+    const select = host.querySelector<HTMLSelectElement>('#connect-join select')!
+    select.value = 'shed'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    await settle()
+    expect(host.querySelector('.connect-join-message')?.textContent).toBe(words)
+  })
+
+  it('on the friend’s Mac, an older owner’s Mac: one line to update it', async () => {
+    desk()
+    remote(OFF)
+    connect({ ...STUDIO, agents: null, ownerName: null })
+    const host = await draw()
+    expect(visibleText(host)).toBe('Let my other Macs use this Inbox A paired Mac can read everything here and send messages to your sessions, which may act without asking. studio Online Show its Inbox Disconnect studio shares garden with you. You can read it and answer its asks. Update Agent Inbox on studio to let your agents join.')
   })
 
   it('with none connected, Connect to another Mac shows the address and the code when pressed', async () => {

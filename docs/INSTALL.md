@@ -387,6 +387,8 @@ the path, and you move that folder aside and run it again. It rewrites its own f
 bytes differ. `--uninstall` removes only the folders it wrote and keeps the `skills` folder. After
 `--uninstall --target opencode` on a machine that also has Claude Code, OpenCode can still find Claude
 Code's copy through `~/.claude/skills`; that is harmless, since it is the same text.
+If a second Claude Code config folder shares the skills folder (its `skills` is a link to the same folder), pass
+`--claude-config-dir` on `--uninstall` too, or that folder loses its skill.
 
 When a run changes `opencode.json`, it keeps a dated, owner-only copy beside it. Of the copies of
 earlier runs it keeps the oldest, which is your own file from before the installer first changed it,

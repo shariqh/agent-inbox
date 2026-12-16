@@ -483,7 +483,16 @@ skill_state() {
     echo foreign
     return
   fi
-  if diff -rq "$SKILL_SOURCE" "$path" >/dev/null 2>&1; then echo current; else echo stale; fi
+  # Only the declared files count: a stray file (a Finder .DS_Store, an editor's
+  # swap file) in the folder neither makes it stale nor is ever copied from a source.
+  local file
+  for file in "${SKILL_FILES[@]}"; do
+    if [ -L "$path/$file" ] || [ ! -f "$path/$file" ] || ! cmp -s "$SKILL_SOURCE/$file" "$path/$file"; then
+      echo stale
+      return
+    fi
+  done
+  echo current
 }
 
 # The skill path with its deepest existing folder resolved, so two targets
@@ -1938,6 +1947,10 @@ cleanup() {
               if [ "$keep_snapshots" -eq 1 ] && [ -e "$temp_path/agent-inbox" ]; then
                 echo "install-agents: warning: exited before restoring $(dirname "$temp_path")/agent-inbox; its earlier copy is retained at $temp_path/agent-inbox" >&2
                 kept=1
+              elif [ "$SKILLS_COMMITTED" -eq 1 ] && [ "$ROLLBACK_INCOMPLETE" -eq 0 ] && [ "$TRANSACTION_ACTIVE" -eq 0 ] && [ -e "$temp_path/agent-inbox" ]; then
+                # the run committed and no rollback failed: a signal came before finish_skills
+                # could drop the earlier copy, which is no longer needed
+                rm -rf "$temp_path" 2>/dev/null || true
               else
                 rmdir "$temp_path" 2>/dev/null || true
               fi
@@ -2144,7 +2157,7 @@ skill_holder() {
 }
 
 stage_skills() {
-  local i target dir probe holder made pending_dirs
+  local i target dir probe holder made pending_dirs file
   for ((i = 0; i < ${#SKILL_TARGETS[@]}; i++)); do
     case "${SKILL_ACTIONS[i]}" in write | replace) ;; *) continue ;; esac
     target="${SKILL_TARGETS[i]}"
@@ -2168,10 +2181,14 @@ stage_skills() {
       return 1
     }
     printf '%s\n' "$holder" > "$WORK/skill-$target.stage"
-    if ! cp -R "$SKILL_SOURCE" "$holder/agent-inbox" || ! chmod -R u+rwX "$holder/agent-inbox"; then
-      echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
-      return 1
-    fi
+    # only the declared files, never whatever else the source folder holds
+    for file in "${SKILL_FILES[@]}"; do
+      if ! mkdir -p "$holder/agent-inbox/$(dirname "$file")" || ! cp "$SKILL_SOURCE/$file" "$holder/agent-inbox/$file" ||
+          ! chmod u+rw "$holder/agent-inbox/$file" || ! chmod u+rwx "$holder/agent-inbox" "$holder/agent-inbox/$(dirname "$file")"; then
+        echo "install-agents: could not stage the agent-inbox skill in $dir" >&2
+        return 1
+      fi
+    done
   done
 }
 
@@ -2260,6 +2277,7 @@ finish_skills() {
 # stdout/stderr, so after an app crash or force quit the next write raises
 # SIGPIPE, and a closed terminal sends SIGHUP. All are handled like INT/TERM.
 INTERRUPT_SIGNALS=(HUP INT QUIT PIPE ALRM TERM XCPU XFSZ)
+SKILLS_COMMITTED=0
 TRANSACTION_ACTIVE=0
 REPORT_DIVERTED=0
 # Set by any rollback step that could not put its change back; cleanup then
@@ -2717,6 +2735,7 @@ if [[ " ${TARGETS[*]} " == *" opencode "* ]] && ! register_opencode; then
   rollback_transaction
   exit 1
 fi
+SKILLS_COMMITTED=1
 TRANSACTION_ACTIVE=0
 finish_skills
 if [ -n "$OPENCODE_DONE" ]; then

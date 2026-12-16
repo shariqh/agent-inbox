@@ -398,7 +398,7 @@ async function closeParentPipes(child: ChildProcess): Promise<void> {
 
 // Lets every paused fake (host CLI, mv or mktemp) finish.
 function release(f: Fixture): void {
-  for (const name of ['claude', 'copilot', 'mv', 'mktemp']) writeFileSync(join(f.state, `${name}.release`), '')
+  for (const name of ['claude', 'copilot', 'mv', 'mktemp', 'rm']) writeFileSync(join(f.state, `${name}.release`), '')
 }
 
 // Never leaves a paused fake or a live installer behind a failed assertion.
@@ -6385,6 +6385,115 @@ exec "${process.execPath}" "$@"
 
     expect(exit).toEqual({ code: 128 + constants.signals.SIGTERM, signal: null })
     expect(tree(path)).toEqual(skillBefore)
+    expect(stagedLeftovers(f)).toEqual([])
+    expect(workDirs(f)).toEqual([])
+  }, SIGNAL_ROLLBACK_TIMEOUT_MS)
+
+  it('copies only the skill’s own files, even when the source folder holds strays', () => {
+    const f = fixture()
+    const root = join(f.home, 'checkout')
+    mkdirSync(root)
+    for (const name of ['scripts', 'docs']) spawnSync('cp', ['-R', join(REPO, name), join(root, name)])
+    const source = join(root, 'docs', 'skills', 'agent-inbox')
+    writeFileSync(join(source, '.DS_Store'), 'finder\n')
+    writeFileSync(join(source, 'references', '.notes.md.swp'), 'editor\n')
+    mkdirSync(join(source, 'drafts'))
+    writeFileSync(join(source, 'drafts', 'idea.md'), 'unfinished\n')
+
+    const result = spawnSync('bash', [join(root, 'scripts', 'install-agents.sh'), '--apply'], { encoding: 'utf8', env: f.env })
+
+    expect(result.status, result.stderr).toBe(0)
+    for (const host of ['claude', 'copilot'] as const) {
+      expect(tree(skillDir(f, host)).map((line) => line.slice(skillDir(f, host).length).split(' ')[0]), host).toEqual([
+        '/SKILL.md', '/references/', '/references/claude-code.md', '/references/copilot-cli.md', '/references/opencode.md',
+      ])
+      for (const file of ['SKILL.md', 'references/claude-code.md', 'references/copilot-cli.md', 'references/opencode.md']) {
+        expect(readFileSync(join(skillDir(f, host), file), 'utf8'), `${host} ${file}`).toBe(readFileSync(join(SKILL_SOURCE, file), 'utf8'))
+      }
+    }
+    expect(stagedLeftovers(f)).toEqual([])
+  })
+
+  it('a stray file in an installed folder does not make it stale, so a second run changes nothing', () => {
+    const f = fixture()
+    expect(run(f, ['--apply']).code).toBe(0)
+    writeFileSync(join(skillDir(f, 'claude'), '.DS_Store'), 'finder\n')
+    writeFileSync(join(skillDir(f, 'claude'), 'references', 'extra.md'), 'mine\n')
+    const inode = statSync(skillDir(f, 'claude')).ino
+
+    const again = run(f, ['--apply'])
+
+    expect(again.code, again.err).toBe(0)
+    expect(again.err).not.toContain('replaced skill')
+    expect(again.err).not.toContain('wrote skill')
+    expect(statSync(skillDir(f, 'claude')).ino).toBe(inode)
+    expect(readFileSync(join(skillDir(f, 'claude'), '.DS_Store'), 'utf8')).toBe('finder\n')
+    expect(run(f).out.split('\n').filter((line) => line.includes('skill'))).toEqual([])
+  })
+
+  it('a declared file that is a link, or missing, makes the installed folder stale', () => {
+    for (const damage of ['link', 'missing'] as const) {
+      const f = fixture()
+      expect(run(f, ['--apply']).code).toBe(0)
+      const reference = join(skillDir(f, 'claude'), 'references', 'opencode.md')
+      spawnSync('/bin/mv', [reference, join(f.tmp, 'moved-away.md')])
+      if (damage === 'link') symlinkSync(join(f.tmp, 'moved-away.md'), reference)
+
+      const again = run(f, ['--apply'])
+
+      expect(again.code, again.err).toBe(0)
+      expect(again.err, damage).toContain(`claude: replaced skill ${skillDir(f, 'claude')}\n`)
+      expect(lstatSync(reference).isFile(), damage).toBe(true)
+      expect(readFileSync(reference, 'utf8'), damage).toBe(readFileSync(join(SKILL_SOURCE, 'references', 'opencode.md'), 'utf8'))
+    }
+  })
+
+  it('--uninstall removes a managed folder with a stray file in it', () => {
+    const f = fixture()
+    expect(run(f, ['--apply']).code).toBe(0)
+    writeFileSync(join(skillDir(f, 'claude'), '.DS_Store'), 'finder\n')
+
+    const result = run(f, ['--apply', '--uninstall'])
+
+    expect(result.code, result.err).toBe(0)
+    expect(existsSync(skillDir(f, 'claude'))).toBe(false)
+    expect(result.err).toContain(`claude: removed skill ${skillDir(f, 'claude')}\n`)
+    expect(stagedLeftovers(f)).toEqual([])
+  })
+
+  it('SIGTERM after the run committed but before the earlier copy is removed leaves no holder behind', async () => {
+    const f = fixture()
+    const path = skillDir(f, 'claude')
+    seedSkill(path, 'stale')
+    writeFileSync(join(f.fakebin, 'rm'), `#!/bin/sh
+last=""
+for arg in "$@"; do last="$arg"; done
+case "$last" in
+  */.agent-inbox.skill-old.*)
+    if [ ! -f "$INSTALL_STATE/rm.paused" ]; then
+      touch "$INSTALL_STATE/rm.paused"
+      while [ ! -f "$INSTALL_STATE/rm.release" ]; do sleep 0.05; ${boundedWait(20)}; done
+      exit 0
+    fi
+    ;;
+esac
+exec /bin/rm "$@"
+`)
+    chmodSync(join(f.fakebin, 'rm'), 0o755)
+    const installer = startInstaller(f, ['--apply'])
+    let exit: Exit
+    try {
+      await waitFor(join(f.state, 'rm.paused'), 30_000)
+      expect(readdirSync(dirname(path)).filter((name) => name.startsWith('.agent-inbox.skill-old.'))).toHaveLength(1)
+      process.kill(installer.child.pid!, 'SIGTERM')
+      release(f)
+      exit = await installer.exited
+    } finally {
+      stopInstaller(f, installer)
+    }
+
+    expect(exit).toEqual({ code: 128 + constants.signals.SIGTERM, signal: null })
+    expect(spawnSync('diff', ['-rq', SKILL_SOURCE, path]).status).toBe(0)
     expect(stagedLeftovers(f)).toEqual([])
     expect(workDirs(f)).toEqual([])
   }, SIGNAL_ROLLBACK_TIMEOUT_MS)

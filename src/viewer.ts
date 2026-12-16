@@ -1395,12 +1395,14 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     midnight.setDate(midnight.getDate() - 6)
     const body = { claude: usage.summary(at), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
     if (!range) return c.json(body)
-    const start = at - range.ms
+    // both edges on whole seconds, as the counter keeps a record's time, so a record lands in the bucket its millisecond does
+    const end = Math.ceil(at / 1000) * 1000
+    const start = end - range.ms
     let timer: ReturnType<typeof setTimeout> | undefined
     const stalled = new Promise<UsageTimeline>((done) => {
       timer = setTimeout(() => done({ startMs: start, bucketMs: range.bucketMs, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 1 }), opts.usageTimelineWaitMs ?? 10_000)
     })
-    const timeline = await Promise.race([usage.timeline(start, at, range.bucketMs, timelineProjects(at)), stalled])
+    const timeline = await Promise.race([usage.timeline(start, end, range.bucketMs, timelineProjects(at)), stalled])
     clearTimeout(timer)
     return c.json({ ...body, timeline })
   })

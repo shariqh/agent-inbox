@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createChatIndex } from '../src/chat-index.js'
 import type { ChatIndex } from '../src/chat-index.js'
 import { createChatUsage } from '../src/chat-usage.js'
@@ -15,7 +15,10 @@ import { createViewer } from '../src/viewer.js'
 import { startLocalViewer } from '../src/viewer-network.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
-afterEach(() => removeScratchDirs())
+afterEach(() => {
+  vi.useRealTimers()
+  removeScratchDirs()
+})
 
 const A = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
 const C = '2a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
@@ -149,6 +152,30 @@ describe("the timeline on /api/usage (#693, Home's card)", () => {
       const span = { '24h': 86_400_000, '7d': 604_800_000, '30d': 2_592_000_000 }[range]
       expect(Math.abs(t.startMs + span - Date.now())).toBeLessThan(1000)
     }
+  })
+
+  it('lays the window on whole seconds, so a record keeps the bucket its millisecond belongs to (now 123 ms past a second)', async () => {
+    const T0 = Date.UTC(2026, 11, 15, 12, 0, 0) + 123
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(T0)
+    const { app, h } = rig()
+    const B = 300_000
+    const unaligned = T0 - 86_400_000
+    const aligned = Math.ceil(T0 / 1000) * 1000 - 86_400_000
+    // a record 400 ms after a bucket edge of the window as asked from now, and of the window on whole seconds
+    const at = [unaligned + 100 * B + 400, aligned + 100 * B + 400, aligned + 200 * B - 1, aligned + 86_400_000 - 1, aligned + 86_400_000]
+    const tokens = [1_000_000, 2_000_000, 4_000_000, 8_000_000, 16_000_000]
+    put(join(h, '.claude', 'projects', '-garden', '3a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl'),
+      JSON.stringify({ type: 'user', cwd: join(h, 'garden'), entrypoint: 'cli', timestamp: new Date(T0).toISOString(), message: { role: 'user', content: 'x' } }) + '\n' +
+      at.map((ms, i) => asst(`msg_E${i}`, [tokens[i]!, 0, 0, 1], new Date(ms).toISOString())).join(''))
+    const t = (await (await app.request('/api/usage?range=24h')).json() as Record<string, any>)['timeline']
+    expect(t.startMs % 1000).toBe(0)
+    expect(t.projects.garden.in).toHaveLength(288)
+    const want = new Array<number>(288).fill(0)
+    for (const [ms, n] of [[T0, 5073], ...at.slice(0, 4).map((ms, i) => [ms, tokens[i]!] as const)] as Array<readonly [number, number]>) want[Math.floor((ms - t.startMs) / B)]! += n
+    expect(t.projects.garden.in).toEqual(want)
+    // the record on the window's end is outside it, as with milliseconds
+    expect(t.total.in).toBe(5073 + tokens.slice(0, 4).reduce((a, b) => a + b, 0))
   })
 
   it("puts the garden chat's tokens under garden, and nothing for the Copilot chat", async () => {

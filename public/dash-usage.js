@@ -1,8 +1,10 @@
 // public/dash-usage.js
 // #693: when Home's activity card reads GET /api/usage?range=. One reply is kept per range; the card's repaints never
 // start a read. While the counter reports it is still counting, the page asks every 5 s for two minutes, then once a
-// minute. Nothing here touches the DOM: the page passes in fetch, the clock and the timer.
+// minute. A read that has not finished within STALL_MS counts as failed. Nothing here touches the DOM: the page passes in
+// fetch, the clock and the timer.
 import { readTimelineBody } from './dash-tokens.js'
+import { STALL_MS } from './stall.js'
 
 export const COUNTING_EVERY_MS = 5_000
 export const COUNTING_FOR_MS = 120_000
@@ -17,6 +19,8 @@ export function createDashUsage({ fetch, now, setTimeout, clearTimeout, wanted, 
   let generation = 0
   let version = 0
   let timer = null
+  // the reads in flight, each with its stall timer
+  let reading = new Set()
 
   const disarm = () => {
     if (timer !== null) clearTimeout(timer)
@@ -31,16 +35,27 @@ export function createDashUsage({ fetch, now, setTimeout, clearTimeout, wanted, 
     entries.set(key, entry)
     entry.inflight = true
     const mine = generation
+    const stop = new AbortController()
     let sent
     try {
-      sent = Promise.resolve(fetch(`/api/usage?range=${key}`, { cache: 'no-store' }))
+      sent = Promise.resolve(fetch(`/api/usage?range=${key}`, { cache: 'no-store', signal: stop.signal })).then((r) => (r.ok ? r.json() : null))
     } catch (err) {
       sent = Promise.reject(err)
     }
-    sent
-      .then((r) => (r.ok ? r.json() : null))
+    let stallTimer
+    const late = new Promise((resolve) => {
+      stallTimer = setTimeout(() => {
+        stop.abort()
+        resolve(null)
+      }, STALL_MS)
+    })
+    const mineReading = { stallTimer, stop }
+    reading.add(mineReading)
+    Promise.race([sent, late])
       .then(readTimelineBody, () => null)
       .then((timeline) => {
+        clearTimeout(stallTimer)
+        reading.delete(mineReading)
         if (mine !== generation) return
         entry.inflight = false
         entry.failed = timeline === null
@@ -75,6 +90,11 @@ export function createDashUsage({ fetch, now, setTimeout, clearTimeout, wanted, 
     state: () => version,
     reset() {
       generation++
+      for (const r of reading) {
+        clearTimeout(r.stallTimer)
+        r.stop.abort()
+      }
+      reading = new Set()
       entries = new Map()
       version++
       disarm()

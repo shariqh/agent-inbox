@@ -1,5 +1,6 @@
 // #693: when Home's card reads GET /api/usage?range=, and which reply belongs to which range.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { STALL_MS } from '../public/stall.js'
 import { COUNTING_EVERY_MS, COUNTING_FOR_MS, REFRESH_EVERY_MS, createDashUsage } from '../public/dash-usage.js'
 
 const body = (counting: boolean, chats = 1) => ({
@@ -58,7 +59,7 @@ describe('public/dash-usage.js (#693)', () => {
     r.usage.poke()
     r.usage.poke()
     expect(r.urls).toEqual(['/api/usage?range=24h'])
-    expect(r.inits).toEqual([{ cache: 'no-store' }])
+    expect(r.inits).toEqual([{ cache: 'no-store', signal: expect.any(AbortSignal) }])
     const before = r.usage.state()
     await r.settle(0, ok(body(false)))
     expect(r.usage.view('24h').timeline?.chats).toBe(1)
@@ -198,6 +199,44 @@ describe('public/dash-usage.js (#693)', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       expect(r.usage.view('24h').failed).toBe(false)
       expect(r.usage.view('24h').timeline?.chats).toBe(1)
+    })
+
+    it('gives up a read that never answers after the stall limit, aborts it and reads again after a minute', async () => {
+      const r = rig()
+      r.usage.poke()
+      await vi.advanceTimersByTimeAsync(STALL_MS - 1)
+      expect(r.usage.view('24h')).toEqual({ timeline: null, failed: false })
+      const signal = (r.inits[0] as { signal: AbortSignal }).signal
+      expect(signal.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(signal.aborted).toBe(true)
+      expect(r.usage.view('24h')).toEqual({ timeline: null, failed: true })
+      expect(r.state.changes).toBe(1)
+      r.usage.poke()
+      expect(r.urls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(REFRESH_EVERY_MS - 1)
+      expect(r.urls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(r.urls).toHaveLength(2)
+      r.state.auto = () => ok(body(false))
+      await r.settle(0, ok(body(true, 9)))
+      expect(r.usage.view('24h').failed).toBe(true)
+    })
+
+    it('gives up a read whose body never arrives', async () => {
+      const r = rig()
+      r.state.auto = () => ({ ok: true, status: 200, json: () => new Promise(() => {}) })
+      r.usage.poke()
+      await vi.advanceTimersByTimeAsync(STALL_MS)
+      expect(r.usage.view('24h').failed).toBe(true)
+    })
+
+    it('leaves no stall timer behind once a read answers', async () => {
+      const r = rig()
+      r.state.auto = () => ok(body(false))
+      r.usage.poke()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(vi.getTimerCount()).toBe(1)
     })
 
     it('says failed when fetch throws at once', async () => {

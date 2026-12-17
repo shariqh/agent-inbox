@@ -35,3 +35,20 @@ describe('corners', () => {
     expect(raw).toEqual(['7px', '0 999px 999px 0'])
   })
 })
+
+describe('type', () => {
+  it('every font-size is a --fs-* token, inherit or 0', () => {
+    const bad = declarationsOf(/font-size/).filter((d) => !/^(?:var\(--fs-(?:tag|meta|body|lead|title|page|lane)\)|inherit|0)$/.test(d.value))
+    expect(show(bad)).toEqual([])
+  })
+
+  it('the font shorthand takes its size from a token too', () => {
+    const bad = declarationsOf(/font/).filter((d) => /\d(?:\.\d+)?(?:px|em|rem|pt)\b/.test(d.value.split(/[ /]/).filter((part) => !part.startsWith('var(')).join(' ').replace(/"[^"]*"/g, '')))
+    expect(show(bad)).toEqual([])
+  })
+
+  it('nothing is below 11px', () => {
+    const type = JSON.parse(readRepo('design/look-tokens.json')).type as Record<string, number | string>
+    for (const [name, size] of Object.entries(type)) if (name !== 'about') expect(Number(size), name).toBeGreaterThanOrEqual(11)
+  })
+})

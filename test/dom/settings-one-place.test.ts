@@ -165,7 +165,7 @@ describe('decision 3: the local page reports this Mac’s six view preferences',
     const set = localBridges()
     await bootApp(seed())
     expect(set).toHaveBeenCalledTimes(1)
-    expect(last(set)).toEqual({ theme: 'dark', motion: 'full', sort: 'priority', later: true, groupPlans: false, copy: false })
+    expect(last(set)).toEqual({ theme: 'system', motion: 'full', sort: 'priority', later: true, groupPlans: false, copy: false })
   })
 
   it('at start, from storage', async () => {
@@ -289,6 +289,6 @@ describe('decision 3: the hub’s page follows them, and never writes them back'
     await bootApp(seed())
     await settle()
     expect(root().motion).toBe('calm')
-    expect(root().themePreference).toBe('dark')
+    expect(root().themePreference).toBe('system')
   })
 })

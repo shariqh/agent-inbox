@@ -64,10 +64,10 @@ function declaredThemeTokens(css: string, selector: string): Record<string, stri
 }
 
 describe('theme preference model', () => {
-  it('defaults invalid, missing, and unreadable preferences to Dark', () => {
-    expect(readThemePreference(store())).toBe('dark')
-    expect(readThemePreference(store({ [THEME_STORAGE_KEY]: 'sepia' }))).toBe('dark')
-    expect(readThemePreference({ getItem() { throw new Error('denied') } })).toBe('dark')
+  it('defaults invalid, missing, and unreadable preferences to System', () => {
+    expect(readThemePreference(store())).toBe('system')
+    expect(readThemePreference(store({ [THEME_STORAGE_KEY]: 'sepia' }))).toBe('system')
+    expect(readThemePreference({ getItem() { throw new Error('denied') } })).toBe('system')
   })
 
   it('persists only Light, Dark, or System', () => {
@@ -153,6 +153,16 @@ describe('early theme bootstrap and palette', () => {
       theme: 'dark',
       themePreference: 'dark',
     })
+  })
+
+  it('follows the system appearance before paint when nothing is saved', () => {
+    for (const [systemDark, theme] of [[true, 'dark'], [false, 'light']] as const) {
+      const document = { documentElement: { dataset: {} as Record<string, string> } }
+      const localStorage = { getItem: () => null }
+      const window = { matchMedia: () => ({ matches: systemDark }) }
+      new Function('window', 'document', 'localStorage', bootstrap)(window, document, localStorage)
+      expect(document.documentElement.dataset).toMatchObject({ theme, themePreference: 'system' })
+    }
   })
 
   it('derives both semantic palettes from the approved Live Operations Desk identity', () => {

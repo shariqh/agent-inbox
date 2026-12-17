@@ -222,23 +222,49 @@ export function figureFor(input) {
   return combine([...figuresFor(input).values()])
 }
 
-/** Each counted tool's figure over the projects it has time in, for the tools line. */
-export function toolFigures({ mode, timeline, byProject }) {
+// whether a tool's part holds tokens or a chat it could not count for a project, anywhere in the reply's range
+const holds = (part, project) => {
+  const p = part?.projects.get(project)
+  return Boolean(p) && (p.uncounted > 0 || p.in.some((n) => n > 0) || p.out.some((n) => n > 0))
+}
+
+/**
+ * The projects a tool's total covers: those it has time in, then every other project of its part that holds tokens or
+ * an uncounted chat and that `include` lets in (the card's lens; every project by default). Each project once.
+ */
+function totalProjects({ tool, timeline, byProject, include = () => true }) {
+  const timed = [...(byProject ?? [])].filter(([, lane]) => hasTime(lane.tools, tool)).map(([project]) => project)
+  const seen = new Set(timed)
+  const part = partOf(timeline, tool)
+  const rest = [...(part?.projects.keys() ?? [])].filter((project) => !seen.has(project) && include(project) && holds(part, project))
+  return { timed, all: [...timed, ...rest] }
+}
+
+/**
+ * Each counted tool's figure for the tools line: over every project in its part of the reply, with agent time or without
+ * (Copilot's review runs in throwaway folders, a chat in a folder no agent session names), and over the projects it has
+ * time in. `include` narrows the projects without time to the card's lens. A tool with neither has no entry.
+ */
+export function toolFigures({ mode, timeline, byProject, include }) {
   const out = new Map()
   for (const tool of COUNTED_TOOLS) {
-    const lanes = [...(byProject ?? [])].filter(([, lane]) => hasTime(lane.tools, tool))
-    if (!lanes.length || unknown(tool, mode, timeline)) continue
-    if (mode === 'hidden' || mode === 'off') { out.set(tool, { kind: mode }); continue }
-    out.set(tool, combine(lanes.map(([project]) => toolFigure({ tool, mode, timeline, project }))))
+    if (unknown(tool, mode, timeline)) continue
+    const { timed, all } = totalProjects({ tool, timeline, byProject, include })
+    if (!all.length) continue
+    if (mode === 'hidden' || mode === 'off') {
+      if (timed.length) out.set(tool, { kind: mode })
+      continue
+    }
+    out.set(tool, combine(all.map((project) => toolFigure({ tool, mode, timeline, project }))))
   }
   return out
 }
 
-/** The total's figure over every counted tool's projects, and how many Claude Code chats of theirs could not be counted. */
-export function totalFigure({ mode, timeline, byProject }) {
+/** The total's figure: every counted tool's figure (toolFigures) added, and how many Claude Code chats of those projects could not be counted. */
+export function totalFigure({ mode, timeline, byProject, include }) {
   let uncounted = 0
-  for (const [project, lane] of byProject ?? []) if (claudeMs(lane.tools) > 0) uncounted += timeline?.projects.get(project)?.uncounted ?? 0
-  const figures = toolFigures({ mode, timeline, byProject })
+  for (const project of totalProjects({ tool: 'claude-code', timeline, byProject, include }).all) uncounted += timeline?.projects.get(project)?.uncounted ?? 0
+  const figures = toolFigures({ mode, timeline, byProject, include })
   if (!figures.size) return { figure: null, uncounted: 0 }
   if (mode === 'hidden' || mode === 'off') return { figure: { kind: mode }, uncounted: 0 }
   // while Claude Code is still calculating, or could count nothing, the total says so rather than a part of it
@@ -277,20 +303,25 @@ const toolWords = (tool, figure) => (figure?.kind === 'none' ? NONE_WORDS[tool] 
 /**
  * One entry per tool with time, in the card's order: its name and the rest of the line ("5h 47m · 2.2M tokens").
  * `figure` is Claude Code's; `figures` (toolFigures) has Copilot's and OpenCode's, and a tool it lacks shows its time only.
+ * A counted tool with no time but tokens in the range (or a figure on its way) shows its tokens alone ("190k tokens").
  */
 export function toolsLine({ byTool, figure, uncounted, mode, figures }) {
   const lines = []
+  const tokensOn = mode !== 'off' && mode !== 'hidden'
   for (const tool of TOOL_ORDER) {
     const ms = byTool?.get(tool) ?? 0
-    if (!(ms > 0)) continue
-    let rest = formatDuration(ms)
-    if (mode !== 'off' && mode !== 'hidden') {
+    const own = tool === 'claude-code' ? figure : tool === 'other' ? null : figures?.get(tool)
+    const timed = ms > 0
+    // without time, a tool is on the line only for tokens, or for why the ones it holds are not in yet
+    if (!timed && !(tokensOn && showsTokens(own) && own.kind !== 'none')) continue
+    const parts = timed ? [formatDuration(ms)] : []
+    if (tokensOn && tool !== 'other') {
       if (tool === 'claude-code') {
-        if (showsTokens(figure)) rest += ` · ${tokenWords(figure)}`
-        if (mode === 'ready' && uncounted > 0 && figure?.kind !== 'uncounted') rest += ` · ${plural(uncounted, 'chat')} not counted`
-      } else if (tool !== 'other' && showsTokens(figures?.get(tool))) rest += ` · ${toolWords(tool, figures.get(tool))}`
+        if (showsTokens(own)) parts.push(tokenWords(own))
+        if (mode === 'ready' && uncounted > 0 && own?.kind !== 'uncounted') parts.push(`${plural(uncounted, 'chat')} not counted`)
+      } else if (showsTokens(own)) parts.push(toolWords(tool, own))
     }
-    lines.push({ name: TOOL_LABELS[tool], rest })
+    lines.push({ name: TOOL_LABELS[tool], rest: parts.join(' · ') })
   }
   return lines
 }

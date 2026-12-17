@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { release } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { scratchDir } from './scratch.js'
@@ -227,7 +228,9 @@ describe('the macOS 26 layered icon', () => {
     expect(manifest.outputs.assetsCarFrom).toBe(inputs)
   })
 
-  it.runIf(process.platform === 'darwin')('compiles to light, dark and tintable renditions named AppIcon', () => {
+  // macOS 26 is Darwin 25; an older assetutil (the macOS 15 CI runners) lists no icon stacks in a layered icon's catalog
+  const readsLayeredIcons = process.platform === 'darwin' && Number(release().split('.')[0]) >= 25
+  it.runIf(readsLayeredIcons)('compiles to light, dark and tintable renditions named AppIcon', () => {
     const info = execFileSync('xcrun', ['assetutil', '--info', join(root, 'electron', 'Assets.car')], { encoding: 'utf8' })
     const entries = JSON.parse(info) as { AssetType?: string, Name?: string, Appearance?: string }[]
     const stacks = entries.filter(entry => entry.AssetType === 'IconImageStack' && entry.Name === 'AppIcon')

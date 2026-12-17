@@ -76,20 +76,25 @@ describe('the Agent Inbox identity assets', () => {
 const read = (...parts: string[]): string => readFileSync(join(root, ...parts), 'utf8')
 const sha256 = (...parts: string[]): string => createHash('sha256').update(readFileSync(join(root, ...parts))).digest('hex')
 const attr = (text: string, name: string): string => text.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? ''
+function present<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('expected a value')
+  return value
+}
 
 /** The envelope's stroke, outer box and centre, measured from its drawn path (body rectangle first, then the flap). */
 function envelopeOf(svg: string): { stroke: number, width: number, height: number, cx: number, cy: number, color: string, caps: string, joins: string } {
   const path = svg.match(/<path d="([^"]*)" fill="none" stroke="(#[0-9a-f]{6})" stroke-width="([\d.]+)" stroke-linecap="(\w+)" stroke-linejoin="(\w+)"/)
   if (!path) throw new Error('no stroked envelope path')
-  const stroke = Number(path[3])
+  const [, d = '', color = '', width = '', caps = '', joins = ''] = path
+  const stroke = Number(width)
   const xs: number[] = []
   const ys: number[] = []
-  for (const command of path[1].split('Z')[0].match(/[MHVA][^MHVA]*/g) ?? []) {
+  for (const command of (d.split('Z')[0] ?? '').match(/[MHVA][^MHVA]*/g) ?? []) {
     const values = (command.slice(1).match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
-    if (command[0] === 'H') xs.push(values[0])
-    else if (command[0] === 'V') ys.push(values[0])
-    else if (command[0] === 'M') { xs.push(values[0]); ys.push(values[1]) }
-    else { xs.push(values[5]); ys.push(values[6]) }
+    if (command[0] === 'H') xs.push(present(values[0]))
+    else if (command[0] === 'V') ys.push(present(values[0]))
+    else if (command[0] === 'M') { xs.push(present(values[0])); ys.push(present(values[1])) }
+    else { xs.push(present(values[5])); ys.push(present(values[6])) }
   }
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
   return {
@@ -98,9 +103,9 @@ function envelopeOf(svg: string): { stroke: number, width: number, height: numbe
     height: bottom - top + stroke,
     cx: (left + right) / 2,
     cy: (top + bottom) / 2,
-    color: path[2],
-    caps: path[4],
-    joins: path[5],
+    color,
+    caps,
+    joins,
   }
 }
 
@@ -152,13 +157,14 @@ describe('the envelope icon geometry', () => {
   it('keeps the committed pictures equal to what scripts/draw-icon.mjs draws', () => {
     const generated = scratchDir('agent-inbox-icon-draw-')
     execFileSync(process.execPath, [join(root, 'scripts', 'draw-icon.mjs'), generated])
-    for (const [made, committed] of [
+    const pairs: [string, string][] = [
       ['icon.svg', 'assets/icon.svg'],
       ['icon-dark.svg', 'assets/icon-dark.svg'],
       ['icon-mark.svg', 'assets/icon-mark.svg'],
       ['icon-platform.svg', 'assets/icon-platform.svg'],
       ['AppIcon.icon/icon.json', 'assets/AppIcon.icon/icon.json'],
-    ]) {
+    ]
+    for (const [made, committed] of pairs) {
       expect(readFileSync(join(generated, made), 'utf8'), committed).toBe(read(committed))
     }
     expect(read('public', 'favicon.svg')).toBe(light)
@@ -168,7 +174,8 @@ describe('the envelope icon geometry', () => {
   it('puts the macOS tile on Apple\'s grid: an 824 px body with a 100 px margin in 1024', () => {
     const platform = read('assets', 'icon-platform.svg')
     expect(attr(platform, 'viewBox')).toBe('0 0 1024 1024')
-    const numbers = (platform.match(/<path d="([^"]*)" fill="url\(#field\)"/)?.[1].match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
+    const outline = platform.match(/<path d="([^"]*)" fill="url\(#field\)"/)?.[1] ?? ''
+    const numbers = (outline.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)
     expect(Math.min(...numbers)).toBe(100)
     expect(Math.max(...numbers)).toBe(924)
   })
@@ -183,7 +190,8 @@ describe('the macOS 26 layered icon', () => {
   const srgb = (hex: string): string => `extended-srgb:${[1, 3, 5].map(at => (parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(5)).join(',')},1.00000`
 
   it('takes the field from the document: the light and dark gradients, top left to bottom right', () => {
-    const [light, dark] = document['fill-specializations']
+    const light = present(document['fill-specializations'][0])
+    const dark = present(document['fill-specializations'][1])
     expect(light.appearance).toBeUndefined()
     expect(light.value['linear-gradient']).toEqual([srgb('#c0477a'), srgb('#8e2d55')])
     expect(dark.appearance).toBe('dark')
@@ -194,10 +202,10 @@ describe('the macOS 26 layered icon', () => {
   })
 
   it('keeps the envelope on its own layer, white in light and #eb84bb in dark, with no field in the layer', () => {
-    const [group] = document.groups
+    const group = present(document.groups[0])
     expect(group.layers.map(layer => layer['image-name'])).toEqual(['envelope-light.png', 'envelope-dark.png'])
-    expect(group.layers[0]['hidden-specializations']).toEqual([{ value: false }, { appearance: 'dark', value: true }])
-    expect(group.layers[1]['hidden-specializations']).toEqual([{ value: true }, { appearance: 'dark', value: false }])
+    expect(present(group.layers[0])['hidden-specializations']).toEqual([{ value: false }, { appearance: 'dark', value: true }])
+    expect(present(group.layers[1])['hidden-specializations']).toEqual([{ value: true }, { appearance: 'dark', value: false }])
     expect(group.translucency.enabled).toBe(false)
     expect(document['supported-platforms']).toEqual({ squares: ['macOS'] })
     const png = (name: string): Buffer => readFileSync(join(root, 'assets', 'AppIcon.icon', 'Assets', name))

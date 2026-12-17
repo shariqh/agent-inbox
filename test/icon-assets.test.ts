@@ -114,13 +114,13 @@ describe('the envelope icon geometry', () => {
   const light = read('assets', 'icon.svg')
   const dark = read('assets', 'icon-dark.svg')
 
-  it('is a plain envelope, no letters, centred at 52% of the tile with 7% round strokes', () => {
+  it('is a plain envelope, no letters, centred at 72% of the tile with 7% round strokes', () => {
     for (const name of ['icon.svg', 'icon-dark.svg', 'icon-platform.svg', 'icon-mark.svg']) {
       const text = read('assets', name)
       expect(text, name).not.toMatch(/<text|monogram|filter="url\(#letterShadow\)"/)
     }
     const envelope = envelopeOf(light)
-    expect(envelope.width / 1024).toBeCloseTo(0.52, 3)
+    expect(envelope.width / 1024).toBeCloseTo(0.72, 3)
     expect(envelope.stroke / 1024).toBeCloseTo(0.07, 3)
     expect(envelope.caps).toBe('round')
     expect(envelope.joins).toBe('round')
@@ -143,7 +143,7 @@ describe('the envelope icon geometry', () => {
     expect(envelopeOf(dark).stroke).toBe(envelopeOf(light).stroke)
   })
 
-  it('uses 9% strokes at 16 and 32 px and keeps the envelope 52% wide', () => {
+  it('uses 9% strokes at 16 and 32 px and keeps the envelope 72% wide', () => {
     const generated = scratchDir('agent-inbox-icon-draw-')
     execFileSync(process.execPath, [join(root, 'scripts', 'draw-icon.mjs'), generated])
     for (const name of ['web-small.svg', 'platform-small.svg']) {
@@ -151,7 +151,7 @@ describe('the envelope icon geometry', () => {
       const envelope = envelopeOf(small)
       const tile = name === 'web-small.svg' ? 1024 : 824
       expect(envelope.stroke / tile, name).toBeCloseTo(0.09, 3)
-      expect(envelope.width / tile, name).toBeCloseTo(0.52, 3)
+      expect(envelope.width / tile, name).toBeCloseTo(0.72, 3)
     }
   })
 

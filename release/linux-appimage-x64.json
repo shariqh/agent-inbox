@@ -31,7 +31,7 @@
   },
   "icon": {
     "path": "assets/icon-1024.png",
-    "sha256": "b8bfd1fca68f6711a4f774c22f608fa656e095f66c5483cd05b1b1d15f1324e9"
+    "sha256": "c83098b7a971d64fd9356ad12c2845ce80dd662dd0bde13b346918232c590aa8"
   },
   "desktop": {
     "type": "Application",

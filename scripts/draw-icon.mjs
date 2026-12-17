@@ -5,7 +5,7 @@
 //   node scripts/draw-icon.mjs <output folder>
 //
 // The mark: a plain envelope (body and flap, no letters) drawn as a stroke, centred on the tile.
-//   - its outer width is 52% of the tile width, the stroke counts inside that width
+//   - its outer width is 72% of the tile width, the stroke counts inside that width
 //   - the stroke is 7% of the tile width, round caps and round joins; 9% at 16 and 32 px
 // The field behind it: a gradient from top left to bottom right, #c0477a to #8e2d55 (dark tile #2A2A2A to
 // #111111 with a #eb84bb envelope). The light envelope is white.
@@ -25,8 +25,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const CANVAS = 1024
-const WIDTH_RATIO = 0.52
-const HEIGHT_RATIO = 0.364 // outer height of the envelope, 0.7 of its outer width
+const WIDTH_RATIO = 0.72
+const HEIGHT_RATIO = 0.504 // outer height of the envelope, 0.7 of its outer width
 const STROKE_RATIO = 0.07
 const SMALL_STROKE_RATIO = 0.09
 const CORNER_RATIO = 0.045 // body corner radius, centre line, as a share of the tile width

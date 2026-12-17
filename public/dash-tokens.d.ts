@@ -46,8 +46,9 @@ export function toolMode(tool: Tool | string, mode: Mode | string, timeline: Tim
 type FigureInput = { mode: Mode | string; timeline: Timeline | null | undefined; project: string; tools: Map<Tool | string, number> | undefined; fromMs?: number; toMs?: number; block?: boolean }
 export function figuresFor(input: FigureInput): Map<Tool, Figure>
 export function figureFor(input: FigureInput): Figure
-export function toolFigures(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined }): Map<Tool, Figure>
-export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined }): { figure: Figure | null; uncounted: number }
+/** `include`: which projects without time the figures may count (the card's lens); every project when left out. */
+export function toolFigures(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): Map<Tool, Figure>
+export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): { figure: Figure | null; uncounted: number }
 export function sumText(figure: Figure | null | undefined): string
 export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string; figures?: Map<Tool | string, Figure> }): Array<{ name: string; rest: string }>
 export function laneTail(workMs: number, figure: Figure | null | undefined): string

@@ -3961,11 +3961,15 @@ function renderDashRibbon(panel, model) {
   const { timeline, failed: readFailed } = dashUsage.view(RANGE_KEYS.get(dashboardRangeMs))
   const mode = tokenMode({ owner: ownerPage(), on: countTokensOn(localStorage), timeline, failed: readFailed })
   dashTokens = { mode, timeline, byProject: times.byProject }
-  const { figure, uncounted } = totalFigure(dashTokens)
+  // the total and the tools line count every chat in the range, with agent time or without, under the card's lens: a
+  // project lens keeps its project, closed projects stay out, and an agent lens keeps the projects that agent has time in
+  const closed = dashboardClosedSet()
+  const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
+  const { figure, uncounted } = totalFigure({ ...dashTokens, include })
   setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure))
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
   // each tool's own figure on its line; the sum above adds them
-  const figures = toolFigures(dashTokens)
+  const figures = toolFigures({ ...dashTokens, include })
   renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures }), mode === 'off')
   setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
   setText(panel.querySelector('.dash-ribbon-from'), from)

@@ -216,9 +216,22 @@ describe('public/dash-tokens.js (#693)', () => {
       ['orchard', { tools: tools([['claude-code', H]]), chats: 1 }],
     ])
 
-    it('sums only the projects with Claude Code time, and their uncounted chats', () => {
-      expect(totalFigure({ mode: 'ready', timeline, byProject })).toEqual({ figure: tokens(1100, 10), uncounted: 3 })
-      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', byProject.get('garden')!]]) })).toEqual({ figure: tokens(100, 10), uncounted: 1 })
+    // under an agent lens (`include` lets no other project in) the total keeps to the projects with time, as release 1 did
+    const lens = () => false
+
+    it('sums every project of the reply, with Claude Code time or without, and their uncounted chats', () => {
+      // kitchen has only Copilot time and orchard's Claude Code tokens have a lane: each counted once
+      expect(totalFigure({ mode: 'ready', timeline, byProject })).toEqual({ figure: tokens(1105, 15), uncounted: 3 })
+      // garden alone has a lane, and kitchen's and orchard's chats are in the total all the same
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', byProject.get('garden')!]]) })).toEqual({ figure: tokens(1105, 15), uncounted: 3 })
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map() })).toEqual({ figure: tokens(1105, 15), uncounted: 3 })
+      // the lens decides which projects without time come in
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map(), include: (p: string) => p === 'kitchen' })).toEqual({ figure: tokens(5, 5), uncounted: 0 })
+    })
+
+    it('sums only the projects with Claude Code time, and their uncounted chats, under an agent lens', () => {
+      expect(totalFigure({ mode: 'ready', timeline, byProject, include: lens })).toEqual({ figure: tokens(1100, 10), uncounted: 3 })
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', byProject.get('garden')!]]), include: lens })).toEqual({ figure: tokens(100, 10), uncounted: 1 })
     })
 
     it('says not counted when the projects in view have no counted tokens and chats that could not be counted', () => {
@@ -226,20 +239,22 @@ describe('public/dash-tokens.js (#693)', () => {
         timeline: { startMs: 0, bucketMs: 10, total: { in: 0, out: 0 }, chats: 1, counting: false, uncounted: 1, projects: { garden: { in: [5, 0], out: [0, 0], uncounted: 0 }, orchard: { in: [0, 0], out: [0, 0], uncounted: 1 } } },
       })
       const only = new Map([['orchard', byProject.get('orchard')!]])
-      expect(totalFigure({ mode: 'ready', timeline: bad, byProject: only })).toEqual({ figure: { kind: 'uncounted' }, uncounted: 1 })
+      expect(totalFigure({ mode: 'ready', timeline: bad, byProject: only, include: lens })).toEqual({ figure: { kind: 'uncounted' }, uncounted: 1 })
+      // with every project in, garden's 5 are counted beside orchard's chat that was not
+      expect(totalFigure({ mode: 'ready', timeline: bad, byProject: only })).toEqual({ figure: tokens(5, 0), uncounted: 1 })
       expect(toolsLine({ byTool: tools([['claude-code', H]]), figure: { kind: 'uncounted' }, uncounted: 1, mode: 'ready' })[0]!.rest).toBe('1h · not counted')
     })
 
     it('has no figure without such a project, and follows the mode otherwise', () => {
       // release 2: a Copilot project (kitchen) has a figure when the reply has a Copilot part, and none without one
-      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) })).toEqual({ figure: null, uncounted: 0 })
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['kitchen', byProject.get('kitchen')!]]), include: lens })).toEqual({ figure: null, uncounted: 0 })
       const withParts = { ...timeline!, parts: { copilot: { ...timeline!, projects: new Map(), chats: 0, uncounted: 0 }, opencode: null } }
-      expect(totalFigure({ mode: 'ready', timeline: withParts, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) })).toEqual({ figure: { kind: 'none' }, uncounted: 0 })
+      expect(totalFigure({ mode: 'ready', timeline: withParts, byProject: new Map([['kitchen', byProject.get('kitchen')!]]), include: lens })).toEqual({ figure: { kind: 'none' }, uncounted: 0 })
       expect(totalFigure({ mode: 'counting', timeline: null, byProject }).figure).toEqual({ kind: 'counting' })
       expect(totalFigure({ mode: 'uncounted', timeline: null, byProject }).figure).toEqual({ kind: 'uncounted' })
       expect(totalFigure({ mode: 'off', timeline: null, byProject }).figure).toEqual({ kind: 'off' })
       expect(totalFigure({ mode: 'hidden', timeline: null, byProject }).figure).toEqual({ kind: 'hidden' })
-      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]]), }).figure).toEqual(tokens(100, 10))
+      expect(totalFigure({ mode: 'ready', timeline, byProject: new Map([['garden', { tools: tools([['claude-code', H]]), chats: 1 }]]), include: lens }).figure).toEqual(tokens(100, 10))
       const empty = readTimelineBody({ timeline: { startMs: 0, bucketMs: 10, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, projects: {} } })
       expect(totalFigure({ mode: 'ready', timeline: empty, byProject }).figure).toEqual({ kind: 'none' })
     })
@@ -432,8 +447,72 @@ describe('public/dash-tokens.js (#693)', () => {
       expect(figures).toEqual(new Map([['claude-code', tokens(15, 1)], ['copilot', tokens(350, 35)], ['opencode', tokens(100, 10)]]))
       expect(totalFigure({ mode: 'ready', timeline: t, byProject })).toEqual({ figure: tokens(465, 46), uncounted: 0 })
       expect(totalFigure({ mode: 'counting', timeline: t, byProject }).figure).toEqual({ kind: 'counting' })
-      expect(totalFigure({ mode: 'counting', timeline: t, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) }).figure).toEqual(tokens(50, 5))
+      // under an agent lens, only the projects with time count: kitchen's Copilot chat while Claude Code calculates
+      const lens = () => false
+      expect(totalFigure({ mode: 'counting', timeline: t, byProject: new Map([['kitchen', byProject.get('kitchen')!]]), include: lens }).figure).toEqual(tokens(50, 5))
+      // with every project in, garden's Claude Code tokens are in the total too, so it says calculating while they are
+      expect(totalFigure({ mode: 'counting', timeline: t, byProject: new Map([['kitchen', byProject.get('kitchen')!]]) }).figure).toEqual({ kind: 'counting' })
       expect(toolFigures({ mode: 'off', timeline: t, byProject })).toEqual(new Map([['claude-code', { kind: 'off' }], ['copilot', { kind: 'off' }], ['opencode', { kind: 'off' }]]))
+    })
+
+    // the owner's week: Copilot's chats are review runs in throwaway folders and OpenCode's one chat is in a folder no
+    // agent session names, so neither has agent time; Claude Code has a lane (garden) and a project with no lane (orchard)
+    describe('every chat in the range, with agent time or without', () => {
+      const week = readTimelineBody(reply({
+        projects: { garden: { in: [1, 2, 4, 8], out: [0, 0, 0, 1], uncounted: 0 }, orchard: { in: [0, 100, 0, 0], out: [0, 10, 0, 0], uncounted: 1 } },
+        copilot: part({ 'ai-code-review-1-1': { in: [0, 0, 90_000, 0], out: [0, 0, 1_000, 0], uncounted: 0 }, 'ai-code-review-2-1': { in: [0, 0, 0, 97_047], out: [0, 0, 0, 2_000], uncounted: 0 } }),
+        opencode: part({ kitchen: { in: [0, 11_800_000, 0, 0], out: [0, 40_000, 0, 0], uncounted: 0 } }),
+      }))!
+      const byProject = new Map([['garden', { tools: tools([['claude-code', 2 * H]]), chats: 2 }]])
+      const byTool = tools([['claude-code', 2 * H]])
+
+      it('adds every project of each tool to the total, each once: the sum is the parts', () => {
+        const figures = toolFigures({ mode: 'ready', timeline: week, byProject })
+        expect(figures).toEqual(new Map([
+          ['claude-code', tokens(115, 11)],
+          ['copilot', tokens(187_047, 3_000)],
+          ['opencode', tokens(11_800_000, 40_000)],
+        ]))
+        const total = totalFigure({ mode: 'ready', timeline: week, byProject })
+        expect(total).toEqual({ figure: tokens(115 + 187_047 + 11_800_000, 11 + 3_000 + 40_000), uncounted: 1 })
+        const parts = [...figures.values()] as Array<{ in: number; out: number }>
+        expect(total.figure).toEqual(tokens(parts.reduce((n, f) => n + f.in, 0), parts.reduce((n, f) => n + f.out, 0)))
+        // a project with time and tokens in the reply is counted once, not once for its lane and once for the reply
+        const both = new Map([...byProject, ['orchard', { tools: tools([['claude-code', H]]), chats: 1 }]])
+        expect(totalFigure({ mode: 'ready', timeline: week, byProject: both })).toEqual(total)
+      })
+
+      it('puts a tool with tokens and no agent time on the tools line with its tokens only', () => {
+        const figures = toolFigures({ mode: 'ready', timeline: week, byProject })
+        const { figure, uncounted } = totalFigure({ mode: 'ready', timeline: week, byProject })
+        expect(sumText(figure)).toBe(' of agent time · 12M tokens')
+        expect(toolsLine({ byTool, figure: figures.get('claude-code')!, uncounted, mode: 'ready', figures })).toEqual([
+          { name: 'Claude Code', rest: '2h · 126 tokens · 1 chat not counted' },
+          { name: 'Copilot', rest: '190k tokens' },
+          { name: 'OpenCode', rest: '11M tokens' },
+        ])
+      })
+
+      it('says calculating or not counted for such a tool, and leaves it out while tokens are off or hidden', () => {
+        const line = (timeline: typeof week, mode = 'ready') => {
+          const figures = toolFigures({ mode, timeline, byProject })
+          return toolsLine({ byTool, figure: figures.get('claude-code') ?? null, uncounted: 0, mode, figures }).map((l) => `${l.name} ${l.rest}`)
+        }
+        const counting = readTimelineBody(reply({ copilot: part({ 'ai-code-review-1-1': { in: [0, 0, 5, 0], out: [0, 0, 1, 0], uncounted: 0 } }, { counting: true }) }))!
+        expect(line(counting)).toEqual(['Claude Code 2h · 16 tokens', 'Copilot calculating…'])
+        const bad = readTimelineBody(reply({ opencode: part({ kitchen: { in: [0, 0, 0, 0], out: [0, 0, 0, 0], uncounted: 1 } }, { chats: 0, uncounted: 1 }) }))!
+        expect(line(bad)).toEqual(['Claude Code 2h · 16 tokens', 'OpenCode not counted'])
+        expect(line(week, 'off')).toEqual(['Claude Code 2h'])
+        expect(line(week, 'hidden')).toEqual(['Claude Code 2h'])
+        // a part whose projects hold nothing in the range puts no tool on the line
+        const quiet = readTimelineBody(reply({ copilot: part({ 'ai-code-review-1-1': { in: [0, 0, 0, 0], out: [0, 0, 0, 0], uncounted: 0 } }) }))!
+        expect(line(quiet)).toEqual(['Claude Code 2h · 16 tokens'])
+      })
+
+      it('leaves the lanes as they were: a lane counts only the tools with time in it', () => {
+        expect(figureFor({ mode: 'ready', timeline: week, project: 'garden', tools: byProject.get('garden')!.tools })).toEqual(tokens(15, 1))
+        expect([...figuresFor({ mode: 'ready', timeline: week, project: 'garden', tools: byProject.get('garden')!.tools }).keys()]).toEqual(['claude-code'])
+      })
     })
   })
 

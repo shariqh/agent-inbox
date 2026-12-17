@@ -734,7 +734,8 @@ function createHubView(options) {
     })
     // opaque before it is added: until its page paints, this Mac's page must not show through
     try {
-      view.setBackgroundColor(String(options.backgroundColor?.() ?? '#ffffff'))
+      const background = options.backgroundColor?.()
+      if (background) view.setBackgroundColor(String(background))
     } catch {
       // the default background
     }

@@ -1,54 +1,59 @@
+/* The Bundle suite's look. design/look-tokens.json is the source: test/look-tokens.test.ts
+   fails when this file and the JSON disagree on any colour, corner, spacing, type or motion value.
+   The --app-* names are this app's own; the JSON says which role drives which name. */
 :root {
   color-scheme: light;
   --gap: 16px;
-  /* Type and spacing tokens (DESIGN.md Typography). The Dashboard uses them
-     first; new CSS takes a token, never a literal size. */
+  /* Type: one scale on the system font, nothing under 11px. */
+  --fs-tag: 11px;
   --fs-meta: 12px;
   --fs-body: 13px;
   --fs-lead: 15px;
   --fs-title: 17px;
+  --fs-page: 22px;
   --fs-lane: 28px;
+  /* Spacing: a 4-pt scale. Layout sizes below are not spacing steps. */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 28px;
-  --sp-7: 56px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  /* Corners: 8 controls, 12 cards, 16 windows and sheets, pills for tags. */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-window: 16px;
+  --radius-pill: 999px;
   --lane-gap: 56px;
-  --brand-ink-900: #211013;
-  --brand-ink-700: #391b20;
-  --brand-envelope: #5b3036;
-  --brand-flap: #6d3b43;
-  --brand-coral-600: #d76298;
-  --brand-coral-400: #eb84bb;
-  --brand-coral-200: #f6a6d1;
-  --app-bg: #edf0f2;
-  --app-elevated: #f7f8f9;
+  --app-bg: #efefef;
+  --app-elevated: #f6f6f6;
   --app-surface: #ffffff;
-  --app-soft: #f1f3f4;
-  --app-border: #d8dde2;
-  --app-border-strong: #7b858f;
-  --app-text: #15191d;
-  --app-muted: #4f5861;
-  --app-text-soft: #5f6a74;
+  --app-soft: #f6f6f6;
+  --app-border: #dddddd;
+  --app-border-strong: #676767;
+  --app-outline: #a5a5a5;
+  --app-text: #1b1b1b;
+  --app-muted: #525252;
+  --app-text-soft: #676767;
   --app-accent: #a63864;
-  --app-accent-hover: #8e2f55;
-  --app-accent-soft: rgba(166, 56, 100, .10);
-  --app-attention: #a63864;
-  --app-agent: #087f72;
-  --app-plan: #8c6f00;
-  --app-outcome: #1f743c;
-  --app-success: #1f743c;
-  --app-danger: #b93643;
-  --app-warning: #8c6f00;
-  --app-link: #87345f;
-  --app-focus: #87345f;
-  --app-action-secondary: #87345f;
-  --app-on-accent: #ffffff;
-  --app-code-border: #7c8791;
-  --app-code-error: #b93643;
-  --app-shadow: 0 1px 2px rgba(15, 23, 31, .12);
+  --app-accent-soft: color-mix(in srgb, var(--app-accent) 10%, transparent);
+  --app-attention: var(--app-accent);
+  --app-link: var(--app-accent);
+  --app-focus: var(--app-accent);
+  --app-action-secondary: var(--app-accent);
+  --app-agent: #07766a;
+  --app-success: #2a7230;
+  --app-outcome: var(--app-success);
+  --app-warning: #8a5300;
+  --app-plan: var(--app-warning);
+  --app-danger: #b3261e;
+  --app-on-primary: #ffffff;
+  --app-code-border: var(--app-border-strong);
+  --app-shade: #000000;
+  --app-scrim: color-mix(in srgb, var(--app-shade) 32%, transparent);
+  --app-shadow: 0 1px 2px color-mix(in srgb, var(--app-shade) 12%, transparent);
+  --app-shadow-popover: 0 12px 30px color-mix(in srgb, var(--app-shade) 14%, transparent);
+  --app-shadow-overlay: 0 24px 70px color-mix(in srgb, var(--app-shade) 30%, transparent);
   --sidebar-width: 220px;
   --inspector-width: 640px;
   /* Motion tokens (#302, proposal §10). Every transition takes its duration
@@ -65,32 +70,27 @@
 .tab-count { color: var(--app-text); }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --app-bg: #090b0d;
-  --app-elevated: #101214;
-  --app-surface: #15181b;
-  --app-soft: #1a1e22;
-  --app-border: #2b3036;
-  --app-border-strong: #68737e;
-  --app-text: #f4f6f8;
-  --app-muted: #b2b8bf;
-  --app-text-soft: #8f99a3;
+  --app-bg: #181818;
+  --app-elevated: #202020;
+  --app-surface: #282828;
+  --app-soft: #202020;
+  --app-border: #383838;
+  --app-border-strong: #989898;
+  --app-outline: #888888;
+  --app-text: #f1f1f1;
+  --app-muted: #b4b4b4;
+  --app-text-soft: #989898;
   --app-accent: #eb84bb;
-  --app-accent-hover: #f6a6d1;
-  --app-accent-soft: rgba(235, 132, 187, .16);
-  --app-attention: #eb84bb;
+  --app-accent-soft: color-mix(in srgb, var(--app-accent) 16%, transparent);
   --app-agent: #38d6c0;
-  --app-plan: #e7c54b;
-  --app-outcome: #77d995;
-  --app-success: #77d995;
-  --app-danger: #ff6b76;
-  --app-warning: #e7c54b;
-  --app-link: #f0a1c7;
-  --app-focus: #f0a1c7;
-  --app-action-secondary: #f0a1c7;
-  --app-on-accent: #30181d;
-  --app-code-border: #69737d;
-  --app-code-error: #ff8b94;
-  --app-shadow: 0 1px 2px rgba(0, 0, 0, .36);
+  --app-success: #7bc67e;
+  --app-warning: #f0b44c;
+  --app-danger: #ff8a7a;
+  --app-on-primary: #181818;
+  --app-scrim: color-mix(in srgb, var(--app-shade) 56%, transparent);
+  --app-shadow: 0 1px 2px color-mix(in srgb, var(--app-shade) 36%, transparent);
+  --app-shadow-popover: 0 12px 30px color-mix(in srgb, var(--app-shade) 40%, transparent);
+  --app-shadow-overlay: 0 24px 70px color-mix(in srgb, var(--app-shade) 56%, transparent);
 }
 * { box-sizing: border-box; }
 body { font: 14px/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 48px; max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
@@ -133,7 +133,7 @@ header { flex-wrap: wrap; }
 .launch-action, .msg-interrupt, .launch-dialog button {
   padding: 2px 8px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-soft); color: var(--app-text); font: inherit; font-size: 12px; cursor: pointer;
 }
-.launch-action.primary, .launch-dialog button.primary { border-color: var(--app-accent); background: var(--app-accent); color: #fff; }
+.launch-action.primary, .launch-dialog button.primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 .launch-action:disabled, .msg-interrupt:disabled, .launch-dialog button:disabled { cursor: default; opacity: .55; }
 .launch-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; overscroll-behavior: contain; padding: 16px 18px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-surface); color: var(--app-text); }
 .launch-dialog h2 { margin: 0 0 10px; font-size: 16px; }
@@ -168,8 +168,8 @@ header { flex-wrap: wrap; }
 /* #197: the build a session runs is quiet metadata; an older one is a gentle note, never an alarm */
 #lightbox { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; }
 #lightbox[hidden] { display: none; } /* our display:flex would otherwise beat the UA's [hidden] rule */
-.lb-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--app-text) 25%, transparent); backdrop-filter: blur(2px); }
-.lb-panel { position: relative; background: var(--app-surface); border: 1px solid color-mix(in srgb, var(--app-link) 35%, var(--app-text) 16%); border-radius: 12px; width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 18px 22px 14px; box-shadow: 0 24px 70px color-mix(in srgb, var(--app-text) 30%, transparent); }
+.lb-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.lb-panel { position: relative; background: var(--app-surface); border: 1px solid color-mix(in srgb, var(--app-link) 35%, var(--app-text) 16%); border-radius: 12px; width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: 18px 22px 14px; box-shadow: var(--app-shadow-overlay); }
 .lb-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .lb-run { display: flex; flex-direction: column; }
 .lb-kicker { color: var(--app-link); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
@@ -179,13 +179,13 @@ header { flex-wrap: wrap; }
 .lb-close:hover { opacity: 1; }
 .lb-progress { height: 6px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-text) 9%, transparent); }
 .lb-progress-fill { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--app-accent); transform: scaleX(0); transform-origin: left center; transition: transform var(--motion-moderate) var(--motion-ease-out); }
-.lb-mix { margin: 8px 1px 12px; color: color-mix(in srgb, var(--app-text) 55%, transparent); font-size: 11.5px; }
+.lb-mix { margin: 8px 1px 12px; color: var(--app-text-soft); font-size: 11.5px; }
 .lb-card { overflow-y: auto; padding: 2px 1px; }
 .lb-card details.item { margin-bottom: 0; }
 .lb-row-card .lb-context { opacity: .7; border: 1px solid color-mix(in srgb, var(--app-text) 15%, transparent); border-radius: 7px; padding: 8px 10px; margin-top: 6px; }
 .lb-row-card .reply-row { margin-top: 12px; }
 .lb-clear { text-align: center; padding: 32px 0; font-size: 15px; color: color-mix(in srgb, var(--app-success) 80%, var(--app-text)); }
-.lb-shortcuts { margin-top: 10px; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); color: color-mix(in srgb, var(--app-text) 45%, transparent); font-size: 10.5px; text-align: center; }
+.lb-shortcuts { margin-top: 10px; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); color: var(--app-text-soft); font-size: 10.5px; text-align: center; }
 .lb-shortcuts kbd { padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: 5px; background: color-mix(in srgb, var(--app-text) 5%, transparent); font: inherit; }
 .lb-nav { display: flex; justify-content: space-between; margin-top: 9px; }
 .lb-nav button { font-size: 12px; padding: 4px 14px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--app-text) 25%, transparent); background: transparent; cursor: pointer; }
@@ -196,12 +196,12 @@ header { flex-wrap: wrap; }
 .lb-panel .opt-detail { padding: 0 2px; }
 #relaybox { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; }
 #relaybox[hidden] { display: none; }
-.relay-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--app-text) 23%, transparent); backdrop-filter: blur(2px); }
-.relay-panel { position: relative; width: min(1120px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: 18px 20px 14px; border: 1px solid color-mix(in srgb, var(--app-text) 20%, transparent); border-radius: 12px; background: var(--app-surface); box-shadow: 0 24px 70px color-mix(in srgb, var(--app-text) 30%, transparent); }
+.relay-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.relay-panel { position: relative; width: min(1120px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: 18px 20px 14px; border: 1px solid color-mix(in srgb, var(--app-text) 20%, transparent); border-radius: 12px; background: var(--app-surface); box-shadow: var(--app-shadow-overlay); }
 .relay-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .relay-head h2 { margin: 2px 0 0; font-size: 18px; letter-spacing: -.02em; }
 .relay-kicker { color: var(--app-link); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
-.relay-summary { margin-left: auto; color: color-mix(in srgb, var(--app-text) 55%, transparent); font-size: 11.5px; }
+.relay-summary { margin-left: auto; color: var(--app-text-soft); font-size: 11.5px; }
 .relay-close { border: none; background: transparent; color: inherit; cursor: pointer; font-size: 15px; opacity: .55; }
 .relay-close:hover { opacity: 1; }
 .relay-lanes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -213,41 +213,41 @@ header { flex-wrap: wrap; }
 .relay-dot.agent { background: var(--app-agent); }
 .relay-dot.outcome { background: var(--app-success); }
 .relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
-.relay-card { margin-bottom: 9px; padding: 12px; border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--app-text) 4%, var(--app-surface)); box-shadow: 0 7px 18px color-mix(in srgb, var(--app-text) 8%, transparent); }
+.relay-card { margin-bottom: 9px; padding: 12px; border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--app-text) 4%, var(--app-surface)); box-shadow: var(--app-shadow); }
 .relay-card.overdue { border-color: color-mix(in srgb, var(--app-warning) 42%, transparent); }
 .relay-card.relay-outcome { border-color: color-mix(in srgb, var(--app-success) 25%, transparent); opacity: .86; }
-.relay-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: color-mix(in srgb, var(--app-text) 50%, transparent); font-size: 10px; }
+.relay-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--app-text-soft); font-size: 10px; }
 .relay-owner { padding: 1px 6px; border-radius: 999px; color: var(--app-link); background: color-mix(in srgb, var(--app-link) 9%, transparent); }
 .relay-card h3 { margin: 0 0 4px; font-size: 13.5px; }
-.relay-summary-text { color: color-mix(in srgb, var(--app-text) 65%, transparent); font-size: 11.5px; }
+.relay-summary-text { color: var(--app-muted); font-size: 11.5px; }
 .relay-result { margin-top: 7px; padding: 6px 8px; border-radius: 7px; color: color-mix(in srgb, var(--app-success) 75%, var(--app-text)); background: color-mix(in srgb, var(--app-success) 8%, transparent); font-size: 11.5px; }
 .relay-state { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
 .relay-baton { width: 17px; height: 5px; border-radius: 999px; background: var(--app-link); }
-.relay-chip { font-size: 10.5px; color: color-mix(in srgb, var(--app-text) 60%, transparent); }
+.relay-chip { font-size: 10.5px; color: var(--app-muted); }
 .relay-chip.warm, .relay-chip.hot { color: color-mix(in srgb, var(--app-warning) 80%, var(--app-text)); }
 .relay-chip.outcome { color: color-mix(in srgb, var(--app-success) 80%, var(--app-text)); }
 .relay-open { width: 100%; margin-top: 9px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: 7px; color: inherit; background: transparent; cursor: pointer; font-size: 11.5px; }
 .relay-open:hover { border-color: var(--app-link); color: var(--app-link); }
-.relay-empty { display: grid; place-items: center; min-height: 90px; border: 1px dashed color-mix(in srgb, var(--app-text) 13%, transparent); border-radius: 9px; color: color-mix(in srgb, var(--app-text) 35%, transparent); font-size: 11px; }
-.relay-foot { padding-top: 10px; color: color-mix(in srgb, var(--app-text) 45%, transparent); font-size: 10.5px; text-align: center; }
+.relay-empty { display: grid; place-items: center; min-height: 90px; border: 1px dashed color-mix(in srgb, var(--app-text) 13%, transparent); border-radius: 9px; color: var(--app-text-soft); font-size: 11px; }
+.relay-foot { padding-top: 10px; color: var(--app-text-soft); font-size: 10.5px; text-align: center; }
 #missionbox { position: fixed; inset: 0; z-index: 96; display: flex; align-items: center; justify-content: center; }
 #missionbox[hidden] { display: none; }
-.mission-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--app-text) 23%, transparent); backdrop-filter: blur(2px); }
-.mission-panel { position: relative; width: min(1060px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: 18px 20px 14px; border: 1px solid color-mix(in srgb, var(--app-link) 25%, var(--app-text) 16%); border-radius: 12px; background: var(--app-surface); box-shadow: 0 24px 70px color-mix(in srgb, var(--app-text) 30%, transparent); }
+.mission-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.mission-panel { position: relative; width: min(1060px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: 18px 20px 14px; border: 1px solid color-mix(in srgb, var(--app-link) 25%, var(--app-text) 16%); border-radius: 12px; background: var(--app-surface); box-shadow: var(--app-shadow-overlay); }
 .mission-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
 .mission-head h2 { margin: 1px 0 0; font-size: 18px; letter-spacing: -.02em; }
 .mission-kicker { color: var(--app-link); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
-.mission-subtitle { margin: 3px 0 0; color: color-mix(in srgb, var(--app-text) 50%, transparent); font-size: 11.5px; }
+.mission-subtitle { margin: 3px 0 0; color: var(--app-text-soft); font-size: 11.5px; }
 .mission-close { margin-left: auto; border: none; background: transparent; color: inherit; cursor: pointer; font-size: 15px; opacity: .55; }
 .mission-close:hover { opacity: 1; }
 .mission-graph { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 38px; overflow: hidden; padding: 10px; border: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); border-radius: 10px; background: var(--app-elevated); }
 .mission-root-column { position: relative; display: flex; align-items: center; }
 .mission-root-column::after { content: ''; position: absolute; top: 12%; right: -20px; bottom: 12%; width: 2px; background: color-mix(in srgb, var(--app-link) 25%, transparent); }
-.mission-root-card { width: 100%; padding: 15px; border: 1px solid color-mix(in srgb, var(--app-link) 38%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--app-link) 7%, var(--app-surface)); cursor: pointer; box-shadow: 0 10px 26px color-mix(in srgb, var(--app-text) 10%, transparent); }
+.mission-root-card { width: 100%; padding: 15px; border: 1px solid color-mix(in srgb, var(--app-link) 38%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--app-link) 7%, var(--app-surface)); cursor: pointer; box-shadow: var(--app-shadow); }
 .mission-root-card:hover { border-color: var(--app-link); }
 .mission-root-project { display: block; color: var(--app-link); font-size: 9.5px; text-transform: uppercase; letter-spacing: .09em; }
 .mission-root-title { display: block; margin: 5px 0; font-size: 15px; }
-.mission-root-progress { color: color-mix(in srgb, var(--app-text) 55%, transparent); font-size: 11px; }
+.mission-root-progress { color: var(--app-text-soft); font-size: 11px; }
 .mission-paths { min-width: 0; overflow-y: auto; padding: 4px 4px 4px 0; }
 .mission-path { position: relative; display: grid; grid-template-columns: minmax(220px, 1fr) 28px minmax(190px, .9fr); align-items: center; gap: 7px; margin: 8px 0; }
 .mission-path::before { content: ''; position: absolute; left: -20px; width: 20px; height: 2px; background: color-mix(in srgb, var(--app-link) 25%, transparent); }
@@ -257,44 +257,44 @@ header { flex-wrap: wrap; }
 .mission-node.mission-done { border-color: color-mix(in srgb, var(--app-success) 28%, transparent); }
 .mission-node-meta { display: block; margin-bottom: 4px; color: var(--app-link); font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
 .mission-node strong { display: block; font-size: 12.5px; }
-.mission-node-summary { margin-top: 3px; color: color-mix(in srgb, var(--app-text) 60%, transparent); font-size: 10.5px; }
-.mission-node-impact { margin-top: 6px; color: color-mix(in srgb, var(--app-text) 48%, transparent); font-size: 9.5px; }
+.mission-node-summary { margin-top: 3px; color: var(--app-muted); font-size: 10.5px; }
+.mission-node-impact { margin-top: 6px; color: var(--app-text-soft); font-size: 9.5px; }
 .mission-node-impact > span { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: .07em; }
 .mission-node-open { margin-top: 7px; padding: 2px 7px; border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: 6px; color: inherit; background: transparent; cursor: pointer; font: inherit; font-size: 9.5px; }
 .mission-node-open:hover { border-color: var(--app-link); color: var(--app-link); }
 .mission-arrow { color: color-mix(in srgb, var(--app-link) 55%, transparent); text-align: center; font-size: 17px; }
 .mission-result { min-height: 62px; display: flex; flex-direction: column; justify-content: center; padding: 9px 10px; border: 1px dashed color-mix(in srgb, var(--app-text) 17%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--app-text) 2%, transparent); }
-.mission-result span { color: color-mix(in srgb, var(--app-text) 45%, transparent); font-size: 9px; text-transform: uppercase; letter-spacing: .07em; }
+.mission-result span { color: var(--app-text-soft); font-size: 9px; text-transform: uppercase; letter-spacing: .07em; }
 .mission-result .structured-text { margin-top: 3px; font-size: 11.5px; }
 .mission-result.outcome { border-style: solid; border-color: color-mix(in srgb, var(--app-success) 28%, transparent); background: color-mix(in srgb, var(--app-success) 6%, transparent); }
 .mission-result.next { border-color: color-mix(in srgb, var(--app-link) 24%, transparent); }
-.mission-result.empty { color: color-mix(in srgb, var(--app-text) 35%, transparent); font-size: 10.5px; }
-.mission-empty { display: grid; place-items: center; min-height: 140px; color: color-mix(in srgb, var(--app-text) 40%, transparent); }
+.mission-result.empty { color: var(--app-text-soft); font-size: 10.5px; }
+.mission-empty { display: grid; place-items: center; min-height: 140px; color: var(--app-text-soft); }
 /* slice 2 §9.2: dependencies in Plan flow. Waits-on and unblocks are a dashed
    accent; containment is a thin solid rail. They never share a style, and no
    dependency uses the danger colour: a dependency is not the human's blocker. */
 .mission-deps { display: grid; gap: 4px; margin-top: 7px; font-size: 10.5px; cursor: default; }
 .mission-edge-waits { padding: 2px 0 2px 8px; border-left: 2px dashed color-mix(in srgb, var(--app-accent) 60%, transparent); }
 .mission-edge-unblocks { border-left-color: color-mix(in srgb, var(--app-accent) 38%, transparent); }
-.mission-edge-contains { padding: 1px 0 1px 8px; border-left: 1px solid color-mix(in srgb, var(--app-text) 24%, transparent); color: color-mix(in srgb, var(--app-text) 55%, transparent); font-size: 9.5px; }
-.mission-edge-word { margin-right: 4px; color: color-mix(in srgb, var(--app-text) 50%, transparent); font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+.mission-edge-contains { padding: 1px 0 1px 8px; border-left: 1px solid color-mix(in srgb, var(--app-text) 24%, transparent); color: var(--app-text-soft); font-size: 9.5px; }
+.mission-edge-word { margin-right: 4px; color: var(--app-text-soft); font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
 .mission-edge-list { display: inline; margin: 0; padding: 0; list-style: none; }
 .mission-edge-list > li { display: inline; }
-.mission-sep { margin: 0 5px; color: color-mix(in srgb, var(--app-text) 35%, transparent); }
+.mission-sep { margin: 0 5px; color: var(--app-text-soft); }
 .mission-step-link { padding: 0; border: none; background: transparent; color: var(--app-accent); font-family: inherit; font-size: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .mission-step-link:hover { text-decoration-style: solid; }
 .mission-ext { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; vertical-align: middle; }
 .mission-ext .src-tldr { font-size: inherit; }
 /* the step a waits-on/unblocks button moved focus to, visible after a mouse click too */
 .mission-node:focus-within { border-color: var(--app-accent); }
-.mission-circular { color: color-mix(in srgb, var(--app-text) 70%, transparent); font-weight: 600; }
+.mission-circular { color: var(--app-muted); font-weight: 600; }
 .mission-outside { margin: 12px 0 4px; padding: 6px 10px; border: 1px dashed color-mix(in srgb, var(--app-text) 17%, transparent); border-radius: 9px; font-size: 11px; }
-.mission-outside > summary { color: color-mix(in srgb, var(--app-text) 60%, transparent); cursor: pointer; }
-.mission-foot { padding-top: 10px; color: color-mix(in srgb, var(--app-text) 45%, transparent); font-size: 10.5px; text-align: center; }
+.mission-outside > summary { color: var(--app-muted); cursor: pointer; }
+.mission-foot { padding-top: 10px; color: var(--app-text-soft); font-size: 10.5px; text-align: center; }
 .mission-detail { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; }
 .mission-detail[hidden] { display: none; }
-.mission-detail-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--app-text) 28%, transparent); backdrop-filter: blur(2px); }
-.mission-detail-panel { position: relative; width: min(680px, 90vw); max-height: 82vh; display: flex; flex-direction: column; padding: 16px 18px 13px; border: 1px solid color-mix(in srgb, var(--app-link) 30%, var(--app-text) 15%); border-radius: 12px; background: var(--app-surface); box-shadow: 0 24px 65px color-mix(in srgb, var(--app-text) 32%, transparent); }
+.mission-detail-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.mission-detail-panel { position: relative; width: min(680px, 90vw); max-height: 82vh; display: flex; flex-direction: column; padding: 16px 18px 13px; border: 1px solid color-mix(in srgb, var(--app-link) 30%, var(--app-text) 15%); border-radius: 12px; background: var(--app-surface); box-shadow: var(--app-shadow-overlay); }
 .mission-detail-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 9px; }
 .mission-detail-meta { color: var(--app-link); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
 .mission-detail-title { margin: 3px 0 0; font-size: 17px; }
@@ -377,7 +377,7 @@ header { flex-wrap: wrap; }
 .agents-mark { color: var(--app-text-soft); text-align: right; }
 .agents-mark[role='img'] { color: var(--app-success); font-weight: 700; }
 .agents-hosts li.outdated, .agents-hosts li.newer { color: color-mix(in srgb, var(--app-warning) 80%, var(--app-text)); }
-.agents-actions .agents-update-btn { padding: 6px 11px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-accent); cursor: pointer; }
+.agents-actions .agents-update-btn { padding: 6px 11px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-primary); cursor: pointer; }
 .secondary-btn { padding: 6px 14px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
 .agents-actions .agents-setup-btn { margin: var(--sp-2) 0; }
 .agents-actions .agents-update-btn:disabled, .agents-actions .agents-setup-btn:disabled { cursor: wait; opacity: .55; }
@@ -391,7 +391,7 @@ header { flex-wrap: wrap; }
 .runtimes-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-success) 7%, transparent); }
 .runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: 7px; background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
-#setup { padding: 16px; border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: 12px; background: var(--app-surface); box-shadow: 0 18px 48px color-mix(in srgb, var(--app-text) 14%, transparent); }
+#setup { padding: 16px; border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: 12px; background: var(--app-surface); box-shadow: var(--app-shadow-overlay); }
 body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating-search { opacity: .32; }
 .meta { font-size: 12px; opacity: .55; }
 .title { font-weight: 600; margin: 2px 0; }
@@ -461,7 +461,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
   color: var(--app-text);
   font-size: 13px;
 }
-.search-box::placeholder { color: color-mix(in srgb, var(--app-text) 45%, transparent); }
+.search-box::placeholder { color: var(--app-text-soft); }
 .search-box:focus { outline: none; border-color: var(--app-focus); }
 
 /* ── shell: top bar · project rail · content tabs ── */
@@ -658,7 +658,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
   white-space: nowrap;
 }
 .structured-code-status[data-state="success"] { color: var(--app-success); }
-.structured-code-status[data-state="error"] { color: var(--app-code-error); }
+.structured-code-status[data-state="error"] { color: var(--app-danger); }
 .structured-code-copy {
   flex: 0 0 auto;
   padding: 2px 9px;
@@ -1209,7 +1209,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   border: 1px solid var(--app-border);
   border-radius: 10px;
   background: var(--app-elevated);
-  box-shadow: 0 14px 38px color-mix(in srgb, var(--app-text) 16%, transparent);
+  box-shadow: var(--app-shadow-popover);
 }
 .search-results[hidden] { display: none; }
 .search-result-group {
@@ -1364,8 +1364,8 @@ body.ask-front .inspector-resizer { display: block; }
 .queue-sort { margin-left: 0; color: var(--app-muted); opacity: 1; }
 .queue-sort select { border-color: var(--app-border); background: var(--app-surface); color: var(--app-text); }
 .relay-btn { margin-left: 0; }
-.triage-btn { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); opacity: 1; }
-.triage-btn:hover { border-color: var(--app-accent-hover); background: var(--app-accent-hover); }
+.triage-btn { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); opacity: 1; }
+.triage-btn:hover { border-color: color-mix(in srgb, var(--app-accent) 82%, var(--app-text)); background: color-mix(in srgb, var(--app-accent) 82%, var(--app-text)); }
 .rows { gap: 8px; }
 .nrow {
   gap: 4px;
@@ -1447,7 +1447,7 @@ body.ask-front .inspector-resizer { display: block; }
 .nrow-card-compose > .row-answer { margin-top: 0; }
 .nrow-card-compose .actions { margin-top: 8px; gap: 6px; }
 .nrow-card-compose .opt-pill { font-weight: 650; background: var(--app-soft); }
-.nrow-card-compose .opt-pill.rec { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+.nrow-card-compose .opt-pill.rec { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 .nrow-card-compose .reply-input { background: var(--app-bg); }
 .nrow-card-close { display: grid; flex: 0 0 auto; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--app-border); border-radius: 7px; background: var(--app-surface); color: var(--app-text); font-size: 20px; cursor: pointer; }
 .nrow-card:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 34%, transparent); outline-offset: 2px; }
@@ -1667,7 +1667,7 @@ a.link-file-action { text-decoration: none; }
 .remote-guest-message { color: var(--app-danger); }
 .remote-project-list { max-width: 720px; }
 .remote-guest-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
-.remote-settings .remote-guest-actions .remote-primary { border-color: var(--app-accent); background: var(--app-accent); color: #fff; }
+.remote-settings .remote-guest-actions .remote-primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 /* Shared project (task 4.2): on the owner's Mac, a guest's name and its agents' switches under its line, and the
    owner's own name under the list; on the friend's, which project joins each shared one */
 .remote-guest-share { flex: 1 0 100%; min-width: 0; padding-left: var(--sp-4); }
@@ -1722,12 +1722,12 @@ a.link-file-action { text-decoration: none; }
 .updates-actions .updates-restart {
   border-color: var(--app-accent);
   background: var(--app-accent);
-  color: var(--app-on-accent);
+  color: var(--app-on-primary);
 }
 .updates-actions .updates-review:not(.updates-secondary):hover,
 .updates-actions .updates-download:hover,
 .updates-actions .updates-install:hover,
-.updates-actions .updates-restart:hover { color: var(--app-on-accent); }
+.updates-actions .updates-restart:hover { color: var(--app-on-primary); }
 .updates-actions .updates-review.updates-secondary {
   border-color: var(--app-border-strong);
   background: var(--app-surface);
@@ -1754,11 +1754,11 @@ a.link-file-action { text-decoration: none; }
   line-height: 1.45;
 }
 button:disabled { cursor: not-allowed; opacity: .5; }
-.lb-backdrop, .relay-backdrop, .mission-backdrop { background: color-mix(in srgb, var(--app-text) 18%, transparent); }
+.lb-backdrop, .relay-backdrop, .mission-backdrop { background: var(--app-scrim); }
 .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel {
   border-color: var(--app-border);
   background: var(--app-surface);
-  box-shadow: 0 18px 48px color-mix(in srgb, var(--app-text) 14%, transparent);
+  box-shadow: var(--app-shadow-overlay);
 }
 .lb-kicker, .relay-kicker, .mission-kicker, .mission-node-meta, .mission-root-project { color: var(--app-accent); }
 .lb-owner, .relay-owner { border-radius: 6px; background: var(--app-accent-soft); color: var(--app-accent); text-transform: none; }
@@ -1888,7 +1888,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   right: 0;
   bottom: 0;
   left: var(--live-from, 0%);
-  background: repeating-linear-gradient(135deg, rgb(255 255 255 / .55) 0 3px, transparent 3px 6px);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--app-surface) 55%, transparent) 0 3px, transparent 3px 6px);
   content: "";
 }
 .dash-ribbon-mark { position: absolute; top: 50%; left: clamp(0.6em, var(--at), calc(100% - 0.6em)); color: var(--app-text-soft); font-size: 10px; line-height: 1; transform: translate(-50%, -50%); }
@@ -1897,7 +1897,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-ribbon-axis { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding-left: 130px; padding-right: calc(var(--dash-tail) + 10px); color: var(--app-text-soft); font-size: 10.5px; }
 .dash-ribbon-note { color: var(--app-muted); }
 .dash-ribbon-more { margin-top: 6px; color: var(--app-muted); font-size: 12px; }
-.dash-ribbon-tip { position: absolute; z-index: 5; max-width: calc(100% - 16px); padding: 4px 8px; border: 1px solid var(--app-border-strong); border-radius: 6px; background: var(--app-surface); color: var(--app-text); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.35; pointer-events: none; box-shadow: 0 6px 18px color-mix(in srgb, var(--app-text) 18%, transparent); }
+.dash-ribbon-tip { position: absolute; z-index: 5; max-width: calc(100% - 16px); padding: 4px 8px; border: 1px solid var(--app-border-strong); border-radius: 6px; background: var(--app-surface); color: var(--app-text); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.35; pointer-events: none; box-shadow: var(--app-shadow-popover); }
 .dash-ribbon-more[hidden], .dashboard-activity [hidden] { display: none; }
 .dash-since { margin: 10px 0 0; color: var(--app-muted); font-size: 12.5px; }
 .dash-since[hidden] { display: none; }
@@ -2116,7 +2116,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 /* a lane with nothing keeps its header and says so in one quiet line */
 .ah-lane-empty { margin: 0; color: var(--app-muted); font-size: var(--fs-body); }
 .ah-spacer { flex: 1; }
-.ah-new { padding: 4px 10px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-accent); font: inherit; font-size: 11.5px; font-weight: 650; cursor: pointer; }
+.ah-new { padding: 4px 10px; border: 1px solid var(--app-accent); border-radius: 7px; background: var(--app-accent); color: var(--app-on-primary); font: inherit; font-size: 11.5px; font-weight: 650; cursor: pointer; }
 .ah-new:disabled { opacity: .45; cursor: default; }
 .ah-note { margin: var(--sp-2) 0 0; color: var(--app-muted); font-size: var(--fs-meta); text-align: right; } /* under the Working lane's head, where New session… is */
 .ah-outside { margin: calc(-1 * var(--sp-2)) 0 var(--sp-3); color: var(--app-muted); font-size: 12px; }
@@ -2652,7 +2652,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 .selection-copy-status[data-state="error"], .link-open-status[data-state="error"] { color: var(--app-danger); }
 .keyboard-box { position: fixed; inset: 0; z-index: 1900; display: grid; place-items: center; padding: 16px; }
 .keyboard-box[hidden] { display: none; }
-.keyboard-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .56); }
+.keyboard-backdrop { position: absolute; inset: 0; background: var(--app-scrim); }
 .keyboard-panel {
   position: relative;
   display: flex;
@@ -2697,7 +2697,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
   font: 750 12px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: .04em;
   text-align: center;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+  box-shadow: var(--app-shadow);
 }
 .key-hint[hidden] { display: none; }
 .key-hint.is-match { outline: 2px solid var(--app-accent); outline-offset: 2px; }
@@ -2829,7 +2829,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
   font-size: var(--fs-meta);
   cursor: pointer;
 }
-.relay-settings button.connect-primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+.relay-settings button.connect-primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 .relay-settings button.connect-danger { border-color: var(--app-danger); color: var(--app-danger); }
 .relay-settings button:disabled, .relay-settings input:disabled { opacity: .55; cursor: default; }
 .rs-on, .rs-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-3); }
@@ -2986,7 +2986,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     border: 1px solid var(--app-border);
     border-radius: 10px;
     background: var(--app-elevated);
-    box-shadow: 0 12px 30px color-mix(in srgb, var(--app-text) 14%, transparent);
+    box-shadow: var(--app-shadow-popover);
   }
   .closed-projects-heading {
     padding: 5px 7px 7px;
@@ -3050,8 +3050,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(to right, var(--app-shade) calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, var(--app-shade) calc(100% - 28px), transparent);
   }
   #tabs::-webkit-scrollbar { display: none; }
   #tabs .tab { flex: 0 0 auto; white-space: nowrap; }
@@ -3116,7 +3116,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     padding: 8px 12px 7px;
     border-right: 0;
     border-bottom: 1px solid var(--app-border);
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--app-text) 2%, transparent);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--app-shade) 3%, transparent);
   }
   .brand {
     grid-column: 1;
@@ -3237,7 +3237,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     border: 1px solid var(--app-border);
     border-radius: 10px;
     background: var(--app-elevated);
-    box-shadow: 0 12px 30px color-mix(in srgb, var(--app-text) 14%, transparent);
+    box-shadow: var(--app-shadow-popover);
   }
   #projectDisclosure[data-open="true"] #rail { display: flex; }
   #projectDisclosure #rail .rail-row { width: 100%; flex: 0 0 auto; }
@@ -3453,7 +3453,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
       padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
       border-top: 1px solid var(--app-border);
       background: var(--app-elevated);
-      box-shadow: 0 -8px 18px rgba(0, 0, 0, .18);
+      box-shadow: var(--app-shadow-popover);
     }
     .nrow-card-compose .options { display: grid; grid-template-columns: minmax(0, 1fr); }
     .nrow-card-compose .options:has(.option:nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -3504,7 +3504,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   font-size: var(--fs-meta);
   cursor: pointer;
 }
-.connect-settings button.connect-primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+.connect-settings button.connect-primary { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 .connect-settings button.connect-danger { border-color: var(--app-danger); color: var(--app-danger); }
 .connect-settings button:disabled, .connect-settings input:disabled { opacity: .55; cursor: default; }
 .connect-hub p, .connect-confirm p { margin: 0 0 var(--sp-1); }
@@ -3558,8 +3558,8 @@ body.hub-reconnecting #status { display: none; }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
 /* A task row's "I've done my part" is its main control: first on its line (app.js builds it there) and filled. */
-.reply-row > .handled-btn:not(.undo-btn) { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
-.reply-row > .handled-btn:not(.undo-btn):hover { border-color: var(--app-accent-hover); background: var(--app-accent-hover); color: var(--app-on-accent); }
+.reply-row > .handled-btn:not(.undo-btn) { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
+.reply-row > .handled-btn:not(.undo-btn):hover { border-color: color-mix(in srgb, var(--app-accent) 82%, var(--app-text)); background: color-mix(in srgb, var(--app-accent) 82%, var(--app-text)); color: var(--app-on-primary); }
 /* Resolve, Dismiss, Note and Change answer stay, quieter. A hand-off's Acknowledge (beside its menu) keeps its weight. */
 :is(.lb-card > .card, .nrow-card-compose) > .actions button { border-color: transparent; background: transparent; color: var(--app-muted); }
 :is(.lb-card > .card, .nrow-card-compose) > .actions:has(> .disposition-menu) button { border-color: var(--app-border); background: var(--app-surface); color: var(--app-text); }
@@ -3614,14 +3614,14 @@ body.hub-reconnecting #status { display: none; }
 :is(.nrow-card-compose, .lb-row-card, .row-panel) > .row-answer { display: flex; flex-direction: column; }
 /* The recommended answer is the filled one wherever an ask is answered, not only in the Inbox. */
 :is(.lb-card, .lb-row-card, .row-panel) .opt-pill { background: var(--app-soft); }
-:is(.lb-card, .lb-row-card, .row-panel) .opt-pill.rec { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+:is(.lb-card, .lb-row-card, .row-panel) .opt-pill.rec { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 /* In Plans the row above the panel already carries the headline, so the panel's own title stays smaller. */
 .row-panel > .card-title { font-size: 18px; }
 
 /* UX pass, slice 2: one Home. Its sections (Needs you, Working, Quiet, Plans in progress, Just landed,
    Today) share one quiet heading and sit on the page itself, edge to edge with the list of asks; what a
    section holds keeps its own cards and rows. */
-#dashboard { padding: 0 0 var(--sp-7); }
+#dashboard { padding: 0 0 var(--lane-gap); }
 /* one gap between sections at every width; set on the variable, so everything measured against the
    lane gap (the session panel's place under a narrow window's lanes) follows */
 .dashboard-grid { --lane-gap: var(--sp-6); }
@@ -3725,7 +3725,7 @@ body.hub-reconnecting #status { display: none; }
 #boards .board-table tr.needs-answer .row-label { color: var(--app-text); font-weight: 650; }
 #boards .board-table tr:has(> .row-glyph.step-done) .row-label { color: var(--app-text-soft); }
 #boards .board-table .row-glyph :is(.step-mark) { font-size: var(--fs-meta); }
-#boards .answer-btn { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+#boards .answer-btn { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 /* An option keeps one layout whether or not the keyboard has numbered it. A press gives the step the
    keyboard, and the numbering used to move "recommended" to its own line: everything below shifted
    between the press and its release. */
@@ -3759,7 +3759,7 @@ body.hub-reconnecting #status { display: none; }
 .note-editor .note-editor-input { width: 100%; min-height: 64px; }
 .note-editor-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .note-editor-actions button { min-height: 36px; padding: var(--sp-1) var(--sp-4); border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
-.note-editor-actions button:first-child { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-accent); }
+.note-editor-actions button:first-child { border-color: var(--app-accent); background: var(--app-accent); color: var(--app-on-primary); }
 .note-editor-actions button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
 /* Step A: Find, the page that took the place of the two older list pages. One column of at most 780px: the field, the chips and
    the list. A row is one button: the type's icon, the title, the extra, the project and the age, at the

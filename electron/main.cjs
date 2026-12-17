@@ -109,8 +109,8 @@ const notificationRetainer = createNotificationRetainer()
 const wakeAdapter = wakeAdapterFromEnv(process.env)
 const THEME_SOURCE_VALUES = new Set(['light', 'dark', 'system'])
 const THEME_BACKGROUND_COLORS = {
-  light: '#edf0f2',
-  dark: '#090b0d',
+  light: '#efefef',
+  dark: '#181818',
 }
 let setupInstallEnabled = false
 let setupInstallWebContentsId = null

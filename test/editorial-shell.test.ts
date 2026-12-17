@@ -8,10 +8,10 @@ const css = readFileSync(resolve(root, 'public/style.css'), 'utf8')
 const app = readFileSync(resolve(root, 'public/app.js'), 'utf8')
 
 describe('the editorial desk shell', () => {
-  it('is dark-first, graphite with icon-derived accent, and uses the approved operations typography', () => {
+  it('follows the system, with the suite greys and the pink accent, and uses the approved operations typography', () => {
     expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*light\s*;/s)
-    expect(html).toContain('<html lang="en" data-theme="dark">')
-    expect(css).toContain('--app-bg: #090b0d')
+    expect(html).toContain('<html lang="en" data-theme="light">')
+    expect(css).toContain('--app-bg: #181818')
     expect(css).toContain('--app-agent: #38d6c0')
     expect(css).toContain('--app-accent: #eb84bb')
     expect(css).toContain('ui-sans-serif')

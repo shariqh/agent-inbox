@@ -20,18 +20,19 @@ const ruleBody = (selector: string, from = 0): string => {
 const rootBlock = css.slice(css.indexOf(':root {'), css.indexOf('\n}', css.indexOf(':root {')))
 
 const TOKENS: Record<string, string> = {
+  '--fs-tag': '11px',
   '--fs-meta': '12px',
   '--fs-body': '13px',
   '--fs-lead': '15px',
   '--fs-title': '17px',
+  '--fs-page': '22px',
   '--fs-lane': '28px',
   '--sp-1': '4px',
   '--sp-2': '8px',
   '--sp-3': '12px',
   '--sp-4': '16px',
-  '--sp-5': '20px',
-  '--sp-6': '28px',
-  '--sp-7': '56px',
+  '--sp-5': '24px',
+  '--sp-6': '32px',
   '--lane-gap': '56px',
 }
 
@@ -44,7 +45,7 @@ describe('type and spacing tokens', () => {
   })
 
   it('are documented in DESIGN.md with the rule that new CSS uses tokens', () => {
-    // --sp-1 to --sp-7 share one row, written as a range
+    // --sp-1 to --sp-6 share one row, written as a range
     for (const name of Object.keys(TOKENS).filter((n) => !/^--sp-[2-6]$/.test(n))) expect(design, name).toContain(`\`${name}\``)
     expect(design).toMatch(/tokens, not literal sizes/i)
   })

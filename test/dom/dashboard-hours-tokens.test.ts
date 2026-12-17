@@ -86,9 +86,9 @@ interface Rig {
   answer: { current: (url: string) => Response | Promise<Response> }
 }
 
-async function boot(opts: { body?: (url: string) => unknown; answer?: (url: string) => Response | Promise<Response>; before?: () => void; viewer?: ViewerOpts } = {}): Promise<Rig> {
+async function boot(opts: { body?: (url: string) => unknown; answer?: (url: string) => Response | Promise<Response>; before?: () => void; viewer?: ViewerOpts; seeded?: (d: Database.Database) => void } = {}): Promise<Rig> {
   db = freshDb()
-  seed(db)
+  ;(opts.seeded ?? seed)(db)
   opts.before?.()
   const rig: Rig = { reads: [], answer: { current: opts.answer ?? ((url) => json(opts.body ? opts.body(url) : timelineBody({ projects: GARDEN_TOKENS }))) } }
   await bootApp(db, {
@@ -649,6 +649,56 @@ describe("Copilot's and OpenCode's tokens on Home's card (#693 release 2)", () =
     expect(tools()).toEqual(['Claude Code 1h · 1.1M tokens', 'Copilot 40m', 'OpenCode 20m', 'Other 20m'])
     expect(lane('kitchen').getAttribute('title')).toBe('kitchen: 20m of agent time over 1 chat')
     expect(lane('garden').getAttribute('title')).toBe('garden: 1h 20m of agent time over 4 chats · 1.1M tokens (1.1M in · 40k out)')
+  })
+
+  // the owner's week (#693 follow-up): Copilot's chats are review runs in throwaway folders and OpenCode's one chat is in a
+  // folder no agent session names, so neither has agent time; Claude Code has the garden lane and orchard with no lane
+  describe('every chat in the range, with agent time or without', () => {
+    const WEEK = {
+      projects: { ...GARDEN_TOKENS, orchard: [[DAY - 90 * MIN, 400_000, 0]] } as Record<string, Array<[number, number, number]>>,
+      parts: {
+        copilot: { 'ai-code-review-1-1': [[DAY - 5 * HOUR, 90_000, 1_000]], 'ai-code-review-2-1': [[DAY - 4 * HOUR, 97_047, 2_000]] } as Record<string, Array<[number, number, number]>>,
+        opencode: { shed: [[DAY - 6 * HOUR, 11_800_000, 40_000]] } as Record<string, Array<[number, number, number]>>,
+      },
+    }
+    const gardenOnly = (d: Database.Database) => {
+      const at = T0 - 5 * HOUR
+      for (const n of [1, 2, 3]) span(d, `garden-${n}`, 'garden', 'claude-code', at, at + 20 * MIN)
+      vi.setSystemTime(T0)
+    }
+
+    it('adds them to the total, and lists a tool with tokens and no time with its tokens only', async () => {
+      await boot({ seeded: gardenOnly, body: () => timelineBody(WEEK) })
+      expect(total()).toBe(`1h of agent time · ${formatTokens(1_540_000 + 190_047 + 11_840_000)} tokens`)
+      expect(total()).toBe('1h of agent time · 13M tokens')
+      expect(tools()).toEqual(['Claude Code 1h · 1.5M tokens', 'Copilot 190k tokens', 'OpenCode 11M tokens'])
+    })
+
+    it('makes no lane for them, and leaves the lanes as they were', async () => {
+      await boot({ seeded: gardenOnly, body: () => timelineBody(WEEK) })
+      expect(lanes().map((el) => el.dataset.ribbonProject)).toEqual(['garden'])
+      expect(tail('garden')).toBe('1h · 1.1M')
+    })
+
+    it('counts each project once beside the tools with time in it: the total is the sum of the tools\' figures', async () => {
+      await boot({ body: () => timelineBody(WEEK) })
+      // Copilot has time in garden and kitchen with nothing there yet, OpenCode in greenhouse: their figures are the review
+      // runs' and shed's alone, and the total adds the three tools' figures
+      expect(tools()).toEqual(['Claude Code 1h · 1.5M tokens', 'Copilot 40m · 190k tokens', 'OpenCode 20m · 11M tokens', 'Other 20m'])
+      expect(total()).toBe(`2h 20m of agent time · ${formatTokens(1_540_000 + 190_047 + 11_840_000)} tokens`)
+      expect(lanes().map((el) => el.dataset.ribbonProject).sort()).toEqual(['garden', 'greenhouse', 'kitchen', 'studio'])
+    })
+
+    it('keeps to the project in view under a project filter', async () => {
+      await boot({
+        // the project rail lists what the open items name
+        before: () => { insertItem(db!, { project: 'garden', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Which bed first?' }) },
+        body: () => timelineBody(WEEK),
+      })
+      click(document.querySelector('#rail button.rail-tab[data-project="garden"]'))
+      await settle()
+      expect(total()).toBe('1h 20m of agent time · 1.1M tokens')
+    })
   })
 
   it('says calculating… for a tool still counting while the others show tokens', async () => {

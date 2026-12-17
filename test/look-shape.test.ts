@@ -119,7 +119,6 @@ describe('accent', () => {
     '.runtimes-actions .runtimes-remove-btn',
     '.tab[aria-selected="true"]',
     '.gear.active',
-    'body.agent-filtered.sidebar-collapsed .agent-pick::before',
     '.settings-tab[aria-selected="true"]',
     '.settings-segment input:checked + span',
     '.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn',

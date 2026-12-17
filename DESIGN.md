@@ -4,8 +4,8 @@
 
 ## Direction
 
-Agent Inbox uses a **Live Operations Desk**: a dark-first, local command center
-organized by ownership and handoff rather than generic productivity analytics.
+Agent Inbox uses a **Live Operations Desk**: a local command center that follows the system appearance (matching light and
+dark), organized by ownership and handoff rather than generic productivity analytics.
 It refuses equal-weight card grids, vanity metrics, fake AI summaries, decorative
 glow, and controls that hide their real effect.
 
@@ -72,7 +72,7 @@ token fits is a reason to change the scale, not to add a literal.
 | `--fs-lead` | 15px | what a session is doing, plan titles |
 | `--fs-title` | 17px | an ask's title, group heads |
 | `--fs-page` | 22px | page titles |
-| `--fs-lane` | 28px (24px when the Dashboard is under 900px wide) | Dashboard region headers, weight 650 |
+| `--fs-lane` | 28px (22px, `--fs-page`, when the Dashboard is under 900px wide) | Dashboard region headers, weight 650 |
 | `--sp-1` … `--sp-6` | 4, 8, 12, 16, 24, 32px | gaps and padding |
 | `--radius-control`, `--radius-card`, `--radius-window`, `--radius-pill` | 8, 12, 16px, 999px | controls, cards, windows and sheets, tags |
 | `--lane-gap` | 56px (40px when the Dashboard is under 900px wide) | space between Dashboard regions |

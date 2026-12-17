@@ -732,7 +732,9 @@ function createHubView(options) {
     const view = new WebContentsView({
       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, disableDialogs: true, partition: partitionFor(id) },
     })
-    // opaque before it is added: until its page paints, this Mac's page must not show through
+    // opaque before it is added: until its page paints, this Mac's page must not show through.
+    // The colour comes from options.backgroundColor (main passes the theme's ground); with no
+    // option the view keeps Electron's default background.
     try {
       const background = options.backgroundColor?.()
       if (background) view.setBackgroundColor(String(background))

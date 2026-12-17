@@ -58,9 +58,9 @@ describe('the Dashboard region headers and gaps', () => {
     expect(h2).toMatch(/font-weight:\s*650;/)
   })
 
-  it('go compact under 900px: 24px headers and a 40px lane gap', () => {
+  it('go compact under 900px: 22px headers (--fs-page) and a 40px lane gap', () => {
     const compact = css.slice(css.indexOf('@container operations-desk (max-width: 900px) {'))
-    expect(compact.slice(0, compact.indexOf('\n}'))).toMatch(/\.dashboard-grid \{ --fs-lane: 24px; --lane-gap: 40px; \}/)
+    expect(compact.slice(0, compact.indexOf('\n}'))).toMatch(/\.dashboard-grid \{ --fs-lane: var\(--fs-page\); --lane-gap: 40px; \}/)
   })
 
   it('space regions by --lane-gap and a header from its content by --sp-5', () => {

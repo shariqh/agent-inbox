@@ -1121,7 +1121,6 @@ body.sidebar-collapsed #agentSelect:not(:has(option[value=""]:checked)) {
   border-color: var(--app-accent);
   background: var(--app-accent-soft);
 }
-body.agent-filtered.sidebar-collapsed .agent-pick::before { color: var(--app-accent); }
 /* #454: the Sessions indicator, where the Live strip's label was: presence
    only, in the sidebar on every tab; collapsed, the dot alone (its title says
    the rest). */
@@ -1460,6 +1459,8 @@ body.ask-front .inspector-resizer { display: block; }
 .nrow-card-compose .actions { margin-top: var(--sp-2); gap: var(--sp-1); }
 .nrow-card-compose .opt-pill { font-weight: 650; background: var(--app-soft); }
 .nrow-card-compose .opt-pill.rec { border-color: var(--app-text); background: var(--app-text); color: var(--app-on-primary); }
+/* soft-filled controls rest on surface2, so their hover moves to surface to stay visible */
+.nrow-card-compose .opt-pill:not(.rec):hover, :is(.lb-card, .lb-row-card, .row-panel) .opt-pill:not(.rec):hover, .msg-actions button:hover:not(:disabled), .launch-action:hover:not(:disabled, .primary), .dash-focus-go:hover { background: var(--app-surface); }
 .nrow-card-compose .reply-input { background: var(--app-bg); }
 .nrow-card-close { display: grid; flex: 0 0 auto; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font-size: var(--fs-page); cursor: pointer; }
 .nrow-card:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 34%, transparent); outline-offset: 2px; }
@@ -2508,8 +2509,8 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .qt-act .sc-action { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: end; }
 
 @container operations-desk (max-width: 900px) {
-  /* Compact desk: a 24px lane header and a 40px gap between lanes (§4). */
-  .dashboard-grid { --fs-lane: 24px; --lane-gap: 40px; }
+  /* Compact desk: a 22px lane header and a 40px gap between lanes (§4). */
+  .dashboard-grid { --fs-lane: var(--fs-page); --lane-gap: 40px; }
   /* §3.5: a plan row on two lines, Just landed two across */
   .pl-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "title title updated" "project progress waiting"; }
   .dashboard-outcome-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }

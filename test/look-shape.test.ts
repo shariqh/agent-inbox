@@ -90,3 +90,24 @@ describe('spacing', () => {
     }
   })
 })
+
+describe('buttons', () => {
+  it('a primary button is an ink fill with onPrimary text, never an accent fill', () => {
+    const bad: string[] = []
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (/color:\s*var\(--app-on-primary\)/.test(body!) && /(?:^|[;\s])background:\s*var\(--app-accent\)/.test(body!)) {
+        const name = selector!.replace(/\s+/g, ' ').trim()
+        // the waiting-on-you counts are accent fills with onPrimary text
+        if (!/-count$|^\.queue-count$/.test(name)) bad.push(name)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('a secondary button draws its edge with the outline token, and the outline token is not a text field edge', () => {
+    for (const selector of ['.secondary-btn', '.opt-pill', '.copy-btn', '.updates-actions button']) {
+      const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+      expect(rule, selector).toMatch(/border(?:-color)?:[^;]*var\(--app-outline\)/)
+    }
+  })
+})

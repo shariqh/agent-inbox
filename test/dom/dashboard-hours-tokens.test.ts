@@ -246,8 +246,10 @@ describe("agent time and tokens on Home's card (#693)", () => {
     // the row clears the sticky top bar (116px) and keeps a gap under it
     const css = readFileSync(join(import.meta.dirname, '../../public/style.css'), 'utf8')
     const rule = /\.count-tokens-settings\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(Number(/scroll-margin-top:\s*(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(124)
-    expect(Number(/scroll-margin-bottom:\s*(\d+)px/.exec(rule)?.[1])).toBeGreaterThanOrEqual(8)
+    // the top margin is a named layout size, --settings-scroll-room
+    expect(/scroll-margin-top:\s*var\(--settings-scroll-room\)/.test(rule)).toBe(true)
+    expect(Number(/--settings-scroll-room:\s*(\d+)px/.exec(css)?.[1])).toBeGreaterThanOrEqual(124)
+    expect(/scroll-margin-bottom:\s*var\(--sp-[1-6]\)/.test(rule)).toBe(true)
   })
 
   it('reads at once when counting is turned on in Settings, and stops when it is turned off', async () => {

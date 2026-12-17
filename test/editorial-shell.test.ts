@@ -63,7 +63,7 @@ describe('the editorial desk shell', () => {
     expect(css).toContain('--inspector-width: 640px')
     expect(css).toMatch(/\.nrow-card\s*\{[^}]*width:\s*var\(--inspector-width\)\s*;/s)
     // UX pass, slice 2: the list and the lanes keep clear of the card only while an ask is in front
-    expect(css).toMatch(/body\.ask-front #needsYouList,\s*body\.ask-front #dashboard\s*\{\s*padding-right:\s*calc\(var\(--inspector-width\) \+ 28px\);\s*\}/)
+    expect(css).toMatch(/body\.ask-front #needsYouList,\s*body\.ask-front #dashboard\s*\{\s*padding-right:\s*calc\(var\(--inspector-width\) \+ var\(--sp-6\)\);\s*\}/)
     expect(css).not.toMatch(/\n#needsYouList\s*\{[^}]*padding-right/)
     expect(css).toMatch(/\.nrow-card\s*\{[^}]*max-height:\s*var\(--card-max\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
   })
@@ -151,7 +151,7 @@ describe('the editorial desk shell', () => {
     // selectors, the Sessions chip and Settings on the second, so nothing lands over a tab
     expect(compact).toMatch(/\.sidebar-shell\s*\{[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) minmax\(130px,\s*180px\) auto auto[^}]*grid-template-rows:\s*auto auto/s)
     expect(compact).toMatch(/#tabs\s*\{[^}]*grid-column:\s*2 \/ -1[^}]*grid-row:\s*1[^}]*width:\s*max-content[^}]*overflow-x:\s*auto/s)
-    expect(compact).toMatch(/\.sessions-indicator\s*\{[^}]*grid-column:\s*4[^}]*grid-row:\s*2[^}]*border-radius:\s*999px/s)
+    expect(compact).toMatch(/\.sessions-indicator\s*\{[^}]*grid-column:\s*4[^}]*grid-row:\s*2[^}]*border-radius:\s*var\(--radius-pill\)/s)
     expect(compact).toMatch(/\.gear\s*\{[^}]*grid-column:\s*5[^}]*grid-row:\s*2/s)
     // the chip keeps its G L tile after the count; the word goes
     expect(compact).toMatch(/\.sessions-indicator \.si-k\[data-shortcut\]\s*\{[^}]*font-size:\s*0/s)
@@ -178,7 +178,7 @@ describe('the editorial desk shell', () => {
     expect(css).toMatch(/body\.sidebar-collapsed #rail \.rail-name[\s\S]*display:\s*none/s)
     // #454: the Sessions line shrinks to its dot, where the Live strip once moved over
     expect(css).toMatch(/body\.sidebar-collapsed \.sessions-indicator\s*\{[^}]*grid-template-columns:\s*10px/s)
-    expect(css).toMatch(/body\.sidebar-collapsed #agentSelect option\s*\{[^}]*color:\s*var\(--app-text\)[^}]*font-size:\s*12px/s)
+    expect(css).toMatch(/body\.sidebar-collapsed #agentSelect option\s*\{[^}]*color:\s*var\(--app-text\)[^}]*font-size:\s*var\(--fs-meta\)/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
     expect(compact).toMatch(/\.sidebar-collapse\s*\{[^}]*display:\s*none/s)
   })

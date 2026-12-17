@@ -52,3 +52,41 @@ describe('type', () => {
     for (const [name, size] of Object.entries(type)) if (name !== 'about') expect(Number(size), name).toBeGreaterThanOrEqual(11)
   })
 })
+
+describe('spacing', () => {
+  /** What is left of a spacing value once the allowed parts are taken out: the --sp-* steps, any other variable
+      (a named layout size), 0, auto, 1px and -1px hairline offsets, calc() and env(). */
+  const offScale = (value: string): string => {
+    let rest = value.replace(/!important/g, ' ')
+    for (let i = 0; i < 4; i++) rest = rest.replace(/var\(--[\w-]+\)/g, ' ')
+    return rest
+      .replace(/\b(?:calc|env)\b/g, ' ').replace(/safe-area-inset-[a-z]+/g, ' ')
+      .replace(/(?<![\w.])-?1px(?![\w.])/g, ' ').replace(/-1\s*\*/g, ' ')
+      .replace(/(?<![\w.-])0(?![\w.%-])/g, ' ')
+      .replace(/\bauto\b/g, ' ')
+      .replace(/[()+*/-]|\s/g, '')
+  }
+  const spacing = (): { line: number; name: string; value: string }[] => declarationsOf(/margin(?:-[a-z]+)*|padding(?:-[a-z]+)*|(?:row-|column-)?gap|scroll-(?:margin|padding)(?:-[a-z]+)*/)
+
+  it('every margin, padding and gap is 0, 1px or a spacing token, and the steps are the 4-pt scale', () => {
+    expect(show(spacing().filter((d) => offScale(d.value) !== ''))).toEqual([])
+    expect(spacing().length).toBeGreaterThan(500)
+  })
+
+  it('an off-scale value is caught', () => {
+    expect(offScale('6px 10px')).not.toBe('')
+    expect(offScale('0 var(--sp-2) 1px')).toBe('')
+    expect(offScale('calc(-1 * var(--sp-1)) 0 var(--sp-2)')).toBe('')
+    expect(offScale('0 0 .65em')).not.toBe('')
+    expect(offScale('calc(var(--sp-3) + 2px)')).not.toBe('')
+  })
+
+  it('every layout size is a multiple of 4px, or a named text-relative size', () => {
+    const layout = JSON.parse(readRepo('design/look-tokens.json')).layout as Record<string, number | string>
+    for (const [name, value] of Object.entries(layout)) {
+      if (name === 'about') continue
+      if (typeof value === 'string') expect(value, name).toMatch(/^-?[\d.]+em$/)
+      else expect(Math.abs(value) % 4, name).toBe(0)
+    }
+  })
+})

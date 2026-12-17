@@ -76,11 +76,23 @@
     "find-line": 24,
     "find-column": 780,
     "find-field": 64,
-    "find-chip": 34,
-    "find-row": 58,
+    "find-chip": 32,
+    "find-row": 56,
     "find-bar": 96,
     "find-project": 92,
     "find-age": 32,
-    "find-icon": 18
+    "find-icon": 20,
+    "body-end": 48,
+    "page-end": 64,
+    "scroll-room": 64,
+    "settings-scroll-room": 132,
+    "close-room": 40,
+    "rail-close-room": 36,
+    "guide-width": 400,
+    "ask-lift": -44,
+    "usage-label": "12em",
+    "shortcut-room": "2.5em",
+    "dash-tail": 128,
+    "dash-name": 120
   }
 }

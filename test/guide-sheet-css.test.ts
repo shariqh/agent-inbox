@@ -27,10 +27,10 @@ describe('the guide sheet in the stylesheet', () => {
   })
 
   it('makes room for the sheet in the main column of every page, and below 1280px covers the page instead', () => {
-    expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) main\s*\{\s*padding-right:\s*454px;?\s*\}/)
+    expect(css).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) main\s*\{\s*padding-right:\s*calc\(var\(--guide-width\) \+ var\(--sp-5\) \+ var\(--sp-6\)\);?\s*\}/)
     expect(css).not.toMatch(/guideSheet:not\(\[hidden\]\)\) #setup/)
     const narrow = blockAt(css.indexOf(START))
-    expect(narrow).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) main\s*\{\s*padding-right:\s*16px;?\s*\}/)
+    expect(narrow).toMatch(/body:has\(#guideSheet:not\(\[hidden\]\)\) main\s*\{\s*padding-right:\s*var\(--sp-4\);?\s*\}/)
     // the narrow rules come after the wide ones they override
     expect(css.indexOf('padding-right: 454px')).toBeLessThan(css.indexOf(START))
   })

@@ -26,7 +26,7 @@ describe('chats styles (#586 PR 2; step B)', () => {
     const slot = ruleBody('.find-slot')
     for (const rule of [/position:\s*absolute;/, /width:\s*var\(--find-slot\);/, /height:\s*var\(--find-slot-h\);/]) expect(slot).toMatch(rule)
     // laid over the space: right of it are the age and the project columns, at their fixed widths
-    expect(slot).toMatch(/right:\s*calc\(18px \+ var\(--find-age\) \+ 14px \+ var\(--find-project\) \+ 14px\);/)
+    expect(slot).toMatch(/right:\s*calc\(var\(--sp-4\) \+ var\(--find-age\) \+ var\(--sp-3\) \+ var\(--find-project\) \+ var\(--sp-3\)\);/)
     // the slot's button is as wide as its label, at the slot's end beside the project, and cuts a
     // label longer than the slot rather than growing
     expect(slot).toMatch(/justify-content:\s*flex-end;/)
@@ -47,7 +47,7 @@ describe('chats styles (#586 PR 2; step B)', () => {
     // the slot is laid over that space: below the first line, at the title's left edge
     const narrowSlot = ruleBody('.find-slot', findStart)
     expect(narrowSlot).toMatch(/top:\s*calc\(var\(--sp-2\) \+ var\(--find-line\) \+ var\(--sp-1\)\);/)
-    expect(narrowSlot).toMatch(/left:\s*calc\(18px \+ var\(--find-icon\) \+ var\(--sp-3\)\);/)
+    expect(narrowSlot).toMatch(/left:\s*calc\(var\(--sp-4\) \+ var\(--find-icon\) \+ var\(--sp-3\)\);/)
     expect(narrowSlot).toMatch(/right:\s*auto;/)
     // the two lines have fixed heights, so the slot's place never depends on the text
     expect(css.slice(findStart)).toMatch(/\.find-row\[data-find-type="chat"\] > \.find-row-main \{ grid-template-rows: var\(--find-line\) var\(--find-slot-h\); \}/)

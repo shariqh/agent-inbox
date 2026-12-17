@@ -52,7 +52,7 @@ describe("Home's activity card styles (#693)", () => {
   it('keeps a mark inside its track, so one at the now end does not stick out of a full-width track', () => {
     const mark = ruleBody('.dash-ribbon-mark')
     expect(mark).toMatch(/left:\s*clamp\(0\.6em,\s*var\(--at\),\s*calc\(100% - 0\.6em\)\);/)
-    expect(mark).toMatch(/font-size:\s*10px;/)
+    expect(mark).toMatch(/font-size:\s*var\(--fs-tag\);/)
     expect(mark).toMatch(/translate\(-50%, -50%\)/)
   })
 

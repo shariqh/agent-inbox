@@ -80,6 +80,13 @@ token fits is a reason to change the scale, not to add a literal.
 Region headers sit `--sp-5` above their content, and cards in a region are `--sp-3` apart. The
 older `--gap` (16px) stays for the layout it already serves.
 
+Every margin, padding and gap in `public/style.css` is 0, 1px (a hairline offset) or a `--sp-*`
+step; every border-radius is a `--radius-*` token, 50% for dots and avatars, or 0 for a square
+join; every font-size is a `--fs-*` token. `test/look-shape.test.ts` fails on a raw value. Room that
+is not a spacing step (the foot of a page, space beside a close button, the guide sheet's width,
+Find's row and chip sizes) is a named layout variable on a 4px multiple, listed under `layout` in
+`design/look-tokens.json`.
+
 ### Geometry and Depth
 
 - Corners are 8px on controls, 12px on cards and 16px on windows and sheets;

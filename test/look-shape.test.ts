@@ -111,3 +111,40 @@ describe('buttons', () => {
     }
   })
 })
+
+describe('accent', () => {
+  // The accent colours selection, focus, unread, links and toggles, and never text below 13px. The only rules that
+  // paint text in it are these (all 13px and up, or an icon), so a new small pink label fails here.
+  const ALLOWED_ACCENT_TEXT = [
+    '.runtimes-actions .runtimes-remove-btn',
+    '.tab[aria-selected="true"]',
+    '.gear.active',
+    'body.agent-filtered.sidebar-collapsed .agent-pick::before',
+    '.settings-tab[aria-selected="true"]',
+    '.settings-segment input:checked + span',
+    '.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn',
+  ]
+
+  it('text is coloured with the accent only in the rules that are 13px and up', () => {
+    const found: string[] = []
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const color = /(?:^|[;\s])color:\s*([^;]+)/.exec(body!)?.[1]
+      if (color && /var\(--app-(?:accent|link|attention|action-secondary)\)|color-mix\([^)]*--app-(?:accent|link|attention)/.test(color)) {
+        const name = selector!.replace(/\s+/g, ' ').trim()
+        if (!name.startsWith(':root')) found.push(name)
+      }
+    }
+    expect(found.filter((name) => !ALLOWED_ACCENT_TEXT.includes(name))).toEqual([])
+  })
+
+  it('a small link keeps an underline in ink, and the unread mark is a dot', () => {
+    for (const selector of ['.pl-all', '.ah-outside-all', '.guide-link', '.desk-open-button']) {
+      const rule = css.match(new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+      expect(rule, selector).toMatch(/color:\s*var\(--app-text\)/)
+      expect(rule, selector).toMatch(/text-decoration:\s*underline/)
+    }
+    const unseen = css.match(/\n\.unseen\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(unseen).toMatch(/border-radius:\s*50%/)
+    expect(unseen).toMatch(/background:\s*var\(--app-accent\)/)
+  })
+})

@@ -43,14 +43,20 @@ sha256() {
   shasum -a 256 "$1" | awk '{print $1}'
 }
 
-manifest_hash() {
-  [[ -f "$MANIFEST" ]] || return 1
-  node -e '
+# The manifest's pins as "key<TAB>hash" lines, read once: every lookup below is a grep, not a node start.
+MANIFEST_FLAT=""
+if [[ -f "$MANIFEST" ]]; then
+  MANIFEST_FLAT="$(node -e '
     const manifest = require(process.argv[1])
-    const value = process.argv[2].split(".").reduce((current, key) => current?.[key], manifest)
-    if (typeof value !== "string") process.exit(1)
-    process.stdout.write(value)
-  ' "$MANIFEST" "$1"
+    for (const group of ["sources", "outputs"]) {
+      for (const [key, value] of Object.entries(manifest[group] ?? {})) {
+        if (typeof value === "string") console.log(`${group}.${key}\t${value}`)
+      }
+    }
+  ' "$MANIFEST")"
+fi
+manifest_hash() {
+  printf '%s\n' "$MANIFEST_FLAT" | awk -F'\t' -v key="$1" '$1 == key { printf "%s", $2; found = 1 } END { exit !found }'
 }
 
 # What Assets.car was compiled from: the Icon Composer document and its two layers. A changed layer or

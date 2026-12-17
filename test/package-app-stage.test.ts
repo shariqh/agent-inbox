@@ -244,7 +244,8 @@ describe('package-app.sh refuses to continue past a step that did nothing', () =
       `stage-tool ${tool} verify ${join(checkout.repo, 'package-lock.json')} ${checkout.stage} --label staged`,
       `npx cwd=${checkout.repo} --yes @electron/packager ${checkout.stage} Agent Inbox --platform=darwin --arch=arm64 `
         + `--out=${join(checkout.repo, 'out')} --overwrite --no-asar --no-junk --no-prune `
-        + `--icon=${join(checkout.repo, 'electron', 'icon.icns')} --app-bundle-id=io.github.shariqh.agent-inbox`,
+        + `--icon=${join(checkout.repo, 'electron', 'icon.icns')} `
+        + `--extra-resource=${join(checkout.repo, 'electron', 'Assets.car')} --app-bundle-id=io.github.shariqh.agent-inbox`,
       `stage-tool ${tool} locales ${app}`,
     ])
   })

@@ -213,10 +213,14 @@ npm run package:app
 ```
 
 Packaging first runs `npm run generate:icons -- --check` and consumes the
-checked-in `electron/icon.icns` or `electron/icon.ico`. Regenerate them, the 1024px PNG, and browser icon
-assets from `assets/icon.svg` with `npm run generate:icons` (macOS with
-`rsvg-convert` and `iconutil`). The single-color `assets/icon-mark.svg` is the
-documented optical derivative used in the viewer chrome.
+checked-in `electron/icon.icns` or `electron/icon.ico`, and copies the checked-in
+`electron/Assets.car` (the macOS 26 layered icon) into the app's `Contents/Resources`
+(`extraResource`), naming it with `CFBundleIconName` = `AppIcon` (`extendInfo`).
+Regenerate the icons, the 1024px PNG, and browser icon assets with
+`npm run generate:icons` (macOS with `rsvg-convert` and `iconutil`); it draws them from
+`scripts/draw-icon.mjs`. After a change to the layers in `assets/AppIcon.icon`, run
+`scripts/make-icon-car.sh` (Xcode 26 or newer) to compile `Assets.car` again and pin its hash.
+The single-color `assets/icon-mark.svg` is the documented optical derivative used in the viewer chrome.
 
 The .app needs **no terminal and no system Node**: the viewer server runs inside
 Electron's bundled Node. `scripts/package-app.sh` stages the release thin app's inputs —

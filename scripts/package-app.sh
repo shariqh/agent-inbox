@@ -126,6 +126,7 @@ cd "$ROOT"
 npx --yes @electron/packager "$STAGE" "Agent Inbox" \
   --platform=darwin --arch=arm64 --out="$OUT" --overwrite --no-asar --no-junk --no-prune \
   --icon="$ROOT/electron/icon.icns" \
+  --extra-resource="$ROOT/electron/Assets.car" \
   --app-bundle-id=io.github.shariqh.agent-inbox
 
 APP="$OUT/Agent Inbox-darwin-arm64/Agent Inbox.app"
@@ -137,6 +138,10 @@ verify_graph packaged "$APP/Contents/Resources/app"
 PLIST="$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :NSUserNotificationAlertStyle alert" "$PLIST" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Add :NSUserNotificationAlertStyle string alert" "$PLIST"
+# macOS 26 draws the layered icon (light, dark, tinted, clear) from Resources/Assets.car, copied above by
+# --extra-resource, under this name; the .icns stays the icon for older macOS (CFBundleIconFile).
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconName AppIcon" "$PLIST" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$PLIST"
 
 if [ "$PORTABLE_RELEASE" -eq 1 ]; then
   # Intentionally unsigned in Layer 1. Layer 2 must finalize layout, sign every

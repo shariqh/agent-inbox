@@ -691,6 +691,10 @@ export async function verifyFinalDmg({
         if (command('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIconFile', join(contents, 'Info.plist')]) !== 'icon.icns') {
           throw new ReleaseGateError('copied app icon declaration mismatch')
         }
+        // macOS 26 draws the layered icon from Resources/Assets.car under this name
+        if (command('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIconName', join(contents, 'Info.plist')]) !== 'AppIcon') {
+          throw new ReleaseGateError('copied app layered icon name mismatch')
+        }
         if (
           command('/usr/libexec/PlistBuddy', ['-c', 'Print :LSMinimumSystemVersion', join(contents, 'Info.plist')]) !==
           inputs.minimumMacosVersion
@@ -700,6 +704,7 @@ export async function verifyFinalDmg({
         requireMissingPlistKey(join(contents, 'Info.plist'), 'AgentInboxNotarized')
         for (const [path, label] of [
           [join(resources, 'icon.icns'), 'application icon'],
+          [join(resources, 'Assets.car'), 'layered application icon'],
           [join(resources, 'LICENSE.electron'), 'Electron license'],
           [join(resources, 'LICENSES.chromium.html'), 'Chromium notices'],
           [join(appResources, 'LICENSE.agent-inbox'), 'Agent Inbox license'],

@@ -52,8 +52,8 @@ describe('option details (UX ask, point 2)', () => {
     const scope = ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose)'
     expect(rule(`${scope} .options:not(.comparing) .opt-detail`)).toBe('')
     expect(rule(`${scope} .opt-detail`)).toMatch(/display:\s*block/)
-    expect(rule(`${scope} .opt-detail`)).toMatch(/font-size:\s*13px/)
-    expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*44px;[^}]*font-size:\s*15px;[^}]*font-weight:\s*600/)
+    expect(rule(`${scope} .opt-detail`)).toMatch(/font-size:\s*var\(--fs-body\)/)
+    expect(rule(`${scope} .opt-pill`)).toMatch(/min-height:\s*44px;[^}]*font-size:\s*var\(--fs-lead\);[^}]*font-weight:\s*600/)
     expect(block).not.toMatch(/\.sp-ask/)
   })
 
@@ -224,7 +224,7 @@ describe('the answer area (UX ask, point 3)', () => {
     expect(buttonLabelled('I’ve done my part', replyRow)?.className).toBe('handled-btn')
     // where it is drawn is where it is in the DOM: no rule reorders the line
     expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).not.toMatch(/order:/)
-    expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).toMatch(/background:\s*var\(--app-accent\)/)
+    expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).toMatch(/background:\s*var\(--app-text\)/)
   })
 
   it('keeps the undo of I’ve done my part after Send', async () => {
@@ -401,7 +401,7 @@ describe('the open card in a wide window (UX ask, from the real app)', () => {
   it('pins the head, with room above it for its own padding so the title never touches the card’s edge', () => {
     expect(rule('.nrow-card-head', wide)).toMatch(/position:\s*sticky;\s*top:\s*0;[^}]*background:\s*var\(--app-surface\)/)
     expect(rule('.nrow-card-head', wide)).toMatch(/padding-top:\s*var\(--sp-5\)/)
-    expect(rule('.nrow-card', wide)).toMatch(/padding:\s*0 24px var\(--sp-5\)/)
+    expect(rule('.nrow-card', wide)).toMatch(/padding:\s*0 var\(--sp-5\) var\(--sp-5\)/)
   })
 
   it('puts the head, the Details part and the answers in one card, in reading order', async () => {
@@ -475,7 +475,7 @@ describe('the inspector head (UX ask, point 6)', () => {
     expect(row(id)!.querySelector('.card-context .card-meta')?.textContent).toContain('copilot')
     expect(rule('.nrow-card-head .nrow-show-agents')).toMatch(/font-weight:\s*500/)
     // the head's title leads, at one class so the phone sheet's own size still wins
-    expect(rule(':where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toMatch(/font-size:\s*24px;[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.2/)
+    expect(rule(':where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toMatch(/font-size:\s*var\(--fs-page\);[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.2/)
   })
 })
 

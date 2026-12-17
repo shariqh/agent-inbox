@@ -24,7 +24,7 @@ describe('the Agent cards tab in a phone-width tab row', () => {
 
   it('tightens the tabs at the narrowest masthead so four fit without scrolling, and brings a chosen tab into the row', () => {
     const narrowest = css.slice(css.indexOf('@container compact-masthead (max-width: 440px)'))
-    expect(narrowest.slice(0, 600)).toMatch(/#tabs \.tab \{ padding-inline: 7px; \}/)
+    expect(narrowest.slice(0, 600)).toMatch(/#tabs \.tab \{ padding-inline: var\(--sp-2\); \}/)
     const app = readFileSync(join(root, 'public', 'app.js'), 'utf8')
     const select = app.slice(app.indexOf('function selectTab('), app.indexOf('function selectTab(') + 2600)
     expect(select).toContain("scrollIntoView?.({ block: 'nearest', inline: 'nearest' })")

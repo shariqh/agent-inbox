@@ -107,6 +107,8 @@ async function boot(chats = fixture(), setup: (d: Database.Database) => void = (
     claudeDays: () => 30,
   }
   const reads: string[] = []
+  // the phase 1 captures were drawn in dark, the default then; appearance now follows the system
+  localStorage.setItem('agent-inbox-theme', 'dark')
   await bootApp(db, {
     viewer: { chatIndex },
     interceptFetch: async (input, _init, next) => {

@@ -28,6 +28,8 @@ describe('session presence and project identity', () => {
     upsertActivity(d, { session: 'idle', project: 'beta', stream: 'main', agent: 'claude', doing: 'Preparing the release' })
     recordActivityCall(d, 'idle')
     upsertActivity(d, { session: 'idle', project: 'beta', stream: 'main', agent: 'claude', doing: 'open', idle: true, children: [] })
+    // a saved dark choice: with nothing saved, appearance follows the system, which jsdom reports as light
+    localStorage.setItem('agent-inbox-theme', 'dark')
 
     await bootApp(d)
 

@@ -431,7 +431,7 @@ const settle = async () => {
 const hubState = (state: 'online' | 'retrying' | 'refused', reason: string | null = null, extra: Partial<Conn> = {}): Conn =>
   ({ mode: 'hub', id: ID, label: 'studio', state, reason, version: '2.12.0', ...extra }) as Conn
 
-interface WorldOptions { owned?: boolean; noGate?: boolean; now?: () => number; origin?: string; isPackaged?: boolean; partitions?: () => string[]; stored?: string | null; problem?: string; onSettingsKey?: () => void; onChosen?: (id: string, shown: boolean) => void }
+interface WorldOptions { owned?: boolean; noGate?: boolean; noBackground?: boolean; now?: () => number; origin?: string; isPackaged?: boolean; partitions?: () => string[]; stored?: string | null; problem?: string; onSettingsKey?: () => void; onChosen?: (id: string, shown: boolean) => void }
 
 function world(options: WorldOptions = {}) {
   const electron = fakeElectron()
@@ -462,7 +462,7 @@ function world(options: WorldOptions = {}) {
     clearTimeout: (id: number) => { clearedTimers.push(id) },
     // #617 PR 3c: whether this window's page is the one the app owns, so it can draw the strip
     ...(options.noGate ? {} : { mayShow: () => gate.owned }),
-    backgroundColor: () => '#101214',
+    ...(options.noBackground ? {} : { backgroundColor: () => '#101214' }),
     ...(options.onSettingsKey === undefined ? {} : { onSettingsKey: options.onSettingsKey }),
     onChosen: options.onChosen ?? ((id: string, shown: boolean) => { chosen.push([id, shown]) }),
   })
@@ -2917,6 +2917,14 @@ describe('createHubView: shown only where the strip can be drawn, and current() 
     await settle()
     expect(w.view().background).toBe('#101214')
     expect(w.log.indexOf('background #101214')).toBeLessThan(w.log.indexOf('add view'))
+  })
+
+  it('keeps the default background, and still adds the view, when no colour is given', async () => {
+    const w = world({ noBackground: true })
+    w.connect.set(hubState('online'))
+    await settle()
+    expect(w.log.some((line) => line.startsWith('background '))).toBe(false)
+    expect(w.log).toContain('add view')
   })
 })
 

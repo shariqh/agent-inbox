@@ -226,6 +226,8 @@ export async function buildThinApp({
     const extendInfo = {
       NSUserNotificationAlertStyle: 'alert',
       CFBundleIconFile: 'icon.icns',
+      // macOS 26 draws the layered icon from Resources/Assets.car (extraResource below) under this name
+      CFBundleIconName: 'AppIcon',
       ...googleUrlTypes(join(stageRoot, 'release', 'google-client.json')),
     }
     const paths = await packager({
@@ -243,6 +245,9 @@ export async function buildThinApp({
       junk: false,
       prune: false,
       icon: join(repoRoot, 'electron', 'icon.icns'),
+      // compiled once by scripts/make-icon-car.sh and pinned in assets/icon-manifest.json; the packager
+      // would compile a .icon itself only on a macOS 26 host, and the release jobs run on macos-15
+      extraResource: [join(repoRoot, 'electron', 'Assets.car')],
       appBundleId: inputs.bundleId,
       appVersion: pkg.version,
       osxSign: false,

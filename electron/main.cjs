@@ -109,8 +109,8 @@ const notificationRetainer = createNotificationRetainer()
 const wakeAdapter = wakeAdapterFromEnv(process.env)
 const THEME_SOURCE_VALUES = new Set(['light', 'dark', 'system'])
 const THEME_BACKGROUND_COLORS = {
-  light: '#edf0f2',
-  dark: '#090b0d',
+  light: '#efefef',
+  dark: '#181818',
 }
 let setupInstallEnabled = false
 let setupInstallWebContentsId = null
@@ -1638,11 +1638,11 @@ function createWindow() {
         const preference = await win.webContents.executeJavaScript(
           'document.documentElement.dataset.themePreference'
         )
-        nativeTheme.themeSource = THEME_SOURCE_VALUES.has(preference) ? preference : 'dark'
+        nativeTheme.themeSource = THEME_SOURCE_VALUES.has(preference) ? preference : 'system'
         syncThemeChrome(win)
       } catch (err) {
         console.error('[agent-inbox] could not synchronize native theme before showing the window', err)
-        nativeTheme.themeSource = 'dark'
+        nativeTheme.themeSource = 'system'
         syncThemeChrome(win)
       }
       if (!win.isDestroyed()) win.show()

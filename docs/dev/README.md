@@ -105,15 +105,23 @@ after remote download and rehash. Release inputs, platform evidence, and the pub
 runbook are documented in [`docs/macos-release.md`](../macos-release.md) and
 [`docs/linux-release.md`](../linux-release.md).
 
-`assets/icon.svg` is the editable full-color source of truth.
-`assets/icon-mark.svg` is its deliberately simplified single-color derivative for
-tiny in-product use. `npm run generate:icons` deterministically refreshes
-`assets/icon-1024.png`, browser favicon/mark assets under `public/`, and
-`electron/icon.icns`, and `electron/icon.ico`; `assets/icon-manifest.json` pins the source and generated
-output hashes. `npm run generate:icons -- --check` validates that manifest,
-dimensions, SVG copies, and the complete ICNS representation set without
-rerasterizing. Generation requires `rsvg-convert`; generation and checking use
-macOS `iconutil`.
+The icon is a plain white envelope (body and flap, no letters) on a `#c0477a` to `#8e2d55` field;
+the dark tile is `#2A2A2A` to `#111111` with a `#eb84bb` envelope. `scripts/draw-icon.mjs` draws every
+source from numbers (the envelope is 72% of the tile wide, with 7% round strokes, 9% at 16 and 32 px):
+`assets/icon.svg` (web tile, 22.5% corners), `assets/icon-dark.svg`, `assets/icon-platform.svg` (the macOS
+grid: an 824 px body in a 1024 px canvas) and the single-color `assets/icon-mark.svg`. `npm run
+generate:icons` deterministically refreshes those, the Icon Composer document and its two envelope layers
+in `assets/AppIcon.icon`, `assets/icon-1024.png` (the Linux PNG), browser favicon/mark assets under
+`public/`, `electron/icon.icns` and `electron/icon.ico`; `assets/icon-manifest.json` pins the source and
+generated output hashes. `npm run generate:icons -- --check` validates that manifest, that the committed
+pictures are what the drawing script draws, dimensions, SVG copies, and the complete ICNS representation
+set without rerasterizing. Generation requires `rsvg-convert`; generation and checking use macOS
+`iconutil`.
+
+The macOS 26 layered icon (light, dark, tinted and clear) is `electron/Assets.car`, compiled from
+`assets/AppIcon.icon` by hand with `scripts/make-icon-car.sh` (Xcode 26 or newer) and pinned in the
+manifest. Nothing in a build compiles it: the packagers copy it into `Contents/Resources` and name it
+with `CFBundleIconName`, while `icon.icns` stays `CFBundleIconFile` for older macOS.
 
 The macOS package carries a `darwin-arm64` Node 24 agent runtime;
 see [`electron/README.md`](../../electron/README.md#portable-agent-runtime-staging). Setup

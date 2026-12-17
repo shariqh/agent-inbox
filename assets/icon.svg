@@ -1,51 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#46242b"/>
-      <stop offset=".5" stop-color="#30181d"/>
-      <stop offset="1" stop-color="#211013"/>
-    </linearGradient>
-    <linearGradient id="envelope" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5b3036"/>
-      <stop offset="1" stop-color="#391b20"/>
-    </linearGradient>
-    <linearGradient id="flap" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6d3b43"/>
-      <stop offset="1" stop-color="#47242a"/>
-    </linearGradient>
-    <linearGradient id="monogram" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f6a6d1"/>
-      <stop offset=".48" stop-color="#eb84bb"/>
-      <stop offset="1" stop-color="#d76298"/>
-    </linearGradient>
-    <filter id="shellShadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#170707" flood-opacity=".34"/>
-    </filter>
-    <filter id="envelopeShadow" x="-20%" y="-20%" width="140%" height="160%">
-      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#120606" flood-opacity=".48"/>
-    </filter>
-    <filter id="letterShadow" x="-15%" y="-15%" width="130%" height="145%">
-      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#39100f" flood-opacity=".38"/>
-    </filter>
-  </defs>
-
-  <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#shell)" filter="url(#shellShadow)"/>
-
-  <g filter="url(#envelopeShadow)">
-    <rect x="202" y="266" width="620" height="456" rx="20" fill="url(#envelope)" stroke="#75403d" stroke-width="8"/>
-    <path d="M206 300 446 514q28 25 66 25t66-25L818 300v-14q0-16-16-16H222q-16 0-16 16Z"
-      fill="url(#flap)"/>
-    <path d="m206 700 220-195q36-32 86-32t86 32l220 195q-7 18-28 18H234q-21 0-28-18Z"
-      fill="#341716"/>
-    <path d="m206 302 238 212q28 25 68 25t68-25l238-212" fill="none"
-      stroke="#1e0c0c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m206 700 222-197M818 700 596 503" fill="none" stroke="#552724" stroke-width="10"
-      stroke-linecap="round"/>
-    <path d="M220 282h584" fill="none" stroke="#8a4a46" stroke-width="8" stroke-linecap="round" opacity=".72"/>
-  </g>
-
-  <g fill="url(#monogram)" filter="url(#letterShadow)">
-    <path d="M394 312h98l138 388h-94l-34-104H383l-33 104h-86Zm16 202h66l-33-112Z"/>
-    <path d="M646 312h68v388h-68Z"/>
-  </g>
+  <defs><linearGradient id="field" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c0477a"/><stop offset="1" stop-color="#8e2d55"/></linearGradient></defs>
+  <rect width="1024" height="1024" rx="230.4" fill="url(#field)"/>
+  <path d="M225.28 289.79H798.72A46.08 46.08 0 0 1 844.8 335.87V688.13A46.08 46.08 0 0 1 798.72 734.21H225.28A46.08 46.08 0 0 1 179.2 688.13V335.87A46.08 46.08 0 0 1 225.28 289.79ZM179.2 335.87L512 538.66L844.8 335.87" fill="none" stroke="#ffffff" stroke-width="71.68" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

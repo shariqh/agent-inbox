@@ -8,6 +8,7 @@ import {
   resolveTheme,
   saveThemePreference,
 } from '../public/theme.js'
+import { lookBlocks, resolveVar } from './look-css.js'
 
 type Listener = (event: { matches: boolean }) => void
 
@@ -45,29 +46,29 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05)
 }
 
-function themeTokens(css: string, selector: string): Record<string, string> {
-  const start = css.indexOf(selector)
-  expect(start, `missing ${selector}`).toBeGreaterThanOrEqual(0)
-  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
-  return Object.fromEntries(
-    [...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((match) => [match[1]!, match[2]!]),
-  )
-}
-
-function declaredThemeTokens(css: string, selector: string): Record<string, string> {
-  const start = css.indexOf(selector)
-  expect(start, `missing ${selector}`).toBeGreaterThanOrEqual(0)
-  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
-  return Object.fromEntries(
-    [...body.matchAll(/--([\w-]+):\s*([^;]+)\s*;/g)].map((match) => [match[1]!, match[2]!.trim()]),
-  )
-}
+// The suite palette as this app's variables carry it, in the stylesheet's own spelling.
+const PALETTE = {
+  light: {
+    'app-bg': '#efefef', 'app-elevated': '#f6f6f6', 'app-surface': '#ffffff', 'app-soft': '#f6f6f6',
+    'app-border': '#dddddd', 'app-border-strong': '#676767', 'app-outline': '#a5a5a5', 'app-code-border': '#676767',
+    'app-text': '#1b1b1b', 'app-muted': '#525252', 'app-text-soft': '#676767',
+    'app-accent': '#a63864', 'app-agent': '#07766a', 'app-success': '#2a7230', 'app-outcome': '#2a7230',
+    'app-warning': '#8a5300', 'app-plan': '#8a5300', 'app-danger': '#b3261e', 'app-on-primary': '#ffffff',
+  },
+  dark: {
+    'app-bg': '#181818', 'app-elevated': '#202020', 'app-surface': '#282828', 'app-soft': '#202020',
+    'app-border': '#383838', 'app-border-strong': '#989898', 'app-outline': '#888888', 'app-code-border': '#989898',
+    'app-text': '#f1f1f1', 'app-muted': '#b4b4b4', 'app-text-soft': '#989898',
+    'app-accent': '#eb84bb', 'app-agent': '#38d6c0', 'app-success': '#7bc67e', 'app-outcome': '#7bc67e',
+    'app-warning': '#f0b44c', 'app-plan': '#f0b44c', 'app-danger': '#ff8a7a', 'app-on-primary': '#181818',
+  },
+} as const
 
 describe('theme preference model', () => {
-  it('defaults invalid, missing, and unreadable preferences to Dark', () => {
-    expect(readThemePreference(store())).toBe('dark')
-    expect(readThemePreference(store({ [THEME_STORAGE_KEY]: 'sepia' }))).toBe('dark')
-    expect(readThemePreference({ getItem() { throw new Error('denied') } })).toBe('dark')
+  it('defaults invalid, missing, and unreadable preferences to System', () => {
+    expect(readThemePreference(store())).toBe('system')
+    expect(readThemePreference(store({ [THEME_STORAGE_KEY]: 'sepia' }))).toBe('system')
+    expect(readThemePreference({ getItem() { throw new Error('denied') } })).toBe('system')
   })
 
   it('persists only Light, Dark, or System', () => {
@@ -155,87 +156,66 @@ describe('early theme bootstrap and palette', () => {
     })
   })
 
-  it('derives both semantic palettes from the approved Live Operations Desk identity', () => {
-    const light = declaredThemeTokens(css, ':root {')
-    const dark = declaredThemeTokens(css, ':root[data-theme="dark"]')
+  it('follows the system appearance before paint when nothing is saved', () => {
+    for (const [systemDark, theme] of [[true, 'dark'], [false, 'light']] as const) {
+      const document = { documentElement: { dataset: {} as Record<string, string> } }
+      const localStorage = { getItem: () => null }
+      const window = { matchMedia: () => ({ matches: systemDark }) }
+      new Function('window', 'document', 'localStorage', bootstrap)(window, document, localStorage)
+      expect(document.documentElement.dataset).toMatchObject({ theme, themePreference: 'system' })
+    }
+  })
 
-    expect(light).toMatchObject({
-      'brand-ink-900': '#211013',
-      'brand-ink-700': '#391b20',
-      'brand-envelope': '#5b3036',
-      'brand-flap': '#6d3b43',
-      'brand-coral-600': '#d76298',
-      'brand-coral-400': '#eb84bb',
-      'brand-coral-200': '#f6a6d1',
-      'app-bg': '#edf0f2',
-      'app-elevated': '#f7f8f9',
-      'app-surface': '#ffffff',
-      'app-soft': '#f1f3f4',
-      'app-border': '#d8dde2',
-      'app-border-strong': '#7b858f',
-      'app-text': '#15191d',
-      'app-muted': '#4f5861',
-      'app-text-soft': '#5f6a74',
-      'app-accent': '#a63864',
-      'app-accent-hover': '#8e2f55',
-      'app-accent-soft': 'rgba(166, 56, 100, .10)',
-      'app-attention': '#a63864',
-      'app-agent': '#087f72',
-      'app-plan': '#8c6f00',
-      'app-outcome': '#1f743c',
-      'app-link': '#87345f',
-      'app-focus': '#87345f',
-      'app-action-secondary': '#87345f',
-      'app-on-accent': '#ffffff',
-      'app-code-border': '#7c8791',
-      'app-danger': '#b93643',
-      'app-code-error': '#b93643',
-    })
-    expect(dark).toMatchObject({
-      'app-bg': '#090b0d',
-      'app-elevated': '#101214',
-      'app-surface': '#15181b',
-      'app-soft': '#1a1e22',
-      'app-border': '#2b3036',
-      'app-border-strong': '#68737e',
-      'app-text': '#f4f6f8',
-      'app-muted': '#b2b8bf',
-      'app-text-soft': '#8f99a3',
-      'app-accent': '#eb84bb',
-      'app-accent-hover': '#f6a6d1',
-      'app-accent-soft': 'rgba(235, 132, 187, .16)',
-      'app-attention': '#eb84bb',
-      'app-agent': '#38d6c0',
-      'app-plan': '#e7c54b',
-      'app-outcome': '#77d995',
-      'app-link': '#f0a1c7',
-      'app-focus': '#f0a1c7',
-      'app-action-secondary': '#f0a1c7',
-      'app-on-accent': '#30181d',
-      'app-code-border': '#69737d',
-      'app-code-error': '#ff8b94',
-    })
+  it('carries the suite palette in both appearances', () => {
+    const blocks = lookBlocks(css)
+    const value = (appearance: 'light' | 'dark', name: string) => resolveVar(blocks, appearance, `--${name}`)
+
+    expect(Object.fromEntries(Object.keys(PALETTE.light).map((name) => [name, value('light', name)]))).toEqual(PALETTE.light)
+    expect(Object.fromEntries(Object.keys(PALETTE.dark).map((name) => [name, value('dark', name)]))).toEqual(PALETTE.dark)
+    // one accent: links, focus and "waits on you" are the accent, not a second pink
+    for (const appearance of ['light', 'dark'] as const) {
+      for (const name of ['app-attention', 'app-link', 'app-focus', 'app-action-secondary']) {
+        expect(value(appearance, name), `${appearance} ${name}`).toBe(value(appearance, 'app-accent'))
+      }
+    }
   })
 
   it('keeps normal text at 4.5:1 and structural/interactive colors at 3:1', () => {
-    for (const [name, selector] of [['light', ':root {'], ['dark', ':root[data-theme="dark"]']] as const) {
-      const token = themeTokens(css, selector)
-      for (const surface of ['app-bg', 'app-surface', 'app-elevated', 'app-soft'] as const) {
-        expect(contrast(token['app-text']!, token[surface]!), `${name} text on ${surface}`).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(token['app-muted']!, token[surface]!), `${name} muted on ${surface}`).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(token['app-text-soft']!, token[surface]!), `${name} soft text on ${surface}`).toBeGreaterThanOrEqual(4.5)
+    const blocks = lookBlocks(css)
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      const grounds = ['app-bg', 'app-surface', 'app-elevated', 'app-soft'] as const
+      for (const surface of grounds) {
+        expect(contrast(token('app-text'), token(surface)), `${appearance} text on ${surface}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(token('app-muted'), token(surface)), `${appearance} muted on ${surface}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(token('app-text-soft'), token(surface)), `${appearance} soft text on ${surface}`).toBeGreaterThanOrEqual(4.5)
+        for (const semantic of [
+          'app-accent', 'app-attention', 'app-agent', 'app-plan', 'app-outcome',
+          'app-success', 'app-danger', 'app-warning', 'app-link',
+        ] as const) {
+          expect(contrast(token(semantic), token(surface)), `${appearance} ${semantic} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+        }
       }
-      for (const semantic of [
-        'app-accent', 'app-attention', 'app-agent', 'app-plan', 'app-outcome',
-        'app-success', 'app-danger', 'app-warning', 'app-link',
-      ] as const) {
-        expect(contrast(token[semantic]!, token['app-surface']!), `${name} ${semantic}`).toBeGreaterThanOrEqual(4.5)
+      // a boundary that alone identifies a control keeps the 3:1 non-text floor
+      expect(contrast(token('app-border-strong'), token('app-surface')), `${appearance} strong border`).toBeGreaterThanOrEqual(3)
+      expect(contrast(token('app-border-strong'), token('app-bg')), `${appearance} strong border on ground`).toBeGreaterThanOrEqual(3)
+      expect(contrast(token('app-code-border'), token('app-soft')), `${appearance} code control boundary`).toBeGreaterThanOrEqual(3)
+      // the suite's outline is for edges the label already names (secondary buttons): MacMosh's own 2.4:1 floor
+      expect(contrast(token('app-outline'), token('app-surface')), `${appearance} outline`).toBeGreaterThanOrEqual(2.4)
+      // text on the primary fill, which is ink, and on the accent fill that remains for counts
+      expect(contrast(token('app-on-primary'), token('app-text')), `${appearance} on-primary over ink`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(token('app-on-primary'), token('app-accent')), `${appearance} on-primary over accent`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(token('app-danger'), token('app-soft')), `${appearance} code error`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(token('app-success'), token('app-soft')), `${appearance} code success`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('never draws a text field or a code control with the outline token', () => {
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    for (const [, selector, body] of rules) {
+      if (/var\(--app-outline\)/.test(body!)) {
+        expect(selector, 'a rule that uses --app-outline').not.toMatch(/\b(?:input|textarea|select)\b|structured-code|msg-input|search-box/)
       }
-      expect(contrast(token['app-border-strong']!, token['app-surface']!), `${name} strong border`).toBeGreaterThanOrEqual(3)
-      expect(contrast(token['app-on-accent']!, token['app-accent']!), `${name} on-accent text`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(token['app-code-border']!, token['app-soft']!), `${name} code control boundary`).toBeGreaterThanOrEqual(3)
-      expect(contrast(token['app-code-error']!, token['app-soft']!), `${name} code error`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(token['app-success']!, token['app-soft']!), `${name} code success`).toBeGreaterThanOrEqual(4.5)
     }
   })
 
@@ -259,7 +239,7 @@ describe('early theme bootstrap and palette', () => {
     expect(rules).toContain('var(--app-text)')
     expect(rules).toContain('var(--app-success)')
     expect(rules).toContain('var(--app-code-border)')
-    expect(rules).toContain('var(--app-code-error)')
+    expect(rules).toContain('var(--app-danger)')
     expect(rules).toContain('var(--app-focus)')
     expect(rules).not.toMatch(/\b(?:Canvas|CanvasText|LinkText|seagreen|crimson)\b/)
   })

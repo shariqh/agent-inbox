@@ -184,7 +184,7 @@ describe('the tab’s home (D2)', () => {
     expect([...home().querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Yours'])
   })
 
-  it('Add by address sits at the Marketplace’s head after its title, pushed right, in the accent colour', async () => {
+  it('Add by address sits at the Marketplace’s head after its title, pushed right, as a secondary button', async () => {
     await boot()
     await enter()
     const head = document.querySelector<HTMLElement>('.ms-market .ma-head')!
@@ -193,8 +193,8 @@ describe('the tab’s home (D2)', () => {
     expect(add.disabled).toBe(false)
     const css = readFileSync(resolve(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
     const mine = css.slice(css.indexOf('agent setup in the app (step 2b)'), css.indexOf('/* Run history (cards view V5d)'))
-    // the selected tab's own accent token, for the outline and the text; no new colour
-    expect(mine).toMatch(/\.ms-add-agent \{ border-color: var\(--app-accent\); color: var\(--app-accent\); \}/)
+    // a secondary button: the outline token for the border, ink for the text (accent is not for small text)
+    expect(mine).toMatch(/\.ms-add-agent \{ border-color: var\(--app-outline\); color: var\(--app-text\); \}/)
     expect(css).toMatch(/\.tab\[aria-selected="true"\] \{[^}]*var\(--app-accent\)/)
   })
 })

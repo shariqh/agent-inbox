@@ -27,7 +27,7 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(block).not.toMatch(/(^|[;{\s])order\s*:/)
     const tokens = [...block.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!)
     expect(tokens.length).toBeGreaterThan(0)
-    expect(tokens.filter((token) => !/^--(app|motion|sp)-/.test(token))).toEqual([])
+    expect(tokens.filter((token) => !/^--(app|motion|sp|shortcut-room)(-|$)/.test(token))).toEqual([])
     // sizes come from the spacing tokens, as DESIGN.md asks (review RULE-1): no 8px or 12px of its own
     expect(block.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/\b(8|12|16)px\b/)
     // no colour of its own, so both themes hold (comments name issues like #669, so they are left out)

@@ -717,7 +717,7 @@ describe('the stylesheet (step 4)', () => {
     const media = css.indexOf('@media (max-width: 1279px)')
     expect(media).toBeGreaterThan(-1)
     for (const rule of [
-      'body.ask-front #needsYouList, body.ask-front #dashboard { padding-right: calc(var(--inspector-width) + 28px); }',
+      'body.ask-front #needsYouList, body.ask-front #dashboard { padding-right: calc(var(--inspector-width) + var(--sp-6)); }',
       'body.ask-front .inspector-resizer { display: block; }',
     ]) {
       const at = css.indexOf(rule)

@@ -4,8 +4,8 @@
 
 ## Direction
 
-Agent Inbox uses a **Live Operations Desk**: a dark-first, local command center
-organized by ownership and handoff rather than generic productivity analytics.
+Agent Inbox uses a **Live Operations Desk**: a local command center that follows the system appearance (matching light and
+dark), organized by ownership and handoff rather than generic productivity analytics.
 It refuses equal-weight card grids, vanity metrics, fake AI summaries, decorative
 glow, and controls that hide their real effect.
 
@@ -23,17 +23,31 @@ outrank novelty.
 
 ### Color
 
-The shell stays cool black/graphite. The existing Agent Inbox icon supplies the
-primary accent through its monogram pinks; semantic status colors remain restrained:
+The shell is the Bundle suite's neutral greys, and it follows the system's light or dark appearance
+unless a person picks one. The values live in `design/look-tokens.json`, which uses the suite's
+role names (ink, ink2, ink3, ground, surface, surface2, hairline, cellOutline, onPrimary, accent,
+green, amber, red); `test/look-tokens.test.ts` fails when `public/style.css` disagrees with it,
+and `test/look-stray.test.ts` fails on any colour outside the tokens. The accent is pink, kept
+for selection, focus, unread, links at body size and up, and toggles; never for text under 13px.
+A primary button is an ink fill with onPrimary text, a secondary one an outline with ink text,
+and a destructive one stays red.
 
 | Role | Dark | Light | Meaning |
 |---|---|---|---|
-| Canvas | `#090b0d` | `#edf0f2` | Workspace background |
-| Surface | `#15181b` | `#ffffff` | Working panels |
-| Human attention | `#eb84bb` | `#a63864` | A real decision or task waits on the user |
-| Active agent | `#38d6c0` | `#087f72` | Ambient live work |
-| Plan | `#e7c54b` | `#8c6f00` | Durable tracked work |
-| Outcome | `#77d995` | `#1f743c` | Closed loops and success |
+| Ground (`--app-bg`) | `#181818` | `#efefef` | Workspace background |
+| Surface (`--app-surface`) | `#282828` | `#ffffff` | Working panels |
+| Surface 2 (`--app-elevated`, `--app-soft`) | `#202020` | `#f6f6f6` | Quiet fills |
+| Ink, ink2, ink3 (`--app-text`, `--app-muted`, `--app-text-soft`) | `#f1f1f1`, `#b4b4b4`, `#989898` | `#1b1b1b`, `#525252`, `#676767` | Text, secondary text, quiet text and control edges |
+| Hairline (`--app-border`) | `#383838` | `#dddddd` | Dividers and card edges |
+| Outline (`--app-outline`) | `#888888` | `#a5a5a5` | Secondary button edges, where the label names the control |
+| Accent (`--app-accent`) | `#eb84bb` | `#a63864` | Selection, focus, unread, links, toggles |
+| Active agent (`--app-agent`, this app's own) | `#38d6c0` | `#07766a` | Ambient live work |
+| Warning, plan (`--app-warning`, `--app-plan`) | `#f0b44c` | `#8a5300` | Durable tracked work |
+| Success, outcome (`--app-success`, `--app-outcome`) | `#7bc67e` | `#2a7230` | Closed loops and success |
+| Danger (`--app-danger`) | `#ff8a7a` | `#b3261e` | Errors and destructive actions |
+
+Shadows and scrims are tokens too (`--app-shadow`, `--app-shadow-popover`, `--app-shadow-overlay`,
+`--app-scrim`), built from `--app-shade`.
 
 Project colors remain identity markers, never the only carrier of status.
 
@@ -52,21 +66,31 @@ token fits is a reason to change the scale, not to add a literal.
 
 | Token | Value | Use |
 |---|---|---|
+| `--fs-tag` | 11px | tags, chips, kickers; nothing is smaller |
 | `--fs-meta` | 12px | meta lines, table headers |
 | `--fs-body` | 13px | body text, table rows |
 | `--fs-lead` | 15px | what a session is doing, plan titles |
 | `--fs-title` | 17px | an ask's title, group heads |
-| `--fs-lane` | 28px (24px when the Dashboard is under 900px wide) | Dashboard region headers, weight 650 |
-| `--sp-1` … `--sp-7` | 4, 8, 12, 16, 20, 28, 56px | gaps and padding |
+| `--fs-page` | 22px | page titles |
+| `--fs-lane` | 28px (22px, `--fs-page`, when the Dashboard is under 900px wide) | Dashboard region headers, weight 650 |
+| `--sp-1` … `--sp-6` | 4, 8, 12, 16, 24, 32px | gaps and padding |
+| `--radius-control`, `--radius-card`, `--radius-window`, `--radius-pill` | 8, 12, 16px, 999px | controls, cards, windows and sheets, tags |
 | `--lane-gap` | 56px (40px when the Dashboard is under 900px wide) | space between Dashboard regions |
 
 Region headers sit `--sp-5` above their content, and cards in a region are `--sp-3` apart. The
 older `--gap` (16px) stays for the layout it already serves.
 
+Every margin, padding and gap in `public/style.css` is 0, 1px (a hairline offset) or a `--sp-*`
+step; every border-radius is a `--radius-*` token, 50% for dots and avatars, or 0 for a square
+join; every font-size is a `--fs-*` token. `test/look-shape.test.ts` fails on a raw value. Room that
+is not a spacing step (the foot of a page, space beside a close button, the guide sheet's width,
+Find's row and chip sizes) is a named layout variable on a 4px multiple, listed under `layout` in
+`design/look-tokens.json`.
+
 ### Geometry and Depth
 
-- Prefer 7px controls and 10px panels; pills are reserved for short state/count
-  tokens.
+- Corners are 8px on controls, 12px on cards and 16px on windows and sheets;
+  pills are reserved for short state/count tokens.
 - Use precise 1px boundaries and flat neutral layers.
 - Shadows carry a small vertical offset and blur. Never use colored halos.
 - No gradients.

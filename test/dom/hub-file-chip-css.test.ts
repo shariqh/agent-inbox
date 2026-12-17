@@ -35,7 +35,8 @@ describe('a file chip that only copies, in another Mac\'s Inbox', () => {
     expect(getComputedStyle(plain!).borderTopStyle).toBe('dashed')
     expect(declared(plain!)).toContain('border-color: var(--app-border)')
 
-    expect(getComputedStyle(opens!).color).toBe('var(--app-link)')
+    // a link chip is small text, so it reads as ink with an underline, not as pink text
+    expect(getComputedStyle(opens!).color).toBe('var(--app-text)')
     expect(getComputedStyle(opens!).borderTopStyle).not.toBe('dashed')
     expect(declared(opens!)).toContain('border: 1px solid')
     expect(declared(opens!)).not.toContain('dashed')

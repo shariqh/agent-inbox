@@ -1,12 +1,12 @@
 (() => {
   const key = 'agent-inbox-theme'
   const valid = new Set(['light', 'dark', 'system'])
-  let preference = 'dark'
+  let preference = 'system'
   try {
     const saved = localStorage.getItem(key)
     if (valid.has(saved)) preference = saved
   } catch {
-    // Storage-disabled contexts retain the product's dark operations default.
+    // Storage-disabled contexts follow the system appearance by default.
   }
   const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
   document.documentElement.dataset.theme =

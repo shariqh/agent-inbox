@@ -22,16 +22,25 @@ function themeChoice(value: string): HTMLInputElement | null {
 }
 
 describe('viewer theme controls', () => {
-  it('defaults to Dark and exposes an accessible three-choice Settings control', async () => {
+  it('defaults to System and exposes an accessible three-choice Settings control', async () => {
     await bootApp(open())
     click(document.getElementById('gear'))
 
-    expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(document.documentElement.dataset.themePreference).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.themePreference).toBe('system')
     expect(document.querySelector('.theme-picker [role="radiogroup"]')?.getAttribute('aria-label')).toBe('Appearance')
     expect([...document.querySelectorAll<HTMLInputElement>('input[name="theme-preference"]')].map((input) => input.value))
       .toEqual(['light', 'dark', 'system'])
-    expect(themeChoice('dark')?.checked).toBe(true)
+    expect(themeChoice('system')?.checked).toBe(true)
+  })
+
+  it('follows a dark system by default without saving anything', async () => {
+    setSystemDark(true)
+    await bootApp(open())
+
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.dataset.themePreference).toBe('system')
+    expect(localStorage.getItem('agent-inbox-theme')).toBeNull()
   })
 
   it('persists pointer-selected Dark and applies it immediately', async () => {
@@ -54,6 +63,7 @@ describe('viewer theme controls', () => {
   })
 
   it('restores the checked choice when persistence fails', async () => {
+    localStorage.setItem('agent-inbox-theme', 'dark')
     await bootApp(open())
     click(document.getElementById('gear'))
     expectConsoleError(/Theme preference could not be saved/)

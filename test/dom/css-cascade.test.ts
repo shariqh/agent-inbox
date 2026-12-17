@@ -55,14 +55,18 @@ describe('public/style.css parses as a whole', () => {
 })
 
 describe('the blocked-row Answer CTA keeps its designed geometry', () => {
-  it('.answer-btn is a 999px pill with 1px 10px padding, not the legacy 6px rect', async () => {
+  it('.answer-btn is a pill (--radius-pill, 999px) with 1px 8px padding, not the legacy 6px rect', async () => {
     await boardWithBlockedRow()
 
     const answer = document.querySelector('#boards .row-action .answer-btn')
     expect(answer, 'no .answer-btn rendered — the blocked row should emit one').not.toBeNull()
     const s = getComputedStyle(answer!)
-    expect(s.borderRadius).toBe('999px')
-    expect(s.padding).toBe('1px 10px')
+    // jsdom keeps var() as written; the tokens are 999px and 8px (test/look-tokens.test.ts pins them)
+    expect(s.borderRadius).toBe('var(--radius-pill)')
+    // jsdom drops a padding shorthand written with var() from the computed style, so read the winning rule's own text
+    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]) as CSSStyleRule[]
+    const padded = rules.filter((r) => r.selectorText === '.answer-btn' && /padding:/.test(r.cssText))
+    expect(padded.at(-1)?.cssText).toMatch(/padding:\s*1px var\(--sp-2\)/)
     // NOT fontWeight. `.answer-btn` declares `font: inherit; … font-weight: 600`, and
     // jsdom reads that back as 'normal' — the shorthand clobbers the later longhand.
     // Measured, not assumed; see the blind-spot list in docs/architecture/testing.md.

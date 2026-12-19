@@ -16,6 +16,8 @@ import { GOOGLE_ENDPOINTS, googleDrive, testEndpoints } from './shared-google.js
 import { createSharedLocation } from './shared-location.js'
 import { startSharedUploader } from './shared-uploader.js'
 import { sharedSetup, takeHandOver } from './shared-vault.js'
+import { takeAllChannel } from './all-channel.js'
+import { allRoutes } from './all-routes.js'
 import { makeOpencodeSessionReader } from './opencode-sessions.js'
 import { exitWithParent } from './exit-with-parent.js'
 
@@ -33,6 +35,9 @@ if (ownerToken && !process.versions.electron) exitWithParent()
 // macOS app signs in with it. The test switch AGENT_INBOX_SHARED_TEST points it at a loopback stand-in
 // for Google; set but invalid, it is off; in a packaged app it is ignored (src/shared-vault.ts sharedSetup).
 const sharedSet = sharedSetup(takeHandOver(), process.env)
+// #787 All view: main's channel to the hub, handed over beside the vault for this import only; null in a
+// spawned or reused viewer, where the All view is not available
+const allChannel = takeAllChannel()
 const shared = createSharedLocation({
   db, dir: remoteDir(), vault: sharedSet.vault, builtIn: sharedSet.builtIn,
   provider: googleDrive(sharedSet.origin === null ? GOOGLE_ENDPOINTS : testEndpoints(sharedSet.origin)), endpoints: sharedSet.origin === null ? 'google' : 'test',
@@ -83,6 +88,8 @@ if (ownerToken) app.post('/api/remote-entry/update', remoteUpdateReportRoute(upd
 // go on (electron/remote-entry.cjs); loopback only, only with the owner token
 if (ownerToken) app.get('/api/remote-entry/sessions', openSessionsRoute(db, ownerToken))
 
+// #787 All view: the merged lists and the hub's state, loopback only and behind the gate secret (src/all-routes.ts)
+allRoutes(app, { channel: allChannel, gate: sharedSet.gate, local: (path, init) => app.request(path, init) })
 app.get('/*', staticFiles('./public'))
 
 startLocalViewer(app, port)

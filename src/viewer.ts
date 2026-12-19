@@ -46,6 +46,7 @@ import type { SharedGuest } from './shared-calls.js'
 import type { SharedLocation } from './shared-location.js'
 import { opencodeLinks } from './opencode-sessions.js'
 import type { OpencodeSessionReader } from './opencode-sessions.js'
+import { etagMatches } from './http-tags.js'
 
 const require = createRequire(import.meta.url)
 const {
@@ -754,13 +755,6 @@ export const SNAPSHOT_SOURCES = {
 } as const satisfies Record<string, readonly SnapshotDomain[]>
 
 type SnapshotName = keyof typeof SNAPSHOT_SOURCES
-
-// GET/HEAD use weak comparison, as in Hono's ETag middleware. Generated opaque
-// tags contain no commas; trim list OWS before comparing members.
-function etagMatches(requested: string | undefined, etag: string): boolean {
-  return requested?.trim() === '*'
-    || requested?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag) === true
-}
 
 // Issue #373: how many lingering plans one read of /api/boards/archived/plans
 // may name; public/app.js reads the complete list for more.

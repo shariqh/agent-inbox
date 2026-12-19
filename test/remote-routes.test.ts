@@ -22,6 +22,7 @@ import { startLocalViewer } from '../src/viewer-network.js'
 import { staticFiles } from '../src/viewer-static.js'
 import { GUARDED_ROUTES, GUEST_ROUTES, REMOTE_ROUTES, guardRemoteApp, guestRouteAllowed, remoteRouteAllowed, startRemoteEntry } from '../src/viewer-remote.js'
 import { remoteCodeRoute } from '../src/remote-pair.js'
+import { allRoutes } from '../src/all-routes.js'
 import type { Handler } from 'hono'
 import type { RemoteEntry } from '../src/viewer-remote.js'
 import { scratchDir } from './scratch.js'
@@ -225,6 +226,26 @@ describe('REMOTE_ROUTES', () => {
     const server = readFileSync(join(REPO, 'src/viewer-server.ts'), 'utf8')
     const added = [...server.matchAll(/\bapp\.(get|post|put|delete|patch)\('(\/api\/[^']+)'/g)].map((m) => `${m[1]!.toUpperCase()} ${m[2]}`)
     expect(added.sort()).toEqual([...LOOPBACK_ONLY.keys()].sort())
+  })
+
+  // #787 All view: src/all-routes.ts registers them from a table, so the scan of viewer-server.ts above cannot
+  // see them; they are classified here from the routes the module registers
+  it('classifies every /api/all route as loopback-only', () => {
+    const ALL_LOOPBACK = [
+      'GET /api/all/status', 'GET /api/all/items', 'GET /api/all/items/history', 'GET /api/all/boards', 'GET /api/all/boards/tags',
+      'GET /api/all/boards/plans', 'GET /api/all/boards/archived', 'GET /api/all/boards/archived/summary', 'GET /api/all/boards/archived/plans',
+      'GET /api/all/activity', 'GET /api/all/activity/history', 'GET /api/all/projects/closed', 'GET /api/all/links', 'GET /api/all/issues',
+      'GET /api/all/messages',
+    ]
+    const app = new Hono()
+    allRoutes(app, { channel: null, gate: null, local: () => new Response('') })
+    const added = app.routes.filter((route) => route.path.startsWith('/api/all/')).map((route) => key(route.method, route.path))
+    for (const name of added) {
+      const [method, path] = name.split(' ') as [string, string]
+      expect(remoteRouteAllowed(method, path), name).toBe(false)
+    }
+    expect(added.sort()).toEqual([...ALL_LOOPBACK].sort())
+    expect(app.routes.every((route) => route.path.startsWith('/api/all/'))).toBe(true)
   })
 
   // #634: and the file route, GET only

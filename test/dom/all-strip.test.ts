@@ -143,6 +143,34 @@ describe('the strip in All', () => {
   })
 })
 
+// #787 Task 7.3, through the page: Settings → Macs reads All's status as the strip does
+describe('Settings → Macs in the app', () => {
+  it('offers Show all Inboxes, and says All is on', async () => {
+    const { laptop, studio } = seed()
+    const { connect } = await bootAll(laptop, studio, { mode: 'this' })
+    await settle()
+    const all = document.getElementById('connect-all') as HTMLButtonElement
+    expect(all.hidden).toBe(false)
+    expect(all.disabled).toBe(false)
+    press(all)
+    await settle()
+    expect(connect.show).toHaveBeenCalledWith('all')
+    connect.set('all')
+    await settle()
+    expect(document.getElementById('connect-all-line')?.textContent).toBe('On now: all Inboxes, This Mac’s and studio’s together.')
+  })
+
+  it('keeps it off with the reason when studio needs update', async () => {
+    const { laptop, studio } = seed()
+    const { channel, connect } = await bootAll(laptop, studio, { mode: 'this' })
+    channel.set({ state: 'needs_update', reason: 'needs_update' })
+    connect.setHub({})
+    await settle()
+    expect((document.getElementById('connect-all') as HTMLButtonElement).disabled).toBe(true)
+    expect(document.getElementById('connect-all-line')?.textContent).toBe('studio needs update.')
+  })
+})
+
 describe('the strip’s place on the page (style.css, which jsdom does not lay out)', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
   const rule = (selector: string) => {

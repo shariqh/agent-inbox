@@ -23,6 +23,8 @@
 // The hub's pairing-code rule, mirrored (src/remote-pair.ts, electron/remote-connect-rules.cjs);
 // test/dom/settings-connect.test.ts compares the two over many inputs. A malformed code is never
 // sent: on the hub it would use up one of the code's five tries.
+import { allOfferWords } from '/all-view.js'
+
 const CODE_TYPED = /^[0-9A-Za-z -]{1,64}$/
 const CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{10}$/
 
@@ -262,6 +264,8 @@ export function renderConnectSettings(host, {
   schedule = (fn, ms) => globalThis.setTimeout(fn, ms),
   // Task 4.2: this Mac's own project names, for the join choices
   projects = () => [],
+  // #787: All's status read now ({ available, reason, macs }, or null), public/all-view.js offer()
+  allStatus = null,
 } = {}) {
   refreshShown = null
   stopShown?.()
@@ -329,11 +333,18 @@ export function renderConnectSettings(host, {
   hubWho.append(hubName, ' ', hubStatusLine)
   const pairAgain = make('p', 'setup-hint')
   pairAgain.id = 'connect-pair-again'
-  const show = button('connect-show', 'Show its Inbox', 'connect-primary')
+  const show = button('connect-show', 'Show its Inbox')
+  // #787: both Macs' Inboxes in one page, This Mac's
+  const showAll = button('connect-all', 'Show all Inboxes', 'connect-primary')
   const disconnect = button('connect-disconnect', 'Disconnect')
+  // a section drawn with no way to read All's status does not offer it
+  showAll.hidden = typeof allStatus !== 'function'
   const hubActions = make('div', 'connect-actions')
-  hubActions.append(show, disconnect)
+  hubActions.append(show, showAll, disconnect)
   hubRow.append(hubWho, hubActions)
+  // #787: under the row, that All is on, or why it cannot be
+  const allLine = make('p', 'setup-hint connect-all-line')
+  allLine.id = 'connect-all-line'
 
   // #617 PR 4b: Open desk's command, under the connected Mac's controls
   const deskBlock = make('div', 'connect-desk')
@@ -384,7 +395,7 @@ export function renderConnectSettings(host, {
   // Task 4.2: which of this Mac's projects joins each project where the hub lets this Mac's agents work
   const joinBlock = make('div', 'connect-join')
   joinBlock.id = 'connect-join'
-  hubBlock.append(hubRow, guestLine, joinBlock, pairAgain, updateBlock, deskBlock)
+  hubBlock.append(hubRow, allLine, guestLine, joinBlock, pairAgain, updateBlock, deskBlock)
 
   const busyLine = make('p', 'connect-busy')
   busyLine.id = 'connect-busy'
@@ -440,6 +451,9 @@ export function renderConnectSettings(host, {
   let leaving = null
   // PR 4: the choice a leave-and-join in flight is making ({ hubProject, chosen }), shown until it ends
   let joinShowing = null
+  // #787: All's status as last read, and the newest read
+  let allOffer = null
+  let allReads = 0
 
   const connected = () => Boolean(view && view.available === true && view.hub)
 
@@ -464,6 +478,7 @@ export function renderConnectSettings(host, {
 
     hubBlock.hidden = !showHub
     guestLine.hidden = true
+    let allOpen = false
     if (showHub) {
       hubName.textContent = hub.label
       hubStatusLine.textContent = hubStatus(hub)
@@ -485,6 +500,13 @@ export function renderConnectSettings(host, {
       const scope = sharedOf(hub)
       guestLine.textContent = scope === null ? '' : sharedSentence(hub, scope)
       deskBlock.hidden = guestOf(hub)
+      // #787: a guest's pairing is not offered All whatever its status says
+      allOpen = !guestOf(hub) && allOffer?.available === true
+      const why = allOpen ? null : allOfferWords(guestOf(hub) ? 'guest' : allOffer?.reason, hub.label)
+      allLine.textContent = showAll.hidden ? '' : view.mode === 'all' ? `On now: all Inboxes, This Mac’s and ${hub.label}’s together.` : why ?? ''
+      allLine.hidden = allLine.textContent === ''
+      if (why === null) showAll.removeAttribute('title')
+      else showAll.title = why
     } else {
       deskShown = undefined
       deskSaid = ''
@@ -529,6 +551,7 @@ export function renderConnectSettings(host, {
       confirmYes.textContent = 'Disconnect'
     }
     for (const control of section.querySelectorAll('input, button')) control.disabled = busy !== null
+    if (!allOpen) showAll.disabled = true
     for (const control of joinBlock.querySelectorAll('select, button')) control.disabled = busy !== null || joinBusy
     if (deskBusy) for (const control of deskBlock.querySelectorAll('input, button')) control.disabled = true
     if (updateBusy) updateStart.disabled = true
@@ -749,7 +772,24 @@ export function renderConnectSettings(host, {
     shownKey = key
     paint()
     void refreshUpdate()
+    void refreshAll()
     return view
+  }
+
+  // #787: whether All may be chosen, read again with each answer from main; a read that fails keeps it off
+  async function refreshAll() {
+    const mine = ++allReads
+    let answer = null
+    if (connected() && typeof allStatus === 'function') {
+      try {
+        answer = await allStatus()
+      } catch {
+        answer = null
+      }
+    }
+    if (mine !== allReads) return
+    allOffer = answer !== null && typeof answer === 'object' ? answer : null
+    paint()
   }
 
   async function run(kind, call) {
@@ -934,6 +974,21 @@ export function renderConnectSettings(host, {
     const reason = answer !== null && typeof answer === 'object' && answer.ok === false ? answer.reason : null
     said = answer !== null && typeof answer === 'object' && (answer.ok === true || answer.available === false) ? ''
       : Object.hasOwn(SHOW_REFUSALS, reason) ? SHOW_REFUSALS[reason](hub.label) : 'Agent Inbox couldn’t show it. Try again.'
+    paint()
+  })
+
+  showAll.addEventListener('click', async () => {
+    if (!connected() || busy !== null) return
+    const hub = view.hub
+    let answer
+    try {
+      answer = await api.show('all')
+    } catch {
+      answer = null
+    }
+    const reason = answer !== null && typeof answer === 'object' && answer.ok === false ? answer.reason : null
+    said = answer !== null && typeof answer === 'object' && (answer.ok === true || answer.available === false) ? ''
+      : Object.hasOwn(SHOW_REFUSALS, reason) ? SHOW_REFUSALS[reason](hub.label) : 'Agent Inbox couldn’t show them. Try again.'
     paint()
   })
 

@@ -823,6 +823,58 @@ describe('createHubView: the All view', () => {
     expect(w.hub.mode()).toBe('all')
   })
 
+  it('a hub whose view is not built yet, or is held after closing itself, leaves All on', async () => {
+    // no stored origin: the view is never built, so show(id) starts one and answers not_ready
+    const unbuilt = world({ stored: null })
+    unbuilt.connect.set(hubState('online'))
+    await settle()
+    expect(unbuilt.hub.showAll(true)).toEqual({ ok: true })
+    expect(unbuilt.hub.show(ID, true)).toEqual({ ok: false, reason: 'not_ready' })
+    expect(unbuilt.hub.mode()).toBe('all')
+    expect(unbuilt.chosen).toEqual([[ID, 'all']])
+    // a page that closed its own view three times in a minute is held: busy
+    const held = await built()
+    for (let i = 0; i < 3; i += 1) {
+      held.contents().destroyed = true
+      held.contents().emit('destroyed')
+      held.connect.set(hubState(i % 2 === 0 ? 'retrying' : 'online', i % 2 === 0 ? 'unreachable' : null))
+      await settle()
+    }
+    held.contents().destroyed = true
+    held.contents().emit('destroyed')
+    held.connect.set(hubState('retrying', 'unreachable'))
+    await settle()
+    expect(held.hub.showAll(true)).toEqual({ ok: true })
+    expect(held.hub.show(ID, true)).toEqual({ ok: false, reason: 'busy' })
+    expect(held.hub.mode()).toBe('all')
+    expect(held.chosen).toEqual([[ID, 'all']])
+  })
+
+  it('a hub paired in place of the one All was chosen with ends All, built or not', async () => {
+    const OTHER = 'ffffffff'
+    const unbuilt = world({ stored: null })
+    unbuilt.connect.set(hubState('online'))
+    await settle()
+    expect(unbuilt.hub.showAll(true)).toEqual({ ok: true })
+    unbuilt.changes.mockClear()
+    unbuilt.connect.set(hubState('online', null, { id: OTHER }))
+    await settle()
+    expect(unbuilt.hub.mode()).toBe('this')
+    expect(unbuilt.changes).toHaveBeenCalled()
+    const shown = await built()
+    shown.hub.showAll(true)
+    shown.connect.set(hubState('online', null, { id: OTHER }))
+    await settle()
+    expect(shown.hub.mode()).toBe('this')
+    // the same hub coming back online keeps it
+    const same = await built()
+    same.hub.showAll(true)
+    same.connect.set(hubState('retrying', 'unreachable'))
+    same.connect.set(hubState('online'))
+    await settle()
+    expect(same.hub.mode()).toBe('all')
+  })
+
   it('losing the owned page ends All', async () => {
     const w = await built()
     w.hub.showAll(true)

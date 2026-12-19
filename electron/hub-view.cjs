@@ -370,8 +370,8 @@ function createHubView(options) {
   // the hub being made: its id, while its origin is read and its session set up
   let pending = null
   let showing = null
-  // #787: the All view is on: the local page is live, merged with the hub's, and the hub's view is hidden
-  let all = false
+  // #787: the hub the All view is on for, else null: the local page is live, merged with that hub's, and the hub's view is hidden
+  let all = null
   // #635: the hub to put on top by itself once its view exists and may be shown (the Inbox that was
   // on top when the app last quit), and until when; given up by any show(null), and after the window.
   // #787: wishAll, when what was on top was the All view
@@ -431,7 +431,7 @@ function createHubView(options) {
       return false
     }
     if (active === null || active.id !== wish || !mayShow()) return false
-    if (wishAll) all = true
+    if (wishAll) all = wish
     else showing = wish
     wish = null
     wishAll = false
@@ -826,7 +826,7 @@ function createHubView(options) {
       }
     }
     showing = null
-    all = false
+    all = null
     place()
   }
 
@@ -910,7 +910,7 @@ function createHubView(options) {
     if (destroyed) return
     const hub = activeHub(connection)
     if (hub === null) {
-      if (active !== null || pending !== null || dead !== null || showing !== null || all) drop()
+      if (active !== null || pending !== null || dead !== null || showing !== null || all !== null) drop()
     } else if (active !== null && active.id === hub.id) {
       render(hub)
     } else if (dead === hub.id) {
@@ -919,6 +919,11 @@ function createHubView(options) {
     } else if (pending !== hub.id) {
       if (active !== null || pending !== null || dead !== null) drop()
       activate(hub.id).catch(() => {})
+    }
+    // the All view was chosen with another hub, whose view may never have been built
+    if (all !== null && all !== hub?.id) {
+      all = null
+      place()
     }
     changed()
   }
@@ -949,7 +954,7 @@ function createHubView(options) {
     active = null
     pending = null
     showing = null
-    all = false
+    all = null
   }
 
   const unsubscribe = connect.onConnection(update)
@@ -975,7 +980,7 @@ function createHubView(options) {
         showing = null
         wish = null
         wishAll = false
-        if (chosen === true) all = false
+        if (chosen === true) all = null
         if (chosen === true && over !== null) report(over, false)
       } else {
         if (typeof id !== 'string' || !HUB_ID.test(id)) return { ok: false, reason: 'bad_id' }
@@ -991,7 +996,7 @@ function createHubView(options) {
           return { ok: false, reason: 'not_ready' }
         }
         showing = id
-        all = false
+        all = null
         report(id, true)
       }
       place()
@@ -1012,7 +1017,7 @@ function createHubView(options) {
       showing = null
       wish = null
       wishAll = false
-      all = true
+      all = hub.id
       if (chosen === true) report(hub.id, 'all')
       place()
       changed()
@@ -1038,15 +1043,15 @@ function createHubView(options) {
     /** The hub whose view is really on top, else null: never one being built or rebuilt. */
     current: () => (showing !== null && active !== null && active.id === showing ? showing : null),
     /** #787: which of the three is on screen: `'hub'` only while current() names the hub. */
-    mode: () => (all ? 'all' : showing !== null && active !== null && active.id === showing ? 'hub' : 'this'),
+    mode: () => (all !== null ? 'all' : showing !== null && active !== null && active.id === showing ? 'hub' : 'this'),
     /** Whether the hub may be shown now (the menu offers it only then). */
     canShow: () => mayShow(),
     /** The local page gained or lost the binding: This Mac comes forward when it is lost. */
     ownerChanged() {
       if (destroyed) return
-      if (!mayShow() && (showing !== null || all)) {
+      if (!mayShow() && (showing !== null || all !== null)) {
         showing = null
-        all = false
+        all = null
         place()
       }
       // #635: the page became the owned one after the view was built

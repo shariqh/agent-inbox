@@ -115,7 +115,7 @@ export interface HubView {
   show(id: unknown, chosen?: boolean): { ok: true; showing: string | null } | { ok: false; reason: 'bad_id' | 'not_found' | 'destroyed' | 'busy' | 'not_owned' | 'not_ready' }
   /**
    * #787: the All view, the hub's view hidden. Ended only by a chosen This Mac (`show(null, true)`),
-   * the hub put on top, the owned page lost, or the hub forgotten; Settings… and a notification keep it.
+   * the hub put on top, the owned page lost, or the hub forgotten or replaced; Settings… and a notification keep it.
    * Reported through onChosen as `'all'` only when `chosen`.
    */
   showAll(chosen?: boolean): { ok: true } | { ok: false; reason: 'destroyed' | 'not_found' | 'not_owned' }

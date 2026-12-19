@@ -31,8 +31,6 @@ const QUERIES: Partial<Record<AllRead, readonly string[]>> = {
 // the laptop route's own rule for `ids` (src/viewer.ts lingeringPlanIds)
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_IDS = 50
-// the laptop bodies kept to answer its own 304s, one per URL
-const LOCAL_BODIES = 64
 
 type Local = (path: string, init?: RequestInit) => Response | Promise<Response>
 type LocalHalf = { ok: true; etag: string | null; body: unknown } | { ok: false; response: Response }
@@ -53,7 +51,9 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     return bytes.length === expected.length && timingSafeEqual(bytes, expected)
   }
   const cache = deps.channel === null ? null : createHubCache({ channel: deps.channel, now })
-  const bodies = new Map<string, { etag: string; body: unknown }>()
+  // the laptop's last body of each route, to answer its own 304s: one per route, so the history window's
+  // hourly move replaces it rather than adding one
+  const bodies = new Map<string, { url: string; etag: string; body: unknown }>()
 
   function status(): AllStatus & { macs: Array<AllMac & { records: 'live' | 'stale' | 'gone' }> } {
     if (deps.channel === null) return { available: false, reason: 'not_in_process', macs: [] }
@@ -70,13 +70,10 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
   }
 
   async function localHalf(url: string): Promise<LocalHalf> {
-    const held = bodies.get(url)
+    const route = url.split('?')[0]!
+    const held = bodies.get(route)?.url === url ? bodies.get(route) : undefined
     const response = await deps.local(url, held ? { headers: { 'If-None-Match': held.etag } } : undefined)
-    if (response.status === 304 && held) {
-      bodies.delete(url)
-      bodies.set(url, held)
-      return { ok: true, etag: held.etag, body: held.body }
-    }
+    if (response.status === 304 && held) return { ok: true, etag: held.etag, body: held.body }
     if (response.status !== 200) {
       // a refused query answers as the laptop route would
       const headers = { 'Content-Type': response.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-store' }
@@ -84,11 +81,8 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     }
     const body: unknown = await response.json()
     const etag = response.headers.get('etag')
-    bodies.delete(url)
-    if (etag !== null) {
-      bodies.set(url, { etag, body })
-      while (bodies.size > LOCAL_BODIES) bodies.delete(bodies.keys().next().value as string)
-    }
+    if (etag === null) bodies.delete(route)
+    else bodies.set(route, { url, etag, body })
     return { ok: true, etag, body }
   }
 
@@ -159,7 +153,8 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     const hubs = await Promise.all(macs.map(async (mac): Promise<HubHalf> => {
       const asked = theirs.get(mac.id) ?? []
       const records = recordsOf(mac, now())
-      if (cache === null || asked.length === 0) return { mac, state: records === 'gone' || cache === null ? 'missing' : records, body: null, tag: null }
+      // none of this Mac's plans were asked: an empty half, its state only for the header and the ETag
+      if (cache === null || asked.length === 0) return { mac, state: records === 'gone' || cache === null ? 'missing' : records, body: active ? { plans: [] } : [], tag: 'none' }
       const held = await cache.plans(mac.id, route, asked, MERGES[path].validate)
       return {
         mac, state: held.state, tag: hash(held.plans.map((entry) => [(entry.plan as { id?: unknown }).id, entry.tag])),

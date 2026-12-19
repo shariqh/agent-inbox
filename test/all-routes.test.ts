@@ -174,6 +174,53 @@ describe('the /api/all routes', () => {
     expect((await gated(app, '/api/all/boards/plans?ids=a,,b')).status).toBe(400)
   })
 
+  it('answers laptop plans alone while studio is online, on both plans routes', async () => {
+    const { laptopDb, hubDb } = macs()
+    const mine = plan(laptopDb, { project: 'garden', title: 'Laptop plan', rows: ['Dig'] })
+    plan(hubDb, { project: 'garden', title: 'Studio plan', rows: ['Dig'] })
+    const { app } = allApp(laptopDb, hubDb)
+    const active = await gated(app, `/api/all/boards/plans?ids=${mine}`)
+    expect(active.status).toBe(200)
+    expect(active.headers.get('x-agent-inbox-all')).toBe(`${HUB}=live`)
+    expect(((await active.json())['plans'] as Array<{ plan: Rec }>).map((entry) => [entry.plan['id'], entry.plan['mac']])).toEqual([[mine, 'this']])
+    laptopDb.prepare(`UPDATE boards SET status = 'archived' WHERE id = ?`).run(mine)
+    const archived = await gated(app, `/api/all/boards/archived/plans?ids=${mine}`)
+    expect(archived.status).toBe(200)
+    expect((await archived.json() as Rec[]).map((board) => [board['id'], board['mac']])).toEqual([[mine, 'this']])
+  })
+
+  it('leaves out ids of a hub it does not know', async () => {
+    const { laptopDb, hubDb } = macs()
+    const { app } = allApp(laptopDb, hubDb)
+    const active = await gated(app, '/api/all/boards/plans?ids=deadbeef_x')
+    expect(active.status).toBe(200)
+    expect(await active.json()).toEqual({ plans: [] })
+    const archived = await gated(app, '/api/all/boards/archived/plans?ids=deadbeef_x')
+    expect(archived.status).toBe(200)
+    expect(await archived.json()).toEqual([])
+  })
+
+  it('reads a page tick\'s nine lists through the channel\'s six-read limit', async () => {
+    const { laptopDb, hubDb } = macs()
+    ask(hubDb, { project: 'garden', title: 'Studio asks' })
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const tick = ['/api/all/items', '/api/all/boards/tags', '/api/all/boards/archived/summary', '/api/all/activity', `/api/all/activity/history?since_ms=${Date.now() - 86_400_000}`,
+      '/api/all/projects/closed', '/api/all/links', '/api/all/issues', '/api/all/messages']
+    for (let round = 0; round < 3; round += 1) {
+      const release = channel.hang()
+      const answers = tick.map((path) => gated(app, path))
+      for (let n = 0; n < 5; n += 1) await flush()
+      release()
+      for (const answer of await Promise.all(answers)) {
+        expect(answer.status).toBe(200)
+        expect(answer.headers.get('x-agent-inbox-all')).toBe(`${HUB}=live`)
+      }
+      await flush()
+    }
+    expect(channel.most).toBe(5)
+    expect(channel.busy).toBe(0)
+  })
+
   it('serves the lingering archived plans in the order asked', async () => {
     const { laptopDb, hubDb } = macs()
     const mine = plan(laptopDb, { project: 'garden', title: 'Old', rows: ['Dig'] })
@@ -200,10 +247,9 @@ describe('the /api/all routes', () => {
     await flush()
     const release = channel.hang()
     try {
+      // every hub read is held until the end: an answer that waited for one would never come
       const fast = async (path: string): Promise<Rec> => {
-        const start = performance.now()
         const response = await gated(app, path)
-        expect(performance.now() - start, path).toBeLessThan(100)
         expect(response.status, path).toBe(200)
         return response.json()
       }

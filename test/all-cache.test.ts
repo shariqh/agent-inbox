@@ -1,5 +1,6 @@
 // #787 All view, PR 2: the viewer's copy of the hub's lists, which never makes a read wait once it holds one.
 import { describe, expect, it } from 'vitest'
+import allChannelModule from '../electron/all-channel.cjs'
 import type { AllChannelHolder } from '../electron/all-channel.cjs'
 import { ALL_CHANNEL_KEY, takeAllChannel } from '../src/all-channel.js'
 import type { AllChannel, AllMac, ReadResult } from '../src/all-channel.js'
@@ -10,8 +11,11 @@ const ITEMS = 'GET /api/items'
 const BOARDS = 'GET /api/boards'
 const TAGS = 'GET /api/boards/tags'
 const PLANS = 'GET /api/boards/plans'
+const ARCHIVED = 'GET /api/boards/archived/plans'
+const HISTORY = 'GET /api/activity/history'
 const T = Date.UTC(2026, 11, 19, 9, 42)
 const any = () => true
+const { createAllChannel } = allChannelModule
 
 // main's holder and the viewer's type are one shape
 const fromMain: AllChannel = null as unknown as AllChannelHolder
@@ -265,18 +269,139 @@ describe('the hub half cache', () => {
     expect(await r.cache.plans(HUB, PLANS, ['A', 'B'], any)).toEqual({ state: 'live', plans: [{ tag: 't2', plan: a2 }, { tag: 'tb', plan: b }] })
   })
 
-  it('reads plans in chunks of 10, one read at a time', async () => {
+  it('reads plans in chunks of 10', async () => {
     const r = rig()
     const ids = Array.from({ length: 12 }, (_, n) => `P${n}`)
     const first = r.cache.plans(HUB, PLANS, ids, any)
     await flush()
-    expect(r.reads).toHaveLength(1)
-    expect(r.reads[0]!.request.query).toEqual({ ids: ids.slice(0, 10).join(',') })
+    expect(r.reads.map((read) => read.request.query)).toEqual([{ ids: ids.slice(0, 10).join(',') }, { ids: 'P10,P11' }])
     r.reads[0]!.answer(r.ok({ plans: ids.slice(0, 10).map((id) => ({ tag: 't', plan: { id } })) }))
-    await flush()
+    r.reads[1]!.answer(r.ok({ plans: ids.slice(10).map((id) => ({ tag: 't', plan: { id } })) }))
+    expect((await first).plans).toHaveLength(12)
+    // held at the tag the tags list names: asked again, nothing is read
+    await r.cache.plans(HUB, PLANS, ids, any)
     expect(r.reads).toHaveLength(2)
-    expect(r.reads[1]!.request.query).toEqual({ ids: 'P10,P11' })
-    expect((await first).plans).toHaveLength(10)
+  })
+
+  it('reads archived plans again with the chunk\'s ETag, and keeps them on a 304', async () => {
+    const r = rig()
+    const first = r.cache.plans(HUB, ARCHIVED, ['A'], any)
+    await flush()
+    expect(r.reads[0]!.request.ifNoneMatch).toBeNull()
+    r.reads[0]!.answer(r.ok([{ id: 'A', v: 1 }], '"archived-1"'))
+    expect((await first).plans.map((entry) => entry.plan)).toEqual([{ id: 'A', v: 1 }])
+    const again = await r.cache.plans(HUB, ARCHIVED, ['A'], any)
+    expect(again.plans.map((entry) => entry.plan)).toEqual([{ id: 'A', v: 1 }])
+    expect(r.reads[1]!.request).toEqual({ route: ARCHIVED, query: { ids: 'A' }, ifNoneMatch: '"archived-1"' })
+    r.reads[1]!.answer(r.notModified('"archived-1"'))
+    await flush()
+    expect((await r.cache.plans(HUB, ARCHIVED, ['A'], any)).plans.map((entry) => entry.plan)).toEqual([{ id: 'A', v: 1 }])
+  })
+
+  it('waits for a failed first read once, and answers every later ask at once', async () => {
+    const r = rig()
+    const first = r.cache.half(HUB, ITEMS, {}, any)
+    expect(await settled(first)).toBe(false)
+    r.reads.at(-1)!.answer({ ok: false, reason: 'timeout' })
+    expect((await first).state).toBe('missing')
+    for (let round = 0; round < 3; round += 1) {
+      const later = r.cache.half(HUB, ITEMS, {}, any)
+      expect(await settled(later), `round ${round}`).toBe(true)
+      expect((await later).state).toBe('missing')
+      r.reads.at(-1)!.answer({ ok: false, reason: 'timeout' })
+      await flush()
+    }
+    // the background read that succeeds is the next ask's answer
+    void r.cache.half(HUB, ITEMS, {}, any)
+    await flush()
+    r.reads.at(-1)!.answer(r.ok({ n: 1 }))
+    await flush()
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'live', body: { n: 1 }, tag: null })
+    // the same holds for plans
+    const plans = r.cache.plans(HUB, PLANS, ['A'], any)
+    await flush()
+    r.reads.at(-1)!.answer({ ok: false, reason: 'timeout' })
+    expect((await plans).state).toBe('missing')
+    expect(await settled(r.cache.plans(HUB, PLANS, ['A'], any))).toBe(true)
+  })
+
+  it('answers a list asked across a restart with the restarted hub\'s body', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    await hold(r, BOARDS, { n: 1 })
+    await r.cache.half(HUB, ITEMS, {}, any)
+    await r.cache.half(HUB, BOARDS, {}, any)
+    const [items, boards] = r.reads.slice(-2)
+    items!.answer(r.ok({ n: 2 }, null, 'boot-2'))
+    await flush()
+    const asked = r.cache.half(HUB, BOARDS, {}, any)
+    boards!.answer(r.ok({ n: 2 }, null, 'boot-2'))
+    await flush()
+    // the boards read went out before the restart: it is sent once more
+    r.reads.at(-1)!.answer(r.ok({ n: 3 }, null, 'boot-2'))
+    expect(await asked).toEqual({ state: 'live', body: { n: 3 }, tag: null })
+  })
+
+  it('keeps one copy per list when its query moves', async () => {
+    const r = rig()
+    const at = (since: string) => r.cache.half(HUB, HISTORY, { since_ms: since }, any)
+    const first = at('1000')
+    await flush()
+    r.reads.at(-1)!.answer(r.ok([{ window: 1 }]))
+    await first
+    const next = at('2000')
+    await flush()
+    expect(r.reads.at(-1)!.request).toEqual({ route: HISTORY, query: { since_ms: '2000' }, ifNoneMatch: null })
+    r.reads.at(-1)!.answer(r.ok([{ window: 2 }]))
+    expect((await next).body).toEqual([{ window: 2 }])
+    // the older window's copy was replaced, not kept beside it
+    expect(await settled(at('1000'))).toBe(false)
+  })
+
+  it('sends at most 5 reads at once, and sends a busy read again', async () => {
+    const r = rig()
+    const routes = [ITEMS, BOARDS, TAGS, HISTORY, 'GET /api/links', 'GET /api/issues', 'GET /api/messages', 'GET /api/activity', 'GET /api/projects/closed']
+    const answers = routes.map((route) => r.cache.half(HUB, route, {}, any))
+    await flush()
+    expect(r.reads).toHaveLength(5)
+    r.reads[0]!.answer({ ok: false, reason: 'busy' })
+    await flush()
+    // the busy read waits in the queue, behind the lists not sent yet
+    expect(r.reads).toHaveLength(5)
+    for (let n = 1; n < 5; n += 1) r.reads[n]!.answer(r.ok({ n }))
+    await flush()
+    // the next read to end sends it again, after the lists that were waiting
+    expect(r.reads.slice(5).map((read) => read.request.route)).toEqual([...routes.slice(5), ITEMS])
+    for (let n = 5; n < 10; n += 1) r.reads[n]!.answer(r.ok({ n }))
+    expect((await Promise.all(answers)).map((answer) => answer.state)).toEqual(routes.map(() => 'live'))
+  })
+
+  it('reads nine lists through the real channel, every one answered', async () => {
+    const pending: Array<() => void> = []
+    let fetched = 0
+    const connect = {
+      connection: () => ({ mode: 'hub', id: HUB, label: 'studio', state: 'online', reason: null, version: '3.11.1' }),
+      storedHub: async () => ({ guest: false }),
+      onConnection: () => () => {},
+      hubBase: () => 'https://hub.invalid/',
+      tick: async () => {},
+      hubFetch: () => () => new Promise<Response>((resolve) => {
+        fetched += 1
+        pending.push(() => resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json', 'x-agent-inbox-remote-boundary': 'tailnet-v1', 'x-inbox-boot': 'b1' } })))
+      }),
+    }
+    const made = createAllChannel({ inProcess: () => true })
+    made.attach(connect)
+    await flush()
+    const cache = createHubCache({ channel: made.holder })
+    const routes = [ITEMS, TAGS, 'GET /api/boards/archived/summary', 'GET /api/activity', HISTORY, 'GET /api/projects/closed', 'GET /api/links', 'GET /api/issues', 'GET /api/messages']
+    const answers = routes.map((route) => cache.half(HUB, route, {}, any))
+    for (let round = 0; round < 20 && fetched < routes.length; round += 1) {
+      await flush()
+      for (const go of pending.splice(0)) go()
+    }
+    expect(fetched).toBe(routes.length)
+    expect((await Promise.all(answers)).map((answer) => answer.state)).toEqual(routes.map(() => 'live'))
   })
 
   it('waits for plans only on the Mac\'s first plans read', async () => {

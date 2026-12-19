@@ -69,31 +69,48 @@ export type FakeChannel = AllChannel & {
   hang(): () => void
   /** Each read the channel was asked for, by route key. */
   reads: string[]
+  /** The most reads it held at once, and how many it refused as `busy`. */
+  most: number
+  busy: number
 }
 
 /**
  * The hub through main's channel, as the viewer sees it: reads go to the hub's own app by the route
- * table (electron/all-channel.cjs routeFor), a read while the hub is not online is refused, and only the
- * ETag and boot of an answer come back.
+ * table (electron/all-channel.cjs routeFor), a read while the hub is not online is refused, a seventh
+ * read at once is `busy` as in the real channel, and only the ETag and boot of an answer come back.
  */
 export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel {
   let app = hub
   let reason: AllStatus['reason'] = null
   let held: Promise<void> | null = null
   const reads: string[] = []
+  let out = 0
   const mac: AllMac = { id: HUB, label: 'studio', state: 'online', since: null, version: '3.11.1', clock_offset_ms: 0, ...opts }
-  return {
+  const fake: FakeChannel = {
     reads,
+    most: 0,
+    busy: 0,
     async read(request): Promise<ReadResult> {
       reads.push(request.route)
       const built = routeFor(request.route, request.params ?? {}, request.query ?? {})
       if (built === null || !request.route.startsWith('GET ')) return { ok: false, reason: 'route' }
       if (mac.state !== 'online') return { ok: false, reason: mac.state === 'checking' ? 'checking' : 'offline' }
-      if (held) await held
-      const response = await app.request(built.path, { headers: request.ifNoneMatch ? { 'If-None-Match': request.ifNoneMatch } : {} })
-      if (response.status !== 200 && response.status !== 304) return { ok: false, reason: 'unreadable' }
-      const head = { etag: response.headers.get('etag'), boot: response.headers.get('x-inbox-boot') }
-      return response.status === 304 ? { ok: true, status: 304, ...head, body: null } : { ok: true, status: 200, ...head, body: await response.json() }
+      // electron/all-channel.cjs READS_MAX
+      if (out >= 6) {
+        fake.busy += 1
+        return { ok: false, reason: 'busy' }
+      }
+      out += 1
+      fake.most = Math.max(fake.most, out)
+      try {
+        if (held) await held
+        const response = await app.request(built.path, { headers: request.ifNoneMatch ? { 'If-None-Match': request.ifNoneMatch } : {} })
+        if (response.status !== 200 && response.status !== 304) return { ok: false, reason: 'unreadable' }
+        const head = { etag: response.headers.get('etag'), boot: response.headers.get('x-inbox-boot') }
+        return response.status === 304 ? { ok: true, status: 304, ...head, body: null } : { ok: true, status: 200, ...head, body: await response.json() }
+      } finally {
+        out -= 1
+      }
     },
     async act() {
       return { ok: false, reason: 'route' }
@@ -114,6 +131,7 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
       }
     },
   }
+  return fake
 }
 
 /** The laptop's viewer with the All routes on it, its hub behind a fake channel. */

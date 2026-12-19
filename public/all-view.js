@@ -9,7 +9,7 @@
 // Dock badge in every state but `needs_update`). A status read the viewer refuses (403: no gate, or a
 // viewer outside the app's process) ends All on this page until the view changes again.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md.
-import { isThis, macOf } from '/mac.js'
+import { HUB_PREFIX, isThis, macOf } from '/mac.js'
 
 /** The release-1 reads the merged routes serve, by their This Mac path. */
 export const ALL_READS = Object.freeze([
@@ -29,6 +29,18 @@ export const ALL_WRITES = Object.freeze([
   '/api/projects/close',
   '/api/projects/reopen',
 ])
+
+/**
+ * What `#status` says when the viewer refuses a write in All before or after it reached the other Mac
+ * (src/all-routes.ts: a 503 or a 502 with a `reason`). A reason not listed here is a failed write, as
+ * any other.
+ */
+export const ALL_WRITE_WORDS = Object.freeze({
+  offline: (label) => `${label} can't be reached; try again`,
+  checking: (label) => `${label} can't be reached; try again`,
+  busy: (label) => `${label} can't be reached; try again`,
+  not_sent: (label) => `Not sent: ${label} may not have it. Your draft is kept.`,
+})
 
 const GATE_HEADER = 'X-Agent-Inbox-Shared'
 const GATE = /^[0-9a-f]{64}$/
@@ -173,6 +185,22 @@ export function installAllView({
 
   const macEntryOf = (mac) => last?.macs.find((entry) => entry.id === mac) ?? null
 
+  // the Mac a refused write was for: the one its path names, else (closing a project) the first
+  // that is not online
+  function writtenMac(target) {
+    for (const part of target.split('?')[0].split('/')) {
+      let segment = part
+      try {
+        segment = decodeURIComponent(part)
+      } catch {
+        // as sent
+      }
+      const match = HUB_PREFIX.exec(segment)
+      if (match) return macEntryOf(match[1])
+    }
+    return last?.macs.find((entry) => entry.state !== 'online') ?? last?.macs[0] ?? null
+  }
+
   return {
     /** Resolves at the first answer about the view, or after a second without one. */
     ready: () => ready,
@@ -186,6 +214,12 @@ export function installAllView({
     label: (mac) => (mac === 'this' ? 'This Mac' : macEntryOf(mac)?.label ?? null),
     /** False while that Mac's records are greyed. */
     live: (mac) => mac === 'this' || macEntryOf(mac)?.records !== 'stale',
+    /** The words for a write the viewer refused in All with `reason`, or null when it has none. */
+    writeRefusal(target, reason) {
+      const words = typeof reason === 'string' && Object.hasOwn(ALL_WRITE_WORDS, reason) ? ALL_WRITE_WORDS[reason] : null
+      if (words === null || typeof target !== 'string' || !target.startsWith('/api/all/')) return null
+      return words(writtenMac(target)?.label ?? 'the other Mac')
+    },
     /** The records the page counts: This Mac's, and those of a Mac the Dock counts. */
     countable: (records) => records.filter((record) => isThis(record) || COUNTED.has(macEntryOf(macOf(record))?.state)),
   }

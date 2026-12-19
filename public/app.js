@@ -107,7 +107,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { installAllView } from '/all-view.js'
-import { closedKey, isClosedFor } from '/mac.js'
+import { closedKey, isClosedFor, macOf, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
@@ -1469,8 +1469,10 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
   const timer = limit ? setTimeout(() => limit.abort(), PRESS_LIMIT_MS) : null
   // what the press is told: 'ok', 'refused' (an answer with ok: false), 'failed' or 'timeout'
   let outcome = 'failed'
+  // #787: in All a release-1 write goes to /api/all/*, which sends it to the Mac that holds the record
+  const target = allView.url(url)
   try {
-    const res = await withinLimit(fetch(url, {
+    const res = await withinLimit(fetch(target, allView.init(target, {
       // fix round 2 (I5): a staged ★ is flushed from `beforeunload`, where a
       // plain fetch is routinely cancelled during teardown — the row said
       // "Sent: <label>" and nothing was ever written, leaving the agent blocked.
@@ -1480,7 +1482,7 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
       method: 'POST',
       ...(limit ? { signal: limit.signal } : {}),
       ...(body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    }), limit)
+    })), limit)
     // fix round 2 (C4): nothing checked the STATUS. A 500 returns a text body,
     // res.json() throws, the .catch below hands the caller `{}` — and every
     // caller reads that as success and calls load(). A server-side throw on
@@ -1489,6 +1491,14 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
     // `{ ok: false }` is the store's legitimate reply refusal (changeAnswer
     // reads that itself) and must NOT be swallowed here.
     if (!res.ok) {
+      // #787: the other Mac could not be reached, or may not have the write: expected, said, never logged. The
+      // caller gets null, as for any failed write, so a draft is kept
+      const refused = target !== url && (res.status === 502 || res.status === 503)
+        ? allView.writeRefusal(target, (await withinLimit(res.json().catch(() => null), limit))?.reason) : null
+      if (refused !== null) {
+        document.getElementById('status').textContent = refused
+        return null
+      }
       console.error(`POST ${url} failed: HTTP ${res.status}`)
       document.getElementById('status').textContent = `write failed (${res.status})`
       return null
@@ -8284,14 +8294,20 @@ function initLaunches() {
   launchUi.refresh()
 }
 
+// #787: a studio session's message is kept under the id the merged list gives it (`<hub8>_<uuid>`), and
+// studio is sent the id it stores
 function postMessage(session, intent) {
-  return postJSON(`/api/sessions/${encodeURIComponent(session)}/messages`, { id: intent.id, text: intent.text })
+  return postJSON(`/api/sessions/${encodeURIComponent(session)}/messages`, { id: unprefixed(intent.id), text: intent.text })
 }
 
 // A send claims an id once and reuses it while its text is unchanged, so a
 // retry after an unconfirmed send replays exactly and never sends twice.
-function claimMessageIntent(draft) {
-  if (!draft.intent || draft.intent.text !== draft.text) draft.intent = { id: globalThis.crypto.randomUUID(), text: draft.text }
+function claimMessageIntent(draft, session) {
+  if (!draft.intent || draft.intent.text !== draft.text) {
+    const id = globalThis.crypto.randomUUID()
+    const mac = macOf({ session })
+    draft.intent = { id: mac === 'this' ? id : `${mac}_${id}`, text: draft.text }
+  }
   return draft.intent
 }
 
@@ -8300,7 +8316,7 @@ const REFUSALS = new Set(['session_gone', 'session_cannot_receive', 'too_many_op
 async function sendMessage(session) {
   const draft = messageDrafts.get(session)
   if (!draft?.text.trim() || sendingMessages.has(session) || !deliveryState(activityRow(session)).canSend) return false
-  const intent = claimMessageIntent(draft)
+  const intent = claimMessageIntent(draft, session)
   sendingMessages.add(session)
   messageNotes.delete(session)
   // stored before it goes, so a page that dies mid-send still knows its id
@@ -8442,7 +8458,7 @@ function messageRecoveryReason(delivery, draft) {
 async function retryMessageRecovery(session) {
   const draft = messageRecoveries.get(session)
   if (!draft || sendingMessages.has(session)) return
-  const intent = claimMessageIntent(draft)
+  const intent = claimMessageIntent(draft, session)
   sendingMessages.add(session)
   saveDrafts()
   bumpMessages()
@@ -13722,26 +13738,41 @@ function confirmProjectMutation(name, generation, closed, confirmedAfterLoad) {
   if (intent?.generation === generation) intent.confirmedAfterLoad = confirmedAfterLoad
 }
 
+// #787: in All a hub's closed list is answered from its last copy and refreshed after the write, so the
+// first read after a close may not hold it yet: the intent stays until the read set agrees, for a few rounds
+const HUB_CLOSED_ROUNDS = 3
+const settledIn = (closed, name, wanted) => {
+  const keys = projectMutationKeys(name)
+  return keys.length === 1 || keys.every((key) => closed.includes(key) === wanted)
+}
+
 function retireConfirmedProjectMutationIntents(completedLoadGeneration) {
   for (const [name, confirmed] of confirmedProjectMutationIntents) {
     if (completedLoadGeneration <= confirmed.confirmedAfterLoad) continue
+    if (completedLoadGeneration <= confirmed.confirmedAfterLoad + HUB_CLOSED_ROUNDS && !settledIn(authoritativeClosed, name, confirmed.closed)) continue
     confirmedProjectMutationIntents.delete(name)
     const intent = projectMutationIntents.get(name)
     if (intent?.generation === confirmed.generation) projectMutationIntents.delete(name)
   }
 }
 
+// #787: in All, closing or reopening writes every Mac, so the name's key on each hub moves with it
+function projectMutationKeys(name) {
+  const hubs = allView.on() ? allView.status()?.macs ?? [] : []
+  return [name, ...hubs.map((mac) => closedKey(mac.id, name))]
+}
+
 function applyProjectMutationIntents() {
   if (!lastData) return
   const closed = new Set(authoritativeClosed)
-  for (const [name, intent] of confirmedProjectMutationIntents) {
-    if (intent.closed) closed.add(name)
-    else closed.delete(name)
+  const apply = (name, intent) => {
+    for (const key of projectMutationKeys(name)) {
+      if (intent.closed) closed.add(key)
+      else closed.delete(key)
+    }
   }
-  for (const [name, intent] of projectMutationIntents) {
-    if (intent.closed) closed.add(name)
-    else closed.delete(name)
-  }
+  for (const [name, intent] of confirmedProjectMutationIntents) apply(name, intent)
+  for (const [name, intent] of projectMutationIntents) apply(name, intent)
   lastData.closed = [...closed]
 }
 

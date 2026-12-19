@@ -19,6 +19,9 @@ export const ALL_READS: readonly string[]
 /** The release-1 write routes, `:param` patterns. */
 export const ALL_WRITES: readonly string[]
 
+/** The words `#status` shows for a write refused in All, by the viewer's reason, given the other Mac's label. */
+export const ALL_WRITE_WORDS: Readonly<Record<'offline' | 'checking' | 'busy' | 'not_sent', (label: string) => string>>
+
 export interface AllView {
   ready(): Promise<void>
   on(): boolean
@@ -28,6 +31,7 @@ export interface AllView {
   status(): AllViewStatus | null
   label(mac: string): string | null
   live(mac: string): boolean
+  writeRefusal(target: string, reason: unknown): string | null
   countable<T extends { mac?: string }>(records: T[]): T[]
 }
 

@@ -109,7 +109,8 @@ export function killRecorded(): void {
     }
   }
 }
-afterEach(killRecorded)
+// Registered only under vitest, so a script can still import the fake.
+if (process.env['VITEST']) afterEach(killRecorded)
 
 /**
  * A folder holding a fake `copilot` (0755) behaving as `behaviour` says; with `envNode`, its first line

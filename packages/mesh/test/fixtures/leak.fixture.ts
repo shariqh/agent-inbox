@@ -24,4 +24,4 @@ it('fails after it started a pair', async () => {
 it('times out after it started a pair', async () => {
   await startPair()
   await new Promise(() => {})
-}, 400)
+}, 3000)

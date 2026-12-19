@@ -1,5 +1,5 @@
 // #787 All view, PR 2: the viewer's copy of the hub's lists, which never makes a read wait once it holds one.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import allChannelModule from '../electron/all-channel.cjs'
 import type { AllChannelHolder } from '../electron/all-channel.cjs'
 import { ALL_CHANNEL_KEY, takeAllChannel } from '../src/all-channel.js'
@@ -374,6 +374,84 @@ describe('the hub half cache', () => {
     expect(r.reads.slice(5).map((read) => read.request.route)).toEqual([...routes.slice(5), ITEMS])
     for (let n = 5; n < 10; n += 1) r.reads[n]!.answer(r.ok({ n }))
     expect((await Promise.all(answers)).map((answer) => answer.state)).toEqual(routes.map(() => 'live'))
+  })
+
+  it('answers a list\'s first ask within 4.5 s behind five held reads, and the next ask once its read lands', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const r = rig()
+      const lists = [ITEMS, BOARDS, TAGS, 'GET /api/links', 'GET /api/issues']
+      const held = lists.map((route) => r.cache.half(HUB, route, {}, any))
+      const sixth = r.cache.half(HUB, 'GET /api/messages', {}, any)
+      await flush()
+      expect(r.reads).toHaveLength(5)
+      await vi.advanceTimersByTimeAsync(4_499)
+      expect(await settled(sixth)).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await sixth).toEqual({ state: 'missing', body: null, tag: null })
+      // its read goes on: sent when a slot frees, kept when it lands
+      for (const read of r.reads.slice(0, 5)) read.answer(r.ok({ n: 0 }))
+      await Promise.all(held)
+      await flush()
+      expect(r.reads[5]!.request.route).toBe('GET /api/messages')
+      r.reads[5]!.answer(r.ok({ open: [], closed: [] }))
+      await flush()
+      expect(await r.cache.half(HUB, 'GET /api/messages', {}, any)).toEqual({ state: 'live', body: { open: [], closed: [] }, tag: null })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('answers a plans first ask within 4.5 s behind five held reads, with the plans that arrived', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const r = rig()
+      const lists = [ITEMS, BOARDS, TAGS, 'GET /api/links', 'GET /api/issues']
+      const held = lists.map((route) => r.cache.half(HUB, route, {}, any))
+      await flush()
+      const ids = Array.from({ length: 30 }, (_, n) => `P${n}`)
+      const chunk = (from: number) => ({ plans: ids.slice(from, from + 10).map((id) => ({ tag: 't', plan: { id } })) })
+      const first = r.cache.plans(HUB, PLANS, ids, any)
+      await flush()
+      expect(r.reads).toHaveLength(5)
+      // one slot frees: the first chunk goes out and lands, the other two wait behind the held lists
+      r.reads[0]!.answer(r.ok({ n: 0 }))
+      await flush()
+      expect(r.reads[5]!.request.query).toEqual({ ids: ids.slice(0, 10).join(',') })
+      r.reads[5]!.answer(r.ok(chunk(0)))
+      await flush()
+      expect(r.reads[6]!.request.query).toEqual({ ids: ids.slice(10, 20).join(',') })
+      expect(await settled(first)).toBe(false)
+      await vi.advanceTimersByTimeAsync(4_500)
+      const partial = await first
+      expect(partial.state).toBe('live')
+      expect(partial.plans.map((entry) => (entry.plan as { id: string }).id)).toEqual(ids.slice(0, 10))
+      // the rest land in the background, and the next ask has them all
+      for (const read of r.reads.slice(1, 5)) read.answer(r.ok({ n: 0 }))
+      await Promise.all(held)
+      r.reads[6]!.answer(r.ok(chunk(10)))
+      await flush()
+      r.reads[7]!.answer(r.ok(chunk(20)))
+      await flush()
+      const whole = await r.cache.plans(HUB, PLANS, ids, any)
+      expect(whole.plans).toHaveLength(30)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('answers a plans first ask missing within 4.5 s when nothing arrived', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const r = rig()
+      for (const route of [ITEMS, BOARDS, TAGS, 'GET /api/links', 'GET /api/issues']) void r.cache.half(HUB, route, {}, any)
+      await flush()
+      const first = r.cache.plans(HUB, PLANS, ['A'], any)
+      await vi.advanceTimersByTimeAsync(4_500)
+      expect(await first).toEqual({ state: 'missing', plans: [] })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reads nine lists through the real channel, every one answered', async () => {

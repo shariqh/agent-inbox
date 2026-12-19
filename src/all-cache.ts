@@ -27,6 +27,8 @@ const CHUNK = 10
 // the channel takes 6 reads at once; one stays free
 const READS_AT_ONCE = 5
 const BUSY_RETRY_MS = 250
+// the channel's deadline: a first ask waits no longer, behind other reads or not, and its reads go on
+const FIRST_WAIT_MS = 4_500
 // an ETag the channel takes back (electron/all-channel.cjs VALIDATOR)
 const VALIDATOR = /^[\x20-\x7e]{1,512}$/
 
@@ -142,6 +144,15 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     if (boot !== null) memo.boot = boot
   }
 
+  async function capped(pending: Promise<unknown>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([pending, new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, FIRST_WAIT_MS)
+      timer.unref()
+    })])
+    clearTimeout(timer)
+  }
+
   async function readOnce(request: Request): Promise<ReadResult> {
     try {
       return await opts.channel.read(request)
@@ -218,7 +229,7 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     memo.tried.set(key, asked)
     const pending = read()
     if (!first) return MISSING
-    await pending
+    await capped(pending)
     const after = held(key, asked)
     const state = recordsNow(mac).records
     if (!after || state === 'gone') return MISSING
@@ -285,7 +296,7 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     const tried = `plans\n${route}`
     if (!memo.tried.has(tried)) {
       memo.tried.set(tried, '')
-      await Promise.all(pending)
+      await capped(Promise.all(pending))
     }
     const after = recordsNow(mac).records
     if (after === 'gone' || !memo.answered.has(route)) return { state: 'missing' as const, plans: [] }

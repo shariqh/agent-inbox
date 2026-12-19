@@ -8,6 +8,19 @@
 // carries the first hub release that serves it as the viewer needs it (its floor); a hub below a route's
 // floor is `needs_update` for that route. Every route is on the hub's own REMOTE_ROUTES
 // (src/viewer-remote.ts), checked in test/all-channel-table.test.ts.
+//
+// Main checks a request in the design's order, each refusal with its own word: the route and its values
+// are in the table (`route`), the pairing is the owner's (`guest`), the connection is online (`refused`,
+// `offline`, or `checking` while the pairing is checked again), the hub's version is at or above the
+// route's floor (`needs_update`), and fewer than 6 reads or 4 writes are in flight (`busy`). The limits are
+// the All view's own, not electron/hub-shared.cjs's: a read has 4.5 s and a body of at most 8 MB.
+// Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The channel).
+
+const { waitingHubFetch } = require('./attention-watch.cjs')
+const { discard, marked, readJson } = require('./remote-connect-rules.cjs')
+
+// the global main hands the holder over on, beside electron/shared-vault.cjs's VAULT_KEY
+const ALL_CHANNEL_KEY = 'agent-inbox.all-channel'
 
 const FLOOR = '2.12.0'
 // GET /api/boards/tags and /api/boards/plans arrived in 2.25.2
@@ -89,8 +102,344 @@ function routeFor(key, params, query) {
   return { path: parts.length === 0 ? path : `${path}?${parts.join('&')}` }
 }
 
+const READS_MAX = 6
+const WRITES_MAX = 4
+const READ_MS = 4_500
+const BODY_MAX = 8 * 1024 * 1024
+const WRITE_BODY_MAX = 256 * 1024
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+// an ETag the viewer got from the hub, sent back as it came
+const VALIDATOR = /^[\x20-\x7e]{1,512}$/
+// reply is the one write sent twice: the hub's item_reply_intents replays it without a second reply
+const REPLY = 'POST /api/items/:id/reply'
+// readJson's answer for a body that stopped arriving; module-private, so no hub body can equal it
+const TIMED_OUT = Object.freeze({})
+
+/** Whether `version` is plain x.y.z at or above `floor`. */
+function atLeast(version, floor) {
+  if (typeof version !== 'string' || !VERSION.test(version)) return false
+  const left = VERSION.exec(version).slice(1).map(BigInt)
+  const right = VERSION.exec(floor).slice(1).map(BigInt)
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] > right[index]
+  }
+  return true
+}
+
+// a version not known yet (the hub has not answered a probe this run) passes; the hub's gate still decides
+const meetsFloor = (version, floor) => version === null || version === undefined || atLeast(version, floor)
+
+/**
+ * Main's channel to the hub for the in-process viewer. `holder` is what main hands over before the
+ * viewer's import; it answers `not_ready` until `attach(connect)` gives it the connection
+ * (electron/remote-connect.cjs). Nothing here rejects or logs.
+ */
+function createAllChannel(options) {
+  const now = options.now ?? Date.now
+  const setTimeoutFn = options.setTimeout ?? setTimeout
+  const clearTimeoutFn = options.clearTimeout ?? clearTimeout
+  let connect = null
+  let unsubscribe = null
+  // what this run knows of the current hub, started over when the connection names another
+  let hubId = null
+  let lastState = null
+  let everOnline = false
+  let since = null
+  let rechecking = false
+  let clockOffset = null
+  // the stored pairing's guest flag, read once per connection change
+  let owner = null
+  let readsInFlight = 0
+  let writesInFlight = 0
+
+  const clock = () => {
+    try {
+      const t = now()
+      return Number.isFinite(t) ? t : Date.now()
+    } catch {
+      return Date.now()
+    }
+  }
+  const connectionOf = () => {
+    try {
+      const current = connect?.connection()
+      return isPlainObject(current) && current.mode === 'hub' && typeof current.id === 'string' ? current : null
+    } catch {
+      return null
+    }
+  }
+
+  // until the new read settles, status keeps the last answer for the same hub
+  function readOwner(sameHub) {
+    const memo = { value: sameHub ? owner?.value : undefined, promise: null }
+    memo.promise = Promise.resolve()
+      .then(() => connect.storedHub())
+      .then((stored) => isPlainObject(stored) && stored.guest !== true, () => false)
+      .then((value) => {
+        memo.value = value
+        return value
+      })
+    owner = memo
+  }
+
+  function heard(current) {
+    if (!isPlainObject(current) || current.mode !== 'hub' || typeof current.id !== 'string') {
+      hubId = null
+      lastState = null
+      everOnline = false
+      since = null
+      rechecking = false
+      clockOffset = null
+      readOwner(false)
+      return
+    }
+    const sameHub = current.id === hubId
+    if (!sameHub) {
+      hubId = current.id
+      lastState = null
+      everOnline = false
+      since = null
+      rechecking = false
+      clockOffset = null
+    }
+    if (current.state === 'online') {
+      // a probe passed, so the pairing was checked again
+      if (lastState !== 'online') rechecking = false
+      everOnline = true
+      since = null
+    } else if (lastState === 'online') {
+      since = new Date(clock()).toISOString()
+    }
+    lastState = current.state
+    readOwner(sameHub)
+  }
+
+  /** The hub's state word, in the design's order. */
+  function stateOf(current) {
+    if (current.state === 'refused') return 'refused'
+    if (!meetsFloor(current.version, RELEASE_FLOOR)) return 'needs_update'
+    if (current.state === 'retrying' && current.reason === 'connecting' && !everOnline) return 'checking'
+    if (current.state !== 'online') return 'offline'
+    return rechecking ? 'checking' : 'online'
+  }
+
+  const guestScope = (current) => Array.isArray(current.scope)
+
+  function status() {
+    try {
+      if (connect === null) return { available: false, reason: 'not_ready', macs: [] }
+      const current = connectionOf()
+      const inProcess = (() => {
+        try {
+          return options.inProcess() === true
+        } catch {
+          return false
+        }
+      })()
+      if (current === null) return { available: false, reason: inProcess ? 'no_hub' : 'not_in_process', macs: [] }
+      const state = stateOf(current)
+      const mac = {
+        id: current.id,
+        label: typeof current.label === 'string' ? current.label : '',
+        state,
+        since: state === 'online' ? null : since,
+        version: typeof current.version === 'string' ? current.version : null,
+        clock_offset_ms: clockOffset,
+      }
+      let reason = null
+      if (!inProcess) reason = 'not_in_process'
+      else if (guestScope(current) || owner?.value === false) reason = 'guest'
+      else if (owner?.value !== true) reason = 'not_ready'
+      else if (state === 'refused') reason = 'refused'
+      else if (state === 'needs_update') reason = 'needs_update'
+      return { available: reason === null, reason, macs: [mac] }
+    } catch {
+      return { available: false, reason: 'not_ready', macs: [] }
+    }
+  }
+
+  /** `{ current, base }` when the request may go, else `{ word }`: checks 2 to 4 of the design's order. */
+  async function admit(entry) {
+    const first = connectionOf()
+    if (first === null) return { word: 'offline' }
+    if (guestScope(first)) return { word: 'guest' }
+    const isOwner = await owner.promise
+    const current = connectionOf()
+    if (!isOwner || current === null || current.id !== first.id || guestScope(current)) return { word: 'guest' }
+    if (current.state === 'refused') return { word: 'refused' }
+    if (current.state !== 'online') return { word: current.reason === 'connecting' && !everOnline ? 'checking' : 'offline' }
+    // while the pairing is checked again a request still tries: the hub fetch says whether it may go
+    if (!meetsFloor(current.version, entry.floor)) return { word: 'needs_update' }
+    let base = null
+    try {
+      base = connect.hubBase(current.id)
+    } catch {
+      base = null
+    }
+    if (typeof base !== 'string') return { word: 'offline' }
+    return { current, base }
+  }
+
+  /** A bare 403 is the hub's gate: a hub below the route's floor lacks the route, else the pairing is gone. */
+  function forbidden(id, entry) {
+    const current = connectionOf()
+    return current !== null && current.id === id && typeof current.version === 'string' && !meetsFloor(current.version, entry.floor)
+      ? 'needs_update'
+      : 'not_paired'
+  }
+
+  function answered(sentAt, response) {
+    rechecking = false
+    const date = Date.parse(response.headers.get('date') ?? '')
+    if (Number.isFinite(date)) clockOffset = Math.round(date - (sentAt + clock()) / 2)
+  }
+
+  const refuse = (reason) => ({ ok: false, reason })
+
+  async function read(request) {
+    try {
+      if (connect === null) return refuse('not_ready')
+      if (!isPlainObject(request)) return refuse('route')
+      const entry = entryFor(request.route)
+      if (entry === null || entry.method !== 'GET') return refuse('route')
+      const built = routeFor(entry.key, request.params ?? {}, request.query ?? {})
+      const validator = request.ifNoneMatch ?? null
+      if (built === null || (validator !== null && (typeof validator !== 'string' || !VALIDATOR.test(validator)))) return refuse('route')
+      const admitted = await admit(entry)
+      if (admitted.word !== undefined) return refuse(admitted.word)
+      if (readsInFlight >= READS_MAX) return refuse('busy')
+      readsInFlight += 1
+      const limit = new AbortController()
+      const timer = setTimeoutFn(() => limit.abort(), READ_MS)
+      try {
+        return await readOnce(admitted, entry, built.path, validator, limit.signal)
+      } finally {
+        readsInFlight -= 1
+        try {
+          clearTimeoutFn(timer)
+        } catch {
+          // already gone
+        }
+      }
+    } catch {
+      return refuse('unreadable')
+    }
+  }
+
+  async function readOnce({ current, base }, entry, path, validator, signal) {
+    const sentAt = clock()
+    let response
+    try {
+      response = await connect.hubFetch()(`${base}${path.slice(1)}`, {
+        method: 'GET', headers: validator === null ? {} : { 'If-None-Match': validator }, signal,
+      })
+    } catch (error) {
+      if (signal.aborted) return refuse('timeout')
+      if (error?.code === 'not_hub_origin') {
+        rechecking = true
+        return refuse('checking')
+      }
+      return refuse('offline')
+    }
+    if (response.status === 403 && !marked(response)) {
+      await discard(response)
+      return refuse(forbidden(current.id, entry))
+    }
+    if (!marked(response) || (response.status !== 200 && response.status !== 304)) {
+      await discard(response)
+      return refuse('unreadable')
+    }
+    const head = { etag: response.headers.get('etag'), boot: response.headers.get('x-inbox-boot') }
+    if (response.status === 304) {
+      await discard(response)
+      answered(sentAt, response)
+      return { ok: true, status: 304, ...head, body: null }
+    }
+    const body = await readJson(response, BODY_MAX, TIMED_OUT)
+    if (body === TIMED_OUT) return refuse('timeout')
+    if (body === undefined) return refuse('unreadable')
+    answered(sentAt, response)
+    return { ok: true, status: 200, ...head, body }
+  }
+
+  async function act(request) {
+    try {
+      if (connect === null) return refuse('not_ready')
+      if (!isPlainObject(request)) return refuse('route')
+      const entry = entryFor(request.route)
+      if (entry === null || entry.method !== 'POST') return refuse('route')
+      const built = routeFor(entry.key, request.params ?? {}, {})
+      const body = request.body
+      if (built === null || typeof body !== 'string' || Buffer.byteLength(body) > WRITE_BODY_MAX) return refuse('route')
+      const admitted = await admit(entry)
+      if (admitted.word !== undefined) return refuse(admitted.word)
+      if (writesInFlight >= WRITES_MAX) return refuse('busy')
+      writesInFlight += 1
+      try {
+        return await send(admitted, entry, built.path, body)
+      } finally {
+        writesInFlight -= 1
+      }
+    } catch {
+      return refuse('not_sent')
+    }
+  }
+
+  async function send({ current, base }, entry, path, body) {
+    const fetch = waitingHubFetch(connect.hubFetch(), () => connect.tick(), { setTimeout: setTimeoutFn, clearTimeout: clearTimeoutFn })
+    const init = { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base.slice(0, -1) }, body }
+    const url = `${base}${path.slice(1)}`
+    const sentAt = clock()
+    let response
+    try {
+      response = await fetch(url, init)
+    } catch (error) {
+      if (error?.code === 'not_hub_origin') {
+        // refused before sending, also after the pairing's recheck: nothing went
+        rechecking = true
+        return refuse('checking')
+      }
+      if (entry.key !== REPLY) return refuse('not_sent')
+      try {
+        response = await connect.hubFetch()(url, init)
+      } catch {
+        return refuse('not_sent')
+      }
+    }
+    if (response.status === 403 && !marked(response)) {
+      await discard(response)
+      return refuse(forbidden(current.id, entry))
+    }
+    if (!marked(response)) {
+      await discard(response)
+      return refuse('unreadable')
+    }
+    const answer = await readJson(response, BODY_MAX, TIMED_OUT)
+    if (answer === TIMED_OUT) return refuse('not_sent')
+    if (answer === undefined) return refuse('unreadable')
+    answered(sentAt, response)
+    return { ok: true, status: response.status, body: answer }
+  }
+
+  function attach(remoteConnect) {
+    try {
+      unsubscribe?.()
+    } catch {
+      // the old connection is gone
+    }
+    connect = remoteConnect
+    heard(connectionOf())
+    unsubscribe = connect.onConnection((next) => heard(next))
+  }
+
+  const holder = Object.freeze({ act, read, status })
+  return Object.freeze({ holder, attach, status })
+}
+
 module.exports = {
+  ALL_CHANNEL_KEY,
   ALL_ROUTES,
   RELEASE_FLOOR,
+  createAllChannel,
   routeFor,
 }

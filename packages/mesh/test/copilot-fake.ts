@@ -7,6 +7,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { afterEach } from 'vitest'
 
 export type Behaviour = {
   /** what it prints on stdout, as is */
@@ -36,7 +37,11 @@ export type Seen = {
   modes?: Record<'call' | 'home' | 'agents' | 'cwd' | 'logs', number>
 }
 
+/** A fake or its child that nothing stopped ends itself after this long: a run that was interrupted cannot clean up (#786). */
+const LIFETIME_MS = 120_000
+
 const SCRIPT = `
+setTimeout(() => process.exit(137), ${LIFETIME_MS}).unref()
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process')
 const dir = path.dirname(fs.realpathSync(process.argv[1]))
 const b = JSON.parse(fs.readFileSync(path.join(dir, 'behaviour.json'), 'utf8'))
@@ -72,7 +77,7 @@ const answer = () => {
 }
 const go = (stdin) => {
   if (b.hangWithChild) {
-    const child = cp.spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    const child = cp.spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); setTimeout(() => process.exit(137), ${LIFETIME_MS})'], { stdio: 'ignore' })
     record(stdin, { childPid: child.pid })
     return setInterval(() => {}, 1000)
   }
@@ -83,11 +88,36 @@ if (b.skipStdin) go('')
 else { let text = ''; process.stdin.setEncoding('utf8').on('data', (c) => { text += c }).on('end', () => go(text)) }
 `
 
+const folders: string[] = []
+const killed = new Set<number>()
+
+/**
+ * SIGKILLs every process the fakes made so far recorded: each fake copilot and the stubborn child it started.
+ * Only recorded ids, never a name, and each id once, so a reused id is never hit. Runs after every test that
+ * imports this file, so a test that failed or timed out leaves nothing behind (#786).
+ */
+export function killRecorded(): void {
+  for (const dir of folders) {
+    const file = join(dir, 'seen.json')
+    if (!existsSync(file)) continue
+    let calls: Seen[] = []
+    try { calls = JSON.parse(readFileSync(file, 'utf8')) as Seen[] } catch { /* half written: the lifetime limit ends it */ }
+    for (const pid of calls.flatMap((c) => [c.pid, c.childPid])) {
+      if (pid === undefined || killed.has(pid)) continue
+      killed.add(pid)
+      try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+    }
+  }
+}
+// Registered only under vitest, so a script can still import the fake.
+if (process.env['VITEST']) afterEach(killRecorded)
+
 /**
  * A folder holding a fake `copilot` (0755) behaving as `behaviour` says; with `envNode`, its first line
  * is `#!/usr/bin/env node`, as on the npm-installed program, instead of this Node's own path.
  */
 export function fakeCopilot(behaviour: Behaviour, dir = mkdtempSync(join(tmpdir(), 'copilot-fake-')), { envNode = false } = {}): { dir: string; program: string; set: (b: Behaviour) => void; seen: () => Seen[] } {
+  folders.push(dir)
   const program = join(dir, 'copilot')
   writeFileSync(program, `#!${envNode ? '/usr/bin/env node' : process.execPath}\n${SCRIPT}`)
   chmodSync(program, 0o755)

@@ -28,6 +28,34 @@
     "electronBackground": "ground",
     "offlinePage": {"--bg": "ground", "--ink": "ink", "--muted": "ink2", "--button": "surface", "--line": "hairline"}
   },
+  "landingPage": {
+    "about": "marketing/index.html, the landing page. It cannot load style.css, so its own two blocks (:root and html[data-theme=\"dark\"]) carry each --cp-* colour named here, with the role's light and dark value; a role's var(--app-x) is the page's var(--cp-x). It uses the corners, spacing and type steps above, plus the display sizes below, which only the landing page has. test/look-landing.test.ts fails when the page and this file disagree.",
+    "colours": {
+      "--cp-bg": "ground",
+      "--cp-bg-elevated": "surface2",
+      "--cp-surface": "surface",
+      "--cp-surface-soft": "surface2",
+      "--cp-border": "hairline",
+      "--cp-border-strong": "cellOutline",
+      "--cp-text": "ink",
+      "--cp-text-muted": "ink2",
+      "--cp-text-soft": "ink3",
+      "--cp-accent": "accent",
+      "--cp-accent-soft": "accentSoft",
+      "--cp-on-primary": "onPrimary",
+      "--cp-success": "green",
+      "--cp-warning": "amber",
+      "--cp-shade": "shade",
+      "--cp-shadow": "shadow"
+    },
+    "displayType": {
+      "about": "CSS --fs-<name>, landing page only: headings that scale with the window between two sizes.",
+      "display": "clamp(36px, 3.7vw, 48px)",
+      "stat": "clamp(28px, 3.5vw, 48px)",
+      "hero": "clamp(48px, 5.35vw, 72px)",
+      "hero-narrow": "clamp(36px, 9.8vw, 48px)"
+    }
+  },
   "corners": {
     "about": "px; CSS --radius-<name>. Controls 8, cards 12, windows and sheets 16, pills for tags. 50% stays for dots and avatars.",
     "control": 8,

@@ -34,6 +34,18 @@ describe('the Find stylesheet block', () => {
     expect(block).toMatch(/--find-project:\s*92px/)
   })
 
+  // #787: in All a Mac chip follows the project name; the cell must not collapse to the chip alone
+  it('gives a project with a Mac chip room for its name beside the chip, in both layouts', () => {
+    const rule = block.match(/\.find-project:has\(> \.mac-chip\)\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toMatch(/width:\s*auto/)
+    expect(rule).toMatch(/min-width:\s*var\(--find-project\)/)
+    expect(rule).toMatch(/max-width:\s*var\(--find-project-mac\)/)
+    expect(Number(block.match(/--find-project-mac:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(2 * 92)
+    // the name gives way before the chip, and the chip never shrinks
+    expect(block).toMatch(/\.find-project-name\s*\{[^}]*min-width:\s*0[^}]*text-overflow:\s*ellipsis/)
+    expect(css).toMatch(/(?:^|\n)\.mac-chip \{[^}]*flex:\s*none/)
+  })
+
   it('stacks the row under a container query at 620px, with no @media and no order', () => {
     expect(block).toMatch(/\.find\s*\{[^}]*container:\s*find \/ inline-size/)
     expect(block).toMatch(/@container find \(max-width: 620px\)\s*\{[^]*grid-template-areas:\s*"icon title title new" "\. extra project age"/)

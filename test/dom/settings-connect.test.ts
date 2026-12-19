@@ -580,6 +580,19 @@ describe('with a Mac connected', () => {
     expect(shown('connect-update')).toBe(true)
   })
 
+  // the proof: main still says 'all' after studio stops offering it, and Settings must not say "On now"
+  it.each([
+    ['needs_update', hub('online', null, { label: 'studio' }), 'studio needs update.'],
+    ['refused', hub('refused', 'something_new', { label: 'studio' }), 'studio removed this Mac.'],
+    ['guest', hub('online', null, { label: 'studio', guest: true }), 'All is for your own Macs.'],
+  ] as const)('says why, not On now, when the mode is still all and studio is %s', async (reason, held, words) => {
+    draw(connectBridge({ ...NONE, hub: held, mode: 'all' } as View), localDesk(), 'MacIntel', [], async () => ({ available: false, reason, macs: [] }))
+    await flush()
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(true)
+    expect(text('connect-all-line')).toBe(words)
+    expect(text('connect-all-line')).not.toMatch(/On now/)
+  })
+
   it('keeps it off, with no words, until All’s status is read', async () => {
     draw(connectBridge({ ...NONE, hub: hub('online') }), localDesk(), 'MacIntel', [], async () => null)
     await flush()

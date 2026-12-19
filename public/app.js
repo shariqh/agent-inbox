@@ -6340,7 +6340,8 @@ function cardMacChip(record) {
 function cardOriginHtml(entity, identity, { showProject = true } = {}) {
   const parts = [
     showProject ? `<span>${esc(identity.project)}</span>` : '',
-    macChipHtml(cardMacChip(identity)),
+    // #787: the Mac goes with its project; under a head that names them (the open ask, Find's row) it is said there
+    showProject ? macChipHtml(cardMacChip(identity)) : '',
     entity.label !== undefined ? `<span>Plan · ${esc(identity.title)}</span>` : '',
     clockRead((now) => sourceChipsHtml(linkIndex, identity, now, { ...sourceOptions(entity, identity), tabbable: true })),
   ].filter((part) => part.trim())

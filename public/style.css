@@ -3805,6 +3805,7 @@ body.hub-reconnecting #status { display: none; }
   --find-row: 56px;
   --find-bar: 96px;
   --find-project: 92px;
+  --find-project-mac: 184px;
   --find-age: 32px;
   --find-icon: 20px;
   container: find / inline-size;
@@ -3848,6 +3849,9 @@ body.hub-reconnecting #status { display: none; }
 .find-extra:not(:empty) + .find-project { margin-left: 0; }
 .find-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .find-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #787 All: a Mac chip comes after the name, so the cell grows to hold both instead of squeezing the
+   name to its first letter; a long name still gives way at the wider cap */
+.find-project:has(> .mac-chip) { width: auto; min-width: var(--find-project); max-width: var(--find-project-mac); }
 .find-age { flex: none; width: var(--find-age); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: right; }
 .find-row-body { padding: 0 var(--sp-4) var(--sp-4) calc(var(--sp-4) + var(--find-icon) + var(--sp-3)); }
 /* who wrote it: one quiet line above the card */

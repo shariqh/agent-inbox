@@ -502,8 +502,10 @@ export function renderConnectSettings(host, {
       deskBlock.hidden = guestOf(hub)
       // #787: a guest's pairing is not offered All whatever its status says
       allOpen = !guestOf(hub) && allOffer?.available === true
+      // main keeps 'all' when studio later needs an update, refuses or is a guest: say why, not "On now"
       const why = allOpen ? null : allOfferWords(guestOf(hub) ? 'guest' : allOffer?.reason, hub.label)
-      allLine.textContent = showAll.hidden ? '' : view.mode === 'all' ? `On now: all Inboxes, This Mac’s and ${hub.label}’s together.` : why ?? ''
+      const allSaid = view.mode === 'all' && allOpen ? `On now: all Inboxes, This Mac’s and ${hub.label}’s together.` : why ?? ''
+      allLine.textContent = showAll.hidden ? '' : allSaid
       allLine.hidden = allLine.textContent === ''
       if (why === null) showAll.removeAttribute('title')
       else showAll.title = why

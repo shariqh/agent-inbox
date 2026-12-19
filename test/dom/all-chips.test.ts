@@ -65,16 +65,27 @@ describe('Mac chips in All', () => {
     // the chip sits on the right, just before the age
     const meta = rowEl('Order the new drip line now?')!.querySelector('.nrow-meta')!
     expect(meta.querySelector('.mac-chip + .nrow-asked')).not.toBeNull()
-    // the open studio ask says its Mac in its head
+    // the open studio ask says its Mac in its head, after the project, once (picture 02)
     press(rowEl('Order the new drip line now?'))
     await settle()
-    const card = document.querySelector(`#needsYouList .nrow[data-card-id="${HUB}_${drip}"] .card-origin`)
-    expect(chipOf(card)).toBe('studio')
+    const card = document.querySelector(`#needsYouList .nrow[data-card-id="${HUB}_${drip}"] .nrow-card`)!
+    expect(chipOf(card.querySelector('.nrow-card-head'))).toBe('studio')
+    expect(card.querySelectorAll('.mac-chip')).toHaveLength(1)
     // Working: after agent · branch, on both Macs' garden sessions and studio's orchard one, not on kitchen's
     expect(chipOf(sessionCard('label-1')?.querySelector('.sc-chips'))).toBeNull()
     expect(chipOf(sessionCard(`${HUB}_frost-1`)?.querySelector('.sc-chips'))).toBe('studio')
     expect(chipOf(sessionCard('water-1')?.querySelector('.sc-chips'))).toBe('This Mac')
     expect(chipOf(sessionCard(`${HUB}_drip-1`)?.querySelector('.sc-chips'))).toBe('studio')
+  })
+
+  it('draws exactly one Mac chip on an open studio card', async () => {
+    const { laptop, studio, drip } = seed()
+    await bootAll(laptop, studio)
+    press(rowEl('Order the new drip line now?'))
+    await settle()
+    const card = document.querySelector(`#needsYouList .nrow[data-card-id="${HUB}_${drip}"] .nrow-card`)!
+    expect([...card.querySelectorAll('.mac-chip')].map((chip) => chip.textContent)).toEqual(['studio'])
+    expect(card.querySelector('.card-origin .mac-chip')).toBeNull()
   })
 
   it('chips both Spring planting plans', async () => {

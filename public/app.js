@@ -1418,7 +1418,9 @@ function invalidatePreviewLinks(root = document) {
   for (const anchor of root.querySelectorAll('a[data-preview-key][href]')) {
     const link = current.get(anchor.dataset.previewKey)
     const preview = previewRef(link, nowMs)
-    if (preview && !closed.has(closedKey(anchor.dataset.previewMac ?? 'this', anchor.dataset.previewProject)) && preview.url === anchor.getAttribute('href')
+    // #787: closed on the Mac that holds the anchor's card
+    const mac = macOf({ id: anchor.closest('[data-card-id]')?.dataset.cardId })
+    if (preview && !closed.has(closedKey(mac, anchor.dataset.previewProject)) && preview.url === anchor.getAttribute('href')
       && preview.headSha === anchor.dataset.previewHead
       && String(preview.deploymentId) === anchor.dataset.previewDeployment) {
       if (!boundPreviewLinks.has(anchor)) {

@@ -240,6 +240,7 @@ describe('REMOTE_ROUTES', () => {
       'POST /api/all/boards/:id/archive', 'POST /api/all/boards/:id/unarchive',
       ...['annotate', 'snooze', 'stop-waiting', 'later', 'handled'].map((action) => `POST /api/all/boards/:id/rows/:rowId/${action}`),
       'POST /api/all/sessions/:session/messages', 'POST /api/all/messages/:id/withdraw',
+      'POST /api/all/projects/close', 'POST /api/all/projects/reopen',
     ]
     const app = new Hono()
     allRoutes(app, { channel: null, gate: null, local: () => new Response('') })

@@ -42,9 +42,9 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     const { laptopDb, hubDb } = macs()
     const { app, channel } = allApp(laptopDb, hubDb)
     const posts = app.routes.filter((route) => route.method === 'POST' && route.path.startsWith('/api/all/')).map((route) => `POST /api/${route.path.slice('/api/all/'.length)}`)
-    expect(posts.sort()).toEqual(ALL_ROUTES.filter((route) => route.method === 'POST' && !route.key.startsWith('POST /api/projects/')).map((route) => route.key).sort())
+    expect(posts.sort()).toEqual(ALL_ROUTES.filter((route) => route.method === 'POST').map((route) => route.key).sort())
     const item = ask(hubDb, { project: 'garden', title: 'Studio asks' })
-    for (const path of [`/api/all/items/${HUB}_${item}/resolve`]) {
+    for (const path of [`/api/all/items/${HUB}_${item}/resolve`, '/api/all/projects/close']) {
       const refused = await app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project: 'garden' }) })
       expect(refused.status, path).toBe(403)
       expect(await refused.json()).toEqual({ ok: false, reason: 'forbidden' })
@@ -233,5 +233,127 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     const lone = viewerOf(laptopDb)
     allRoutes(lone, { channel: null, gate: ALL_GATE, local: (path, init) => lone.request(path, init) })
     expect(await answer(post(lone, `/api/all/items/${HUB}_x/resolve`))).toEqual({ status: 503, body: { ok: false, reason: 'not_in_process' } })
+  })
+})
+
+describe('/api/all projects: close and reopen on both Macs or neither', () => {
+  // the laptop's viewer with each step recorded: the hub's write, then the laptop's
+  function traced(laptopDb: ReturnType<typeof freshDb>, hubDb: ReturnType<typeof freshDb>) {
+    const order: string[] = []
+    const channel = fakeChannel(viewerOf(hubDb))
+    const act = channel.act.bind(channel)
+    channel.act = async (request) => {
+      order.push(`hub ${request.route}`)
+      return act(request)
+    }
+    const app = viewerOf(laptopDb)
+    allRoutes(app, {
+      channel, gate: ALL_GATE, local: (path, init) => {
+        order.push(`laptop ${init?.method ?? 'GET'} ${path}`)
+        return app.request(path, init)
+      },
+    })
+    return { app, channel, order }
+  }
+
+  it('closes on both Macs, hub first', async () => {
+    const { laptopDb, hubDb } = macs()
+    const { app, order } = traced(laptopDb, hubDb)
+    expect(await answer(post(app, '/api/all/projects/close', { project: 'garden' }))).toEqual({ status: 200, body: { ok: true } })
+    expect(order).toEqual(['hub POST /api/projects/close', 'laptop POST /api/projects/close'])
+    expect(closedProjects(hubDb)).toEqual(['garden'])
+    expect(closedProjects(laptopDb)).toEqual(['garden'])
+    const closed = await (await gated(app, '/api/all/projects/closed')).json()
+    expect([...closed].sort()).toEqual([`${HUB}\u001fgarden`, 'garden'])
+  })
+
+  it('writes nothing on the laptop when the hub write fails', async () => {
+    const { laptopDb, hubDb } = macs()
+    const { app, channel, order } = traced(laptopDb, hubDb)
+    // the hub's own refusal, as it is
+    expect(await answer(post(app, '/api/all/projects/close', { project: '@sessions' }))).toEqual({ status: 200, body: { ok: false, reason: 'reserved_project' } })
+    expect(await answer(post(app, '/api/all/projects/close', {}))).toEqual({ status: 400, body: { ok: false, error: 'project required' } })
+    channel.failWrites('not_sent')
+    expect(await answer(post(app, '/api/all/projects/close', { project: 'garden' }))).toEqual({ status: 502, body: { ok: false, reason: 'not_sent' } })
+    channel.failWrites('not_sent', { sent: true })
+    expect(await answer(post(app, '/api/all/projects/close', { project: 'kitchen' }))).toEqual({ status: 502, body: { ok: false, reason: 'not_sent' } })
+    channel.failWrites('unreadable', { sent: true })
+    expect(await answer(post(app, '/api/all/projects/close', { project: 'orchard' }))).toEqual({ status: 502, body: { ok: false, reason: 'unreadable' } })
+    expect(order.filter((step) => step.startsWith('laptop'))).toEqual([])
+    expect(closedProjects(laptopDb)).toEqual([])
+    // the hub may hold a close whose answer was lost; the laptop never does
+    expect(closedProjects(hubDb).sort()).toEqual(['kitchen', 'orchard'])
+  })
+
+  it('refuses while the hub is not online, writing nothing', async () => {
+    const { laptopDb, hubDb } = macs()
+    const { app, channel, order } = traced(laptopDb, hubDb)
+    const cases: Array<[Parameters<typeof channel.set>[0], string]> = [
+      [{ state: 'offline', since: new Date().toISOString() }, 'offline'],
+      [{ state: 'checking' }, 'checking'],
+      [{ state: 'needs_update', version: '2.25.1', reason: 'needs_update' }, 'needs_update'],
+      [{ state: 'refused', reason: 'refused' }, 'refused'],
+      [{ state: 'online', version: '3.11.1', reason: 'guest' }, 'guest'],
+      [{ reason: 'not_ready' }, 'not_ready'],
+    ]
+    for (const [change, reason] of cases) {
+      channel.set(change)
+      for (const path of ['/api/all/projects/close', '/api/all/projects/reopen']) {
+        expect(await answer(post(app, path, { project: 'garden' })), `${path} ${reason}`).toEqual({ status: 503, body: { ok: false, reason } })
+      }
+    }
+    expect(order).toEqual([])
+    expect(closedProjects(laptopDb)).toEqual([])
+    expect(closedProjects(hubDb)).toEqual([])
+  })
+
+  it('refuses while the channel\'s writes are full, writing nothing', async () => {
+    const { laptopDb, hubDb } = macs()
+    const ids = [1, 2, 3, 4].map((n) => ask(hubDb, { project: 'kitchen', title: `Studio asks ${n}` }))
+    const { app, channel } = traced(laptopDb, hubDb)
+    const release = channel.hangWrites()
+    const held = ids.map((id) => post(app, `/api/all/items/${HUB}_${id}/resolve`))
+    await settle()
+    expect(await answer(post(app, '/api/all/projects/close', { project: 'garden' }))).toEqual({ status: 503, body: { ok: false, reason: 'busy' } })
+    release()
+    await Promise.all(held)
+    await settle()
+    expect(closedProjects(laptopDb)).toEqual([])
+    expect(closedProjects(hubDb)).toEqual([])
+    expect(channel.acts.filter((request) => request.route === 'POST /api/projects/close')).toHaveLength(1)
+  })
+
+  it('leaves a project already closed on one Mac only as it is', async () => {
+    const { laptopDb, hubDb } = macs()
+    closeProject(laptopDb, 'garden')
+    const { app, channel, order } = traced(laptopDb, hubDb)
+    expect(await (await gated(app, '/api/all/projects/closed')).json()).toEqual(['garden'])
+    await settle()
+    expect(await (await gated(app, '/api/all/projects/closed')).json()).toEqual(['garden'])
+    expect(channel.acts).toEqual([])
+    expect(order.filter((step) => !step.startsWith('laptop GET'))).toEqual([])
+    expect(closedProjects(hubDb)).toEqual([])
+  })
+
+  it('reopens on both', async () => {
+    const { laptopDb, hubDb } = macs()
+    closeProject(laptopDb, 'garden')
+    closeProject(hubDb, 'garden')
+    const { app, order } = traced(laptopDb, hubDb)
+    expect(await answer(post(app, '/api/all/projects/reopen', { project: 'garden' }))).toEqual({ status: 200, body: { ok: true } })
+    expect(order).toEqual(['hub POST /api/projects/reopen', 'laptop POST /api/projects/reopen'])
+    expect(closedProjects(hubDb)).toEqual([])
+    expect(closedProjects(laptopDb)).toEqual([])
+  })
+
+  it('closes on the laptop alone when no hub is paired', async () => {
+    const { laptopDb, hubDb } = macs()
+    const { app, channel, order } = traced(laptopDb, hubDb)
+    const status = channel.status
+    channel.status = () => ({ ...status(), available: false, reason: 'no_hub', macs: [] })
+    expect(await answer(post(app, '/api/all/projects/close', { project: 'garden' }))).toEqual({ status: 200, body: { ok: true } })
+    expect(order).toEqual(['laptop POST /api/projects/close'])
+    expect(closedProjects(laptopDb)).toEqual(['garden'])
+    expect(closedProjects(hubDb)).toEqual([])
   })
 })

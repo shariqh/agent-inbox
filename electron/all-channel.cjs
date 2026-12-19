@@ -224,18 +224,19 @@ function createAllChannel(options) {
   }
 
   const guestScope = (current) => Array.isArray(current.scope)
+  const inProcessNow = () => {
+    try {
+      return options.inProcess() === true
+    } catch {
+      return false
+    }
+  }
 
   function status() {
     try {
       if (connect === null) return { available: false, reason: 'not_ready', macs: [] }
       const current = connectionOf()
-      const inProcess = (() => {
-        try {
-          return options.inProcess() === true
-        } catch {
-          return false
-        }
-      })()
+      const inProcess = inProcessNow()
       if (current === null) return { available: false, reason: inProcess ? 'no_hub' : 'not_in_process', macs: [] }
       const state = stateOf(current)
       const mac = {

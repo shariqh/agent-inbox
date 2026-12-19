@@ -312,7 +312,8 @@ function certificateFailure(error) {
 }
 
 const marked = (response) => response.headers.get(BOUNDARY_HEADER) === BOUNDARY
-const isRedirect = (response) => response.type === 'opaqueredirect' || response.redirected === true || (response.status >= 300 && response.status < 400)
+// #787: a 304 answers a conditional read (If-None-Match) and carries no Location, so it is not a redirect
+const isRedirect = (response) => response.type === 'opaqueredirect' || response.redirected === true || (response.status >= 300 && response.status < 400 && response.status !== 304)
 
 async function discard(response) {
   try {

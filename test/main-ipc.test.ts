@@ -1375,6 +1375,79 @@ describe('electron/main.cjs hands the in-process viewer the shared location’s 
   })
 })
 
+// #787 All view: main hands the in-process viewer its channel to the hub beside the vault, for the length of
+// the viewer's import only, and never to a spawned viewer.
+describe('electron/main.cjs hands the in-process viewer the All view\u2019s channel', () => {
+  const key = Symbol.for('agent-inbox.all-channel')
+  const vaultKey = Symbol.for('agent-inbox.shared-vault')
+  const slot = globalThis as Record<string | symbol, unknown>
+
+  it('hands the all channel to the viewer\u2019s import and removes it after, also when the import throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const fresh = loadMain((url) => import(url))
+    const dir = scratchDir('main-all-')
+    const look = [
+      "const h = globalThis[Symbol.for('agent-inbox.all-channel')]",
+      "const v = globalThis[Symbol.for('agent-inbox.shared-vault')]",
+      'globalThis.__allSeen = h ? [Object.keys(h).sort(), Object.isFrozen(h), Object.keys(h).map((k) => typeof h[k]), Object.keys(v).sort()] : null',
+    ].join('\n')
+    writeFileSync(join(dir, 'viewer.mjs'), `${look}\n`)
+    writeFileSync(join(dir, 'throws.mjs'), `${look}\nthrow new Error('boom')\n`)
+    try {
+      expect(fresh.evaluate('viewerInProcess')).toBe(false)
+      for (const [entry, started] of [['throws.mjs', false], ['viewer.mjs', true]] as const) {
+        slot.__allSeen = 'not run'
+        expect(await (fresh.evaluate(`startInProcess(${JSON.stringify(join(dir, entry))})`) as Promise<boolean>), entry).toBe(started)
+        expect(slot.__allSeen, entry).toEqual([['act', 'read', 'status'], true, ['function', 'function', 'function'], ['gate', 'packaged', 'vault']])
+        expect(key in slot, entry).toBe(false)
+        expect(vaultKey in slot, entry).toBe(false)
+        // in process only once an import has succeeded
+        expect(fresh.evaluate('viewerInProcess'), entry).toBe(started)
+      }
+      // the holder handed over is main's own
+      expect(fresh.evaluate('allChannel.holder.status().reason')).toBe('not_ready')
+    } finally {
+      delete slot.__allSeen
+      delete slot[key]
+      delete slot[vaultKey]
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('never hands the channel to a spawned viewer', () => {
+    const main = read('electron/main.cjs')
+    const spawn = main.slice(main.indexOf('function spawnViewer() {'), main.indexOf('\n}\n', main.indexOf('function spawnViewer() {')))
+    expect(spawn).not.toMatch(/all-channel|ALL_CHANNEL|allChannel/)
+    const spawned: Array<Record<string, string | undefined>> = []
+    const childProcess = {
+      ...createRequire(MAIN)('node:child_process'),
+      spawn: (_command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {
+        spawned.push(options.env)
+        return { on: () => {} }
+      },
+    }
+    const fresh = loadMain(undefined, { 'node:child_process': childProcess })
+    fresh.evaluate('spawnedViewer = spawnViewer()')
+    expect(Object.keys(spawned.at(-1)!).filter((name) => /all/i.test(name) && /channel/i.test(name))).toEqual([])
+    expect(key in slot).toBe(false)
+    // a spawned viewer is not in process, so the channel says All is not available there
+    expect(fresh.evaluate('viewerInProcess')).toBe(false)
+  })
+
+  it('answers not_ready until the connection is up, and is attached as the connection is made', () => {
+    const fresh = loadMain()
+    expect(fresh.evaluate('allChannel.holder.status()')).toEqual({ available: false, reason: 'not_ready', macs: [] })
+    const main = read('electron/main.cjs')
+    expect(main).toContain('const allChannel = createAllChannel({ inProcess: () => viewerInProcess && spawnedViewer === null })')
+    const start = main.slice(main.indexOf('function startRemoteConnect(win) {'), main.indexOf('\n}\n', main.indexOf('function startRemoteConnect(win) {')))
+    const made = start.indexOf('remoteConnect = createRemoteConnect(')
+    expect(made).toBeGreaterThan(-1)
+    expect(start.slice(made).split('\n')[1]).toBe('  allChannel.attach(remoteConnect)')
+    expect(main.match(/allChannel\.attach\(/g)).toHaveLength(1)
+  })
+})
+
 // The page's side of the gate: agentInboxShared in electron/setup-preload.cjs, run for real against a fake
 // `electron`. It asks one channel with no argument, and passes on only a 64-character hex secret.
 describe('agentInboxShared: the gate secret’s one bridge (electron/setup-preload.cjs)', () => {

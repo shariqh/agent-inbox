@@ -69,6 +69,7 @@ const { createNotificationRetainer, runWakeAdapter, wakeAdapterFromEnv, wakeAdap
 const { badgeTotal, createAttentionWatch, createLostHubNotice, hubLive, viewerOf, waitingHubFetch } = require('./attention-watch.cjs')
 const { createPacedPoll } = require('./poll-pace.cjs')
 const { VAULT_KEY, createSharedHandOver } = require('./shared-vault.cjs')
+const { ALL_CHANNEL_KEY, createAllChannel } = require('./all-channel.cjs')
 const { appClient } = require('./google-client.cjs')
 const { createSignIn, startTestDoor, testOriginFor } = require('./sign-in.cjs')
 const { createPressGate, createRelayClient, createRelayKeys, createRelaySettings, registerRelayIpc, CHANNELS: RELAY_CHANNELS } = require('./relay-client.cjs')
@@ -93,6 +94,10 @@ const OWNER_TOKEN = randomBytes(32).toString('hex')
 // the shared location's gate secret: only the app's own window may drive its sign-in. Handed to the
 // in-process viewer with the vault; never served over HTTP, logged or written to disk
 const SHARED_GATE = randomBytes(32).toString('hex')
+// #787 All view: true once the viewer runs in this process (startInProcess). Only that viewer gets the
+// channel to the hub, so a spawned or reused viewer reports All as not available
+let viewerInProcess = false
+const allChannel = createAllChannel({ inProcess: () => viewerInProcess && spawnedViewer === null })
 const REPO_ROOT = path.resolve(__dirname, '..')
 const updateKeyRegistry = loadUpdateRegistry({
   registryPath: path.join(REPO_ROOT, 'release', 'update-keys.json'),
@@ -1097,6 +1102,7 @@ function startRemoteConnect(win) {
   if (process.platform !== 'darwin') return
   remoteWindow = win
   remoteConnect = createRemoteConnect({ app, safeStorage, onReload: () => hubView?.reload(), confirmDeskCommand: (command, label) => confirmDeskCommand(win, command, label) })
+  allChannel.attach(remoteConnect)
   hubView = createHubView({
     window: win,
     session,
@@ -1492,13 +1498,17 @@ async function reproveOwnership() {
 async function startInProcess(entry) {
   const previousOwnerToken = process.env.AGENT_INBOX_OWNER_TOKEN
   const vaultKey = Symbol.for(VAULT_KEY)
+  const allKey = Symbol.for(ALL_CHANNEL_KEY)
   try {
     // viewer-server serves static files from ./public relative to cwd
     process.chdir(REPO_ROOT)
     process.env.AGENT_INBOX_OWNER_TOKEN = OWNER_TOKEN
     // the shared location's sealing and gate secret, taken once by the viewer's top level (src/shared-vault.ts)
     globalThis[vaultKey] = createSharedHandOver(safeStorage, { gate: SHARED_GATE, packaged: app.isPackaged })
+    // the All view's channel to the hub, kept by the viewer's top level (src/all-channel.ts)
+    globalThis[allKey] = allChannel.holder
     await import(pathToFileURL(entry).href)
+    viewerInProcess = true
     console.log(`[agent-inbox] viewer running in-process on ${URL_BASE}`)
     return true
   } catch (err) {
@@ -1506,6 +1516,7 @@ async function startInProcess(entry) {
     return false
   } finally {
     delete globalThis[vaultKey]
+    delete globalThis[allKey]
     if (previousOwnerToken === undefined) delete process.env.AGENT_INBOX_OWNER_TOKEN
     else process.env.AGENT_INBOX_OWNER_TOKEN = previousOwnerToken
   }

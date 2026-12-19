@@ -1462,6 +1462,37 @@ describe('hubFetch', () => {
     expect(await h.connect.probeHub()).toEqual({ ok: true, state: 'unreachable', version: null, machine: null })
   })
 
+  // #787: the All view's reads send If-None-Match; a 304 is the hub's answer, not a redirect
+  it('hands back a 304 to a conditional read', async () => {
+    let unchanged = false
+    const fetch = fakeFetch({
+      pair: pairOk,
+      version: () => (unchanged ? new Response(null, { status: 304, headers: { etag: '"x"', ...MARKER } }) : json({ current: '2.12.0' })),
+    })
+    const h = await connected({ fetch })
+    unchanged = true
+    const response = await h.connect.hubFetch()(`${ORIGIN}/api/version`, { headers: { 'If-None-Match': '"x"' } })
+    expect(response.status).toBe(304)
+    expect(response.headers.get('etag')).toBe('"x"')
+  })
+
+  it('still refuses 301, 302, 303, 307, 308, a redirected response and an opaqueredirect', async () => {
+    let answer: () => Response = () => json({ current: '2.12.0' })
+    const fetch = fakeFetch({ pair: pairOk, version: () => answer() })
+    const h = await connected({ fetch })
+    const redirected = () => Object.defineProperty(json({ current: '2.12.0' }), 'redirected', { value: true })
+    const opaque = () => Object.defineProperty(new Response(null, { status: 200 }), 'type', { value: 'opaqueredirect' })
+    const cases: Array<[string, () => Response]> = [
+      ...[301, 302, 303, 307, 308].map((status): [string, () => Response] => [String(status), () => new Response(null, { status, headers: { location: 'https://evil.example/', ...MARKER } })]),
+      ['redirected', redirected],
+      ['opaqueredirect', opaque],
+    ]
+    for (const [name, make] of cases) {
+      answer = make
+      await expect(h.connect.hubFetch()(`${ORIGIN}/api/version`), name).rejects.toThrow(/redirect/)
+    }
+  })
+
   it('refuses everything with no hub', async () => {
     const h = harness()
     await expect(h.connect.hubFetch()(`${ORIGIN}/api/version`)).rejects.toThrow(/not the hub/)

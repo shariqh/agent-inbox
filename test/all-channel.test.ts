@@ -462,6 +462,10 @@ describe('all channel: what is sent', () => {
     const before = h.sent.length
     expect(await act(h, 'POST /api/items/:id/reply', { id: 'a/b' })).toEqual({ ok: false, reason: 'route' })
     expect(await act(h, 'POST /api/items/:id/reply', { id: '../x' })).toEqual({ ok: false, reason: 'route' })
+    expect(await act(h, 'POST /api/items/:id/resolve', { id: '.' })).toEqual({ ok: false, reason: 'route' })
+    expect(await act(h, 'POST /api/items/:id/resolve', { id: '..' })).toEqual({ ok: false, reason: 'route' })
+    expect(await act(h, 'POST /api/sessions/:session/messages', { session: '..' })).toEqual({ ok: false, reason: 'route' })
+    expect(await read(h, 'GET /api/activity/history', { query: { project: 'a\uD800' } })).toEqual({ ok: false, reason: 'route' })
     expect(await read(h, 'GET /api/boards/plans', { query: { ids: 'a/b' } })).toEqual({ ok: false, reason: 'route' })
     expect(h.sent).toHaveLength(before)
   })

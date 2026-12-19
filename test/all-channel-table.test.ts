@@ -65,6 +65,10 @@ describe('the All channel route table', () => {
     expect(routeFor('POST /api/items/:id/reply', { id: '../x' }, {})).toBeNull()
     expect(routeFor('POST /api/items/:id/reply', { id: 'a/b' }, {})).toBeNull()
     expect(routeFor('POST /api/items/:id/reply', { id: '' }, {})).toBeNull()
+    expect(routeFor('POST /api/items/:id/resolve', { id: '.' }, {})).toBeNull()
+    expect(routeFor('POST /api/items/:id/resolve', { id: '..' }, {})).toBeNull()
+    expect(routeFor('POST /api/sessions/:session/messages', { session: '..' }, {})).toBeNull()
+    expect(routeFor('POST /api/items/:id/resolve', { id: '...' }, {})).toEqual({ path: '/api/items/.../resolve' })
     expect(routeFor('POST /api/items/:id/reply', { id: 'a'.repeat(201) }, {})).toBeNull()
     expect(routeFor('POST /api/items/:id/reply', {}, {})).toBeNull()
     expect(routeFor('POST /api/items/:id/reply', { id: 'x', other: 'y' }, {})).toBeNull()
@@ -77,6 +81,7 @@ describe('the All channel route table', () => {
     expect(routeFor('GET /api/activity/history', {}, { project: '' })).toBeNull()
     expect(routeFor('GET /api/activity/history', {}, { project: 'g'.repeat(201) })).toBeNull()
     expect(routeFor('GET /api/activity/history', {}, { project: 'gar\nden' })).toBeNull()
+    expect(routeFor('GET /api/activity/history', {}, { project: 'a\uD800' })).toBeNull()
   })
 
   it('builds the hub-relative path', () => {

@@ -27,11 +27,12 @@ const FLOOR = '2.12.0'
 const PLANS_FLOOR = '2.25.2'
 const RELEASE_FLOOR = PLANS_FLOOR
 
-const PARAM = /^[A-Za-z0-9._:-]{1,200}$/
+// one path segment; `.` and `..` would move the URL to another route
+const PARAM = /^(?!\.{1,2}$)[A-Za-z0-9._:-]{1,200}$/
 const QUERY_RULES = Object.freeze({
   ids: (value) => /^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,49}$/.test(value),
   since_ms: (value) => /^\d{1,15}$/.test(value),
-  project: (value) => value.length >= 1 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value),
+  project: (value) => value.length >= 1 && value.length <= 200 && value.isWellFormed() && !/[\u0000-\u001f\u007f]/.test(value),
 })
 
 const route = (method, path, floor = FLOOR, query = []) => Object.freeze({ key: `${method} ${path}`, method, path, floor, query: Object.freeze(query) })
@@ -91,6 +92,8 @@ function routeFor(key, params, query) {
     if (typeof value !== 'string' || !PARAM.test(value)) return null
     path = path.replace(`:${name}`, value)
   }
+  // the hub's URL parser must read the same route that was checked
+  if (new URL(path, 'https://hub.invalid').pathname !== path) return null
   if (!queryKeys.every((name) => entry.query.includes(name))) return null
   const parts = []
   for (const name of entry.query) {

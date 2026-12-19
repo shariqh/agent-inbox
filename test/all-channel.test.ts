@@ -185,7 +185,6 @@ describe('all channel: the checks, in the design’s order', () => {
     expect(h.holder.status()).toMatchObject({ available: true, reason: null })
   })
 
-  // #787 Task 7.2: main rebuilds the View menu once this is in (electron/main.cjs followHub)
   it('settles once the stored pairing for the latest connection change has been read', async () => {
     const h = harness()
     await expect(h.channel.settled()).resolves.toBeUndefined()

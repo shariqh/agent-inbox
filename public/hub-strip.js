@@ -235,7 +235,7 @@ export function installHubStrip({
     } catch {
       next = null
     }
-    if (mine !== statusReads || stopped || next === null || typeof next !== 'object') return
+    if (mine !== statusReads || stopped) return
     setStatus(next)
   }
 

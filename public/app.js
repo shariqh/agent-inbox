@@ -106,6 +106,7 @@ import { createMotionController } from '/motion.js'
 import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
+import { installAllView } from '/all-view.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
@@ -149,8 +150,22 @@ let shown = { ...PAGE }
 function resetPaging() { shown = { ...PAGE } }
 
 let lastData = null
+// #787: while All is chosen, release 1's reads and writes go through /api/all/* (public/all-view.js); a change of
+// view paints the other view's data at once
+const allView = installAllView({
+  fetchImpl: (url, init) => stallLimited((signal) => fetch(url, { ...init, signal })),
+  onChange: () => { void reloadAndPaint() },
+})
+// a plain read of one of the page's own routes, through All while it is chosen
+function pageFetch(path, signal) {
+  const target = allView.url(path)
+  return fetch(target, allView.init(target, { signal }))
+}
 // every poll read ends when it stalls (public/stall.js); snapshots.js stays a pure reader
-const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) => fetch(url, { ...init, signal })))
+const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) => {
+  const target = allView.url(url)
+  return fetch(target, { ...allView.init(target, init), signal })
+}))
 // the active plans list, read as tags and then only the plans that changed (slow links, step 2)
 const readPlans = createPlansReader(readSnapshot)
 let dashboardRangeMs = 24 * 60 * 60 * 1000
@@ -1131,6 +1146,9 @@ async function load() {
   let endRound
   loadRunning = new Promise((resolve) => { endRound = resolve })
   try {
+    // #787: the first tick of a remembered All reads both Macs, never This Mac's own lists first
+    await allView.ready()
+    const wantAll = allView.on()
     const [
       items, boardsRead, summaryRead, activityRead, historyRead, closedRead, linksRead, issuesRead, closedHistoryRead,
       archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead, sharedRead,
@@ -1140,13 +1158,13 @@ async function load() {
       // Archived plans in brief (#299): what every surface but the archived
       // ones reads. The complete list is the last read, while one needs it.
       readSnapshot('/api/boards/archived/summary').then(marked),
-      stallLimited((signal) => fetch('/api/activity', { signal })).then(marked),
+      stallLimited((signal) => pageFetch('/api/activity', signal)).then(marked),
       readSnapshot(historyUrl).then(marked),
       // Projects the human closed (issue #32). Defensive on purpose: a viewer that
       // predates this route answers 404 with HTML, a bare .json() would throw into
       // the catch below, and the WHOLE page would read 'disconnected'. An unknown
       // closed set must mean "suppress nothing", never a dead page.
-      stallLimited((signal) => fetch('/api/projects/closed', { signal })).then(marked)
+      stallLimited((signal) => pageFetch('/api/projects/closed', signal)).then(marked)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
       // Cached PR state (issue #30): a conditional snapshot (#288) whose body is
@@ -1172,8 +1190,12 @@ async function load() {
       // the shared location's copies, for "Open the shared copy" on a file: the messages fallback
       // the shared location belongs to the hub: a guest's page reads none of it (#701)
       sharedFilesReadable() ? readSnapshot('/api/shared-location/files').then(marked) : null,
+      // #787: each hub's state, while All is chosen; a failed read keeps the last one
+      wantAll ? allView.readStatus().catch(() => null) : null,
     ])
     if (reloadRequested || generation < appliedLoadGeneration) return false
+    // the view changed during this round: its reads mix two views, and the round the change queued reads one
+    if (allView.on() !== wantAll) return false
     const res = settledValue(items)
     // A restart between two reads of one tick would mix two instances' data, so
     // any disagreement is a restart, and that tick is never applied.
@@ -1311,6 +1333,8 @@ async function load() {
       runs,
       // the shared location's copies; null when the read failed or the viewer predates the route
       sharedFiles: sharedFilesBody,
+      // #787: each hub's state and what its records are worth, while All is on; null otherwise
+      allStatus: wantAll && allView.on() ? allView.status() : null,
       // What this tick read, compared by identity (#298): a snapshot that
       // answered 304 resolves to the very representation it revalidated, and
       // the fresh reads compare by what they can show (activity without its
@@ -1326,7 +1350,7 @@ async function load() {
         links.length ? links : null, issues, older?.done ?? null, older?.error ?? null,
         complete?.plans ?? null, complete?.error ?? null, lingerReadUrl, linger?.plans ?? null, linger?.error ?? null,
         messages, launches ?? null, launchesReadFailed(wantLaunches, launches), mesh.body, mesh.stale, runs?.key ?? null, runs?.body ?? null, runs?.stale ?? null,
-        sharedFilesBody,
+        sharedFilesBody, JSON.stringify(wantAll && allView.on() ? allView.status() : null),
       ],
     }
     applyProjectMutationIntents()

@@ -243,7 +243,8 @@ describe('closed projects (issue #32)', () => {
     // an older viewer answers 404 with HTML; a bare .json() would throw into
     // load()'s catch and turn the whole page 'disconnected'
     // (the read carries the stall limit's signal, slow links step 1)
-    expect(body).toMatch(/fetch\('\/api\/projects\/closed', \{ signal \}\)[\s\S]*?r\.ok[\s\S]*?\.catch\(/)
+    // #787: through pageFetch, which reads /api/all/projects/closed while All is chosen
+    expect(body).toMatch(/pageFetch\('\/api\/projects\/closed', signal\)[\s\S]*?r\.ok[\s\S]*?\.catch\(/)
     expect(body).toMatch(/lastData = \{[^}]*closed/)
   })
 

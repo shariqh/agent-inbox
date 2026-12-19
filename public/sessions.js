@@ -18,7 +18,7 @@ import { launchSessions, launchStatus } from './launches.js'
 import { relMs, rowPickup } from './rowview.js'
 import { sortRail } from './attention.js'
 import { deliveryState } from './messages.js'
-import { isClosedFor } from './mac.js'
+import { isClosedFor, macOf } from './mac.js'
 
 // The drawer's rule (#412 step 5): the newest five ended launches, and every
 // one whose worktree is still on disk (#432); the rest are "Earlier sessions".
@@ -341,6 +341,7 @@ function attributeAsks(cards, { asks, boards, working, nowMs, viewer = null }) {
     if (board && !planOwner.has(board.id)) planOwner.set(board.id, card)
   }
   const joins = (row, board) => board.project === row.project && board.stream === row.stream && board.agent === row.agent
+    && macOf(board) === macOf(row)
     && !(board.session && working.has(board.session))
   for (const entry of asks) {
     if (entry.kind !== 'row' || !entry.board || planOwner.has(entry.board.id)) continue

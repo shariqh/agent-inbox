@@ -4,6 +4,7 @@
 // produces a number that reads as a to-do.
 import { freshnessTone } from './rowview.js'
 import { isBusy } from './lanes.js'
+import { isThis } from './mac.js'
 
 /**
  * @param {Array<any>} activity rows from /api/activity
@@ -233,6 +234,8 @@ function remedy(a, info, current) {
  * @returns {{label: string, older: boolean, newer: boolean, hint: string} | null} null renders nothing
  */
 export function sessionBuild(a, info) {
+  // #787: another Mac's session runs that Mac's build, which this one knows nothing of
+  if (!isThis(a)) return null
   const own = parseSemver(a?.server_version)
   if (!own) return null
   const label = `v${a.server_version}`

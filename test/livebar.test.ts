@@ -320,3 +320,12 @@ describe('sessionsSummary (#466)', () => {
     expect(sessionsSummary(rows, now)).toMatchObject({ label: '1 working', sub: '2 connected', working: 1 })
   })
 })
+
+describe('sessionBuild in All (#787)', () => {
+  it('asks no studio session to update agents', () => {
+    const info = { current: '3.12.0', mode: 'release', runtimeInstalled: true, updatable: true, hosts: {} }
+    expect(sessionBuild(sess({ server_version: '3.11.0' }), info)?.older).toBe(true)
+    expect(sessionBuild(sess({ session: 'ab12cd34_s1', mac: 'ab12cd34', server_version: '3.11.0' }), info)).toBeNull()
+    expect(sessionBuild(sess({ session: 'ab12cd34_s1', mac: 'this', server_version: '3.11.0' }), info)).toBeNull()
+  })
+})

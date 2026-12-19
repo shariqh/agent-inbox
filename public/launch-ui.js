@@ -283,7 +283,7 @@ export function createLaunchUi(deps) {
   // revision it shows and the option. Returns a message for the card, or null.
   async function approve(item, label) {
     // #787: another Mac's approval is answered in that Mac's Inbox; this app holds no key for it
-    if (macOf(item) !== 'this') return HUB_APPROVAL
+    if (deps.allOn?.() === true && macOf(item) !== 'this') return HUB_APPROVAL
     if (!granted()) return 'Not sent — approve this from Agent Inbox’s own window.'
     const ask = await deps.fetchJson(`/api/launch-asks/${encodeURIComponent(item.id)}`).catch(() => null)
     const option = Array.isArray(ask?.options) ? ask.options.find((o) => o?.label === label) : null

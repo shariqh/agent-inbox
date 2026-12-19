@@ -8,8 +8,8 @@
 // Presses are real input events. Synthetic values: studio `ab12cd34`; projects garden, kitchen, orchard.
 import { describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { closeProject } from '../../src/store.js'
-import { HUB, ask, freshDb, session } from '../all-fixtures.js'
+import { closeProject, insertItem } from '../../src/store.js'
+import { HUB, ask, freshDb, plan, session } from '../all-fixtures.js'
 import { advanceClock, answerInput, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
@@ -174,6 +174,85 @@ describe('studio offline in All', () => {
     await settle()
     expect(row(drip)?.classList.contains('mac-stale')).toBe(true)
     expect(goneLine()).toBeNull()
+  })
+})
+
+describe('no write reaches a greyed studio', () => {
+  it('sends nothing by Cmd+Enter or an option key, says why and keeps the draft', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    const id = `${HUB}_${insertItem(studio, {
+      project: 'orchard', stream: 'main', agent: 'planter', kind: 'question', title: 'Which pears first?',
+      options: [{ label: 'Conference' }, { label: 'Comice' }],
+    })}`
+    const { bridge, channel } = await bootAll(laptop, studio)
+    await open(id)
+    type(answerInput(id), 'The Conference pears')
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    const before = bridge.posts.length
+    answerInput(id)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+    await settle()
+    expect(bridge.posts.length).toBe(before)
+    expect(row(id)!.querySelector(`.write-error[data-error-for="${id}"]`)?.textContent).toBe('studio can\'t be reached')
+    expect(answerInput(id)?.value).toBe('The Conference pears')
+    // an option's key, from the card
+    answerInput(id)!.blur()
+    row(id)!.focus()
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true }))
+    await settle()
+    expect(bridge.posts.length).toBe(before)
+    expect(answerInput(id)?.value).toBe('The Conference pears')
+  })
+
+  it('keeps Plan flow live on a greyed studio plan', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    plan(studio, { project: 'orchard', title: 'Spring planting', rows: ['Choose the rootstock'] })
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    press(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const studioPlan = () => document.querySelector<HTMLElement>(`#boards [data-card-id^="${HUB}_"]`)!
+    expect(studioPlan().classList.contains('mac-stale')).toBe(true)
+    press(studioPlan().querySelector(':scope > summary'))
+    await settle()
+    const card = studioPlan()
+    const flow = card.querySelector<HTMLButtonElement>('.plan-flow-open')!
+    expect(flow.textContent).toBe('Plan flow')
+    expect(flow.disabled).toBe(false)
+    expect([...card.querySelectorAll<HTMLButtonElement>('.actions button')].filter((el) => el !== flow).every((el) => el.disabled)).toBe(true)
+    press(flow)
+    await settle()
+    expect(document.getElementById('missionbox')!.hidden).toBe(false)
+  })
+
+  it('greys the session panel\'s asks of a greyed studio session, keeping Open ask', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    session(studio, { session: 'frost-1', project: 'orchard', started: '2026-07-20T09:01:00.000Z' })
+    ask(studio, { project: 'orchard', title: 'Cover the young trees tonight?', session: 'frost-1' })
+    const { channel } = await bootAll(laptop, studio)
+    press(sessionCard(`${HUB}_frost-1`)!.querySelector('.sc-doing'))
+    await settle()
+    const block = () => document.querySelector<HTMLElement>('#dashboard .dash-focus [data-panel-ask]')!
+    expect([...block().querySelectorAll<HTMLButtonElement>('button')].some((el) => el.disabled)).toBe(false)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    const buttons = [...block().querySelectorAll<HTMLButtonElement>('button')]
+    const openAsk = block().querySelector<HTMLButtonElement>('.ask-icon-open')!
+    expect(openAsk.disabled).toBe(false)
+    const writes = buttons.filter((el) => el !== openAsk)
+    expect(writes.length).toBeGreaterThan(0)
+    for (const el of writes) {
+      expect(el.disabled, el.textContent ?? '').toBe(true)
+      expect(el.title).toBe('studio can\'t be reached')
+    }
+    // back online, the same block takes its controls back
+    channel.set({ state: 'online', since: null })
+    await pollTick()
+    expect(block().querySelectorAll('button:disabled').length).toBe(0)
   })
 })
 

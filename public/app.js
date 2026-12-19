@@ -183,7 +183,8 @@ function macGrey(record) {
   return { label, lastRead: since ? `last read ${since}` : null, reason: `${label} can't be reached` }
 }
 // #787: the controls of a greyed record that only open or show something; every other control writes, and is off
-const GREY_KEEPS = '.nrow-card-close, .nrow-glyph, .find-row-main, .hidden-hint, .row-expand, [data-ah-action="open"], .sc-asking'
+const GREY_KEEPS = '.nrow-card-close, .nrow-glyph, .find-row-main, .hidden-hint, .row-expand, [data-ah-action="open"], .sc-asking, ' +
+  '.plan-flow-open, .ask-icon-open'
 function greyControls(root, reason) {
   for (const el of root.querySelectorAll('button, select, input[type="checkbox"], input[type="radio"]')) {
     if (el.matches(GREY_KEEPS) || el.dataset.macGrey !== undefined) continue
@@ -3313,7 +3314,7 @@ function answerInPanel(id, label) {
 function approvalHtml(entry, granted) {
   const it = entry.item
   const id = it.id
-  if (!isThis(it)) {
+  if (macElsewhere(it)) {
     const { head, line, show } = hubApprovalWords(it)
     return `<div class="sp-appr mac-approval" data-focus-approval="${esc(id)}"><strong class="mac-approval-head">${esc(head)}</strong>` +
       `<p class="mac-approval-line">${esc(line)}</p>${focusButton(`show-mac:${id}`, show, () => showMac(macOf(it)), { className: 'mac-approval-show' })}</div>`
@@ -3460,6 +3461,12 @@ function panelAskEl(entry, nowMs) {
   }
   actions.appendChild(askIconButton('open', 'Open ask', 'Open ask', () => openAskInInbox(entry)))
   block.appendChild(actions)
+  // #787: a greyed Mac's ask: its writes off, saying why; Open ask stays
+  const grey = macGrey(owner)
+  if (grey) {
+    block.classList.add('mac-stale')
+    greyControls(block, grey.reason)
+  }
   return block
 }
 
@@ -4484,6 +4491,13 @@ function greyAsksInPlace() {
     }
     greyControls(el, grey.reason)
     if (compose && !note) compose.prepend(macStaleNote(grey))
+  }
+  // the session panel's asks too: a draft there holds its section as one in Needs you holds the list
+  for (const el of document.querySelectorAll('#dashboard .dash-focus [data-panel-ask]')) {
+    const grey = macGrey({ id: el.dataset.panelAsk })
+    if (el.classList.contains('mac-stale') !== (grey !== null)) el.classList.toggle('mac-stale', grey !== null)
+    if (grey) greyControls(el, grey.reason)
+    else ungreyControls(el)
   }
 }
 
@@ -5775,6 +5789,12 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     const forPress = pressing
     const typed = choice ? choice.text : input.value
     if (!typed.trim()) return
+    // #787: nothing is sent to a Mac that can't be reached (Cmd+Enter and an option key too); the draft stays
+    const grey = macGrey(b)
+    if (grey) {
+      showWriteError(r.id, grey.reason)
+      return
+    }
     const kind = choice ? choice.kind : input.dataset.responseKind ?? 'answer'
     const submittedGeneration = editorGeneration
     const submissionToken = bumpDraftGeneration(rowSubmissionTokens, r.id)
@@ -6287,8 +6307,10 @@ function textContext(identity, entity = identity) {
   }
 }
 
-// #787: the label of the other Mac holding any of `records`, or null when This Mac holds them all
+// #787: the label of the other Mac holding any of `records` in All, or null when This Mac holds them all.
+// Outside All every record is This Mac's, whatever its ids look like (a hook may name a session `1a2b3c4d_work`).
 function macElsewhere(...records) {
+  if (!allView.on()) return null
   const there = records.find((record) => record !== null && typeof record === 'object' && !isThis(record))
   return there ? allView.label(macOf(there)) ?? 'the other Mac' : null
 }
@@ -8466,6 +8488,8 @@ function updateSessionComposers(session) {
 // off it reads, draws and binds nothing (§9 b).
 function initLaunches() {
   launchUi = createLaunchUi({
+    // #787: another Mac's approvals exist only while All is on
+    allOn: () => allView.on(),
     fetchJson: (url) => fetch(url).then((r) => (r.ok ? r.json() : null)),
     postJSON,
     activity: () => lastData?.activity ?? [],
@@ -11300,7 +11324,7 @@ async function archiveStalled(button, event) {
   const byMac = new Map()
   try {
     for (const { id, revision } of list) {
-      const mac = macOf({ id })
+      const mac = allView.on() ? macOf({ id }) : 'this'
       const tally = byMac.get(mac) ?? { done: 0, failed: 0 }
       byMac.set(mac, tally)
       const res = await postJSON(`/api/boards/${id}/archive`, { expected_version: revision })
@@ -11535,7 +11559,8 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const actions = document.createElement('div')
   actions.className = 'actions'
   actions.hidden = brief
-  actions.appendChild(btn('Plan flow', () => openMission(b)))
+  // #787: an opener, live on a greyed Mac's plan (GREY_KEEPS)
+  actions.appendChild(btn('Plan flow', () => openMission(b))).className = 'plan-flow-open'
   if (archived) {
     const unarchive = actions.appendChild(btn('Un-archive', async () => {
       const res = await postJSON(`/api/boards/${b.id}/unarchive`, { expected_version: b.revision })
@@ -12750,9 +12775,11 @@ function sendReply(...args) {
   // #412 step 3 (§4.3): in the app's own window, a launch's approval is
   // answered by main, which signs the choice; anywhere else the route refuses it.
   const it = freshItem(args[0])
-  // #787: another Mac's approval is never sent from here: it says so, whatever reached this
-  if (isLaunchAskItem(it) && !isThis(it)) {
-    showWriteError(it.id, HUB_APPROVAL)
+  // #787: another Mac's approval is never sent from here, and nothing is sent to a Mac that can't be reached
+  // (Cmd+Enter, an option key and Send all come here): each says why, and the draft stays
+  const refusal = isLaunchAskItem(it) && macElsewhere(it) ? HUB_APPROVAL : macGrey(it)?.reason ?? null
+  if (refusal) {
+    showWriteError(it.id, refusal)
     return Promise.resolve()
   }
   if (isLaunchAskItem(it) && launchUi?.granted()) return withPendingResponse(() => approveLaunchAsk(it, args[1], args[3]))
@@ -13207,7 +13234,7 @@ function answerEl(it, { surface = null } = {}) {
   // shared project: the asker's person alone may give an approval (the server's approval rule)
   if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
   // #787: another Mac drives this session, and only its app can sign the answer
-  if (isLaunchAskItem(it) && !isThis(it)) return hubApprovalEl(it)
+  if (isLaunchAskItem(it) && macElsewhere(it)) return hubApprovalEl(it)
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)

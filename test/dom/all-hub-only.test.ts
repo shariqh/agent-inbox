@@ -223,3 +223,34 @@ describe('Archive all, Chats and tokens in All', () => {
     expect(document.querySelector('.dash-ribbon-sum')!.textContent).not.toContain('This Mac')
   })
 })
+
+describe('outside All, ids that look prefixed are This Mac\'s', () => {
+  it('keeps a session 1a2b3c4d_work\'s Copy attach command and its file links', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    const open = linkBridge()
+    upsertActivity(laptop, { session: '1a2b3c4d_work', project: 'garden', stream: 'main', agent: 'planter', doing: 'Weeding the beds', idle: false, claim: true })
+    recordActivityCall(laptop, '1a2b3c4d_work')
+    setActivityPlace(laptop, '1a2b3c4d_work', { desk: 'api', remote_session: 'session_abc123' })
+    const id = insertItem(laptop, {
+      project: 'garden', stream: 'main', agent: 'planter', kind: 'question', title: 'Water the beds?', session: '1a2b3c4d_work',
+      detail: 'See /Users/s/garden/beds.md first.',
+    })
+    await bootAll(laptop, studio, { mode: 'this' })
+    press(row(id))
+    await settle()
+    expect(row(id)!.textContent).not.toContain('(on ')
+    const link = row(id)!.querySelector<HTMLElement>('.card-tldr [data-link-kind="file"]')!
+    expect(link.dataset.linkMac).toBeUndefined()
+    press(link)
+    await settle()
+    // the request is the one main has always had: no `mac`
+    expect(open).toHaveBeenCalledWith({ kind: 'file', path: '/Users/s/garden/beds.md', reveal: false })
+    const card = [...document.querySelectorAll<HTMLElement>('#dashboard [data-session-card]')].find((el) => el.dataset.sessionCard === 'session:1a2b3c4d_work')!
+    press(card.querySelector('.sc-doing'))
+    await settle()
+    const place = document.querySelector<HTMLElement>('#dashboard .dash-focus .sp-place')!
+    expect([...place.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Copy attach command'])
+    expect(place.textContent).not.toContain('(on ')
+  })
+})

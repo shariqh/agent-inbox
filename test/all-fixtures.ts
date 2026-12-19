@@ -6,7 +6,7 @@ import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
 import allChannelModule from '../electron/all-channel.cjs'
 import { allRoutes } from '../src/all-routes.js'
-import type { AllChannel, AllMac, AllStatus, ReadResult } from '../src/all-channel.js'
+import type { ActResult, AllChannel, AllMac, AllStatus, ReadResult } from '../src/all-channel.js'
 import { insertItem, listBoards, openDb, upsertActivity, upsertBoard } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
@@ -72,19 +72,41 @@ export type FakeChannel = AllChannel & {
   /** The most reads it held at once, and how many it refused as `busy`. */
   most: number
   busy: number
+  /** Each write the channel was asked for, refused or sent. */
+  acts: Array<Parameters<AllChannel['act']>[0]>
+  /** Hold every write from now until the returned function is called. */
+  hangWrites(): () => void
+  /**
+   * Fail every write from now: `not_sent` or `unreadable`, before reaching the hub or, with `sent`, after
+   * the hub wrote it (the answer was lost). null sends them again.
+   */
+  failWrites(reason: 'not_sent' | 'unreadable' | null, opts?: { sent?: boolean }): void
 }
 
 /**
  * The hub through main's channel, as the viewer sees it: reads go to the hub's own app by the route
  * table (electron/all-channel.cjs routeFor), a read while the hub is not online is refused, a seventh
  * read at once is `busy` as in the real channel, and only the ETag and boot of an answer come back.
+ * Writes are checked the same way, with the real channel's own limit of 4 at once, and answer with the
+ * hub's status and JSON body.
  */
 export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel {
   let app = hub
   let reason: AllStatus['reason'] = null
   let held: Promise<void> | null = null
+  let writesHeld: Promise<void> | null = null
+  let failure: { reason: 'not_sent' | 'unreadable'; sent: boolean } | null = null
   const reads: string[] = []
   let out = 0
+  let writing = 0
+  const holdUntilReleased = (set: (hold: Promise<void> | null) => void): () => void => {
+    let release = () => {}
+    set(new Promise<void>((resolve) => { release = resolve }))
+    return () => {
+      set(null)
+      release()
+    }
+  }
   const mac: AllMac = { id: HUB, label: 'studio', state: 'online', since: null, version: '3.11.1', clock_offset_ms: 0, ...opts }
   const fake: FakeChannel = {
     reads,
@@ -112,8 +134,34 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
         out -= 1
       }
     },
-    async act() {
-      return { ok: false, reason: 'route' }
+    acts: [],
+    async act(request): Promise<ActResult> {
+      fake.acts.push(request)
+      const built = routeFor(request.route, request.params, {})
+      if (built === null || !request.route.startsWith('POST ')) return { ok: false, reason: 'route' }
+      if (reason === 'guest') return { ok: false, reason: 'guest' }
+      if (mac.state === 'refused' || mac.state === 'needs_update') return { ok: false, reason: mac.state }
+      if (mac.state !== 'online') return { ok: false, reason: mac.state === 'checking' ? 'checking' : 'offline' }
+      // electron/all-channel.cjs WRITES_MAX
+      if (writing >= 4) {
+        fake.busy += 1
+        return { ok: false, reason: 'busy' }
+      }
+      writing += 1
+      try {
+        if (writesHeld) await writesHeld
+        const failed = failure
+        if (failed && !failed.sent) return { ok: false, reason: failed.reason }
+        const response = await app.request(built.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: request.body })
+        const answer: unknown = await response.json()
+        return failed ? { ok: false, reason: failed.reason } : { ok: true, status: response.status, body: answer }
+      } finally {
+        writing -= 1
+      }
+    },
+    hangWrites: () => holdUntilReleased((hold) => { writesHeld = hold }),
+    failWrites(why, opts = {}) {
+      failure = why === null ? null : { reason: why, sent: opts.sent === true }
     },
     status: () => ({ available: reason === null && mac.state !== 'refused' && mac.state !== 'needs_update', reason, macs: [{ ...mac }] }),
     set(change) {
@@ -122,14 +170,7 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
       if (why !== undefined) reason = why
       Object.assign(mac, rest)
     },
-    hang() {
-      let release = () => {}
-      held = new Promise<void>((resolve) => { release = resolve })
-      return () => {
-        held = null
-        release()
-      }
-    },
+    hang: () => holdUntilReleased((hold) => { held = hold }),
   }
   return fake
 }

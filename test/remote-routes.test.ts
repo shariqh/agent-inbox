@@ -236,6 +236,10 @@ describe('REMOTE_ROUTES', () => {
       'GET /api/all/boards/plans', 'GET /api/all/boards/archived', 'GET /api/all/boards/archived/summary', 'GET /api/all/boards/archived/plans',
       'GET /api/all/activity', 'GET /api/all/activity/history', 'GET /api/all/projects/closed', 'GET /api/all/links', 'GET /api/all/issues',
       'GET /api/all/messages',
+      ...['resolve', 'acknowledge', 'dismiss', 'annotate', 'reply', 'snooze', 'stop-waiting', 'later'].map((action) => `POST /api/all/items/:id/${action}`),
+      'POST /api/all/boards/:id/archive', 'POST /api/all/boards/:id/unarchive',
+      ...['annotate', 'snooze', 'stop-waiting', 'later', 'handled'].map((action) => `POST /api/all/boards/:id/rows/:rowId/${action}`),
+      'POST /api/all/sessions/:session/messages', 'POST /api/all/messages/:id/withdraw',
     ]
     const app = new Hono()
     allRoutes(app, { channel: null, gate: null, local: () => new Response('') })

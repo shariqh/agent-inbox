@@ -10,12 +10,19 @@
 // only where the laptop route has one, is a hash of the laptop's tag and, per hub, its tag, its state
 // word and what its records are worth, so a hub going offline changes the tag even when no byte of a
 // list moved. `x-agent-inbox-all` names each hub's half: `<hub8>=live`, `stale` or `missing`.
+//
+// A write goes to the Mac that holds its record, told by the ids in its path: no prefix is the laptop's
+// own route, through the app itself; one hub's prefix is that hub's route through the channel, the prefix
+// stripped, sent only while the hub is online and never sent twice. Ids of two Macs in one path, or of a
+// Mac not in the status, are refused. A record in the hub's answer (a sent or withdrawn message) comes
+// back prefixed.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The routes).
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
-import type { AllChannel, AllMac, AllStatus } from './all-channel.js'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { ActResult, AllChannel, AllMac, AllStatus } from './all-channel.js'
 import { createHubCache, recordsOf } from './all-cache.js'
-import { HUB8, splitId } from './all-ids.js'
+import { HUB8, prefixMessage, splitId } from './all-ids.js'
 import { MERGES } from './all-merge.js'
 import type { AllRead, Half } from './all-merge.js'
 import { etagMatches } from './http-tags.js'
@@ -31,11 +38,23 @@ const QUERIES: Partial<Record<AllRead, readonly string[]>> = {
 // the laptop route's own rule for `ids` (src/viewer.ts lingeringPlanIds)
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_IDS = 50
+// release 1's single-record writes (electron/all-channel.cjs ALL_ROUTES), each routed by the ids in its path
+const WRITES = [
+  ...['resolve', 'acknowledge', 'dismiss', 'annotate', 'reply', 'snooze', 'stop-waiting', 'later'].map((action) => `/api/items/:id/${action}`),
+  '/api/boards/:id/archive',
+  '/api/boards/:id/unarchive',
+  ...['annotate', 'snooze', 'stop-waiting', 'later', 'handled'].map((action) => `/api/boards/:id/rows/:rowId/${action}`),
+  '/api/sessions/:session/messages',
+  '/api/messages/:id/withdraw',
+]
+// the channel answered after the request may have reached the hub
+const MAYBE_SENT = new Set(['not_sent', 'unreadable'])
 
 type Local = (path: string, init?: RequestInit) => Response | Promise<Response>
 type LocalHalf = { ok: true; etag: string | null; body: unknown } | { ok: false; response: Response }
 type HubHalf = { mac: AllMac; state: 'live' | 'stale' | 'missing'; body: unknown; tag: string | null }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('base64url').slice(0, 22)
 const search = (query: Record<string, string>, names: readonly string[]): string => {
   const parts = names.filter((name) => query[name] !== undefined).map((name) => `${name}=${encodeURIComponent(query[name]!).replace(/%2C/g, ',')}`)
@@ -164,6 +183,55 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     return answer(c, path, qs, local, hubs, ids)
   }
 
+  /** A refusal when a write may not go to `hub8` now, before anything is sent. */
+  function unwritable(c: Context, hub8: string): Response | null {
+    const current = status()
+    const mac = current.macs.find((entry) => entry.id === hub8)
+    if (!mac) return current.available || current.reason === 'no_hub' ? c.json({ ok: false, reason: 'not_found' }, 400) : c.json({ ok: false, reason: current.reason ?? 'not_ready' }, 503)
+    if (!current.available) return c.json({ ok: false, reason: current.reason ?? 'not_ready' }, 503)
+    if (mac.state !== 'online') return c.json({ ok: false, reason: mac.state }, 503)
+    return null
+  }
+
+  async function sendToHub(hub8: string, route: string, params: Record<string, string>, body: string): Promise<ActResult> {
+    let result: ActResult
+    try {
+      result = await deps.channel!.act({ route, params, body })
+    } catch {
+      result = { ok: false, reason: 'not_sent' }
+    }
+    if (result.ok || MAYBE_SENT.has(result.reason)) cache?.dirty(hub8)
+    return result
+  }
+
+  function hubAnswer(c: Context, hub8: string, result: ActResult): Response {
+    if (!result.ok) return c.json({ ok: false, reason: result.reason }, MAYBE_SENT.has(result.reason) ? 502 : 503)
+    if (!Number.isInteger(result.status) || result.status < 200 || result.status > 599 || result.status === 204 || result.status === 205 || result.status === 304) {
+      return c.json({ ok: false, reason: 'unreadable' }, 502)
+    }
+    let body = result.body
+    if (isRecord(body) && isRecord(body['message'])) body = { ...body, message: prefixMessage(hub8, body['message']) }
+    return c.json(body, result.status as ContentfulStatusCode)
+  }
+
+  // the laptop's own route, as the page would have called it
+  const localWrite = (c: Context, path: string, body: string): Response | Promise<Response> =>
+    deps.local(path, { method: 'POST', headers: c.req.raw.headers, body })
+
+  async function write(c: Context, path: string): Promise<Response> {
+    const params = c.req.param() as Record<string, string>
+    const splits = Object.entries(params).map(([name, value]) => [name, splitId(value)] as const)
+    const owners = new Set(splits.map(([, split]) => split.mac))
+    if (owners.size !== 1) return c.json({ ok: false, reason: 'mixed_macs' }, 400)
+    const hub8 = [...owners][0]!
+    const body = await c.req.text()
+    if (hub8 === null) return localWrite(c, `/api/${new URL(c.req.url).pathname.slice('/api/all/'.length)}`, body)
+    const refused = unwritable(c, hub8)
+    if (refused) return refused
+    const stripped = Object.fromEntries(splits.map(([name, split]) => [name, split.id]))
+    return hubAnswer(c, hub8, await sendToHub(hub8, `POST ${path}`, stripped, body))
+  }
+
   app.get('/api/all/status', (c) => {
     c.header('Cache-Control', 'no-store')
     if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
@@ -174,6 +242,13 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
       c.header('Cache-Control', 'no-store')
       if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
       return read(c, path)
+    })
+  }
+  for (const path of WRITES) {
+    app.post(`/api/all/${path.slice('/api/'.length)}`, (c) => {
+      c.header('Cache-Control', 'no-store')
+      if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
+      return write(c, path)
     })
   }
 }

@@ -1,6 +1,6 @@
 # All: one Inbox for the Mac you sit at and the Macs it connects to
 
-Status: proposed on 2026-12-17, not built. Pictures come before any build.
+Status: approved on 2026-12-19 from pictures (the All view, no strip title, offline in two steps); release 1 is being built.
 
 ## In short
 

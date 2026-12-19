@@ -13,6 +13,7 @@
 // into the idle count.
 import { currentAskAt } from './rowview.js'
 import { countsForReader, isBlockedRowAttention } from './attention.js'
+import { macOf } from './mac.js'
 
 const CLAIM_COLD_MS = 30 * 60_000 // src/store.ts CLAIM_COLD_MS
 // A working lane with no call for this long says "quiet 12m" until its claim
@@ -81,6 +82,8 @@ export function linkedPlan(row, boards, working = new Set()) {
     }
     if (board.session && working.has(board.session)) continue
     if (board.project !== row.project || board.stream !== row.stream || board.agent !== row.agent) continue
+    // #787: in All a session never picks up the other Mac's plan of the same name
+    if (macOf(board) !== macOf(row)) continue
     if (newer(board, joined)) joined = board
   }
   return stamped ?? joined

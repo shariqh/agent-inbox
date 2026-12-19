@@ -5,6 +5,7 @@ import { knownOutcomes } from './closed-history.js'
 import { laterEntries, sortRail } from './attention.js'
 import { currentAskAt } from './rowview.js'
 import { linkFor } from './source.js'
+import { isClosedFor } from './mac.js'
 
 const asSet = (values) => values instanceof Set ? values : new Set(values ?? [])
 // Issue #184: what the paged item snapshot omitted within this lens. Issue
@@ -51,7 +52,7 @@ function rowAsks(boards) {
 }
 
 function validProject(entity, closed) {
-  return entity?.project && !closed.has(entity.project)
+  return entity?.project && !isClosedFor(closed, entity)
 }
 
 export function buildDashboard({

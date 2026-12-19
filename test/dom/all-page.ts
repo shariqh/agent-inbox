@@ -1,0 +1,86 @@
+// #787 All view: the page booted in All over two Macs. The laptop is the harness's own viewer with the
+// All routes added (as src/viewer-server.ts adds them); the hub studio is a second real viewer behind
+// test/all-fixtures.ts's fake channel. Main's bridges are fakes: `agentInboxConnect` answers the view
+// with a mode, `agentInboxShared` hands the gate secret, `agentInboxDesk` says this is the local page.
+// Not a test file: it is imported, never collected.
+import { afterEach, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { allRoutes } from '../../src/all-routes.js'
+import { ALL_GATE, HUB, fakeChannel, viewerOf } from '../all-fixtures.js'
+import type { FakeChannel } from '../all-fixtures.js'
+import { bootApp } from './harness.js'
+import type { BootOptions, ViewerBridge } from './harness.js'
+
+type Mode = 'this' | 'hub' | 'all'
+
+const STUDIO = { id: HUB, label: 'studio', origin: 'https://studio.example.ts.net', machine: 'studio', state: 'online', reason: null }
+
+/** Main's `agentInboxConnect`, answering the view with `mode`; `set` changes it and tells the page. */
+export function connectBridge(start: Mode) {
+  let mode: Mode = start
+  const listeners = new Set<() => void>()
+  return {
+    view: vi.fn(async () => ({ available: true, keychain: true, hub: { ...STUDIO }, problem: null, showing: null, joins: [], mode })),
+    show: vi.fn(async () => ({ ok: true })),
+    connect: vi.fn(async () => ({ ok: false, reason: 'failed' })),
+    forget: vi.fn(async () => ({ ok: true })),
+    onChange: vi.fn((callback: () => void) => {
+      listeners.add(callback)
+      return () => listeners.delete(callback)
+    }),
+    set(next: Mode) {
+      mode = next
+      for (const listener of [...listeners]) listener()
+    },
+  }
+}
+
+const BRIDGES = ['agentInboxConnect', 'agentInboxShared', 'agentInboxDesk'] as const
+
+/** Removes the fake bridges after each test: jsdom's window lives for the whole file. */
+export function useAllBridges(): void {
+  afterEach(() => {
+    for (const name of BRIDGES) delete (window as unknown as Record<string, unknown>)[name]
+  })
+}
+
+export interface AllPage {
+  bridge: ViewerBridge
+  channel: FakeChannel
+  connect: ReturnType<typeof connectBridge>
+  /** Every URL the page fetched, in order, with its method. */
+  fetched: Array<{ url: string; method: string }>
+}
+
+/** Boots the page in `mode` over the laptop's database and studio's. */
+export async function bootAll(laptop: Database.Database, studio: Database.Database, opts: { mode?: Mode; boot?: BootOptions } = {}): Promise<AllPage> {
+  const channel = fakeChannel(viewerOf(studio))
+  const connect = connectBridge(opts.mode ?? 'all')
+  const fetched: AllPage['fetched'] = []
+  const win = window as unknown as Record<string, unknown>
+  win['agentInboxConnect'] = connect
+  win['agentInboxShared'] = { gate: async () => ALL_GATE }
+  win['agentInboxDesk'] = { connection: async () => ({ mode: 'local' }), onConnection: () => () => {}, available: async () => ({ open: false }) }
+  const given = opts.boot ?? {}
+  const bridge = await bootApp(laptop, {
+    ...given,
+    extend: (app) => {
+      allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init) })
+      given.extend?.(app)
+    },
+    interceptFetch: async (input, init, next) => {
+      fetched.push({ url: String(input), method: init?.method ?? 'GET' })
+      return given.interceptFetch ? given.interceptFetch(input, init, next) : next()
+    },
+  })
+  return { bridge, channel, connect, fetched }
+}
+
+/** Press a control as a person does: pointer down and up, then the click the browser makes of them. */
+export function press(el: Element | null | undefined): void {
+  if (!el) throw new Error('press(): nothing to press')
+  if (!document.contains(el)) throw new Error('press(): stale node')
+  el.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+  el.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, cancelable: true }))
+  el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }))
+}

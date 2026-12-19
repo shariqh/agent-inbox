@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type Database from 'better-sqlite3'
+import type { Hono } from 'hono'
 import { openDb, upsertActivity } from '../../src/store.js'
 import { createViewer } from '../../src/viewer.js'
 import type { ViewerOpts } from '../../src/viewer.js'
@@ -107,6 +108,11 @@ export interface BootOptions {
    * Inject a plain object and `/api/setup` is deterministic.
    */
   viewer?: ViewerOpts
+  /**
+   * Add routes to the real viewer app before the page boots, as src/viewer-server.ts adds the All view's
+   * `/api/all/*` routes (#787) to the loopback app; `createViewer` alone does not serve them.
+   */
+  extend?: (app: Hono) => void
   /** Intercept selected viewer requests while forwarding all others to the real Hono app. */
   interceptFetch?: (
     input: RequestInfo | URL,
@@ -121,13 +127,14 @@ export interface BootOptions {
  * The bridge is `async` on purpose: Hono types `.request()` as
  * `Response | Promise<Response>`, which is not assignable to `fetch` directly.
  */
-export function mountViewer(db: Database.Database, { holdFetch = false, viewer, interceptFetch }: BootOptions = {}): ViewerBridge {
+export function mountViewer(db: Database.Database, { holdFetch = false, viewer, extend, interceptFetch }: BootOptions = {}): ViewerBridge {
   // #197 part 2: /api/setup and /api/version read each host's registration from
   // a home directory's config files. A test reads an empty scratch home unless
   // it brings its own — never the real one.
   // #693: the token counter in this thread; a page test never starts the counter's own thread (test/chat-usage-thread.test.ts does)
   const agentHome = scratchDir('inbox-dom-home-')
   const app = createViewer(db, { agentHome, chatUsage: createChatUsage({ home: agentHome }), ...viewer })
+  extend?.(app)
   const posts: PostRecord[] = []
   let failStatus: number | null = null
   let release: (() => void) | null = null

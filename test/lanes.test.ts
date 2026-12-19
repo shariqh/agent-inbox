@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  QUIET_MS, TRACE_MINUTES, buildLanes, isWorking, callTrace, pinLaneOrder, sessionFocus, tracePath,
+  QUIET_MS, TRACE_MINUTES, buildLanes, isWorking, callTrace, linkedPlan, pinLaneOrder, sessionFocus, tracePath,
 } from '../public/lanes.js'
 import { attentionEntries, sortRail } from '../public/attention.js'
 import type { Lane } from '../public/lanes.js'
@@ -115,6 +115,24 @@ describe('lane order and motion (#304, proposal §10)', () => {
     expect(pinLaneOrder(['a', 'b', 'c'], lanes('c', 'a'))).toEqual(['a', 'c'])
   })
 
+})
+
+describe('the session-to-plan link in All (#787)', () => {
+  const HUB = 'ab12cd34'
+  it('never joins a session to the other Mac\'s plan', () => {
+    const studioPlan = plan(`${HUB}_b1`, ago(MIN), [{ status: 'partial' }], { mac: HUB })
+    const laptopPlan = plan('b2', ago(10 * MIN), [{ status: 'partial' }], { mac: 'this' })
+    const laptop = session('s1', { mac: 'this' })
+    const studio = session(`${HUB}_s2`, { mac: HUB })
+    // the same project, branch and agent on both Macs: each session takes its own Mac's plan
+    const both = [studioPlan, laptopPlan] as never
+    expect(linkedPlan(laptop, both)?.id).toBe('b2')
+    expect(linkedPlan(studio, both)?.id).toBe(`${HUB}_b1`)
+    expect(linkedPlan(laptop, [studioPlan] as never)).toBeNull()
+    // a hub row that arrived with mac 'this' is still the hub's, by its id
+    expect(linkedPlan(session('s3', { mac: 'this' }), [{ ...studioPlan, mac: 'this' }] as never)).toBeNull()
+    expect(lanesOf([laptop], [studioPlan]).lanes[0]!.plan).toBeNull()
+  })
 })
 
 describe('heartbeat trace and the session-to-plan link (#306)', () => {

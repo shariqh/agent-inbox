@@ -9,6 +9,9 @@
 // explicitly CLOSED, and an ask the human deferred, by a snooze or since #247 a
 // pin for later. All are demotions, never deletions — the stale fold, the
 // rail's closed fold and the deferred folds each still show what they hold.
+// #787: in All a record is closed by its own Mac's set only (public/mac.js isClosedFor).
+
+import { isClosedFor } from './mac.js'
 
 export const STALE_MS = 72 * 60 * 60 * 1000     // no live session + older than this → stale fold
 export const ESCALATE_MS = 60 * 60 * 1000       // a *waiting* item older than this turns the rail badge red
@@ -174,7 +177,7 @@ export function awaitingAgentRows(boards, closedProjects = [], viewer = null) {
   const closed = asSet(closedProjects)
   const out = []
   for (const b of boards ?? []) {
-    if (closed.has(b.project)) continue
+    if (isClosedFor(closed, b)) continue
     for (const r of b.rows ?? []) {
       if (r.status === 'blocked' && humanActedOnRow(r) && countsFor(viewer, r, b.project)) out.push({ kind: 'row', row: r, board: b })
     }
@@ -199,14 +202,14 @@ export function attentionEntries(items, boards, nowMs, liveSessionIds, closedPro
   const closed = asSet(closedProjects)
   const out = []
   for (const it of items ?? []) {
-    if (closed.has(it.project)) continue
+    if (isClosedFor(closed, it)) continue
     if (!isAskingItem(it, nowMs) || !countsFor(viewer, it, it.project)) continue
     const liveness = classifyLiveness(it, nowMs, live)
     if (liveness === 'stale') continue
     out.push({ kind: 'item', item: it, liveness })
   }
   for (const b of boards ?? []) {
-    if (closed.has(b.project)) continue
+    if (isClosedFor(closed, b)) continue
     for (const r of b.rows ?? []) if (isBlockedRowAttention(r, nowMs) && countsFor(viewer, r, b.project)) out.push({ kind: 'row', row: r, board: b })
   }
   return out
@@ -235,13 +238,13 @@ export function laterEntries(items, boards, nowMs, closedProjects = [], viewer =
   const closed = asSet(closedProjects)
   const out = []
   for (const item of items ?? []) {
-    if (closed.has(item.project) || !(isUnansweredQuestion(item) || isOpenHandoff(item))) continue
+    if (isClosedFor(closed, item) || !(isUnansweredQuestion(item) || isOpenHandoff(item))) continue
     if (!countsFor(viewer, item, item.project)) continue
     const later = laterReason(item, nowMs)
     if (later) out.push({ kind: 'item', item, liveness: 'later', later })
   }
   for (const board of boards ?? []) {
-    if (closed.has(board.project)) continue
+    if (isClosedFor(closed, board)) continue
     for (const row of board.rows ?? []) {
       if (!isUnansweredBlockedRow(row) || !countsFor(viewer, row, board.project)) continue
       const later = laterReason(row, nowMs)
@@ -265,13 +268,13 @@ export function othersEntries(items, boards, nowMs, liveSessionIds, closedProjec
   const open = []
   const answered = []
   for (const item of items ?? []) {
-    if (closed.has(item.project) || countsFor(viewer, item, item.project)) continue
+    if (isClosedFor(closed, item) || countsFor(viewer, item, item.project)) continue
     const entry = { kind: 'item', item, liveness: classifyLiveness(item, nowMs, live) }
     if (isUnansweredQuestion(item) || isOpenHandoff(item)) open.push(entry)
     else if (item.kind === 'question' && (item.status ?? 'open') === 'open' && (item.reply || item.reply_kind)) answered.push(entry)
   }
   for (const board of boards ?? []) {
-    if (closed.has(board.project)) continue
+    if (isClosedFor(closed, board)) continue
     for (const row of board.rows ?? []) {
       if (countsFor(viewer, row, board.project)) continue
       if (isUnansweredBlockedRow(row)) open.push({ kind: 'row', row, board })

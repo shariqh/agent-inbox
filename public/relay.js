@@ -1,4 +1,5 @@
 import { attentionEntries, awaitingAgentRows } from './attention.js'
+import { isClosedFor } from './mac.js'
 
 const asSet = (values) => values instanceof Set ? values : new Set(values ?? [])
 
@@ -38,9 +39,9 @@ export function buildRelay(
   viewer = null,
 ) {
   const closed = asSet(closedProjects)
-  const visibleItems = (items ?? []).filter((item) => !closed.has(item.project))
-  const visibleBoards = (boards ?? []).filter((board) => !closed.has(board.project))
-  const visibleArchived = (archived ?? []).filter((board) => !closed.has(board.project))
+  const visibleItems = (items ?? []).filter((item) => !isClosedFor(closed, item))
+  const visibleBoards = (boards ?? []).filter((board) => !isClosedFor(closed, board))
+  const visibleArchived = (archived ?? []).filter((board) => !isClosedFor(closed, board))
 
   const human = attentionEntries(
     visibleItems,

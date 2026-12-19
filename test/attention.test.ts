@@ -291,6 +291,22 @@ describe('attentionEntries', () => {
   })
 })
 
+describe('closure by record in All (#787)', () => {
+  const HUB = 'ab12cd34'
+  const studioAsk = item(`${HUB}_q1`, { project: 'garden', mac: HUB })
+  const laptopAsk = item('q2', { project: 'garden', mac: 'this' })
+  const studioPlan: AttentionBoard = { ...board, id: `${HUB}_b1`, project: 'garden', mac: HUB, rows: board.rows.map((r) => ({ ...r, id: `${HUB}_${r.id}` })) }
+  const ids = (closed: string[]) => attentionEntries([studioAsk, laptopAsk], [studioPlan], NOW, [], closed)
+    .map((e) => (e.kind === 'row' ? e.row.id : e.item.id))
+
+  it('closes a hub record by the hub\'s set only', () => {
+    expect(ids([`${HUB}\u001fgarden`])).toEqual(['q2'])
+    expect(ids(['garden'])).toEqual([`${HUB}_q1`, `${HUB}_r1`])
+    expect(laterEntries([{ ...studioAsk, pinned_at: '2026-07-24T11:00:00Z' }], [], NOW, ['garden'])).toHaveLength(1)
+    expect(laterEntries([{ ...studioAsk, pinned_at: '2026-07-24T11:00:00Z' }], [], NOW, [`${HUB}\u001fgarden`])).toHaveLength(0)
+  })
+})
+
 describe('staleEntries', () => {
   const ancient = item('qStale', { created_at: new Date(NOW - STALE_MS - 60_000).toISOString() })
 

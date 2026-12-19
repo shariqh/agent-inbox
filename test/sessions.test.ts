@@ -119,6 +119,24 @@ describe('sessionCards: one card per session', () => {
     expect(cards[`launch:${ID(2)}`]).toMatchObject({ state: 'idle', label: 'Idle', quiet: false, recency: 'idle 12m' })
   })
 
+  it('never joins a session to the other Mac\'s plan (#787)', () => {
+    const HUB = 'ab12cd34'
+    const studioPlan = { id: `${HUB}_b1`, mac: HUB, project: 'garden', stream: 'main', agent: 'copilot', title: 'Beds', updated_at: at(1000),
+      progress: { done: 1, partial: 0, countable: 2 }, rows: [{ id: `${HUB}_r1`, label: 'Dig', status: 'blocked', revision: 1, mac: HUB }] }
+    const blocked = attentionEntries([], [studioPlan as never], NOW, [])
+    const cards = sessionCards({
+      activity: [
+        row({ session: 'w', mac: 'this', project: 'garden', doing: 'Writing', last_call_at: at(1000) }),
+        row({ session: 'q', mac: 'this', project: 'garden', doing: 'open', idle: true, last_call_at: at(HOUR) }),
+      ],
+      boards: [studioPlan as never],
+      attention: blocked as never,
+      nowMs: NOW,
+    })
+    expect(cards.map((card) => card.plan)).toEqual([null, null])
+    expect(cards.flatMap((card) => card.asks)).toEqual([])
+  })
+
   it('carries what the lanes showed on a working card only: plan bar, subagents and the call trace', () => {
     const board = { id: 'b1', project: 'alpha', stream: 'main', agent: 'copilot', title: 'Composer states', updated_at: at(1000),
       progress: { done: 4, partial: 1, countable: 7 }, rows: [] }

@@ -107,7 +107,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { installAllView } from '/all-view.js'
-import { closedKey, isClosedFor, isThis, macChips, macOf, shortId, unprefixed } from '/mac.js'
+import { closedKey, isClosedFor, isThis, macChips, macClock, macOf, shortId, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
@@ -153,9 +153,13 @@ function resetPaging() { shown = { ...PAGE } }
 let lastData = null
 // #787: while All is chosen, release 1's reads and writes go through /api/all/* (public/all-view.js); a change of
 // view paints the other view's data at once
+// the strip over the page (public/hub-strip.js), once installed
+let hubStrip = null
 const allView = installAllView({
   fetchImpl: (url, init) => stallLimited((signal) => fetch(url, { ...init, signal })),
   onChange: () => { void reloadAndPaint() },
+  // the strip's state word follows each round's status read (installHubStrip, below)
+  onStatus: (status) => hubStrip?.status(status),
 })
 // #787: the Mac chip each record of one list shows, or none: a studio record always, a This Mac record beside a
 // studio record of the same key (public/mac.js macChips). Outside All no record has one.
@@ -166,11 +170,6 @@ function chipsFor(records, keyOf) {
 const macSearchLabel = (record) => allView.label(macOf(record))
 const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
 const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
-// #787: a clock time as the strip and the quiet line say it ("9:42"), or null for no time
-function macClock(iso) {
-  const at = typeof iso === 'string' ? Date.parse(iso) : NaN
-  return Number.isFinite(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null
-}
 // #787: a record of a Mac whose records are greyed (offline for under ten minutes, or being checked
 // again): the words in place of its age (null while there is no time to give) and why its actions are
 // off. Null for a live record, and outside All.
@@ -15359,7 +15358,7 @@ async function renderSetup() {
   // shared project (PR 4): a name saved here shows on the page's next paint, not after some later read
   renderRemoteSettings(pane('macs'), { projects: ownProjects, onNameSaved: () => { refreshLiveVersion().then(() => forceRender(), () => {}) } })
   // Task 4.2: a guest's hub offers this Mac's own projects to join its shared ones
-  renderConnectSettings(pane('macs'), { projects: ownProjects })
+  renderConnectSettings(pane('macs'), { projects: ownProjects, allStatus: () => allView.offer() })
   renderRelaySettings(pane('macs'))
   // Agents: the status and its one button, the sessions switch, then old runtimes
   const agentsHost = document.createElement('div')
@@ -15388,7 +15387,8 @@ const hubMode = installHubMode({ onOnline: rereadScope })
 // Settings slice 2: on the page another Mac shows, Settings are This Mac's (showPanel)
 const thisMacSettings = createThisMacSettings({ local: () => hubMode.local() })
 // This Mac's own page draws whose Inbox is on screen while another Mac's is shown over it.
-installHubStrip({
+hubStrip = installHubStrip({
+  allStatus: () => allView.offer(),
   onShowing: (id) => {
     const waiting = settingsFocusWhenUncovered
     settingsFocusWhenUncovered = null

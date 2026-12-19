@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+// #787 All view, Task 7.1: the strip's three-way switch (pictures 01, 01b and 01c of the review gallery).
+// The strip has no title, only the switch This Mac · studio · All with the one on screen pressed, and on
+// its left the hub's state word while it is not online. In the hub view it covers this Mac's page as
+// before; in All the page under it is live: nothing is inert and no key is stopped. Presses are real
+// input events. Synthetic values: studio `ab12cd34`; projects garden, kitchen.
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { HUB, ask, freshDb } from '../all-fixtures.js'
+import { advanceClock, pollTick, rows, settle, useDomTest } from './harness.js'
+import { bootAll, press, useAllBridges } from './all-page.js'
+
+useDomTest()
+useAllBridges()
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const strip = () => document.getElementById('hubStrip')
+const word = () => strip()?.querySelector('.hub-strip-state')?.textContent ?? null
+const choice = (name: 'back' | 'hub' | 'all') => strip()?.querySelector<HTMLButtonElement>(`.hub-strip-${name}`) ?? null
+const pressed = () => ['back', 'hub', 'all'].filter((name) => choice(name as 'back')?.getAttribute('aria-pressed') === 'true')
+
+function seed() {
+  const laptop = freshDb()
+  const studio = freshDb()
+  ask(laptop, { project: 'garden', title: 'Pick a tomato variety' })
+  advanceClock()
+  ask(laptop, { project: 'kitchen', title: 'Print new labels for the spice rack?' })
+  advanceClock()
+  ask(studio, { project: 'garden', title: 'Order the new drip line now?' })
+  return { laptop, studio }
+}
+
+describe('the strip in All', () => {
+  it('switches This Mac, studio and All', async () => {
+    const { laptop, studio } = seed()
+    const { connect } = await bootAll(laptop, studio, { mode: 'hub' })
+    connect.show.mockImplementation(async (to: unknown) => {
+      connect.set(to === null ? 'this' : to === 'all' ? 'all' : 'hub')
+      return { ok: true }
+    })
+    await settle()
+    expect(pressed()).toEqual(['hub'])
+    press(choice('all'))
+    await settle()
+    expect(pressed()).toEqual(['all'])
+    expect(document.body.classList.contains('all-strip')).toBe(true)
+    press(choice('hub'))
+    await settle()
+    expect(pressed()).toEqual(['hub'])
+    expect(document.body.classList.contains('all-strip')).toBe(false)
+    press(choice('back'))
+    await settle()
+    expect(strip()).toBeNull()
+    expect(connect.show.mock.calls.map(([to]) => to)).toEqual(['all', HUB, null])
+  })
+
+  it('leaves the page live in All', async () => {
+    const { laptop, studio } = seed()
+    await bootAll(laptop, studio)
+    await settle()
+    expect(strip()).not.toBeNull()
+    expect(document.querySelector('[inert]')).toBeNull()
+    const event = new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true })
+    document.dispatchEvent(event)
+    await settle()
+    expect(event.defaultPrevented).toBe(true)
+    expect(rows()).toContain(document.activeElement)
+  })
+
+  it('has no title text', async () => {
+    const { laptop, studio } = seed()
+    await bootAll(laptop, studio)
+    await settle()
+    expect(strip()?.querySelector('.hub-strip-title')).toBeNull()
+    expect([...strip()!.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['This Mac', 'studio', 'All'])
+    expect(word()).toBe('')
+    expect(choice('all')?.disabled).toBe(false)
+    expect(choice('all')?.hasAttribute('title')).toBe(false)
+  })
+
+  it('says offline since 9:42', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    const since = new Date().toISOString()
+    channel.set({ state: 'offline', since })
+    await pollTick()
+    expect(word()).toBe(`studio offline since ${clock(since)}`)
+    channel.set({ state: 'online', since: null })
+    await pollTick()
+    expect(word()).toBe('')
+  })
+
+  it('says offline with no time when studio was never online', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'offline', since: null })
+    await pollTick()
+    expect(word()).toBe('studio offline')
+  })
+
+  it('says checking', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'checking' })
+    await pollTick()
+    expect(word()).toBe('checking')
+    expect(choice('all')?.disabled).toBe(false)
+  })
+
+  it('says studio needs update', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'needs_update', reason: 'needs_update' })
+    await pollTick()
+    expect(word()).toBe('studio needs update')
+    expect(choice('all')?.disabled).toBe(true)
+    expect(choice('all')?.title).toBe('studio needs update.')
+  })
+
+  it('offers This Mac only after studio refuses', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'refused', reason: 'refused' })
+    await pollTick()
+    const visible = [...strip()!.querySelectorAll('button')].filter((el) => !el.hidden).map((el) => el.textContent)
+    expect(visible).toEqual(['This Mac'])
+    expect(word()).toBe('')
+  })
+
+  it('a guest’s hub view still says shared with you, garden', async () => {
+    const { laptop, studio } = seed()
+    const { channel, connect } = await bootAll(laptop, studio, { mode: 'hub', hub: { scope: ['garden'] } })
+    channel.set({ reason: 'guest' })
+    connect.setHub({})
+    await settle()
+    expect(strip()?.querySelector('.hub-strip-note')?.textContent).toBe('shared with you, garden')
+    expect(choice('all')?.disabled).toBe(true)
+    expect(choice('all')?.title).toBe('All is for your own Macs.')
+    // the hub's view covers this page as before
+    expect(document.querySelector('.app-shell')?.hasAttribute('inert')).toBe(true)
+  })
+})
+
+describe('the strip’s place on the page (style.css, which jsdom does not lay out)', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`)
+    return at < 0 ? '' : css.slice(at, css.indexOf('}', at))
+  }
+
+  it('still sets no height on the strip', () => {
+    expect(rule('.hub-strip')).not.toBe('')
+    expect(rule('.hub-strip')).not.toMatch(/height:/)
+  })
+
+  it('moves every fixed or sticky offset down by the strip in All', () => {
+    expect(rule('body.all-strip')).toMatch(/--hub-strip-h: 36px;/)
+    for (const selector of ['#topbar', '.sidebar-shell', '#rail', '.inspector-resizer', '.nrow-card', '.dash-focus', '.guide-sheet']) {
+      // every rule for it, at the top level, that places it from the top of the window
+      const placing: string[] = []
+      for (let at = css.indexOf(`\n${selector} {`); at >= 0; at = css.indexOf(`\n${selector} {`, at + 1)) {
+        const body = css.slice(at, css.indexOf('}', at))
+        if (/(^|[\s;{])(top|inset|--card-max):/.test(body) && !/top: auto/.test(body)) placing.push(body)
+      }
+      expect(placing.length, selector).toBeGreaterThan(0)
+      for (const body of placing) expect(body, selector).toMatch(/var\(--hub-strip-h/)
+    }
+  })
+})

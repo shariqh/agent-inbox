@@ -62,3 +62,9 @@ export function macChips(records, keyOf, labelOf) {
 export function isClosedFor(closed, entity) {
   return closed.has(closedKey(macOf(entity), entity.project))
 }
+
+/** A clock time as the strip and the quiet line say it ("9:42"), or null for no time. */
+export function macClock(iso) {
+  const at = typeof iso === 'string' ? Date.parse(iso) : NaN
+  return Number.isFinite(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null
+}

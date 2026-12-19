@@ -42,6 +42,22 @@ export const ALL_WRITE_WORDS = Object.freeze({
   not_sent: (label) => `Not sent: ${label} may not have it. Your draft is kept.`,
 })
 
+/**
+ * Why All cannot be chosen, by the status route's `reason`: the strip's tooltip on All and the line under Settings →
+ * Macs. A reason not listed here (the pairing still being read, no hub) has no words.
+ */
+export const ALL_OFFER_WORDS = Object.freeze({
+  guest: () => 'All is for your own Macs.',
+  not_in_process: () => 'All needs Agent Inbox’s own viewer.',
+  needs_update: (label) => `${label} needs update.`,
+  refused: (label) => `${label} removed this Mac.`,
+})
+
+/** The words for `reason` about the hub named `label`, or null when there are none. */
+export function allOfferWords(reason, label) {
+  return typeof reason === 'string' && Object.hasOwn(ALL_OFFER_WORDS, reason) ? ALL_OFFER_WORDS[reason](label) : null
+}
+
 const GATE_HEADER = 'X-Agent-Inbox-Shared'
 const GATE = /^[0-9a-f]{64}$/
 const READY_MS = 1000
@@ -80,6 +96,8 @@ export function installAllView({
   fetchImpl = (url, init) => globalThis.fetch(url, init),
   setTimeout: later = (fn, ms) => globalThis.setTimeout(fn, ms),
   onChange = () => {},
+  // told each status read while All is on (the strip's state word follows it)
+  onStatus = () => {},
 } = {}) {
   const api = connect()
   let mode = 'this'
@@ -179,8 +197,30 @@ export function installAllView({
     }
     if (!response.ok) return null
     const next = statusOf(await response.json())
-    if (next !== null) last = next
+    if (next !== null) {
+      last = next
+      try {
+        onStatus(next)
+      } catch {
+        // the page's own error
+      }
+    }
     return next
+  }
+
+  // whether All may be chosen, read now in any view: the strip and Settings offer it only when it may. A
+  // page given no gate secret is not the app's own viewer, which the status route would refuse as well.
+  async function offer() {
+    if (secret === null) await askGate()
+    if (secret === null || refused) return { available: false, reason: 'not_in_process', macs: [] }
+    const path = '/api/all/status'
+    try {
+      const response = await fetchImpl(path, init(path, { cache: 'no-store' }))
+      if (response.status === 403) return { available: false, reason: 'not_in_process', macs: [] }
+      return response.ok ? statusOf(await response.json()) : null
+    } catch {
+      return null
+    }
   }
 
   const macEntryOf = (mac) => last?.macs.find((entry) => entry.id === mac) ?? null
@@ -208,6 +248,8 @@ export function installAllView({
     url,
     init,
     readStatus,
+    /** All's status read now, whatever the view: `{ available, reason, macs }`, or null when it could not be read. */
+    offer,
     /** The last status read while All was on, or null. */
     status: () => (on() ? last : null),
     /** The Mac's name to show: This Mac, a hub as it names itself, or null for a Mac the status does not list. */

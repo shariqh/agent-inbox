@@ -121,6 +121,7 @@ describe('accent', () => {
     '.gear.active',
     '.settings-tab[aria-selected="true"]',
     '.settings-segment input:checked + span',
+    '.hub-strip-switch button[aria-pressed="true"]',
     '.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn',
   ]
 

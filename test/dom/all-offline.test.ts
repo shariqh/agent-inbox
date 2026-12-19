@@ -71,7 +71,6 @@ describe('studio offline in All', () => {
     expect(card.classList.contains('mac-stale')).toBe(true)
     expect(card.querySelector('.sc-when')?.textContent).toBe(`last read ${clock(since)}`)
     expect(sessionCard('label-1')!.classList.contains('mac-stale')).toBe(false)
-    // picture 3a: no line above Needs you yet
     expect(goneLine()).toBeNull()
   })
 
@@ -83,7 +82,6 @@ describe('studio offline in All', () => {
     await pollTick()
     const card = row(drip)!.querySelector<HTMLElement>('.nrow-card')!
     expect(card).not.toBeNull()
-    // the open card is not faded, and says why its answers wait
     expect(card.querySelector('.mac-stale-note')?.textContent).toBe(WAIT_LINE)
     const writes = [...row(drip)!.querySelectorAll<HTMLButtonElement>('button')].filter((el) => !el.matches('.nrow-card-close'))
     expect(writes.length).toBeGreaterThan(2)
@@ -96,9 +94,8 @@ describe('studio offline in All', () => {
     press(row(drip)!.querySelector('.nrow-dismiss'))
     await settle()
     expect(bridge.posts.length).toBe(before)
-    // This Mac's own row keeps its ✕
     expect(row(tomato)!.querySelector<HTMLButtonElement>('.nrow-dismiss')!.disabled).toBe(false)
-    expect(sessionCard(`${HUB}_frost-1`)!.querySelector<HTMLButtonElement>('[data-ah-action="message"]')?.disabled ?? true).toBe(true)
+    expect(sessionCard(`${HUB}_frost-1`)!.querySelector<HTMLButtonElement>('[data-ah-action="message"]')!.disabled).toBe(true)
   })
 
   it('keeps a typed draft on a studio card through offline and its exit', async () => {
@@ -131,7 +128,6 @@ describe('studio offline in All', () => {
     expect(row(drip)).toBeNull()
     expect(row(pear)).toBeNull()
     expect(sessionCard(`${HUB}_frost-1`)).toBeNull()
-    // the line sits above Needs you's heading
     const header = document.querySelector('#needsYouList .tab-header')!
     expect(header.firstElementChild?.classList.contains('mac-gone')).toBe(true)
   })

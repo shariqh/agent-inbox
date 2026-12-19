@@ -6342,8 +6342,11 @@ function lifecycleHtml(entity, { includeAsked = true } = {}) {
     .filter((step) => includeAsked || step.label !== 'Asked')
     .filter((step) => step.kind !== 'outcome')
   if (!steps.length) return ''
+  // #787: another Mac's paths are text naming it
+  const there = macElsewhere(entity)
+  const ctx = there ? { fileOn: there } : undefined
   return `<div class="lifecycle-receipt">${steps.map((step) => (
-    `<div class="lifecycle-step">${renderStructuredText(step.label)}${step.at ? `<span class="lifecycle-age">· ${esc(rel(step.at))}</span>` : ''}</div>`
+    `<div class="lifecycle-step">${renderStructuredText(step.label, ctx)}${step.at ? `<span class="lifecycle-age">· ${esc(rel(step.at))}</span>` : ''}</div>`
   )).join('<span class="lifecycle-arrow">→</span>')}</div>`
 }
 
@@ -8355,13 +8358,16 @@ function composerEl(where, session) {
 // an acknowledgement's outcome is agent text and renders as such.
 function messageHistoryHtml(session) {
   const { shown, earlier } = sessionMessages(lastData?.messages, session)
+  // #787: another Mac's session's paths are text naming it
+  const there = macElsewhere({ session })
+  const ctx = there ? { fileOn: there } : undefined
   const line = (message) => {
     const status = messageStatus(message, (iso) => rel(iso))
     const note = messageWriteNotes.get(message.id)
     return `<div class="msg-item ${status.tone}" data-msg-id="${esc(message.id)}">` +
       `<p class="msg-text">${esc(message.text)}</p>` +
       `<p class="msg-state">${esc(status.text)}</p>` +
-      (status.outcome !== null ? `<div class="msg-outcome">${renderStructuredText(status.outcome)}</div>` : '') +
+      (status.outcome !== null ? `<div class="msg-outcome">${renderStructuredText(status.outcome, ctx)}</div>` : '') +
       (note ? `<p class="msg-refused">${esc(note)}</p>` : '') +
       (status.withdrawable
         ? `<button type="button" class="msg-withdraw" data-msg-withdraw="${esc(message.id)}" data-msg-revision="${message.revision}">Withdraw</button>`

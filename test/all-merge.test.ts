@@ -1,4 +1,3 @@
-// #787 All view, PR 2: one list per route from each Mac's half, over bodies two real viewers serve.
 import { describe, expect, it } from 'vitest'
 import { closeProject } from '../src/store.js'
 import { MERGES, mergedTag } from '../src/all-merge.js'

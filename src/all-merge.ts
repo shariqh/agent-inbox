@@ -55,8 +55,6 @@ const issueGraph = (value: unknown): boolean => record(value) && value['version'
 const message = (value: unknown): boolean => strings(value, ['id', 'session', 'text', 'status', 'created_at']) && Number.isInteger(value['revision'])
 const messages = (value: unknown): boolean => record(value) && listOf(value['open'], message) && listOf(value['closed'], message)
 
-// ── merges ──
-
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 const newestFirst = (key: string) => (a: Rec, b: Rec): number => byName(text(b[key]), text(a[key]))

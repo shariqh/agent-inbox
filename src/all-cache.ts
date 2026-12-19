@@ -243,7 +243,7 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([run, new Promise<void>((resolve) => {
         timer = setTimeout(resolve, FIRST_WAIT_MS)
-        timer.unref?.()
+        timer.unref()
       })])
       clearTimeout(timer)
     }

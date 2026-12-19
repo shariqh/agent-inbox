@@ -1,4 +1,3 @@
-// #787 All view, PR 2: the loopback /api/all routes over two real viewers, the hub's behind a fake channel.
 import { describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
 import { allRoutes } from '../src/all-routes.js'
@@ -195,7 +194,6 @@ describe('the /api/all routes', () => {
     const mine = plan(laptopDb, { project: 'garden', title: 'Laptop plan', rows: ['Dig'] })
     const theirs = plan(hubDb, { project: 'garden', title: 'Studio plan', rows: ['Dig'] })
     const { app, channel } = allApp(laptopDb, hubDb)
-    // one good round
     await gated(app, '/api/all/items')
     await gated(app, '/api/all/boards/tags')
     await gated(app, `/api/all/boards/plans?ids=${mine},${HUB}_${theirs}`)

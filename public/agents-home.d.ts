@@ -31,6 +31,8 @@ export interface AgentsHomeDeps {
   deskOpen?: () => import('./desk-open.js').DeskOpen | null
   /** #787 All view: each card's Mac chip, or null for none */
   macChips?: (cards: any[]) => Map<unknown, string | null>
+  /** #787 All view: a card of a greyed Mac: what replaces its last call, and why its actions are off */
+  macGrey?: (card: any) => { lastRead: string | null; reason: string } | null
   /** #701: the Working lane's words when no session shows; SESSIONS_EMPTY when omitted */
   emptyText?: () => string
   /** true on This Mac's own window: an empty Home then offers "Connect your agents" and "Set up agents" */

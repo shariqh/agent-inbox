@@ -212,14 +212,16 @@ export function installPlansLane(deps) {
     const waitingEl = el.querySelector('.pl-waiting')
     setText(waitingEl, waiting)
     setHidden(waitingEl, !waiting)
+    // #787 All view: a greyed Mac's plan, at half strength, says when its Mac was last read
+    if (el.classList.contains('mac-stale') !== Boolean(plan.stale)) el.classList.toggle('mac-stale', Boolean(plan.stale))
     const rel = plan.updatedMs === null ? '' : relMs(Math.max(0, nowMs - plan.updatedMs))
-    const when = rel === 'moments' ? 'just now' : rel && `${rel} ago`
+    const when = plan.lastRead ?? (rel === 'moments' ? 'just now' : rel && `${rel} ago`)
     const timeEl = el.querySelector('.pl-updated')
     setText(timeEl, when)
     setHidden(timeEl, !when)
     setAttr(timeEl, 'datetime', plan.updatedAt ?? '')
     setAttr(timeEl, 'title', plan.updatedAt ? new Date(plan.updatedAt).toLocaleString() : '')
-    const label = [plan.title, project, mac, `${plan.done} of ${plan.countable} steps done`, waiting, when && `Updated ${when}`]
+    const label = [plan.title, project, mac, `${plan.done} of ${plan.countable} steps done`, waiting, when && (plan.lastRead ? when : `Updated ${when}`)]
       .filter(Boolean)
       // a title that already ends a sentence takes no second period
       .reduce((text, part) => (text ? `${text}${/[.?!…]$/.test(text) ? ' ' : '. '}${part}` : part), '')

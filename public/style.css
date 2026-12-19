@@ -3925,3 +3925,13 @@ body.hub-reconnecting #status { display: none; }
 
 /* #787 All view: the Mac that holds a record, where two Macs' records need telling apart (public/mac.js macChips) */
 .mac-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 4%, transparent); color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 500; line-height: 1; white-space: nowrap; }
+/* #787 All view: a Mac that can't be reached. Its records stay at half strength for ten minutes, "last read"
+   in place of their age and their actions off; an open card is not faded, and says why its answers wait.
+   Then one quiet line above Needs you says it */
+.mac-stale:not(.nrow) { opacity: .5; }
+.nrow.mac-stale > :not(.nrow-card) { opacity: .5; }
+.mac-last-read { color: var(--app-muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mac-stale-note { margin: 0 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); }
+.mac-gone { display: flex; grid-column: 1 / -1; align-items: center; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
+.mac-gone::before { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--app-muted); content: ""; }
+.mac-gone[hidden] { display: none; }

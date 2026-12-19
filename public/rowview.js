@@ -189,6 +189,8 @@ export function rowModel(entry, {
   lastVisitAt = null,
   // #787 All view: the Mac chip of the row's plan or of the item, or null (app.js chipsFor)
   macChip = null,
+  // #787 All view: the item's, or the row's plan's, greyed Mac (app.js macGrey), or null
+  macGrey = null,
 } = {}) {
   if (entry.kind === 'row') {
     const { row, board } = entry
@@ -201,6 +203,7 @@ export function rowModel(entry, {
       project: board.project,
       projectLabel: showProject ? projectMonogram(board.project) : '',
       mac: macChip ? macChip(board) : null,
+      stale: macGrey ? macGrey(board) : null,
       stream: (streams.get(board.project) ?? 0) > 1 ? (board.stream ?? '') : '',
       agent: (agents.get(board.project) ?? 0) > 1 ? (board.agent ?? '') : '',
       title: presentation.headline,
@@ -242,6 +245,7 @@ export function rowModel(entry, {
     project: it.project,
     projectLabel: showProject ? projectMonogram(it.project) : '',
     mac: macChip ? macChip(it) : null,
+    stale: macGrey ? macGrey(it) : null,
     stream: (streams.get(it.project) ?? 0) > 1 ? (it.stream ?? '') : '',
     agent: (agents.get(it.project) ?? 0) > 1 ? (it.agent ?? '') : '',
     title: presentation.headline,

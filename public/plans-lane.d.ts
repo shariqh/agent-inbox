@@ -21,6 +21,9 @@ export interface PlanInProgress {
   updatedMs: number | null
   /** #787 All view: the plan's Mac chip (app.js), or null for none */
   mac?: string | null
+  /** #787 All view: the plan's Mac is greyed, and when it was last read ("last read 9:42"), or null */
+  stale?: boolean
+  lastRead?: string | null
 }
 
 /** status is neither 'done' nor 'na' */

@@ -116,6 +116,8 @@ export interface RowModel {
   pickedUpBy: string
   /** #787 All view: the Mac chip of the item, or of the row's plan; null for none */
   mac: string | null
+  /** #787 All view: the record's Mac is greyed: what replaces its age (null: keep it) and why its actions are off */
+  stale: { label: string; lastRead: string | null; reason: string } | null
 }
 
 export interface RowModelOpts {
@@ -125,6 +127,8 @@ export interface RowModelOpts {
   lastVisitAt?: string | null
   /** #787 All view: the Mac chip of an item, or of a row's plan (app.js chipsFor) */
   macChip?: ((record: RowItem | RowBoard) => string | null) | null
+  /** #787 All view: a greyed Mac's record (app.js macGrey) */
+  macGrey?: ((record: RowItem | RowBoard) => { label: string; lastRead: string | null; reason: string } | null) | null
 }
 
 export function secondaryLine(item: RowItem): string

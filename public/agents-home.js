@@ -80,6 +80,7 @@ export function installAgentsHome(deps) {
   const jumpedSubs = new Map() // #709: card id → the subagent session a jump opened its fold for
   const byId = new Map() // card id → the card its buttons act on
   let chips = new Map() // #787 All view: card → its Mac chip, or null (deps.macChips)
+  let greys = new Map() // #787 All view: card → its greyed Mac's words, or null (deps.macGrey)
 
   const make = (tag, className, text) => {
     const el = doc.createElement(tag)
@@ -406,11 +407,17 @@ export function installAgentsHome(deps) {
   }
 
   function paintActions(el, card, actions) {
-    rebuild(el, JSON.stringify(actions), () => actions.map(([action, label, title, tone, aria]) => {
+    // #787 All view: a greyed Mac's session opens its panel, and takes no message
+    const grey = greys.get(card) ?? null
+    rebuild(el, JSON.stringify([actions, grey?.reason ?? null]), () => actions.map(([action, label, title, tone, aria]) => {
       const control = button(label, `sc-action${tone ? ` ${tone}` : ''}`, `sc:${card.id}:${action}`)
       control.dataset.ahAction = action
       if (title) control.title = title
       if (aria) control.setAttribute('aria-label', aria)
+      if (grey && action !== 'open') {
+        control.disabled = true
+        control.title = grey.reason
+      }
       return control
     }))
   }
@@ -424,7 +431,10 @@ export function installAgentsHome(deps) {
     if (el.classList.contains('sel') !== selected) el.classList.toggle('sel', selected)
     if (el.classList.contains('quiet') !== Boolean(card.quiet)) el.classList.toggle('quiet', Boolean(card.quiet))
     setText(el.querySelector('.sc-state'), card.label)
-    setText(el.querySelector('.sc-when'), card.recency)
+    // #787 All view: a greyed Mac's session, at half strength, says when its Mac was last read
+    const grey = greys.get(card) ?? null
+    if (el.classList.contains('mac-stale') !== Boolean(grey)) el.classList.toggle('mac-stale', Boolean(grey))
+    setText(el.querySelector('.sc-when'), grey?.lastRead ?? card.recency)
     const doing = el.querySelector('.sc-doing')
     setText(doing, card.line)
     const was = Boolean(card.historical)
@@ -698,6 +708,7 @@ export function installAgentsHome(deps) {
     // the session panel reads these too (cardFor)
     const cards = reading ? [] : sessionCards(input)
     chips = deps.macChips?.(cards) ?? new Map()
+    greys = new Map(cards.map((card) => [card, deps.macGrey?.(card) ?? null]))
     byId.clear()
     for (const card of cards) byId.set(card.id, card)
     home.classList.toggle('reading', reading)

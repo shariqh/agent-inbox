@@ -166,6 +166,42 @@ function chipsFor(records, keyOf) {
 const macSearchLabel = (record) => allView.label(macOf(record))
 const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
 const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
+// #787: a clock time as the strip and the quiet line say it ("9:42"), or null for no time
+function macClock(iso) {
+  const at = typeof iso === 'string' ? Date.parse(iso) : NaN
+  return Number.isFinite(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null
+}
+// #787: a record of a Mac whose records are greyed (offline for under ten minutes, or being checked
+// again): the words in place of its age (null while there is no time to give) and why its actions are
+// off. Null for a live record, and outside All.
+function macGrey(record) {
+  if (!allView.on()) return null
+  const mac = macOf(record)
+  if (mac === 'this' || allView.live(mac)) return null
+  const label = allView.label(mac) ?? 'the other Mac'
+  const since = macClock(allView.status()?.macs.find((entry) => entry.id === mac)?.since)
+  return { label, lastRead: since ? `last read ${since}` : null, reason: `${label} can't be reached` }
+}
+// #787: the controls of a greyed record that only open or show something; every other control writes, and is off
+const GREY_KEEPS = '.nrow-card-close, .nrow-glyph, .find-row-main, .hidden-hint, .row-expand, [data-ah-action="open"], .sc-asking'
+function greyControls(root, reason) {
+  for (const el of root.querySelectorAll('button, select, input[type="checkbox"], input[type="radio"]')) {
+    if (el.matches(GREY_KEEPS) || el.dataset.macGrey !== undefined) continue
+    el.dataset.macGrey = el.title
+    if (el.disabled) el.dataset.macGreyOff = ''
+    el.disabled = true
+    el.title = reason
+  }
+}
+// what greyControls turned off, back on: for a node a paint keeps (Find's rows) once its Mac is back
+function ungreyControls(root) {
+  for (const el of root.querySelectorAll('[data-mac-grey]')) {
+    el.disabled = el.dataset.macGreyOff !== undefined
+    el.title = el.dataset.macGrey
+    delete el.dataset.macGrey
+    delete el.dataset.macGreyOff
+  }
+}
 // a plain read of one of the page's own routes, through All while it is chosen
 function pageFetch(path, signal) {
   const target = allView.url(path)
@@ -1138,6 +1174,15 @@ async function load() {
     noteScopeTag(response)
     return response
   }
+  // #787: the Macs whose half of Find's history this tick's merged reads did not hold fresh
+  const unsearched = new Set()
+  const searched = (response) => {
+    for (const part of (response.headers.get('x-agent-inbox-all') ?? '').split(',')) {
+      const [mac, state] = part.split('=')
+      if (/^[0-9a-f]{8}$/.test(mac ?? '') && (state === 'stale' || state === 'missing')) unsearched.add(mac)
+    }
+    return response
+  }
   // Decided from the previous frame, before any read starts: a passive poll reads
   // closed history the page omitted (#184), or the complete archived plans the
   // brief stands in for (#299), only while a surface still needs them.
@@ -1163,7 +1208,7 @@ async function load() {
       items, boardsRead, summaryRead, activityRead, historyRead, closedRead, linksRead, issuesRead, closedHistoryRead,
       archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead, sharedRead,
     ] = await Promise.allSettled([
-      readSnapshot('/api/items').then(marked),
+      readSnapshot('/api/items').then(marked).then(searched),
       readPlans().then(marked),
       // Archived plans in brief (#299): what every surface but the archived
       // ones reads. The complete list is the last read, while one needs it.
@@ -1183,7 +1228,7 @@ async function load() {
       // The sub-issue graph (#103), the eighth read: a conditional snapshot with
       // its own validator and the same fallback (issuesBody).
       readSnapshot('/api/issues').then(marked),
-      wantHistory ? readSnapshot('/api/items/history').then(marked) : null,
+      wantHistory ? readSnapshot('/api/items/history').then(marked).then(searched) : null,
       wantArchived ? readSnapshot('/api/boards/archived').then(marked) : null,
       lingerUrl ? readSnapshot(lingerUrl).then(marked) : null,
       // The human's messages to sessions (#411): a conditional snapshot with its
@@ -1267,7 +1312,7 @@ async function load() {
     }
     if (lateHistory || lateArchived || lateLinger) {
       const late = await readLate([
-        lateHistory ? readSnapshot('/api/items/history').then(marked) : null,
+        lateHistory ? readSnapshot('/api/items/history').then(marked).then(searched) : null,
         lateArchived ? readSnapshot('/api/boards/archived').then(marked) : null,
         lateLinger ? readSnapshot(lateLingerUrl).then(marked) : null,
       ])
@@ -1328,6 +1373,8 @@ async function load() {
       lingerError: linger?.error ?? null,
       activity,
       activityHistory,
+      // #787: the Macs a query in Find did not search (their history half is greyed or missing)
+      unsearched: wantAll && allView.on() ? [...unsearched].sort() : [],
       closed: [...authoritativeClosed],
       links,
       issues,
@@ -2912,7 +2959,7 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
   // §3.5: the lens's plans with open steps, each naming its project only under All projects
   // #787: two plans of one title on two Macs say whose each is
   const planChips = chipsFor(model.plansInProgress, (plan) => plan.title)
-  plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null })), showProject: !projectFilter, nowMs: Date.now() })
+  plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null, lastRead: macGrey(plan)?.lastRead ?? null, stale: macGrey(plan) !== null })), showProject: !projectFilter, nowMs: Date.now() })
   renderDashFocus(focusPanelEl, model, { forced })
   placeFocusPanel()
   renderDashRibbon(host.querySelector('.dashboard-activity'), model)
@@ -2981,6 +3028,7 @@ const agentsHome = installAgentsHome({
     const chips = chipsFor(rows, (row) => row.project)
     return new Map(cards.map((card) => [card, card.row ? chips.get(card.row) ?? null : null]))
   },
+  macGrey: (card) => (card.row ? macGrey(card.row) : null),
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
   openSession: (key, part, ask) => (part ? openSessionFocus(key, part, ask) : toggleSessionFocus(key)),
@@ -4214,6 +4262,8 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     }
     row.querySelector('strong').textContent = dashboardEntryTitle(entry) ?? 'Recorded outcome'
     row.querySelector('span').textContent = dashboardEntryEntity(entry)?.outcome ?? ''
+    // #787: a greyed Mac's outcome, at half strength; it still opens
+    row.classList.toggle('mac-stale', macGrey(ownerOf(entry)) !== null)
     const small = row.querySelector('small')
     small.textContent = dashboardEntryProject(entry) ?? ''
     const mac = chips.get(ownerOf(entry)) ?? null
@@ -4401,7 +4451,34 @@ function paintAmbient() {
   // #407: a poll held back by a draft, a press or a scroll still ends a stale
   // hold line; it writes in place and builds the deck only while held
   paintTriageHold()
+  greyAsksInPlace()
   return { agents, g, boards, archived, live, dashboard }
+}
+
+// #787: Needs you's rows of a Mac that can't be reached, greyed where they stand. A frame held back for a
+// draft (or a list kept, #747) rebuilds no row, and an open card's Send must be off, saying why, while
+// its Mac can't be reached; a row whose Mac is back takes its controls back the same way.
+function greyAsksInPlace() {
+  for (const el of document.querySelectorAll('#needsYouList .nrow[data-card-id]')) {
+    const grey = macGrey({ id: el.dataset.cardId })
+    if (el.classList.contains('mac-stale') !== (grey !== null)) el.classList.toggle('mac-stale', grey !== null)
+    const compose = el.querySelector('.nrow-card-compose')
+    const note = compose?.querySelector(':scope > .mac-stale-note') ?? null
+    if (!grey) {
+      ungreyControls(el)
+      note?.remove()
+      continue
+    }
+    greyControls(el, grey.reason)
+    if (compose && !note) compose.prepend(macStaleNote(grey))
+  }
+}
+
+function macStaleNote(grey) {
+  const note = document.createElement('p')
+  note.className = 'mac-stale-note'
+  note.textContent = `${grey.label} can't be reached, so answers wait. Your draft is kept; send it when ${grey.label} is back.`
+  return note
 }
 
 // The Working and Quiet lanes' input (#397, #454): the sessions the
@@ -7646,11 +7723,20 @@ function closedProjectsControl(count, suppressed, open, soleProject = null) {
 // out loud, with the one-click reversal right there. Rendered in the editable frame
 // above the panel host rather than inside renderNeedsYou, so Boards, Notes and
 // Done explain themselves too.
+// #787: in All, a project's records are closed in view only when each is closed on the Mac that holds it (one
+// Mac may hold it open while the other closed it); with none in view, or outside All, This Mac's names say it
+function closedInView(name) {
+  if (!allView.on()) return closedSet().has(name)
+  const closed = closedSet()
+  const records = [...allItems(lastData.g), ...lastData.boards, ...(lastData.activity ?? [])].filter((record) => record.project === name)
+  return records.length ? records.every((record) => isClosedFor(closed, record)) : closed.has(name)
+}
+
 function renderClosedBanner() {
   const content = document.querySelector('.content')
   if (!content) return
   content.querySelector('.closed-banner')?.remove()
-  if (!projectFilter || !closedSet().has(projectFilter)) return
+  if (!projectFilter || !closedInView(projectFilter)) return
   const name = projectFilter // captured: a later render may have moved it on
   const bar = document.createElement('div')
   bar.className = 'closed-banner'
@@ -8711,6 +8797,7 @@ function focusQueueControl(el) {
 function paintQueueCount(g, boardsInView) {
   const items = g.needsYou.flatMap((gr) => gr.items)
   queueWaitingCount = filterActionEntries(attentionEntries(allView.countable(items), allView.countable(boardsInView), Date.now(), liveSessionIds(), [], countReader())).length
+  paintMacGone(needsYouHeaderNode)
   const count = needsYouHeaderNode?.querySelector('.queue-count')
   if (!count) return
   setText(count, queueWaitingCount ? String(queueWaitingCount) : '')
@@ -8730,7 +8817,32 @@ function filterActionEntries(entries) {
   })
 }
 
+// #787: the quiet line above Needs you once an offline Mac's records have left the page (picture 3b);
+// none while they are only greyed, and none while a Mac is being checked again
+function macGoneText() {
+  const macs = allView.status()?.macs ?? []
+  return macs.filter((mac) => mac.state === 'offline' && mac.records === 'gone').map((mac) => {
+    const since = macClock(mac.since)
+    return since ? `${mac.label} can't be reached since ${since}` : `${mac.label} can't be reached`
+  }).join(' · ')
+}
+
+function paintMacGone(bar) {
+  if (!bar) return
+  const text = macGoneText()
+  let line = bar.querySelector(':scope > .mac-gone')
+  if (!line && !text) return
+  if (!line) {
+    line = document.createElement('p')
+    line.className = 'mac-gone'
+    bar.prepend(line)
+  }
+  setText(line, text)
+  setHidden(line, !text)
+}
+
 function syncNeedsYouHeader(bar) {
+  paintMacGone(bar)
   const shown = queueToolsOpen || queueToolsForced()
   setHidden(bar.querySelector('.queue-tools'), !shown)
   setAttr(bar.querySelector('.queue-tools-toggle'), 'aria-expanded', String(shown))
@@ -8973,6 +9085,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // #787: a Mac chip by project, over everything the list holds
   const chips = chipsFor([entries, later, stale, others].flat().map((entry) => (entry.kind === 'row' ? entry.board : entry.item)), (record) => record.project)
   opts.macChip = (record) => chips.get(record) ?? null
+  opts.macGrey = macGrey
   cardChips = chips
   const homeShown = !host.closest('[hidden]')
   // #747: where its rows sit and what they say, at this clock
@@ -9381,7 +9494,7 @@ function needsRowEl(m, entry, nowMs) {
   const el = document.createElement('div')
   const sourceIdentity = entry.kind === 'row' ? entry.board : entry.item
   const sourceAction = entry.kind === 'row' ? entry.row : entry.item
-  el.className = `nrow nrow-${m.kind}${m.answered ? ' answered' : ''}${stagedDismiss.has(m.id) ? ' staged' : ''}`
+  el.className = `nrow nrow-${m.kind}${m.answered ? ' answered' : ''}${stagedDismiss.has(m.id) ? ' staged' : ''}${m.stale ? ' mac-stale' : ''}`
   el.dataset.cardId = m.id
   rowBuilds.set(el, { m, entry, nowMs })
   setHintOwner(el, entry.kind === 'row' ? entry.row : entry.item, entry.kind === 'row' ? entry.board : null)
@@ -9411,7 +9524,10 @@ function needsRowEl(m, entry, nowMs) {
   const session = askSessionToken(entry)
   const sessionBit = session ? `<span class="nrow-session${session.live ? ' live' : ''}">${esc(session.text)}</span>` : ''
   const asked = askTimeModel(m.askedAt, nowMs)
-  const askedBit = asked
+  // #787: a greyed Mac's ask says when its Mac was last read in place of its age
+  const askedBit = m.stale?.lastRead
+    ? `<span class="mac-last-read">${esc(m.stale.lastRead)}</span>`
+    : asked
     ? `<time class="nrow-asked" datetime="${esc(asked.datetime)}" data-exact="${esc(asked.exact)}" title="${esc(asked.text)}" aria-label="${esc(asked.accessibleLabel)}" tabindex="0">${esc(asked.short)}</time>`
     : ''
   // omit line 2 entirely when it would be blank — no secondary text, no agent
@@ -9560,6 +9676,7 @@ function needsRowEl(m, entry, nowMs) {
     el.setAttribute('aria-expanded', 'true')
     el.appendChild(rowCardBodyEl(entry, m, nowMs))
   }
+  if (m.stale) greyControls(el, m.stale.reason)
   return el
 }
 
@@ -9580,10 +9697,23 @@ function rowCardBodyEl(entry, m, nowMs) {
   // UX pass, slice 1: the project only; the agent is in Details' meta line
   const meta = document.createElement('span')
   meta.textContent = m.project ?? ''
+  // #787: the ask's Mac, after its project, as its row says it
+  if (m.mac) {
+    const chip = document.createElement('span')
+    chip.className = 'mac-chip'
+    chip.textContent = m.mac
+    meta.append(' ', chip)
+  }
   heading.append(title, meta)
   // #454 A.2: the ask's session, and the way to its card on the Agents view,
   // offered only where a session card can open it (the lanes design §6)
-  if (!m.later) {
+  if (m.stale?.lastRead) {
+    // #787: a greyed Mac's ask: when its Mac was last read, in place of its live session
+    const where = document.createElement('div')
+    where.className = 'nrow-card-session'
+    where.append(Object.assign(document.createElement('span'), { className: 'mac-last-read', textContent: m.stale.lastRead }))
+    heading.append(where)
+  } else if (!m.later) {
     const session = askSessionToken(entry)
     const where = document.createElement('div')
     where.className = 'nrow-card-session'
@@ -9634,6 +9764,8 @@ function rowCardBodyEl(entry, m, nowMs) {
   if (answer || actions) {
     const compose = document.createElement('div')
     compose.className = 'nrow-card-compose'
+    // #787: the draft stays in its box; the answers wait for the Mac that holds the ask
+    if (m.stale) compose.appendChild(macStaleNote(m.stale))
     if (answer) compose.appendChild(answer)
     if (actions) compose.appendChild(actions)
     // the Note editor opens beside the Note button, in the bar, not out of sight in the body
@@ -9663,6 +9795,7 @@ function rowCardBodyEl(entry, m, nowMs) {
     // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
     requestAnimationFrame(() => keepInView(target))
   })
+  if (m.stale) greyControls(body, m.stale.reason)
   return body
 }
 
@@ -9978,7 +10111,7 @@ function findExtraEl(extra) {
 
 // The row at rest: the type's icon, the title, the New mark (notes keep its space), the
 // extra, the project and the age. Spans only, so step B can put one control beside it.
-function fillFindMain(main, row, nowMs, mac = null) {
+function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
   const chat = row.type === 'chat'
   const icon = document.createElement('span')
   icon.className = 'find-icon'
@@ -10038,7 +10171,9 @@ function fillFindMain(main, row, nowMs, mac = null) {
   }
   const age = document.createElement('span')
   age.className = 'find-age'
-  if (row.stamp) {
+  // #787: a greyed Mac's record says when its Mac was last read in place of its age
+  if (lastRead) age.textContent = lastRead
+  else if (row.stamp) {
     const time = document.createElement('time')
     time.dateTime = new Date(row.stamp).toISOString()
     time.textContent = findAge(nowMs - row.stamp)
@@ -10055,15 +10190,15 @@ function findRowOpen(row) {
 // A read that failed falls back to a NEW empty array each tick: two empty reads are the same read.
 const sameRead = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === 0 && b.length === 0)
 
-function updateFindRow(el, row, nowMs, mac = null) {
+function updateFindRow(el, row, nowMs, mac = null, grey = null) {
   const main = el.querySelector(':scope > .find-row-main')
   const open = findRowOpen(row)
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
     row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).dot : '',
-    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null, mac])
+    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null, mac, grey])
   if (main.dataset.signature !== signature) {
-    fillFindMain(main, row, nowMs, mac)
+    fillFindMain(main, row, nowMs, mac, grey?.lastRead ?? null)
     main.dataset.signature = signature
   }
   el.dataset.findType = row.type
@@ -10161,7 +10296,11 @@ function reconcileFindList(list, rows, nowMs) {
   for (const row of rows) {
     let el = existing.get(row.key)
     if (!el) el = findRowEl(row.key)
-    updateFindRow(el, row, nowMs, row.entity ? chips.get(row.entity) ?? null : null)
+    const grey = row.entity && row.type !== 'chat' ? macGrey(row.entity) : null
+    updateFindRow(el, row, nowMs, row.entity ? chips.get(row.entity) ?? null : null, grey)
+    el.classList.toggle('mac-stale', grey !== null)
+    if (grey) greyControls(el, grey.reason)
+    else ungreyControls(el)
     const expected = previous ? previous.nextElementSibling : list.firstElementChild
     if (el !== expected) list.insertBefore(el, expected)
     previous = el
@@ -10262,6 +10401,9 @@ function renderFind() {
     const chats = chatsView.list()?.filter((chat) => !chat.hidden?.length).length ?? 0
     setFindStatus(feed + plans + chats === 0 ? FIND_EMPTY.none : FIND_EMPTY[findChip])
   }
+  // #787: a query in All that could not search a Mac's history says so, in place of a list's silence or "Nothing matches"
+  const unsearched = model.query && findChip !== 'chats' && !waitFailed ? lastData.unsearched ?? [] : []
+  if (unsearched.length) setFindStatus(`not searched on ${unsearched.map((mac) => allView.label(mac) ?? 'the other Mac').join(', ')}`)
   // the first row "Show 20 more" reveals; the foot is rebuilt only when its KIND changes (more,
   // older, loading), and a changed number is written into the button in place, so a poll never
   // takes focus off it
@@ -11160,7 +11302,8 @@ let boardChips = new Map()
 function boardEl(b, archived = false, lingering = false, section = null) {
   const el = document.createElement('details')
   const p = progressLabel(b.progress)
-  el.className = `board${p.complete ? ' complete' : ''}${archived ? ' archived' : ''}${lingering ? ' lingering' : ''}`
+  const grey = macGrey(b)
+  el.className = `board${p.complete ? ' complete' : ''}${archived ? ' archived' : ''}${lingering ? ' lingering' : ''}${grey ? ' mac-stale' : ''}`
   el.dataset.cardId = b.id
   const kept = keptRowIds(b, archived)
   const form = planForm({ choice: planOpen.get(b.id), section, kept: kept.size > 0 })
@@ -11318,6 +11461,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     actions.appendChild(archiveBtn(b))
   }
   el.appendChild(actions)
+  if (grey) greyControls(el, grey.reason)
   return el
 }
 

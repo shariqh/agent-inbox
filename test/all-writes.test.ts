@@ -191,6 +191,35 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     expect((await card())?.['reply']).toBe('Yes, dig')
   })
 
+  it('reads the hub once more when a refresh sampled it before a write', async () => {
+    const { laptopDb, hubDb } = macs()
+    const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const card = async (): Promise<Rec | undefined> => {
+      const items = (await (await gated(app, '/api/all/items')).json())['needsYou'][0].items as Rec[]
+      return items.find((item) => item['id'] === `${HUB}_${theirs}`)
+    }
+    expect((await card())?.['reply']).toBeNull()
+    await settle()
+    // a read samples the hub at once, and its answer is held
+    const read = channel.read.bind(channel)
+    let held: Promise<void> | null = null
+    let release = () => {}
+    channel.read = async (request) => {
+      const result = await read(request)
+      if (held) await held
+      return result
+    }
+    held = new Promise<void>((resolve) => { release = resolve })
+    expect((await card())?.['reply']).toBeNull()
+    await settle()
+    expect((await post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })).status).toBe(200)
+    held = null
+    release()
+    await settle(16)
+    expect((await card())?.['reply']).toBe('Yes, dig')
+  })
+
   it('prefixes the message a send returns', async () => {
     const { laptopDb, hubDb } = macs()
     live(hubDb, 'studio-session')
@@ -283,6 +312,28 @@ describe('/api/all projects: close and reopen on both Macs or neither', () => {
     expect(closedProjects(laptopDb)).toEqual([])
     // the hub may hold a close whose answer was lost; the laptop never does
     expect(closedProjects(hubDb).sort()).toEqual(['kitchen', 'orchard'])
+  })
+
+  it('says hub only when the laptop write fails after the hub\'s', async () => {
+    for (const [path, before, after] of [['close', [], ['garden']], ['reopen', ['garden'], []]] as const) {
+      for (const failing of ['throws', 'answers 500'] as const) {
+        const { laptopDb, hubDb } = macs()
+        for (const project of before) {
+          closeProject(laptopDb, project)
+          closeProject(hubDb, project)
+        }
+        const app = viewerOf(laptopDb)
+        allRoutes(app, {
+          channel: fakeChannel(viewerOf(hubDb)), gate: ALL_GATE, local: () => {
+            if (failing === 'throws') throw new Error('SQLITE_BUSY')
+            return new Response('Internal Server Error', { status: 500 })
+          },
+        })
+        expect(await answer(post(app, `/api/all/projects/${path}`, { project: 'garden' })), `${path} ${failing}`).toEqual({ status: 502, body: { ok: false, reason: 'hub_only' } })
+        expect(closedProjects(hubDb), `${path} ${failing}`).toEqual(after)
+        expect(closedProjects(laptopDb), `${path} ${failing}`).toEqual(before)
+      }
+    }
   })
 
   it('refuses while the hub is not online, writing nothing', async () => {

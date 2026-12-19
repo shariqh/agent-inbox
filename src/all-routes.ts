@@ -15,8 +15,10 @@
 // own route, through the app itself; one hub's prefix is that hub's route through the channel, the prefix
 // stripped, sent only while the hub is online and never sent twice. Ids of two Macs in one path, or of a
 // Mac not in the status, are refused. A record in the hub's answer (a sent or withdrawn message) comes
-// back prefixed. Closing or reopening a project happens on every Mac or none: each hub must be online,
-// each hub is written first, and the laptop only after every hub said `{ ok: true }`.
+// back prefixed. Closing or reopening a project needs each hub online and writes the hubs first, one at
+// a time, stopping at the first that does not answer `{ ok: true }`; the laptop is written only after
+// every hub did. Release 1 has one hub, so a refusal leaves both Macs as they were; with several, a hub
+// before the refusing one keeps the write. A laptop write that fails after a hub's answers `hub_only`.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The routes).
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
@@ -243,6 +245,15 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
       for (const mac of current.macs) {
         const result = await sendToHub(mac.id, `POST ${path}`, {}, body)
         if (!result.ok || !isRecord(result.body) || result.body['ok'] !== true) return hubAnswer(c, mac.id, result)
+      }
+      if (current.macs.length > 0) {
+        const hubOnly = () => c.json({ ok: false, reason: 'hub_only' }, 502)
+        try {
+          const local = await localWrite(c, path, body)
+          return local.status >= 200 && local.status < 300 ? local : hubOnly()
+        } catch {
+          return hubOnly()
+        }
       }
     }
     return localWrite(c, path, body)

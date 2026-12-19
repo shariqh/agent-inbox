@@ -730,6 +730,15 @@ describe('the launch controller', () => {
     expect(await r.controller.approve({ item: 'item-1', revision: 2, optionId: 'allow_once', extra: 1 })).toMatchObject({ ok: false })
   })
 
+  it('refuses a prefixed item id', async () => {
+    // #787 All view: an approval on another Mac (`<hub8>_<id>`) is answered there, never signed here
+    const r = rig()
+    const before = r.posted.length
+    expect(await r.controller.approve({ item: 'ab12cd34_item-1', revision: 2, optionId: 'allow_once' }))
+      .toEqual({ ok: false, error: 'This approval is answered on its own Mac.' })
+    expect(r.posted.length).toBe(before)
+  })
+
   it('Close kills the lost launch’s process group only while it still started when the driver recorded it', async () => {
     const r = rig()
     expect(await r.controller.close(ID)).toEqual({ ok: true, killed: true })

@@ -51,8 +51,9 @@ const COPY_NOTE = 'Files open only in Agent Inbox’s own window.'
 
 const finderName = (platform) => (/^Mac/i.test(platform) ? 'Finder' : 'your file manager')
 const usableBridge = (found) => (found && typeof found.open === 'function' ? found : null)
-// A file control's path and, for a repo-relative one, its folder.
-const fileTarget = (el) => ({ path: el.dataset.linkPath, root: el.dataset.linkRoot || null })
+// A file control's path and, for a repo-relative one, its folder; in the All view (#787) also the Mac
+// its record is on, which main refuses unless it is This Mac.
+const fileTarget = (el) => ({ path: el.dataset.linkPath, root: el.dataset.linkRoot || null, mac: el.dataset.linkMac || null })
 const fullPath = ({ path, root }) => (root ? repoFilePath(root, path) : path)
 const folderName = (root) => String(root).split(/[\\/]+/).filter(Boolean).pop() || String(root)
 
@@ -230,9 +231,9 @@ export function initLinkOpening({
     // a page told no asks again first: its reload's re-proof may have finished
     const permitted = bound.permission === true || await readPermission(links)
     if (!permitted) return copyPath(fullPath(target), COPY_NOTE)
-    const request = target.root
-      ? { kind: 'file', path: target.path, root: target.root, reveal }
-      : { kind: 'file', path: target.path, reveal }
+    const request = {
+      kind: 'file', path: target.path, ...(target.root ? { root: target.root } : {}), reveal, ...(target.mac ? { mac: target.mac } : {}),
+    }
     const result = await send(links, request)
     if (result && result.ok === false && result.reason === 'unowned') {
       bound.permission = false

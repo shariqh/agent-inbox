@@ -49,7 +49,8 @@ export function figureFor(input: FigureInput): Figure
 /** `include`: which projects without time the figures may count (the card's lens); every project when left out. */
 export function toolFigures(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): Map<Tool, Figure>
 export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): { figure: Figure | null; uncounted: number }
-export function sumText(figure: Figure | null | undefined): string
+/** `mac` (#787, All): the Mac whose tokens the figure counts, named before them */
+export function sumText(figure: Figure | null | undefined, opts?: { mac?: string | null }): string
 export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string; figures?: Map<Tool | string, Figure> }): Array<{ name: string; rest: string }>
 export function laneTail(workMs: number, figure: Figure | null | undefined): string
 export function laneSentence(input: { project: string; workMs: number; chats: number; tools: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; figures?: Map<Tool | string, Figure> }): string

@@ -141,6 +141,21 @@ describe('the link bridge (issue #300)', () => {
     expect(invoke).toHaveBeenCalledOnce()
   })
 
+  // #787 All view: a file link names the Mac its record is on; only This Mac or a hub's 8-hex id passes
+  it('passes a file request\'s Mac on, and drops a request whose Mac is not one', async () => {
+    const { links, invoke } = loadPreload(() => ({ ok: false, reason: 'unavailable' }))
+    await links.open({ kind: 'file', path: '/Users/s/a.md', reveal: false, mac: 'this' })
+    await links.open({ kind: 'file', path: 'docs/a.md', root: '/Users/s/repo', reveal: true, mac: 'ab12cd34' })
+    expect(invoke.mock.calls).toEqual([
+      ['agent-inbox:open-link', { kind: 'file', path: '/Users/s/a.md', reveal: false, mac: 'this' }],
+      ['agent-inbox:open-link', { kind: 'file', path: 'docs/a.md', root: '/Users/s/repo', reveal: true, mac: 'ab12cd34' }],
+    ])
+    for (const mac of ['../x', 'AB12CD34', 'ab12cd3', '', 7, null]) {
+      await expect(links.open({ kind: 'file', path: '/Users/s/a.md', reveal: false, mac }), String(mac)).resolves.toEqual({ ok: false, reason: 'invalid' })
+    }
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+
   it('hands back only a well-formed answer', async () => {
     const request = { kind: 'file', path: '/Users/s/a.sh', reveal: false }
     for (const [answer, expected] of [
@@ -285,6 +300,24 @@ describe('main opens local files only for the viewer it owns (issue #300)', () =
     const owned = world({ granted: 7 })
     for (const [channel, args] of channels) expect(await owned.settings(channel, ...args), channel).toEqual({ available: true, rules: [] })
     expect(owned.settingsCalls).toEqual(['view', 'setHandler', 'chooseApp', 'addType', 'removeType', 'terminal', 'setTerminal'])
+  })
+
+  // #787 All view: a file link on another Mac's record is refused in the page and again here
+  it('main refuses a file link for a record of another Mac', async () => {
+    const root = scratchDir('link-other-mac-')
+    writeFileSync(join(root, 'spec.md'), '# spec')
+    const file = { kind: 'file', path: join(root, 'spec.md'), reveal: false }
+    const owned = world({ granted: 7 })
+    expect(await owned.open({ ...file, mac: 'ab12cd34' })).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await owned.open({ ...file, mac: 'ab12cd34', reveal: true })).toEqual({ ok: false, reason: 'unavailable' })
+    expect(await owned.open({ kind: 'file', path: 'docs/spec.md', root, reveal: false, mac: 'ab12cd34' })).toEqual({ ok: false, reason: 'unavailable' })
+    expect(owned.calls).toEqual([])
+    // This Mac's record, and a request that names no Mac (every page outside All), open as before
+    expect(await owned.open({ ...file, mac: 'this' })).toEqual({ ok: true, action: 'opened' })
+    expect(await owned.open(file)).toEqual({ ok: true, action: 'opened' })
+    expect(owned.calls).toHaveLength(2)
+    // a Mac that is not a string is no request at all
+    expect(await owned.open({ ...file, mac: 7 })).toEqual({ ok: false, reason: 'invalid' })
   })
 
   it('still opens web links in a viewer it does not own', async () => {

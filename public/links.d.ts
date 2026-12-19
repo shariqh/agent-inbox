@@ -52,6 +52,10 @@ export interface LinkContext {
   hubFile?: ((path: string) => { attrs: string; title: string } | null) | null
   /** the link of a file's copy in the shared location (public/shared-files.js linkFor, for the item or row whose text this is), or null */
   shared?: ((link: { path: string; root: string | null }) => string | null) | null
+  /** #787 — the Mac this text's record is on (`'this'` or a hub's 8-hex id), named on each file link */
+  mac?: string | null
+  /** #787 — another Mac's label: this text's paths are drawn as `path (on <label>)`, never as links */
+  fileOn?: string | null
 }
 
 export interface GithubRef {

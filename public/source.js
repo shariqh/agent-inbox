@@ -357,6 +357,13 @@ export function repoFilePath(root, path) {
 
 const rootedFile = (root) => typeof root === 'string' && root !== ''
 const rootAttr = (root) => (rootedFile(root) ? ` data-link-root="${esc(root)}"` : '')
+// #787: the Mac a file link's record is on (the All view), which public/link-open.js names to main
+const macAttr = (mac) => (typeof mac === 'string' && mac ? ` data-link-mac="${esc(mac)}"` : '')
+
+// #787: a path in a record another Mac holds names nothing on this Mac, so it is text that says where it is
+export function fileElsewhereHtml(label, on) {
+  return `<span class="file-elsewhere">${esc(label)} (on ${esc(on)})</span>`
+}
 
 // #645: in another Mac's Inbox, `hub(path)` gives the attributes and the title of a link whose click opens
 // a copy of a listed file, or null (public/hub-files.js hubFileLinkAttrs, bound to the item or plan row
@@ -364,11 +371,11 @@ const rootAttr = (root) => (rootedFile(root) ? ` data-link-root="${esc(root)}"` 
 // only when that starts with `/`, as the hub serves no other joined path; an unlisted one or no owner keeps
 // the plain link. `shared({ path, root })` gives the link of the file's copy in the shared location, or null:
 // with one, a small "Open the shared copy" web link follows.
-export function fileLinkHtml(path, label, title, copy = false, root = null, hub = null, shared = null) {
+export function fileLinkHtml(path, label, title, copy = false, root = null, hub = null, shared = null, mac = null) {
   if (typeof path !== 'string' || !path) return esc(label)
   const shown = rootedFile(root) ? repoFilePath(root, path) : path
   const open = typeof hub === 'function' && (!rootedFile(root) || shown.startsWith('/')) ? hub(shown) : null
-  return `<a class="structured-link file-link" role="button" tabindex="0" data-link-kind="file" data-link-path="${esc(path)}"${rootAttr(root)}${open ? open.attrs : ''}` +
+  return `<a class="structured-link file-link" role="button" tabindex="0" data-link-kind="file" data-link-path="${esc(path)}"${rootAttr(root)}${macAttr(mac)}${open ? open.attrs : ''}` +
     ` title="${esc(open ? open.title : fileTitle(shown, title, copy))}">${esc(label)}</a>` + sharedCopyHtml(shared, { path, root }, label, 'link-shared-inline')
 }
 
@@ -397,10 +404,11 @@ const COPY_ICON = '<svg class="link-action-icon" viewBox="0 0 16 16" aria-hidden
 // listed file opens its copy; '' or null keeps the default chip.
 // With a link from `shared(link)`, "Open the shared copy" joins the group: after Copy path in the desktop
 // app, before it in another Mac's Inbox, and in a browser beside the chip alone.
-function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared) {
+function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fileOn) {
   const path = esc(link.path)
-  const root = rootAttr(link.root)
   const shown = rootedFile(link.root) ? repoFilePath(link.root, link.path) : link.path
+  if (fileOn) return `<span class="src-chip tone-neutral file-elsewhere" title="${esc(`${shown} (on ${fileOn})`)}">${inner} (on ${esc(fileOn)})</span>`
+  const root = `${rootAttr(link.root)}${macAttr(mac)}`
   const chipWith = (attrs = '', title = null, extraClass = '') => `<button type="button" class="src-chip tone-link${extraClass ? ` ${esc(extraClass)}` : ''}" data-link-kind="file" data-link-path="${path}"${root}${attrs}` +
     ` title="${esc(title ?? fileTitle(shown, link.title, copyFiles))}">${inner}</button>`
   const chip = chipWith()
@@ -416,12 +424,12 @@ function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared) {
     `${copy}${cloud}`)
 }
 
-function linkChipHtml(link, actions, copyFiles, hubFile, shared) {
+function linkChipHtml(link, actions, copyFiles, hubFile, shared, mac, fileOn) {
   if (!link || !Object.hasOwn(LINK_KINDS, link.kind)) return ''
   const inner = `<span class="link-kind">${esc(LINK_KINDS[link.kind])}</span> <span class="link-label">${esc(link.label)}</span>`
   if (link.kind === 'file') {
     if (typeof link.path !== 'string' || !link.path) return ''
-    return fileChipHtml(link, inner, actions, copyFiles, hubFile, shared)
+    return fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fileOn)
   }
   if (!safeHttpUrl(link.url)) return ''
   return chipHtml(link.url, 'link', inner, link.title || '', true, `data-link-kind="${esc(link.kind)}"`)
@@ -434,8 +442,8 @@ function linkChipHtml(link, actions, copyFiles, hubFile, shared) {
 // chip's click copies its path here (see fileLinkHtml). `hubFiles` (#634): in
 // another Mac's Inbox, draws a file chip's group from its escaped parts (see fileChipHtml). `shared`: a file's
 // link in the shared location, or null.
-export function linkStripHtml(links, { key = '', open = false, actions = null, copyFiles = false, hubFiles = null, shared = null } = {}) {
-  const chips = (Array.isArray(links) ? links : []).map((link) => linkChipHtml(link, actions, copyFiles, hubFiles, shared)).filter(Boolean)
+export function linkStripHtml(links, { key = '', open = false, actions = null, copyFiles = false, hubFiles = null, shared = null, mac = null, fileOn = null } = {}) {
+  const chips = (Array.isArray(links) ? links : []).map((link) => linkChipHtml(link, actions, copyFiles, hubFiles, shared, mac, fileOn)).filter(Boolean)
   if (!chips.length) return ''
   const rest = chips.slice(STRIP_VISIBLE)
   const more = rest.length

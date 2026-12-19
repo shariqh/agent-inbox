@@ -53,7 +53,7 @@ import { renderStructuredText } from '/structured-text.js'
 import { cardLinks } from '/link-strip.js'
 import { fileLinksCopy, initLinkOpening, linkFileActions, refreshLinkPermission } from '/link-open.js'
 import { refreshLinkSettings, renderLinkSettings, renderTerminalSettings } from '/link-settings.js'
-import { createLaunchUi } from '/launch-ui.js'
+import { HUB_APPROVAL, createLaunchUi } from '/launch-ui.js'
 import { GUEST_SESSIONS_EMPTY, SESSIONS_EMPTY, installAgentsHome, moveKeepingFocus } from '/agents-home.js'
 import { installPlansLane } from '/plans-lane.js'
 import { installMeshAgentPage } from '/mesh-agent-page.js'
@@ -3313,6 +3313,11 @@ function answerInPanel(id, label) {
 function approvalHtml(entry, granted) {
   const it = entry.item
   const id = it.id
+  if (!isThis(it)) {
+    const { head, line, show } = hubApprovalWords(it)
+    return `<div class="sp-appr mac-approval" data-focus-approval="${esc(id)}"><strong class="mac-approval-head">${esc(head)}</strong>` +
+      `<p class="mac-approval-line">${esc(line)}</p>${focusButton(`show-mac:${id}`, show, () => showMac(macOf(it)), { className: 'mac-approval-show' })}</div>`
+  }
   const options = (Array.isArray(it.options) ? it.options : []).map((o) => String(o?.label ?? '')).filter(Boolean)
   // aria-disabled, not disabled: the held option keeps focus (#459 review), and
   // answerInPanel ignores it while approvalHeld()
@@ -3605,6 +3610,8 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
     key: linksKey, open: openContexts.has(linksKey), actions: linkFileActions(), copyFiles: fileLinksCopy(),
     hubFiles: hubFileChips((link) => owners.get(link.key) ?? null),
     shared: (link) => sharedFiles.linkFor(sharedOwners.get(link.key) ?? null, link),
+    // #787: a session's asks and plan are on its own Mac; with none on another, every chip is This Mac's
+    mac: allView.on() ? 'this' : null, fileOn: macElsewhere(card.row, ...linked.flat()),
   }))
 }
 
@@ -3613,11 +3620,16 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
 // copies `tmux attach -t '=<desk>'`, built from a pattern-checked desk. A row with neither draws nothing.
 // #617 PR 4b: "Open desk" before Copy attach command, only where the page offers it (the hub's page
 // shown from another Mac), for a row with a desk; its sentence after a refusal sits beside it.
+// #787: another Mac's session is attached to on that Mac, so its command is text naming it, with no Copy or Open desk.
 function paintPlace(aside, row) {
   const url = claudeSessionUrl(row)
   const command = attachCommand(row)
-  const desk = deskOpen.available() ? deskSession(row) : ''
-  setFocusPart(aside, aside.querySelector('.dash-focus-place'), [
+  const there = macElsewhere(row)
+  const desk = deskOpen.available() && !there ? deskSession(row) : ''
+  setFocusPart(aside, aside.querySelector('.dash-focus-place'), there ? [
+    url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
+    command ? `<span class="dash-focus-place-text"><code>${esc(command)}</code> (on ${esc(there)})</span>` : '',
+  ].join('') : [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
     desk ? focusButton('place:desk', OPEN_DESK, () => deskOpen.run(desk, aside.querySelector('.dash-focus-place-desk'), aside.querySelector('.dash-focus-place-desk-note')),
       { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }) : '',
@@ -4081,7 +4093,8 @@ function renderDashRibbon(panel, model) {
   const closed = dashboardClosedSet()
   const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
   const { figure, uncounted } = totalFigure({ ...dashTokens, include })
-  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure))
+  // #787: in All the time covers both Macs and the tokens only This Mac's (summed in release 2)
+  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure, { mac: allView.on() ? 'This Mac' : null }))
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
   // each tool's own figure on its line; the sum above adds them
   const figures = toolFigures({ ...dashTokens, include })
@@ -6263,9 +6276,21 @@ function cardHeadingHtml(presentation, ctx) {
 // against the folder that item or plan recorded. #588: a plan row reads its #N
 // against its own issue link first (textRepo, shared with the Links strip).
 function textContext(identity, entity = identity) {
+  // #787: a path in another Mac's record is text naming that Mac
+  const there = macElsewhere(entity, identity)
+  if (there) return { ...textRepo(entity, identity), fileOn: there }
   // #645: in another Mac's Inbox, a listed file link in this item's or row's text opens its copy
   const owner = hubFileOwner(entity)
-  return { ...textRepo(entity, identity), copyFiles: fileLinksCopy(), hubFile: owner ? (path) => hubFileLinkAttrs(path, owner) : null, shared: sharedCopy(entity) }
+  return {
+    ...textRepo(entity, identity), copyFiles: fileLinksCopy(), hubFile: owner ? (path) => hubFileLinkAttrs(path, owner) : null, shared: sharedCopy(entity),
+    mac: allView.on() ? macOf(entity) : null,
+  }
+}
+
+// #787: the label of the other Mac holding any of `records`, or null when This Mac holds them all
+function macElsewhere(...records) {
+  const there = records.find((record) => record !== null && typeof record === 'object' && !isThis(record))
+  return there ? allView.label(macOf(there)) ?? 'the other Mac' : null
 }
 
 // Issue #300: the Links strip under the card's origin, listing every link its
@@ -6276,7 +6301,7 @@ function cardLinksHtml(entity, identity) {
   const owner = hubFileOwner(entity)
   return linkStripHtml(cardLinks(entity, identity, linkIndex), {
     key, open: openContexts.has(key), actions: linkFileActions(), copyFiles: fileLinksCopy(), hubFiles: owner ? hubFileChips(() => owner) : null,
-    shared: sharedCopy(entity),
+    shared: sharedCopy(entity), mac: allView.on() ? macOf(entity) : null, fileOn: macElsewhere(entity, identity),
   })
 }
 
@@ -6526,7 +6551,8 @@ function relayCardEl(entry, lane) {
   const summary = relaySummaryText(entry)
   const outcome = entity.outcome ?? ''
   // shared project: another person's card or plan shows its paths as plain text
-  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : {}
+  const there = macElsewhere(entity, entry.kind === 'row' ? entry.board : null)
+  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : {}
   card.innerHTML = `
     <div class="relay-meta"><span>${esc(relayProject(entry))}</span><span class="relay-owner">${esc(actionOwnerLabel(entity))}</span></div>
     <h3>${esc(relayTitle(entry))}</h3>
@@ -6754,7 +6780,8 @@ function missionPathEl(path, board) {
   action.className = `mission-node mission-${row.status}`
   const owner = row.action_owner ? actionOwnerLabel(row) : (STATUS_LABEL[row.status] ?? row.status)
   // shared project: another person's step or plan shows its paths as plain text
-  const plainText = plainFiles(row, board) ? { files: false } : {}
+  const there = macElsewhere(row, board)
+  const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : {}
   action.innerHTML = `
     <span class="mission-node-meta">${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
@@ -8191,6 +8218,41 @@ function whoHtml(project, person, agent) {
  * No snooze, pin or "I'll take a while" either (task 4.3): they act on the shared ask, so they would
  * set it aside for its person too, and it counts nowhere on this page, so there is nothing to clear.
  */
+// #787: an approval of a session another Mac drives: where to answer it, and Show <that Mac> (picture 05)
+function hubApprovalEl(it) {
+  const { head, line, show } = hubApprovalWords(it)
+  const box = document.createElement('div')
+  box.className = 'mac-approval'
+  const title = document.createElement('strong')
+  title.className = 'mac-approval-head'
+  title.textContent = head
+  const text = document.createElement('p')
+  text.className = 'mac-approval-line'
+  text.textContent = line
+  const button = btn(show, () => showMac(macOf(it)))
+  button.type = 'button'
+  button.className = 'mac-approval-show'
+  box.append(title, text, button, writeErrorEl(it.id))
+  return box
+}
+
+function hubApprovalWords(it) {
+  const label = allView.label(macOf(it)) ?? 'the other Mac'
+  return {
+    head: `Answer on ${label}`,
+    line: `This session runs on ${label}, and this app drives it there. Approve or deny it in ${label}’s Inbox.`,
+    show: `Show ${label}`,
+  }
+}
+
+// #787: brings another Mac's Inbox up through main's connect bridge, by the id All's status lists, never a record's
+function showMac(mac) {
+  const listed = allView.status()?.macs.find((entry) => entry.id === mac)?.id
+  const api = window.agentInboxConnect
+  if (typeof listed !== 'string' || typeof api?.show !== 'function') return
+  Promise.resolve().then(() => api.show(listed)).catch(() => {})
+}
+
 function othersApprovalEl(ask, ctx) {
   const wrap = document.createElement('div')
   wrap.className = `${ask.label === undefined ? 'options' : 'row-answer'} not-yours`
@@ -10069,7 +10131,11 @@ function syncFindControls() {
   if (guestHub() && findChip === 'chats') findChip = 'all'
   for (const chip of document.querySelectorAll('#find [data-find-chip]')) {
     chip.setAttribute('aria-pressed', String(chip.dataset.findChip === findChip))
-    if (chip.dataset.findChip === 'chats') chip.hidden = guestHub()
+    if (chip.dataset.findChip === 'chats') {
+      chip.hidden = guestHub()
+      // #787: chats are read on this Mac only, so in All the chip says so
+      setText(chip, allView.on() ? 'Chats on this Mac' : 'Chats')
+    }
   }
   const input = findField()
   if (input && input.value !== findQuery && document.activeElement !== input) input.value = findQuery
@@ -10196,7 +10262,9 @@ function updateFindRow(el, row, nowMs, mac = null, grey = null) {
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
     row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).dot : '',
-    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null, mac, grey])
+    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null,
+    // #787: a row with no Mac chip and no grey keeps the signature it had before All
+    ...(mac || grey ? [mac, grey] : [])])
   if (main.dataset.signature !== signature) {
     fillFindMain(main, row, nowMs, mac, grey?.lastRead ?? null)
     main.dataset.signature = signature
@@ -11222,18 +11290,26 @@ async function archiveStalled(button, event) {
   labelArchiveStalled(button, armed.length)
   let done = 0
   let failed = 0
+  // #787: in All, what each Mac archived and failed, so a failure says where
+  const byMac = new Map()
   try {
     for (const { id, revision } of list) {
+      const mac = macOf({ id })
+      const tally = byMac.get(mac) ?? { done: 0, failed: 0 }
+      byMac.set(mac, tally)
       const res = await postJSON(`/api/boards/${id}/archive`, { expected_version: revision })
-      if (res === null) failed += 1 // network failure — postJSON already signaled it
-      else if (res.ok) {
+      if (res === null) {
+        failed += 1 // network failure — postJSON already signaled it
+        tally.failed += 1
+      } else if (res.ok) {
         done += 1
+        tally.done += 1
         handArchived.add(id)
         sessionActiveBoards.delete(id) // after the request, never before: it must not linger as "completed — archived"
 
       } else changed += 1
     }
-    plansNotice = { lens, text: archiveReport(armed.length, done, changed, kept, failed) }
+    plansNotice = { lens, text: archiveReport(armed.length, done, changed, kept, failed, byMac) }
     await reloadAndPaint() // #38 — the human's own click gets its frame
   } finally {
     stalledArchiving = null
@@ -11266,12 +11342,17 @@ function initPlansHold() {
   panel?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) hold(event) }, true)
 }
 
-function archiveReport(n, done, changed, kept, failed) {
+// `byMac` (#787, All): each Mac's archived and failed counts; over more than one Mac, failures say their Mac.
+function archiveReport(n, done, changed, kept, failed, byMac = null) {
   if (done === n) return `Archived ${plansWord(n)}.`
   const parts = [`Archived ${done} of ${plansWord(n)}.`]
   if (changed) parts.push(changed === 1 ? '1 had changed since you looked and was left as it is.' : `${changed} had changed since you looked and were left as they are.`)
   if (kept) parts.push(kept === 1 ? '1 has text you have not sent and was kept.' : `${kept} have text you have not sent and were kept.`)
-  if (failed) parts.push(failed === 1 ? '1 was not sent; try again.' : `${failed} were not sent; try again.`)
+  if (failed && byMac && byMac.size > 1) {
+    for (const [mac, tally] of byMac) {
+      if (tally.failed) parts.push(`${tally.failed} on ${allView.label(mac) ?? 'the other Mac'} could not be archived.`)
+    }
+  } else if (failed) parts.push(failed === 1 ? '1 was not sent; try again.' : `${failed} were not sent; try again.`)
   return parts.join(' ')
 }
 
@@ -12663,6 +12744,11 @@ function sendReply(...args) {
   // #412 step 3 (§4.3): in the app's own window, a launch's approval is
   // answered by main, which signs the choice; anywhere else the route refuses it.
   const it = freshItem(args[0])
+  // #787: another Mac's approval is never sent from here: it says so, whatever reached this
+  if (isLaunchAskItem(it) && !isThis(it)) {
+    showWriteError(it.id, HUB_APPROVAL)
+    return Promise.resolve()
+  }
   if (isLaunchAskItem(it) && launchUi?.granted()) return withPendingResponse(() => approveLaunchAsk(it, args[1], args[3]))
   return withPendingResponse(() => submitItemReply(...args))
 }
@@ -13114,6 +13200,8 @@ function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
 function answerEl(it, { surface = null } = {}) {
   // shared project: the asker's person alone may give an approval (the server's approval rule)
   if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
+  // #787: another Mac drives this session, and only its app can sign the answer
+  if (isLaunchAskItem(it) && !isThis(it)) return hubApprovalEl(it)
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)

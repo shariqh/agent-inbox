@@ -3935,3 +3935,9 @@ body.hub-reconnecting #status { display: none; }
 .mac-gone { display: flex; grid-column: 1 / -1; align-items: center; gap: var(--sp-2); margin: 0; color: var(--app-text-soft); font-size: var(--fs-body); }
 .mac-gone::before { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--app-muted); content: ""; }
 .mac-gone[hidden] { display: none; }
+.mac-approval { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-soft); }
+.mac-approval-head { color: var(--app-text); font-size: var(--fs-body); font-weight: 600; }
+.mac-approval-line { margin: 0; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.mac-approval-show { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; }
+.file-elsewhere { color: var(--app-text-soft); }
+.dash-focus-place-text { color: var(--app-text-soft); }

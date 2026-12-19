@@ -18,7 +18,7 @@
 // linear time.
 import { esc } from './esc.js'
 import { issueKey } from './issue-key.js'
-import { fileLinkHtml, repoFilePath, safeHttpUrl, textLinkHtml } from './source.js'
+import { fileElsewhereHtml, fileLinkHtml, repoFilePath, safeHttpUrl, textLinkHtml } from './source.js'
 
 const CANDIDATE_RE = /[#~/]/g
 const REF_NUMBER_RE = /#([1-9]\d{0,6})/y
@@ -384,10 +384,12 @@ export function linkedHtml(value, from, to, ctx) {
   let cursor = from
   for (const link of findPlainLinks(value, from, to, ctx)) {
     html += esc(value.slice(cursor, link.start))
-    html += link.kind === 'file'
-      ? fileLinkHtml(link.path, link.text, link.title ?? link.text, Boolean(ctx && ctx.copyFiles === true), link.root ?? null,
-        typeof ctx?.hubFile === 'function' ? ctx.hubFile : null, typeof ctx?.shared === 'function' ? ctx.shared : null)
-      : textLinkHtml(link.url, link.text, link.kind)
+    html += link.kind !== 'file' ? textLinkHtml(link.url, link.text, link.kind)
+      // #787: another Mac's path is text that says where it is; never a control that reaches link-open
+      : typeof ctx?.fileOn === 'string' && ctx.fileOn ? fileElsewhereHtml(link.text, ctx.fileOn)
+        : fileLinkHtml(link.path, link.text, link.title ?? link.text, Boolean(ctx && ctx.copyFiles === true), link.root ?? null,
+          typeof ctx?.hubFile === 'function' ? ctx.hubFile : null, typeof ctx?.shared === 'function' ? ctx.shared : null,
+          typeof ctx?.mac === 'string' ? ctx.mac : null)
     collect(ctx, link)
     cursor = link.end
   }

@@ -110,12 +110,18 @@ const LINK_REASONS = new Set([
 
 const MAX_FOLDER_NAME = 255
 
+// #787: the Mac a file link's record is on, as the page names it: This Mac, or a hub's 8-hex id
+const LINK_MAC = /^(?:this|[0-9a-f]{8})$/
+
 function linkRequest(request) {
   if (!request || typeof request !== 'object' || Array.isArray(request)) return null
   if (request.kind === 'web' && typeof request.url === 'string') return { kind: 'web', url: request.url }
   if (request.kind === 'file' && typeof request.path === 'string' && typeof request.reveal === 'boolean') {
-    if (request.root === undefined) return { kind: 'file', path: request.path, reveal: request.reveal }
-    if (typeof request.root === 'string') return { kind: 'file', path: request.path, root: request.root, reveal: request.reveal }
+    // a file request that names a Mac passes it on, so main can refuse another Mac's path; any other value drops it
+    if (request.mac !== undefined && (typeof request.mac !== 'string' || !LINK_MAC.test(request.mac))) return null
+    const mac = request.mac === undefined ? {} : { mac: request.mac }
+    if (request.root === undefined) return { kind: 'file', path: request.path, reveal: request.reveal, ...mac }
+    if (typeof request.root === 'string') return { kind: 'file', path: request.path, root: request.root, reveal: request.reveal, ...mac }
   }
   return null
 }

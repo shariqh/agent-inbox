@@ -3799,7 +3799,7 @@ function ribbonRangeWait(model) {
 
 function lensSpans(history) {
   return (history?.spans ?? []).filter((span) =>
-    !dashboardClosedSet().has(span.project)
+    !isClosedFor(dashboardClosedSet(), span)
     && (!projectFilter || span.project === projectFilter)
     && (!agentFilter || span.agent === agentFilter))
 }
@@ -6869,7 +6869,8 @@ const countedItems = () => allView.countable(allItems(lastData.g))
 const countedBoards = () => allView.countable(lastData.boards)
 // An explicitly selected closed project is a deliberate peek, not a suppressed
 // default. Dashboard/history must mirror withoutClosed() and keep that project.
-const dashboardClosedProjects = () => (lastData.closed ?? []).filter((project) => project !== projectFilter)
+// #787: in All the peeked name leaves the hub's key too (`<hub8>\u001f<name>`, public/mac.js closedKey)
+const dashboardClosedProjects = () => (lastData.closed ?? []).filter((key) => !projectFilter || (key !== projectFilter && !key.endsWith(`\u001f${projectFilter}`)))
 const dashboardClosedSet = () => new Set(dashboardClosedProjects())
 const themeName = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 
@@ -7650,13 +7651,19 @@ function renderRail() {
     projectFilter = null
   }
   // unsuppressed on purpose (see countsByProject in attention.js): the fold
-  // relocates a closed project's number, it never destroys it. #787: the rail's
-  // rows are This Mac's names, so in All a record closed on its own Mac only
-  // counts where its name is folded, never on an open row
+  // relocates a closed project's number, it never destroys it. #787: each record
+  // counts by its own Mac's closed set, open rows and All taking the open ones and
+  // the fold the closed ones, so in All a name can have both an open row and a fold row
   const closedNames = closedSet()
-  const railCounted = (records) => records.filter((x) => closedNames.has(x.project) || !isClosedFor(closedNames, x))
-  const counts = countsByProject(railCounted(countedItems()), railCounted(countedBoards()), Date.now(), liveSessionIds(), countReader())
-  const { open, closed } = splitClosed(projects, closedNames)
+  const items = countedItems()
+  const boards = countedBoards()
+  const closedOnItsMac = (x) => isClosedFor(closedNames, x)
+  const counts = countsByProject(items.filter((x) => !closedOnItsMac(x)), boards.filter((x) => !closedOnItsMac(x)), Date.now(), liveSessionIds(), countReader())
+  const mutedCounts = countsByProject(items.filter(closedOnItsMac), boards.filter(closedOnItsMac), Date.now(), liveSessionIds(), countReader())
+  const named = splitClosed(projects, closedNames)
+  const holds = (map, name) => (map.get(name)?.total ?? 0) > 0
+  const open = projects.filter((name) => named.open.includes(name) || holds(counts, name))
+  const closed = projects.filter((name) => named.closed.includes(name) || holds(mutedCounts, name))
   // shouldShowRailFilter reads the OPEN list, so closing projects can drop the
   // count back under RAIL_FILTER_THRESHOLD and remove the input from the DOM.
   // Clearing railQuery with it is what stops the rail from permanently hiding
@@ -7666,7 +7673,7 @@ function renderRail() {
   if (!withFilter) railQuery = ''
   const openEntries = railEntries(open, counts)
   const entries = filterRailEntries(openEntries, railQuery)
-  const closedRows = closedRailEntries(closed, counts)
+  const closedRows = closedRailEntries(closed, mutedCounts)
   const closedEntries = filterRailEntries(closedRows, railQuery)
   const closedSuppressed = suppressedTotal(closedRows)
   const selectedEntry = projectFilter

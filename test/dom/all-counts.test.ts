@@ -5,7 +5,7 @@
 // Synthetic values: studio `ab12cd34`; projects garden, kitchen, orchard.
 import { describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { closeProject } from '../../src/store.js'
+import { closeProject, upsertActivity } from '../../src/store.js'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
 import { DRAFTS_KEY } from '../../public/drafts.js'
 import { advanceClock, badgeCount, pollTick, rowTitles, settle, tabCount, useDomTest } from './harness.js'
@@ -17,6 +17,9 @@ useAllBridges()
 const queueCount = () => Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
 const railBadge = (project: string) => document.querySelector(`#rail button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
 const railAll = () => railBadge('__all__')
+const foldBadge = (project: string) => document.querySelector(`#rail .closed-fold button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
+const foldMuted = () => document.querySelector('#rail .closed-fold > summary .closed-muted')?.textContent ?? ''
+const hours = () => document.querySelector('.dashboard-activity-total strong')?.textContent
 
 // three asks on the laptop, two on studio
 function seed(): { laptop: Database.Database; studio: Database.Database; studioGarden: string } {
@@ -91,7 +94,11 @@ describe('counts in All equal the Dock badge', () => {
     expect(badgeCount()).toBe(4)
     expect(rowTitles()).toEqual(expect.arrayContaining(['Water the beds?', 'Mulch the roses?', 'Prune the pear trees?']))
     expect(rowTitles()).not.toContain('Plant the tulips?')
+    // the rail agrees with the badge: studio's tulips ask is muted in the fold, not on garden's open row
+    expect(railAll()).toBe('4')
     expect(railBadge('garden')).toBe('2')
+    expect(foldBadge('garden')).toBe('1')
+    expect(foldMuted()).toBe('1 muted')
   })
 
   it('a project closed on the laptop only leaves studio\'s ask answerable and findable', async () => {
@@ -112,6 +119,11 @@ describe('counts in All equal the Dock badge', () => {
     // listed in Needs you without a peek: garden is open on studio
     expect(rowTitles()).toEqual(expect.arrayContaining(['Bake on Sunday?', 'Plant the tulips?', 'Prune the pear trees?']))
     expect(rowTitles()).not.toContain('Water the beds?')
+    // the rail agrees with the badge: studio's garden ask counts on garden's open row, the laptop's two are muted
+    expect(railAll()).toBe('3')
+    expect(railBadge('garden')).toBe('1')
+    expect(foldBadge('garden')).toBe('2')
+    expect(foldMuted()).toBe('2 muted')
     press(document.querySelector('.tab[data-tab="find"]'))
     await settle()
     const field = document.getElementById('findQuery') as HTMLInputElement
@@ -119,5 +131,46 @@ describe('counts in All equal the Dock badge', () => {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await vi.advanceTimersByTimeAsync(200)
     expect(document.querySelector(`#find .find-row[data-card-id="${id}"]`)).not.toBeNull()
+  })
+})
+
+describe('Home reads each record by its own Mac\'s closed set', () => {
+  // a minute of work in kitchen on the laptop and in garden on studio
+  function working(): { laptop: Database.Database; studio: Database.Database } {
+    const laptop = freshDb()
+    const studio = freshDb()
+    upsertActivity(laptop, { session: 'bake-1', project: 'kitchen', stream: 'main', agent: 'baker', doing: 'Baking', idle: false })
+    upsertActivity(studio, { session: 'dig-1', project: 'garden', stream: 'main', agent: 'planter', doing: 'Digging', idle: false })
+    advanceClock(60_000)
+    return { laptop, studio }
+  }
+
+  it('keeps studio\'s hours in a project closed on the laptop only', async () => {
+    const { laptop, studio } = working()
+    closeProject(laptop, 'garden')
+    await bootAll(laptop, studio)
+    expect(hours()).toBe('2m')
+  })
+
+  it('drops studio\'s hours in a project closed on studio only', async () => {
+    const { laptop, studio } = working()
+    closeProject(studio, 'garden')
+    await bootAll(laptop, studio)
+    expect(hours()).toBe('1m')
+  })
+
+  it('peeking a project closed on both Macs shows studio\'s session and ask in Home\'s lanes', async () => {
+    const { laptop, studio } = working()
+    ask(studio, { project: 'garden', title: 'Plant the tulips?', session: 'dig-1' })
+    closeProject(laptop, 'garden')
+    closeProject(studio, 'garden')
+    await bootAll(laptop, studio)
+    const lane = () => [...document.querySelectorAll<HTMLElement>('#dashboard .working-lane .ah-cards [data-session-card]')].map((el) => el.dataset.sessionCard)
+    expect(lane()).not.toContain(`session:${HUB}_dig-1`)
+    press(document.querySelector('#rail .closed-fold > summary'))
+    press(document.querySelector('#rail .closed-fold .rail-tab[data-project="garden"]'))
+    await settle()
+    expect(lane()).toEqual([`session:${HUB}_dig-1`])
+    expect(queueCount()).toBe(1)
   })
 })

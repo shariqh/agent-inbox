@@ -38,6 +38,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/
 const HAND_OFF_WAIT_MS = 60_000
 const HAND_OFF_POLL_MS = 500
 const ITEM_ID = /^[A-Za-z0-9-]{1,128}$/
+// #787: an item id the All view prefixed with another Mac's 8-hex id
+const HUB_ITEM = /^[0-9a-f]{8}_/
 const OPTION_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MODEL = /^[A-Za-z0-9._-]{1,64}$/
 // #432 PR 5 review: the page's tag for one start, echoed with its phases; never part of the spec
@@ -1186,6 +1188,8 @@ function createLaunchController(deps) {
     async approve(value) {
       const why = blocked()
       if (why) return why
+      // #787: another Mac's approval (its 8-hex prefix on the id) is answered on that Mac, never signed here
+      if (isRecord(value) && typeof value.item === 'string' && HUB_ITEM.test(value.item)) return refused('This approval is answered on its own Mac.')
       const request = approvalRequest(value)
       if (!request) return refused('The approval is not valid.')
       const ask = await viewer.getJson(`/api/launch-asks/${request.item}`)

@@ -163,7 +163,7 @@ export function installPlansLane(deps) {
     const project = make('span', 'pl-project')
     const dot = make('i', 'pl-dot')
     dot.setAttribute('aria-hidden', 'true')
-    project.append(dot, make('span', 'pl-project-name'))
+    project.append(dot, make('span', 'pl-project-name'), make('span', 'mac-chip'))
     const progress = make('span', 'pl-progress')
     const bar = make('span', 'pl-bar')
     bar.setAttribute('aria-hidden', 'true')
@@ -185,7 +185,14 @@ export function installPlansLane(deps) {
     setAttr(titleEl, 'title', plan.title)
     const project = showProject ? plan.project : ''
     setText(el.querySelector('.pl-project-name'), project)
-    setHidden(el.querySelector('.pl-project'), !project)
+    // #787 All view: the plan's Mac, beside its project; shown under a project lens too
+    const mac = plan.mac ?? ''
+    const chip = el.querySelector('.mac-chip')
+    setText(chip, mac)
+    setHidden(chip, !mac)
+    setHidden(el.querySelector('.pl-project-name'), !project)
+    setHidden(el.querySelector('.pl-dot'), !project)
+    setHidden(el.querySelector('.pl-project'), !project && !mac)
     // the plan's steps in order, the Plans page's segments; a plan with nothing countable is an empty track
     const bar = el.querySelector('.pl-bar')
     const { runs, segments } = planSegments(plan.states ?? [], PLANS_LANE_STEPS)
@@ -205,14 +212,16 @@ export function installPlansLane(deps) {
     const waitingEl = el.querySelector('.pl-waiting')
     setText(waitingEl, waiting)
     setHidden(waitingEl, !waiting)
+    // #787 All view: a greyed Mac's plan, at half strength, says when its Mac was last read
+    if (el.classList.contains('mac-stale') !== Boolean(plan.stale)) el.classList.toggle('mac-stale', Boolean(plan.stale))
     const rel = plan.updatedMs === null ? '' : relMs(Math.max(0, nowMs - plan.updatedMs))
-    const when = rel === 'moments' ? 'just now' : rel && `${rel} ago`
+    const when = plan.lastRead ?? (rel === 'moments' ? 'just now' : rel && `${rel} ago`)
     const timeEl = el.querySelector('.pl-updated')
     setText(timeEl, when)
     setHidden(timeEl, !when)
     setAttr(timeEl, 'datetime', plan.updatedAt ?? '')
     setAttr(timeEl, 'title', plan.updatedAt ? new Date(plan.updatedAt).toLocaleString() : '')
-    const label = [plan.title, project, `${plan.done} of ${plan.countable} steps done`, waiting, when && `Updated ${when}`]
+    const label = [plan.title, project, mac, `${plan.done} of ${plan.countable} steps done`, waiting, when && (plan.lastRead ? when : `Updated ${when}`)]
       .filter(Boolean)
       // a title that already ends a sentence takes no second period
       .reduce((text, part) => (text ? `${text}${/[.?!…]$/.test(text) ? ' ' : '. '}${part}` : part), '')

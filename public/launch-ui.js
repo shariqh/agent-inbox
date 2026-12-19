@@ -17,6 +17,10 @@ import {
   LAUNCH_MODES, NOT_REPOSITORY, PROMPT_WARNING, REASONING_EFFORTS, SHELL_WARNING, START_PHASES, WORKTREE_COPY,
   budgetAllowance, forgettable, launchSessions, launchStatus, newSessionRequest, terminalName, transcriptLines, worktreeSummaryText,
 } from '/launches.js'
+import { macOf } from '/mac.js'
+
+/** What an approval held by another Mac says when it is answered here (main refuses it too). */
+export const HUB_APPROVAL = 'This approval is answered on its own Mac.'
 
 // #451: what Resume with more budget… offers to add, before the human changes it
 const DEFAULT_ADD_HOURS = 1
@@ -278,6 +282,8 @@ export function createLaunchUi(deps) {
   // Main signs the choice under the launch's key; the page names the item, the
   // revision it shows and the option. Returns a message for the card, or null.
   async function approve(item, label) {
+    // #787: another Mac's approval is answered in that Mac's Inbox; this app holds no key for it
+    if (deps.allOn?.() === true && macOf(item) !== 'this') return HUB_APPROVAL
     if (!granted()) return 'Not sent — approve this from Agent Inbox’s own window.'
     const ask = await deps.fetchJson(`/api/launch-asks/${encodeURIComponent(item.id)}`).catch(() => null)
     const option = Array.isArray(ask?.options) ? ask.options.find((o) => o?.label === label) : null

@@ -53,7 +53,7 @@ import { renderStructuredText } from '/structured-text.js'
 import { cardLinks } from '/link-strip.js'
 import { fileLinksCopy, initLinkOpening, linkFileActions, refreshLinkPermission } from '/link-open.js'
 import { refreshLinkSettings, renderLinkSettings, renderTerminalSettings } from '/link-settings.js'
-import { createLaunchUi } from '/launch-ui.js'
+import { HUB_APPROVAL, createLaunchUi } from '/launch-ui.js'
 import { GUEST_SESSIONS_EMPTY, SESSIONS_EMPTY, installAgentsHome, moveKeepingFocus } from '/agents-home.js'
 import { installPlansLane } from '/plans-lane.js'
 import { installMeshAgentPage } from '/mesh-agent-page.js'
@@ -107,7 +107,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { installAllView } from '/all-view.js'
-import { closedKey, isClosedFor, macOf, shortId, unprefixed } from '/mac.js'
+import { closedKey, isClosedFor, isThis, macChips, macOf, shortId, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
@@ -157,6 +157,52 @@ const allView = installAllView({
   fetchImpl: (url, init) => stallLimited((signal) => fetch(url, { ...init, signal })),
   onChange: () => { void reloadAndPaint() },
 })
+// #787: the Mac chip each record of one list shows, or none: a studio record always, a This Mac record beside a
+// studio record of the same key (public/mac.js macChips). Outside All no record has one.
+function chipsFor(records, keyOf) {
+  return allView.on() ? macChips(records, keyOf, allView.label) : new Map()
+}
+// #787: the Mac a record is searched by in Find and ⌘K, while All is on only (public/search-index.js)
+const macSearchLabel = (record) => allView.label(macOf(record))
+const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
+const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
+// #787: a clock time as the strip and the quiet line say it ("9:42"), or null for no time
+function macClock(iso) {
+  const at = typeof iso === 'string' ? Date.parse(iso) : NaN
+  return Number.isFinite(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null
+}
+// #787: a record of a Mac whose records are greyed (offline for under ten minutes, or being checked
+// again): the words in place of its age (null while there is no time to give) and why its actions are
+// off. Null for a live record, and outside All.
+function macGrey(record) {
+  if (!allView.on()) return null
+  const mac = macOf(record)
+  if (mac === 'this' || allView.live(mac)) return null
+  const label = allView.label(mac) ?? 'the other Mac'
+  const since = macClock(allView.status()?.macs.find((entry) => entry.id === mac)?.since)
+  return { label, lastRead: since ? `last read ${since}` : null, reason: `${label} can't be reached` }
+}
+// #787: the controls of a greyed record that only open or show something; every other control writes, and is off
+const GREY_KEEPS = '.nrow-card-close, .nrow-glyph, .find-row-main, .hidden-hint, .row-expand, [data-ah-action="open"], .sc-asking, ' +
+  '.plan-flow-open, .ask-icon-open'
+function greyControls(root, reason) {
+  for (const el of root.querySelectorAll('button, select, input[type="checkbox"], input[type="radio"]')) {
+    if (el.matches(GREY_KEEPS) || el.dataset.macGrey !== undefined) continue
+    el.dataset.macGrey = el.title
+    if (el.disabled) el.dataset.macGreyOff = ''
+    el.disabled = true
+    el.title = reason
+  }
+}
+// what greyControls turned off, back on: for a node a paint keeps (Find's rows) once its Mac is back
+function ungreyControls(root) {
+  for (const el of root.querySelectorAll('[data-mac-grey]')) {
+    el.disabled = el.dataset.macGreyOff !== undefined
+    el.title = el.dataset.macGrey
+    delete el.dataset.macGrey
+    delete el.dataset.macGreyOff
+  }
+}
 // a plain read of one of the page's own routes, through All while it is chosen
 function pageFetch(path, signal) {
   const target = allView.url(path)
@@ -1129,6 +1175,15 @@ async function load() {
     noteScopeTag(response)
     return response
   }
+  // #787: the Macs whose half of Find's history this tick's merged reads did not hold fresh
+  const unsearched = new Set()
+  const searched = (response) => {
+    for (const part of (response.headers.get('x-agent-inbox-all') ?? '').split(',')) {
+      const [mac, state] = part.split('=')
+      if (/^[0-9a-f]{8}$/.test(mac ?? '') && (state === 'stale' || state === 'missing')) unsearched.add(mac)
+    }
+    return response
+  }
   // Decided from the previous frame, before any read starts: a passive poll reads
   // closed history the page omitted (#184), or the complete archived plans the
   // brief stands in for (#299), only while a surface still needs them.
@@ -1154,7 +1209,7 @@ async function load() {
       items, boardsRead, summaryRead, activityRead, historyRead, closedRead, linksRead, issuesRead, closedHistoryRead,
       archivedRead, lingerSettled, messagesRead, launchesRead, meshRead, runsRead, sharedRead,
     ] = await Promise.allSettled([
-      readSnapshot('/api/items').then(marked),
+      readSnapshot('/api/items').then(marked).then(searched),
       readPlans().then(marked),
       // Archived plans in brief (#299): what every surface but the archived
       // ones reads. The complete list is the last read, while one needs it.
@@ -1174,7 +1229,7 @@ async function load() {
       // The sub-issue graph (#103), the eighth read: a conditional snapshot with
       // its own validator and the same fallback (issuesBody).
       readSnapshot('/api/issues').then(marked),
-      wantHistory ? readSnapshot('/api/items/history').then(marked) : null,
+      wantHistory ? readSnapshot('/api/items/history').then(marked).then(searched) : null,
       wantArchived ? readSnapshot('/api/boards/archived').then(marked) : null,
       lingerUrl ? readSnapshot(lingerUrl).then(marked) : null,
       // The human's messages to sessions (#411): a conditional snapshot with its
@@ -1258,7 +1313,7 @@ async function load() {
     }
     if (lateHistory || lateArchived || lateLinger) {
       const late = await readLate([
-        lateHistory ? readSnapshot('/api/items/history').then(marked) : null,
+        lateHistory ? readSnapshot('/api/items/history').then(marked).then(searched) : null,
         lateArchived ? readSnapshot('/api/boards/archived').then(marked) : null,
         lateLinger ? readSnapshot(lateLingerUrl).then(marked) : null,
       ])
@@ -1319,6 +1374,8 @@ async function load() {
       lingerError: linger?.error ?? null,
       activity,
       activityHistory,
+      // #787: the Macs a query in Find did not search (their history half is greyed or missing)
+      unsearched: wantAll && allView.on() ? [...unsearched].sort() : [],
       closed: [...authoritativeClosed],
       links,
       issues,
@@ -2455,7 +2512,7 @@ function renderSearchResults() {
   searchAwaitingHistory = false
   const previousActiveKey = searchResultCache[searchActiveIndex]?.key
   const previousResults = searchResultCache
-  const found = markLaterResults(buildSearchResults(lastData, query, fuzzySearch))
+  const found = markLaterResults(buildSearchResults(lastData, query, fuzzySearch, 20, { macLabel: searchMacLabel() }))
   // #307: ⌘K actions lead when a command is typed; a suggestion never pushes
   // the strongest Open-item match off the first place.
   const actions = paletteResults(searchQuery, paletteTargets(), fuzzySearch)
@@ -2901,7 +2958,9 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     nowMs: Date.now(), forced, selected: focusSession,
   })
   // §3.5: the lens's plans with open steps, each naming its project only under All projects
-  plansLane.paint({ plans: model.plansInProgress, showProject: !projectFilter, nowMs: Date.now() })
+  // #787: two plans of one title on two Macs say whose each is
+  const planChips = chipsFor(model.plansInProgress, (plan) => plan.title)
+  plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null, lastRead: macGrey(plan)?.lastRead ?? null, stale: macGrey(plan) !== null })), showProject: !projectFilter, nowMs: Date.now() })
   renderDashFocus(focusPanelEl, model, { forced })
   placeFocusPanel()
   renderDashRibbon(host.querySelector('.dashboard-activity'), model)
@@ -2964,6 +3023,13 @@ const agentsHome = installAgentsHome({
   onSetUpAgents: () => { openSettingsGroup('agents') },
   openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
+  // #787: each session card's Mac chip, by project (Working's groups)
+  macChips: (cards) => {
+    const rows = cards.flatMap((card) => (card.row ? [card.row] : []))
+    const chips = chipsFor(rows, (row) => row.project)
+    return new Map(cards.map((card) => [card, card.row ? chips.get(card.row) ?? null : null]))
+  },
+  macGrey: (card) => (card.row ? macGrey(card.row) : null),
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
   openSession: (key, part, ask) => (part ? openSessionFocus(key, part, ask) : toggleSessionFocus(key)),
@@ -3248,6 +3314,11 @@ function answerInPanel(id, label) {
 function approvalHtml(entry, granted) {
   const it = entry.item
   const id = it.id
+  if (macElsewhere(it)) {
+    const { head, line, show } = hubApprovalWords(it)
+    return `<div class="sp-appr mac-approval" data-focus-approval="${esc(id)}"><strong class="mac-approval-head">${esc(head)}</strong>` +
+      `<p class="mac-approval-line">${esc(line)}</p>${focusButton(`show-mac:${id}`, show, () => showMac(macOf(it)), { className: 'mac-approval-show' })}</div>`
+  }
   const options = (Array.isArray(it.options) ? it.options : []).map((o) => String(o?.label ?? '')).filter(Boolean)
   // aria-disabled, not disabled: the held option keeps focus (#459 review), and
   // answerInPanel ignores it while approvalHeld()
@@ -3390,6 +3461,12 @@ function panelAskEl(entry, nowMs) {
   }
   actions.appendChild(askIconButton('open', 'Open ask', 'Open ask', () => openAskInInbox(entry)))
   block.appendChild(actions)
+  // #787: a greyed Mac's ask: its writes off, saying why; Open ask stays
+  const grey = macGrey(owner)
+  if (grey) {
+    block.classList.add('mac-stale')
+    greyControls(block, grey.reason)
+  }
   return block
 }
 
@@ -3540,6 +3617,8 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
     key: linksKey, open: openContexts.has(linksKey), actions: linkFileActions(), copyFiles: fileLinksCopy(),
     hubFiles: hubFileChips((link) => owners.get(link.key) ?? null),
     shared: (link) => sharedFiles.linkFor(sharedOwners.get(link.key) ?? null, link),
+    // #787: a session's asks and plan are on its own Mac; with none on another, every chip is This Mac's
+    mac: allView.on() ? 'this' : null, fileOn: macElsewhere(card.row, ...linked.flat()),
   }))
 }
 
@@ -3548,11 +3627,16 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
 // copies `tmux attach -t '=<desk>'`, built from a pattern-checked desk. A row with neither draws nothing.
 // #617 PR 4b: "Open desk" before Copy attach command, only where the page offers it (the hub's page
 // shown from another Mac), for a row with a desk; its sentence after a refusal sits beside it.
+// #787: another Mac's session is attached to on that Mac, so its command is text naming it, with no Copy or Open desk.
 function paintPlace(aside, row) {
   const url = claudeSessionUrl(row)
   const command = attachCommand(row)
-  const desk = deskOpen.available() ? deskSession(row) : ''
-  setFocusPart(aside, aside.querySelector('.dash-focus-place'), [
+  const there = macElsewhere(row)
+  const desk = deskOpen.available() && !there ? deskSession(row) : ''
+  setFocusPart(aside, aside.querySelector('.dash-focus-place'), there ? [
+    url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
+    command ? `<span class="dash-focus-place-text"><code>${esc(command)}</code> (on ${esc(there)})</span>` : '',
+  ].join('') : [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
     desk ? focusButton('place:desk', OPEN_DESK, () => deskOpen.run(desk, aside.querySelector('.dash-focus-place-desk'), aside.querySelector('.dash-focus-place-desk-note')),
       { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }) : '',
@@ -4016,7 +4100,8 @@ function renderDashRibbon(panel, model) {
   const closed = dashboardClosedSet()
   const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
   const { figure, uncounted } = totalFigure({ ...dashTokens, include })
-  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure))
+  // #787: in All the time covers both Macs and the tokens only This Mac's (summed in release 2)
+  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure, { mac: allView.on() ? 'This Mac' : null }))
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
   // each tool's own figure on its line; the sum above adds them
   const figures = toolFigures({ ...dashTokens, include })
@@ -4178,6 +4263,9 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
   const active = activeFocusElement()?.closest?.('.dashboard-outcome')
   const focused = active && list.contains(active) ? active : null
   const focusedIndex = focused ? [...list.children].indexOf(focused) : -1
+  // #787: each outcome's Mac, by project, after the project
+  const ownerOf = (entry) => (entry.kind === 'row' ? entry.board : entry.item)
+  const chips = chipsFor(entries.slice(0, 4).map(ownerOf), (record) => record.project)
   const rows = entries.slice(0, 4).map((entry) => {
     const key = `outcome:${entry.kind === 'item' ? entry.item.id : entry.row.id}`
     let row = existing.get(key)
@@ -4194,7 +4282,17 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     }
     row.querySelector('strong').textContent = dashboardEntryTitle(entry) ?? 'Recorded outcome'
     row.querySelector('span').textContent = dashboardEntryEntity(entry)?.outcome ?? ''
-    row.querySelector('small').textContent = dashboardEntryProject(entry) ?? ''
+    // #787: a greyed Mac's outcome, at half strength; it still opens
+    row.classList.toggle('mac-stale', macGrey(ownerOf(entry)) !== null)
+    const small = row.querySelector('small')
+    small.textContent = dashboardEntryProject(entry) ?? ''
+    const mac = chips.get(ownerOf(entry)) ?? null
+    if (mac) {
+      const chip = document.createElement('span')
+      chip.className = 'mac-chip'
+      chip.textContent = mac
+      small.append(' ', chip)
+    }
     return row
   })
   markLanded(rows, entries.slice(0, 4))
@@ -4373,7 +4471,41 @@ function paintAmbient() {
   // #407: a poll held back by a draft, a press or a scroll still ends a stale
   // hold line; it writes in place and builds the deck only while held
   paintTriageHold()
+  greyAsksInPlace()
   return { agents, g, boards, archived, live, dashboard }
+}
+
+// #787: Needs you's rows of a Mac that can't be reached, greyed where they stand. A frame held back for a
+// draft (or a list kept, #747) rebuilds no row, and an open card's Send must be off, saying why, while
+// its Mac can't be reached; a row whose Mac is back takes its controls back the same way.
+function greyAsksInPlace() {
+  for (const el of document.querySelectorAll('#needsYouList .nrow[data-card-id]')) {
+    const grey = macGrey({ id: el.dataset.cardId })
+    if (el.classList.contains('mac-stale') !== (grey !== null)) el.classList.toggle('mac-stale', grey !== null)
+    const compose = el.querySelector('.nrow-card-compose')
+    const note = compose?.querySelector(':scope > .mac-stale-note') ?? null
+    if (!grey) {
+      ungreyControls(el)
+      note?.remove()
+      continue
+    }
+    greyControls(el, grey.reason)
+    if (compose && !note) compose.prepend(macStaleNote(grey))
+  }
+  // the session panel's asks too: a draft there holds its section as one in Needs you holds the list
+  for (const el of document.querySelectorAll('#dashboard .dash-focus [data-panel-ask]')) {
+    const grey = macGrey({ id: el.dataset.panelAsk })
+    if (el.classList.contains('mac-stale') !== (grey !== null)) el.classList.toggle('mac-stale', grey !== null)
+    if (grey) greyControls(el, grey.reason)
+    else ungreyControls(el)
+  }
+}
+
+function macStaleNote(grey) {
+  const note = document.createElement('p')
+  note.className = 'mac-stale-note'
+  note.textContent = `${grey.label} can't be reached, so answers wait. Your draft is kept; send it when ${grey.label} is back.`
+  return note
 }
 
 // The Working and Quiet lanes' input (#397, #454): the sessions the
@@ -5657,6 +5789,12 @@ function rowAnswerEl(b, r, onSaved, { surface = null } = {}) {
     const forPress = pressing
     const typed = choice ? choice.text : input.value
     if (!typed.trim()) return
+    // #787: nothing is sent to a Mac that can't be reached (Cmd+Enter and an option key too); the draft stays
+    const grey = macGrey(b)
+    if (grey) {
+      showWriteError(r.id, grey.reason)
+      return
+    }
     const kind = choice ? choice.kind : input.dataset.responseKind ?? 'answer'
     const submittedGeneration = editorGeneration
     const submissionToken = bumpDraftGeneration(rowSubmissionTokens, r.id)
@@ -6158,9 +6296,23 @@ function cardHeadingHtml(presentation, ctx) {
 // against the folder that item or plan recorded. #588: a plan row reads its #N
 // against its own issue link first (textRepo, shared with the Links strip).
 function textContext(identity, entity = identity) {
+  // #787: a path in another Mac's record is text naming that Mac
+  const there = macElsewhere(entity, identity)
+  if (there) return { ...textRepo(entity, identity), fileOn: there }
   // #645: in another Mac's Inbox, a listed file link in this item's or row's text opens its copy
   const owner = hubFileOwner(entity)
-  return { ...textRepo(entity, identity), copyFiles: fileLinksCopy(), hubFile: owner ? (path) => hubFileLinkAttrs(path, owner) : null, shared: sharedCopy(entity) }
+  return {
+    ...textRepo(entity, identity), copyFiles: fileLinksCopy(), hubFile: owner ? (path) => hubFileLinkAttrs(path, owner) : null, shared: sharedCopy(entity),
+    mac: allView.on() ? macOf(entity) : null,
+  }
+}
+
+// #787: the label of the other Mac holding any of `records` in All, or null when This Mac holds them all.
+// Outside All every record is This Mac's, whatever its ids look like (a hook may name a session `1a2b3c4d_work`).
+function macElsewhere(...records) {
+  if (!allView.on()) return null
+  const there = records.find((record) => record !== null && typeof record === 'object' && !isThis(record))
+  return there ? allView.label(macOf(there)) ?? 'the other Mac' : null
 }
 
 // Issue #300: the Links strip under the card's origin, listing every link its
@@ -6171,8 +6323,15 @@ function cardLinksHtml(entity, identity) {
   const owner = hubFileOwner(entity)
   return linkStripHtml(cardLinks(entity, identity, linkIndex), {
     key, open: openContexts.has(key), actions: linkFileActions(), copyFiles: fileLinksCopy(), hubFiles: owner ? hubFileChips(() => owner) : null,
-    shared: sharedCopy(entity),
+    shared: sharedCopy(entity), mac: allView.on() ? macOf(entity) : null, fileOn: macElsewhere(entity, identity),
   })
+}
+
+// #787: an open card says its Mac as its row in Needs you does; a studio card opened elsewhere says it too
+let cardChips = new Map()
+function cardMacChip(record) {
+  if (!allView.on()) return null
+  return cardChips.get(record) ?? (isThis(record) ? null : allView.label(macOf(record)))
 }
 
 // At rest the origin names the project (where the card shows one), a row's plan
@@ -6182,6 +6341,7 @@ function cardLinksHtml(entity, identity) {
 function cardOriginHtml(entity, identity, { showProject = true } = {}) {
   const parts = [
     showProject ? `<span>${esc(identity.project)}</span>` : '',
+    macChipHtml(cardMacChip(identity)),
     entity.label !== undefined ? `<span>Plan · ${esc(identity.title)}</span>` : '',
     clockRead((now) => sourceChipsHtml(linkIndex, identity, now, { ...sourceOptions(entity, identity), tabbable: true })),
   ].filter((part) => part.trim())
@@ -6204,8 +6364,11 @@ function lifecycleHtml(entity, { includeAsked = true } = {}) {
     .filter((step) => includeAsked || step.label !== 'Asked')
     .filter((step) => step.kind !== 'outcome')
   if (!steps.length) return ''
+  // #787: another Mac's paths are text naming it
+  const there = macElsewhere(entity)
+  const ctx = there ? { fileOn: there } : undefined
   return `<div class="lifecycle-receipt">${steps.map((step) => (
-    `<div class="lifecycle-step">${renderStructuredText(step.label)}${step.at ? `<span class="lifecycle-age">· ${esc(rel(step.at))}</span>` : ''}</div>`
+    `<div class="lifecycle-step">${renderStructuredText(step.label, ctx)}${step.at ? `<span class="lifecycle-age">· ${esc(rel(step.at))}</span>` : ''}</div>`
   )).join('<span class="lifecycle-arrow">→</span>')}</div>`
 }
 
@@ -6413,7 +6576,8 @@ function relayCardEl(entry, lane) {
   const summary = relaySummaryText(entry)
   const outcome = entity.outcome ?? ''
   // shared project: another person's card or plan shows its paths as plain text
-  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : {}
+  const there = macElsewhere(entity, entry.kind === 'row' ? entry.board : null)
+  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : {}
   card.innerHTML = `
     <div class="relay-meta"><span>${esc(relayProject(entry))}</span><span class="relay-owner">${esc(actionOwnerLabel(entity))}</span></div>
     <h3>${esc(relayTitle(entry))}</h3>
@@ -6641,7 +6805,8 @@ function missionPathEl(path, board) {
   action.className = `mission-node mission-${row.status}`
   const owner = row.action_owner ? actionOwnerLabel(row) : (STATUS_LABEL[row.status] ?? row.status)
   // shared project: another person's step or plan shows its paths as plain text
-  const plainText = plainFiles(row, board) ? { files: false } : {}
+  const there = macElsewhere(row, board)
+  const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : {}
   action.innerHTML = `
     <span class="mission-node-meta">${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
@@ -7610,11 +7775,20 @@ function closedProjectsControl(count, suppressed, open, soleProject = null) {
 // out loud, with the one-click reversal right there. Rendered in the editable frame
 // above the panel host rather than inside renderNeedsYou, so Boards, Notes and
 // Done explain themselves too.
+// #787: in All, a project's records are closed in view only when each is closed on the Mac that holds it (one
+// Mac may hold it open while the other closed it); with none in view, or outside All, This Mac's names say it
+function closedInView(name) {
+  if (!allView.on()) return closedSet().has(name)
+  const closed = closedSet()
+  const records = [...allItems(lastData.g), ...lastData.boards, ...(lastData.activity ?? [])].filter((record) => record.project === name)
+  return records.length ? records.every((record) => isClosedFor(closed, record)) : closed.has(name)
+}
+
 function renderClosedBanner() {
   const content = document.querySelector('.content')
   if (!content) return
   content.querySelector('.closed-banner')?.remove()
-  if (!projectFilter || !closedSet().has(projectFilter)) return
+  if (!projectFilter || !closedInView(projectFilter)) return
   const name = projectFilter // captured: a later render may have moved it on
   const bar = document.createElement('div')
   bar.className = 'closed-banner'
@@ -8069,6 +8243,41 @@ function whoHtml(project, person, agent) {
  * No snooze, pin or "I'll take a while" either (task 4.3): they act on the shared ask, so they would
  * set it aside for its person too, and it counts nowhere on this page, so there is nothing to clear.
  */
+// #787: an approval of a session another Mac drives: where to answer it, and Show <that Mac> (picture 05)
+function hubApprovalEl(it) {
+  const { head, line, show } = hubApprovalWords(it)
+  const box = document.createElement('div')
+  box.className = 'mac-approval'
+  const title = document.createElement('strong')
+  title.className = 'mac-approval-head'
+  title.textContent = head
+  const text = document.createElement('p')
+  text.className = 'mac-approval-line'
+  text.textContent = line
+  const button = btn(show, () => showMac(macOf(it)))
+  button.type = 'button'
+  button.className = 'mac-approval-show'
+  box.append(title, text, button, writeErrorEl(it.id))
+  return box
+}
+
+function hubApprovalWords(it) {
+  const label = allView.label(macOf(it)) ?? 'the other Mac'
+  return {
+    head: `Answer on ${label}`,
+    line: `This session runs on ${label}, and this app drives it there. Approve or deny it in ${label}’s Inbox.`,
+    show: `Show ${label}`,
+  }
+}
+
+// #787: brings another Mac's Inbox up through main's connect bridge, by the id All's status lists, never a record's
+function showMac(mac) {
+  const listed = allView.status()?.macs.find((entry) => entry.id === mac)?.id
+  const api = window.agentInboxConnect
+  if (typeof listed !== 'string' || typeof api?.show !== 'function') return
+  Promise.resolve().then(() => api.show(listed)).catch(() => {})
+}
+
 function othersApprovalEl(ask, ctx) {
   const wrap = document.createElement('div')
   wrap.className = `${ask.label === undefined ? 'options' : 'row-answer'} not-yours`
@@ -8171,13 +8380,16 @@ function composerEl(where, session) {
 // an acknowledgement's outcome is agent text and renders as such.
 function messageHistoryHtml(session) {
   const { shown, earlier } = sessionMessages(lastData?.messages, session)
+  // #787: another Mac's session's paths are text naming it
+  const there = macElsewhere({ session })
+  const ctx = there ? { fileOn: there } : undefined
   const line = (message) => {
     const status = messageStatus(message, (iso) => rel(iso))
     const note = messageWriteNotes.get(message.id)
     return `<div class="msg-item ${status.tone}" data-msg-id="${esc(message.id)}">` +
       `<p class="msg-text">${esc(message.text)}</p>` +
       `<p class="msg-state">${esc(status.text)}</p>` +
-      (status.outcome !== null ? `<div class="msg-outcome">${renderStructuredText(status.outcome)}</div>` : '') +
+      (status.outcome !== null ? `<div class="msg-outcome">${renderStructuredText(status.outcome, ctx)}</div>` : '') +
       (note ? `<p class="msg-refused">${esc(note)}</p>` : '') +
       (status.withdrawable
         ? `<button type="button" class="msg-withdraw" data-msg-withdraw="${esc(message.id)}" data-msg-revision="${message.revision}">Withdraw</button>`
@@ -8276,6 +8488,8 @@ function updateSessionComposers(session) {
 // off it reads, draws and binds nothing (§9 b).
 function initLaunches() {
   launchUi = createLaunchUi({
+    // #787: another Mac's approvals exist only while All is on
+    allOn: () => allView.on(),
     fetchJson: (url) => fetch(url).then((r) => (r.ok ? r.json() : null)),
     postJSON,
     activity: () => lastData?.activity ?? [],
@@ -8675,6 +8889,7 @@ function focusQueueControl(el) {
 function paintQueueCount(g, boardsInView) {
   const items = g.needsYou.flatMap((gr) => gr.items)
   queueWaitingCount = filterActionEntries(attentionEntries(allView.countable(items), allView.countable(boardsInView), Date.now(), liveSessionIds(), [], countReader())).length
+  paintMacGone(needsYouHeaderNode)
   const count = needsYouHeaderNode?.querySelector('.queue-count')
   if (!count) return
   setText(count, queueWaitingCount ? String(queueWaitingCount) : '')
@@ -8694,7 +8909,32 @@ function filterActionEntries(entries) {
   })
 }
 
+// #787: the quiet line above Needs you once an offline Mac's records have left the page (picture 3b);
+// none while they are only greyed, and none while a Mac is being checked again
+function macGoneText() {
+  const macs = allView.status()?.macs ?? []
+  return macs.filter((mac) => mac.state === 'offline' && mac.records === 'gone').map((mac) => {
+    const since = macClock(mac.since)
+    return since ? `${mac.label} can't be reached since ${since}` : `${mac.label} can't be reached`
+  }).join(' · ')
+}
+
+function paintMacGone(bar) {
+  if (!bar) return
+  const text = macGoneText()
+  let line = bar.querySelector(':scope > .mac-gone')
+  if (!line && !text) return
+  if (!line) {
+    line = document.createElement('p')
+    line.className = 'mac-gone'
+    bar.prepend(line)
+  }
+  setText(line, text)
+  setHidden(line, !text)
+}
+
 function syncNeedsYouHeader(bar) {
+  paintMacGone(bar)
   const shown = queueToolsOpen || queueToolsForced()
   setHidden(bar.querySelector('.queue-tools'), !shown)
   setAttr(bar.querySelector('.queue-tools-toggle'), 'aria-expanded', String(shown))
@@ -8934,6 +9174,11 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live, reader)))
   // #701: another person's asks, out of every count, listed apart at the foot (none on an owner-only Inbox)
   const others = filterActionEntries(othersEntries(items, boardsInView, nowMs, live, closedSet(), reader))
+  // #787: a Mac chip by project, over everything the list holds
+  const chips = chipsFor([entries, later, stale, others].flat().map((entry) => (entry.kind === 'row' ? entry.board : entry.item)), (record) => record.project)
+  opts.macChip = (record) => chips.get(record) ?? null
+  opts.macGrey = macGrey
+  cardChips = chips
   const homeShown = !host.closest('[hidden]')
   // #747: where its rows sit and what they say, at this clock
   listShows = JSON.stringify([[visible, later, stale, others].map((list) => list.map((entry) => rowModel(entry, opts))), remaining, entries.length])
@@ -9341,7 +9586,7 @@ function needsRowEl(m, entry, nowMs) {
   const el = document.createElement('div')
   const sourceIdentity = entry.kind === 'row' ? entry.board : entry.item
   const sourceAction = entry.kind === 'row' ? entry.row : entry.item
-  el.className = `nrow nrow-${m.kind}${m.answered ? ' answered' : ''}${stagedDismiss.has(m.id) ? ' staged' : ''}`
+  el.className = `nrow nrow-${m.kind}${m.answered ? ' answered' : ''}${stagedDismiss.has(m.id) ? ' staged' : ''}${m.stale ? ' mac-stale' : ''}`
   el.dataset.cardId = m.id
   rowBuilds.set(el, { m, entry, nowMs })
   setHintOwner(el, entry.kind === 'row' ? entry.row : entry.item, entry.kind === 'row' ? entry.board : null)
@@ -9371,7 +9616,10 @@ function needsRowEl(m, entry, nowMs) {
   const session = askSessionToken(entry)
   const sessionBit = session ? `<span class="nrow-session${session.live ? ' live' : ''}">${esc(session.text)}</span>` : ''
   const asked = askTimeModel(m.askedAt, nowMs)
-  const askedBit = asked
+  // #787: a greyed Mac's ask says when its Mac was last read in place of its age
+  const askedBit = m.stale?.lastRead
+    ? `<span class="mac-last-read">${esc(m.stale.lastRead)}</span>`
+    : asked
     ? `<time class="nrow-asked" datetime="${esc(asked.datetime)}" data-exact="${esc(asked.exact)}" title="${esc(asked.text)}" aria-label="${esc(asked.accessibleLabel)}" tabindex="0">${esc(asked.short)}</time>`
     : ''
   // omit line 2 entirely when it would be blank — no secondary text, no agent
@@ -9391,6 +9639,7 @@ function needsRowEl(m, entry, nowMs) {
       <div class="nrow-meta">
         ${ownerBit}
         ${changeBit}
+        ${macChipHtml(m.mac)}
         ${askedBit}
         ${sessionBit}
         <span class="chip chip-${chip.tone}${chip.rest ? ' chip-rest' : ''}"><span aria-hidden="true">${livenessGlyph(m.liveness).glyph}</span> ${esc(chip.text)}</span>
@@ -9519,6 +9768,7 @@ function needsRowEl(m, entry, nowMs) {
     el.setAttribute('aria-expanded', 'true')
     el.appendChild(rowCardBodyEl(entry, m, nowMs))
   }
+  if (m.stale) greyControls(el, m.stale.reason)
   return el
 }
 
@@ -9539,10 +9789,23 @@ function rowCardBodyEl(entry, m, nowMs) {
   // UX pass, slice 1: the project only; the agent is in Details' meta line
   const meta = document.createElement('span')
   meta.textContent = m.project ?? ''
+  // #787: the ask's Mac, after its project, as its row says it
+  if (m.mac) {
+    const chip = document.createElement('span')
+    chip.className = 'mac-chip'
+    chip.textContent = m.mac
+    meta.append(' ', chip)
+  }
   heading.append(title, meta)
   // #454 A.2: the ask's session, and the way to its card on the Agents view,
   // offered only where a session card can open it (the lanes design §6)
-  if (!m.later) {
+  if (m.stale?.lastRead) {
+    // #787: a greyed Mac's ask: when its Mac was last read, in place of its live session
+    const where = document.createElement('div')
+    where.className = 'nrow-card-session'
+    where.append(Object.assign(document.createElement('span'), { className: 'mac-last-read', textContent: m.stale.lastRead }))
+    heading.append(where)
+  } else if (!m.later) {
     const session = askSessionToken(entry)
     const where = document.createElement('div')
     where.className = 'nrow-card-session'
@@ -9593,6 +9856,8 @@ function rowCardBodyEl(entry, m, nowMs) {
   if (answer || actions) {
     const compose = document.createElement('div')
     compose.className = 'nrow-card-compose'
+    // #787: the draft stays in its box; the answers wait for the Mac that holds the ask
+    if (m.stale) compose.appendChild(macStaleNote(m.stale))
     if (answer) compose.appendChild(answer)
     if (actions) compose.appendChild(actions)
     // the Note editor opens beside the Note button, in the bar, not out of sight in the body
@@ -9622,6 +9887,7 @@ function rowCardBodyEl(entry, m, nowMs) {
     // a control that grows or appears as it takes focus (the optional-context box) is placed after the layout settles
     requestAnimationFrame(() => keepInView(target))
   })
+  if (m.stale) greyControls(body, m.stale.reason)
   return body
 }
 
@@ -9839,6 +10105,7 @@ function findModel() {
     // step B: the chats as last read; the Chats line's tool toggle applies under the Chats chip only
     chats: chatsView.list(),
     chatTool: chatsView.tool(),
+    macLabel: searchMacLabel(),
   })
   // a row whose Note editor holds text is never hidden by the lens (a closed project, another
   // project on the rail): the typed text stays in sight, first in the list
@@ -9894,7 +10161,11 @@ function syncFindControls() {
   if (guestHub() && findChip === 'chats') findChip = 'all'
   for (const chip of document.querySelectorAll('#find [data-find-chip]')) {
     chip.setAttribute('aria-pressed', String(chip.dataset.findChip === findChip))
-    if (chip.dataset.findChip === 'chats') chip.hidden = guestHub()
+    if (chip.dataset.findChip === 'chats') {
+      chip.hidden = guestHub()
+      // #787: chats are read on this Mac only, so in All the chip says so
+      setText(chip, allView.on() ? 'Chats on this Mac' : 'Chats')
+    }
   }
   const input = findField()
   if (input && input.value !== findQuery && document.activeElement !== input) input.value = findQuery
@@ -9936,7 +10207,7 @@ function findExtraEl(extra) {
 
 // The row at rest: the type's icon, the title, the New mark (notes keep its space), the
 // extra, the project and the age. Spans only, so step B can put one control beside it.
-function fillFindMain(main, row, nowMs) {
+function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
   const chat = row.type === 'chat'
   const icon = document.createElement('span')
   icon.className = 'find-icon'
@@ -9987,9 +10258,18 @@ function fillFindMain(main, row, nowMs) {
     name.textContent = row.project
     project.append(dot, name)
   }
+  // #787: the record's Mac, after its project
+  if (mac) {
+    const chip = document.createElement('span')
+    chip.className = 'mac-chip'
+    chip.textContent = mac
+    project.append(chip)
+  }
   const age = document.createElement('span')
   age.className = 'find-age'
-  if (row.stamp) {
+  // #787: a greyed Mac's record says when its Mac was last read in place of its age
+  if (lastRead) age.textContent = lastRead
+  else if (row.stamp) {
     const time = document.createElement('time')
     time.dateTime = new Date(row.stamp).toISOString()
     time.textContent = findAge(nowMs - row.stamp)
@@ -10006,15 +10286,17 @@ function findRowOpen(row) {
 // A read that failed falls back to a NEW empty array each tick: two empty reads are the same read.
 const sameRead = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === 0 && b.length === 0)
 
-function updateFindRow(el, row, nowMs) {
+function updateFindRow(el, row, nowMs, mac = null, grey = null) {
   const main = el.querySelector(':scope > .find-row-main')
   const open = findRowOpen(row)
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
     row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).dot : '',
-    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null])
+    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null,
+    // #787: a row with no Mac chip and no grey keeps the signature it had before All
+    ...(mac || grey ? [mac, grey] : [])])
   if (main.dataset.signature !== signature) {
-    fillFindMain(main, row, nowMs)
+    fillFindMain(main, row, nowMs, mac, grey?.lastRead ?? null)
     main.dataset.signature = signature
   }
   el.dataset.findType = row.type
@@ -10099,6 +10381,9 @@ function reconcileFindList(list, rows, nowMs) {
   // a control inside a row (a chat's slot, a control in an open body) the move below would blur
   const focusedInside = focused && !focusOnMain ? document.activeElement : null
   const wanted = new Set(rows.map((row) => row.key))
+  // #787: a Mac chip by project over the records listed; chats are This Mac's in release 1 and take none
+  const records = rows.flatMap((row) => (row.entity && row.type !== 'chat' ? [row.entity] : []))
+  const chips = chipsFor(records, (record) => record.project ?? '')
   const existing = new Map()
   for (const child of [...list.children]) {
     // the rows that left go first, so none of the placements below moves a row past them
@@ -10109,7 +10394,11 @@ function reconcileFindList(list, rows, nowMs) {
   for (const row of rows) {
     let el = existing.get(row.key)
     if (!el) el = findRowEl(row.key)
-    updateFindRow(el, row, nowMs)
+    const grey = row.entity && row.type !== 'chat' ? macGrey(row.entity) : null
+    updateFindRow(el, row, nowMs, row.entity ? chips.get(row.entity) ?? null : null, grey)
+    el.classList.toggle('mac-stale', grey !== null)
+    if (grey) greyControls(el, grey.reason)
+    else ungreyControls(el)
     const expected = previous ? previous.nextElementSibling : list.firstElementChild
     if (el !== expected) list.insertBefore(el, expected)
     previous = el
@@ -10210,6 +10499,9 @@ function renderFind() {
     const chats = chatsView.list()?.filter((chat) => !chat.hidden?.length).length ?? 0
     setFindStatus(feed + plans + chats === 0 ? FIND_EMPTY.none : FIND_EMPTY[findChip])
   }
+  // #787: a query in All that could not search a Mac's history says so, in place of a list's silence or "Nothing matches"
+  const unsearched = model.query && findChip !== 'chats' && !waitFailed ? lastData.unsearched ?? [] : []
+  if (unsearched.length) setFindStatus(`not searched on ${unsearched.map((mac) => allView.label(mac) ?? 'the other Mac').join(', ')}`)
   // the first row "Show 20 more" reveals; the foot is rebuilt only when its KIND changes (more,
   // older, loading), and a changed number is written into the button in place, so a poll never
   // takes focus off it
@@ -10806,6 +11098,7 @@ function plansNoticeEl() {
 function renderBoards(boards, archived) {
   const host = document.querySelector('#boards .boards')
   host.innerHTML = ''
+  boardChips = chipsFor([...boards, ...archived], (board) => board.title)
   syncPlansVisit()
   const nowMs = Date.now()
   const live = new Set(boards.map((b) => b.id))
@@ -11027,18 +11320,26 @@ async function archiveStalled(button, event) {
   labelArchiveStalled(button, armed.length)
   let done = 0
   let failed = 0
+  // #787: in All, what each Mac archived and failed, so a failure says where
+  const byMac = new Map()
   try {
     for (const { id, revision } of list) {
+      const mac = allView.on() ? macOf({ id }) : 'this'
+      const tally = byMac.get(mac) ?? { done: 0, failed: 0 }
+      byMac.set(mac, tally)
       const res = await postJSON(`/api/boards/${id}/archive`, { expected_version: revision })
-      if (res === null) failed += 1 // network failure — postJSON already signaled it
-      else if (res.ok) {
+      if (res === null) {
+        failed += 1 // network failure — postJSON already signaled it
+        tally.failed += 1
+      } else if (res.ok) {
         done += 1
+        tally.done += 1
         handArchived.add(id)
         sessionActiveBoards.delete(id) // after the request, never before: it must not linger as "completed — archived"
 
       } else changed += 1
     }
-    plansNotice = { lens, text: archiveReport(armed.length, done, changed, kept, failed) }
+    plansNotice = { lens, text: archiveReport(armed.length, done, changed, kept, failed, byMac) }
     await reloadAndPaint() // #38 — the human's own click gets its frame
   } finally {
     stalledArchiving = null
@@ -11071,12 +11372,17 @@ function initPlansHold() {
   panel?.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) hold(event) }, true)
 }
 
-function archiveReport(n, done, changed, kept, failed) {
+// `byMac` (#787, All): each Mac's archived and failed counts; over more than one Mac, failures say their Mac.
+function archiveReport(n, done, changed, kept, failed, byMac = null) {
   if (done === n) return `Archived ${plansWord(n)}.`
   const parts = [`Archived ${done} of ${plansWord(n)}.`]
   if (changed) parts.push(changed === 1 ? '1 had changed since you looked and was left as it is.' : `${changed} had changed since you looked and were left as they are.`)
   if (kept) parts.push(kept === 1 ? '1 has text you have not sent and was kept.' : `${kept} have text you have not sent and were kept.`)
-  if (failed) parts.push(failed === 1 ? '1 was not sent; try again.' : `${failed} were not sent; try again.`)
+  if (failed && byMac && byMac.size > 1) {
+    for (const [mac, tally] of byMac) {
+      if (tally.failed) parts.push(`${tally.failed} on ${allView.label(mac) ?? 'the other Mac'} could not be archived.`)
+    }
+  } else if (failed) parts.push(failed === 1 ? '1 was not sent; try again.' : `${failed} were not sent; try again.`)
   return parts.join(' ')
 }
 
@@ -11101,10 +11407,14 @@ function planBarHtml({ runs, segments }, label) {
 // A plan is one line (its summary) and, below it, one of three forms (planForm):
 // closed, brief (only the steps in hand) or full (the meta line, chips, every
 // step and the actions). Its steps are built in every form.
+// #787: two plans of one title on two Macs say whose each is (renderBoards)
+let boardChips = new Map()
+
 function boardEl(b, archived = false, lingering = false, section = null) {
   const el = document.createElement('details')
   const p = progressLabel(b.progress)
-  el.className = `board${p.complete ? ' complete' : ''}${archived ? ' archived' : ''}${lingering ? ' lingering' : ''}`
+  const grey = macGrey(b)
+  el.className = `board${p.complete ? ' complete' : ''}${archived ? ' archived' : ''}${lingering ? ' lingering' : ''}${grey ? ' mac-stale' : ''}`
   el.dataset.cardId = b.id
   const kept = keptRowIds(b, archived)
   const form = planForm({ choice: planOpen.get(b.id), section, kept: kept.size > 0 })
@@ -11116,7 +11426,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other
@@ -11249,7 +11559,8 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const actions = document.createElement('div')
   actions.className = 'actions'
   actions.hidden = brief
-  actions.appendChild(btn('Plan flow', () => openMission(b)))
+  // #787: an opener, live on a greyed Mac's plan (GREY_KEEPS)
+  actions.appendChild(btn('Plan flow', () => openMission(b))).className = 'plan-flow-open'
   if (archived) {
     const unarchive = actions.appendChild(btn('Un-archive', async () => {
       const res = await postJSON(`/api/boards/${b.id}/unarchive`, { expected_version: b.revision })
@@ -11262,6 +11573,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
     actions.appendChild(archiveBtn(b))
   }
   el.appendChild(actions)
+  if (grey) greyControls(el, grey.reason)
   return el
 }
 
@@ -12463,6 +12775,13 @@ function sendReply(...args) {
   // #412 step 3 (§4.3): in the app's own window, a launch's approval is
   // answered by main, which signs the choice; anywhere else the route refuses it.
   const it = freshItem(args[0])
+  // #787: another Mac's approval is never sent from here, and nothing is sent to a Mac that can't be reached
+  // (Cmd+Enter, an option key and Send all come here): each says why, and the draft stays
+  const refusal = isLaunchAskItem(it) && macElsewhere(it) ? HUB_APPROVAL : macGrey(it)?.reason ?? null
+  if (refusal) {
+    showWriteError(it.id, refusal)
+    return Promise.resolve()
+  }
   if (isLaunchAskItem(it) && launchUi?.granted()) return withPendingResponse(() => approveLaunchAsk(it, args[1], args[3]))
   return withPendingResponse(() => submitItemReply(...args))
 }
@@ -12914,6 +13233,8 @@ function itemSetAsideEls(it, { surface = null, onResponse } = {}) {
 function answerEl(it, { surface = null } = {}) {
   // shared project: the asker's person alone may give an approval (the server's approval rule)
   if (othersApproval(people(), it)) return othersApprovalEl(it, textContext(it))
+  // #787: another Mac drives this session, and only its app can sign the answer
+  if (isLaunchAskItem(it) && macElsewhere(it)) return hubApprovalEl(it)
   const wrap = document.createElement('div')
   wrap.className = `options${surface && comparing(it.id) ? ' comparing' : ''}`
   setHintOwner(wrap, it)

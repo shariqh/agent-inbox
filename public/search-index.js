@@ -71,8 +71,17 @@ function boardFields(board) {
   return fields
 }
 
-function fieldsFor(entity) {
-  return Array.isArray(entity.rows) ? boardFields(entity) : itemFields(entity)
+// #787 All view: the Mac that holds the record, by its label, is searchable only while All is on (the
+// page passes `macLabel` then). Outside All no record has the field, so "mac" or "this" matches nothing new.
+function fieldsFor(entity, macLabel = null) {
+  const fields = Array.isArray(entity.rows) ? boardFields(entity) : itemFields(entity)
+  if (macLabel) addField(fields, 'mac', 'Mac', macLabel(entity))
+  return fields
+}
+
+function haystackOf(entity, macLabel) {
+  const label = macLabel ? cleanText(macLabel(entity)).toLowerCase() : ''
+  return label ? `${haystackFor(entity)} ${label}` : haystackFor(entity)
 }
 
 function rankedMatches(values, query, searchFn) {
@@ -81,8 +90,8 @@ function rankedMatches(values, query, searchFn) {
   ))
 }
 
-function rankedEntities(entities, query, searchFn) {
-  return rankedMatches(entities.map(haystackFor), query, searchFn)
+function rankedEntities(entities, query, searchFn, macLabel) {
+  return rankedMatches(entities.map((entity) => haystackOf(entity, macLabel)), query, searchFn)
     .map((match) => entities[match.index])
     .filter(Boolean)
 }
@@ -178,8 +187,8 @@ function resultContext(entity) {
   return [entity.project, entity.stream, entity.agent].map(cleanText).filter(Boolean).join(' · ')
 }
 
-function buildResult(entity, section, query, searchFn) {
-  const fields = fieldsFor(entity)
+function buildResult(entity, section, query, searchFn, macLabel) {
+  const fields = fieldsFor(entity, macLabel)
   const title = cleanText(entity.title)
   const titleField = fields.find((field) => field.key === 'title')
   const terms = matchTerms(query)
@@ -238,7 +247,7 @@ function buildResult(entity, section, query, searchFn) {
   }
 }
 
-export function buildSearchResults(data, query, searchFn, limit = 20) {
+export function buildSearchResults(data, query, searchFn, limit = 20, { macLabel = null } = {}) {
   const needle = (query ?? '').trim()
   if (!needle || !data) return []
   searchFn = createBoundedMatcher(searchFn)
@@ -254,10 +263,10 @@ export function buildSearchResults(data, query, searchFn, limit = 20) {
   const results = []
 
   for (const section of sections) {
-    for (const entity of rankedEntities(section.entities, needle, searchFn)) {
+    for (const entity of rankedEntities(section.entities, needle, searchFn, macLabel)) {
       if (!entity || seen.has(entity.id)) continue
       seen.add(entity.id)
-      results.push(buildResult(entity, section, needle, searchFn))
+      results.push(buildResult(entity, section, needle, searchFn, macLabel))
       if (results.length >= limit) return results
     }
   }

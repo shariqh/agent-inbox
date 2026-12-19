@@ -450,3 +450,26 @@ describe('buildSearchResults', () => {
     expect(buildSearchResults(orderedData, 'release canary', fuzzy)).toEqual([])
   })
 })
+
+describe('the Mac field (#787 All view)', () => {
+  const macData = {
+    g: { needsYou: [{ project: 'garden', items: [
+      { id: 'ab12cd34_s1', title: 'Order the new drip line', project: 'garden', agent: 'claude', mac: 'ab12cd34' },
+      { id: 'l1', title: 'Pick a tomato variety', project: 'garden', agent: 'claude' },
+    ] }] },
+    boards: [{ id: 'ab12cd34_b1', title: 'Spring planting', project: 'garden', agent: 'copilot', rows: [] }],
+  }
+  const macLabel = (record: { id: string }) => (record.id.startsWith('ab12cd34_') ? 'studio' : 'This Mac')
+
+  it('finds studio\'s records by typing studio, and This Mac\'s by its label, only with macLabel', () => {
+    const found = (query: string) => buildSearchResults(macData, query, fuzzy, 20, { macLabel }).map((result) => result.targetId)
+    expect(found('studio')).toEqual(['ab12cd34_s1', 'ab12cd34_b1'])
+    expect(found('this mac')).toEqual(['l1'])
+    const [hit] = buildSearchResults(macData, 'studio', fuzzy, 20, { macLabel })
+    expect(hit!.match?.label).toBe('Mac')
+  })
+
+  it('This Mac\'s Find does not match mac or this', () => {
+    for (const query of ['studio', 'mac', 'this']) expect(buildSearchResults(macData, query, fuzzy)).toEqual([])
+  })
+})

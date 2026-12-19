@@ -274,13 +274,15 @@ export function totalFigure({ mode, timeline, byProject, include }) {
 
 const tokenTotal = (figure) => formatTokens(figure.in + figure.out)
 
-export function sumText(figure) {
+// `mac` (#787, All): the Mac whose tokens the figure counts, named before them
+export function sumText(figure, { mac = null } = {}) {
   const head = ' of agent time'
+  const on = mac ? ` · ${mac}:` : ' ·'
   switch (figure?.kind) {
-    case 'tokens': return `${head} · ${tokenTotal(figure)} tokens`
-    case 'counting': return `${head} · calculating…`
-    case 'uncounted': return `${head} · not counted`
-    case 'none': return `${head} · no tokens counted`
+    case 'tokens': return `${head}${on} ${tokenTotal(figure)} tokens`
+    case 'counting': return `${head}${on} calculating…`
+    case 'uncounted': return `${head}${on} not counted`
+    case 'none': return `${head}${on} no tokens counted`
     default: return head
   }
 }

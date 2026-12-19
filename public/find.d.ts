@@ -64,4 +64,6 @@ export function buildFindRows(data: any, options?: {
   /** #701: the reader a plan's bar reads for, and the page's name for a person (null: the owner) */
   viewer?: Viewer
   nameOf?: ((person: string | null) => string) | null
+  /** #787 All view: the Mac each record is searched by, while All is on only */
+  macLabel?: ((record: any) => string | null) | null
 }): { rows: FindRow[]; cut: number }

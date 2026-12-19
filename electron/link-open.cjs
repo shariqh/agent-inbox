@@ -464,10 +464,13 @@ function linkRequest(value) {
     return { kind: 'web', url: value.url }
   }
   if (value.kind === 'file' && typeof value.path === 'string' && typeof value.reveal === 'boolean') {
-    const keys = keysOf(value)
-    if (keys === 'kind,path,reveal') return { kind: 'file', path: value.path, reveal: value.reveal }
+    // #787: the Mac the link's record is on, when the page names one (the All view): a string, checked below
+    if (value.mac !== undefined && typeof value.mac !== 'string') return null
+    const mac = value.mac === undefined ? {} : { mac: value.mac }
+    const keys = Object.keys(value).filter((key) => key !== 'mac').sort().join(',')
+    if (keys === 'kind,path,reveal') return { kind: 'file', path: value.path, reveal: value.reveal, ...mac }
     if (keys === 'kind,path,reveal,root' && typeof value.root === 'string') {
-      return { kind: 'file', path: value.path, root: value.root, reveal: value.reveal }
+      return { kind: 'file', path: value.path, root: value.root, reveal: value.reveal, ...mac }
     }
   }
   return null
@@ -482,6 +485,9 @@ function linkRequest(value) {
 async function openLinkRequest(raw, { shell, homeDir, fsp, execFileImpl, filesPermitted = false, rules = null, platform = process.platform, spawnImpl = null } = {}) {
   const request = linkRequest(raw)
   if (!request) return { ok: false, reason: 'invalid' }
+  // #787: a path on another Mac's record names nothing on this Mac: refused unread, before any other check.
+  // Only as good as the page naming the record's Mac: a request without one is handled as before.
+  if (request.kind === 'file' && request.mac !== undefined && request.mac !== 'this') return { ok: false, reason: 'unavailable' }
   if (request.kind === 'file' && filesPermitted !== true) return { ok: false, reason: 'unowned' }
   try {
     if (request.kind === 'web') {

@@ -109,7 +109,11 @@ export function fileLinkHtml(
   hub?: ((path: string) => { attrs: string; title: string } | null) | null,
   /** the link of the file's copy in the shared location, or null; with one, "Open the shared copy" follows the link */
   shared?: ((link: { path: string; root: string | null }) => string | null) | null,
+  /** #787 — the Mac the link's record is on, named to main with the request: `'this'` or a hub's 8-hex id */
+  mac?: string | null,
 ): string
+/** #787 — a path in another Mac's record, drawn as text: `label (on <that Mac>)` */
+export function fileElsewhereHtml(label: unknown, on: string): string
 /** issue #324 — the full path a repo-relative path names inside its folder */
 export function repoFilePath(root: string, path: string): string
 
@@ -137,6 +141,8 @@ export function linkStripHtml(
     key?: string; open?: boolean; actions?: { reveal: string } | null; copyFiles?: boolean
     hubFiles?: ((link: StripLink, parts: { chip: (attrs?: string, title?: string | null, extraClass?: string) => string; copy: string }) => string | null) | null
     shared?: ((link: StripLink) => string | null) | null
+    /** #787 — the Mac the strip's record is on, named on each file chip; `fileOn`: another Mac's label, and file chips are text */
+    mac?: string | null; fileOn?: string | null
   },
 ): string
 /** issue #588 — the repository and folder an entity's bare #N and repo-relative paths are read against */

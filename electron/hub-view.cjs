@@ -43,6 +43,16 @@ const ZOOM_MAX = 8.5
 const HUB_PARTITION = /^hub-[0-9a-f]{8}$/
 // #617 PR 4a: the one kind of place a notification click may land on in the hub's page, an item link
 const LAND_HASH = /^#item\/[A-Za-z0-9%._~-]{1,200}$/
+
+/**
+ * #787: where a hub notification click lands in the All view: the same item link on the local
+ * page, its id prefixed with the hub's 8-hex id as the merged lists prefix it. Null for anything
+ * that is not one item link, or a `hubId` that is not a hub id.
+ */
+function allLandHash(hubId, hash) {
+  if (typeof hubId !== 'string' || !HUB_ID.test(hubId) || typeof hash !== 'string' || !LAND_HASH.test(hash)) return null
+  return `#item/${hubId}_${hash.slice('#item/'.length)}`
+}
 const CLIPBOARD_WRITE = 'clipboard-sanitized-write'
 // Chromium's code for a navigation that was cancelled, a prevented one included: not a failure
 const ERR_ABORTED = -3
@@ -1495,6 +1505,7 @@ module.exports = {
   HUB_STRIP_HEIGHT,
   INPUT_WINDOW_MS,
   RESTORE_WINDOW_MS,
+  allLandHash,
   insetFor,
   allowNavigation,
   allowPermission,

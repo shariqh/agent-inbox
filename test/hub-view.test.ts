@@ -21,7 +21,7 @@ import { cliExists, fakeTailscale } from './remote-entry-fixtures.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const {
-  CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
+  CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allLandHash, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
   openSettings, partitionFor, registerHubIpc, sendHeaders, trustedDeskSender, watchOnline, windowTitle,
 } = hubViewModule
 const { createRemoteConnect } = remoteConnect
@@ -912,6 +912,32 @@ describe('createHubView: the All view', () => {
       }
     }
     expect(showAll).not.toHaveBeenCalled()
+  })
+})
+
+// #787: a hub notification clicked in the All view opens its card in the merged page, where the
+// hub's ids carry its 8-hex id in front
+describe('allLandHash', () => {
+  it('prefixes one item link with the hub id, and refuses anything else', () => {
+    for (const [hubId, hash, expected] of [
+      ['ab12cd34', '#item/abc', '#item/ab12cd34_abc'],
+      ['ab12cd34', '#item/a%20b.c_d~e-f', '#item/ab12cd34_a%20b.c_d~e-f'],
+      ['ab12cd34', `#item/${'x'.repeat(200)}`, `#item/ab12cd34_${'x'.repeat(200)}`],
+      ['ab12cd34', `#item/${'x'.repeat(201)}`, null],
+      ['ab12cd34', '#plans', null],
+      ['ab12cd34', '#item/', null],
+      ['ab12cd34', '#item/a b', null],
+      ['ab12cd34', '#item/a/b', null],
+      ['ab12cd34', 'item/abc', null],
+      ['ab12cd34', null, null],
+      ['AB12CD34', '#item/abc', null],
+      ['ab12cd3', '#item/abc', null],
+      ['ab12cd345', '#item/abc', null],
+      ['this', '#item/abc', null],
+      [null, '#item/abc', null],
+    ] as const) {
+      expect(allLandHash(hubId as never, hash as never), `${hubId} ${String(hash).slice(0, 20)}`).toBe(expected)
+    }
   })
 })
 

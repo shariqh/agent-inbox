@@ -897,6 +897,36 @@ describe('electron/main.cjs: the All view, run', () => {
     expect(run.log.filter(([name]) => name === 'setShown')).toEqual([['setShown', HUB8, 'all'], ['setShown', HUB8, false]])
   })
 
+  it('a studio notification click in All lands in the merged page', () => {
+    const run = allMain(null)
+    run.state.mode = 'all'
+    run.log.length = 0
+    run.captured.hubWatch!.show('#item/abc')
+    expect(run.log).toEqual([['window.show'], ['executeJavaScript', `location.hash = "#item/${HUB8}_abc"`]])
+    // a click with no card, or a hash that is not one card, only brings the window forward
+    run.log.length = 0
+    run.captured.hubWatch!.show(null)
+    run.captured.hubWatch!.show('#plans')
+    expect(run.log).toEqual([['window.show'], ['window.show']])
+    // the lost-hub notice too: the hub's records are on the page already, greyed
+    run.log.length = 0
+    run.captured.lostHub!.show(HUB8)
+    expect(run.log).toEqual([['window.show']])
+  })
+
+  it('in the hub view it shows the hub as before', () => {
+    for (const mode of ['hub', 'this'] as const) {
+      const run = allMain(null)
+      run.state.mode = mode
+      run.log.length = 0
+      run.captured.hubWatch!.show('#item/abc')
+      expect(run.log, mode).toEqual([['show', HUB8], ['window.show'], ['land', HUB8, '#item/abc']])
+      run.log.length = 0
+      run.captured.lostHub!.show(HUB8)
+      expect(run.log, mode).toEqual([['window.show'], ['show', HUB8]])
+    }
+  })
+
   it('restores All at start, and the hub as before', async () => {
     for (const [shown, expected] of [['all', [['restore', HUB8, 'all']]], [true, [['restore', HUB8, true]]], [false, []], ['both', []]] as const) {
       const run = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown, guest: false })
@@ -968,7 +998,7 @@ describe('electron/main.cjs wires the hub view (source)', () => {
 
   it('requires the two modules by destructuring, so the dead-module guard sees them', () => {
     expect(main).toContain("const { createRemoteConnect } = require('./remote-connect.cjs')")
-    expect(main).toContain("const { CONNECT_CHANNELS, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')")
+    expect(main).toContain("const { CONNECT_CHANNELS, allLandHash, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')")
   })
 
   // #635: quitting with the hub's Inbox on top and opening the app again showed This Mac
@@ -1087,9 +1117,10 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     // the reminder, the new asks and the answer that was not applied, in the watch; one more in the lost-hub notice
     expect(watchClicks.filter((line) => line.startsWith('open('))).toHaveLength(3)
     expect(watchClicks.filter((line) => !line.startsWith('open('))).toEqual(['() => {'])
-    // the hub's: its view first, then the window, then the landing inside that view only
+    // the hub's: its view first, then the window, then the landing inside that view only; #787: in the
+    // All view, the window and then the merged page's prefixed item link (run in 'the All view, run')
     const hub = main.slice(main.indexOf('function syncHubAttention(win, connection)'), main.indexOf('\n}\n', main.indexOf('function syncHubAttention(win, connection)')))
-    expect(hub).toMatch(/show: \(hash\) => \{\s*hubView\?\.show\(id\)\s*bringWindowForward\(win\)\s*if \(hash\) hubView\?\.land\(id, hash\)\s*\}/)
+    expect(hub).toMatch(/show: \(hash\) => \{\s*\/\/[^\n]*\n\s*if \(hubView\?\.mode\(\) === 'all'\) \{\s*bringWindowForward\(win\)\s*const landing = hash \? allLandHash\(id, hash\) : null\s*if \(landing !== null\) win\.webContents\.executeJavaScript\(`location\.hash = \$\{JSON\.stringify\(landing\)\}`\)[^]*?return\s*\}\s*hubView\?\.show\(id\)\s*bringWindowForward\(win\)\s*if \(hash\) hubView\?\.land\(id, hash\)\s*\}/)
     // the update notifications open Settings → Updates through openUpdatesWindow (#637: and the hub's
     // notice that a paired Mac started an update)
     expect(main.match(/note\.on\('click', \(\) => \{\n\s*if \(updateWindow\) openUpdatesWindow\(updateWindow\)/g)).toHaveLength(3)

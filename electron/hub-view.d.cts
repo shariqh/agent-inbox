@@ -15,6 +15,8 @@ export const RESTORE_WINDOW_MS: 60000
 export const HUB_STRIP_HEIGHT: 36
 /** The view's top inset in window pixels: HUB_STRIP_HEIGHT times the local page's zoom factor, rounded (1 for a bad factor). */
 export function insetFor(zoom: unknown): number
+/** #787: `#item/<hubId>_<rest>` for one item link `#item/<rest>` and an 8-hex hub id, else null: where a hub notification lands in the All view. */
+export function allLandHash(hubId: unknown, hash: unknown): string | null
 export interface ZoomMenuItem { label: string; accelerator: string; click: () => void }
 /** Actual Size, Zoom In and Zoom Out for the focused contents, each then calling `after`. */
 export function zoomMenuItems(input: {

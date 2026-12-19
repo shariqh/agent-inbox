@@ -17,12 +17,16 @@ import { createSharedLocation } from './shared-location.js'
 import { startSharedUploader } from './shared-uploader.js'
 import { sharedSetup, takeHandOver } from './shared-vault.js'
 import { makeOpencodeSessionReader } from './opencode-sessions.js'
+import { exitWithParent } from './exit-with-parent.js'
 
 const port = Number(process.env.AGENT_INBOX_PORT ?? 4319)
 const db = openDb()
 const mesh = meshAgents({ dir: meshDir() })
 // read once, now: the desktop app sets it only while it imports this module in-process
 const ownerToken = process.env.AGENT_INBOX_OWNER_TOKEN
+// #786: a token with no Electron here means the desktop app spawned this process (electron/main.cjs spawnViewer);
+// it ends with the app, so a killed app leaves no viewer running. In-process under Electron, the app is this process.
+if (ownerToken && !process.versions.electron) exitWithParent()
 // The shared location (src/shared-location.ts): main hands the in-process viewer a vault and the gate
 // secret as it hands it the owner token; a spawned or reused viewer has neither, and the feature is off
 // there. The app's public Google client ID is read from release/google-client.json, and only a packaged

@@ -112,7 +112,6 @@ describe('counts in All equal the Dock badge', () => {
     // listed in Needs you without a peek: garden is open on studio
     expect(rowTitles()).toEqual(expect.arrayContaining(['Bake on Sunday?', 'Plant the tulips?', 'Prune the pear trees?']))
     expect(rowTitles()).not.toContain('Water the beds?')
-    // Find, with a query, lists it
     press(document.querySelector('.tab[data-tab="find"]'))
     await settle()
     const field = document.getElementById('findQuery') as HTMLInputElement

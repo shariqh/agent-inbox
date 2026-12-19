@@ -1,0 +1,306 @@
+// #787 All view, PR 2: the viewer's copy of the hub's lists, which never makes a read wait once it holds one.
+import { describe, expect, it } from 'vitest'
+import type { AllChannelHolder } from '../electron/all-channel.cjs'
+import { ALL_CHANNEL_KEY, takeAllChannel } from '../src/all-channel.js'
+import type { AllChannel, AllMac, ReadResult } from '../src/all-channel.js'
+import { createHubCache, recordsOf } from '../src/all-cache.js'
+
+const HUB = 'ab12cd34'
+const ITEMS = 'GET /api/items'
+const BOARDS = 'GET /api/boards'
+const TAGS = 'GET /api/boards/tags'
+const PLANS = 'GET /api/boards/plans'
+const T = Date.UTC(2026, 11, 19, 9, 42)
+const any = () => true
+
+// main's holder and the viewer's type are one shape
+const fromMain: AllChannel = null as unknown as AllChannelHolder
+const toMain: AllChannelHolder = null as unknown as AllChannel
+void fromMain
+void toMain
+
+type Request = Parameters<AllChannel['read']>[0]
+
+/** A channel whose reads wait until the test answers them, and a clock the test moves. */
+function rig(state: AllMac['state'] = 'online') {
+  const mac: AllMac = { id: HUB, label: 'studio', state, since: null, version: '3.11.1', clock_offset_ms: 0 }
+  const reads: Array<{ request: Request; answer(result: ReadResult): void }> = []
+  let onRead: ((request: Request) => void) | null = null
+  const channel: AllChannel = {
+    read: (request) => new Promise((resolve) => {
+      reads.push({ request, answer: resolve })
+      onRead?.(request)
+    }),
+    act: async () => ({ ok: false, reason: 'route' }),
+    status: () => ({ available: true, reason: null, macs: [{ ...mac }] }),
+  }
+  const clock = { now: T }
+  const cache = createHubCache({ channel, now: () => clock.now })
+  const ok = (body: unknown, etag: string | null = null, boot = 'boot-1'): ReadResult => ({ ok: true, status: 200, etag, boot, body })
+  const notModified = (etag: string, boot = 'boot-1'): ReadResult => ({ ok: true, status: 304, etag, boot, body: null })
+  return { mac, reads, clock, cache, ok, notModified, set onRead(fn: ((request: Request) => void) | null) { onRead = fn } }
+}
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
+const settled = async <T>(promise: Promise<T>): Promise<boolean> => {
+  let done = false
+  void promise.then(() => { done = true })
+  await flush()
+  return done
+}
+
+/** The cache holds `body` for the route: its first read is answered. */
+async function hold(r: ReturnType<typeof rig>, route: string, body: unknown, etag: string | null = null, boot = 'boot-1') {
+  const pending = r.cache.half(HUB, route, {}, any)
+  await flush()
+  r.reads.at(-1)!.answer(r.ok(body, etag, boot))
+  return pending
+}
+
+describe('which records a Mac\'s state keeps (recordsOf)', () => {
+  it('reads each state word', () => {
+    const mac = (state: AllMac['state'], since: string | null = null): AllMac => ({ id: HUB, label: 'studio', state, since, version: null, clock_offset_ms: null })
+    expect(recordsOf(mac('online'), T)).toBe('live')
+    expect(recordsOf(mac('checking'), T)).toBe('stale')
+    expect(recordsOf(mac('offline', new Date(T).toISOString()), T + 599_999)).toBe('stale')
+    expect(recordsOf(mac('offline', new Date(T).toISOString()), T + 600_000)).toBe('gone')
+    expect(recordsOf(mac('offline'), T)).toBe('gone')
+    expect(recordsOf(mac('refused'), T)).toBe('gone')
+    expect(recordsOf(mac('needs_update'), T)).toBe('gone')
+  })
+})
+
+describe('the hub half cache', () => {
+  it('waits for the first read only', async () => {
+    const r = rig()
+    const first = r.cache.half(HUB, ITEMS, {}, any)
+    expect(await settled(first)).toBe(false)
+    expect(r.reads).toHaveLength(1)
+    r.reads[0]!.answer(r.ok({ n: 1 }))
+    expect(await first).toEqual({ state: 'live', body: { n: 1 }, tag: null })
+    const second = await r.cache.half(HUB, ITEMS, {}, any)
+    expect(second.body).toEqual({ n: 1 })
+    expect(r.reads).toHaveLength(2)
+  })
+
+  it('runs one refresh per key at a time', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    for (let n = 0; n < 5; n += 1) await r.cache.half(HUB, ITEMS, {}, any)
+    expect(r.reads).toHaveLength(2)
+    r.reads[1]!.answer(r.ok({ n: 2 }))
+    await flush()
+    expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
+    expect(r.reads).toHaveLength(3)
+    // another route is another key
+    void r.cache.half(HUB, BOARDS, {}, any)
+    await flush()
+    expect(r.reads).toHaveLength(4)
+  })
+
+  it('sends the held ETag and keeps the body on a 304', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 }, '"items-1"')
+    await r.cache.half(HUB, ITEMS, {}, any)
+    expect(r.reads[1]!.request).toEqual({ route: ITEMS, query: {}, ifNoneMatch: '"items-1"' })
+    r.reads[1]!.answer(r.notModified('"items-1"'))
+    await flush()
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'live', body: { n: 1 }, tag: '"items-1"' })
+  })
+
+  it('drops every entry of a Mac whose boot changed', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    await hold(r, BOARDS, [])
+    await r.cache.half(HUB, ITEMS, {}, any)
+    r.reads.at(-1)!.answer(r.ok({ n: 2 }, null, 'boot-2'))
+    await flush()
+    // the restarted hub's boards were never read: the next read waits for them
+    const reads = r.reads.length
+    const boards = r.cache.half(HUB, BOARDS, {}, any)
+    expect(await settled(boards)).toBe(false)
+    expect(r.reads).toHaveLength(reads + 1)
+    r.reads.at(-1)!.answer(r.ok([{ fresh: true }], null, 'boot-2'))
+    expect((await boards).body).toEqual([{ fresh: true }])
+  })
+
+  it('keeps no read sent before the restart and answered after it', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    await hold(r, BOARDS, [{ old: true }])
+    await r.cache.half(HUB, ITEMS, {}, any)
+    const items = r.reads.at(-1)!
+    await r.cache.half(HUB, BOARDS, {}, any)
+    const boards = r.reads.at(-1)!
+    items.answer(r.ok({ n: 2 }, null, 'boot-2'))
+    await flush()
+    boards.answer(r.ok([{ old: 'still' }], null, 'boot-1'))
+    await flush()
+    expect(await settled(r.cache.half(HUB, BOARDS, {}, any))).toBe(false)
+    expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
+  })
+
+  it('keeps a 304 that names a new boot, and drops the rest', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 }, '"items-1"')
+    await hold(r, BOARDS, [])
+    await r.cache.half(HUB, ITEMS, {}, any)
+    r.reads.at(-1)!.answer(r.notModified('"items-1"', 'boot-2'))
+    await flush()
+    expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 1 })
+    expect(await settled(r.cache.half(HUB, BOARDS, {}, any))).toBe(false)
+  })
+
+  it('drops a body that fails validation, for that route only', async () => {
+    const r = rig()
+    const valid = (body: unknown) => (body as { n?: unknown }).n !== undefined
+    const first = r.cache.half(HUB, ITEMS, {}, valid)
+    await flush()
+    r.reads[0]!.answer(r.ok({ n: 1 }))
+    await first
+    await hold(r, BOARDS, [])
+    await r.cache.half(HUB, ITEMS, {}, valid)
+    r.reads.at(-1)!.answer(r.ok({ wrong: true }))
+    await flush()
+    const again = r.cache.half(HUB, ITEMS, {}, valid)
+    await flush()
+    r.reads.at(-1)!.answer(r.ok({ wrong: true }))
+    expect(await again).toEqual({ state: 'missing', body: null, tag: null })
+    expect(await settled(r.cache.half(HUB, BOARDS, {}, any))).toBe(true)
+    expect((await r.cache.half(HUB, BOARDS, {}, any)).body).toEqual([])
+  })
+
+  it('serves stale while offline, then missing after 10 minutes', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    const reads = r.reads.length
+    r.mac.state = 'offline'
+    r.mac.since = new Date(T).toISOString()
+    r.clock.now = T + 599_999
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'stale', body: { n: 1 }, tag: null })
+    expect(r.reads).toHaveLength(reads)
+    r.clock.now = T + 600_000
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'missing', body: null, tag: null })
+    // the copy is gone: back online, the next read waits for the hub
+    r.mac.state = 'online'
+    r.mac.since = null
+    expect(await settled(r.cache.half(HUB, ITEMS, {}, any))).toBe(false)
+  })
+
+  it('answers missing at once when offline and never online this run', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    const reads = r.reads.length
+    r.mac.state = 'offline'
+    r.mac.since = null
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'missing', body: null, tag: null })
+    expect(await r.cache.half(HUB, BOARDS, {}, any)).toEqual({ state: 'missing', body: null, tag: null })
+    expect(r.reads).toHaveLength(reads)
+  })
+
+  it('serves stale without a timer while checking, and keeps refreshing', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    r.mac.state = 'checking'
+    const reads = r.reads.length
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'stale', body: { n: 1 }, tag: null })
+    expect(r.reads).toHaveLength(reads + 1)
+    r.clock.now = T + 3_600_000
+    r.mac.state = 'online'
+    r.reads.at(-1)!.answer(r.ok({ n: 2 }))
+    await flush()
+    expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'live', body: { n: 2 }, tag: null })
+  })
+
+  it('answers missing at once when refused or needs_update', async () => {
+    for (const state of ['refused', 'needs_update'] as const) {
+      const r = rig()
+      await hold(r, ITEMS, { n: 1 })
+      const reads = r.reads.length
+      r.mac.state = state
+      expect(await r.cache.half(HUB, ITEMS, {}, any)).toEqual({ state: 'missing', body: null, tag: null })
+      expect(r.reads).toHaveLength(reads)
+    }
+  })
+
+  it('never waits after dirty', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    r.cache.dirty(HUB)
+    const answer = r.cache.half(HUB, ITEMS, {}, any)
+    expect(await settled(answer)).toBe(true)
+    expect((await answer).body).toEqual({ n: 1 })
+    expect(r.reads).toHaveLength(2)
+    // written to while that refresh runs: one more read follows it, and no more
+    r.cache.dirty(HUB)
+    await r.cache.half(HUB, ITEMS, {}, any)
+    expect(r.reads).toHaveLength(2)
+    r.reads[1]!.answer(r.ok({ n: 1 }))
+    await flush()
+    expect(r.reads).toHaveLength(3)
+    r.reads[2]!.answer(r.ok({ n: 2 }))
+    await flush()
+    expect(r.reads).toHaveLength(3)
+    expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
+  })
+
+  it('answers held plans at once and reads the rest in the background', async () => {
+    const r = rig()
+    const a1 = { id: 'A', v: 1 }
+    const a2 = { id: 'A', v: 2 }
+    const b = { id: 'B', v: 1 }
+    const first = r.cache.plans(HUB, PLANS, ['A'], any)
+    await flush()
+    r.reads.at(-1)!.answer(r.ok({ plans: [{ tag: 't1', plan: a1 }] }))
+    expect(await first).toEqual({ state: 'live', plans: [{ tag: 't1', plan: a1 }] })
+    await hold(r, TAGS, { plans: [{ id: 'A', tag: 't2' }, { id: 'B', tag: 'tb' }] })
+    const reads = r.reads.length
+    const answer = r.cache.plans(HUB, PLANS, ['A', 'B'], any)
+    expect(await settled(answer)).toBe(true)
+    expect(await answer).toEqual({ state: 'live', plans: [{ tag: 't1', plan: a1 }] })
+    expect(r.reads).toHaveLength(reads + 1)
+    expect(r.reads.at(-1)!.request).toEqual({ route: PLANS, query: { ids: 'A,B' } })
+    r.reads.at(-1)!.answer(r.ok({ plans: [{ tag: 't2', plan: a2 }, { tag: 'tb', plan: b }] }))
+    await flush()
+    expect(await r.cache.plans(HUB, PLANS, ['A', 'B'], any)).toEqual({ state: 'live', plans: [{ tag: 't2', plan: a2 }, { tag: 'tb', plan: b }] })
+  })
+
+  it('reads plans in chunks of 10, one read at a time', async () => {
+    const r = rig()
+    const ids = Array.from({ length: 12 }, (_, n) => `P${n}`)
+    const first = r.cache.plans(HUB, PLANS, ids, any)
+    await flush()
+    expect(r.reads).toHaveLength(1)
+    expect(r.reads[0]!.request.query).toEqual({ ids: ids.slice(0, 10).join(',') })
+    r.reads[0]!.answer(r.ok({ plans: ids.slice(0, 10).map((id) => ({ tag: 't', plan: { id } })) }))
+    await flush()
+    expect(r.reads).toHaveLength(2)
+    expect(r.reads[1]!.request.query).toEqual({ ids: 'P10,P11' })
+    expect((await first).plans).toHaveLength(10)
+  })
+
+  it('waits for plans only on the Mac\'s first plans read', async () => {
+    const r = rig()
+    const first = r.cache.plans(HUB, PLANS, ['A'], any)
+    expect(await settled(first)).toBe(false)
+    r.reads.at(-1)!.answer(r.ok({ plans: [{ tag: 't1', plan: { id: 'A' } }] }))
+    await first
+    const second = r.cache.plans(HUB, PLANS, ['A', 'B'], any)
+    expect(await settled(second)).toBe(true)
+    expect((await second).plans.map((entry) => (entry.plan as { id: string }).id)).toEqual(['A'])
+  })
+
+  it('takeAllChannel takes the hand-over once', () => {
+    const slot = globalThis as Record<symbol, unknown>
+    const key = Symbol.for(ALL_CHANNEL_KEY)
+    const holder = Object.freeze({ read: async () => ({ ok: false, reason: 'route' }), act: async () => ({ ok: false, reason: 'route' }), status: () => ({ available: false, reason: 'not_ready', macs: [] }) })
+    slot[key] = holder
+    expect(takeAllChannel()).toBe(holder)
+    expect(takeAllChannel()).toBeNull()
+    expect(key in slot).toBe(false)
+    slot[key] = { act: holder.act, status: holder.status }
+    expect(takeAllChannel()).toBeNull()
+    expect(key in slot).toBe(false)
+    expect(ALL_CHANNEL_KEY).toBe('agent-inbox.all-channel')
+  })
+})

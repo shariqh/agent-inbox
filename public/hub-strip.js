@@ -239,7 +239,6 @@ export function installHubStrip({
     setStatus(next)
   }
 
-  // the page read All's status on its own round: the strip follows it
   function setStatus(next) {
     if (next === null || typeof next !== 'object' || !Array.isArray(next.macs)) return
     status = next
@@ -303,5 +302,13 @@ export function installHubStrip({
     if (typeof api.onChange === 'function') api.onChange(() => { void refresh() })
     await refresh()
   })()
-  return { refresh, stop, status: setStatus }
+  return {
+    refresh,
+    stop,
+    /** The page read All's status on its own round: newer than any read of the strip's still in flight. */
+    status(next) {
+      statusReads += 1
+      setStatus(next)
+    },
+  }
 }

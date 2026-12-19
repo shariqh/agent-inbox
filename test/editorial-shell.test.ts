@@ -87,7 +87,7 @@ describe('the editorial desk shell', () => {
     expect(desktop).not.toMatch(/\.nrow-card-compose\s*\{[^}]*overflow/s)
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
     const phone = compact.slice(compact.indexOf('@container needs-queue (max-width: 440px)'))
-    expect(phone).toMatch(/#needsYouList \.nrow-card\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0[^}]*height:\s*100dvh[^}]*overflow:\s*hidden/s)
+    expect(phone).toMatch(/#needsYouList \.nrow-card\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0;[^}]*top:\s*var\(--hub-strip-h, 0px\);[^}]*height:\s*calc\(100dvh - var\(--hub-strip-h, 0px\)\)[^}]*overflow:\s*hidden/s)
     expect(phone).toMatch(/\.nrow-card-head\s*\{[^}]*position:\s*static[^}]*max-height:\s*40%[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
     expect(phone).toMatch(/\.nrow-card-scroll\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)
     expect(phone).toMatch(/\.nrow-card-compose\s*\{[^}]*max-height:\s*min\(42dvh,\s*320px\)[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/s)

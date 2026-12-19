@@ -3406,9 +3406,10 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     #needsYouList .nrow-card {
       position: fixed;
       inset: 0;
+      top: var(--hub-strip-h, 0px);
       z-index: 80;
       width: 100vw;
-      height: 100dvh;
+      height: calc(100dvh - var(--hub-strip-h, 0px));
       display: flex;
       margin: 0;
       overflow: hidden;

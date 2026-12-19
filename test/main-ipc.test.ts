@@ -828,11 +828,17 @@ describe('electron/main.cjs: the All view, run', () => {
     const log: unknown[][] = []
     const captured: { view?: Record<string, (...args: never[]) => unknown>; hubWatch?: { show: (hash: string | null) => void }; lostHub?: { show: (id: string) => void } } = {}
     const state = { mode: 'this' as 'this' | 'hub' | 'all' }
-    const connection = { mode: 'hub', id: HUB8, label: 'studio', state: 'online', reason: null, version: '3.11.1' }
+    let connection = { mode: 'hub', id: HUB8, label: 'studio', state: 'online', reason: null, version: '3.11.1' }
+    const listeners: Array<(next: unknown) => void> = []
+    // a stored-pairing read held open by a test, else the stored pairing at once
+    const pairing: { held: Promise<unknown> | null } = { held: null }
     const controller = {
       connection: () => ({ ...connection }),
-      onConnection: () => () => {},
-      storedHub: async () => stored,
+      onConnection: (callback: (next: unknown) => void) => {
+        listeners.push(callback)
+        return () => {}
+      },
+      storedHub: () => pairing.held ?? Promise.resolve(stored),
       setShown: async (...args: unknown[]) => { log.push(['setShown', ...args]); return { ok: true } },
       start: () => {},
       kick: async () => ({ ok: true }),
@@ -888,7 +894,12 @@ describe('electron/main.cjs: the All view, run', () => {
     } finally {
       delete (globalThis as Record<string, unknown>).__allWin
     }
-    return { main, log, captured, state }
+    /** A new connection, told to the listeners in the order they subscribed (the channel's first), as remote-connect does. */
+    const connectTo = (next: Partial<typeof connection>) => {
+      connection = { ...connection, ...next }
+      for (const listener of listeners) listener({ ...connection })
+    }
+    return { main, log, captured, state, pairing, connectTo }
   }
 
   const settled = () => new Promise((resolve) => setImmediate(resolve))
@@ -965,6 +976,22 @@ describe('electron/main.cjs: the All view, run', () => {
     run.captured.view!.onChange!()
     expect(run.log).toEqual([['setTitle', 'Agent Inbox']])
     expect(viewItems(run).map((item) => item.checked)).toEqual([false, false, true])
+  })
+
+  it('enables All again once a replaced pairing’s read settles, though the menu was rebuilt while it was pending', async () => {
+    const run = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown: false, guest: false }, { inProcess: true })
+    await settled()
+    expect(viewItems(run).at(-1)).toMatchObject({ label: 'All', enabled: true })
+    let release = (_value: unknown) => {}
+    run.pairing.held = new Promise((resolve) => { release = resolve })
+    run.connectTo({ id: 'cd34ab12', label: 'workshop' })
+    // the hub view hears the same change and rebuilds the menu before the read is in
+    run.captured.view!.onChange!()
+    expect(viewItems(run).at(-1)).toMatchObject({ label: 'All', enabled: false })
+    run.pairing.held = null
+    release({ id: 'cd34ab12', machine: 'workshop', deskCommand: null, shown: false, guest: false })
+    await settled()
+    expect(viewItems(run).at(-1)).toMatchObject({ label: 'All', enabled: true })
   })
 
   it('restores All at start, and the hub as before', async () => {

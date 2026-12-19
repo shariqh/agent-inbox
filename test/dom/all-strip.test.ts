@@ -9,6 +9,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
+import { installHubStrip } from '../../public/hub-strip.js'
+import type { AllViewMac, AllViewStatus } from '../../public/all-view.js'
 import { advanceClock, pollTick, rows, settle, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
@@ -171,6 +173,28 @@ describe('Settings → Macs in the app', () => {
   })
 })
 
+describe('the strip’s status reads', () => {
+  it('keeps the page’s newer status when an older read of its own lands late', async () => {
+    const mac = (state: AllViewMac['state']): AllViewMac => ({ id: HUB, label: 'studio', state, records: 'live', since: null, version: '3.11.1' })
+    let land = (_value: AllViewStatus | null) => {}
+    const view = { available: true, hub: { id: HUB, label: 'studio', state: 'online', reason: null }, showing: null, mode: 'all' }
+    const strip = installHubStrip({
+      connect: () => ({ view: async () => view, show: async () => ({ ok: true }), onChange: () => () => {} }) as never,
+      desk: () => ({ connection: async () => ({ mode: 'local' }) }) as never,
+      documentRef: document,
+      allStatus: () => new Promise((resolve) => { land = resolve }),
+    })!
+    await settle()
+    expect(word()).toBe('')
+    strip.status({ available: true, reason: null, macs: [mac('offline')] })
+    expect(word()).toBe('studio offline')
+    land({ available: true, reason: null, macs: [mac('online')] })
+    await settle()
+    expect(word()).toBe('studio offline')
+    strip.stop()
+  })
+})
+
 describe('the strip’s place on the page (style.css, which jsdom does not lay out)', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
   const rule = (selector: string) => {
@@ -195,5 +219,20 @@ describe('the strip’s place on the page (style.css, which jsdom does not lay o
       expect(placing.length, selector).toBeGreaterThan(0)
       for (const body of placing) expect(body, selector).toMatch(/var\(--hub-strip-h/)
     }
+  })
+
+  it('moves a nested full-window rule of those selectors down too (inside @media and @container)', () => {
+    const listed = /(?:^|\s)(?:#topbar|\.sidebar-shell|#rail|\.inspector-resizer|\.nrow-card|\.dash-focus|\.guide-sheet)$/
+    const fromTheTop: string[] = []
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const name = selector!.replace(/\s+/g, ' ').trim()
+      if (!name.split(',').some((part) => listed.test(part.trim()))) continue
+      // placed from the window's top edge: inset or top of 0
+      if (!/(?:^|[\s;])(?:inset|top):\s*0(?:px)?[\s;]/.test(body!)) continue
+      fromTheTop.push(name)
+      expect(body, name).toMatch(/var\(--hub-strip-h/)
+    }
+    // the narrow window's open card and guide sheet, at least
+    expect(fromTheTop).toEqual(expect.arrayContaining(['#needsYouList .nrow-card', '.guide-sheet']))
   })
 })

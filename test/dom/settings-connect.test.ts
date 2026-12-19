@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import remoteConnect from '../../electron/remote-connect.cjs'
 import { normaliseCode, refreshConnectSettings, renderConnectSettings } from '../../public/connect-settings.js'
+import type { AllViewStatus } from '../../public/all-view.js'
 import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -79,7 +80,7 @@ let host: HTMLElement
 // #637: follow-up reads of the other Mac's update, run by the test
 let scheduled: Array<{ fn: () => void; ms: number }> = []
 // #787: All's status as public/all-view.js offer() answers it, for the sections drawn with one
-type Offer = { available: boolean; reason: string | null; macs: unknown[] } | null
+type Offer = AllViewStatus | null
 function draw(api: ReturnType<typeof connectBridge> | null, desk: unknown = localDesk(), platform = 'MacIntel', projects: string[] = [], allStatus?: () => Promise<Offer>) {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -91,7 +92,7 @@ function draw(api: ReturnType<typeof connectBridge> | null, desk: unknown = loca
     platform: () => platform,
     schedule: (fn, ms) => { scheduled.push({ fn, ms }) },
     projects: () => projects,
-    ...(allStatus === undefined ? {} : { allStatus }),
+    allStatus,
   })
 }
 

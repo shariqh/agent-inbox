@@ -1,4 +1,5 @@
 // Types for public/connect-settings.js (#617 PR 3c): Settings → Use another Mac's Inbox.
+import type { AllViewStatus } from './all-view.js'
 export interface ConnectBridge {
   view(): Promise<unknown>
   connect(input: { address: string; code: string; replace?: boolean }): Promise<unknown>
@@ -49,6 +50,8 @@ export function renderConnectSettings(
     schedule?: (fn: () => void, ms: number) => unknown
     /** Task 4.2: this Mac's own project names, for the join choices */
     projects?: () => string[]
+    /** #787: All's status read now, or null (public/all-view.js offer()); without it, All is not offered */
+    allStatus?: (() => Promise<AllViewStatus | null>) | null
   },
 ): HTMLElement | null
 

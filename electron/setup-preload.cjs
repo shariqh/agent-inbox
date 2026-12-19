@@ -717,12 +717,17 @@ function connectJoins(value) {
   return joins.includes(null) ? [] : joins
 }
 
+// #787: which Inbox is on screen
+const CONNECT_MODES = new Set(['this', 'hub', 'all'])
+
 function connectView(value) {
   if (!isPlainObject(value) || value.available !== true) return connectOff()
-  return {
+  const view = {
     available: true, keychain: value.keychain === true, hub: connectHub(value.hub), problem: wordOf(value.problem), showing: hubIdOf(value.showing),
     joins: connectJoins(value.joins),
   }
+  if (CONNECT_MODES.has(value.mode)) view.mode = value.mode
+  return view
 }
 
 // Task 4.2: a join's or a leave's answer: ok, a refusal word, and whether the hub was told
@@ -917,7 +922,7 @@ contextBridge.exposeInMainWorld('agentInboxConnect', {
         typeof given.id !== 'string' || given.id.length > 64 || typeof given.command !== 'string' || given.command.length > 4096) return Promise.resolve(connectOff())
     return connectCall(connectResult, 'agent-inbox:connect-desk-command', { id: given.id, command: given.command })
   },
-  // which view is on top: a hub's id, or null for This Mac
+  // which view is on top: a hub's id, null for This Mac, or 'all' for the All view (#787; main checks the word)
   show(...args) {
     if (args.length !== 1 || (args[0] !== null && (typeof args[0] !== 'string' || args[0].length > 64))) return Promise.resolve(connectOff())
     return connectCall(connectResult, 'agent-inbox:connect-show', args[0])

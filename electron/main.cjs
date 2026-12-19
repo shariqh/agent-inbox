@@ -1115,7 +1115,7 @@ function startRemoteConnect(win) {
     readPartitions: () => readdirSync(path.join(app.getPath('userData'), 'Partitions')),
     // the Settings shortcut pressed in the hub view never reaches the menu: the same thing from here
     onSettingsKey: () => showSettings(win),
-    // #635: whose Inbox the person chose is stored with the connection, for the next start
+    // #635: whose Inbox the person chose is stored with the connection, for the next start (#787: 'all' for the All view)
     onChosen: (id, shown) => { void remoteConnect?.setShown(id, shown) },
   })
   // #617 PR 4a: one notice when the hub stays out of reach; its click shows the hub's offline page
@@ -1155,10 +1155,10 @@ function startRemoteConnect(win) {
   powerMonitor.on('resume', woke)
   powerMonitor.on('unlock-screen', woke)
   watchOnline({ isOnline: () => net.isOnline(), onBack: () => { lostHub.awake(); kick() } })
-  // #635: the Inbox that was on top when the app last quit comes back once its view is ready. Read
-  // from the file alone: no Keychain, nothing sent
+  // #635: the Inbox that was on top when the app last quit comes back once its view is ready (#787:
+  // or the All view). Read from the file alone: no Keychain, nothing sent
   remoteConnect.storedHub().then((hub) => {
-    if (hub?.shown === true) hubView?.restore(hub.id)
+    if (hub?.shown === true || hub?.shown === 'all') hubView?.restore(hub.id, hub.shown)
   }).catch(() => {})
   remoteConnect.start()
 }

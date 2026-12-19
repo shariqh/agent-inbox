@@ -237,13 +237,24 @@ function openSettings(hubView, send) {
   send(fromHub)
 }
 
-/** The View menu's This Mac and <label> items, a radio pair, only while a hub exists. */
-function hubMenuItems({ connection, showing, show }) {
+/**
+ * The View menu's This Mac and <label> items, a radio pair, only while a hub exists. #787: with
+ * `offerAll` exactly true, a third radio, All, checked in the All view and enabled only while
+ * `allAvailable`; until then the pair is exactly what it was.
+ */
+function hubMenuItems({ connection, showing, mode, allAvailable, show, showAll, offerAll }) {
   const hub = activeHub(connection)
   if (hub === null) return []
+  if (offerAll !== true) {
+    return [
+      { label: 'This Mac', type: 'radio', checked: showing !== hub.id, click: () => show(null) },
+      { label: hub.label, type: 'radio', checked: showing === hub.id, click: () => show(hub.id) },
+    ]
+  }
   return [
-    { label: 'This Mac', type: 'radio', checked: showing !== hub.id, click: () => show(null) },
-    { label: hub.label, type: 'radio', checked: showing === hub.id, click: () => show(hub.id) },
+    { label: 'This Mac', type: 'radio', checked: mode === 'this', click: () => show(null) },
+    { label: hub.label, type: 'radio', checked: mode === 'hub', click: () => show(hub.id) },
+    { label: 'All', type: 'radio', checked: mode === 'all', enabled: allAvailable === true, click: () => showAll() },
   ]
 }
 
@@ -349,9 +360,13 @@ function createHubView(options) {
   // the hub being made: its id, while its origin is read and its session set up
   let pending = null
   let showing = null
+  // #787: the All view is on: the local page is live, merged with the hub's, and the hub's view is hidden
+  let all = false
   // #635: the hub to put on top by itself once its view exists and may be shown (the Inbox that was
-  // on top when the app last quit), and until when; given up by any show(null), and after the window
+  // on top when the app last quit), and until when; given up by any show(null), and after the window.
+  // #787: wishAll, when what was on top was the All view
   let wish = null
+  let wishAll = false
   let wishUntil = 0
   // a show() was asked in this run: a restore that arrives after it does nothing
   let moved = false
@@ -406,8 +421,10 @@ function createHubView(options) {
       return false
     }
     if (active === null || active.id !== wish || !mayShow()) return false
-    showing = wish
+    if (wishAll) all = true
+    else showing = wish
     wish = null
+    wishAll = false
     return true
   }
 
@@ -799,6 +816,7 @@ function createHubView(options) {
       }
     }
     showing = null
+    all = false
     place()
   }
 
@@ -882,7 +900,7 @@ function createHubView(options) {
     if (destroyed) return
     const hub = activeHub(connection)
     if (hub === null) {
-      if (active !== null || pending !== null || dead !== null || showing !== null) drop()
+      if (active !== null || pending !== null || dead !== null || showing !== null || all) drop()
     } else if (active !== null && active.id === hub.id) {
       render(hub)
     } else if (dead === hub.id) {
@@ -921,6 +939,7 @@ function createHubView(options) {
     active = null
     pending = null
     showing = null
+    all = false
   }
 
   const unsubscribe = connect.onConnection(update)
@@ -934,7 +953,8 @@ function createHubView(options) {
     /**
      * `chosen` (#635): exactly true when the person picked this Inbox (the View menu, the strip's
      * This Mac). The hub on top is always reported through onChosen; This Mac only when chosen, so
-     * Settings…, Check for Updates… and a notification click leave what is stored alone.
+     * Settings…, Check for Updates… and a notification click leave what is stored alone. #787: for
+     * the same reason only a chosen This Mac, or the hub put on top, ends the All view.
      */
     show(id, chosen = false) {
       if (destroyed) return { ok: false, reason: 'destroyed' }
@@ -944,6 +964,8 @@ function createHubView(options) {
         const over = activeHub(connect.connection())?.id ?? wish
         showing = null
         wish = null
+        wishAll = false
+        if (chosen === true) all = false
         if (chosen === true && over !== null) report(over, false)
       } else {
         if (typeof id !== 'string' || !HUB_ID.test(id)) return { ok: false, reason: 'bad_id' }
@@ -959,6 +981,7 @@ function createHubView(options) {
           return { ok: false, reason: 'not_ready' }
         }
         showing = id
+        all = false
         report(id, true)
       }
       place()
@@ -966,15 +989,37 @@ function createHubView(options) {
       return { ok: true, showing }
     },
     /**
+     * #787: the All view: the local page, merged with the active hub's, with the hub's view hidden.
+     * Needs an active hub (`not_found`) and the owned page (`not_owned`), as show(id) does; the hub
+     * may be out of reach. `chosen` as for show(): only then is it reported through onChosen.
+     */
+    showAll(chosen = false) {
+      if (destroyed) return { ok: false, reason: 'destroyed' }
+      moved = true
+      const hub = activeHub(connect.connection())
+      if (hub === null) return { ok: false, reason: 'not_found' }
+      if (!mayShow()) return { ok: false, reason: 'not_owned' }
+      showing = null
+      wish = null
+      wishAll = false
+      all = true
+      if (chosen === true) report(hub.id, 'all')
+      place()
+      changed()
+      return { ok: true }
+    },
+    /**
      * #635: puts this hub's Inbox on top by itself once its view exists and may be shown, within a
      * minute. For the start of the app only: after any show() in this run it does nothing. The
-     * caller read from the store that this Inbox was on top, so nothing is reported for it.
+     * caller read from the store that this Inbox was on top, so nothing is reported for it. #787:
+     * `shown` `'all'` turns the All view on instead, on the same terms.
      */
-    restore(id) {
-      if (destroyed || moved || typeof id !== 'string' || !HUB_ID.test(id)) return
+    restore(id, shown = true) {
+      if (destroyed || moved || typeof id !== 'string' || !HUB_ID.test(id) || (shown !== true && shown !== 'all')) return
       wish = id
+      wishAll = shown === 'all'
       wishUntil = clock() + RESTORE_WINDOW_MS
-      reported = `${id}:true`
+      reported = `${id}:${shown}`
       if (granted()) {
         place()
         changed()
@@ -982,13 +1027,16 @@ function createHubView(options) {
     },
     /** The hub whose view is really on top, else null: never one being built or rebuilt. */
     current: () => (showing !== null && active !== null && active.id === showing ? showing : null),
+    /** #787: which of the three is on screen: `'hub'` only while current() names the hub. */
+    mode: () => (all ? 'all' : showing !== null && active !== null && active.id === showing ? 'hub' : 'this'),
     /** Whether the hub may be shown now (the menu offers it only then). */
     canShow: () => mayShow(),
     /** The local page gained or lost the binding: This Mac comes forward when it is lost. */
     ownerChanged() {
       if (destroyed) return
-      if (!mayShow() && showing !== null) {
+      if (!mayShow() && (showing !== null || all)) {
         showing = null
+        all = false
         place()
       }
       // #635: the page became the owned one after the view was built
@@ -1161,7 +1209,8 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
     } catch {
       joins = []
     }
-    return { ...view, showing: hubView()?.current() ?? null, joins }
+    // #787: `mode` says which of the three is on top; `showing` keeps its meaning (the hub's id or null)
+    return { ...view, showing: hubView()?.current() ?? null, mode: hubView()?.mode() ?? 'this', joins }
   })
   // Task 4.2: the friend's join choice: one hub id and two project names; main checks the hub and writes the join
   // (electron/shared-asks-watch.cjs join). Leave closes the project's asks there, best-effort, and leaves here
@@ -1229,8 +1278,10 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
   })
   owned(CONNECT_CHANNELS.show, (args) => (args.length === 1 && (args[0] === null || shortText(args[0], 64)) ? { id: args[0] } : null), (_controller, { id }) => {
     const view = hubView()
-    // #635: the page's own show is the person's choice (the strip's This Mac), so it is remembered
-    return view === null ? { ...UNAVAILABLE } : view.show(id, true)
+    if (view === null) return { ...UNAVAILABLE }
+    // #635: the page's own show is the person's choice (the strip's This Mac), so it is remembered;
+    // #787: the word 'all' is the All view
+    return id === 'all' ? view.showAll(true) : view.show(id, true)
   })
   // a saved or removed command changes what the hub's page may offer: it is told, and asks again
   owned(CONNECT_CHANNELS.deskCommand, deskCommandInput, async (controller, input) => {

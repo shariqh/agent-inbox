@@ -761,6 +761,27 @@ describe('setup-preload.cjs: agentInboxConnect', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
+  // #787: which of the three Inboxes is on screen
+  it('passes mode', async () => {
+    for (const mode of ['this', 'hub', 'all']) {
+      expect(await load(() => ({ ...VIEW, mode })).connect.view!(), mode).toEqual({ ...VIEW, mode })
+    }
+  })
+
+  it('drops an unknown mode', async () => {
+    for (const mode of ['both', 'All', '', 7, null, { mode: 'all' }, undefined]) {
+      const got = await load(() => ({ ...VIEW, mode })).connect.view!() as Record<string, unknown>
+      expect(got, JSON.stringify(mode)).toEqual(VIEW)
+      expect(got).not.toHaveProperty('mode')
+    }
+  })
+
+  it('show(\'all\') reaches connect-show', async () => {
+    const { connect, invoke } = load(() => ({ ok: true, extra: 'x' }))
+    expect(await connect.show!('all')).toEqual({ ok: true })
+    expect(invoke.mock.calls).toEqual([['agent-inbox:connect-show', 'all']])
+  })
+
   it('rebuilds view() field by field', async () => {
     const hostile = { ...VIEW, secret: 'x', hub: { ...VIEW.hub, node: 'nHub', device: '3f9c0a1b2d4e5f60', secret: 'blob' } }
     const { connect } = load(() => hostile)

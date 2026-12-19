@@ -261,7 +261,10 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
       hub: {
         trusts: (event: unknown) => trustedDeskSender(event, { webContents: hubContents }, HUB_ORIGIN, OFFLINE_URL),
         current: () => onTop.value,
+        mode: () => (onTop.value === null ? 'this' : 'hub'),
         show: (id: unknown) => { shown.push(id); return { ok: true, showing: id } },
+        // #787: the All view, recorded as ['all', chosen]
+        showAll: (chosen: unknown) => { shown.push(['all', chosen]); return { ok: true } },
         retry: async () => { retried.push(1); return { ok: true } },
         // no gesture in this harness: an open from the hub's page stops at the gesture check
         takeGesture: () => null,
@@ -639,6 +642,21 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(retried).toEqual([1])
   })
 
+  // #787: the page's own All is the person's choice, as its This Mac is; nothing offers it yet
+  it('connect-show \'all\' calls showAll(true)', async () => {
+    const e = events()
+    const show = main.handlers.get('agent-inbox:connect-show')!
+    const shownBefore = shown.length
+    expect(await show(e.local, 'all')).toEqual({ ok: true })
+    expect(shown.slice(shownBefore)).toEqual([['all', true]])
+    for (const refused of [e.stranger, e.hub, e.hubAsLocal, e.localSubFrame]) {
+      expect(await show(refused, 'all')).toEqual({ available: false })
+    }
+    expect(shown.slice(shownBefore)).toEqual([['all', true]])
+    expect(await main.handlers.get('agent-inbox:connect-view')!(e.local)).toMatchObject({ showing: null, mode: 'this' })
+    shown.length = shownBefore
+  })
+
   // Settings slice 2, decision 1
   it('This Mac’s Settings from the hub’s page: its top frame only, with the hub on top and a press, then exactly what Settings… does', async () => {
     const e = events()
@@ -798,6 +816,96 @@ describe('no IPC handler is registered any other way (source)', () => {
   })
 })
 
+// #787: main keeps a third choice, All, beside This Mac and the hub. startRemoteConnect runs for real
+// here, with the connection controller, the hub view and the watches as recorders.
+describe('electron/main.cjs: the All view, run', () => {
+  const HUB8 = 'ab12cd34'
+  const realRequire = createRequire(import.meta.url)
+
+  function allMain(stored: unknown) {
+    const log: unknown[][] = []
+    const captured: { view?: Record<string, (...args: never[]) => unknown>; hubWatch?: { show: (hash: string | null) => void }; lostHub?: { show: (id: string) => void } } = {}
+    const state = { mode: 'this' as 'this' | 'hub' | 'all' }
+    const connection = { mode: 'hub', id: HUB8, label: 'studio', state: 'online', reason: null, version: '3.11.1' }
+    const controller = {
+      connection: () => ({ ...connection }),
+      onConnection: () => () => {},
+      storedHub: async () => stored,
+      setShown: async (...args: unknown[]) => { log.push(['setShown', ...args]); return { ok: true } },
+      start: () => {},
+      kick: async () => ({ ok: true }),
+      tick: () => {},
+      hubBase: (id: unknown) => (id === HUB8 ? `${HUB_ORIGIN}/` : null),
+      hubFetch: () => async () => new Response('[]'),
+    }
+    const hubViewReal = realRequire('../electron/hub-view.cjs') as Record<string, unknown>
+    const watchReal = realRequire('../electron/attention-watch.cjs') as Record<string, unknown>
+    const view = {
+      mode: () => state.mode,
+      current: () => (state.mode === 'hub' ? HUB8 : null),
+      canShow: () => true,
+      show: (...args: unknown[]) => { log.push(['show', ...args]); return { ok: true } },
+      showAll: (...args: unknown[]) => { log.push(['showAll', ...args]); return { ok: true } },
+      land: (...args: unknown[]) => { log.push(['land', ...args]); return { ok: true } },
+      restore: (...args: unknown[]) => { log.push(['restore', ...args]) },
+      reload: () => {},
+      layout: () => {},
+    }
+    const main = loadMain(undefined, {
+      './remote-connect.cjs': { createRemoteConnect: () => controller },
+      './hub-view.cjs': {
+        ...hubViewReal,
+        createHubView: (options: Record<string, (...args: never[]) => unknown>) => { captured.view = options; return view },
+        watchOnline: () => {},
+      },
+      './attention-watch.cjs': {
+        ...watchReal,
+        createAttentionWatch: (options: { show: (hash: string | null) => void }) => { captured.hubWatch = options; return { poll: () => {}, stop: () => {} } },
+        createLostHubNotice: (options: { show: (id: string) => void }) => { captured.lostHub = options; return { update: () => {}, awake: () => {} } },
+      },
+      './poll-pace.cjs': { createPacedPoll: () => ({ now: () => {}, stop: () => {} }) },
+    })
+    const win = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      restore: () => {},
+      show: () => { log.push(['window.show']) },
+      focus: () => {},
+      webContents: {
+        id: 7,
+        isDestroyed: () => false,
+        send: () => {},
+        executeJavaScript: (code: string) => { log.push(['executeJavaScript', code]); return Promise.resolve() },
+      },
+    }
+    ;(globalThis as Record<string, unknown>).__allWin = win
+    try {
+      main.evaluate('startRemoteConnect(globalThis.__allWin)')
+    } finally {
+      delete (globalThis as Record<string, unknown>).__allWin
+    }
+    return { main, log, captured, state }
+  }
+
+  const settled = () => new Promise((resolve) => setImmediate(resolve))
+
+  it('onChosen stores all', async () => {
+    const run = allMain(null)
+    run.captured.view!.onChosen!(HUB8 as never, 'all' as never)
+    run.captured.view!.onChosen!(HUB8 as never, false as never)
+    await settled()
+    expect(run.log.filter(([name]) => name === 'setShown')).toEqual([['setShown', HUB8, 'all'], ['setShown', HUB8, false]])
+  })
+
+  it('restores All at start, and the hub as before', async () => {
+    for (const [shown, expected] of [['all', [['restore', HUB8, 'all']]], [true, [['restore', HUB8, true]]], [false, []], ['both', []]] as const) {
+      const run = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown, guest: false })
+      await settled()
+      expect(run.log.filter(([name]) => name === 'restore'), String(shown)).toEqual(expected)
+    }
+  })
+})
+
 describe('electron/main.cjs wires the hub view (source)', () => {
   const main = read('electron/main.cjs')
 
@@ -869,7 +977,7 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     expect(view).toContain('onChosen: (id, shown) => { void remoteConnect?.setShown(id, shown) },')
     const restore = startRemote.indexOf('remoteConnect.storedHub().then((hub) => {')
     expect(restore).toBeGreaterThan(-1)
-    expect(startRemote.slice(restore)).toContain('if (hub?.shown === true) hubView?.restore(hub.id)')
+    expect(startRemote.slice(restore)).toContain("if (hub?.shown === true || hub?.shown === 'all') hubView?.restore(hub.id, hub.shown)")
     // asked before the controller starts, so the wish is there when the first view is built
     expect(restore).toBeLessThan(startRemote.indexOf('remoteConnect.start()'))
     // nothing else restores, and nothing at start asks for more than the file

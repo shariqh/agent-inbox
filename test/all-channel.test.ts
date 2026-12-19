@@ -185,6 +185,29 @@ describe('all channel: the checks, in the design’s order', () => {
     expect(h.holder.status()).toMatchObject({ available: true, reason: null })
   })
 
+  // #787 Task 7.2: main rebuilds the View menu once this is in (electron/main.cjs followHub)
+  it('settles once the stored pairing for the latest connection change has been read', async () => {
+    const h = harness()
+    await expect(h.channel.settled()).resolves.toBeUndefined()
+    let release = (_value: unknown) => {}
+    h.storedHub.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    h.channel.attach(h.connect as never)
+    let done = false
+    void h.channel.settled().then(() => { done = true })
+    await flush()
+    expect(done).toBe(false)
+    expect(h.holder.status()).toMatchObject({ reason: 'not_ready' })
+    release({ id: HUB, machine: 'studio', deskCommand: null, shown: false, guest: false })
+    await flush()
+    expect(done).toBe(true)
+    expect(h.holder.status()).toMatchObject({ available: true, reason: null })
+    // a stored pairing that cannot be read settles too
+    h.storedHub.mockImplementationOnce(async () => { throw new Error('unreadable') })
+    h.set({ id: 'cd34ab12' })
+    await expect(h.channel.settled()).resolves.toBeUndefined()
+    expect(h.holder.status()).toMatchObject({ available: false, reason: 'guest' })
+  })
+
   it('refuses a pairing whose stored hub cannot be read', async () => {
     const h = harness({ guest: null })
     await h.attach()

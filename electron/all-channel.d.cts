@@ -79,4 +79,10 @@ export function createAllChannel(options: {
   inProcess: () => boolean
   setTimeout?: typeof setTimeout
   clearTimeout?: typeof clearTimeout
-}): { holder: AllChannelHolder; attach(connect: AllChannelConnect): void; status(): AllStatus }
+}): {
+  holder: AllChannelHolder
+  attach(connect: AllChannelConnect): void
+  status(): AllStatus
+  /** Resolves once the stored pairing read for the latest connection change is in. */
+  settled(): Promise<void>
+}

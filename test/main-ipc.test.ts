@@ -173,6 +173,8 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
   const appEvents = new Map<string, Array<(...args: unknown[]) => unknown>>()
   const other: string[] = []
   const calls: string[] = []
+  // each application menu main sets, as its template
+  const menus: unknown[] = []
   const scratch = scratchDir('main-ipc-')
   const shell = recorder('shell', calls, Promise.resolve(''))
   const dialog = recorder('dialog', calls, Promise.resolve({ canceled: true, filePaths: [], response: 1 }))
@@ -199,7 +201,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
     app, ipcMain, shell, dialog, nativeTheme,
     BrowserWindow: { getAllWindows: () => [], fromWebContents: () => windowFor.value, getFocusedWindow: () => windowFor.value },
     WebContentsView: class {},
-    Menu: { setApplicationMenu: () => {}, buildFromTemplate: (template: unknown) => template },
+    Menu: { setApplicationMenu: (menu: unknown) => { menus.push(menu) }, buildFromTemplate: (template: unknown) => template },
     Notification: { isSupported: () => false },
     net: { isOnline: () => true },
     powerMonitor: { on: () => {} },
@@ -219,7 +221,7 @@ function loadMain(importer?: (url: string) => Promise<unknown>, modules: Record<
   const run = new Function('require', 'process', '__dirname', '__filename', 'module', 'exports', '__importViewer', `${source}\n;return (code) => eval(code)`) as
     (...args: unknown[]) => (code: string) => unknown
   const evaluate = run((id: string) => (id === 'electron' ? electron : Object.hasOwn(modules, id) ? modules[id] : realRequire(id)), fakeProcess, dirname(MAIN), MAIN, { exports: {} }, {}, importer)
-  return { handlers, syncHandlers, other, calls, evaluate, nativeTheme, appEvents }
+  return { handlers, syncHandlers, other, calls, evaluate, nativeTheme, appEvents, menus }
 }
 
 describe('electron/main.cjs: every IPC channel, and the hub view', () => {
@@ -822,7 +824,7 @@ describe('electron/main.cjs: the All view, run', () => {
   const HUB8 = 'ab12cd34'
   const realRequire = createRequire(import.meta.url)
 
-  function allMain(stored: unknown) {
+  function allMain(stored: unknown, opts: { inProcess?: boolean } = {}) {
     const log: unknown[][] = []
     const captured: { view?: Record<string, (...args: never[]) => unknown>; hubWatch?: { show: (hash: string | null) => void }; lostHub?: { show: (id: string) => void } } = {}
     const state = { mode: 'this' as 'this' | 'hub' | 'all' }
@@ -867,6 +869,7 @@ describe('electron/main.cjs: the All view, run', () => {
     })
     const win = {
       isDestroyed: () => false,
+      setTitle: (title: string) => { log.push(['setTitle', title]) },
       isMinimized: () => false,
       restore: () => {},
       show: () => { log.push(['window.show']) },
@@ -879,6 +882,7 @@ describe('electron/main.cjs: the All view, run', () => {
       },
     }
     ;(globalThis as Record<string, unknown>).__allWin = win
+    if (opts.inProcess) main.evaluate('viewerInProcess = true')
     try {
       main.evaluate('startRemoteConnect(globalThis.__allWin)')
     } finally {
@@ -925,6 +929,42 @@ describe('electron/main.cjs: the All view, run', () => {
       run.captured.lostHub!.show(HUB8)
       expect(run.log, mode).toEqual([['window.show'], ['show', HUB8]])
     }
+  })
+
+  // #787 Task 7.2: the View menu's third radio
+  type MenuItem = { label?: string; type?: string; checked?: boolean; enabled?: boolean; click?: () => void; submenu?: MenuItem[] }
+  const viewItems = (run: ReturnType<typeof allMain>) => {
+    const menu = run.main.menus.at(-1) as MenuItem[] | undefined
+    return (menu?.find((item) => item.label === 'View')?.submenu ?? []).filter((item) => item.type === 'radio')
+  }
+
+  it('offers All in the View menu once the stored pairing is read, and only to the hub’s owner in the app’s own viewer', async () => {
+    const owner = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown: false, guest: false }, { inProcess: true })
+    await settled()
+    expect(viewItems(owner).map(({ label, checked, enabled }) => ({ label, checked, enabled }))).toEqual([
+      { label: 'This Mac', checked: true, enabled: undefined },
+      { label: 'studio', checked: false, enabled: undefined },
+      { label: 'All', checked: false, enabled: true },
+    ])
+    // a guest, and a viewer outside the app's process: All is there but off
+    const guest = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown: false, guest: true }, { inProcess: true })
+    const spawned = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown: false, guest: false })
+    await settled()
+    expect(viewItems(guest).at(-1)).toMatchObject({ label: 'All', enabled: false })
+    expect(viewItems(spawned).at(-1)).toMatchObject({ label: 'All', enabled: false })
+  })
+
+  it('All’s click is the person’s choice, and the window title stays in All', async () => {
+    const run = allMain({ id: HUB8, machine: 'studio', deskCommand: null, shown: false, guest: false }, { inProcess: true })
+    await settled()
+    run.log.length = 0
+    viewItems(run).at(-1)!.click!()
+    expect(run.log).toEqual([['showAll', true]])
+    run.state.mode = 'all'
+    run.log.length = 0
+    run.captured.view!.onChange!()
+    expect(run.log).toEqual([['setTitle', 'Agent Inbox']])
+    expect(viewItems(run).map((item) => item.checked)).toEqual([false, false, true])
   })
 
   it('restores All at start, and the hub as before', async () => {
@@ -1091,7 +1131,12 @@ describe('electron/main.cjs wires the hub view (source)', () => {
     expect(updatesClick).toContain('openUpdatesWindow(win)')
     // #617 PR 3c: offered only while the hub may be shown, and only through the one guard (show)
     // #635: the View menu's pair is the person's choice of Inbox, so it is remembered
-    expect(menu).toContain('hubMenuItems({ connection: hubView?.canShow() ? remoteConnect?.connection() : null, showing: hubView?.current() ?? null, show: (id) => hubView?.show(id, true) })')
+    expect(menu).toContain('connection: hubView?.canShow() ? remoteConnect?.connection() : null,')
+    expect(menu).toContain('showing: hubView?.current() ?? null,')
+    expect(menu).toContain('show: (id) => hubView?.show(id, true),')
+    // #787: and All, the person's choice too
+    expect(menu).toContain('offerAll: true,')
+    expect(menu).toContain('showAll: () => hubView?.showAll(true),')
     // the zoom items lay the hub view out again, at the local page's new zoom
     expect(menu).toContain('zoomItems: hubItems.length === 0 ? null : zoomMenuItems({ focused: () => webContents.getFocusedWebContents() ?? win.webContents, after: () => hubView?.layout() })')
     expect(menu).not.toContain("{ role: 'zoomIn' }")

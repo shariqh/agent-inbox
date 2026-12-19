@@ -436,8 +436,11 @@ function createAllChannel(options) {
     unsubscribe = connect.onConnection((next) => heard(next))
   }
 
+  /** Resolves once the stored pairing read for the latest connection change is in: status() may answer otherwise from then. */
+  const settled = () => (owner === null ? Promise.resolve() : owner.promise.then(() => undefined, () => undefined))
+
   const holder = Object.freeze({ act, read, status })
-  return Object.freeze({ holder, attach, status })
+  return Object.freeze({ holder, attach, status, settled })
 }
 
 module.exports = {

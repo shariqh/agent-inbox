@@ -1136,9 +1136,19 @@ function startRemoteConnect(win) {
     },
   })
   // the hub's attention watch and the notice follow every connection change, from the first one
+  let allSaid = null
   const followHub = (connection) => {
     syncHubAttention(win, connection)
     lostHub.update(connection)
+    // #787: whether All may be chosen waits on the stored pairing the channel reads after each change: the
+    // menu and the page follow it once that read is in, when it changed what All's status says
+    allChannel.settled().then(() => {
+      const { available, reason } = allChannel.status()
+      const said = `${available}:${reason}`
+      if (said === allSaid) return
+      allSaid = said
+      hubChanged(win)
+    }).catch(() => {})
   }
   remoteConnect.onConnection(followHub)
   followHub(remoteConnect.connection())
@@ -1716,7 +1726,16 @@ function installApplicationMenu(win) {
   }
   // #617 PR 3b: This Mac and <the hub's label>, a radio pair, only while a hub exists; PR 3c: and only
   // while it may be shown (this window's page is the owned one, which draws the strip)
-  const hubItems = hubMenuItems({ connection: hubView?.canShow() ? remoteConnect?.connection() : null, showing: hubView?.current() ?? null, show: (id) => hubView?.show(id, true) })
+  // #787: and All, enabled while the viewer may merge both Macs (electron/all-channel.cjs status) and the hub may be shown
+  const hubItems = hubMenuItems({
+    connection: hubView?.canShow() ? remoteConnect?.connection() : null,
+    showing: hubView?.current() ?? null,
+    show: (id) => hubView?.show(id, true),
+    offerAll: true,
+    mode: hubView?.mode() ?? 'this',
+    allAvailable: allChannel.status().available && hubView?.canShow() === true,
+    showAll: () => hubView?.showAll(true),
+  })
   // the roles' own zoom, then the hub view laid out at the local page's new zoom (#617 PR 3c)
   const viewMenu = viewMenuTemplate({
     developer: !app.isPackaged,

@@ -24,6 +24,8 @@ export interface StoredHub {
   deskCommand: string | null
   /** #635: this hub's Inbox was the one the person had on top when the app last ran. */
   shown: boolean
+  /** #787: the All view was on top when the app last ran (then `shown` is false). */
+  all: boolean
 }
 /**
  * #617 PR 4b: one line of 1 to 512 characters, no control character, `{desk}` or `{attach}` at least

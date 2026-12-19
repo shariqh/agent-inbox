@@ -1230,8 +1230,38 @@ describe('setShown', () => {
     expect(await empty.connect.storedHub()).toBeNull()
   })
 
+  it('remembers All', async () => {
+    const h = await connected()
+    expect(await h.connect.setShown(h.id, 'all')).toEqual({ ok: true })
+    expect(readStore(h.filePath).hubs[h.id]!.shown).toBe('all')
+    expect(readFileSync(h.filePath, 'utf8')).toContain('"shown": "all"')
+    expect(await h.connect.storedHub()).toEqual({ id: h.id, machine: 'studio', deskCommand: null, shown: 'all', guest: false })
+    expect(await h.connect.setShown(h.id, true)).toEqual({ ok: true })
+    expect((await h.connect.storedHub())?.shown).toBe(true)
+    expect(await h.connect.setShown(h.id, 'all')).toEqual({ ok: true })
+    expect(await h.connect.setShown(h.id, false)).toEqual({ ok: true })
+    expect(readStore(h.filePath).hubs[h.id]!).not.toHaveProperty('shown')
+    expect((await h.connect.storedHub())?.shown).toBe(false)
+  })
+
+  it('reads All as This Mac for the hub view', () => {
+    const active = remoteConnectRules.activeOf({ schema: 1, active: ID_A, hubs: { [ID_A]: entry({ shown: 'all' }) } })
+    expect(active).toMatchObject({ id: ID_A, shown: false, all: true })
+    const hub = remoteConnectRules.activeOf({ schema: 1, active: ID_A, hubs: { [ID_A]: entry({ shown: true }) } })
+    expect(hub).toMatchObject({ shown: true, all: false })
+  })
+
+  it('refuses another word', async () => {
+    const h = await connected()
+    const before = readFileSync(h.filePath, 'utf8')
+    for (const word of ['both', 'All', 'this', '']) {
+      expect(await (h.connect.setShown as (...given: unknown[]) => Promise<unknown>)(h.id, word), word).toEqual({ ok: false, reason: 'bad_request' })
+    }
+    expect(readFileSync(h.filePath, 'utf8')).toBe(before)
+  })
+
   it('reads only exactly true from the file, and asks the Keychain for nothing', async () => {
-    for (const [stored, shown] of [[true, true], ['true', false], [1, false], [null, false], [{}, false]] as const) {
+    for (const [stored, shown] of [[true, true], ['all', 'all'], ['true', false], ['All', false], ['both', false], [1, false], [null, false], [{}, false]] as const) {
       const h = harness()
       writeStore(h.filePath, { schema: 1, active: ID_A, hubs: { [ID_A]: entry({ shown: stored }) } })
       expect((await h.connect.storedHub())?.shown, JSON.stringify(stored)).toBe(shown)

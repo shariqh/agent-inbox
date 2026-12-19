@@ -414,6 +414,8 @@ function activeOf(doc) {
     deskCommand: validDeskCommand(entry.deskCommand) ? entry.deskCommand : null,
     // #635: this hub's Inbox was the one the person had on top; only exactly `true` says so
     shown: entry.shown === true,
+    // #787: the All view was on top; an older app reads it as This Mac, since `shown` is not `true`
+    all: entry.shown === 'all',
     // #701: a guest pairing with a hub shared in from another account, bound to that hub's login
     guest: isObject(entry.guest) && typeof entry.guest.login === 'string' && entry.guest.login.length <= 254 ? entry.guest.login : null,
   }

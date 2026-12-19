@@ -46,7 +46,7 @@ const { createMeshBridge, registerMeshIpc } = require('./mesh-process.cjs')
 const { createChatResume, registerChatResumeIpc } = require('./chat-resume.cjs')
 const { createRemoteConnect } = require('./remote-connect.cjs')
 const { helpMenuTemplate, viewMenuTemplate } = require('./help-menu.cjs')
-const { CONNECT_CHANNELS, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')
+const { CONNECT_CHANNELS, allLandHash, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')
 const { createDeskOpen, deskConfirmation } = require('./desk-open.cjs')
 const { createHubUpdate } = require('./hub-update.cjs')
 const { createHubShared } = require('./hub-shared.cjs')
@@ -1121,17 +1121,18 @@ function startRemoteConnect(win) {
     readPartitions: () => readdirSync(path.join(app.getPath('userData'), 'Partitions')),
     // the Settings shortcut pressed in the hub view never reaches the menu: the same thing from here
     onSettingsKey: () => showSettings(win),
-    // #635: whose Inbox the person chose is stored with the connection, for the next start
+    // #635: whose Inbox the person chose is stored with the connection, for the next start (#787: 'all' for the All view)
     onChosen: (id, shown) => { void remoteConnect?.setShown(id, shown) },
   })
   // #617 PR 4a: one notice when the hub stays out of reach; its click shows the hub's offline page
+  // (#787: but not over the All view, which shows the hub's records greyed already)
   const lostHub = createLostHubNotice({
     Notification,
     retainer: notificationRetainer,
     isOnline: () => net.isOnline(),
     show: (id) => {
       bringWindowForward(win)
-      hubView?.show(id)
+      if (hubView?.mode() !== 'all') hubView?.show(id)
     },
   })
   // the hub's attention watch and the notice follow every connection change, from the first one
@@ -1161,10 +1162,10 @@ function startRemoteConnect(win) {
   powerMonitor.on('resume', woke)
   powerMonitor.on('unlock-screen', woke)
   watchOnline({ isOnline: () => net.isOnline(), onBack: () => { lostHub.awake(); kick() } })
-  // #635: the Inbox that was on top when the app last quit comes back once its view is ready. Read
-  // from the file alone: no Keychain, nothing sent
+  // #635: the Inbox that was on top when the app last quit comes back once its view is ready (#787:
+  // or the All view). Read from the file alone: no Keychain, nothing sent
   remoteConnect.storedHub().then((hub) => {
-    if (hub?.shown === true) hubView?.restore(hub.id)
+    if (hub?.shown === true || hub?.shown === 'all') hubView?.restore(hub.id, hub.shown)
   }).catch(() => {})
   remoteConnect.start()
 }
@@ -1282,6 +1283,15 @@ function syncHubAttention(win, connection) {
         return current.mode === 'hub' && current.id === id && typeof current.label === 'string' ? current.label : firstLabel
       },
       show: (hash) => {
+        // #787: in the All view the hub's card opens in the merged page, under its prefixed id
+        if (hubView?.mode() === 'all') {
+          bringWindowForward(win)
+          const landing = hash ? allLandHash(id, hash) : null
+          if (landing !== null) win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(landing)}`).catch((err) => {
+            console.error('[agent-inbox] deep link failed', err)
+          })
+          return
+        }
         hubView?.show(id)
         bringWindowForward(win)
         if (hash) hubView?.land(id, hash)

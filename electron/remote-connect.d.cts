@@ -136,12 +136,12 @@ export interface RemoteConnect {
    */
   setDeskCommand(input: unknown): Promise<DeskCommandAnswer>
   /**
-   * #635: remembers whether the stored active hub's Inbox was the one the person had on top. Written
-   * only when it changes; no Keychain, nothing sent.
+   * #635: remembers which Inbox was on top for the stored active hub: true (the hub's), `'all'` (#787,
+   * the All view) or false (This Mac). Written only when it changes; no Keychain, nothing sent.
    */
-  setShown(id: string, shown: boolean): Promise<{ ok: true } | { ok: false; reason: 'bad_request' | 'not_found' | 'too_large' | 'write_failed' }>
-  /** The stored active hub's id, machine, valid Open desk command and whether its Inbox was on top (#635), from the file; null for none. */
-  storedHub(): Promise<{ id: string; machine: string | null; deskCommand: string | null; shown: boolean; guest: boolean } | null>
+  setShown(id: string, shown: boolean | 'all'): Promise<{ ok: true } | { ok: false; reason: 'bad_request' | 'not_found' | 'too_large' | 'write_failed' }>
+  /** The stored active hub's id, machine, valid Open desk command and which Inbox was on top (#635, #787), from the file; null for none. */
+  storedHub(): Promise<{ id: string; machine: string | null; deskCommand: string | null; shown: boolean | 'all'; guest: boolean } | null>
   /** Shared project: the stored active hub's id, `{ id: null }` when the file holds none, null when it cannot be read; read synchronously. */
   storedHubIdSync(): { id: string | null } | null
   /** Shared project (PR 3b): the id joins are made under, 16 hex characters of a hash of this pairing file's path. */

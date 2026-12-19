@@ -15,6 +15,8 @@ export const RESTORE_WINDOW_MS: 60000
 export const HUB_STRIP_HEIGHT: 36
 /** The view's top inset in window pixels: HUB_STRIP_HEIGHT times the local page's zoom factor, rounded (1 for a bad factor). */
 export function insetFor(zoom: unknown): number
+/** #787: `#item/<hubId>_<rest>` for one item link `#item/<rest>` and an 8-hex hub id, else null: where a hub notification lands in the All view. */
+export function allLandHash(hubId: unknown, hash: unknown): string | null
 export interface ZoomMenuItem { label: string; accelerator: string; click: () => void }
 /** Actual Size, Zoom In and Zoom Out for the focused contents, each then calling `after`. */
 export function zoomMenuItems(input: {
@@ -70,9 +72,22 @@ export interface DeskConnection { mode: 'hub'; label: string; state: 'online' | 
 export function deskConnection(connection: unknown): DeskConnection | null
 /** `Agent Inbox`, or `Agent Inbox — <label>` while the hub view is on top. */
 export function windowTitle(connection: Connection | null | undefined, showing: string | null): string
-export interface HubMenuItem { label: string; type: 'radio'; checked: boolean; click: () => void }
-/** The View menu's This Mac and <label> pair, or none with no hub. */
-export function hubMenuItems(input: { connection: Connection | null | undefined; showing: string | null; show: (id: string | null) => unknown }): HubMenuItem[]
+export interface HubMenuItem { label: string; type: 'radio'; checked: boolean; enabled?: boolean; click: () => void }
+/** #787: which Inbox is on screen: This Mac's alone, the hub's view, or the All view. */
+export type HubMode = 'this' | 'hub' | 'all'
+/**
+ * The View menu's This Mac and <label> pair, or none with no hub. #787: with `offerAll` exactly
+ * true, a third radio, All (checked in `mode` 'all', enabled only while `allAvailable`).
+ */
+export function hubMenuItems(input: {
+  connection: Connection | null | undefined
+  showing: string | null
+  mode?: HubMode
+  allAvailable?: boolean
+  show: (id: string | null) => unknown
+  showAll?: () => unknown
+  offerAll?: boolean
+}): HubMenuItem[]
 
 /**
  * What Settings… does, from the menu or from the shortcut pressed in the hub view: This Mac comes
@@ -99,12 +114,21 @@ export interface HubView {
    */
   show(id: unknown, chosen?: boolean): { ok: true; showing: string | null } | { ok: false; reason: 'bad_id' | 'not_found' | 'destroyed' | 'busy' | 'not_owned' | 'not_ready' }
   /**
+   * #787: the All view, the hub's view hidden. Ended only by a chosen This Mac (`show(null, true)`),
+   * the hub put on top, the owned page lost, or the hub forgotten or replaced; Settings… and a notification keep it.
+   * Reported through onChosen as `'all'` only when `chosen`.
+   */
+  showAll(chosen?: boolean): { ok: true } | { ok: false; reason: 'destroyed' | 'not_found' | 'not_owned' }
+  /**
    * #635: puts this hub's Inbox on top by itself once its view exists and may be shown, within
    * RESTORE_WINDOW_MS. For the start of the app: after any show() in this run it does nothing.
+   * #787: `shown` `'all'` turns the All view on instead.
    */
-  restore(id: unknown): void
+  restore(id: unknown, shown?: true | 'all'): void
   /** The id of the hub whose view is really on top, or null: never one being built. */
   current(): string | null
+  /** #787: which of the three is on screen; `'hub'` only while current() names the hub. */
+  mode(): HubMode
   /** Whether the hub may be shown now: `mayShow()`. */
   canShow(): boolean
   /** Call when the local page gains or loses the binding; This Mac comes forward when it is lost. */
@@ -164,8 +188,8 @@ export interface HubViewOptions {
   backgroundColor?: () => string
   /** The Settings shortcut (Cmd+, or Ctrl+,) pressed in the hub view: it reaches neither the hub's page nor the menu. */
   onSettingsKey?: () => void
-  /** #635: whose Inbox the person has chosen, once per change: the hub on top (true), or This Mac picked over it (false). */
-  onChosen?: (hubId: string, shown: boolean) => void
+  /** #635: whose Inbox the person has chosen, once per change: the hub on top (true), This Mac picked over it (false), or the All view ('all', #787). */
+  onChosen?: (hubId: string, shown: boolean | 'all') => void
 }
 export function createHubView(options: HubViewOptions): HubView
 

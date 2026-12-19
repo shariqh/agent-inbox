@@ -21,7 +21,7 @@ import { cliExists, fakeTailscale } from './remote-entry-fixtures.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const {
-  CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
+  CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allLandHash, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
   openSettings, partitionFor, registerHubIpc, sendHeaders, trustedDeskSender, watchOnline, windowTitle,
 } = hubViewModule
 const { createRemoteConnect } = remoteConnect
@@ -431,7 +431,7 @@ const settle = async () => {
 const hubState = (state: 'online' | 'retrying' | 'refused', reason: string | null = null, extra: Partial<Conn> = {}): Conn =>
   ({ mode: 'hub', id: ID, label: 'studio', state, reason, version: '2.12.0', ...extra }) as Conn
 
-interface WorldOptions { owned?: boolean; noGate?: boolean; noBackground?: boolean; now?: () => number; origin?: string; isPackaged?: boolean; partitions?: () => string[]; stored?: string | null; problem?: string; onSettingsKey?: () => void; onChosen?: (id: string, shown: boolean) => void }
+interface WorldOptions { owned?: boolean; noGate?: boolean; noBackground?: boolean; now?: () => number; origin?: string; isPackaged?: boolean; partitions?: () => string[]; stored?: string | null; problem?: string; onSettingsKey?: () => void; onChosen?: (id: string, shown: boolean | 'all') => void }
 
 function world(options: WorldOptions = {}) {
   const electron = fakeElectron()
@@ -445,7 +445,7 @@ function world(options: WorldOptions = {}) {
   const opened: string[] = []
   const changes = vi.fn()
   const clock = { t: 5_000_000 }
-  const chosen: Array<[string, boolean]> = []
+  const chosen: Array<[string, boolean | 'all']> = []
   const hub = createHubView({
     window: electron.window,
     session: electron.session,
@@ -464,7 +464,7 @@ function world(options: WorldOptions = {}) {
     ...(options.noGate ? {} : { mayShow: () => gate.owned }),
     ...(options.noBackground ? {} : { backgroundColor: () => '#101214' }),
     ...(options.onSettingsKey === undefined ? {} : { onSettingsKey: options.onSettingsKey }),
-    onChosen: options.onChosen ?? ((id: string, shown: boolean) => { chosen.push([id, shown]) }),
+    onChosen: options.onChosen ?? ((id: string, shown: boolean | 'all') => { chosen.push([id, shown]) }),
   })
   const view = () => electron.views.at(-1)!
   const contents = () => view().webContents
@@ -737,6 +737,259 @@ describe('createHubView: what the person chose is reported once per change', () 
     const w = await built({ onChosen: () => { throw new Error('boom') } })
     expect(w.hub.show(ID)).toEqual({ ok: true, showing: ID })
     expect(w.hub.show(null, true)).toEqual({ ok: true, showing: null })
+  })
+})
+
+// #787: All, the third choice beside This Mac and the hub: the local page is live and the hub's view
+// stays hidden. Nothing offers it yet; these pin what main keeps for when something does.
+describe('createHubView: the All view', () => {
+  async function built(options: WorldOptions = {}) {
+    const w = world(options)
+    w.connect.set(hubState('online'))
+    await settle()
+    return w
+  }
+
+  it('showAll hides the hub view and reports all once', async () => {
+    const w = await built()
+    expect(w.hub.mode()).toBe('this')
+    expect(w.hub.show(ID)).toEqual({ ok: true, showing: ID })
+    expect(w.hub.mode()).toBe('hub')
+    w.changes.mockClear()
+    expect(w.hub.showAll(true)).toEqual({ ok: true })
+    expect(w.hub.mode()).toBe('all')
+    expect(w.hub.current()).toBeNull()
+    expect(w.view().visible).toBe(false)
+    expect(w.log.at(-1)).toBe(`focus ${w.local.id}`)
+    expect(w.changes).toHaveBeenCalled()
+    expect(w.hub.showAll(true)).toEqual({ ok: true })
+    expect(w.chosen).toEqual([[ID, true], [ID, 'all']])
+    // without chosen it is not the person's choice, so nothing is stored
+    const quiet = await built()
+    expect(quiet.hub.showAll()).toEqual({ ok: true })
+    expect(quiet.hub.mode()).toBe('all')
+    expect(quiet.chosen).toEqual([])
+  })
+
+  it('refuses with no hub, on a page the app does not own, and once destroyed', async () => {
+    const none = world()
+    expect(none.hub.showAll(true)).toEqual({ ok: false, reason: 'not_found' })
+    expect(none.hub.mode()).toBe('this')
+    const stranger = await built({ owned: false })
+    expect(stranger.hub.showAll(true)).toEqual({ ok: false, reason: 'not_owned' })
+    expect(stranger.hub.mode()).toBe('this')
+    const gone = await built()
+    gone.hub.destroy()
+    expect(gone.hub.showAll(true)).toEqual({ ok: false, reason: 'destroyed' })
+    expect(gone.hub.mode()).toBe('this')
+    expect([...none.chosen, ...stranger.chosen, ...gone.chosen]).toEqual([])
+  })
+
+  it('Settings and a notification keep All', async () => {
+    const w = await built()
+    w.hub.showAll(true)
+    const sent: boolean[] = []
+    openSettings(w.hub, (fromHub: boolean) => { sent.push(fromHub) })
+    expect(sent).toEqual([false])
+    expect(w.hub.mode()).toBe('all')
+    // This Mac's notification click, Check for Updates… and Help bring This Mac forward the same way
+    w.hub.show(null)
+    expect(w.hub.mode()).toBe('all')
+    expect(w.chosen).toEqual([[ID, 'all']])
+  })
+
+  it('the person\u2019s This Mac ends All', async () => {
+    const w = await built()
+    w.hub.showAll(true)
+    expect(w.hub.show(null, true)).toEqual({ ok: true, showing: null })
+    expect(w.hub.mode()).toBe('this')
+    expect(w.chosen).toEqual([[ID, 'all'], [ID, false]])
+    // and the hub chosen in All ends it too
+    w.hub.showAll(true)
+    expect(w.hub.show(ID, true)).toEqual({ ok: true, showing: ID })
+    expect(w.hub.mode()).toBe('hub')
+    expect(w.view().visible).toBe(true)
+    expect(w.chosen).toEqual([[ID, 'all'], [ID, false], [ID, 'all'], [ID, true]])
+  })
+
+  it('a hub that could not be shown leaves All on', async () => {
+    const w = world({ owned: false })
+    w.connect.set(hubState('online'))
+    await settle()
+    w.gate.owned = true
+    w.hub.showAll(true)
+    w.gate.owned = false
+    expect(w.hub.show(ID, true)).toEqual({ ok: false, reason: 'not_owned' })
+    expect(w.hub.mode()).toBe('all')
+  })
+
+  it('a hub whose view is not built yet, or is held after closing itself, leaves All on', async () => {
+    // no stored origin: the view is never built, so show(id) starts one and answers not_ready
+    const unbuilt = world({ stored: null })
+    unbuilt.connect.set(hubState('online'))
+    await settle()
+    expect(unbuilt.hub.showAll(true)).toEqual({ ok: true })
+    expect(unbuilt.hub.show(ID, true)).toEqual({ ok: false, reason: 'not_ready' })
+    expect(unbuilt.hub.mode()).toBe('all')
+    expect(unbuilt.chosen).toEqual([[ID, 'all']])
+    // a page that closed its own view three times in a minute is held: busy
+    const held = await built()
+    for (let i = 0; i < 3; i += 1) {
+      held.contents().destroyed = true
+      held.contents().emit('destroyed')
+      held.connect.set(hubState(i % 2 === 0 ? 'retrying' : 'online', i % 2 === 0 ? 'unreachable' : null))
+      await settle()
+    }
+    held.contents().destroyed = true
+    held.contents().emit('destroyed')
+    held.connect.set(hubState('retrying', 'unreachable'))
+    await settle()
+    expect(held.hub.showAll(true)).toEqual({ ok: true })
+    expect(held.hub.show(ID, true)).toEqual({ ok: false, reason: 'busy' })
+    expect(held.hub.mode()).toBe('all')
+    expect(held.chosen).toEqual([[ID, 'all']])
+  })
+
+  it('a hub paired in place of the one All was chosen with ends All, built or not', async () => {
+    const OTHER = 'ffffffff'
+    const unbuilt = world({ stored: null })
+    unbuilt.connect.set(hubState('online'))
+    await settle()
+    expect(unbuilt.hub.showAll(true)).toEqual({ ok: true })
+    unbuilt.changes.mockClear()
+    unbuilt.connect.set(hubState('online', null, { id: OTHER }))
+    await settle()
+    expect(unbuilt.hub.mode()).toBe('this')
+    expect(unbuilt.changes).toHaveBeenCalled()
+    const shown = await built()
+    shown.hub.showAll(true)
+    shown.connect.set(hubState('online', null, { id: OTHER }))
+    await settle()
+    expect(shown.hub.mode()).toBe('this')
+    // the same hub coming back online keeps it
+    const same = await built()
+    same.hub.showAll(true)
+    same.connect.set(hubState('retrying', 'unreachable'))
+    same.connect.set(hubState('online'))
+    await settle()
+    expect(same.hub.mode()).toBe('all')
+  })
+
+  it('losing the owned page ends All', async () => {
+    const w = await built()
+    w.hub.showAll(true)
+    w.changes.mockClear()
+    w.gate.owned = false
+    w.hub.ownerChanged()
+    expect(w.hub.mode()).toBe('this')
+    expect(w.changes).toHaveBeenCalled()
+    w.gate.owned = true
+    w.hub.ownerChanged()
+    // it does not come back by itself, and what is stored is left alone
+    expect(w.hub.mode()).toBe('this')
+    expect(w.chosen).toEqual([[ID, 'all']])
+  })
+
+  it('a forgotten hub ends All', async () => {
+    const w = await built()
+    w.hub.showAll(true)
+    w.connect.set({ mode: 'local' })
+    await settle()
+    expect(w.hub.mode()).toBe('this')
+    // a hub that is only out of reach keeps it: its records are greyed, not gone
+    const out = await built()
+    out.hub.showAll(true)
+    out.connect.set(hubState('retrying', 'unreachable'))
+    await settle()
+    expect(out.hub.mode()).toBe('all')
+  })
+
+  it('restores All at start', async () => {
+    const w = world()
+    w.hub.restore(ID, 'all')
+    expect(w.hub.mode()).toBe('this')
+    w.connect.set(hubState('online'))
+    await settle()
+    expect(w.hub.mode()).toBe('all')
+    expect(w.hub.current()).toBeNull()
+    expect(w.view().visible).toBe(false)
+    // it was stored already: nothing is written again until the choice changes
+    expect(w.chosen).toEqual([])
+    w.hub.showAll(true)
+    expect(w.chosen).toEqual([])
+    w.hub.show(null, true)
+    expect(w.chosen).toEqual([[ID, false]])
+    // after the view exists, at once; and it waits for the owned page as the hub's restore does
+    const late = await built()
+    late.hub.restore(ID, 'all')
+    expect(late.hub.mode()).toBe('all')
+    const stranger = world({ owned: false })
+    stranger.hub.restore(ID, 'all')
+    stranger.connect.set(hubState('online'))
+    await settle()
+    expect(stranger.hub.mode()).toBe('this')
+    stranger.gate.owned = true
+    stranger.hub.ownerChanged()
+    expect(stranger.hub.mode()).toBe('all')
+  })
+
+  it('restores nothing for another word, or after something was shown', async () => {
+    for (const shown of [false, 'both', 'All', 1, null]) {
+      const w = world()
+      w.hub.restore(ID, shown as never)
+      w.connect.set(hubState('online'))
+      await settle()
+      expect(w.hub.mode(), String(shown)).toBe('this')
+    }
+    const moved = world()
+    moved.hub.show(null)
+    moved.hub.restore(ID, 'all')
+    moved.connect.set(hubState('online'))
+    await settle()
+    expect(moved.hub.mode()).toBe('this')
+  })
+
+  it('the menu pair is unchanged until All is offered', () => {
+    const hub = { mode: 'hub' as const, id: ID, label: 'studio', state: 'online' as const, reason: null, version: '2.12.0' }
+    const show = vi.fn()
+    const showAll = vi.fn()
+    for (const [mode, showing] of [['this', null], ['hub', ID], ['all', null]] as const) {
+      for (const offerAll of [undefined, false]) {
+        const items = hubMenuItems({ connection: hub, showing, mode, allAvailable: true, show, showAll, ...(offerAll === undefined ? {} : { offerAll }) })
+        expect(items.map(({ label, type, checked }) => ({ label, type, checked })), `${mode} ${offerAll}`).toEqual([
+          { label: 'This Mac', type: 'radio', checked: showing !== ID },
+          { label: 'studio', type: 'radio', checked: showing === ID },
+        ])
+        expect(items.every((item) => !('enabled' in item))).toBe(true)
+      }
+    }
+    expect(showAll).not.toHaveBeenCalled()
+  })
+})
+
+// #787: a hub notification clicked in the All view opens its card in the merged page, where the
+// hub's ids carry its 8-hex id in front
+describe('allLandHash', () => {
+  it('prefixes one item link with the hub id, and refuses anything else', () => {
+    for (const [hubId, hash, expected] of [
+      ['ab12cd34', '#item/abc', '#item/ab12cd34_abc'],
+      ['ab12cd34', '#item/a%20b.c_d~e-f', '#item/ab12cd34_a%20b.c_d~e-f'],
+      ['ab12cd34', `#item/${'x'.repeat(200)}`, `#item/ab12cd34_${'x'.repeat(200)}`],
+      ['ab12cd34', `#item/${'x'.repeat(201)}`, null],
+      ['ab12cd34', '#plans', null],
+      ['ab12cd34', '#item/', null],
+      ['ab12cd34', '#item/a b', null],
+      ['ab12cd34', '#item/a/b', null],
+      ['ab12cd34', 'item/abc', null],
+      ['ab12cd34', null, null],
+      ['AB12CD34', '#item/abc', null],
+      ['ab12cd3', '#item/abc', null],
+      ['ab12cd345', '#item/abc', null],
+      ['this', '#item/abc', null],
+      [null, '#item/abc', null],
+    ] as const) {
+      expect(allLandHash(hubId as never, hash as never), `${hubId} ${String(hash).slice(0, 20)}`).toBe(expected)
+    }
   })
 })
 
@@ -1978,6 +2231,8 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     ? {
         trusts: (event: unknown) => trustedDeskSender(event, { webContents: hubContents }, ORIGIN, OFFLINE_URL),
         show: (id: unknown, chosen: unknown) => { shows.push(id); chosenArgs.push(chosen); return { ok: true, showing: id } },
+        showAll: (chosen: unknown) => { shows.push('all'); chosenArgs.push(chosen); return { ok: true } },
+        mode: () => 'this',
         current: () => null,
         retry: async () => { retries.push(1); return { ok: true } },
         cleared: async () => {},
@@ -2592,6 +2847,21 @@ describe('registerHubIpc', () => {
     expect(w.chosenArgs).toEqual([true, true])
     const none = ipcWorld({ hubView: null })
     expect(await none.call(CONNECT_CHANNELS.show, none.local, null)).toEqual(UNAVAILABLE)
+  })
+
+  // #787: All, the third choice; nothing offers it yet
+  it('show(\'all\') reaches showAll as the person\u2019s choice, and view() says which of the three is on top', async () => {
+    const w = ipcWorld()
+    expect(await w.call(CONNECT_CHANNELS.show, w.local, 'all')).toEqual({ ok: true })
+    expect(w.shows).toEqual(['all'])
+    expect(w.chosenArgs).toEqual([true])
+    expect(await w.call(CONNECT_CHANNELS.show, w.hubEvent, 'all')).toEqual(UNAVAILABLE)
+    expect(w.shows).toEqual(['all'])
+    expect(await w.call(CONNECT_CHANNELS.view, w.local)).toMatchObject({ showing: null, mode: 'this' })
+    for (const mode of ['all', 'hub'] as const) {
+      const on = ipcWorld({ hubView: { mode: () => mode, current: () => (mode === 'hub' ? ID : null), trusts: () => null } })
+      expect(await on.call(CONNECT_CHANNELS.view, on.local)).toMatchObject({ showing: mode === 'hub' ? ID : null, mode })
+    }
   })
 
   it('forget answers only once the forgotten hub’s partition has been cleared (or given up on)', async () => {

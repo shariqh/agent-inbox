@@ -107,7 +107,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { installAllView } from '/all-view.js'
-import { closedKey, isClosedFor, macOf, shortId, unprefixed } from '/mac.js'
+import { closedKey, isClosedFor, isThis, macChips, macOf, shortId, unprefixed } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
@@ -157,6 +157,15 @@ const allView = installAllView({
   fetchImpl: (url, init) => stallLimited((signal) => fetch(url, { ...init, signal })),
   onChange: () => { void reloadAndPaint() },
 })
+// #787: the Mac chip each record of one list shows, or none: a studio record always, a This Mac record beside a
+// studio record of the same key (public/mac.js macChips). Outside All no record has one.
+function chipsFor(records, keyOf) {
+  return allView.on() ? macChips(records, keyOf, allView.label) : new Map()
+}
+// #787: the Mac a record is searched by in Find and ⌘K, while All is on only (public/search-index.js)
+const macSearchLabel = (record) => allView.label(macOf(record))
+const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
+const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
 // a plain read of one of the page's own routes, through All while it is chosen
 function pageFetch(path, signal) {
   const target = allView.url(path)
@@ -2455,7 +2464,7 @@ function renderSearchResults() {
   searchAwaitingHistory = false
   const previousActiveKey = searchResultCache[searchActiveIndex]?.key
   const previousResults = searchResultCache
-  const found = markLaterResults(buildSearchResults(lastData, query, fuzzySearch))
+  const found = markLaterResults(buildSearchResults(lastData, query, fuzzySearch, 20, { macLabel: searchMacLabel() }))
   // #307: ⌘K actions lead when a command is typed; a suggestion never pushes
   // the strongest Open-item match off the first place.
   const actions = paletteResults(searchQuery, paletteTargets(), fuzzySearch)
@@ -2901,7 +2910,9 @@ function renderDashboardAmbient(model, { forced = false } = {}) {
     nowMs: Date.now(), forced, selected: focusSession,
   })
   // §3.5: the lens's plans with open steps, each naming its project only under All projects
-  plansLane.paint({ plans: model.plansInProgress, showProject: !projectFilter, nowMs: Date.now() })
+  // #787: two plans of one title on two Macs say whose each is
+  const planChips = chipsFor(model.plansInProgress, (plan) => plan.title)
+  plansLane.paint({ plans: model.plansInProgress.map((plan) => ({ ...plan, mac: planChips.get(plan) ?? null })), showProject: !projectFilter, nowMs: Date.now() })
   renderDashFocus(focusPanelEl, model, { forced })
   placeFocusPanel()
   renderDashRibbon(host.querySelector('.dashboard-activity'), model)
@@ -2964,6 +2975,12 @@ const agentsHome = installAgentsHome({
   onSetUpAgents: () => { openSettingsGroup('agents') },
   openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
+  // #787: each session card's Mac chip, by project (Working's groups)
+  macChips: (cards) => {
+    const rows = cards.flatMap((card) => (card.row ? [card.row] : []))
+    const chips = chipsFor(rows, (row) => row.project)
+    return new Map(cards.map((card) => [card, card.row ? chips.get(card.row) ?? null : null]))
+  },
   // a card's or row's click toggles its panel; Enter and Open open it at its head, Message,
   // Transcript and Resume… at that part
   openSession: (key, part, ask) => (part ? openSessionFocus(key, part, ask) : toggleSessionFocus(key)),
@@ -4178,6 +4195,9 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
   const active = activeFocusElement()?.closest?.('.dashboard-outcome')
   const focused = active && list.contains(active) ? active : null
   const focusedIndex = focused ? [...list.children].indexOf(focused) : -1
+  // #787: each outcome's Mac, by project, after the project
+  const ownerOf = (entry) => (entry.kind === 'row' ? entry.board : entry.item)
+  const chips = chipsFor(entries.slice(0, 4).map(ownerOf), (record) => record.project)
   const rows = entries.slice(0, 4).map((entry) => {
     const key = `outcome:${entry.kind === 'item' ? entry.item.id : entry.row.id}`
     let row = existing.get(key)
@@ -4194,7 +4214,15 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     }
     row.querySelector('strong').textContent = dashboardEntryTitle(entry) ?? 'Recorded outcome'
     row.querySelector('span').textContent = dashboardEntryEntity(entry)?.outcome ?? ''
-    row.querySelector('small').textContent = dashboardEntryProject(entry) ?? ''
+    const small = row.querySelector('small')
+    small.textContent = dashboardEntryProject(entry) ?? ''
+    const mac = chips.get(ownerOf(entry)) ?? null
+    if (mac) {
+      const chip = document.createElement('span')
+      chip.className = 'mac-chip'
+      chip.textContent = mac
+      small.append(' ', chip)
+    }
     return row
   })
   markLanded(rows, entries.slice(0, 4))
@@ -6175,6 +6203,13 @@ function cardLinksHtml(entity, identity) {
   })
 }
 
+// #787: an open card says its Mac as its row in Needs you does; a studio card opened elsewhere says it too
+let cardChips = new Map()
+function cardMacChip(record) {
+  if (!allView.on()) return null
+  return cardChips.get(record) ?? (isThis(record) ? null : allView.label(macOf(record)))
+}
+
 // At rest the origin names the project (where the card shows one), a row's plan
 // and the PR and issue chips, which say where an approval stands (and carry an
 // approval's Preview); '' when it has none of them. Who acts and a row's waits
@@ -6182,6 +6217,7 @@ function cardLinksHtml(entity, identity) {
 function cardOriginHtml(entity, identity, { showProject = true } = {}) {
   const parts = [
     showProject ? `<span>${esc(identity.project)}</span>` : '',
+    macChipHtml(cardMacChip(identity)),
     entity.label !== undefined ? `<span>Plan · ${esc(identity.title)}</span>` : '',
     clockRead((now) => sourceChipsHtml(linkIndex, identity, now, { ...sourceOptions(entity, identity), tabbable: true })),
   ].filter((part) => part.trim())
@@ -8934,6 +8970,10 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const stale = sortDeferredEntries(filterActionEntries(staleEntries(items, nowMs, live, reader)))
   // #701: another person's asks, out of every count, listed apart at the foot (none on an owner-only Inbox)
   const others = filterActionEntries(othersEntries(items, boardsInView, nowMs, live, closedSet(), reader))
+  // #787: a Mac chip by project, over everything the list holds
+  const chips = chipsFor([entries, later, stale, others].flat().map((entry) => (entry.kind === 'row' ? entry.board : entry.item)), (record) => record.project)
+  opts.macChip = (record) => chips.get(record) ?? null
+  cardChips = chips
   const homeShown = !host.closest('[hidden]')
   // #747: where its rows sit and what they say, at this clock
   listShows = JSON.stringify([[visible, later, stale, others].map((list) => list.map((entry) => rowModel(entry, opts))), remaining, entries.length])
@@ -9391,6 +9431,7 @@ function needsRowEl(m, entry, nowMs) {
       <div class="nrow-meta">
         ${ownerBit}
         ${changeBit}
+        ${macChipHtml(m.mac)}
         ${askedBit}
         ${sessionBit}
         <span class="chip chip-${chip.tone}${chip.rest ? ' chip-rest' : ''}"><span aria-hidden="true">${livenessGlyph(m.liveness).glyph}</span> ${esc(chip.text)}</span>
@@ -9839,6 +9880,7 @@ function findModel() {
     // step B: the chats as last read; the Chats line's tool toggle applies under the Chats chip only
     chats: chatsView.list(),
     chatTool: chatsView.tool(),
+    macLabel: searchMacLabel(),
   })
   // a row whose Note editor holds text is never hidden by the lens (a closed project, another
   // project on the rail): the typed text stays in sight, first in the list
@@ -9936,7 +9978,7 @@ function findExtraEl(extra) {
 
 // The row at rest: the type's icon, the title, the New mark (notes keep its space), the
 // extra, the project and the age. Spans only, so step B can put one control beside it.
-function fillFindMain(main, row, nowMs) {
+function fillFindMain(main, row, nowMs, mac = null) {
   const chat = row.type === 'chat'
   const icon = document.createElement('span')
   icon.className = 'find-icon'
@@ -9987,6 +10029,13 @@ function fillFindMain(main, row, nowMs) {
     name.textContent = row.project
     project.append(dot, name)
   }
+  // #787: the record's Mac, after its project
+  if (mac) {
+    const chip = document.createElement('span')
+    chip.className = 'mac-chip'
+    chip.textContent = mac
+    project.append(chip)
+  }
   const age = document.createElement('span')
   age.className = 'find-age'
   if (row.stamp) {
@@ -10006,15 +10055,15 @@ function findRowOpen(row) {
 // A read that failed falls back to a NEW empty array each tick: two empty reads are the same read.
 const sameRead = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === 0 && b.length === 0)
 
-function updateFindRow(el, row, nowMs) {
+function updateFindRow(el, row, nowMs, mac = null) {
   const main = el.querySelector(':scope > .find-row-main')
   const open = findRowOpen(row)
   const isNew = row.type === 'note' && Boolean(findNewIds?.has(row.id))
   const signature = JSON.stringify([row.type, row.label, row.title, row.extra, row.project,
     row.stamp ? findAge(nowMs - row.stamp) : '', isNew, row.project ? pcolor(row.project).dot : '',
-    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null])
+    row.type === 'chat' ? [row.tool, row.titleQuiet, row.titleNote, chatsView.live(row.id)] : null, mac])
   if (main.dataset.signature !== signature) {
-    fillFindMain(main, row, nowMs)
+    fillFindMain(main, row, nowMs, mac)
     main.dataset.signature = signature
   }
   el.dataset.findType = row.type
@@ -10099,6 +10148,9 @@ function reconcileFindList(list, rows, nowMs) {
   // a control inside a row (a chat's slot, a control in an open body) the move below would blur
   const focusedInside = focused && !focusOnMain ? document.activeElement : null
   const wanted = new Set(rows.map((row) => row.key))
+  // #787: a Mac chip by project over the records listed; chats are This Mac's in release 1 and take none
+  const records = rows.flatMap((row) => (row.entity && row.type !== 'chat' ? [row.entity] : []))
+  const chips = chipsFor(records, (record) => record.project ?? '')
   const existing = new Map()
   for (const child of [...list.children]) {
     // the rows that left go first, so none of the placements below moves a row past them
@@ -10109,7 +10161,7 @@ function reconcileFindList(list, rows, nowMs) {
   for (const row of rows) {
     let el = existing.get(row.key)
     if (!el) el = findRowEl(row.key)
-    updateFindRow(el, row, nowMs)
+    updateFindRow(el, row, nowMs, row.entity ? chips.get(row.entity) ?? null : null)
     const expected = previous ? previous.nextElementSibling : list.firstElementChild
     if (el !== expected) list.insertBefore(el, expected)
     previous = el
@@ -10806,6 +10858,7 @@ function plansNoticeEl() {
 function renderBoards(boards, archived) {
   const host = document.querySelector('#boards .boards')
   host.innerHTML = ''
+  boardChips = chipsFor([...boards, ...archived], (board) => board.title)
   syncPlansVisit()
   const nowMs = Date.now()
   const live = new Set(boards.map((b) => b.id))
@@ -11101,6 +11154,9 @@ function planBarHtml({ runs, segments }, label) {
 // A plan is one line (its summary) and, below it, one of three forms (planForm):
 // closed, brief (only the steps in hand) or full (the meta line, chips, every
 // step and the actions). Its steps are built in every form.
+// #787: two plans of one title on two Macs say whose each is (renderBoards)
+let boardChips = new Map()
+
 function boardEl(b, archived = false, lingering = false, section = null) {
   const el = document.createElement('details')
   const p = progressLabel(b.progress)
@@ -11116,7 +11172,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other

@@ -187,6 +187,8 @@ export function rowModel(entry, {
   agents = new Map(),
   showProject = true,
   lastVisitAt = null,
+  // #787 All view: the Mac chip of the row's plan or of the item, or null (app.js chipsFor)
+  macChip = null,
 } = {}) {
   if (entry.kind === 'row') {
     const { row, board } = entry
@@ -198,6 +200,7 @@ export function rowModel(entry, {
       person: row.person ?? null,
       project: board.project,
       projectLabel: showProject ? projectMonogram(board.project) : '',
+      mac: macChip ? macChip(board) : null,
       stream: (streams.get(board.project) ?? 0) > 1 ? (board.stream ?? '') : '',
       agent: (agents.get(board.project) ?? 0) > 1 ? (board.agent ?? '') : '',
       title: presentation.headline,
@@ -238,6 +241,7 @@ export function rowModel(entry, {
     person: it.person ?? null,
     project: it.project,
     projectLabel: showProject ? projectMonogram(it.project) : '',
+    mac: macChip ? macChip(it) : null,
     stream: (streams.get(it.project) ?? 0) > 1 ? (it.stream ?? '') : '',
     agent: (agents.get(it.project) ?? 0) > 1 ? (it.agent ?? '') : '',
     title: presentation.headline,

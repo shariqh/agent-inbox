@@ -114,6 +114,8 @@ export interface RowModel {
   pickedUp: boolean
   pickedUpAt: string | null
   pickedUpBy: string
+  /** #787 All view: the Mac chip of the item, or of the row's plan; null for none */
+  mac: string | null
 }
 
 export interface RowModelOpts {
@@ -121,6 +123,8 @@ export interface RowModelOpts {
   agents?: Map<string, number>
   showProject?: boolean
   lastVisitAt?: string | null
+  /** #787 All view: the Mac chip of an item, or of a row's plan (app.js chipsFor) */
+  macChip?: ((record: RowItem | RowBoard) => string | null) | null
 }
 
 export function secondaryLine(item: RowItem): string

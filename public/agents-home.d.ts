@@ -29,6 +29,8 @@ export interface AgentsHomeDeps {
   doc?: Document
   /** #617 PR 4b: Open desk (public/desk-open.js); a card shows its button only while `available()` says so */
   deskOpen?: () => import('./desk-open.js').DeskOpen | null
+  /** #787 All view: each card's Mac chip, or null for none */
+  macChips?: (cards: any[]) => Map<unknown, string | null>
   /** #701: the Working lane's words when no session shows; SESSIONS_EMPTY when omitted */
   emptyText?: () => string
   /** true on This Mac's own window: an empty Home then offers "Connect your agents" and "Set up agents" */

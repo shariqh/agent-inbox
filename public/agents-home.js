@@ -79,6 +79,7 @@ export function installAgentsHome(deps) {
   const openSubs = new Set() // #709: the cards whose subagent sessions fold is open, window-local
   const jumpedSubs = new Map() // #709: card id → the subagent session a jump opened its fold for
   const byId = new Map() // card id → the card its buttons act on
+  let chips = new Map() // #787 All view: card → its Mac chip, or null (deps.macChips)
 
   const make = (tag, className, text) => {
     const el = doc.createElement(tag)
@@ -347,6 +348,8 @@ export function installAgentsHome(deps) {
     if (card.origin === 'started here') parts.push(['sc-here', 'A', 'Started here, in Agent Inbox'])
     else if (card.origin === 'driven') parts.push(['sc-origin', 'driven', 'Driven by another app'])
     if (branch && card.branch) parts.push(['sc-branch', card.branch, card.branch])
+    const chip = chips.get(card)
+    if (chip) parts.push(['mac-chip', chip, chip])
     // #709: a Quiet row has no room for the fold, so its subagent sessions are a count
     if (subs && card.subsessions?.length) {
       parts.push(['sc-subs-count', `+${plural(card.subsessions.length, 'subagent session')}`, card.subsessions.map((sub) => sub.line).join('\n')])
@@ -694,6 +697,7 @@ export function installAgentsHome(deps) {
     const reading = !Array.isArray(input.activity)
     // the session panel reads these too (cardFor)
     const cards = reading ? [] : sessionCards(input)
+    chips = deps.macChips?.(cards) ?? new Map()
     byId.clear()
     for (const card of cards) byId.set(card.id, card)
     home.classList.toggle('reading', reading)

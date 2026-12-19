@@ -236,7 +236,7 @@ function keepInPlace(rows, keptRows, previous) {
  */
 export function buildFindRows(data, {
   chip = 'all', query = '', searchFn = null, before = null, nowMs = Date.now(), archivedWhole = true,
-  keep = [], previous = [], chats = null, chatTool = 'all', viewer = null, nameOf = null,
+  keep = [], previous = [], chats = null, chatTool = 'all', viewer = null, nameOf = null, macLabel = null,
 } = {}) {
   const pick = CHIP_ROWS[chip] ?? CHIP_ROWS.all
   const every = allRows(data ?? {}, { nowMs, archivedWhole, viewer, nameOf })
@@ -248,7 +248,7 @@ export function buildFindRows(data, {
   if (chip === 'chats') {
     rows = chatRows(chats, { query: needle, tool: chatTool, all: false })
   } else if (needle && searchFn) {
-    const results = buildSearchResults(chipData(data ?? {}, chip), needle, searchFn, Infinity)
+    const results = buildSearchResults(chipData(data ?? {}, chip), needle, searchFn, Infinity, { macLabel })
     rows = results
       .map((result) => {
         const row = byKey.get(result.key)

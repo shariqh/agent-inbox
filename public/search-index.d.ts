@@ -39,4 +39,6 @@ export function buildSearchResults(
   query: string | null | undefined,
   searchFn: (haystack: string[], needle: string) => SearchMatch[] | null,
   limit?: number,
+  /** #787 All view: the Mac each record is searched by, while All is on only */
+  options?: { macLabel?: ((record: HaystackEntity) => string | null) | null },
 ): SearchResult[]

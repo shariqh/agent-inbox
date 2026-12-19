@@ -19,6 +19,8 @@ export interface PlanInProgress {
   /** board.updated_at, or null when it does not parse */
   updatedAt: string | null
   updatedMs: number | null
+  /** #787 All view: the plan's Mac chip (app.js), or null for none */
+  mac?: string | null
 }
 
 /** status is neither 'done' nor 'na' */

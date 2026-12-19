@@ -11,4 +11,9 @@ export function unprefixed(id: string): string
 export function shortId(id: string): string
 /** `project` for This Mac, `<hub8>\u001f<project>` for a hub. */
 export function closedKey(mac: string, project: string): string
+/**
+ * The Mac chip of each record in one list, or null: a hub record always gets its Mac's label, a This Mac
+ * record gets `labelOf('this')` only when a hub record with the same key is in the list.
+ */
+export function macChips<T>(records: T[], keyOf: (record: T) => string, labelOf: (mac: string) => string | null): Map<T, string | null>
 export function isClosedFor(closed: Set<string>, entity: { project: string; mac?: string }): boolean

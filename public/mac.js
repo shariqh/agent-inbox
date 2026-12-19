@@ -44,6 +44,20 @@ export function closedKey(mac, project) {
   return mac === 'this' ? project : `${mac}\u001f${project}`
 }
 
+/**
+ * The Mac chip each record in one list shows, or null for none: a hub record always says its Mac, and
+ * a This Mac record says so only when a hub record with the same key (`keyOf`) sits in the same list.
+ */
+export function macChips(records, keyOf, labelOf) {
+  const hubKeys = new Set(records.filter((record) => !isThis(record)).map(keyOf))
+  const chips = new Map()
+  for (const record of records) {
+    const mac = macOf(record)
+    chips.set(record, mac !== 'this' ? labelOf(mac) : hubKeys.has(keyOf(record)) ? labelOf('this') : null)
+  }
+  return chips
+}
+
 /** Whether `entity`'s project is closed on the Mac that holds it, and only there. */
 export function isClosedFor(closed, entity) {
   return closed.has(closedKey(macOf(entity), entity.project))

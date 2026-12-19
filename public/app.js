@@ -1495,8 +1495,7 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
     if (!res.ok) {
       // #787: the other Mac could not be reached, or may not have the write: expected, said, never logged. The
       // caller gets null, as for any failed write, so a draft is kept
-      const refused = target !== url && (res.status === 502 || res.status === 503)
-        ? allView.writeRefusal(target, (await withinLimit(res.json().catch(() => null), limit))?.reason) : null
+      const refused = target !== url ? await allWriteRefusal(target, res, limit) : null
       if (refused !== null) {
         document.getElementById('status').textContent = refused
         return null
@@ -1520,6 +1519,13 @@ async function postJSON(url, body, { forPress = pressing, onOutcome = null } = {
     onOutcome?.(outcome)
     noteOutsideChange()
   }
+}
+
+// #787: the words for a write the viewer refused in All (a 502 or 503 with a reason), or null
+async function allWriteRefusal(target, res, limit) {
+  if (res.status !== 502 && res.status !== 503) return null
+  const answer = await withinLimit(res.json().catch(() => null), limit)
+  return allView.writeRefusal(target, answer?.reason)
 }
 
 // `promise`, or its rejection once `limit` (an AbortController, or null for none) is aborted:
@@ -4421,7 +4427,7 @@ function paintTabCounts(g, boards) {
   // Needs-you counts the GLOBAL attention set; every other tab counts the
   // filtered view the user is actually looking at (spec §7).
   const counts = tabCounts({
-    globalAttention: attentionCount(countedItems(), countedBoards(), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
+    globalAttention: attentionCount(allView.countable(allItems(lastData.g)), allView.countable(lastData.boards), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
     unreadNotes: unreadNoteCount(g.notes.flatMap((gr) => gr.items), notesSeenAt, Date.now(), notesSeenIds),
     scoped: { boards },
   })
@@ -4928,7 +4934,7 @@ function restoreDraftFocus(bookmark) {
 // issue #32: the same suppressed set the badge reads. Tenet 3 names the deck
 // explicitly, so a closed project's items must not resurface here either.
 function buildDeck() {
-  const entries = attentionEntries(countedItems(), countedBoards(), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
+  const entries = attentionEntries(allView.countable(allItems(lastData.g)), allView.countable(lastData.boards), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
   const qs = entries.filter((e) => e.kind === 'item')
     .sort((a, b) => (a.item.created_at < b.item.created_at ? -1 : 1))
   const rows = entries.filter((e) => e.kind === 'row')

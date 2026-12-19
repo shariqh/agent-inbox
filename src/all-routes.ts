@@ -1,0 +1,184 @@
+// #787 All view: the loopback-only routes the page reads while All is chosen. Each `/api/all/<path>` is the
+// laptop's own `/api/<path>`, read through the app itself, merged with each hub's copy of the same list
+// (src/all-cache.ts). `/api/all/status` says whether the All view is available and the state of each hub,
+// from memory, with no hub read. Every route asks for the gate secret main hands the in-process viewer,
+// in the X-Agent-Inbox-Shared header, as the shared location's routes do; a viewer without one refuses
+// every request. src/viewer-server.ts registers them on the loopback app only, never on the remote
+// entry's, so a paired Mac can never read them.
+//
+// A merged answer carries the laptop viewer's own boot header and never a header a hub sent. Its ETag,
+// only where the laptop route has one, is a hash of the laptop's tag and, per hub, its tag, its state
+// word and what its records are worth, so a hub going offline changes the tag even when no byte of a
+// list moved. `x-agent-inbox-all` names each hub's half: `<hub8>=live`, `stale` or `missing`.
+// Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The routes).
+import { createHash, timingSafeEqual } from 'node:crypto'
+import type { Context, Hono } from 'hono'
+import type { AllChannel, AllMac, AllStatus } from './all-channel.js'
+import { createHubCache, recordsOf } from './all-cache.js'
+import { HUB8, splitId } from './all-ids.js'
+import { MERGES } from './all-merge.js'
+import type { AllRead, Half } from './all-merge.js'
+import { etagMatches } from './http-tags.js'
+
+const GATE_HEADER = 'x-agent-inbox-shared'
+const FORBIDDEN = { ok: false, reason: 'forbidden' } as const
+// the queries a route takes, in electron/all-channel.cjs ALL_ROUTES's order; any other is not passed on
+const QUERIES: Partial<Record<AllRead, readonly string[]>> = {
+  '/api/boards/plans': ['ids'],
+  '/api/boards/archived/plans': ['ids'],
+  '/api/activity/history': ['since_ms', 'project'],
+}
+// the laptop route's own rule for `ids` (src/viewer.ts lingeringPlanIds)
+const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
+const MAX_IDS = 50
+// the laptop bodies kept to answer its own 304s, one per URL
+const LOCAL_BODIES = 64
+
+type Local = (path: string, init?: RequestInit) => Response | Promise<Response>
+type LocalHalf = { ok: true; etag: string | null; body: unknown } | { ok: false; response: Response }
+type HubHalf = { mac: AllMac; state: 'live' | 'stale' | 'missing'; body: unknown; tag: string | null }
+
+const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('base64url').slice(0, 22)
+const search = (query: Record<string, string>, names: readonly string[]): string => {
+  const parts = names.filter((name) => query[name] !== undefined).map((name) => `${name}=${encodeURIComponent(query[name]!).replace(/%2C/g, ',')}`)
+  return parts.length === 0 ? '' : `?${parts.join('&')}`
+}
+
+export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: string | null; local: Local; now?: () => number }): void {
+  const now = deps.now ?? Date.now
+  const expected = deps.gate === null ? null : Buffer.from(deps.gate)
+  const allowed = (given: string | undefined): boolean => {
+    if (expected === null || given === undefined) return false
+    const bytes = Buffer.from(given)
+    return bytes.length === expected.length && timingSafeEqual(bytes, expected)
+  }
+  const cache = deps.channel === null ? null : createHubCache({ channel: deps.channel, now })
+  const bodies = new Map<string, { etag: string; body: unknown }>()
+
+  function status(): AllStatus & { macs: Array<AllMac & { records: 'live' | 'stale' | 'gone' }> } {
+    if (deps.channel === null) return { available: false, reason: 'not_in_process', macs: [] }
+    let current: AllStatus
+    try {
+      current = deps.channel.status()
+    } catch {
+      return { available: false, reason: 'not_ready', macs: [] }
+    }
+    const at = now()
+    // a hub whose id is not 8 hex cannot be told apart by its ids, so it is not in the All view
+    const macs = current.macs.filter((mac) => HUB8.test(mac.id)).map((mac) => ({ ...mac, records: recordsOf(mac, at) }))
+    return { available: current.available, reason: current.reason, macs }
+  }
+
+  async function localHalf(url: string): Promise<LocalHalf> {
+    const held = bodies.get(url)
+    const response = await deps.local(url, held ? { headers: { 'If-None-Match': held.etag } } : undefined)
+    if (response.status === 304 && held) {
+      bodies.delete(url)
+      bodies.set(url, held)
+      return { ok: true, etag: held.etag, body: held.body }
+    }
+    if (response.status !== 200) {
+      // a refused query answers as the laptop route would
+      const headers = { 'Content-Type': response.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-store' }
+      return { ok: false, response: new Response(response.status === 304 ? null : await response.text(), { status: response.status, headers }) }
+    }
+    const body: unknown = await response.json()
+    const etag = response.headers.get('etag')
+    bodies.delete(url)
+    if (etag !== null) {
+      bodies.set(url, { etag, body })
+      while (bodies.size > LOCAL_BODIES) bodies.delete(bodies.keys().next().value as string)
+    }
+    return { ok: true, etag, body }
+  }
+
+  function answer(c: Context, path: AllRead, query: string, local: { etag: string | null; body: unknown }, hubs: HubHalf[], order?: string[]): Response {
+    if (hubs.length > 0) c.header('x-agent-inbox-all', hubs.map((half) => `${half.mac.id}=${half.state}`).join(','))
+    if (local.etag !== null) {
+      const at = now()
+      const etag = `"all1-${hash([path, query, local.etag, ...hubs.map((half) => [
+        half.mac.id, half.state === 'missing' ? 'none' : half.tag ?? hash(half.body), half.mac.state, recordsOf(half.mac, at),
+      ])])}"`
+      c.header('ETag', etag)
+      if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304)
+    }
+    const halves: Half<unknown>[] = [{ mac: 'this', body: local.body }, ...hubs.filter((half) => half.state !== 'missing').map((half) => ({ mac: half.mac.id, body: half.body }))]
+    let merged: unknown = MERGES[path].merge(halves)
+    if (order) {
+      const place = new Map(order.map((id, index) => [id, index]))
+      const idOf = (entry: unknown): string => {
+        const record = entry as { id?: unknown; plan?: { id?: unknown } }
+        return String(path === '/api/boards/plans' ? record.plan?.id : record.id)
+      }
+      const list = path === '/api/boards/plans' ? (merged as { plans: unknown[] }).plans : merged as unknown[]
+      const sorted = [...list].sort((a, b) => (place.get(idOf(a)) ?? 0) - (place.get(idOf(b)) ?? 0))
+      merged = path === '/api/boards/plans' ? { plans: sorted } : sorted
+    }
+    return c.body(JSON.stringify(merged), 200, { 'Content-Type': 'application/json' })
+  }
+
+  async function read(c: Context, path: AllRead): Promise<Response> {
+    const names = QUERIES[path] ?? []
+    const query: Record<string, string> = {}
+    for (const name of names) {
+      const value = c.req.query(name)
+      if (value !== undefined) query[name] = value
+    }
+    const qs = search(query, names)
+    const route = `GET ${path}`
+    const macs = status().macs
+    if (names.includes('ids')) return plans(c, path, route, query, qs, macs)
+    const local = await localHalf(`${path}${qs}`)
+    if (!local.ok) return local.response
+    const hubs = cache === null ? [] : await Promise.all(macs.map(async (mac): Promise<HubHalf> => ({
+      mac, ...(await cache.half(mac.id, route, query, MERGES[path].validate)),
+    })))
+    return answer(c, path, qs, local, hubs)
+  }
+
+  async function plans(c: Context, path: AllRead, route: string, query: Record<string, string>, qs: string, macs: AllMac[]): Promise<Response> {
+    const ids = query['ids']?.split(',') ?? []
+    if (ids.length === 0 || ids.length > MAX_IDS || !ids.every((id) => PLAN_ID.test(id))) {
+      const refused = await localHalf(`${path}${qs}`)
+      return refused.ok ? c.json({ ok: false, error: 'ids' }, 400) : refused.response
+    }
+    const mine: string[] = []
+    const theirs = new Map<string, string[]>()
+    for (const id of ids) {
+      const split = splitId(id)
+      if (split.mac === null) mine.push(id)
+      else theirs.set(split.mac, [...(theirs.get(split.mac) ?? []), split.id])
+    }
+    const active = path === '/api/boards/plans'
+    let local: { etag: string | null; body: unknown } = { etag: active ? null : 'none', body: active ? { plans: [] } : [] }
+    if (mine.length > 0) {
+      const read = await localHalf(`${path}?ids=${mine.join(',')}`)
+      if (!read.ok) return read.response
+      local = { etag: active ? null : read.etag, body: read.body }
+    }
+    const hubs = await Promise.all(macs.map(async (mac): Promise<HubHalf> => {
+      const asked = theirs.get(mac.id) ?? []
+      const records = recordsOf(mac, now())
+      if (cache === null || asked.length === 0) return { mac, state: records === 'gone' || cache === null ? 'missing' : records, body: null, tag: null }
+      const held = await cache.plans(mac.id, route, asked, MERGES[path].validate)
+      return {
+        mac, state: held.state, tag: hash(held.plans.map((entry) => [(entry.plan as { id?: unknown }).id, entry.tag])),
+        body: active ? { plans: held.plans } : held.plans.map((entry) => entry.plan),
+      }
+    }))
+    return answer(c, path, qs, local, hubs, ids)
+  }
+
+  app.get('/api/all/status', (c) => {
+    c.header('Cache-Control', 'no-store')
+    if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
+    return c.json(status())
+  })
+  for (const path of Object.keys(MERGES) as AllRead[]) {
+    app.get(`/api/all/${path.slice('/api/'.length)}`, (c) => {
+      c.header('Cache-Control', 'no-store')
+      if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
+      return read(c, path)
+    })
+  }
+}

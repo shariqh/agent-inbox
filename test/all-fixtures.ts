@@ -4,9 +4,14 @@
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { Hono } from 'hono'
+import allChannelModule from '../electron/all-channel.cjs'
+import { allRoutes } from '../src/all-routes.js'
+import type { AllChannel, AllMac, AllStatus, ReadResult } from '../src/all-channel.js'
 import { insertItem, listBoards, openDb, upsertActivity, upsertBoard } from '../src/store.js'
 import { createViewer } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
+
+const { routeFor } = allChannelModule
 
 /** The hub's 8-hex id in every All test. */
 export const HUB = 'ab12cd34'
@@ -52,4 +57,75 @@ export function session(db: Database.Database, input: { session: string; project
   upsertActivity(db, { session: input.session, project: input.project, stream: 'main', agent: 'planter', doing: input.idle ? 'open' : 'digging', idle: input.idle === true })
   // a working session's claim stays live by its last call; an idle one sorts by when it started
   db.prepare('UPDATE activity SET started_at = ?, last_call_at = ? WHERE session = ?').run(input.started, input.idle ? null : new Date().toISOString(), input.session)
+}
+
+/** The gate secret every All test sends: 64 lowercase hex, the only shape the preload and the page accept. */
+export const ALL_GATE = 'a'.repeat(64)
+
+export type FakeChannel = AllChannel & {
+  /** Change the hub's app (a restart), its state or the status's reason. */
+  set(change: Partial<Omit<AllMac, 'id'>> & { hub?: Hono; reason?: AllStatus['reason'] }): void
+  /** Hold every read from now until the returned function is called. */
+  hang(): () => void
+  /** Each read the channel was asked for, by route key. */
+  reads: string[]
+}
+
+/**
+ * The hub through main's channel, as the viewer sees it: reads go to the hub's own app by the route
+ * table (electron/all-channel.cjs routeFor), a read while the hub is not online is refused, and only the
+ * ETag and boot of an answer come back.
+ */
+export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel {
+  let app = hub
+  let reason: AllStatus['reason'] = null
+  let held: Promise<void> | null = null
+  const reads: string[] = []
+  const mac: AllMac = { id: HUB, label: 'studio', state: 'online', since: null, version: '3.11.1', clock_offset_ms: 0, ...opts }
+  return {
+    reads,
+    async read(request): Promise<ReadResult> {
+      reads.push(request.route)
+      const built = routeFor(request.route, request.params ?? {}, request.query ?? {})
+      if (built === null || !request.route.startsWith('GET ')) return { ok: false, reason: 'route' }
+      if (mac.state !== 'online') return { ok: false, reason: mac.state === 'checking' ? 'checking' : 'offline' }
+      if (held) await held
+      const response = await app.request(built.path, { headers: request.ifNoneMatch ? { 'If-None-Match': request.ifNoneMatch } : {} })
+      if (response.status !== 200 && response.status !== 304) return { ok: false, reason: 'unreadable' }
+      const head = { etag: response.headers.get('etag'), boot: response.headers.get('x-inbox-boot') }
+      return response.status === 304 ? { ok: true, status: 304, ...head, body: null } : { ok: true, status: 200, ...head, body: await response.json() }
+    },
+    async act() {
+      return { ok: false, reason: 'route' }
+    },
+    status: () => ({ available: reason === null && mac.state !== 'refused' && mac.state !== 'needs_update', reason, macs: [{ ...mac }] }),
+    set(change) {
+      const { hub: next, reason: why, ...rest } = change
+      if (next) app = next
+      if (why !== undefined) reason = why
+      Object.assign(mac, rest)
+    },
+    hang() {
+      let release = () => {}
+      held = new Promise<void>((resolve) => { release = resolve })
+      return () => {
+        held = null
+        release()
+      }
+    },
+  }
+}
+
+/** The laptop's viewer with the All routes on it, its hub behind a fake channel. */
+export function allApp(laptopDb: Database.Database, hubDb: Database.Database, opts: { hub?: Hono; now?: () => number; mac?: Partial<AllMac> } = {}) {
+  const hub = opts.hub ?? viewerOf(hubDb)
+  const channel = fakeChannel(hub, opts.mac)
+  const app = viewerOf(laptopDb)
+  allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init), now: opts.now })
+  return { app, channel, hub }
+}
+
+/** A read the page makes: with the gate secret, and any other header given. */
+export function gated(app: Hono, path: string, headers: Record<string, string> = {}): Promise<Response> {
+  return Promise.resolve(app.request(path, { headers: { 'x-agent-inbox-shared': ALL_GATE, ...headers } }))
 }

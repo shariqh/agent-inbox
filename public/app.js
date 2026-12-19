@@ -107,6 +107,7 @@ import { isReservedProject } from '/reserved-projects.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { installAllView } from '/all-view.js'
+import { closedKey, isClosedFor } from '/mac.js'
 import { stallLimited } from '/stall.js'
 import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
@@ -1417,7 +1418,7 @@ function invalidatePreviewLinks(root = document) {
   for (const anchor of root.querySelectorAll('a[data-preview-key][href]')) {
     const link = current.get(anchor.dataset.previewKey)
     const preview = previewRef(link, nowMs)
-    if (preview && !closed.has(anchor.dataset.previewProject) && preview.url === anchor.getAttribute('href')
+    if (preview && !closed.has(closedKey(anchor.dataset.previewMac ?? 'this', anchor.dataset.previewProject)) && preview.url === anchor.getAttribute('href')
       && preview.headSha === anchor.dataset.previewHead
       && String(preview.deploymentId) === anchor.dataset.previewDeployment) {
       if (!boundPreviewLinks.has(anchor)) {
@@ -1745,7 +1746,7 @@ const BASE_TITLE = 'Agent Inbox'
 // and the triage deck cannot disagree about it (tenet 3).
 function applyBadge() {
   const live = new Set((lastData.activity ?? []).map((a) => a.session))
-  const n = attentionCount(allItems(lastData.g), lastData.boards, Date.now(), live, lastData.closed ?? [], countReader())
+  const n = attentionCount(countedItems(), countedBoards(), Date.now(), live, lastData.closed ?? [], countReader())
   document.title = titleWithBadge(BASE_TITLE, n)
 }
 
@@ -2369,11 +2370,11 @@ function paletteTargets() {
     return { key: needsEntryId(entry), title, context: [project, agent].filter(Boolean).join(' · '),
       haystack: paletteHaystack(title, project, agent, entity?.next_step), action: { type: 'answer', id: needsEntryId(entry) } }
   })
-  const plans = lastData.boards.filter((board) => !closed.has(board.project)).map((board) => ({
+  const plans = lastData.boards.filter((board) => !isClosedFor(closed, board)).map((board) => ({
     key: board.id, title: board.title, context: [board.project, board.agent].filter(Boolean).join(' · '),
     haystack: paletteHaystack(board.title, board.project, board.agent, board.stream), action: { type: 'plan', id: board.id },
   }))
-  const sessions = (lastData.activity ?? []).filter((row) => isWorking(row, nowMs) && !closed.has(row.project)).map((row) => {
+  const sessions = (lastData.activity ?? []).filter((row) => isWorking(row, nowMs) && !isClosedFor(closed, row)).map((row) => {
     const title = typeof row.doing === 'string' && row.doing.trim() && row.doing.trim() !== 'open' ? row.doing.trim() : 'No task reported yet'
     return { key: row.session, title, context: [row.agent, row.project, row.stream].filter(Boolean).join(' · '),
       haystack: paletteHaystack(title, row.agent, row.project, row.stream, row.detail), action: { type: 'session', id: row.session } }
@@ -2804,17 +2805,24 @@ function collectAgents({ g, boards }, olderAgents = []) {
 // renderClosedBanner() puts above the panel is what keeps that peek honest about
 // the badge deliberately not counting what is on screen.
 //
-// Mirrors filterData's shape: whole project GROUPS leave needsYou/notes, while
+// Mirrors filterData's shape: project GROUPS leave needsYou/notes, while
 // g.done/boards/archived are flat lists filtered by x.project.
+// #787: a record is hidden by its own Mac's closed set, so in All a project
+// group keeps the records of a Mac where the project is open; outside All a
+// group's records are all This Mac's, and the group leaves whole as before.
 function withoutClosed({ g, boards, archived }) {
   const closed = closedSet()
   if (!closed.size) return { g, boards, archived }
-  const hide = (p) => closed.has(p) && p !== projectFilter
-  const keep = (x) => !hide(x.project)
+  const keep = (x) => x.project === projectFilter || !isClosedFor(closed, x)
+  const groups = (list) => list.flatMap((gr) => {
+    const items = gr.items.filter(keep)
+    if (items.length === gr.items.length) return [gr]
+    return items.length ? [{ ...gr, items }] : []
+  })
   return {
     g: {
-      needsYou: g.needsYou.filter((gr) => !hide(gr.project)),
-      notes: g.notes.filter((gr) => !hide(gr.project)),
+      needsYou: groups(g.needsYou),
+      notes: groups(g.notes),
       done: g.done.filter(keep),
     },
     boards: boards.filter(keep),
@@ -4401,7 +4409,7 @@ function paintTabCounts(g, boards) {
   // Needs-you counts the GLOBAL attention set; every other tab counts the
   // filtered view the user is actually looking at (spec §7).
   const counts = tabCounts({
-    globalAttention: attentionCount(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
+    globalAttention: attentionCount(countedItems(), countedBoards(), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader()),
     unreadNotes: unreadNoteCount(g.notes.flatMap((gr) => gr.items), notesSeenAt, Date.now(), notesSeenIds),
     scoped: { boards },
   })
@@ -4738,7 +4746,7 @@ function rowAskFate(owner, typedFor, held = null) {
   if (!owner) return 'removed'
   const { row } = owner
   if (row.revision === typedFor.revision) return 'same'
-  if (closedSet().has(owner.board.project)) return 'projectClosed'
+  if (isClosedFor(closedSet(), owner.board)) return 'projectClosed'
   const waiting = typedFor.blocked !== false
   if (waiting) {
     if (row.status !== 'blocked') return 'closed'
@@ -4908,7 +4916,7 @@ function restoreDraftFocus(bookmark) {
 // issue #32: the same suppressed set the badge reads. Tenet 3 names the deck
 // explicitly, so a closed project's items must not resurface here either.
 function buildDeck() {
-  const entries = attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
+  const entries = attentionEntries(countedItems(), countedBoards(), Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
   const qs = entries.filter((e) => e.kind === 'item')
     .sort((a, b) => (a.item.created_at < b.item.created_at ? -1 : 1))
   const rows = entries.filter((e) => e.kind === 'row')
@@ -5910,7 +5918,7 @@ function rowRecoveryEl(key, draft) {
 // Whether kept text has an editor to go to: the row is still listed, blocked or
 // not (its card in the Inbox, or its panel in Plans), and its project is open.
 function rowRecoveryUsable(owner) {
-  return Boolean(owner && !closedSet().has(owner.board.project))
+  return Boolean(owner && !isClosedFor(closedSet(), owner.board))
 }
 
 function discardRowRecovery(key, draft) {
@@ -6049,7 +6057,7 @@ function handledByLabel(project, by) {
 function sourceOptions(entity, identity = entity) {
   return {
     preview: entity.action_owner === 'approval' && (entity.status === 'open' || entity.status === 'blocked')
-      && !(lastData?.closed ?? []).includes(identity.project),
+      && !isClosedFor(new Set(lastData?.closed ?? []), identity),
     // issue #103: relationships for open items, plans and their rows; History
     // keeps its plain chip. A row drawn for its plan names its own issue link.
     issues: Array.isArray(identity.rows) || !identity.status || identity.status === 'open' ? issueView : null,
@@ -6838,6 +6846,9 @@ const liveSessionIds = () => new Set((lastData.activity ?? []).map((a) => a.sess
 // projects the human retired (issue #32) — server state, not localStorage, so the
 // Electron dock badge (a different OS process) reads the very same set
 const closedSet = () => new Set(lastData.closed ?? [])
+// #787: what every count reads: in All, a Mac's records count only while the Dock counts that Mac (public/all-view.js)
+const countedItems = () => allView.countable(allItems(lastData.g))
+const countedBoards = () => allView.countable(lastData.boards)
 // An explicitly selected closed project is a deliberate peek, not a suppressed
 // default. Dashboard/history must mirror withoutClosed() and keep that project.
 const dashboardClosedProjects = () => (lastData.closed ?? []).filter((project) => project !== projectFilter)
@@ -7621,9 +7632,13 @@ function renderRail() {
     projectFilter = null
   }
   // unsuppressed on purpose (see countsByProject in attention.js): the fold
-  // relocates a closed project's number, it never destroys it
-  const counts = countsByProject(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), countReader())
-  const { open, closed } = splitClosed(projects, closedSet())
+  // relocates a closed project's number, it never destroys it. #787: the rail's
+  // rows are This Mac's names, so in All a record closed on its own Mac only
+  // counts where its name is folded, never on an open row
+  const closedNames = closedSet()
+  const railCounted = (records) => records.filter((x) => closedNames.has(x.project) || !isClosedFor(closedNames, x))
+  const counts = countsByProject(railCounted(countedItems()), railCounted(countedBoards()), Date.now(), liveSessionIds(), countReader())
+  const { open, closed } = splitClosed(projects, closedNames)
   // shouldShowRailFilter reads the OPEN list, so closing projects can drop the
   // count back under RAIL_FILTER_THRESHOLD and remove the input from the DOM.
   // Clearing railQuery with it is what stops the rail from permanently hiding
@@ -8514,7 +8529,7 @@ function undeliveredFold(focusAttr) {
 function renderSessionsIndicator(activity) {
   const el = document.getElementById('sessionsIndicator')
   if (!el) return
-  const s = sessionsSummary(activity, Date.now(), (row) => sessionBuild(row, liveVersion))
+  const s = sessionsSummary(Array.isArray(activity) ? allView.countable(activity) : activity, Date.now(), (row) => sessionBuild(row, liveVersion))
   setAttr(el, 'data-tone', s.tone)
   setText(el.querySelector('.si-v'), s.label)
   setText(el.querySelector('.si-s'), s.sub)
@@ -8628,7 +8643,7 @@ function focusQueueControl(el) {
 // still keeps it current, as the badge and the tab count are.
 function paintQueueCount(g, boardsInView) {
   const items = g.needsYou.flatMap((gr) => gr.items)
-  queueWaitingCount = filterActionEntries(attentionEntries(items, boardsInView, Date.now(), liveSessionIds(), [], countReader())).length
+  queueWaitingCount = filterActionEntries(attentionEntries(allView.countable(items), allView.countable(boardsInView), Date.now(), liveSessionIds(), [], countReader())).length
   const count = needsYouHeaderNode?.querySelector('.queue-count')
   if (!count) return
   setText(count, queueWaitingCount ? String(queueWaitingCount) : '')
@@ -10397,7 +10412,7 @@ function openFind({ chip = null, clearQuery = false, focus = 'field' } = {}) {
 function prepareFindLanding(item) {
   const closed = closedSet()
   const outside = (projectFilter && item.project !== projectFilter) || (agentFilter && item.agent !== agentFilter)
-    || (!findSettled.trim() && closed.has(item.project) && projectFilter !== item.project)
+    || (!findSettled.trim() && isClosedFor(closed, item) && projectFilter !== item.project)
   if (outside) {
     projectFilter = item.project
     agentFilter = null
@@ -10413,7 +10428,7 @@ function prepareFindLanding(item) {
     chatsView.chipChanged()
     // outside the lens is decided again now the query is gone: the no-query list hides a
     // closed project, so it is peeked as for any landing
-    if (closed.has(item.project) && projectFilter !== item.project) {
+    if (isClosedFor(closed, item) && projectFilter !== item.project) {
       projectFilter = item.project
       agentFilter = null
     }
@@ -12102,7 +12117,7 @@ function placeRestoredDraft(key, draft) {
       const item = freshItem(id)
       if (itemHolds(item, draft)) return null
       const unchanged = Boolean(item) && cardSections(item).showAnswer && sameAnswer(draft.answer, draftAnswerOf(item))
-      const projectClosed = Boolean(item) && closedSet().has(item.project)
+      const projectClosed = Boolean(item) && isClosedFor(closedSet(), item)
       // an app launch's approval has no editor to put it back in (#412 step 3)
       const launchAsk = isLaunchAskItem(item)
       const inPlace = unchanged && !projectClosed && !launchAsk
@@ -12158,7 +12173,7 @@ function placeRestoredDraft(key, draft) {
       const id = draft.rowId
       if (rowHolds(id, draft)) return null
       const owner = currentRow(id)
-      const projectClosed = Boolean(owner) && closedSet().has(owner.board.project)
+      const projectClosed = Boolean(owner) && isClosedFor(closedSet(), owner.board)
       const meta = {
         revision: draft.revision,
         actionVersion: draft.actionVersion ?? undefined,

@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+// #787 All view, Task 5.2: each record closes by its own Mac's closed set, and every count the page draws
+// counts a Mac's records only while the Dock counts that Mac: online or checking. The title badge then
+// equals the Dock badge (the laptop's asks plus an online hub's) in every state but `needs_update`.
+// Synthetic values: studio `ab12cd34`; projects garden, kitchen, orchard.
+import { describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { closeProject } from '../../src/store.js'
+import { HUB, ask, freshDb } from '../all-fixtures.js'
+import { DRAFTS_KEY } from '../../public/drafts.js'
+import { advanceClock, badgeCount, pollTick, rowTitles, settle, tabCount, useDomTest } from './harness.js'
+import { bootAll, press, useAllBridges } from './all-page.js'
+
+useDomTest()
+useAllBridges()
+
+const queueCount = () => Number(document.querySelector('#needsYouList .queue-count')?.textContent || 0)
+const railBadge = (project: string) => document.querySelector(`#rail button.rail-tab[data-project="${project}"] .rail-badge`)?.textContent ?? ''
+const railAll = () => railBadge('__all__')
+
+// three asks on the laptop, two on studio
+function seed(): { laptop: Database.Database; studio: Database.Database; studioGarden: string } {
+  const laptop = freshDb()
+  const studio = freshDb()
+  ask(laptop, { project: 'garden', title: 'Water the beds?' })
+  advanceClock()
+  ask(laptop, { project: 'garden', title: 'Mulch the roses?' })
+  advanceClock()
+  ask(laptop, { project: 'kitchen', title: 'Bake on Sunday?' })
+  advanceClock()
+  const studioGarden = ask(studio, { project: 'garden', title: 'Plant the tulips?' })
+  advanceClock()
+  ask(studio, { project: 'orchard', title: 'Prune the pear trees?' })
+  return { laptop, studio, studioGarden }
+}
+
+describe('counts in All equal the Dock badge', () => {
+  it('the title badge equals laptop asks plus online studio asks', async () => {
+    const { laptop, studio } = seed()
+    await bootAll(laptop, studio)
+    expect(rowTitles()).toHaveLength(5)
+    expect(badgeCount()).toBe(5)
+    expect(tabCount('dashboard')).toBe('5')
+    expect(queueCount()).toBe(5)
+    expect(railAll()).toBe('5')
+  })
+
+  it('an offline studio stops counting at once', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    expect(badgeCount()).toBe(5)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    // greyed, still drawn, not counted
+    expect(rowTitles()).toHaveLength(5)
+    expect(badgeCount()).toBe(3)
+    expect(tabCount('dashboard')).toBe('3')
+    expect(queueCount()).toBe(3)
+    expect(railAll()).toBe('3')
+    expect(railBadge('garden')).toBe('2')
+    expect(railBadge('orchard')).toBe('')
+  })
+
+  it('a checking studio is greyed and still counted', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'checking' })
+    await pollTick()
+    expect(rowTitles()).toHaveLength(5)
+    expect(badgeCount()).toBe(5)
+    expect(tabCount('dashboard')).toBe('5')
+  })
+
+  it('a needs-update studio shows and counts the laptop only', async () => {
+    const { laptop, studio } = seed()
+    const { channel } = await bootAll(laptop, studio)
+    channel.set({ state: 'needs_update', version: '2.25.1' })
+    await pollTick()
+    await pollTick()
+    expect(rowTitles()).toHaveLength(3)
+    expect(rowTitles()).not.toContain('Plant the tulips?')
+    expect(badgeCount()).toBe(3)
+    expect(tabCount('dashboard')).toBe('3')
+  })
+
+  it('a project closed on studio only still counts the laptop\'s asks', async () => {
+    const { laptop, studio } = seed()
+    closeProject(studio, 'garden')
+    await bootAll(laptop, studio)
+    // the laptop's two garden asks and its kitchen ask; studio's orchard ask
+    expect(badgeCount()).toBe(4)
+    expect(rowTitles()).toEqual(expect.arrayContaining(['Water the beds?', 'Mulch the roses?', 'Prune the pear trees?']))
+    expect(rowTitles()).not.toContain('Plant the tulips?')
+    expect(railBadge('garden')).toBe('2')
+  })
+
+  it('a project closed on the laptop only leaves studio\'s ask answerable and findable', async () => {
+    const { laptop, studio, studioGarden } = seed()
+    closeProject(laptop, 'garden')
+    const id = `${HUB}_${studioGarden}`
+    // an answer typed before the page was last closed: back in its box only while its project is open on its Mac
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ v: 1, entries: {
+      [`reply:${id}`]: {
+        savedAt: Date.now() - 1000,
+        draft: { type: 'reply', itemId: id, title: 'Plant the tulips?', text: 'In October.', context: '', answer: { at: null, source: null, kind: null, text: null }, intent: null },
+      },
+    } }))
+    await bootAll(laptop, studio)
+    // the laptop's kitchen ask and studio's two
+    expect(badgeCount()).toBe(3)
+    expect(document.querySelector('#needsYouList .stale-drafts-fold'), 'no unsent response: the draft went back to its box').toBeNull()
+    // listed in Needs you without a peek: garden is open on studio
+    expect(rowTitles()).toEqual(expect.arrayContaining(['Bake on Sunday?', 'Plant the tulips?', 'Prune the pear trees?']))
+    expect(rowTitles()).not.toContain('Water the beds?')
+    // Find, with a query, lists it
+    press(document.querySelector('.tab[data-tab="find"]'))
+    await settle()
+    const field = document.getElementById('findQuery') as HTMLInputElement
+    field.value = 'tulips'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(document.querySelector(`#find .find-row[data-card-id="${id}"]`)).not.toBeNull()
+  })
+})

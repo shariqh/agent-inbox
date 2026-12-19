@@ -23,6 +23,7 @@
 // to draw (`opts.issues`); this file only draws it.
 import { esc } from './esc.js'
 import { closingKeys, issueKey, issueKeyFor } from './issue-key.js'
+import { macOf } from './mac.js'
 
 export const PREVIEW_TTL_MS = 5 * 60_000
 
@@ -458,7 +459,7 @@ function prChipInner(chip) {
 }
 
 function previewChipHtml(link, preview, entity, tabbable) {
-  const attrs = `data-preview-key="${esc(encodeURIComponent(cachedKey(link)))}" data-preview-head="${esc(preview.headSha)}" data-preview-deployment="${esc(preview.deploymentId)}" data-preview-project="${esc(entity?.project ?? '')}"`
+  const attrs = `data-preview-key="${esc(encodeURIComponent(cachedKey(link)))}" data-preview-head="${esc(preview.headSha)}" data-preview-deployment="${esc(preview.deploymentId)}" data-preview-project="${esc(entity?.project ?? '')}" data-preview-mac="${esc(macOf(entity))}"`
   return chipHtml(preview.url, 'neutral', 'Preview',
     `Open ${preview.environment} preview for the current PR commit (new tab)`, tabbable, attrs)
 }

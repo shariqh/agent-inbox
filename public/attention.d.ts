@@ -3,6 +3,8 @@ export type Liveness = 'waiting' | 'parked' | 'stale' | 'later'
 export interface AttentionItem {
   id: string
   project: string
+  /** #787: the Mac that holds it in All ('this' or a hub's 8-hex id); absent outside All */
+  mac?: string
   kind?: string
   /** 'open' | 'resolved' | 'dismissed'; absent is treated as open */
   status?: string
@@ -61,6 +63,8 @@ export interface AttentionRow {
 export interface AttentionBoard {
   id: string
   project: string
+  /** #787: the Mac that holds it in All ('this' or a hub's 8-hex id); absent outside All */
+  mac?: string
   title?: string
   revision?: number
   rows: AttentionRow[]

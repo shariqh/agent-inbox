@@ -849,8 +849,8 @@ function createRemoteConnect(options = {}) {
 
   /**
    * The stored active hub's id, machine, valid Open desk command (#617 PR 4b), which Inbox was the
-   * one on top (#635; `'all'` for the All view, #787) and whether the pairing is a guest's (#701), read from the file: no
-   * Keychain, nothing sent.
+   * one on top (#635; `'all'` for the All view, #787) and whether the pairing is a guest's (#701),
+   * read from the file: no Keychain, nothing sent.
    */
   async function storedHub() {
     await locked.settled()

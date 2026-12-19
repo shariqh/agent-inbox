@@ -717,7 +717,7 @@ function connectJoins(value) {
   return joins.includes(null) ? [] : joins
 }
 
-// #787: which Inbox is on screen
+// #787: This Mac, the hub's view or the All view
 const CONNECT_MODES = new Set(['this', 'hub', 'all'])
 
 function connectView(value) {

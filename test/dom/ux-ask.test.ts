@@ -377,7 +377,7 @@ describe('the Inbox list row (UX ask, point 4)', () => {
 
 describe('the open card in a wide window (UX ask, from the real app)', () => {
   it('hugs its content up to a height it names, and caps the pinned head by that height, not by the card’s', () => {
-    expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
+    expect(rule('.nrow-card', wide)).toMatch(/--card-max:\s*calc\(100dvh - 144px - var\(--hub-strip-h, 0px\)\);[^}]*bottom:\s*auto;[^}]*max-height:\s*var\(--card-max\)/)
     // a share of an auto-height card is no cap at all
     expect(rule('.nrow-card-head', wide)).toMatch(/max-height:\s*calc\(var\(--card-max\) \* \.3\)/)
     expect(rule('.nrow-card-head', wide)).not.toMatch(/%/)

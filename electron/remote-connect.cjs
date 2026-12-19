@@ -64,6 +64,9 @@ const probeTimeout = () => new DOMException('The operation was aborted due to ti
 // Tailscale could not be read: retried, and nothing is sent meanwhile
 const TAILSCALE_UNREADABLE = new Set(['no_cli', 'failed', 'not_running'])
 
+/** #787: the Inbox a stored hub had on top: true (the hub's), 'all' (the All view) or false (This Mac). */
+const shownOf = (active) => (active.all ? 'all' : active.shown)
+
 // ── the controller ─────────────────────────────────────────────────────────
 
 /**
@@ -821,18 +824,19 @@ function createRemoteConnect(options = {}) {
   /**
    * #635: remembers whether the hub's Inbox was the one the person had on top, so the next start can
    * show it again. `id` must be the stored active hub (`not_found`). Written only when it changes, as
-   * `shown: true` on the hub's entry or no `shown` at all, under the store's lock. No Keychain,
-   * nothing sent; a forgotten or replaced hub takes it along with its entry.
+   * `shown: true` (the hub's Inbox), `shown: 'all'` (#787: the All view) or no `shown` at all (This
+   * Mac), under the store's lock. No Keychain, nothing sent; a forgotten or replaced hub takes it
+   * along with its entry. An older app reads `'all'` as This Mac.
    */
   async function setShown(id, shown) {
-    if (typeof id !== 'string' || !HUB_ID.test(id) || typeof shown !== 'boolean') return no('bad_request')
+    if (typeof id !== 'string' || !HUB_ID.test(id) || (typeof shown !== 'boolean' && shown !== 'all')) return no('bad_request')
     try {
       return await locked.mutate(async () => {
         const read = await readStore()
         if (read.state !== 'ok' || read.active === null || read.active.id !== id) return no('not_found')
-        if (read.active.shown === shown) return { ok: true }
+        if (shownOf(read.active) === shown) return { ok: true }
         const { shown: _dropped, ...rest } = read.doc.hubs[id]
-        const entry = shown ? { ...rest, shown: true } : rest
+        const entry = shown === false ? rest : { ...rest, shown }
         const doc = { ...read.doc, hubs: { ...read.doc.hubs, [id]: entry } }
         if (Buffer.byteLength(JSON.stringify(doc, null, 2)) > FILE_MAX) return no('too_large')
         await locked.atomicWrite(doc)
@@ -844,15 +848,15 @@ function createRemoteConnect(options = {}) {
   }
 
   /**
-   * The stored active hub's id, machine, valid Open desk command (#617 PR 4b), whether its Inbox
-   * was the one on top (#635) and whether the pairing is a guest's (#701), read from the file: no
+   * The stored active hub's id, machine, valid Open desk command (#617 PR 4b), which Inbox was the
+   * one on top (#635; `'all'` for the All view, #787) and whether the pairing is a guest's (#701), read from the file: no
    * Keychain, nothing sent.
    */
   async function storedHub() {
     await locked.settled()
     const read = await readStore()
     const entry = read.state === 'ok' ? read.active : null
-    return entry === null ? null : { id: entry.id, machine: entry.machine, deskCommand: entry.deskCommand, shown: entry.shown, guest: entry.guest !== null }
+    return entry === null ? null : { id: entry.id, machine: entry.machine, deskCommand: entry.deskCommand, shown: shownOf(entry), guest: entry.guest !== null }
   }
 
   /**

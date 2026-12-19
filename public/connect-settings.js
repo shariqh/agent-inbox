@@ -334,7 +334,7 @@ export function renderConnectSettings(host, {
   const pairAgain = make('p', 'setup-hint')
   pairAgain.id = 'connect-pair-again'
   const show = button('connect-show', 'Show its Inbox')
-  // #787: both Macs' Inboxes in one page, This Mac's
+  // #787: the All view, both Macs' Inboxes in one page
   const showAll = button('connect-all', 'Show all Inboxes', 'connect-primary')
   const disconnect = button('connect-disconnect', 'Disconnect')
   // a section drawn with no way to read All's status does not offer it

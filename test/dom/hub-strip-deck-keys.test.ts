@@ -84,7 +84,8 @@ describe('keys aimed at the strip itself while the other Mac’s Inbox is on top
     expect(keyOn(button, ' ').defaultPrevented).toBe(false)
     button.click()
     await settle()
-    expect(strip()).toBeNull()
+    expect(strip()?.querySelector('.hub-strip-back')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('.app-shell')!.hasAttribute('inert')).toBe(false)
     // the same digit now reaches the deck, so the nulls above were the strip's doing
     keyOn(document.body, '1')
     await settle()

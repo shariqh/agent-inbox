@@ -78,7 +78,7 @@ describe('this Mac’s hidden page while the other Mac’s Inbox is on top', () 
     expect(document.activeElement).toBe(strip()!.querySelector('button'))
     ;(document.activeElement as HTMLButtonElement).click()
     await settle()
-    expect(strip()).toBeNull()
+    expect(strip()?.querySelector('.hub-strip-back')?.getAttribute('aria-pressed')).toBe('true')
     expect(document.querySelector('.app-shell')!.hasAttribute('inert')).toBe(false)
     // the page's own keys work again: the same e now resolves the selected question
     expect(row(id)?.classList.contains('selected')).toBe(true)

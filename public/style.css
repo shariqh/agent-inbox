@@ -3560,9 +3560,10 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 .hub-strip-switch button[hidden] { display: none; }
 .hub-strip-switch button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -3px; }
 .connect-settings button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-/* #787: in the All view the strip is a bar above the live page, which moves down by its height
-   (public/hub-strip.js HUB_STRIP_HEIGHT); every fixed or sticky offset below adds it */
-body.all-strip { --hub-strip-h: 36px; padding-top: var(--hub-strip-h); }
+/* #787: in the All view and on This Mac the strip is a bar above the live page, which moves down by its
+   height (public/hub-strip.js HUB_STRIP_HEIGHT), and keeps it under the hub's view; every fixed or
+   sticky offset below adds it */
+body.hub-strip-bar { --hub-strip-h: 36px; padding-top: var(--hub-strip-h); }
 .hub-reconnecting { color: var(--app-warning); font-size: var(--fs-body); font-weight: 600; }
 /* the line says the page is reconnecting; the page's own "disconnected" would say it twice */
 body.hub-reconnecting #status { display: none; }

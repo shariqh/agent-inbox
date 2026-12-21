@@ -103,14 +103,156 @@ describe('the strip that says whose Inbox is on screen', () => {
     expect(body).not.toMatch(/height:/)
   })
 
-  it('is not drawn while This Mac is on screen, and the page is left exactly as it was', async () => {
+  it('is not drawn with no stored Mac, and the page is left exactly as it was', async () => {
     const before = document.body.innerHTML
-    const api = connectBridge(view(null))
-    install(api)
+    install(connectBridge(view(null, null)))
     await flush()
     expect(strip()).toBeNull()
     expect(document.body.innerHTML).toBe(before)
     expect(document.body.className).toBe('')
+  })
+
+  // #787, after the owner tried 3.13.0: with another Mac connected the switch stays at the top on This Mac too
+  it('is drawn as a bar while This Mac is on screen with a stored Mac: This Mac pressed, nothing inert, no key stopped', async () => {
+    const api = connectBridge(view(null))
+    install(api)
+    await flush()
+    expect(strip()).not.toBeNull()
+    expect(document.body.firstElementChild).toBe(strip())
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
+    expect(back()?.textContent).toBe('This Mac')
+    expect(back()?.getAttribute('aria-pressed')).toBe('true')
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('false')
+    expect(strip()?.querySelector('.hub-strip-hub')?.textContent).toBe('MBP')
+    expect(strip()?.querySelector('.hub-strip-all')?.getAttribute('aria-pressed')).toBe('false')
+    expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('')
+    expect(strip()?.style.height).toBe(`${HUB_STRIP_HEIGHT}px`)
+    // the page is live: only what was inert before still is, and a key aimed at the page is not stopped
+    expect([...document.querySelectorAll('[inert]')].map((el) => el.id)).toEqual(['already-inert'])
+    const event = new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true })
+    let reached = false
+    document.getElementById('hidden-control')!.addEventListener('keydown', () => { reached = true })
+    document.getElementById('hidden-control')!.dispatchEvent(event)
+    expect(reached).toBe(true)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('is not drawn while This Mac is on screen and the stored Mac has refused this Mac', async () => {
+    const before = document.body.innerHTML
+    install(connectBridge(view(null, hub('refused', 'refused'))))
+    await flush()
+    expect(strip()).toBeNull()
+    expect(document.body.innerHTML).toBe(before)
+    expect(document.body.className).toBe('')
+  })
+
+  it('goes when the stored Mac refuses this Mac while This Mac is on screen, and comes back when it connects', async () => {
+    const api = connectBridge(view(null))
+    install(api)
+    await flush()
+    expect(strip()).not.toBeNull()
+    api.set(view(null, hub('refused', 'refused')))
+    await flush()
+    expect(strip()).toBeNull()
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(false)
+    api.set(view(null, hub('online')))
+    await flush()
+    expect(strip()).not.toBeNull()
+  })
+
+  it('keeps exactly one strip from This Mac to All to This Mac, and the page live throughout', async () => {
+    const api = connectBridge({ ...view(null), mode: 'this' } as View)
+    api.show.mockImplementation(async (to: string | null) => {
+      api.set({ ...view(to === 'all' ? null : to), mode: to === 'all' ? 'all' : to === null ? 'this' : 'hub' } as View)
+      return { ok: true }
+    })
+    install(api)
+    await flush()
+    const first = strip()
+    expect(document.querySelectorAll('#hubStrip').length).toBe(1)
+    const pressedNow = () => [...strip()!.querySelectorAll('button')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.className)
+    expect(pressedNow()).toEqual(['hub-strip-back'])
+    api.set({ ...view(null), mode: 'all' } as View)
+    await flush()
+    expect(document.querySelectorAll('#hubStrip').length).toBe(1)
+    expect(strip()).toBe(first)
+    expect(pressedNow()).toEqual(['hub-strip-all'])
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
+    api.set({ ...view(null), mode: 'this' } as View)
+    await flush()
+    expect(document.querySelectorAll('#hubStrip').length).toBe(1)
+    expect(strip()).toBe(first)
+    expect(pressedNow()).toEqual(['hub-strip-back'])
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
+    expect([...document.querySelectorAll('[inert]')].map((el) => el.id)).toEqual(['already-inert'])
+  })
+
+  it('goes from This Mac to the hub and back: the page is covered, then uncovered, and the bar stays', async () => {
+    const api = connectBridge(view(null))
+    api.show.mockImplementation(async (id) => {
+      api.set(view(id))
+      return { ok: true, showing: id }
+    })
+    install(api)
+    await flush()
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
+    api.set(view(ID))
+    await flush()
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('true')
+    // the page keeps its 36 px under the hub's view, so coming back moves nothing
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
+    expect(document.getElementById('hidden-control')?.closest('main')?.hasAttribute('inert')).toBe(true)
+    back()!.click()
+    await flush()
+    expect(api.show).toHaveBeenCalledWith(null)
+    expect(document.querySelectorAll('#hubStrip').length).toBe(1)
+    expect(back()?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
+    expect([...document.querySelectorAll('[inert]')].map((el) => el.id)).toEqual(['already-inert'])
+  })
+
+  it('reads All’s status again every few seconds while This Mac is on screen, and stops when it is not', async () => {
+    const api = connectBridge(view(null))
+    const allStatus = vi.fn(async () => null)
+    const handle = installHubStrip({
+      connect: () => api as never,
+      desk: () => localDesk() as never,
+      documentRef: document,
+      allStatus,
+      setTimeout: (fn: () => void, ms: number) => { const t = { fn, ms, cleared: false }; timers.push(t); return t },
+      clearTimeout: (t: unknown) => { if (t) (t as { cleared: boolean }).cleared = true },
+    })
+    uninstall = handle ? handle.stop : null
+    await flush()
+    expect(allStatus).toHaveBeenCalledTimes(1)
+    expect(timers.filter((t) => !t.cleared).map((t) => t.ms)).toEqual([3000])
+    await runTimers()
+    expect(allStatus).toHaveBeenCalledTimes(2)
+    expect(timers.filter((t) => !t.cleared)).toHaveLength(1)
+    // the hub's view on top: no more reads of its own
+    api.set(view(ID))
+    await flush()
+    expect(timers.filter((t) => !t.cleared)).toHaveLength(0)
+    api.set(view(null))
+    await flush()
+    expect(timers.filter((t) => !t.cleared)).toHaveLength(1)
+    uninstall?.()
+    uninstall = null
+    expect(timers.filter((t) => !t.cleared)).toHaveLength(0)
+  })
+
+  it('pressing This Mac while it is on screen asks main for This Mac and changes nothing visible', async () => {
+    const api = connectBridge(view(null))
+    install(api)
+    await flush()
+    const first = strip()
+    const html = document.body.innerHTML
+    back()!.click()
+    await flush()
+    expect(api.show).toHaveBeenCalledWith(null)
+    expect(strip()).toBe(first)
+    expect(document.body.innerHTML).toBe(html)
+    expect(back()?.getAttribute('aria-pressed')).toBe('true')
   })
 
   // #617: the page forgets "go back to the other Mac's Inbox when Settings close" once that Inbox is on top again
@@ -185,7 +327,7 @@ describe('the strip that says whose Inbox is on screen', () => {
     expect((globalThis as Record<string, unknown>).pwned).toBeUndefined()
   })
 
-  it('This Mac asks main to put This Mac on top, and the strip goes when main says so', async () => {
+  it('This Mac asks main to put This Mac on top, and the strip becomes the bar with This Mac pressed when main says so', async () => {
     const api = connectBridge(view(ID))
     api.show.mockImplementation(async (id) => {
       api.set(view(id))
@@ -196,7 +338,9 @@ describe('the strip that says whose Inbox is on screen', () => {
     back()!.click()
     await flush()
     expect(api.show).toHaveBeenCalledWith(null)
-    expect(strip()).toBeNull()
+    expect(strip()).not.toBeNull()
+    expect(back()?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
   })
 
   it('This Mac always works: while the other Mac can’t be reached, pressed twice, and when a read fails', async () => {
@@ -265,7 +409,10 @@ describe('the strip that says whose Inbox is on screen', () => {
     await flush()
     answers[0]!(view(null))
     await flush()
-    expect(strip()).not.toBeNull()
+    // the older answer (This Mac) is dropped: the hub stays pressed and the page stays covered
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('true')
+    expect(back()?.getAttribute('aria-pressed')).toBe('false')
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true)
   })
 
   it('is the first thing on the page', async () => {
@@ -404,14 +551,20 @@ describe('the strip that says whose Inbox is on screen', () => {
     expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('Not connected')
     api.set(view(null))
     await flush()
+    expect(document.querySelectorAll('#hubStrip').length).toBe(1)
+    expect(back()?.getAttribute('aria-pressed')).toBe('true')
+    api.set(view(null, null))
+    await flush()
     expect(strip()).toBeNull()
     expect(api.onChange).toHaveBeenCalledTimes(1)
   })
 
-  it('is not drawn for an id that is not the stored Mac', async () => {
+  it('is not the hub’s view for an id that is not the stored Mac: This Mac is on screen', async () => {
     install(connectBridge(view('feedc0de')))
     await flush()
-    expect(strip()).toBeNull()
+    expect(back()?.getAttribute('aria-pressed')).toBe('true')
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('false')
+    expect([...document.querySelectorAll('[inert]')].map((el) => el.id)).toEqual(['already-inert'])
   })
 
   it.each([
@@ -437,7 +590,7 @@ describe('the strip in the app', () => {
     Reflect.deleteProperty(window, 'agentInboxDesk')
   })
 
-  it('is drawn by this Mac’s page once another Mac’s Inbox is on screen, and goes with This Mac', async () => {
+  it('is drawn by this Mac’s page whenever a Mac is stored, covering the page only while its Inbox is on screen', async () => {
     const api = connectBridge(view(null))
     api.show.mockImplementation(async (id) => {
       api.set(view(id))
@@ -447,7 +600,8 @@ describe('the strip in the app', () => {
     Object.defineProperty(window, 'agentInboxDesk', { configurable: true, value: localDesk() })
     db = freshDb()
     await bootApp(db)
-    expect(strip()).toBeNull()
+    expect(strip()?.querySelector('.hub-strip-back')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('.app-shell')?.hasAttribute('inert')).toBe(false)
     api.set(view(ID))
     await settle()
     expect(strip()?.querySelector('.hub-strip-title')).toBeNull()
@@ -456,7 +610,8 @@ describe('the strip in the app', () => {
     strip()!.querySelector('button')!.click()
     await settle()
     expect(api.show).toHaveBeenCalledWith(null)
-    expect(strip()).toBeNull()
+    expect(strip()?.querySelector('.hub-strip-back')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('.app-shell')?.hasAttribute('inert')).toBe(false)
   })
 })
 

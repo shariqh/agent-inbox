@@ -93,14 +93,14 @@ describe('Settings… chosen while another Mac’s Inbox is on top', () => {
     const settingsFromTheHub = async () => {
       api.set(view(ID))
       await settle()
-      expect(strip()).not.toBeNull()
+      expect(document.querySelector('.app-shell')!.hasAttribute('inert')).toBe(true)
       // main's order: show(null) tells the page, which asks view() again, and the toggle message
       // arrives before that answer, while the strip still covers the page
       api.set(view(null))
       toggleFromAppMenu(true)
-      expect(strip()).not.toBeNull()
+      expect(document.querySelector('.app-shell')!.hasAttribute('inert')).toBe(true)
       await settle()
-      expect(strip()).toBeNull()
+      expect(document.querySelector('.app-shell')!.hasAttribute('inert')).toBe(false)
     }
 
     // 1. Settings were closed: they open, and nothing is shown yet

@@ -1,4 +1,4 @@
-// Types for public/hub-strip.js (#617 PR 3c): the strip this Mac's page draws while another Mac's Inbox is on screen.
+// Types for public/hub-strip.js (#617 PR 3c): the strip this Mac's page draws whenever another Mac is stored: over its Inbox, above All, or above This Mac.
 import type { AllViewStatus } from './all-view.js'
 import type { ConnectBridge, DeskBridge } from './connect-settings.js'
 

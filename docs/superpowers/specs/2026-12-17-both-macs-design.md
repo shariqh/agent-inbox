@@ -50,6 +50,8 @@ The owner works from the laptop while the hub runs most agents. The laptop still
 
 The strip in hub view reads `Showing studio's Inbox · This Mac`. It becomes a switch, **This Mac · studio · All**, with the current one pressed, and loses its title text in every view: the pressed choice already says whose Inbox is on screen. In the All view the strip does not cover the page (the page is live, not hidden under the hub view): it is a slim bar above the top bar, takes the same 36 px, and does not make the page inert or catch keys. It also carries the hub's state word when it is not online (`checking`, `offline since 9:42`, `needs update`).
 
+2026-12-21, after the owner tried 3.13.0: the strip also shows while This Mac is on screen, as a bar like All's with This Mac pressed, whenever another Mac is connected (not when it has refused this Mac).
+
 The View menu becomes a radio group of three. Settings → Macs, under "Use another Mac's Inbox", gets **Show all Inboxes** beside **Show its Inbox**.
 
 All is offered only when the laptop is paired as the owner's own Mac (not as a guest), the app runs its own viewer in-process (not a development spawn and not a reused viewer that was already running), and the hub serves the routes the All view reads (see Version floor). Otherwise the choice shows disabled with the reason in its tooltip and in Settings → Macs.

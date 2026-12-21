@@ -6,19 +6,23 @@
 // controls every pixel of it and chooses its own label. So what says whose Inbox is on screen is
 // drawn by this Mac's own page, which keeps running underneath, in the inset electron/hub-view.cjs
 // leaves free above the view: the switch This Mac · <label> · All with the one on screen pressed, and
-// the hub's status in a word while it is not online. In the All view the page on screen is this one:
-// the strip is a bar above it, and the page moves down by its height (`body.all-strip`).
+// the hub's status in a word while it is not online. In the All view, and with This Mac on screen,
+// the page on screen is this one: the strip is a bar above it, and the page moves down by its height
+// (`body.hub-strip-bar`).
 //
 // Drawn only on this Mac's own page (agentInboxConnect exists and agentInboxDesk says `local`), and
-// only while `agentInboxConnect.view()` shows the stored Mac or the All view. With This Mac on screen
-// it is not in the document at all. Main shows the hub only while this page is the one the app owns
-// (hub-view.cjs, mayShow), the only page that hears agentInboxConnect.
+// only while `agentInboxConnect.view()` names a stored Mac, in three modes: 'hub' (the stored Mac's
+// view shows), 'all' (the All view) and 'this' (This Mac shows, so the switch stays at the top
+// whenever another Mac is connected). With no stored Mac it is not in the document at all, and with
+// This Mac on screen it is not drawn either once the stored Mac has refused this one (hub.state is
+// `refused`: the other Mac is not connected). Main shows the hub only while this page is the one the
+// app owns (hub-view.cjs, mayShow), the only page that hears agentInboxConnect.
 //
 // While the hub's view shows, this Mac's page is hidden under it, so it acts only through the
 // strip: everything else on the page is `inert`, and every key aimed outside the strip is stopped
 // before any of the page's own handlers (Tab moves to This Mac). Both end the moment it goes. One key
 // is stopped but not cancelled: Cmd+, pressed once, which the app menu's Settings… then acts on. In
-// the All view the page is live and nothing is stopped.
+// the All view and on This Mac the page is live and nothing is stopped.
 //
 // An answer that is not `available: true` (the preload turns every failed call into one) says
 // nothing about what is on top: the strip stays as it is and reads again, backing off, until main
@@ -34,6 +38,9 @@ export const HUB_STRIP_HEIGHT = 36
 
 // the waits before reading again after an answer that did not answer, in milliseconds
 const BACK_OFF = [1000, 2000, 4000, 8000, 15000, 30000]
+// the wait between reads of All's status while This Mac is on screen, the page's own poll interval: no one else
+// reads it then (the page reads it each round only in All), and the state word beside the switch follows it
+const STATUS_EVERY = 3000
 const KEY_EVENTS = ['keydown', 'keypress', 'keyup']
 
 /**
@@ -65,7 +72,7 @@ export function installHubStrip({
   let back = null
   let hubChoice = null
   let allChoice = null
-  // what the strip shows: 'hub' (the hub's view covers this page) or 'all'; null while it is not drawn
+  // what the strip shows: 'hub' (the hub's view covers this page), 'all' or 'this'; null while it is not drawn
   let drawn = null
   // main's last answer that drew the strip, and All's last status
   let held = null
@@ -73,6 +80,7 @@ export function installHubStrip({
   let statusReads = 0
   let reads = 0
   let retry = null
+  let statusTimer = null
   let misses = 0
   let stopped = false
   // the elements this strip made inert, and only those, so what was inert before stays inert
@@ -160,7 +168,7 @@ export function installHubStrip({
     strip.append(word, note, choices)
   }
 
-  // the hub's state word in the All view: only while it is not online
+  // the hub's state word in the All view and on This Mac: only while it is not online
   function allWord(entry, label) {
     if (entry?.state === 'checking') return 'checking'
     if (entry?.state === 'offline') {
@@ -176,7 +184,7 @@ export function installHubStrip({
     const guest = hub.guest === true || sharedOf(hub) !== null
     const entry = status?.macs.find((mac) => mac.id === hub.id) ?? null
     hubChoice.textContent = hub.label
-    back.setAttribute('aria-pressed', 'false')
+    back.setAttribute('aria-pressed', String(drawn === 'this'))
     hubChoice.setAttribute('aria-pressed', String(drawn === 'hub'))
     allChoice.setAttribute('aria-pressed', String(drawn === 'all'))
     const available = !guest && status?.available === true
@@ -189,34 +197,36 @@ export function installHubStrip({
     hubChoice.hidden = removed
     allChoice.hidden = removed
     note.textContent = guest ? sharedNote(hub).replace(/^: /, '') : ''
-    word.textContent = drawn === 'all' ? allWord(entry, hub.label) : hub.state === 'online' ? '' : stateWord(hub)
+    word.textContent = drawn !== 'hub' ? allWord(entry, hub.label) : hub.state === 'online' ? '' : stateWord(hub)
   }
 
   function paint(view) {
     const hub = view.hub !== null && typeof view.hub === 'object' && typeof view.hub.id === 'string' ? view.hub : null
     const showing = hub !== null && typeof view.showing === 'string' && view.showing === hub.id ? hub : null
-    const next = showing !== null ? 'hub' : hub !== null && view.mode === 'all' ? 'all' : null
+    // the other Mac has refused this one: with This Mac on screen there is nothing connected to switch to
+    const next = showing !== null ? 'hub' : hub === null ? null : view.mode === 'all' ? 'all' : hub.state === 'refused' ? null : 'this'
     if (next === null) {
       drawn = null
       held = null
       if (strip !== null) strip.remove()
       uncover()
-      documentRef.body.classList.remove('all-strip')
+      documentRef.body.classList.remove('hub-strip-bar')
     } else {
       if (strip === null) build()
       drawn = next
       held = view
       paintChoices()
       if (documentRef.body.firstElementChild !== strip) documentRef.body.prepend(strip)
-      if (next === 'all') {
-        uncover()
-        documentRef.body.classList.add('all-strip')
-      } else {
-        documentRef.body.classList.remove('all-strip')
+      if (next === 'hub') {
+        documentRef.body.classList.remove('hub-strip-bar')
         cover()
+      } else {
+        uncover()
+        documentRef.body.classList.add('hub-strip-bar')
       }
       void readStatus()
     }
+    watchStatus()
     // told last: for This Mac the page is no longer inert by now, so the listener may give it the keyboard
     try {
       if (typeof onShowing === 'function') onShowing(showing === null ? null : showing.id)
@@ -237,6 +247,20 @@ export function installHubStrip({
     }
     if (mine !== statusReads || stopped) return
     setStatus(next)
+  }
+
+  function watchStatus() {
+    if (drawn !== 'this' || typeof allStatus !== 'function' || stopped) {
+      if (statusTimer !== null) cancel(statusTimer)
+      statusTimer = null
+      return
+    }
+    if (statusTimer !== null) return
+    statusTimer = later(() => {
+      statusTimer = null
+      if (drawn === 'this') void readStatus().finally(watchStatus)
+      else watchStatus()
+    }, STATUS_EVERY)
   }
 
   function setStatus(next) {
@@ -279,12 +303,13 @@ export function installHubStrip({
 
   function stop() {
     stopped = true
+    watchStatus()
     for (const type of KEY_EVENTS) win?.removeEventListener(type, guardKey, true)
     if (retry !== null) cancel(retry)
     retry = null
     uncover()
     strip?.remove()
-    documentRef.body.classList.remove('all-strip')
+    documentRef.body.classList.remove('hub-strip-bar')
   }
 
   void (async () => {

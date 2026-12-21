@@ -486,7 +486,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .gear { font-size: var(--fs-lead); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .55; }
 .gear:hover, .gear.active { opacity: 1; border-color: color-mix(in srgb, var(--app-text) 25%, transparent); }
 .layout { display: flex; gap: var(--sp-5); align-items: flex-start; }
-#rail { position: sticky; top: 56px; width: 176px; flex-shrink: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-2); max-height: calc(100vh - 72px); overflow-y: auto; overscroll-behavior-y: contain; }
+#rail { position: sticky; top: calc(56px + var(--hub-strip-h, 0px)); width: 176px; flex-shrink: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-2); max-height: calc(100vh - 72px - var(--hub-strip-h, 0px)); overflow-y: auto; overscroll-behavior-y: contain; }
 .content { flex: 1; min-width: 0; }
 .tabstrip { display: flex; gap: var(--sp-1); border-bottom: 1px solid color-mix(in srgb, var(--app-text) 12%, transparent); margin-bottom: var(--sp-2); overflow-x: auto; }
 .tab { font: inherit; font-size: var(--fs-body); padding: var(--sp-2) var(--sp-3); border: none; border-bottom: 2px solid transparent; background: transparent; color: inherit; opacity: .55; cursor: pointer; white-space: nowrap; }
@@ -838,7 +838,7 @@ header { position: static; background: transparent; }
 .app-shell { min-height: 100vh; }
 .sidebar-shell {
   position: fixed;
-  inset: 0 auto 0 0;
+  inset: var(--hub-strip-h, 0px) auto 0 0;
   z-index: 30;
   display: flex;
   width: var(--sidebar-width);
@@ -877,7 +877,7 @@ body.resizing-pane .pane-resizer::after {
 .pane-resizer:focus { outline: none; }
 .sidebar-resizer { position: absolute; inset: 0 -6px 0 auto; }
 .inspector-resizer {
-  top: 116px;
+  top: calc(116px + var(--hub-strip-h, 0px));
   right: calc(var(--inspector-width) + 22px);
   bottom: 104px;
 }
@@ -1143,7 +1143,7 @@ body.sidebar-collapsed .gear > span { display: none; }
 body.sidebar-collapsed .sidebar-resizer { display: none; }
 #topbar {
   position: sticky;
-  top: 0;
+  top: var(--hub-strip-h, 0px);
   z-index: 20;
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(220px, 400px) auto;
@@ -1428,7 +1428,7 @@ body.ask-front .inspector-resizer { display: block; }
 .nrow-dismiss { color: var(--app-muted); }
 .nrow-card {
   position: fixed;
-  top: 116px;
+  top: calc(116px + var(--hub-strip-h, 0px));
   right: 28px;
   bottom: 104px;
   z-index: 25;
@@ -1469,7 +1469,7 @@ body.ask-front .inspector-resizer { display: block; }
    scrolling on its own. The head (title, project, close) stays pinned and capped; the scrollbar lies in the
    card's own padding. The one responsive block below has to come after this: it lays the card out again
    for tablet and phone. */
-.nrow-card { --card-max: calc(100dvh - 144px); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); }
+.nrow-card { --card-max: calc(100dvh - 144px - var(--hub-strip-h, 0px)); bottom: auto; max-height: var(--card-max); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--sp-5) var(--sp-5); }
 .nrow-card-head { position: sticky; top: 0; z-index: 3; max-height: calc(var(--card-max) * .3); overflow-y: auto; overscroll-behavior: contain; padding-top: var(--sp-5); background: var(--app-surface); }
 .nrow-card-compose { margin-top: var(--sp-4); padding-top: var(--sp-4); }
 /* More and an item's own actions share one quiet line while More is closed and ends the answer area */
@@ -1936,9 +1936,9 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
    uses the motion tokens; reduced motion makes it instant and Calm drops it. */
 .dash-focus {
   position: sticky;
-  top: 116px;
+  top: calc(116px + var(--hub-strip-h, 0px));
   display: flex;
-  max-height: calc(100vh - 116px - var(--sp-4));
+  max-height: calc(100vh - 116px - var(--hub-strip-h, 0px) - var(--sp-4));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--app-border-strong);
@@ -2865,7 +2865,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-button:hover { color: var(--app-text); border-color: var(--app-outline); background: var(--app-elevated); }
 .page-title-row { display: flex; align-items: center; gap: var(--sp-2); }
 .guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-.guide-sheet { position: fixed; top: 100px; right: var(--sp-5); bottom: var(--sp-5); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-shadow); }
+.guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: var(--sp-5); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-shadow); }
 .guide-sheet[hidden] { display: none; }
 .guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }
 .guide-all { flex: none; }
@@ -2927,7 +2927,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .settings-tab { flex: 0 0 auto; width: auto; padding: var(--sp-2) var(--sp-3); }
   .settings-row { flex-wrap: wrap; }
   body:has(#guideSheet:not([hidden])) main { padding-right: var(--sp-4); }
-  .guide-sheet { inset: 0; z-index: 90; width: auto; border: 0; border-radius: 0; }
+  .guide-sheet { inset: 0; top: var(--hub-strip-h, 0px); z-index: 90; width: auto; border: 0; border-radius: 0; }
   /* #307, #454: the session panel joins the flow after the list, never sticky
      over the masthead's selectors, tabs or project menu. */
   .dash-focus { position: static; grid-column: 1 / -1; max-height: none; margin-top: calc(var(--sp-3) - var(--lane-gap)); }
@@ -3120,7 +3120,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   .sidebar-collapse { display: none; }
   .sidebar-shell {
     position: sticky;
-    inset: 0 auto auto 0;
+    inset: var(--hub-strip-h, 0px) auto auto 0;
     display: grid;
     width: 100%;
     grid-template-columns: auto minmax(0, 1fr) minmax(130px, 180px) auto auto;
@@ -3406,9 +3406,10 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     #needsYouList .nrow-card {
       position: fixed;
       inset: 0;
+      top: var(--hub-strip-h, 0px);
       z-index: 80;
       width: 100vw;
-      height: 100dvh;
+      height: calc(100dvh - var(--hub-strip-h, 0px));
       display: flex;
       margin: 0;
       overflow: hidden;
@@ -3508,7 +3509,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
 }
 #connect-code { width: 150px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .connect-field input:focus { outline: 2px solid color-mix(in srgb, var(--app-focus) 24%, transparent); outline-offset: 1px; border-color: var(--app-focus); }
-.connect-settings button, .hub-strip-back {
+.connect-settings button {
   padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--app-outline);
   border-radius: var(--radius-control);
@@ -3544,11 +3545,24 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
   color: var(--app-text);
   font-size: var(--fs-body);
 }
-/* in a narrow window the status word gives way first, then the name; This Mac never does */
-.hub-strip-title { flex-shrink: 1; min-width: 0; overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.hub-strip-state { flex-shrink: 1000; min-width: 0; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
-.hub-strip-back { margin-left: auto; flex: none; }
-.hub-strip-back:focus-visible, .connect-settings button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+/* #787: the state word on the left, a guest's shared note beside the switch; in a narrow window the
+   word gives way first, then the note; the switch never does */
+.hub-strip-state { margin-right: auto; flex-shrink: 1000; min-width: 0; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
+.hub-strip-state:not(:empty)::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: var(--sp-1); border-radius: 50%; background: var(--app-muted); vertical-align: middle; }
+.hub-strip-note { flex-shrink: 100; min-width: 0; overflow: hidden; color: var(--app-muted); text-overflow: ellipsis; white-space: nowrap; }
+/* This Mac · <label> · All, Settings' segmented look, smaller */
+.hub-strip-switch { display: inline-flex; flex: none; border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); overflow: hidden; }
+.hub-strip-switch button { padding: var(--sp-1) var(--sp-3); border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.hub-strip-switch button + button { border-left: 1px solid var(--app-border); }
+.hub-strip-switch button:hover:not(:disabled) { background: var(--app-soft); }
+.hub-strip-switch button[aria-pressed="true"] { background: var(--app-accent-soft); color: var(--app-accent); box-shadow: inset 0 0 0 1px var(--app-accent); }
+.hub-strip-switch button:disabled { opacity: .55; cursor: default; }
+.hub-strip-switch button[hidden] { display: none; }
+.hub-strip-switch button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: -3px; }
+.connect-settings button:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+/* #787: in the All view the strip is a bar above the live page, which moves down by its height
+   (public/hub-strip.js HUB_STRIP_HEIGHT); every fixed or sticky offset below adds it */
+body.all-strip { --hub-strip-h: 36px; padding-top: var(--hub-strip-h); }
 .hub-reconnecting { color: var(--app-warning); font-size: var(--fs-body); font-weight: 600; }
 /* the line says the page is reconnecting; the page's own "disconnected" would say it twice */
 body.hub-reconnecting #status { display: none; }
@@ -3791,6 +3805,7 @@ body.hub-reconnecting #status { display: none; }
   --find-row: 56px;
   --find-bar: 96px;
   --find-project: 92px;
+  --find-project-mac: 184px;
   --find-age: 32px;
   --find-icon: 20px;
   container: find / inline-size;
@@ -3834,6 +3849,9 @@ body.hub-reconnecting #status { display: none; }
 .find-extra:not(:empty) + .find-project { margin-left: 0; }
 .find-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .find-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #787 All: a Mac chip comes after the name, so the cell grows to hold both instead of squeezing the
+   name to its first letter; a long name still gives way at the wider cap */
+.find-project:has(> .mac-chip) { width: auto; min-width: var(--find-project); max-width: var(--find-project-mac); }
 .find-age { flex: none; width: var(--find-age); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: right; }
 .find-row-body { padding: 0 var(--sp-4) var(--sp-4) calc(var(--sp-4) + var(--find-icon) + var(--sp-3)); }
 /* who wrote it: one quiet line above the card */

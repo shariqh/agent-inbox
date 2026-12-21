@@ -229,6 +229,35 @@ describe('deskConnection, windowTitle and the menu pair', () => {
     expect(show.mock.calls).toEqual([[null], [ID]])
     expect(hubMenuItems({ connection: hub, showing: null, show }).map((item) => item.checked)).toEqual([true, false])
   })
+
+  // #787 Task 7.2: main offers All as the View menu's third radio
+  it('offers three radios', () => {
+    const show = vi.fn()
+    const showAll = vi.fn()
+    for (const [mode, showing] of [['this', null], ['hub', ID], ['all', null]] as const) {
+      for (const allAvailable of [true, false]) {
+        const items = hubMenuItems({ connection: hub, showing, mode, allAvailable, show, showAll, offerAll: true })
+        expect(items.map(({ label, type, checked, enabled }) => ({ label, type, checked, enabled })), `${mode} ${allAvailable}`).toEqual([
+          { label: 'This Mac', type: 'radio', checked: mode === 'this', enabled: undefined },
+          { label: 'studio', type: 'radio', checked: mode === 'hub', enabled: undefined },
+          { label: 'All', type: 'radio', checked: mode === 'all', enabled: allAvailable },
+        ])
+      }
+    }
+    expect(hubMenuItems({ connection: null, showing: null, mode: 'all', allAvailable: true, show, showAll, offerAll: true })).toEqual([])
+  })
+
+  it('All’s click is the person’s choice', () => {
+    const show = vi.fn()
+    const showAll = vi.fn()
+    const items = hubMenuItems({ connection: hub, showing: null, mode: 'this', allAvailable: true, show, showAll, offerAll: true })
+    items[2]!.click()
+    expect(showAll).toHaveBeenCalledTimes(1)
+    expect(show).not.toHaveBeenCalled()
+    items[0]!.click()
+    items[1]!.click()
+    expect(show.mock.calls).toEqual([[null], [ID]])
+  })
 })
 
 describe('watchOnline', () => {
@@ -749,6 +778,15 @@ describe('createHubView: the All view', () => {
     await settle()
     return w
   }
+
+  // #787 Task 7.2: main titles the window windowTitle(connection, current()), which names no Mac in All
+  it('keeps the window title in All', async () => {
+    const w = await built()
+    expect(w.hub.show(ID)).toEqual({ ok: true, showing: ID })
+    expect(windowTitle(w.connect.connection() as never, w.hub.current())).toBe('Agent Inbox — studio')
+    expect(w.hub.showAll(true)).toEqual({ ok: true })
+    expect(windowTitle(w.connect.connection() as never, w.hub.current())).toBe('Agent Inbox')
+  })
 
   it('showAll hides the hub view and reports all once', async () => {
     const w = await built()

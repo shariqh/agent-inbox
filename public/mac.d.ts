@@ -16,4 +16,6 @@ export function closedKey(mac: string, project: string): string
  * record gets `labelOf('this')` only when a hub record with the same key is in the list.
  */
 export function macChips<T>(records: T[], keyOf: (record: T) => string, labelOf: (mac: string) => string | null): Map<T, string | null>
+/** A clock time as the strip and the quiet line say it ("9:42"), or null for no time. */
+export function macClock(iso: unknown): string | null
 export function isClosedFor(closed: Set<string>, entity: { project: string; mac?: string }): boolean

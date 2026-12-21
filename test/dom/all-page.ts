@@ -15,13 +15,20 @@ type Mode = 'this' | 'hub' | 'all'
 
 const STUDIO = { id: HUB, label: 'studio', origin: 'https://studio.example.ts.net', machine: 'studio', state: 'online', reason: null }
 
-/** Main's `agentInboxConnect`, answering the view with `mode`; `set` changes it and tells the page. */
-export function connectBridge(start: Mode) {
+/**
+ * Main's `agentInboxConnect`, answering the view with `mode` (the hub's view shows studio); `set` changes it and
+ * tells the page, `setHub` changes what the view says of studio.
+ */
+export function connectBridge(start: Mode, hub: Record<string, unknown> = {}) {
   let mode: Mode = start
+  let studio: Record<string, unknown> = { ...STUDIO, ...hub }
   const listeners = new Set<() => void>()
+  const tell = () => {
+    for (const listener of [...listeners]) listener()
+  }
   return {
-    view: vi.fn(async () => ({ available: true, keychain: true, hub: { ...STUDIO }, problem: null, showing: null, joins: [], mode })),
-    show: vi.fn(async () => ({ ok: true })),
+    view: vi.fn(async () => ({ available: true, keychain: true, hub: { ...studio }, problem: null, showing: mode === 'hub' ? HUB : null, joins: [], mode })),
+    show: vi.fn(async (_to: string | null) => ({ ok: true })),
     connect: vi.fn(async () => ({ ok: false, reason: 'failed' })),
     forget: vi.fn(async () => ({ ok: true })),
     onChange: vi.fn((callback: () => void) => {
@@ -30,7 +37,11 @@ export function connectBridge(start: Mode) {
     }),
     set(next: Mode) {
       mode = next
-      for (const listener of [...listeners]) listener()
+      tell()
+    },
+    setHub(change: Record<string, unknown>) {
+      studio = { ...studio, ...change }
+      tell()
     },
   }
 }
@@ -53,9 +64,12 @@ export interface AllPage {
 }
 
 /** Boots the page in `mode` over the laptop's database and studio's. */
-export async function bootAll(laptop: Database.Database, studio: Database.Database, opts: { mode?: Mode; boot?: BootOptions } = {}): Promise<AllPage> {
-  const channel = fakeChannel(viewerOf(studio))
-  const connect = connectBridge(opts.mode ?? 'all')
+export async function bootAll(
+  laptop: Database.Database, studio: Database.Database,
+  opts: { mode?: Mode; boot?: BootOptions; hub?: Record<string, unknown>; mac?: Parameters<typeof fakeChannel>[1] } = {},
+): Promise<AllPage> {
+  const channel = fakeChannel(viewerOf(studio), opts.mac)
+  const connect = connectBridge(opts.mode ?? 'all', opts.hub)
   const fetched: AllPage['fetched'] = []
   const win = window as unknown as Record<string, unknown>
   win['agentInboxConnect'] = connect

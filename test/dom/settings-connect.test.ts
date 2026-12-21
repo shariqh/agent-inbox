@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import remoteConnect from '../../electron/remote-connect.cjs'
 import { normaliseCode, refreshConnectSettings, renderConnectSettings } from '../../public/connect-settings.js'
+import type { AllViewStatus } from '../../public/all-view.js'
 import { bootApp, click, freshDb, settle, useDomTest } from './harness.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -21,7 +22,7 @@ interface Hub {
   agents?: string[] | null; ownerName?: string | null
 }
 interface Join { project: string; hubProject: string }
-interface View { available: boolean; keychain?: boolean; hub?: Hub | null; problem?: string | null; showing?: string | null; joins?: Join[] }
+interface View { available: boolean; keychain?: boolean; hub?: Hub | null; problem?: string | null; showing?: string | null; joins?: Join[]; mode?: 'this' | 'hub' | 'all' }
 
 const hub = (state: State = 'online', reason: string | null = null, extra: Partial<Hub> = {}): Hub =>
   ({ id: ID, label: 'MBP', origin: ORIGIN, machine: 'MBP', state, reason, ...extra })
@@ -78,7 +79,9 @@ const flush = async () => {
 let host: HTMLElement
 // #637: follow-up reads of the other Mac's update, run by the test
 let scheduled: Array<{ fn: () => void; ms: number }> = []
-function draw(api: ReturnType<typeof connectBridge> | null, desk: unknown = localDesk(), platform = 'MacIntel', projects: string[] = []) {
+// #787: All's status as public/all-view.js offer() answers it, for the sections drawn with one
+type Offer = AllViewStatus | null
+function draw(api: ReturnType<typeof connectBridge> | null, desk: unknown = localDesk(), platform = 'MacIntel', projects: string[] = [], allStatus?: () => Promise<Offer>) {
   host = document.createElement('div')
   document.body.appendChild(host)
   scheduled = []
@@ -89,6 +92,7 @@ function draw(api: ReturnType<typeof connectBridge> | null, desk: unknown = loca
     platform: () => platform,
     schedule: (fn, ms) => { scheduled.push({ fn, ms }) },
     projects: () => projects,
+    allStatus,
   })
 }
 
@@ -524,6 +528,78 @@ const STATUS: Array<[State, string | null, string]> = [
 ]
 
 describe('with a Mac connected', () => {
+  // #787 Task 7.3: Show all Inboxes beside Show its Inbox (picture 08: All primary, Show its Inbox outlined)
+  const OPEN: Offer = { available: true, reason: null, macs: [] }
+  const realPress = (id: string) => {
+    if (!shown(id)) throw new Error(`realPress(): #${id} is not shown`)
+    const el = $(id)!
+    el.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    el.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, cancelable: true }))
+    el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }))
+  }
+
+  it('shows all Inboxes', async () => {
+    const api = connectBridge({ ...NONE, hub: hub('online') })
+    draw(api, localDesk(), 'MacIntel', [], async () => OPEN)
+    await flush()
+    expect($('connect-all')?.textContent).toBe('Show all Inboxes')
+    expect([...$('connect-all')!.parentElement!.children].map((el) => el.id)).toEqual(['connect-show', 'connect-all', 'connect-disconnect'])
+    expect($('connect-all')?.classList.contains('connect-primary')).toBe(true)
+    expect($('connect-show')?.classList.contains('connect-primary')).toBe(false)
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(false)
+    expect(text('connect-all-line')).toBe('')
+    realPress('connect-all')
+    await flush()
+    expect(api.show).toHaveBeenCalledWith('all')
+    expect(text('connect-message')).toBe('')
+  })
+
+  it('says All is on', async () => {
+    draw(connectBridge({ ...NONE, hub: hub('online', null, { label: 'studio' }), mode: 'all' } as View), localDesk(), 'MacIntel', [], async () => OPEN)
+    await flush()
+    expect(text('connect-all-line')).toBe('On now: all Inboxes, This Mac’s and studio’s together.')
+  })
+
+  it('disables it for a guest with the reason', async () => {
+    draw(connectBridge({ ...NONE, hub: hub('online', null, { scope: ['garden'] }) }), localDesk(), 'MacIntel', [], async () => ({ available: false, reason: 'guest', macs: [] }))
+    await flush()
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(true)
+    expect(text('connect-all-line')).toBe('All is for your own Macs.')
+    // a guest's pairing says so before All's status is read, too
+    draw(connectBridge({ ...NONE, hub: hub('online', null, { guest: true }) }), localDesk(), 'MacIntel', [], async () => OPEN)
+    await flush()
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(true)
+  })
+
+  it('disables it when studio needs update', async () => {
+    const api = connectBridge({ ...NONE, hub: hub('online', null, { label: 'studio' }) })
+    draw(api, localDesk(), 'MacIntel', [], async () => ({ available: false, reason: 'needs_update', macs: [] }))
+    await flush()
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(true)
+    expect(text('connect-all-line')).toBe('studio needs update.')
+    expect(shown('connect-update')).toBe(true)
+  })
+
+  // the proof: main still says 'all' after studio stops offering it, and Settings must not say "On now"
+  it.each([
+    ['needs_update', hub('online', null, { label: 'studio' }), 'studio needs update.'],
+    ['refused', hub('refused', 'something_new', { label: 'studio' }), 'studio removed this Mac.'],
+    ['guest', hub('online', null, { label: 'studio', guest: true }), 'All is for your own Macs.'],
+  ] as const)('says why, not On now, when the mode is still all and studio is %s', async (reason, held, words) => {
+    draw(connectBridge({ ...NONE, hub: held, mode: 'all' } as View), localDesk(), 'MacIntel', [], async () => ({ available: false, reason, macs: [] }))
+    await flush()
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(true)
+    expect(text('connect-all-line')).toBe(words)
+    expect(text('connect-all-line')).not.toMatch(/On now/)
+  })
+
+  it('keeps it off, with no words, until All’s status is read', async () => {
+    draw(connectBridge({ ...NONE, hub: hub('online') }), localDesk(), 'MacIntel', [], async () => null)
+    await flush()
+    expect($<HTMLButtonElement>('connect-all')?.disabled).toBe(true)
+    expect(text('connect-all-line')).toBe('')
+  })
+
   it('names the Mac and its status, with Show its Inbox and Disconnect, its address only in the title', async () => {
     draw(connectBridge({ ...NONE, hub: hub('online') }))
     await flush()

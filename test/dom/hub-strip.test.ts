@@ -143,12 +143,14 @@ describe('the strip that says whose Inbox is on screen', () => {
     expect(strip()).not.toBeNull()
   })
 
-  it('is drawn while the other Mac’s Inbox is on screen: whose, its status, and This Mac', async () => {
+  // #787: the switch This Mac · <label> · All, with no title: the pressed one says whose Inbox is on screen
+  it('is drawn while the other Mac’s Inbox is on screen: the switch with its label pressed, and This Mac', async () => {
     install(connectBridge(view(ID)))
     await flush()
     expect(strip()).not.toBeNull()
-    expect(strip()?.querySelector('.hub-strip-title')?.textContent).toBe('Showing MBP’s Inbox')
-    expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('Online')
+    expect(strip()?.querySelector('.hub-strip-title')).toBeNull()
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('true')
+    expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('')
     expect(back()?.textContent).toBe('This Mac')
     expect(back()?.type).toBe('button')
     expect(strip()?.style.height).toBe(`${HUB_STRIP_HEIGHT}px`)
@@ -156,7 +158,8 @@ describe('the strip that says whose Inbox is on screen', () => {
   })
 
   it.each<[State, string | null, string]>([
-    ['online', null, 'Online'],
+    // #787: no word while online (picture 01c)
+    ['online', null, ''],
     // one word per state, the same in Settings and on the other Mac's page
     ['retrying', 'connecting', 'Connecting…'],
     ['retrying', 'stopped', 'Reconnecting…'],
@@ -177,7 +180,7 @@ describe('the strip that says whose Inbox is on screen', () => {
     const label = '<img src=x onerror="globalThis.pwned=1">'
     install(connectBridge(view(ID, hub('online', null, { label }))))
     await flush()
-    expect(strip()?.querySelector('.hub-strip-title')?.textContent).toBe(`Showing ${label}’s Inbox`)
+    expect(strip()?.querySelector('.hub-strip-hub')?.textContent).toBe(label)
     expect(strip()?.querySelector('img')).toBeNull()
     expect((globalThis as Record<string, unknown>).pwned).toBeUndefined()
   })
@@ -229,7 +232,7 @@ describe('the strip that says whose Inbox is on screen', () => {
     api.view.mockResolvedValue(OFF as View)
     api.set(view(ID))
     await flush()
-    expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('Online')
+    expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('')
     const delays: number[] = []
     for (let i = 0; i < 7; i += 1) {
       expect(timers.filter((t) => !t.cleared)).toHaveLength(1)
@@ -367,22 +370,22 @@ describe('the strip that says whose Inbox is on screen', () => {
     }
   })
 
-  it('gives way with its status word, never the name, in a narrow window (style.css)', () => {
+  it('gives way with its status word, then the note, never the switch, in a narrow window (style.css)', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'style.css'), 'utf8')
     const rule = (selector: string) => {
       const at = css.indexOf(`\n${selector} {`)
       return at < 0 ? '' : css.slice(at, css.indexOf('}', at))
     }
-    const title = rule('.hub-strip-title')
+    const note = rule('.hub-strip-note')
     const word = rule('.hub-strip-state')
     const shrink = (body: string) => Number(/flex-shrink: (\d+);/.exec(body)?.[1] ?? NaN)
-    expect(shrink(word)).toBeGreaterThan(shrink(title) * 100)
-    for (const body of [title, word]) {
+    expect(shrink(word)).toBeGreaterThan(shrink(note))
+    for (const body of [note, word]) {
       expect(body).toMatch(/min-width: 0;/)
       expect(body).toMatch(/overflow: hidden;/)
       expect(body).toMatch(/text-overflow: ellipsis;/)
     }
-    expect(rule('.hub-strip-back')).toMatch(/flex: none;/)
+    expect(rule('.hub-strip-switch')).toMatch(/flex: none;/)
   })
 
   it('draws once however often main says something changed, and follows each change', async () => {
@@ -394,7 +397,8 @@ describe('the strip that says whose Inbox is on screen', () => {
     api.set(view(ID))
     await flush()
     expect(document.querySelectorAll('#hubStrip').length).toBe(1)
-    expect(strip()?.querySelectorAll('button').length).toBe(1)
+    expect(strip()?.querySelectorAll('.hub-strip-back').length).toBe(1)
+    expect(strip()?.querySelectorAll('button').length).toBe(3)
     api.set(view(ID, hub('refused', 'refused')))
     await flush()
     expect(strip()?.querySelector('.hub-strip-state')?.textContent).toBe('Not connected')
@@ -446,7 +450,8 @@ describe('the strip in the app', () => {
     expect(strip()).toBeNull()
     api.set(view(ID))
     await settle()
-    expect(strip()?.querySelector('.hub-strip-title')?.textContent).toBe('Showing MBP’s Inbox')
+    expect(strip()?.querySelector('.hub-strip-title')).toBeNull()
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('true')
     expect(document.body.firstElementChild).toBe(strip())
     strip()!.querySelector('button')!.click()
     await settle()
@@ -455,16 +460,16 @@ describe('the strip in the app', () => {
   })
 })
 
-// #701 slice 5: a hub that shares some of its projects with this Mac says so in the strip
+// #701 slice 5: a hub that shares some of its projects with this Mac says so in the strip (#787: in a note beside the switch)
 describe('the strip for a hub that shares projects with this Mac', () => {
   it.each([
-    [['garden'], 'Showing MBP’s Inbox: shared with you, garden'],
-    [['garden', 'kitchen'], 'Showing MBP’s Inbox: shared with you, 2 projects'],
-    [[], 'Showing MBP’s Inbox: nothing shared with you right now'],
-    [null, 'Showing MBP’s Inbox'],
-  ])('reads %j as %s', async (scope, title) => {
+    [['garden'], 'shared with you, garden'],
+    [['garden', 'kitchen'], 'shared with you, 2 projects'],
+    [[], 'nothing shared with you right now'],
+    [null, ''],
+  ])('reads %j as %s', async (scope, words) => {
     install(connectBridge(view(ID, hub('online', null, { scope }))))
     await flush()
-    expect(strip()?.querySelector('.hub-strip-title')?.textContent).toBe(title)
+    expect(strip()?.querySelector('.hub-strip-note')?.textContent).toBe(words)
   })
 })

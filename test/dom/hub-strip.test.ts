@@ -199,7 +199,8 @@ describe('the strip that says whose Inbox is on screen', () => {
     api.set(view(ID))
     await flush()
     expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('true')
-    expect(document.body.classList.contains('hub-strip-bar')).toBe(false)
+    // the page keeps its 36 px under the hub's view, so coming back moves nothing
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
     expect(document.getElementById('hidden-control')?.closest('main')?.hasAttribute('inert')).toBe(true)
     back()!.click()
     await flush()
@@ -408,7 +409,10 @@ describe('the strip that says whose Inbox is on screen', () => {
     await flush()
     answers[0]!(view(null))
     await flush()
-    expect(strip()).not.toBeNull()
+    // the older answer (This Mac) is dropped: the hub stays pressed and the page stays covered
+    expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('true')
+    expect(back()?.getAttribute('aria-pressed')).toBe('false')
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true)
   })
 
   it('is the first thing on the page', async () => {
@@ -560,7 +564,7 @@ describe('the strip that says whose Inbox is on screen', () => {
     await flush()
     expect(back()?.getAttribute('aria-pressed')).toBe('true')
     expect(strip()?.querySelector('.hub-strip-hub')?.getAttribute('aria-pressed')).toBe('false')
-    expect(document.querySelector('[inert]')?.id).toBe('already-inert')
+    expect([...document.querySelectorAll('[inert]')].map((el) => el.id)).toEqual(['already-inert'])
   })
 
   it.each([

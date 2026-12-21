@@ -8,7 +8,8 @@
 // leaves free above the view: the switch This Mac · <label> · All with the one on screen pressed, and
 // the hub's status in a word while it is not online. In the All view, and with This Mac on screen,
 // the page on screen is this one: the strip is a bar above it, and the page moves down by its height
-// (`body.hub-strip-bar`).
+// (`body.hub-strip-bar`). The page keeps that space under the hub's view too, so switching back
+// moves nothing.
 //
 // Drawn only on this Mac's own page (agentInboxConnect exists and agentInboxDesk says `local`), and
 // only while `agentInboxConnect.view()` names a stored Mac, in three modes: 'hub' (the stored Mac's
@@ -217,13 +218,10 @@ export function installHubStrip({
       held = view
       paintChoices()
       if (documentRef.body.firstElementChild !== strip) documentRef.body.prepend(strip)
-      if (next === 'hub') {
-        documentRef.body.classList.remove('hub-strip-bar')
-        cover()
-      } else {
-        uncover()
-        documentRef.body.classList.add('hub-strip-bar')
-      }
+      // the page keeps its 36 px under the other Mac's view too, so coming back to it moves nothing
+      documentRef.body.classList.add('hub-strip-bar')
+      if (next === 'hub') cover()
+      else uncover()
       void readStatus()
     }
     watchStatus()
@@ -235,7 +233,8 @@ export function installHubStrip({
     }
   }
 
-  // All's status, read once per answer from main; a read that fails keeps the last one
+  // All's status, read once per answer from main and every STATUS_EVERY while This Mac is on screen
+  // (watchStatus); a read that fails keeps the last one
   async function readStatus() {
     if (typeof allStatus !== 'function') return
     const mine = ++statusReads

@@ -51,7 +51,8 @@ describe('the strip in All', () => {
     press(choice('hub'))
     await settle()
     expect(pressed()).toEqual(['hub'])
-    expect(document.body.classList.contains('hub-strip-bar')).toBe(false)
+    // the page keeps its 36 px under the hub's view, so coming back moves nothing
+    expect(document.body.classList.contains('hub-strip-bar')).toBe(true)
     press(choice('back'))
     await settle()
     // This Mac keeps the bar: pressed, the page live

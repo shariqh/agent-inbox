@@ -29,7 +29,9 @@ import type { HubCache } from './all-cache.js'
 import { HUB8, prefixMessage, splitId } from './all-ids.js'
 import { MERGES } from './all-merge.js'
 import type { AllRead, Half } from './all-merge.js'
-import { USAGE_FLOOR, meetsVersion } from './all-version.js'
+import { addTimelines, projectTokens, usageBody } from './all-usage.js'
+import type { Timeline, UsageMac, UsageWhy } from './all-usage.js'
+import { END_MARGIN_MS, END_SKEW_MS, USAGE_END_FLOOR, USAGE_FLOOR, meetsVersion } from './all-version.js'
 import { etagMatches } from './http-tags.js'
 
 const GATE_HEADER = 'x-agent-inbox-shared'
@@ -45,6 +47,9 @@ const QUERIES: Partial<Record<AllRead, readonly string[]>> = {
 // channel's own deadline for the route (electron/all-channel.cjs ALL_ROUTES `deadlineMs`; a test pins them)
 export const FRESH_WAIT_MS: Readonly<Record<string, number>> = { '/api/chats': 4_500, '/api/usage': 11_000 }
 const FRESH_MAX_AGE_MS = 15_000
+// the windows /api/usage?range= takes (src/viewer.ts USAGE_RANGES), in milliseconds; any other range is the laptop route's own 400
+const RANGE_MS = new Map([['24h', 86_400_000], ['7d', 604_800_000], ['30d', 2_592_000_000]])
+const USAGE_ROUTE = 'GET /api/usage'
 // the laptop route's own rule for `ids` (src/viewer.ts lingeringPlanIds)
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_IDS = 50
@@ -62,6 +67,9 @@ const MAYBE_SENT = new Set(['not_sent', 'unreadable'])
 
 type Local = (path: string, init?: RequestInit) => Response | Promise<Response>
 type LocalHalf = { ok: true; etag: string | null; body: unknown } | { ok: false; response: Response }
+type RecordsMac = AllMac & { records: 'live' | 'stale' | 'gone' }
+// what a hub's usage read came to for Home's card: a body on the window asked for, or the word for why it is not added
+type RangeRead = { mac: RecordsMac; why: null | UsageMac['why']; timeline: Timeline | null; end: number | null }
 type HubHalf = { mac: AllMac; state: 'live' | 'stale' | 'missing'; body: unknown; tag: string | null }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -84,7 +92,7 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
   // hourly move replaces it rather than adding one
   const bodies = new Map<string, { url: string; etag: string; body: unknown }>()
 
-  function status(): AllStatus & { macs: Array<AllMac & { records: 'live' | 'stale' | 'gone' }> } {
+  function status(): Omit<AllStatus, 'macs'> & { macs: RecordsMac[] } {
     if (deps.channel === null) return { available: false, reason: 'not_in_process', macs: [] }
     let current: AllStatus
     try {
@@ -177,6 +185,102 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     const local = await localHalf(`${path}${qs}`)
     if (!local.ok) return local.response
     return answer(c, path, qs, local, asking === null ? [] : await asking)
+  }
+
+  // the body's `timeline`, as the merge may read it: the laptop's own route always answers one with a range
+  const timelineOf = (body: unknown): Timeline | null => (isRecord(body) && isRecord(body['timeline']) ? body['timeline'] as unknown as Timeline : null)
+  const rangeUrl = (range: string, end: number): string => `/api/usage?range=${range}&end_ms=${end}`
+
+  // one hub's part of Home's card: why it is not asked or added, or its timeline and the end it was read with
+  async function hubRange(mac: RecordsMac, range: string, rangeMs: number, end: number): Promise<RangeRead> {
+    const said = (why: UsageMac['why']): RangeRead => ({ mac, why, timeline: null, end: null })
+    if (mac.records !== 'live') return said('away')
+    if (!meetsVersion(mac.version, USAGE_END_FLOOR)) return said('update')
+    // the hub refuses an end more than 5 minutes from its own clock, so the viewer stops short of it
+    if (mac.clock_offset_ms !== null && Math.abs(mac.clock_offset_ms) > END_SKEW_MS - END_MARGIN_MS) return said('not_counted')
+    const copy = await cache!.fresh(mac.id, USAGE_ROUTE, { range, end_ms: String(end) }, usageBody, { slot: `range=${range}`, maxAgeMs: FRESH_MAX_AGE_MS, waitMs: FRESH_WAIT_MS['/api/usage']! })
+    const copyEnd = Number(copy.query?.['end_ms'])
+    if (copy.state === 'missing' || !Number.isSafeInteger(copyEnd)) return said('not_counted')
+    const timeline = timelineOf(copy.body)
+    // a hub that ignored `range` or `end_ms` answers on a window of its own: it is below the floor in all but name
+    if (timeline === null || timeline.startMs !== copyEnd - rangeMs) return said('update')
+    return { mac, why: null, timeline, end: copyEnd }
+  }
+
+  const refuse = (read: RangeRead, why: UsageWhy): void => {
+    read.why = why
+    read.timeline = null
+    read.end = null
+  }
+
+  // Home's card: the laptop's timeline with each hub's added on one window, and a word for each Mac
+  async function usageRange(c: Context, range: string, rangeMs: number): Promise<Response> {
+    const end = Math.ceil(now() / 1000) * 1000
+    const reads = cache === null ? [] : await Promise.all(status().macs.map((mac) => hubRange(mac, range, rangeMs, end)))
+    const usable = reads.filter((read) => read.timeline !== null)
+    // the laptop is counted on the end of the hub's copy, which may be an older one
+    let laptopEnd = usable[0]?.end ?? end
+    let local = await localHalf(rangeUrl(range, laptopEnd))
+    if (!local.ok && laptopEnd !== end && local.response.status === 400) {
+      // a copy older than 5 minutes: the laptop's own route refuses its end
+      for (const read of usable) refuse(read, 'not_counted')
+      usable.length = 0
+      laptopEnd = end
+      local = await localHalf(rangeUrl(range, end))
+    }
+    if (!local.ok) return local.response
+    const mine = timelineOf(local.body)
+    if (mine === null) return c.json(local.body)
+    let laptop: Timeline = mine
+    const own = projectTokens(mine)
+    let added = 0
+    for (const read of usable) {
+      // two hubs' copies on different ends cannot both be added to the one laptop half
+      const sum: ReturnType<typeof addTimelines> = read.end === laptopEnd ? addTimelines(laptop, read.timeline!) : { ok: false, why: 'not_counted' }
+      if (sum.ok) {
+        laptop = sum.timeline
+        added += 1
+      } else refuse(read, sum.why)
+    }
+    if (added === 0 && laptopEnd !== end) {
+      local = await localHalf(rangeUrl(range, end))
+      if (!local.ok) return local.response
+      laptop = timelineOf(local.body) ?? laptop
+    }
+    const usageMacs: UsageMac[] = [
+      { mac: 'this', added: true, why: null, tokens: own },
+      ...reads.map((read): UsageMac => ({ mac: read.mac.id, added: read.timeline !== null, why: read.why, tokens: read.timeline === null ? null : projectTokens(read.timeline) })),
+    ]
+    return c.json({ ...(local.body as Record<string, unknown>), timeline: laptop, usage_macs: usageMacs })
+  }
+
+  // the panel: the laptop's body beside each hub's own, untouched
+  async function usagePanel(c: Context): Promise<Response> {
+    const macs = status().macs.filter((mac) => mac.records !== 'gone')
+    const asking = cache === null ? [] : macs.map(async (mac) => {
+      if (!meetsVersion(mac.version, USAGE_FLOOR)) return { mac: mac.id, state: mac.records as 'live' | 'stale', why: 'update' as UsageWhy | null, body: null as unknown }
+      const copy = await cache.fresh(mac.id, USAGE_ROUTE, {}, usageBody, { slot: '', maxAgeMs: FRESH_MAX_AGE_MS, waitMs: FRESH_WAIT_MS['/api/usage']! })
+      if (copy.state === 'missing') return { mac: mac.id, state: mac.records as 'live' | 'stale', why: 'not_counted' as UsageWhy | null, body: null as unknown }
+      return { mac: mac.id, state: copy.state, why: null as UsageWhy | null, body: copy.body }
+    })
+    const hubs = Promise.all(asking)
+    hubs.catch(() => undefined)
+    const local = await localHalf('/api/usage')
+    if (!local.ok) return local.response
+    return c.json({ ...(local.body as Record<string, unknown>), hubs: await hubs })
+  }
+
+  // GET /api/all/usage: only `range` is taken from the page; a `end_ms` or any other query is dropped
+  async function usage(c: Context): Promise<Response> {
+    const range = c.req.query('range')
+    if (range === undefined) return usagePanel(c)
+    const rangeMs = RANGE_MS.get(range)
+    if (rangeMs === undefined) {
+      // a bad range answers as the laptop route does
+      const refused = await localHalf(`/api/usage?range=${encodeURIComponent(range)}`)
+      return refused.ok ? c.json(refused.body) : refused.response
+    }
+    return usageRange(c, range, rangeMs)
   }
 
   async function plans(c: Context, path: AllRead, route: string, query: Record<string, string>, qs: string, macs: AllMac[]): Promise<Response> {
@@ -298,6 +402,11 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
       return read(c, path)
     })
   }
+  app.get('/api/all/usage', (c) => {
+    c.header('Cache-Control', 'no-store')
+    if (!allowed(c.req.header(GATE_HEADER))) return c.json(FORBIDDEN, 403)
+    return usage(c)
+  })
   for (const path of WRITES) {
     app.post(`/api/all/${path.slice('/api/'.length)}`, (c) => {
       c.header('Cache-Control', 'no-store')

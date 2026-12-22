@@ -255,6 +255,40 @@ describe('a studio card\'s files', () => {
     ]))
   })
 
+  it('every This Mac file link in the Handoffs lanes and a plan\'s map carries data-link-mac="this"', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    insertItem(laptop, { project: 'kitchen', stream: '', agent: 'planter', kind: 'question', title: 'Print the labels?', detail: 'See /Users/owner/kitchen/labels.md first.' })
+    upsertBoard(laptop, {
+      project: 'kitchen', stream: 'main', agent: 'planter', title: 'Spice rack', repoRoot: '/Users/owner/kitchen',
+      rows: [{ label: 'Pick jars', status: 'blocked', note: 'Read docs/jars.md and /Users/owner/kitchen/sizes.md.' }],
+    })
+    linkBridge()
+    await bootAll(laptop, studio, { desk: deskBridge() })
+    const filesIn = (root: Element) => [...root.querySelectorAll<HTMLElement>('[data-link-kind="file"], [data-link-action]')]
+    press(document.querySelector('.relay-btn'))
+    await settle()
+    const relay = document.getElementById('relaybox')!
+    expect(relay.hidden).toBe(false)
+    const lanes = filesIn(relay)
+    expect(lanes.map((el) => el.dataset.linkPath)).toEqual(expect.arrayContaining(['/Users/owner/kitchen/labels.md', '/Users/owner/kitchen/sizes.md']))
+    for (const el of lanes) expect(el.dataset.linkMac, `Handoffs: ${el.outerHTML}`).toBe('this')
+    press(relay.querySelector('.relay-close'))
+    await settle()
+    press(document.querySelector('.tab[data-tab="boards"]'))
+    await settle()
+    const plan = () => document.querySelector<HTMLElement>(`#boards [data-card-id]:not([data-card-id^="${HUB}_"])`)!
+    press(plan().querySelector(':scope > summary'))
+    await settle()
+    press(plan().querySelector('.plan-flow-open'))
+    await settle()
+    const map = document.getElementById('missionbox')!
+    expect(map.hidden).toBe(false)
+    const steps = filesIn(map.querySelector('.mission-paths')!)
+    expect(steps.map((el) => el.dataset.linkPath)).toContain('/Users/owner/kitchen/sizes.md')
+    for (const el of steps) expect(el.dataset.linkMac, `plan map: ${el.outerHTML}`).toBe('this')
+  })
+
   it('keeps a path in a studio card\'s text as (on studio) text', async () => {
     const laptop = freshDb()
     const studio = freshDb()

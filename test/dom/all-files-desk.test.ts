@@ -107,6 +107,7 @@ describe('a studio card\'s files', () => {
     expect(desk.openFile).toHaveBeenCalledTimes(1)
     expect(desk.openFile).toHaveBeenCalledWith({ kind: 'item', id, path: PLAN })
     expect(links).not.toHaveBeenCalled()
+    expect(status()).toBe('Opened a copy from studio.')
   })
 
   it('copies studio\'s path from Copy path, titled Copy path (on studio)', async () => {
@@ -166,7 +167,7 @@ describe('a studio card\'s files', () => {
     press(chip)
     await settle()
     expect(writeText).toHaveBeenCalledWith('/Users/owner/garden/.notes/x.md')
-    expect(status()).toBe('Copied the path. Hidden files stay on the other Mac.')
+    expect(status()).toBe('Copied the path. Hidden files stay on studio.')
     expect(desk.openFile).not.toHaveBeenCalled()
     expect(links).not.toHaveBeenCalled()
   })

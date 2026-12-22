@@ -29,18 +29,19 @@
 // link that names its owner and a listed document opens a copy on this Mac, and what the person is
 // told, from "Getting the file from the other Mac…" to the refusal's sentence, is said in the same
 // status region. Any other file link copies its path as before, and says why it stays on the other Mac
-// (hubFileCopyReason: hidden, a system location, no owner, or not a document).
+// (hubFileWords' copyReason: hidden, a system location, no owner, or not a document).
 //
 // In the All view (#787) a file element names the Mac its record is on (`data-link-mac`). One whose Mac is not
 // This Mac never reaches `agentInboxLinks`: it opens a studio copy when it carries the copy attributes, and
-// otherwise copies its path and says why; its Reveal does nothing.
+// otherwise copies its path and says why; its Reveal does nothing. What it says names that Mac
+// (hubFileWords, the label from `labelOf`), where the hub view says "the other Mac".
 //
 // A repo-relative file (#324) carries the folder its card recorded
 // (data-link-root): main joins the two, and refuses one whose symlinks lead
 // outside that folder. Copying one copies the full path. One that folder does
 // not have (a doc only on a PR branch or in another worktree) shows its nearest
 // folder inside the repository, never one above it.
-import { HUB_FILE_FALLBACK, hubFileCopyReason } from './hub-files.js'
+import { HUB_FILE_FALLBACK, hubFileWords } from './hub-files.js'
 import { repoFilePath } from './source.js'
 import { writeClipboard } from './structured-copy.js'
 
@@ -151,6 +152,8 @@ export function initLinkOpening({
   finder = finderName(globalThis.navigator?.platform ?? ''),
   // #645: in another Mac's Inbox, the object installHubFiles returned: `available()`, `request(el)`, `open(request)`
   hubFiles = null,
+  // #787: the label of a Mac a file element names in `data-link-mac` (the All view's), or null
+  labelOf = () => null,
 } = {}) {
   if (!documentRef) return
   const region = statusRegion(documentRef)
@@ -177,15 +180,25 @@ export function initLinkOpening({
       return false
     }
   }
+  // the Mac a file element's words name: another Mac's label in All, else null for the hub view's words
+  const labelFor = (target) => {
+    try {
+      const label = elsewhere(target) ? labelOf(target.mac) : null
+      return typeof label === 'string' && label !== '' ? label : null
+    } catch {
+      return null
+    }
+  }
   // links whose copy is being fetched: another click on one does nothing until it answers
   const running = new WeakSet()
-  const openCopy = async (el, request) => {
+  const openCopy = async (el, request, label) => {
+    const words = hubFileWords(label)
     running.add(el)
     el.setAttribute('aria-busy', 'true')
-    show('Getting the file from the other Mac…', 'pending', null)
+    show(words.getting, 'pending', null)
     try {
-      const answer = await hubFiles.open(request)
-      if (answer && answer.ok === true) show('Opened a copy on this Mac.', 'success')
+      const answer = await hubFiles.open(request, label)
+      if (answer && answer.ok === true) show(words.opened, 'success')
       else show(answer && typeof answer.message === 'string' ? answer.message : HUB_FILE_FALLBACK, 'error', REFUSAL_MS)
     } catch {
       show(HUB_FILE_FALLBACK, 'error', REFUSAL_MS)
@@ -270,11 +283,11 @@ export function initLinkOpening({
         // copy; nothing else is copied. This Mac's own file in All is never asked for as a copy.
         const request = hubOn() && target.mac !== 'this' ? hubFiles.request(el) : null
         if (request) {
-          if (!running.has(el)) void openCopy(el, request)
+          if (!running.has(el)) void openCopy(el, request, labelFor(target))
           return
         }
         if (links && !elsewhere(target)) void openFile(links, target, false)
-        else void copyPath(fullPath(target), hubOn() || elsewhere(target) ? hubFileCopyReason(target.path, target.root) : COPY_NOTE)
+        else void copyPath(fullPath(target), hubOn() || elsewhere(target) ? hubFileWords(labelFor(target)).copyReason(target.path, target.root) : COPY_NOTE)
         return
       }
       if (!links || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return

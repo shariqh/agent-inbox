@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   HUB_FILE_EXTENSIONS, HUB_FILE_FALLBACK, HUB_FILE_REFUSALS, ONLY_THERE, OPEN_COPY, hubFileCopyReason, hubFileEntity, hubFileGroupHtml, hubFileLinkAttrs, hubFileListed,
-  hubFileRefusal, installHubFiles,
+  hubFileRefusal, hubFileWords, installHubFiles,
 } from '../../public/hub-files.js'
 import { initLinkOpening } from '../../public/link-open.js'
 import { fileLinkHtml, linkStripHtml } from '../../public/source.js'
@@ -709,5 +709,84 @@ describe('a click on a file link', () => {
     expect(seen).toHaveBeenCalledTimes(1)
     expect(desk.openFile).toHaveBeenCalledTimes(1)
     document.body.removeEventListener('click', seen)
+  })
+})
+
+// #787 All view, release 2: on a studio record in All every note says studio, never "the other Mac"
+describe('the words in All', () => {
+  const STUDIO = {
+    unreachable: 'studio’s Inbox could not be reached. Try again.',
+    old_hub: 'studio runs an older Agent Inbox that can’t send files. Update it once on studio: Agent Inbox → Check for Updates…',
+    refused: 'studio didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Macs on studio.',
+    not_a_document: 'Only documents and images open from studio.',
+    not_found: 'The file isn’t there on studio.',
+    unreadable: 'studio couldn’t read the file.',
+  }
+  const status = () => document.getElementById('linkOpenStatus')!
+  // a press as a person makes it: pointer down and up, then the click
+  const press = (el: Element) => {
+    el.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    el.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, cancelable: true }))
+    el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }))
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('names the Mac in every file note in All', async () => {
+    const words = hubFileWords('studio')
+    expect(words.getting).toBe('Getting the file from studio…')
+    expect(words.opened).toBe('Opened a copy from studio.')
+    for (const [reason, sentence] of Object.entries(STUDIO)) expect(words.refusal(reason), reason).toBe(sentence)
+    for (const reason of ['no_gesture', 'busy', 'not_linked', 'too_large', 'open_failed']) expect(words.refusal(reason), reason).toBe(HUB_FILE_REFUSALS[reason])
+    for (const reason of ['failed', 'unavailable', 'toString', undefined]) expect(words.refusal(reason)).toBe(HUB_FILE_FALLBACK)
+    expect(words.copyReason('/Users/owner/garden/.notes/x.md')).toBe('Hidden files stay on studio.')
+    expect(words.copyReason('/etc/hosts.txt')).toBe('Apps and system files stay on studio.')
+    expect(words.copyReason('/Users/owner/garden/plan.md')).toBe('This file opens only on studio.')
+    expect(words.copyReason('/Users/owner/run.sh')).toBe('Only documents and images open from studio.')
+    expect(words.copyReason('docs/spec.md', '~/repo')).toBe('Only documents and images open from studio.')
+
+    // what link-open.js says beside a studio chip, its Mac read through labelOf
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const desk = hubDesk()
+    const hub = installHubFiles({ desk: () => desk, all: () => true })
+    await hub.ready()
+    const entity = { kind: 'item' as const, id: `ab12cd34_${ITEM.id}` }
+    const labelOf = vi.fn((mac: string) => (mac === 'ab12cd34' ? 'studio' : null))
+    document.body.innerHTML = linkStripHtml([SPEC, { ...SPEC, key: 'file:/Users/owner/.notes/x.md', path: '/Users/owner/.notes/x.md', label: 'x.md' }],
+      { hubFiles: groupFor(entity), mac: 'ab12cd34' })
+    initLinkOpening({ documentRef: document, bridge: () => undefined, hubFiles: hub, labelOf })
+    await flush()
+    let release: (value: unknown) => void = () => {}
+    desk.openFile.mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    const chip = document.querySelector<HTMLElement>(`[data-link-kind="file"][data-link-path="${SPEC.path}"]`)!
+    press(chip)
+    await flush()
+    expect(status().textContent).toBe('Getting the file from studio…')
+    release({ ok: true })
+    await flush()
+    expect(status().textContent).toBe('Opened a copy from studio.')
+    desk.openFile.mockResolvedValueOnce({ ok: false, reason: 'old_hub' })
+    vi.advanceTimersByTime(3000)
+    press(chip)
+    await flush()
+    expect(status().textContent).toBe(STUDIO.old_hub)
+    press(document.querySelector<HTMLElement>('[data-link-kind="file"][data-link-path="/Users/owner/.notes/x.md"]')!)
+    await flush()
+    expect(status().textContent).toBe('Copied the path. Hidden files stay on studio.')
+    expect(labelOf).toHaveBeenCalledWith('ab12cd34')
+  })
+
+  it('keeps the hub view\'s words', () => {
+    const words = hubFileWords(null)
+    expect(words.getting).toBe('Getting the file from the other Mac…')
+    expect(words.opened).toBe('Opened a copy on this Mac.')
+    for (const reason of [...Object.keys(HUB_FILE_REFUSALS), 'failed', undefined]) expect(words.refusal(reason)).toBe(hubFileRefusal(reason))
+    for (const [path, root] of [['~/.config/gh/hosts.yml', null], ['/etc/hosts.txt', null], ['/Users/owner/docs/spec.md', null], ['/Users/owner/run.sh', null],
+      ['docs/spec.md', '~/repo'], ['docs/spec.md', '/Users/owner/repo']] as const) {
+      expect(words.copyReason(path, root)).toBe(hubFileCopyReason(path, root))
+    }
+    expect(words.copyReason('/Users/owner/docs/spec.md')).toBe(ONLY_THERE)
   })
 })

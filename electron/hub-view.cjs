@@ -1319,6 +1319,7 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       try {
         onDeskCommand()
       } catch {
+        // a listener that throws changes nothing: the save stands
       }
     }
     return result

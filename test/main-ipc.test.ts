@@ -766,6 +766,58 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(retried).toEqual([1])
   })
 
+  // All view: a saved Open desk command tells the owned page, and only it, to ask again whether Open desk is offered
+  it('a saved desk command sends connect-changed to the owned page once, and to a reused viewer or a closed window never', async () => {
+    const e = events()
+    const save = main.handlers.get('agent-inbox:connect-desk-command')!
+    const connect = ((globalThis as Record<string, unknown>).__mainIpcHarness as { connect: Record<string, unknown> }).connect
+    const answer: { value: unknown } = { value: { ok: true } }
+    const sent: unknown[][] = []
+    const send = local.send
+    connect.setDeskCommand = async () => answer.value
+    local.send = (...args: unknown[]) => { sent.push(args) }
+    try {
+      expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: true })
+      expect(sent).toEqual([['agent-inbox:connect-changed']])
+      sent.length = 0
+      answer.value = { ok: false, reason: 'refused' }
+      expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: false, reason: 'refused' })
+      expect(sent).toEqual([])
+      answer.value = { ok: true }
+      // the window's page without the file-link grant is refused at the channel and never told
+      main.evaluate('fileLinkWebContentsId = null')
+      try {
+        expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ available: false })
+      } finally {
+        main.evaluate('fileLinkWebContentsId = 7')
+      }
+      expect(sent).toEqual([])
+      // the grant goes (a reused viewer loads) while the save runs: the save stands, the page is not told
+      connect.setDeskCommand = async () => { main.evaluate('fileLinkWebContentsId = null'); return { ok: true } }
+      try {
+        expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: true })
+      } finally {
+        main.evaluate('fileLinkWebContentsId = 7')
+        connect.setDeskCommand = async () => answer.value
+      }
+      expect(sent).toEqual([])
+      // the window closes while the save runs: it gets nothing, and the save stands
+      connect.setDeskCommand = async () => {
+        main.evaluate('linkWindow = { isDestroyed: () => true, webContents: globalThis.__mainIpcHarness.win.webContents }')
+        return { ok: true }
+      }
+      try {
+        expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: true })
+      } finally {
+        main.evaluate('linkWindow = globalThis.__mainIpcHarness.win')
+      }
+      expect(sent).toEqual([])
+    } finally {
+      local.send = send
+      delete connect.setDeskCommand
+    }
+  })
+
   // #787: the page's own All is the person's choice, as its This Mac is; nothing offers it yet
   it('connect-show \'all\' calls showAll(true)', async () => {
     const e = events()

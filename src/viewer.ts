@@ -765,6 +765,8 @@ const USAGE_RANGES = new Map([
   ['7d', { ms: 604_800_000, bucketMs: 1_800_000 }],
   ['30d', { ms: 2_592_000_000, bucketMs: 7_200_000 }],
 ])
+// #787: how far from this Mac's clock a window's end_ms may be
+const USAGE_END_SKEW_MS = 300_000
 const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -1418,6 +1420,12 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const requested = c.req.query('range')
     const range = requested === undefined ? undefined : USAGE_RANGES.get(requested)
     if (requested !== undefined && !range) return c.json({ ok: false, error: 'expected ?range=24h, 7d or 30d' }, 400)
+    const endParam = c.req.query('end_ms')
+    if (endParam !== undefined && !range) return c.json({ ok: false, error: 'expected end_ms with range' }, 400)
+    const endMs = endParam === undefined ? undefined : Number(endParam)
+    if (endParam !== undefined && (!/^\d{1,15}$/.test(endParam) || endMs! % 1000 !== 0 || Math.abs(endMs! - Date.now()) > USAGE_END_SKEW_MS)) {
+      return c.json({ ok: false, error: 'expected end_ms on a whole second within 5 minutes' }, 400)
+    }
     await passBriefly()
     const at = Date.now()
     const midnight = new Date(at)
@@ -1427,7 +1435,7 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
     const body = { claude: usage.summary(at), ...(usage.tools?.(at) ?? {}), models: { ...(opts.mesh?.usage(midnight.getTime()) ?? { on: false }), readAt: new Date(at).toISOString() } }
     if (!range) return c.json(body)
     // both edges on whole seconds, as the counter keeps a record's time, so a record lands in the bucket its millisecond does
-    const end = Math.ceil(at / 1000) * 1000
+    const end = endMs ?? Math.ceil(at / 1000) * 1000
     const start = end - range.ms
     let timer: ReturnType<typeof setTimeout> | undefined
     const stalled = new Promise<UsageTimeline>((done) => {

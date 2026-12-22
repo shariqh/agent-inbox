@@ -330,3 +330,64 @@ describe('Copilot and OpenCode on the usage routes (#693 release 2)', () => {
     expect(JSON.stringify(t)).not.toMatch(/SECRET|ses_|\//)
   })
 })
+
+describe('end_ms on /api/usage (#787)', () => {
+  const END = Date.parse('2026-12-22T10:00:00.000Z')
+  const DAY = 86_400_000
+  const CEIL = END + 1000
+  function spied() {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-22T10:00:00.400Z'))
+    const base = rig()
+    const timeline = vi.fn((...args: Parameters<ChatUsageCounter['timeline']>) => base.counter.timeline(...args))
+    const summary = vi.fn((...args: Parameters<ChatUsageCounter['summary']>) => base.counter.summary(...args))
+    const chatUsage: ChatUsageCounter = { ...base.counter, timeline, summary }
+    const app = createViewer(openDb(join(scratchDir('usage-db-'), 'inbox.db')), {
+      agentHome: base.h, setupInfoPath: join(base.h, 'none.json'), chatIndex: createChatIndex({ home: base.h }), chatUsage,
+    })
+    return { app, timeline, summary }
+  }
+
+  it('ends the window at end_ms', async () => {
+    const { app, timeline } = spied()
+    const res = await app.request(`/api/usage?range=24h&end_ms=${END}`)
+    expect(res.status).toBe(200)
+    const body = await res.json() as Record<string, any>
+    expect(timeline).toHaveBeenCalledTimes(1)
+    expect(timeline.mock.calls[0]!.slice(0, 3)).toEqual([END - DAY, END, 300_000])
+    expect(body['timeline'].startMs).toBe(END - DAY)
+  })
+
+  it('answers as before without end_ms', async () => {
+    const { app, timeline } = spied()
+    expect((await app.request('/api/usage?range=24h')).status).toBe(200)
+    expect(timeline.mock.calls[0]!.slice(0, 3)).toEqual([CEIL - DAY, CEIL, 300_000])
+  })
+
+  it('refuses end_ms without range, before counting', async () => {
+    const { app, timeline, summary } = spied()
+    const res = await app.request(`/api/usage?end_ms=${END}`)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ ok: false, error: 'expected end_ms with range' })
+    expect(summary).not.toHaveBeenCalled()
+    expect(timeline).not.toHaveBeenCalled()
+  })
+
+  it('refuses end_ms that is not a whole second', async () => {
+    const { app, timeline, summary } = spied()
+    for (const value of [`${END + 1}`, '-1', 'abc', '1.5e12', '1'.padEnd(16, '0')]) {
+      const res = await app.request(`/api/usage?range=24h&end_ms=${value}`)
+      expect(res.status, value).toBe(400)
+      expect(await res.json(), value).toEqual({ ok: false, error: 'expected end_ms on a whole second within 5 minutes' })
+    }
+    expect(summary).not.toHaveBeenCalled()
+    expect(timeline).not.toHaveBeenCalled()
+  })
+
+  it("refuses end_ms more than 5 minutes from this Mac's clock", async () => {
+    const { app } = spied()
+    for (const [ms, status] of [[END + 300_000, 200], [END - 299_000, 200], [END + 301_000, 400], [END - 301_000, 400]] as const) {
+      expect((await app.request(`/api/usage?range=24h&end_ms=${ms}`)).status, `${ms - END}`).toBe(status)
+    }
+  })
+})

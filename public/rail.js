@@ -1,6 +1,7 @@
 // Pure rail helpers: which projects get a vertical tab, in what order, what
-// badge each carries, and how the typed filter narrows them. No DOM and no
-// imports, so this is unit-testable in Node.
+// badge each carries, and how the typed filter narrows them. No DOM, and only
+// pure imports, so this is unit-testable in Node.
+import { displayProject } from './project-label.js'
 
 // Every project the user can filter by. `activity` matters: a project whose only
 // trace is a LIVE session still deserves a rail tab — the old pill strip dropped
@@ -25,7 +26,7 @@ export function railProjects({ items = [], boards = [], archived = [], activity 
 export function railEntries(projects, counts) {
   const rows = projects.map((p) => {
     const c = counts.get(p) ?? { total: 0, escalated: 0 }
-    return { key: p, label: p, total: c.total, escalated: c.escalated, unknown: p === 'unknown' }
+    return { key: p, label: displayProject(p), total: c.total, escalated: c.escalated, unknown: p === 'unknown' }
   })
   return [{
     key: '__all__',
@@ -49,7 +50,8 @@ export function shouldShowRailFilter(projects) {
 export function filterRailEntries(entries, query) {
   const q = String(query ?? '').trim().toLowerCase()
   if (!q) return entries
-  return entries.filter((e) => e.key === '__all__' || String(e.label).toLowerCase().includes(q))
+  // the key too: `@relay` reads "Duet", and either finds it
+  return entries.filter((e) => e.key === '__all__' || String(e.label).toLowerCase().includes(q) || String(e.key).toLowerCase().includes(q))
 }
 
 // ── issue #32: closed projects ──────────────────────────────────────────────
@@ -75,7 +77,7 @@ export function splitClosed(projects, closed = []) {
 export function closedRailEntries(closed, counts) {
   return (closed ?? []).map((p) => {
     const c = counts?.get(p) ?? { total: 0, escalated: 0 }
-    return { key: p, label: p, total: c.total, escalated: 0, unknown: p === 'unknown' }
+    return { key: p, label: displayProject(p), total: c.total, escalated: 0, unknown: p === 'unknown' }
   })
 }
 

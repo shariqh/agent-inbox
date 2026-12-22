@@ -614,6 +614,39 @@ describe('responseTargets', () => {
   })
 })
 
+// A connector's question is filed under the reserved key @relay; the reminder names it as a person
+// reads it, its project label and "Duet", while the wake payload keeps the key.
+describe('the reminder for a connector question', () => {
+  const relay = (overrides: Record<string, unknown>) => item({
+    project: '@relay', agent: 'relay', stream: 'Claude', session: null, options: null,
+    relay_conn: `c_${'a'.repeat(32)}`, ...overrides,
+  })
+  const relayGroup = (items: unknown[]) => ({ needsYou: [{ project: '@relay', items }], notes: [], done: [] })
+
+  it('begins "garden · Duet · " for a labelled question and "Duet · " for one without', () => {
+    const labelled = replyWatch.responseTargets(relayGroup([relay({ id: 'r-garden', title: 'Water the beds?', relay_project: 'garden' })]), [])
+    const plain = replyWatch.responseTargets(relayGroup([relay({ id: 'r-plain', title: 'Pick a name', relay_project: null })]), [])
+    expect(labelled[0]).toMatchObject({ project: '@relay', relay_project: 'garden' })
+    expect(replyWatch.formatResponseReminder(labelled).body).toBe('garden · Duet · Water the beds?')
+    expect(replyWatch.formatResponseReminder(plain).body).toBe('Duet · Pick a name')
+    expect(replyWatch.formatResponseReminder(replyWatch.responseTargets(grouped(), [])).body).toBe('email-triage · Use the gated diagram?')
+  })
+
+  it('keeps the key @relay in the wake payload', () => {
+    const targets = replyWatch.responseTargets(relayGroup([relay({ id: 'r-garden', title: 'Water the beds?', relay_project: 'garden' })]), [])
+    expect(replyWatch.wakeAdapterPayload(targets).targets).toEqual([expect.objectContaining({ project: '@relay', title: 'Water the beds?' })])
+    expect(replyWatch.wakeAdapterPayload(targets).targets[0]).not.toHaveProperty('relay_project')
+  })
+
+  // name-once took the label off the title, so the notification puts it back: two channels' asks stay apart
+  it('begins the "needs you" notification with "garden · Duet · " for a labelled question, and leaves others as they were', () => {
+    const notify = (overrides: Record<string, unknown>) => replyWatch.attentionNotification({ kind: 'item', item: relay(overrides) as never })
+    expect(notify({ id: 'r-garden', title: 'Water the beds?', relay_project: 'garden' }).text).toBe('garden · Duet · Water the beds?')
+    expect(notify({ id: 'r-plain', title: 'Pick a name', relay_project: null }).text).toBe('Pick a name')
+    expect(replyWatch.attentionNotification({ kind: 'item', item: { id: 'o', title: 'Prune the pears?', project: 'orchard', relay_project: 'garden' } as never }).text).toBe('Prune the pears?')
+  })
+})
+
 describe('createResponseWatch', () => {
   it('emits each new response once, then reminds on the configured cadence', () => {
     const watch = replyWatch.createResponseWatch({ initialDelayMs: MINUTE, repeatMs: 5 * MINUTE })

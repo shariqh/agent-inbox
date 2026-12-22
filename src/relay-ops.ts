@@ -28,6 +28,9 @@ const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const LINE_CONTROL = /[\u0000-\u001f\u007f]/
 // a text field: line breaks and tabs, but no other control character
 const TEXT_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+// an ask's project label: it starts with a letter or digit and holds no control, invisible or
+// separator character the page uses ('·', '/', a leading '@')
+const PROJECT_LABEL = /^[\p{L}\p{N}][\p{L}\p{N} ._\-&+'#()]{0,39}$/u
 const ANSWERS_MAX = 50
 const OPEN_MAX = 50
 const ANSWER_MAX = 2000
@@ -71,13 +74,36 @@ function options(value: unknown): QuestionOption[] | null | undefined {
   return out
 }
 
+/** The optional project label: '' when absent or blank, null when it is not one. */
+function projectLabel(value: unknown): string | null {
+  if (value === undefined) return ''
+  if (typeof value !== 'string') return null
+  const label = value.normalize('NFC').trim()
+  if (label === '') return ''
+  return PROJECT_LABEL.test(label) ? label : null
+}
+
+/**
+ * The title without a leading "<label>:" (or – — |, or a - with a space beside it), so the page does
+ * not name the project twice. A - inside a word stays: "garden-party" is not the garden project.
+ */
+function nameOnce(title: string, label: string): string {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // the label is NFC, so the title is matched in NFC too
+  const composed = title.normalize('NFC')
+  const rest = composed.replace(new RegExp(`^${escaped}(?: *[:–—|] *| +- *| *- +)`, 'iu'), '')
+  return rest === '' || rest === composed ? title : rest
+}
+
 function ask(db: Database.Database, conn: string, args: unknown, known: RelayContext): RelayResult {
-  if (!isPlainObject(args) || !onlyKeys(args, ['title', 'detail', 'options', 'context'])) return BAD
-  const title = line(args.title, 1, 120)
+  if (!isPlainObject(args) || !onlyKeys(args, ['title', 'detail', 'options', 'context', 'project'])) return BAD
+  const sent = line(args.title, 1, 120)
   const detail = text(args.detail, 240)
   const context = text(args.context, 4000)
   const choices = options(args.options)
-  if (title === null || detail === null || context === null || choices === null) return BAD
+  const label = projectLabel(args.project)
+  if (sent === null || detail === null || context === null || choices === null || label === null) return BAD
+  const title = label ? nameOnce(sent, label) : sent
   // a connection cannot fill the Inbox: at most 50 of its asks wait for an answer at once
   if (countRelayUnanswered(db, conn) >= OPEN_MAX) return refuse('too_many')
   const id = insertItem(db, {
@@ -91,6 +117,7 @@ function ask(db: Database.Database, conn: string, args: unknown, known: RelayCon
     context,
     ...(choices ? { options: choices, action_owner: 'decision' as const } : {}),
     relay_conn: conn,
+    ...(label ? { relay_project: label } : {}),
   })
   return { ok: true, data: { id } }
 }
@@ -112,6 +139,7 @@ function pending(db: Database.Database, conn: string, args: unknown, _context: R
       ...(item.reply_context ? { note: item.reply_context.slice(0, ANSWER_MAX) } : {}),
       // the person asked to clarify the question, or declined it: a plain answer carries no kind
       ...(item.reply_kind === 'clarify' || item.reply_kind === 'decline' ? { kind: item.reply_kind } : {}),
+      ...(item.relay_project ? { project: item.relay_project } : {}),
     }
     const size = Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1
     if (bytes + size > ANSWERS_BYTES) break

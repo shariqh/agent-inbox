@@ -119,6 +119,9 @@ export interface Item {
   // the relay connection (`c_` + 32 hex) whose ask this is; NULL on every other item and on every
   // row an older process writes. Only the relay's own operations read or write such an item.
   relay_conn: string | null
+  // the project a relay ask names for itself, for display only: the item stays in `@relay`, and every
+  // rule on who may read or close it keys on that project and on relay_conn. NULL on every other item.
+  relay_project: string | null
   created_at: string
   updated_at: string
   resolved_at: string | null
@@ -146,6 +149,7 @@ export interface NewItem {
   head_repo?: string | null
   repo_root?: string | null
   relay_conn?: string | null
+  relay_project?: string | null
 }
 
 export function defaultDbPath(): string {
@@ -816,6 +820,8 @@ function runMigrations(db: Database.Database): void {
   // and on every row an older process writes: its INSERT never names it.
   ensureColumn(db, 'items', 'relay_conn', 'TEXT')
   db.exec(`CREATE INDEX IF NOT EXISTS idx_items_relay_conn ON items(relay_conn, created_at) WHERE relay_conn IS NOT NULL`)
+  // the project a relay ask names, shown beside `@relay`; NULL on every row written before it
+  ensureColumn(db, 'items', 'relay_project', 'TEXT')
   migrateReplyIntentLedger(db)
   ensureColumn(db, 'boards', 'repo', 'TEXT')
   ensureColumn(db, 'boards', 'issue_ref', 'INTEGER')
@@ -1442,11 +1448,11 @@ function insertItemRow(db: Database.Database, item: NewItem, handoff: boolean): 
     `INSERT INTO items (
        id, project, stream, agent, action_agent, session, person, kind, title, detail, next_step,
        action_owner, handoff, impact, next_after, context, options, repo, issue_ref, head_repo, repo_root,
-       relay_conn, status, created_at, updated_at)
+       relay_conn, relay_project, status, created_at, updated_at)
      VALUES (
        @id, @project, @stream, @agent, @agent, @session, @person, @kind, @title, @detail, @next_step,
        @action_owner, @handoff, @impact, @next_after, @context, @options, @repo, @issue_ref, @head_repo, @repo_root,
-       @relay_conn, 'open', @created_at, @updated_at)`,
+       @relay_conn, @relay_project, 'open', @created_at, @updated_at)`,
   ).run({
     id,
     project: item.project,
@@ -1470,6 +1476,7 @@ function insertItemRow(db: Database.Database, item: NewItem, handoff: boolean): 
     head_repo: item.head_repo ?? null,
     repo_root: item.repo_root ?? null,
     relay_conn: item.relay_conn ?? null,
+    relay_project: item.relay_project ?? null,
     created_at: now,
     updated_at: now,
   })

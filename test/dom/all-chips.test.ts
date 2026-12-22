@@ -145,7 +145,7 @@ describe('Mac chips in All', () => {
 describe('the chip\'s look', () => {
   it('.mac-chip uses only the pill, tag and text tokens', () => {
     const css = readFileSync(join(import.meta.dirname, '..', '..', 'public', 'style.css'), 'utf8')
-    const rule = css.match(/(?:^|\n)\.mac-chip \{([^}]*)\}/)?.[1] ?? ''
+    const rule = css.match(/(?:^|\n)\.mac-chip(?:, \.project-label-chip)? \{([^}]*)\}/)?.[1] ?? ''
     expect(rule).toMatch(/border-radius: var\(--radius-pill\)/)
     expect(rule).toMatch(/font-size: var\(--fs-tag\)/)
     expect(rule).toMatch(/font-weight: 500/)

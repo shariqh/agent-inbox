@@ -280,6 +280,47 @@ describe('a studio chat says its Mac', () => {
     expect(chatReads(page)).toHaveLength(1)
   })
 
+  it('reads the chats again when All is switched off with Find on Chats', async () => {
+    const page = await bootAll(freshDb(), freshDb(), { laptopChats: LAPTOP, studioChats: STUDIO })
+    await openFindChats()
+    expect(titles()).toHaveLength(7)
+    page.connect.set('this')
+    await settle()
+    await pollTick()
+    await settle()
+    // This Mac's own chats only, read from its own list, with no Mac named
+    expect(titles()).toEqual(['Draft the watering schedule', 'Sort the pantry list', 'Fix seed tray'])
+    expect(chatReads(page)).toEqual(['/api/all/chats?usage=1', '/api/chats?usage=1'])
+    expect(chatRowFor(studioKey(uuid(11)))).toBeNull()
+  })
+
+  it('reads the chats again when All is switched on with Find on Chats', async () => {
+    const page = await bootAll(freshDb(), freshDb(), { mode: 'this', laptopChats: LAPTOP, studioChats: STUDIO })
+    await openFindChats()
+    expect(titles()).toEqual(['Draft the watering schedule', 'Sort the pantry list', 'Fix seed tray'])
+    page.connect.set('all')
+    await settle()
+    await pollTick()
+    await settle()
+    expect(titles()).toHaveLength(7)
+    expect(chatReads(page)).toEqual(['/api/chats?usage=1', '/api/all/chats?usage=1'])
+  })
+
+  it('keeps This Mac\'s hidden count when studio, not in the read, goes gone', async () => {
+    const laptopChats = [chat(1, 2, { title: 'Draft' }), chat(2, 90, { title: 'Hidden here', hidden: ['empty'] })]
+    const studioChats = [chat(11, 1, { title: 'Map' }), chat(12, 91, { title: 'Hidden there', hidden: ['temp'] })]
+    // studio is offline at the read, so the merged answer holds none of its chats
+    const page = await bootAll(freshDb(), freshDb(), { laptopChats, studioChats, mac: { state: 'offline', since: new Date().toISOString() } })
+    await openFindChats()
+    expect(titles()).toEqual(['Draft'])
+    expect(document.querySelector('#findChats .chats-all-label')?.textContent).toBe('Show all (1 hidden)')
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES)
+    await settle()
+    expect(titles()).toEqual(['Draft'])
+    expect(document.querySelector('#findChats .chats-all-label')?.textContent).toBe('Show all (1 hidden)')
+    expect(chatReads(page)).toHaveLength(1)
+  })
+
   it('finds studio\'s chats by typing studio', async () => {
     await bootAll(freshDb(), freshDb(), { laptopChats: LAPTOP, studioChats: STUDIO })
     await openFindChats()

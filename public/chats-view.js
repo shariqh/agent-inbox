@@ -111,6 +111,10 @@ export function installChatsView({
   let homes = new Map() // each Mac's one home folder, shown as ~ (inferHomes)
   // the hub Macs shown when the list was read: one that has left since takes its chats and its share of the counts off
   let readHubs = new Set()
+  // whether All was on when the list in `body`, and the read in flight, were asked for: the two views read different
+  // lists, so the other view's list is never kept
+  let bodyOn = false
+  let flightOn = false
   // #693: the usage panel's last read (kept when a later read fails), whether the last read counted and left a
   // count unfinished, the failed counting reads in a row, and the timer that reads again
   let usage = null
@@ -129,6 +133,22 @@ export function installChatsView({
     win.clearTimeout(recount)
     recount = null
   }
+  // the view (All or This Mac) changed since the chats were read: that list is the other view's, so it is dropped with
+  // the read in flight, and the chats are read again while they show
+  function forgetOtherView() {
+    body = null
+    loadedAt = null
+    error = null
+    readHubs = new Set()
+    departed.clear()
+  }
+  function followView() {
+    const on = mac.on()
+    if (!(body && bodyOn !== on) && !(loading && flightOn !== on)) return
+    drop()
+    forgetOtherView()
+    if (visible()) read({ passive: true, quiet: true })
+  }
   const NOT_DRIVEN = drivenView(null)
   const homeOf = (chat) => homes.get(macOf(chat)) ?? null
   const labelOf = (chat) => mac.label(macOf(chat)) ?? 'the other Mac'
@@ -139,7 +159,8 @@ export function installChatsView({
   // chats still listed say is all that is known (exact under Show all; the default list holds no hidden chat)
   function chatCounts() {
     if (!body) return null
-    if (![...readHubs].some((id) => !mac.present(id))) return body.counts
+    // only when the list holds a chat of a Mac that has left: otherwise the sums never held its share
+    if (![...readHubs].some((id) => !mac.present(id)) || !body.chats.some((chat) => !present(chat))) return body.counts
     const kept = body.chats.filter(present)
     const of = (test) => kept.filter(test).length
     return { total: kept.length, hidden: of((c) => c.hidden.length > 0), claude: of((c) => c.tool === 'claude'), copilot: of((c) => c.tool === 'copilot'), live: of((c) => c.live) }
@@ -181,6 +202,9 @@ export function installChatsView({
   // the list for as long as its note is shown; any other read drops them
   async function read({ passive = false, reset = false, quiet = false, keepNoted = false } = {}) {
     const mine = ++seq
+    const sentOn = mac.on()
+    flightOn = sentOn
+    if (body && bodyOn !== sentOn) forgetOtherView()
     if (keepJumpNotes) keepJumpNotes = false
     else jumpNotes.clear()
     loading = true
@@ -208,6 +232,11 @@ export function installChatsView({
     }
     const panel = await usageRead
     if (mine !== seq) return
+    // the view changed while this was read: it is the other view's list
+    if (sentOn !== mac.on()) {
+      followView()
+      return
+    }
     loading = false
     counted = counting
     if (!counting) usage = null
@@ -222,6 +251,7 @@ export function installChatsView({
         if (keepNoted && (resumeNotes.has(key) || jumpNotes.has(key))) departed.set(key, chat)
       }
       body = next
+      bodyOn = sentOn
       readHubs = new Set(mac.on() ? mac.hubs() : [])
       loadedAt = now()
       error = null
@@ -385,6 +415,7 @@ export function installChatsView({
   const departedChats = () => [...departed].filter(([key]) => resumeNotes.has(key) || jumpNotes.has(key)).map(([, chat]) => chat)
 
   function beginPaint() {
+    followView()
     const chats = listed() ?? []
     homes = inferHomes(chats)
     chatByKey.clear()
@@ -846,6 +877,7 @@ export function installChatsView({
   return {
     /** Find was entered from elsewhere (or from Settings): ask the bridges again, and read when nothing is loaded or the list is stale. */
     opened() {
+      followView()
       askResume()
       askDrive()
       // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says

@@ -1413,8 +1413,9 @@ export function createViewer(db: Database.Database, opts: ViewerOpts = {}): Hono
 
   // #693: the usage panel at the top of Find's Chats list: Claude Code's day windows, each message id once, and the
   // model servers' runs from their run records. Read-only; it waits for a counting pass like ?usage=1. With ?range=
-  // (24h, 7d or 30d, rolling back from now) the reply also carries Home's card's token timeline; any other range is
-  // refused before anything is counted.
+  // (24h, 7d or 30d, rolling back from now, or from ?end_ms= on a whole second within 5 minutes of this Mac's clock,
+  // #787) the reply also carries Home's card's token timeline; end_ms without range, and any other range or end_ms,
+  // is refused before anything is counted.
   app.get('/api/usage', async (c) => {
     c.header('Cache-Control', 'no-store')
     const requested = c.req.query('range')

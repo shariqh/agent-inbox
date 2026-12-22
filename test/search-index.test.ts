@@ -473,3 +473,39 @@ describe('the Mac field (#787 All view)', () => {
     for (const query of ['studio', 'mac', 'this']) expect(buildSearchResults(macData, query, fuzzy)).toEqual([])
   })
 })
+
+// A connector's questions are filed under the reserved key @relay and read as "Duet", with their
+// project label in front: typing the label or "Duet" finds them, and "@relay" still does.
+describe('connector questions (Duet project labels)', () => {
+  const relay = { project: '@relay', agent: 'relay', stream: 'Claude', kind: 'question', relay_conn: `c_${'a'.repeat(32)}` }
+  const duetData = {
+    g: {
+      needsYou: [
+        { project: '@relay', items: [
+          { ...relay, id: 'r-garden', title: 'Water the beds?', relay_project: 'garden' },
+          { ...relay, id: 'r-kitchen', title: 'Which oven?', relay_project: 'kitchen' },
+          { ...relay, id: 'r-plain', title: 'Pick a name', relay_project: null },
+        ] },
+        { project: 'orchard', items: [
+          { id: 'o1', title: 'Prune the pears?', project: 'orchard', agent: 'claude', kind: 'question' },
+        ] },
+      ],
+    },
+  }
+  const found = (query: string) => buildSearchResults(duetData, query, fuzzy).map((result) => result.targetId)
+
+  it('finds a labelled question by its label, and shows the label in its context', () => {
+    expect(found('kitchen')).toEqual(['r-kitchen'])
+    const [hit] = buildSearchResults(duetData, 'kitchen', fuzzy)
+    expect(hit!.context).toMatch(/^kitchen · Duet/)
+    expect(hit!.match?.label).toBe('Project')
+  })
+
+  it('finds every connector question by "Duet", and by "@relay" as before', () => {
+    expect(found('Duet').sort()).toEqual(['r-garden', 'r-kitchen', 'r-plain'])
+    expect(found('@relay').sort()).toEqual(['r-garden', 'r-kitchen', 'r-plain'])
+    const [plain] = buildSearchResults(duetData, 'Pick a name', fuzzy)
+    expect(plain!.context).toMatch(/^Duet/)
+    expect(plain!.context).not.toContain('@relay')
+  })
+})

@@ -2,6 +2,8 @@ export interface HaystackEntity {
   id: string
   title?: string
   project?: string
+  /** a connector question's own project label (docs/relay.md) */
+  relay_project?: string | null
   agent?: string
   stream?: string
   detail?: string

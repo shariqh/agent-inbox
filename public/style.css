@@ -3943,7 +3943,10 @@ body.hub-reconnecting #status { display: none; }
 .not-yours-label { font-weight: 600; }
 
 /* #787 All view: the Mac that holds a record, where two Macs' records need telling apart (public/mac.js macChips) */
-.mac-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 4%, transparent); color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 500; line-height: 1; white-space: nowrap; }
+.mac-chip, .project-label-chip { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 4%, transparent); color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 500; line-height: 1; white-space: nowrap; }
+/* A connector question's own project on its row, drawn as the Mac chip is; a long one is cut, never the title */
+.project-label-chip { max-width: 16ch; }
+.project-label-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* #787 All view: a Mac that can't be reached. Its records stay at half strength for ten minutes, "last read"
    in place of their age and their actions off; an open card is not faded, and says why its answers wait.
    Then one quiet line above Needs you says it */

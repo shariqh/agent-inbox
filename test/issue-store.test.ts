@@ -87,10 +87,10 @@ describe('issue snapshot store (issue #103)', () => {
       const before = new Map(tables(old).map((name) => [name, columns(old, name)]))
       old.close()
 
-      // #217, #103 PR1b/PR2/slice 2, #253, #247, #324, #306, #411, #612, #612 (requests), #617 (where a session runs), #704 (a watcher's contract was issued), #705 (the host's session id), #724 (a claim held for its running children), #744 (that hold on the claim's span) and the relay's connection append nullable columns of their own; every v1.3.1 column stays in place.
+      // #217, #103 PR1b/PR2/slice 2, #253, #247, #324, #306, #411, #612, #612 (requests), #617 (where a session runs), #704 (a watcher's contract was issued), #705 (the host's session id), #724 (a claim held for its running children), #744 (that hold on the claim's span), the relay's connection and its project label append nullable columns of their own; every v1.3.1 column stays in place.
       const appended: Record<string, string[]> = {
         source_links_by_head: ['closing_refs'],
-        items: ['relay_conn', 'watch_stopped_at', 'watch_stopped_until', 'action_agent', 'watch_issued_at', 'pinned_at', 'repo_root', 'handoff', 'person', 'reply_by', 'annotation_by'],
+        items: ['relay_conn', 'relay_project', 'watch_stopped_at', 'watch_stopped_until', 'action_agent', 'watch_issued_at', 'pinned_at', 'repo_root', 'handoff', 'person', 'reply_by', 'annotation_by'],
         boards: ['issue_pin_repo', 'issue_pin_number', 'repo_root', 'session', 'person'],
         board_rows: ['watch_stopped_at', 'watch_stopped_until', 'action_agent', 'action_agent_version', 'watch_issued_version', 'issue_repo', 'issue_number', 'pinned_at', 'waits_on', 'person', 'annotation_by', 'handled_by', 'removing'],
         activity: ['claim_hold_until', 'host_pid', 'server_pid', 'call_minute', 'call_counts', 'receives_messages', 'push_wake', 'host_turn_at', 'host_idle_at', 'host_tool_at', 'tracks_requests', 'machine', 'desk', 'pane', 'remote_session', 'host_session'],

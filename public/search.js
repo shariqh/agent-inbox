@@ -2,11 +2,15 @@
 // No external imports: the fuzzy engine is injected as `filterFn`, so this
 // module stays dependency-free and unit-testable in Node. The browser passes
 // in window.uFuzzy's .filter; tests pass a stub or the real engine.
+import { itemProjectLabel } from './project-label.js'
 
 // One lowercased searchable string for an entity. Boards carry `.rows`; items
 // do not — that is how the two shapes are told apart.
 export function haystackFor(entity) {
   const parts = [entity.title, entity.project, entity.agent, entity.stream]
+  // the project as it is read too: a connector question's label and "Duet" beside the key `@relay`
+  const shown = itemProjectLabel(entity)
+  if (shown !== entity.project) parts.push(shown)
   if (Array.isArray(entity.rows)) {
     for (const r of entity.rows) {
       parts.push(r.label, r.note, r.next_step, r.action_owner, r.impact, r.next_after, r.context, r.annotation, r.outcome)

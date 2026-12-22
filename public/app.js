@@ -104,6 +104,7 @@ import { PANE_DEFAULTS, paneKeyValue, paneValueFromPointer, resolvePaneLayout } 
 import { createThemeController } from '/theme.js'
 import { createMotionController } from '/motion.js'
 import { isReservedProject } from '/reserved-projects.js'
+import { displayProject, isConnectorProject, itemProjectLabel } from '/project-label.js'
 import { activityHistoryUrl, createSnapshotReader } from '/snapshots.js'
 import { createPlansReader } from '/plans-reader.js'
 import { installAllView } from '/all-view.js'
@@ -170,6 +171,11 @@ function chipsFor(records, keyOf) {
 const macSearchLabel = (record) => allView.label(macOf(record))
 const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
 const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
+// a connector question's own project, on its row; the text sits in its own span so a long one is cut
+const projectLabelChipHtml = (item) => {
+  const label = item && isConnectorProject(item.project) ? item.relay_project : null
+  return label ? `<span class="project-label-chip" title="${esc(label)}"><span>${esc(label)}</span></span>` : ''
+}
 // #787: a record of a Mac whose records are greyed (offline for under ten minutes, or being checked
 // again): the words in place of its age (null while there is no time to give) and why its actions are
 // off. Null for a live record, and outside All.
@@ -2439,13 +2445,16 @@ function paletteTargets() {
   const asks = paletteAsks(nowMs).map((entry) => {
     const entity = dashboardEntryEntity(entry)
     const project = dashboardEntryProject(entry)
+    const shown = dashboardEntryProjectLabel(entry)
     const agent = entry.kind === 'row' ? entry.board.agent : entry.item.agent
     const title = dashboardEntryTitle(entry) ?? ''
-    return { key: needsEntryId(entry), title, context: [project, agent].filter(Boolean).join(' · '),
-      haystack: paletteHaystack(title, project, agent, entity?.next_step), action: { type: 'answer', id: needsEntryId(entry) } }
+    // a connector question names its connection, as Details does, not the agent "relay"
+    const by = entry.kind === 'item' && isConnectorProject(entry.item.project) ? entry.item.stream : agent
+    return { key: needsEntryId(entry), title, context: [shown, by].filter(Boolean).join(' · '),
+      haystack: paletteHaystack(title, project, shown, agent, entity?.next_step), action: { type: 'answer', id: needsEntryId(entry) } }
   })
   const plans = lastData.boards.filter((board) => !isClosedFor(closed, board)).map((board) => ({
-    key: board.id, title: board.title, context: [board.project, board.agent].filter(Boolean).join(' · '),
+    key: board.id, title: board.title, context: [displayProject(board.project), board.agent].filter(Boolean).join(' · '),
     haystack: paletteHaystack(board.title, board.project, board.agent, board.stream), action: { type: 'plan', id: board.id },
   }))
   const sessions = (lastData.activity ?? []).filter((row) => isWorking(row, nowMs) && !isClosedFor(closed, row)).map((row) => {
@@ -2927,6 +2936,11 @@ function dashboardEntryTitle(entry) {
 
 function dashboardEntryProject(entry) {
   return entry?.kind === 'row' ? entry.board?.project : entry?.item?.project
+}
+
+// what a person reads for it: a connector question's label and "Duet" in place of `@relay`
+function dashboardEntryProjectLabel(entry) {
+  return entry?.kind === 'row' ? displayProject(entry.board?.project) : itemProjectLabel(entry?.item)
 }
 
 function dashboardFocusBookmark() {
@@ -4147,7 +4161,7 @@ function renderDashRibbon(panel, model) {
 function updateRibbonLane(el, lane, use, mode, timeline) {
   const color = pcolor(lane.project).dot
   if (el.style.getPropertyValue('--lane-color') !== color) el.style.setProperty('--lane-color', color)
-  setText(el.querySelector('.dash-ribbon-name'), lane.project)
+  setText(el.querySelector('.dash-ribbon-name'), displayProject(lane.project))
   const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
   setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))
   const figures = figuresFor({ mode, timeline, project: lane.project, tools: use?.tools })
@@ -4284,7 +4298,7 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     // #787: a greyed Mac's outcome, at half strength; it still opens
     row.classList.toggle('mac-stale', macGrey(ownerOf(entry)) !== null)
     const small = row.querySelector('small')
-    small.textContent = dashboardEntryProject(entry) ?? ''
+    small.textContent = dashboardEntryProjectLabel(entry) ?? ''
     const mac = chips.get(ownerOf(entry)) ?? null
     if (mac) {
       const chip = document.createElement('span')
@@ -6224,10 +6238,11 @@ function sourceOptions(entity, identity = entity) {
 // line of why and its answers: Why it matters and Then first, then who acts and
 // the PR, issue and waits chips, then the tracking record.
 function cardDetailsHtml(entity, identity, key, presentation, { includeAsked = true } = {}) {
-  const metadata = [identity.project, identity.agent, identity.stream].filter(Boolean)
+  // a connector question: its project as read, then the connection's label; its agent is always "relay"
+  const metadata = (isConnectorProject(identity.project) ? [itemProjectLabel(identity), identity.stream] : [identity.project, identity.agent, identity.stream]).filter(Boolean)
   // shared project: whose card or step, before its agent, where the page names people
   const who = whoHtml(identity.project, entity.person, entity === identity ? identity.agent : entity.action_agent ?? identity.agent)
-  const meta = who === null ? metadata.map(esc).join(' · ') : [esc(identity.project), `<span class="card-who">${who}</span>`, esc(ownStream(identity))].filter(Boolean).join(' · ')
+  const meta = who === null ? metadata.map(esc).join(' · ') : [esc(itemProjectLabel(identity)), `<span class="card-who">${who}</span>`, esc(ownStream(identity))].filter(Boolean).join(' · ')
   return `<details class="card-context" data-context-key="${esc(key)}"${openContexts.has(key) ? ' open' : ''}>
     <summary class="card-context-label">Details</summary>
     ${actionWhyHtml(presentation, textContext(identity, entity))}
@@ -6339,7 +6354,7 @@ function cardMacChip(record) {
 // chip are in Details.
 function cardOriginHtml(entity, identity, { showProject = true } = {}) {
   const parts = [
-    showProject ? `<span>${esc(identity.project)}</span>` : '',
+    showProject ? `<span>${esc(itemProjectLabel(identity))}</span>` : '',
     // #787: the Mac goes with its project; under a head that names them (the open ask, Find's row) it is said there
     showProject ? macChipHtml(cardMacChip(identity)) : '',
     entity.label !== undefined ? `<span>Plan · ${esc(identity.title)}</span>` : '',
@@ -9559,6 +9574,12 @@ function staleFoldEl(entries, opts, nowMs) {
   return fold
 }
 
+// the row's own label replaces what is inside it for a screen reader, so a connector question's chip is said here too
+function needsRowAriaLabel(m, entry, chip) {
+  const label = entry?.kind === 'item' && isConnectorProject(entry.item.project) ? entry.item.relay_project : null
+  return `${m.title}. ${label ? `${label}. ` : ''}${m.ownerLabel}. ${chip.text}.`
+}
+
 // A row the list kept (#747) shows the clock as a rebuild would: its chip and when it was asked.
 // Only what changed is written, so a kept row with nothing new to say is not touched.
 function ageRowInPlace(el, nowMs) {
@@ -9567,7 +9588,7 @@ function ageRowInPlace(el, nowMs) {
   const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value) }
   const setText = (node, text) => { if (node.textContent !== text) node.textContent = text }
   const chip = urgencyChip(m, nowMs)
-  setAttr(el, 'aria-label', `${m.title}. ${m.ownerLabel}. ${chip.text}.`)
+  setAttr(el, 'aria-label', needsRowAriaLabel(m, rowBuilds.get(el).entry, chip))
   const chipEl = el.querySelector(':scope > .nrow-l1 > .nrow-meta > .chip')
   if (chipEl?.lastChild) {
     setAttr(chipEl, 'class', `chip chip-${chip.tone}${chip.rest ? ' chip-rest' : ''}`)
@@ -9595,7 +9616,7 @@ function needsRowEl(m, entry, nowMs) {
   el.setAttribute('aria-expanded', String(openRowId === m.id))
   el.tabIndex = -1
   const chip = urgencyChip(m, nowMs)
-  el.setAttribute('aria-label', `${m.title}. ${m.ownerLabel}. ${chip.text}.`)
+  el.setAttribute('aria-label', needsRowAriaLabel(m, entry, chip))
   const color = pcolor(m.project)
   const glyph = m.kind === 'row' ? `<button class="nrow-glyph" title="Open plan: ${esc(m.boardTitle ?? '')}">Plan</button>` : ''
   // Items only. Board rows deliberately have no line-level ✕: their expanded
@@ -9607,7 +9628,8 @@ function needsRowEl(m, entry, nowMs) {
   const wakeBit = m.later
     ? `<button class="nrow-wake" title="Return to Needs you now">${m.later === 'pinned' || laterSection ? 'Back to inbox' : 'Wake now'}</button>`
     : ''
-  const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(m.project)}">${esc(m.projectLabel)}</span>` : ''
+  const shownProject = entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)
+  const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(shownProject)}">${esc(m.projectLabel)}</span>` : ''
   // shared project: whose card or step, then its agent, where the page names people
   const who = whoHtml(m.project, m.person, entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent)
   const agentBit = who !== null ? `<span class="nrow-who">${who}</span>` : m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
@@ -9631,7 +9653,7 @@ function needsRowEl(m, entry, nowMs) {
   el.innerHTML = `
     <div class="nrow-l1">
       <div class="nrow-primary">
-        <span class="pdot" style="background:${color.dot}" title="${esc(m.project)}"></span>
+        <span class="pdot" style="background:${color.dot}" title="${esc(shownProject)}"></span>
         ${projBit}
         ${glyph}
         <span class="nrow-title" title="${esc(m.originalTitle)}">${esc(m.title)}</span>
@@ -9639,6 +9661,7 @@ function needsRowEl(m, entry, nowMs) {
       <div class="nrow-meta">
         ${ownerBit}
         ${changeBit}
+        ${entry.kind === 'item' ? projectLabelChipHtml(entry.item) : ''}
         ${macChipHtml(m.mac)}
         ${askedBit}
         ${sessionBit}
@@ -9788,7 +9811,7 @@ function rowCardBodyEl(entry, m, nowMs) {
   title.innerHTML = renderStructuredText(m.title, entry.kind === 'row' ? textContext(entry.board, entry.row) : textContext(entry.item))
   // UX pass, slice 1: the project only; the agent is in Details' meta line
   const meta = document.createElement('span')
-  meta.textContent = m.project ?? ''
+  meta.textContent = (entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)) ?? ''
   // #787: the ask's Mac, after its project, as its row says it
   if (m.mac) {
     const chip = document.createElement('span')
@@ -10248,14 +10271,15 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
   const project = document.createElement('span')
   project.className = 'find-project'
   if (row.project) {
-    project.title = row.project
+    const shown = itemProjectLabel({ project: row.project, relay_project: row.entity?.relay_project })
+    project.title = shown
     const dot = document.createElement('span')
     dot.className = 'find-dot'
     dot.setAttribute('aria-hidden', 'true')
     dot.style.background = pcolor(row.project).dot
     const name = document.createElement('span')
     name.className = 'find-project-name'
-    name.textContent = row.project
+    name.textContent = shown
     project.append(dot, name)
   }
   // #787: the record's Mac, after its project

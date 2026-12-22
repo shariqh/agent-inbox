@@ -1,4 +1,5 @@
 import { createBoundedMatcher, haystackFor, searchTerms } from './search.js'
+import { isConnectorProject, itemProjectLabel } from './project-label.js'
 
 const groupedItems = (groups = []) => groups.flatMap((group) => group.items ?? [])
 
@@ -38,6 +39,9 @@ function itemFields(item) {
     addField(fields, `option-${optionIndex}`, 'Option', option.label, { field: 'option' })
     addField(fields, `option-${optionIndex}-detail`, `${optionName} · Option detail`, option.detail, { field: 'option-detail' })
   }
+  // the project as it is read first, so a match on a connector question's label shows it
+  const shown = itemProjectLabel(item)
+  if (shown !== item.project) addField(fields, 'project-label', 'Project', shown, { field: 'project' })
   addField(fields, 'project', 'Project', item.project)
   addField(fields, 'stream', 'Stream', item.stream)
   addField(fields, 'agent', 'Agent', item.agent)
@@ -184,7 +188,9 @@ function matchFragments(text, ranges) {
 }
 
 function resultContext(entity) {
-  return [entity.project, entity.stream, entity.agent].map(cleanText).filter(Boolean).join(' · ')
+  // a connector question's agent is always "relay": its Details line leaves it out, and so does this
+  const parts = isConnectorProject(entity.project) ? [itemProjectLabel(entity), entity.stream] : [entity.project, entity.stream, entity.agent]
+  return parts.map(cleanText).filter(Boolean).join(' · ')
 }
 
 function buildResult(entity, section, query, searchFn, macLabel) {

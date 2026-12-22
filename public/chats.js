@@ -100,6 +100,8 @@ function readChat(entry) {
     pr: readPr(entry.pr),
     hidden: Array.isArray(entry.hidden) ? entry.hidden.filter((r) => typeof r === 'string') : [],
   }
+  // All: the Mac that holds the chat, 'this' or its 8-hex id (public/mac.js)
+  if (entry.mac === 'this' || (typeof entry.mac === 'string' && /^[0-9a-f]{8}$/.test(entry.mac))) chat.mac = entry.mac
   // Jump to session: only a live chat has one, and a chat without one carries no key
   if (chat.live && typeof entry.session === 'string' && entry.session) chat.session = entry.session
   // #693: a Claude Code chat's tokens, when the read asked for them

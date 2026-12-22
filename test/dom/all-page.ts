@@ -5,13 +5,28 @@
 // Not a test file: it is imported, never collected.
 import { afterEach, vi } from 'vitest'
 import type Database from 'better-sqlite3'
+import type { ChatEntry } from '../../src/chat-index.js'
 import { allRoutes } from '../../src/all-routes.js'
-import { ALL_GATE, HUB, fakeChannel, viewerOf } from '../all-fixtures.js'
+import type { ChatUsageCounter } from '../../src/chat-usage.js'
+import type { ViewerOpts } from '../../src/viewer.js'
+import { ALL_GATE, HUB, fakeChannel, fakeChatIndex, viewerOf } from '../all-fixtures.js'
 import type { FakeChannel } from '../all-fixtures.js'
 import { bootApp } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 
 type Mode = 'this' | 'hub' | 'all'
+
+/** A token counter that counts nothing, as a Mac with no transcript has: the real one reads a thread on real time. */
+function noCounts(): ChatUsageCounter {
+  return {
+    pass: async () => ({ files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }),
+    chat: () => null,
+    summary: () => ({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 0, readAt: null }),
+    work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
+    counts: () => { throw new Error('not used') },
+    timeline: () => { throw new Error('not used') },
+  }
+}
 
 const STUDIO = { id: HUB, label: 'studio', origin: 'https://studio.example.ts.net', machine: 'studio', state: 'online', reason: null }
 
@@ -66,9 +81,16 @@ export interface AllPage {
 /** Boots the page in `mode` over the laptop's database and studio's. */
 export async function bootAll(
   laptop: Database.Database, studio: Database.Database,
-  opts: { mode?: Mode; boot?: BootOptions; hub?: Record<string, unknown>; mac?: Parameters<typeof fakeChannel>[1] } = {},
+  opts: {
+    mode?: Mode; boot?: BootOptions; hub?: Record<string, unknown>; mac?: Parameters<typeof fakeChannel>[1]
+    /** The chats each Mac's viewer lists, through a stand-in index that reads no file. */
+    laptopChats?: ChatEntry[]; studioChats?: ChatEntry[]
+    /** More options for studio's viewer (over `studioChats`'s index). */
+    studioViewer?: Partial<ViewerOpts>
+  } = {},
 ): Promise<AllPage> {
-  const channel = fakeChannel(viewerOf(studio), opts.mac)
+  const studioOpts: Partial<ViewerOpts> = { ...(opts.studioChats ? { chatIndex: fakeChatIndex(opts.studioChats), chatUsage: noCounts() } : {}), ...opts.studioViewer }
+  const channel = fakeChannel(viewerOf(studio, studioOpts), opts.mac)
   const connect = connectBridge(opts.mode ?? 'all', opts.hub)
   const fetched: AllPage['fetched'] = []
   const win = window as unknown as Record<string, unknown>
@@ -78,6 +100,7 @@ export async function bootAll(
   const given = opts.boot ?? {}
   const bridge = await bootApp(laptop, {
     ...given,
+    ...(opts.laptopChats ? { viewer: { chatIndex: fakeChatIndex(opts.laptopChats), chatUsage: noCounts(), ...given.viewer } } : {}),
     extend: (app) => {
       allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init) })
       given.extend?.(app)

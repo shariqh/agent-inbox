@@ -213,6 +213,11 @@ function pageFetch(path, signal) {
   const target = allView.url(path)
   return fetch(target, allView.init(target, { signal }))
 }
+// a read of one of the page's own routes with the caller's own init: the same rewrite and gate header
+function allFetch(url, init) {
+  const target = allView.url(url)
+  return fetch(target, allView.init(target, init))
+}
 // every poll read ends when it stalls (public/stall.js); snapshots.js stays a pure reader
 const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) => {
   const target = allView.url(url)
@@ -1010,7 +1015,7 @@ const meshSetup = installMeshSetup({
 const chatsView = installChatsView({
   doc: document,
   // #701: a hub's guest has no chats there to read
-  fetch: (url) => (guestHub() ? Promise.resolve(new Response('[]', { headers: { 'content-type': 'application/json' } })) : fetch(url)),
+  fetch: (url) => (guestHub() ? Promise.resolve(new Response('[]', { headers: { 'content-type': 'application/json' } })) : allFetch(url)),
   now: () => Date.now(),
   // #586 PR 3: Resume in Terminal, only where the desktop app's preload exposes it
   resume: () => window.agentInboxChats ?? null,

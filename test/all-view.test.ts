@@ -71,11 +71,21 @@ describe('the page in All (public/all-view.js)', () => {
     expect(allView.url('/api/launches')).toBe('/api/launches')
     expect(allView.url('/api/launches/l1/interrupt')).toBe('/api/launches/l1/interrupt')
     expect(allView.url('/api/usage?range=24h')).toBe('/api/usage?range=24h')
-    expect(ALL_READS).toHaveLength(14)
+    expect(ALL_READS).toHaveLength(15)
     b.change({ available: true, hub: { id: HUB, label: 'studio' }, mode: 'this' })
     await flush()
     expect(allView.on()).toBe(false)
     expect(allView.url('/api/items')).toBe('/api/items')
+  })
+
+  it('rewrites the chats read with its query', async () => {
+    const { allView, b } = install(ALL)
+    await allView.ready()
+    expect(allView.url('/api/chats')).toBe('/api/all/chats')
+    expect(allView.url('/api/chats?all=1&usage=1')).toBe('/api/all/chats?all=1&usage=1')
+    b.change({ available: true, hub: { id: HUB, label: 'studio' }, mode: 'this' })
+    await flush()
+    expect(allView.url('/api/chats?all=1&usage=1')).toBe('/api/chats?all=1&usage=1')
   })
 
   it('adds the gate header only to /api/all', async () => {

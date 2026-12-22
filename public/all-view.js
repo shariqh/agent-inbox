@@ -11,11 +11,11 @@
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md.
 import { HUB_PREFIX, isThis, macOf } from '/mac.js'
 
-/** The release-1 reads the merged routes serve, by their This Mac path. */
+/** The reads the merged routes serve (release 1's, and release 2's chats), by their This Mac path. */
 export const ALL_READS = Object.freeze([
   '/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived',
   '/api/boards/archived/summary', '/api/boards/archived/plans', '/api/activity', '/api/activity/history',
-  '/api/projects/closed', '/api/links', '/api/issues', '/api/messages',
+  '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/chats',
 ])
 
 /** The release-1 writes the viewer routes to the Mac that holds the record (src/all-routes.ts). */

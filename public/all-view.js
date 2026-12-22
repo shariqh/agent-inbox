@@ -256,6 +256,11 @@ export function installAllView({
     label: (mac) => (mac === 'this' ? 'This Mac' : macEntryOf(mac)?.label ?? null),
     /** False while that Mac's records are greyed. */
     live: (mac) => mac === 'this' || macEntryOf(mac)?.records !== 'stale',
+    /**
+     * Whether that Mac's records are still on the page: This Mac's, and those of a Mac the status lists as live or greyed. A
+     * Mac the status does not list, or lists as gone, has left (its records go after ten minutes, with no re-read of a list).
+     */
+    present: (mac) => mac === 'this' || macEntryOf(mac)?.records === 'live' || macEntryOf(mac)?.records === 'stale',
     /** The words for a write the viewer refused in All with `reason`, or null when it has none. */
     writeRefusal(target, reason) {
       const words = typeof reason === 'string' && Object.hasOwn(ALL_WRITE_WORDS, reason) ? ALL_WRITE_WORDS[reason] : null

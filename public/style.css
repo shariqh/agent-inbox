@@ -3853,6 +3853,8 @@ body.hub-reconnecting #status { display: none; }
 /* #787 All: a Mac chip comes after the name, so the cell grows to hold both instead of squeezing the
    name to its first letter; a long name still gives way at the wider cap */
 .find-project:has(> .mac-chip) { width: auto; min-width: var(--find-project); max-width: var(--find-project-mac); }
+/* #787 All: the project column takes the chip's width, so a chat row's slot (placed beyond it) never covers a chip */
+#findList.find-macs { --find-project: var(--find-project-mac); }
 .find-age { flex: none; width: var(--find-age); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: right; }
 .find-row-body { padding: 0 var(--sp-4) var(--sp-4) calc(var(--sp-4) + var(--find-icon) + var(--sp-3)); }
 /* who wrote it: one quiet line above the card */

@@ -2,7 +2,7 @@
 // #787 All view, Task 6.3: what only one Mac can do. Studio's approval is answered in studio's Inbox,
 // never signed here; studio's paths and its attach command are text naming studio; a file link this
 // page does open names the Mac its record is on, for main's own check; Archive all says per Mac what
-// failed; Chats and the tokens line say they are This Mac's. Presses are real input events.
+// failed; the tokens line says it is This Mac's (the Chats chip lists both Macs' chats). Presses are real input events.
 // Synthetic values: studio `ab12cd34`; projects garden, orchard.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
@@ -194,7 +194,7 @@ describe('Archive all, Chats and tokens in All', () => {
     expect(document.querySelector('#boards .plans-notice')!.firstChild!.textContent).toBe('Archived 1 of 3 plans. 2 on studio could not be archived.')
   })
 
-  it('labels the Chats chip and the tokens line This Mac', async () => {
+  it('heads the Chats chip plainly and labels the tokens line This Mac', async () => {
     const laptop = freshDb()
     const studio = freshDb()
     // an hour of Claude Code time on This Mac, ended
@@ -211,7 +211,7 @@ describe('Archive all, Chats and tokens in All', () => {
           : next(),
       },
     })
-    expect(document.querySelector('#find [data-find-chip="chats"]')!.textContent).toBe('Chats on this Mac')
+    expect(document.querySelector('#find [data-find-chip="chats"]')!.textContent).toBe('Chats')
     expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time · This Mac: calculating…')
   })
 

@@ -35,6 +35,17 @@ export interface ChatsViewDeps {
   openSettings?: () => void
   /** #693: whether Find shows chats now, so an unfinished count is read again only then */
   visible?: () => boolean
+  /**
+   * #787 All: whether it is on, a Mac's label, the greying of a chat whose Mac cannot be reached (null for none, with the
+   * `reason` the Copy resume control shows), whether a Mac's records are still shown, and the hub Macs shown now
+   */
+  mac?: {
+    on(): boolean
+    label(mac: string): string | null
+    grey(chat: Chat): { reason: string } | null
+    present(mac: string): boolean
+    hubs(): string[]
+  }
 }
 
 export interface ChatsView {

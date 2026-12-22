@@ -15,6 +15,8 @@ export interface Chat {
   live: boolean
   pr: { number: number; repo: string; url: string } | null
   hidden: string[]
+  /** All: the Mac that holds the chat, `'this'` or its 8-hex id; absent outside All */
+  mac?: string
   /** Jump to session (#586): the session card of the process that holds a live chat; absent when there is none */
   session?: string
   /** #693: a Claude Code chat's tokens, when the read asked for them */
@@ -30,7 +32,7 @@ export interface ChatsBody {
   claudeDays: number
 }
 
-export interface ChatFilter { query: string; tool: 'all' | ChatTool; project: string | null }
+export interface ChatFilter { query: string; tool: 'all' | ChatTool; project: string | null; macLabel?: ((chat: Chat) => string | null) | null }
 
 export const CHATS_HASH: '#chats'
 export function isChatsHash(hash: unknown): boolean
@@ -38,10 +40,14 @@ export function chatsUrl(all: boolean, usage?: boolean): string
 export function readChatsBody(body: unknown): ChatsBody | null
 export function sortChats(chats: readonly Chat[]): Chat[]
 export function inferHome(chats: readonly Pick<Chat, 'cwd'>[]): string | null
+/** `inferHome` over each Mac's chats on their own, keyed by the chat's Mac (`'this'` or a hub's 8-hex id). */
+export function inferHomes(chats: readonly Pick<Chat, 'cwd' | 'id' | 'mac'>[]): Map<string, string | null>
 export function displayFolder(cwd: string | null, home: string | null): string
-export function filterChats(chats: readonly Chat[], filter: ChatFilter, home: string | null): Chat[]
+export function filterChats(chats: readonly Chat[], filter: ChatFilter, home: string | null | ReadonlyMap<string, string | null>): Chat[]
 export function resumeCommand(chat: { id: unknown; tool: unknown; cwd: unknown }): string | null
 export function resumeControl(chat: Chat): { command: string | null; title: string }
+/** Copy resume for a chat on another Mac: its command with the chat's own id, and where to run it. */
+export function studioResumeControl(chat: Chat, label: string): { command: string | null; title: string }
 export const RESUME_LABEL: 'Resume'
 export const RESUME_BUSY_LABEL: string
 export const RESUME_CHECKING: string

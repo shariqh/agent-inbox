@@ -170,6 +170,9 @@ function chipsFor(records, keyOf) {
 // #787: the Mac a record is searched by in Find and ⌘K, while All is on only (public/search-index.js)
 const macSearchLabel = (record) => allView.label(macOf(record))
 const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
+// #787: a chat's key for the Mac chips: its title, so two Macs' chats chip only on an exact title (case counts); an
+// untitled chat is its own, so it never clashes
+const chatTitleKey = (chat) => (typeof chat.title === 'string' && chat.title !== '' ? `t:${chat.title}` : `id:${chat.tool}:${chat.id}`)
 const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
 // a connector question's own project, on its row; the text sits in its own span so a long one is cut
 const projectLabelChipHtml = (item) => {
@@ -1041,6 +1044,15 @@ const chatsView = installChatsView({
   openSettings: () => openSettingsGroup('general'),
   visible: () => !document.getElementById('find').hidden && (findChip === 'chats' || findChip === 'all') && !guestHub(),
   changed: (change) => chatsChanged(change),
+  // #787 All: a studio chat names its Mac, copies its command to run there and is never resumed here; a Mac whose records
+  // have left takes its chats off the list
+  mac: {
+    on: () => allView.on(),
+    label: (mac) => allView.label(mac),
+    grey: (chat) => macGrey(chat),
+    present: (mac) => allView.present(mac),
+    hubs: () => (allView.status()?.macs ?? []).filter((entry) => allView.present(entry.id)).map((entry) => entry.id),
+  },
   // a note for an action pressed on a collapsed row opens it, after the person's own press
   // The row is open the next time it is listed; it is kept in place only when it is drawn now, so
   // an answer that lands after the person moved to another chip or filter never brings it in.
@@ -10191,10 +10203,11 @@ function syncFindControls() {
     chip.setAttribute('aria-pressed', String(chip.dataset.findChip === findChip))
     if (chip.dataset.findChip === 'chats') {
       chip.hidden = guestHub()
-      // #787: chats are read on this Mac only, so in All the chip says so
-      setText(chip, allView.on() ? 'Chats on this Mac' : 'Chats')
+      setText(chip, 'Chats')
     }
   }
+  // #787: in All the project column takes the width of a Mac chip too, so a chat row's slot never covers one
+  document.getElementById('findList')?.classList.toggle('find-macs', allView.on())
   const input = findField()
   if (input && input.value !== findQuery && document.activeElement !== input) input.value = findQuery
 }
@@ -10410,9 +10423,10 @@ function reconcileFindList(list, rows, nowMs) {
   // a control inside a row (a chat's slot, a control in an open body) the move below would blur
   const focusedInside = focused && !focusOnMain ? document.activeElement : null
   const wanted = new Set(rows.map((row) => row.key))
-  // #787: a Mac chip by project over the records listed; chats are This Mac's in release 1 and take none
+  // #787: a Mac chip by project over the records listed, and by exact title over the chats listed
   const records = rows.flatMap((row) => (row.entity && row.type !== 'chat' ? [row.entity] : []))
   const chips = chipsFor(records, (record) => record.project ?? '')
+  const chatChips = chipsFor(rows.flatMap((row) => (row.chat ? [row.chat] : [])), chatTitleKey)
   const existing = new Map()
   for (const child of [...list.children]) {
     // the rows that left go first, so none of the placements below moves a row past them
@@ -10423,11 +10437,15 @@ function reconcileFindList(list, rows, nowMs) {
   for (const row of rows) {
     let el = existing.get(row.key)
     if (!el) el = findRowEl(row.key)
-    const grey = row.entity && row.type !== 'chat' ? macGrey(row.entity) : null
-    updateFindRow(el, row, nowMs, row.entity ? chips.get(row.entity) ?? null : null, grey)
+    // a chat row's own controls grey in the chats view, which paints them on every frame
+    const grey = row.chat ? macGrey(row.chat) : row.entity ? macGrey(row.entity) : null
+    updateFindRow(el, row, nowMs, row.chat ? chatChips.get(row.chat) ?? null : row.entity ? chips.get(row.entity) ?? null : null, grey)
     el.classList.toggle('mac-stale', grey !== null)
-    if (grey) greyControls(el, grey.reason)
-    else ungreyControls(el)
+    // a chat row's slot is the chats view's, which writes its state on every frame
+    if (!row.chat) {
+      if (grey) greyControls(el, grey.reason)
+      else ungreyControls(el)
+    }
     const expected = previous ? previous.nextElementSibling : list.firstElementChild
     if (el !== expected) list.insertBefore(el, expected)
     previous = el

@@ -14,7 +14,7 @@
 // never cut: they have no gap to wait on.
 import { buildSearchResults } from './search-index.js'
 import { planBarLabel, planSegments, planStepStates } from './lanes.js'
-import { filterChats, inferHome, sortChats, titleView, toolLabel } from './chats.js'
+import { filterChats, inferHomes, sortChats, titleView, toolLabel } from './chats.js'
 
 export const FIND_CHIPS = ['all', 'answers', 'notes', 'plans', 'chats']
 // rows per page, and per press of "Show 20 more"
@@ -142,11 +142,12 @@ export function chatFindRow(chat) {
 // The chats a chip lists, newest active first. Under the Chats chip: the list as read (Show all's
 // hidden chats included) through the tool toggle. Under All, where neither the toggle nor Show all
 // is drawn: the default list, every tool.
-function chatRows(chats, { query, tool, all }) {
+// In All each Mac's folders are shortened by its own home, and `macLabel` names a chat's Mac for the search to match.
+function chatRows(chats, { query, tool, all, macLabel = null }) {
   if (!Array.isArray(chats) || !chats.length) return []
-  const home = inferHome(chats)
+  const homes = inferHomes(chats)
   const pool = all ? chats.filter((chat) => !chat.hidden?.length) : chats
-  return filterChats(sortChats(pool), { query, tool: all ? 'all' : tool, project: null }, home).map(chatFindRow)
+  return filterChats(sortChats(pool), { query, tool: all ? 'all' : tool, project: null, macLabel }, homes).map(chatFindRow)
 }
 
 // What each chip holds, as a predicate over rows.
@@ -246,7 +247,7 @@ export function buildFindRows(data, {
   let rows
   let cut = 0
   if (chip === 'chats') {
-    rows = chatRows(chats, { query: needle, tool: chatTool, all: false })
+    rows = chatRows(chats, { query: needle, tool: chatTool, all: false, macLabel })
   } else if (needle && searchFn) {
     const results = buildSearchResults(chipData(data ?? {}, chip), needle, searchFn, Infinity, { macLabel })
     rows = results
@@ -256,7 +257,7 @@ export function buildFindRows(data, {
       })
       .filter(Boolean)
     if (chip === 'all') {
-      const found = chatRows(chats, { query: needle, tool: 'all', all: true })
+      const found = chatRows(chats, { query: needle, tool: 'all', all: true, macLabel })
       const at = rows.findIndex((row) => row.section === 'history' || row.section === 'archived')
       rows.splice(at < 0 ? rows.length : at, 0, ...found)
     }

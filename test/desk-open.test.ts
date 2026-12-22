@@ -603,6 +603,244 @@ describe('createDeskOpen: available()', () => {
   })
 })
 
+// ── from the All window ──────────────────────────────────────────────────────────
+
+const STUDIO = 'ab12cd34'
+const ALL_EVENT = { all: true }
+const MERGED = `${STUDIO}_studio-garden-1`
+
+interface AllRigOptions {
+  platform?: string
+  stored?: unknown
+  connection?: unknown
+  base?: string | null
+}
+
+/** A handler with the All window and the hub view both wired, every dependency a spy that names itself in `seen`. */
+function allRig(options: AllRigOptions = {}) {
+  const state = {
+    clock: 1_000_000,
+    owns: true,
+    showsAll: true,
+    press: true,
+    focused: true,
+    hubInput: true,
+    storedThrows: false,
+    stored: options.stored === undefined ? { id: STUDIO, machine: 'studio', deskCommand: COMMAND, shown: 'all', guest: false } : options.stored,
+    connection: options.connection === undefined
+      ? { mode: 'hub', id: STUDIO, label: 'studio', state: 'online', reason: null, version: '3.15.0' } as Record<string, unknown> | null
+      : options.connection as Record<string, unknown> | null,
+    rows: [{ session: 'studio-garden-1', machine: 'studio', desk: 'garden-2' }] as unknown,
+  }
+  const seen: string[] = []
+  const gestures: unknown[] = []
+  const fetches: Array<[string, unknown]> = []
+  const runs: string[][] = []
+  const written: Array<[string, string, string]> = []
+  const logs: string[] = []
+  let n = 0
+  const hubView = {
+    trusts: (event: unknown) => (event === HUB_EVENT ? 'hub' as const : null),
+    takeGesture: (event: unknown) => {
+      gestures.push(event)
+      if (event !== HUB_EVENT || !state.hubInput) return null
+      state.hubInput = false
+      return STUDIO
+    },
+  }
+  const desk = createDeskOpen({
+    platform: options.platform ?? 'darwin',
+    hubView: () => hubView,
+    storedHub: async () => {
+      seen.push('storedHub')
+      if (state.storedThrows) throw new Error('unreadable')
+      return state.stored as never
+    },
+    hubFetch: () => {
+      seen.push('hubFetch')
+      return async (url: unknown, init: unknown) => {
+        fetches.push([String(url), init])
+        return json(state.rows)
+      }
+    },
+    hubBase: (id: string) => {
+      seen.push('hubBase')
+      return options.base === undefined ? (id === STUDIO ? BASE : null) : options.base
+    },
+    allWindow: () => ({
+      owns: (event: unknown) => { seen.push('owns'); return event === ALL_EVENT && state.owns },
+      showsAll: () => { seen.push('showsAll'); return state.showsAll },
+      takePress: (event: unknown) => {
+        seen.push('takePress')
+        if (event !== ALL_EVENT || !state.press || !state.focused) return false
+        state.press = false
+        return true
+      },
+    }),
+    connection: () => { seen.push('connection'); return state.connection },
+    scriptDir: DIR,
+    terminal: { read: async () => 'terminal', run: async (command) => { runs.push([command.file, ...command.args]); return { ok: true } } },
+    now: () => state.clock,
+    randomBytes: (size: number) => Buffer.from((n++).toString(16).padStart(size * 2, '0'), 'hex'),
+    userShell: () => '/bin/zsh',
+    readShells: () => SHELLS,
+    writeScript: (dir: string, name: string, text: string) => { written.push([dir, name, text]); return join(dir, name) },
+    log: (line: string) => logs.push(line),
+  })
+  /** One open from the All window with a fresh press, two seconds after the last. */
+  const fromAll = (args: unknown[] = [{ session: MERGED }], event: unknown = ALL_EVENT) => {
+    state.press = true
+    state.clock += 2_000
+    return desk.openFromAll(event, args)
+  }
+  /** One open from the hub view's page with a fresh press there, two seconds after the last. */
+  const fromHub = () => {
+    state.hubInput = true
+    state.clock += 2_000
+    return desk.open(HUB_EVENT, [{ session: 'studio-garden-1' }])
+  }
+  return { desk, state, seen, gestures, fetches, runs, written, logs, fromAll, fromHub }
+}
+
+// every spy an open that works calls, in order: the window's three checks, the pairing, the connection and the
+// hub's base, then openChecked's stored hub, base and fetch
+const PASSED = ['owns', 'showsAll', 'storedHub', 'takePress', 'connection', 'hubBase', 'storedHub', 'hubBase', 'hubFetch']
+const upTo = (last: number) => PASSED.slice(0, last)
+
+describe('createDeskOpen: from the All window', () => {
+  it('opens studio’s desk from a prefixed session, the prefix stripped', async () => {
+    const r = allRig()
+    expect(await r.fromAll([{ session: 'ab12cd34_studio-garden-1' }])).toEqual({ ok: true })
+    expect(r.seen).toEqual(PASSED)
+    expect(r.fetches).toEqual([[`${BASE}api/activity`, { method: 'GET' }]])
+    expect(r.written).toEqual([[DIR, 'desk-0000000000000000.command', deskScript('/bin/zsh', fillDeskCommand(COMMAND, 'garden-2')!)]])
+    expect(r.written[0]![2]).toContain('garden-2')
+    expect(r.runs).toEqual([['/usr/bin/open', '-b', 'com.apple.Terminal', '--', scriptAt(0)]])
+    // the hub view's press is never asked for, nor spent
+    expect(r.gestures).toEqual([])
+    expect(r.logs).toEqual(['desk-open: opened'])
+  })
+
+  it('refuses each check in order, with its word', async () => {
+    type Row = [string, (r: ReturnType<typeof allRig>) => unknown, unknown[] | null, unknown, string, string[], AllRigOptions?]
+    const rows: Row[] = [
+      ['off macOS', () => {}, null, ALL_EVENT, 'unavailable', [], { platform: 'linux' }],
+      ['not owned', (r) => { r.state.owns = false }, null, ALL_EVENT, 'unavailable', upTo(1)],
+      ['the hub view’s page', () => {}, null, HUB_EVENT, 'unavailable', upTo(1)],
+      ['not All', (r) => { r.state.showsAll = false }, null, ALL_EVENT, 'unavailable', upTo(2)],
+      ['a guest pairing', (r) => { r.state.stored = { id: STUDIO, machine: 'studio', deskCommand: COMMAND, shown: 'all', guest: true } }, null, ALL_EVENT, 'unavailable', upTo(3)],
+      ['a storedHub that throws', (r) => { r.state.storedThrows = true }, null, ALL_EVENT, 'unavailable', upTo(3)],
+      ['no stored pairing (an unreadable one reads as none)', (r) => { r.state.stored = null }, null, ALL_EVENT, 'unavailable', upTo(3)],
+      ['no prefix', () => {}, [{ session: 'studio-garden-1' }], ALL_EVENT, 'bad_request', upTo(3)],
+      ['a prefix that is not lowercase hex', () => {}, [{ session: 'AB12CD34_x' }], ALL_EVENT, 'bad_request', upTo(3)],
+      ['an extra key', () => {}, [{ session: 'ab12cd34_x', extra: 1 }], ALL_EVENT, 'bad_request', upTo(3)],
+      ['two arguments', () => {}, [{ session: 'ab12cd34_x' }, { session: 'ab12cd34_y' }], ALL_EVENT, 'bad_request', upTo(3)],
+      ['no argument', () => {}, [], ALL_EVENT, 'bad_request', upTo(3)],
+      ['a bare id that fails SESSION', () => {}, [{ session: 'ab12cd34_a b' }], ALL_EVENT, 'bad_request', upTo(3)],
+      ['no press', (r) => { r.state.press = false }, null, ALL_EVENT, 'no_gesture', upTo(4)],
+      ['an unfocused window', (r) => { r.state.focused = false }, null, ALL_EVENT, 'no_gesture', upTo(4)],
+      ['a second open under 2 s', async (r) => {
+        expect(await r.desk.openFromAll(ALL_EVENT, [{ session: MERGED }])).toEqual({ ok: true })
+        r.seen.length = 0
+        r.logs.length = 0
+        r.fetches.length = 0
+        r.written.length = 0
+        r.runs.length = 0
+        r.state.press = true
+        r.state.clock += 1_000
+      }, null, ALL_EVENT, 'busy', upTo(4)],
+      ['another hub’s prefix', () => {}, [{ session: 'cd56ef78_studio-garden-1' }], ALL_EVENT, 'unreachable', upTo(5)],
+      ['studio retrying', (r) => { r.state.connection = { ...r.state.connection, state: 'retrying' } }, null, ALL_EVENT, 'unreachable', upTo(5)],
+      ['This Mac only, no hub connected', (r) => { r.state.connection = { mode: 'this' } }, null, ALL_EVENT, 'unreachable', upTo(5)],
+      ['no connection', (r) => { r.state.connection = null }, null, ALL_EVENT, 'unreachable', upTo(5)],
+      ['no base for the hub', () => {}, null, ALL_EVENT, 'unreachable', upTo(6), { base: null }],
+      ['no saved command', (r) => { r.state.stored = { id: STUDIO, machine: 'studio', deskCommand: null, shown: 'all', guest: false } }, null, ALL_EVENT, 'no_command', upTo(7)],
+    ]
+    const unlogged = new Set(['unavailable', 'bad_request', 'no_gesture'])
+    for (const [label, breaks, args, event, reason, seen, options] of rows) {
+      const r = allRig(options)
+      await breaks(r)
+      expect(await r.desk.openFromAll(event, args ?? [{ session: MERGED }]), label).toEqual({ ok: false, reason })
+      expect(r.seen, label).toEqual(seen)
+      expect([r.fetches, r.written, r.runs, r.gestures], label).toEqual([[], [], [], []])
+      expect(r.logs, label).toEqual(unlogged.has(reason) ? [] : [`desk-open: ${reason}`])
+    }
+  })
+
+  it('logs nothing for the refusals before the rate check, however often a page calls', async () => {
+    const r = allRig()
+    r.state.press = false
+    for (let i = 0; i < 5; i += 1) {
+      await r.desk.openFromAll(HUB_EVENT, [{ session: MERGED }])
+      await r.desk.openFromAll(ALL_EVENT, [{ session: 'studio-garden-1' }])
+      await r.desk.openFromAll(ALL_EVENT, [{ session: MERGED }])
+    }
+    expect(r.logs).toEqual([])
+  })
+
+  it('shares one rate limit with the hub view', async () => {
+    const r = allRig()
+    expect(await r.fromHub()).toEqual({ ok: true })
+    r.state.press = true
+    r.state.clock += 1_999
+    expect(await r.desk.openFromAll(ALL_EVENT, [{ session: MERGED }])).toEqual({ ok: false, reason: 'busy' })
+    // and the other way round
+    const back = allRig()
+    expect(await back.fromAll()).toEqual({ ok: true })
+    back.state.hubInput = true
+    back.state.clock += 1_999
+    expect(await back.desk.open(HUB_EVENT, [{ session: 'studio-garden-1' }])).toEqual({ ok: false, reason: 'busy' })
+    // three a minute across both windows
+    const minute = allRig()
+    expect(await minute.fromHub()).toEqual({ ok: true })
+    expect(await minute.fromAll()).toEqual({ ok: true })
+    expect(await minute.fromHub()).toEqual({ ok: true })
+    expect(await minute.fromAll()).toEqual({ ok: false, reason: 'busy' })
+  })
+
+  it('reads studio’s activity at the click, never a copy', async () => {
+    const r = allRig()
+    expect(await r.fromAll()).toEqual({ ok: true })
+    expect(r.fetches).toEqual([[`${BASE}api/activity`, { method: 'GET' }]])
+    // the desk changed on studio between two clicks: the second open reads it again and uses the new one
+    r.state.rows = [{ session: 'studio-garden-1', machine: 'studio', desk: 'garden-3' }]
+    expect(await r.fromAll()).toEqual({ ok: true })
+    expect(r.fetches).toEqual([[`${BASE}api/activity`, { method: 'GET' }], [`${BASE}api/activity`, { method: 'GET' }]])
+    expect(r.seen.filter((name) => name === 'hubFetch')).toHaveLength(2)
+    expect(r.written[1]![2]).toContain('garden-3')
+  })
+
+  it('availableFromAll: open only from the owned window in All, for the owner’s pairing with a saved command, studio online', async () => {
+    expect(await allRig().desk.availableFromAll(ALL_EVENT, [])).toEqual({ open: true })
+    const rows: Array<[string, (r: ReturnType<typeof allRig>) => void, unknown, unknown[], AllRigOptions?]> = [
+      ['off macOS', () => {}, ALL_EVENT, [], { platform: 'linux' }],
+      ['an argument', () => {}, ALL_EVENT, ['x']],
+      ['not owned', (r) => { r.state.owns = false }, ALL_EVENT, []],
+      ['the hub view’s page', () => {}, HUB_EVENT, []],
+      ['not All', (r) => { r.state.showsAll = false }, ALL_EVENT, []],
+      ['a guest pairing', (r) => { r.state.stored = { id: STUDIO, machine: 'studio', deskCommand: COMMAND, shown: 'all', guest: true } }, ALL_EVENT, []],
+      ['a storedHub that throws', (r) => { r.state.storedThrows = true }, ALL_EVENT, []],
+      ['no stored pairing', (r) => { r.state.stored = null }, ALL_EVENT, []],
+      ['no saved command', (r) => { r.state.stored = { id: STUDIO, machine: 'studio', deskCommand: null, shown: 'all', guest: false } }, ALL_EVENT, []],
+      ['a saved command that fails its rule', (r) => { r.state.stored = { id: STUDIO, machine: 'studio', deskCommand: 'ssh {host}', shown: 'all', guest: false } }, ALL_EVENT, []],
+      ['another hub connected than the stored one', (r) => { r.state.connection = { ...r.state.connection, id: 'cd56ef78' } }, ALL_EVENT, []],
+      ['studio retrying', (r) => { r.state.connection = { ...r.state.connection, state: 'retrying' } }, ALL_EVENT, []],
+      ['This Mac only', (r) => { r.state.connection = { mode: 'this' } }, ALL_EVENT, []],
+      ['no connection', (r) => { r.state.connection = null }, ALL_EVENT, []],
+      ['no base for the hub', () => {}, ALL_EVENT, [], { base: null }],
+    ]
+    for (const [label, breaks, event, args, options] of rows) {
+      const r = allRig(options)
+      breaks(r)
+      expect(await r.desk.availableFromAll(event, args), label).toEqual({ open: false })
+    }
+    // it uses no press and reads nothing from the hub
+    const r = allRig()
+    await r.desk.availableFromAll(ALL_EVENT, [])
+    expect([r.seen.includes('takePress'), r.seen.includes('hubFetch'), r.gestures, r.fetches]).toEqual([false, false, [], []])
+  })
+})
+
 // ── the real writer ──────────────────────────────────────────────────────────────
 
 describe('createDeskOpen with the real private writer', () => {

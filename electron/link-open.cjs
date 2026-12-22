@@ -481,13 +481,14 @@ function linkRequest(value) {
 // this app started and proved it owns; without it no local path is even looked
 // at ('unowned'), while web links still open. `rules`, `platform` and
 // `spawnImpl` (part 2) apply Settings → Links on macOS, and only to what the
-// safety policy lets open.
-async function openLinkRequest(raw, { shell, homeDir, fsp, execFileImpl, filesPermitted = false, rules = null, platform = process.platform, spawnImpl = null } = {}) {
+// safety policy lets open. `all` (#787): the window shows the All view.
+async function openLinkRequest(raw, { shell, homeDir, fsp, execFileImpl, filesPermitted = false, rules = null, platform = process.platform, spawnImpl = null, all = false } = {}) {
   const request = linkRequest(raw)
   if (!request) return { ok: false, reason: 'invalid' }
   // #787: a path on another Mac's record names nothing on this Mac: refused unread, before any other check.
-  // Only as good as the page naming the record's Mac: a request without one is handled as before.
-  if (request.kind === 'file' && request.mac !== undefined && request.mac !== 'this') return { ok: false, reason: 'unavailable' }
+  // While the window shows All it fails closed: a request must name This Mac. Outside All one without a Mac is
+  // handled as before.
+  if (request.kind === 'file' && (request.mac !== undefined || all === true) && request.mac !== 'this') return { ok: false, reason: 'unavailable' }
   if (request.kind === 'file' && filesPermitted !== true) return { ok: false, reason: 'unowned' }
   try {
     if (request.kind === 'web') {

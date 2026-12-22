@@ -443,8 +443,9 @@ const linkOpening = { platform: process.platform, spawnImpl: spawn }
 
 ipcMain.handle('agent-inbox:open-link', async (event, request, ...args) => {
   if (args.length !== 0 || !linkSender(event)) return { ok: false, reason: 'unavailable' }
+  // #787: while the window shows All, a local file request must name This Mac (electron/link-open.cjs)
   return openLinkRequest(request, {
-    shell, homeDir: app.getPath('home'), filesPermitted: linkFilesPermitted(event), rules: await linkRules(), ...linkOpening,
+    shell, homeDir: app.getPath('home'), filesPermitted: linkFilesPermitted(event), rules: await linkRules(), ...linkOpening, all: hubView?.mode() === 'all',
   })
 })
 

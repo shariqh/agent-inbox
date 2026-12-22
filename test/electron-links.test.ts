@@ -202,7 +202,8 @@ describe('main opens local files only for the viewer it owns (issue #300)', () =
   const VIEWER = 'http://127.0.0.1:4319/'
   const main = read('electron/main.cjs')
 
-  function world({ granted, settled = Promise.resolve() }: { granted: number | null; settled?: Promise<void> }) {
+  // `mode`: what the window shows (hubView.mode()), 'all' for the All view; no hub view by default
+  function world({ granted, settled = Promise.resolve(), mode }: { granted: number | null; settled?: Promise<void>; mode?: 'this' | 'hub' | 'all' }) {
     const start = main.indexOf('const linkSender = (event) =>')
     const end = main.indexOf("ipcMain.handle('agent-inbox:set-theme-preference'")
     expect(start).toBeGreaterThan(-1)
@@ -223,7 +224,7 @@ describe('main opens local files only for the viewer it owns (issue #300)', () =
     ]))
     new Function(
       'ipcMain', 'isTrustedLinkSender', 'openLinkRequest', 'shell', 'app', 'URL_BASE', 'linkWindow', 'installBinding', 'granted',
-      'createLinkPreferences', 'createLinkSettings', 'dialog', 'spawn',
+      'createLinkPreferences', 'createLinkSettings', 'dialog', 'spawn', 'hubView',
       `let fileLinkWebContentsId = granted\n${main.slice(start, end)}`,
     )(
       { handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => handlers.set(channel, fn) },
@@ -231,6 +232,7 @@ describe('main opens local files only for the viewer it owns (issue #300)', () =
       { isDestroyed: () => false, webContents: contents }, installBinding, granted,
       () => ({ read: async () => null }), () => settings, { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
       () => { throw new Error('nothing may launch here') },
+      mode === undefined ? null : { mode: () => mode },
     )
     const event = (sender: object = contents) => ({ sender, senderFrame: { url: `${VIEWER}#item=x`, parent: null } })
     return {
@@ -318,6 +320,50 @@ describe('main opens local files only for the viewer it owns (issue #300)', () =
     expect(owned.calls).toHaveLength(2)
     // a Mac that is not a string is no request at all
     expect(await owned.open({ ...file, mac: 7 })).toEqual({ ok: false, reason: 'invalid' })
+  })
+
+  // #787 All view, release 2: while the window shows All, a local file request must name This Mac
+  describe('a file request while the window shows All', () => {
+    const fileIn = (prefix: string) => {
+      const root = scratchDir(prefix)
+      writeFileSync(join(root, 'spec.md'), '# spec')
+      return { kind: 'file', path: join(root, 'spec.md'), reveal: false }
+    }
+
+    it('in All refuses a file request with no mac', async () => {
+      const file = fileIn('link-all-none-')
+      const owned = world({ granted: 7, mode: 'all' })
+      expect(await owned.open(file)).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await owned.open({ ...file, reveal: true })).toEqual({ ok: false, reason: 'unavailable' })
+      expect(owned.calls).toEqual([])
+      // and before any other check: a window that is not the owned viewer gets the same word, not unowned
+      expect(await world({ granted: null, mode: 'all' }).open(file)).toEqual({ ok: false, reason: 'unavailable' })
+    })
+
+    it('in All opens a file request with mac this', async () => {
+      const file = fileIn('link-all-this-')
+      const owned = world({ granted: 7, mode: 'all' })
+      expect(await owned.open({ ...file, mac: 'this' })).toEqual({ ok: true, action: 'opened' })
+      expect(owned.calls).toEqual([['openPath', realpathSync(file.path)]])
+    })
+
+    it('outside All handles a request with no mac as before', async () => {
+      const file = fileIn('link-all-outside-')
+      for (const mode of [undefined, 'this', 'hub'] as const) {
+        const owned = world({ granted: 7, mode })
+        expect(await owned.open(file), String(mode)).toEqual({ ok: true, action: 'opened' })
+        expect(owned.calls).toHaveLength(1)
+      }
+    })
+
+    it('still refuses a mac other than this', async () => {
+      const file = fileIn('link-all-other-')
+      for (const mode of [undefined, 'this', 'all'] as const) {
+        const owned = world({ granted: 7, mode })
+        expect(await owned.open({ ...file, mac: 'ab12cd34' }), String(mode)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(owned.calls).toEqual([])
+      }
+    })
   })
 
   it('still opens web links in a viewer it does not own', async () => {

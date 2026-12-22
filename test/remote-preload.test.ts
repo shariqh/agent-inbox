@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
+import hubViewModule from '../electron/hub-view.cjs'
 
 const read = (rel: string) => readFileSync(join(import.meta.dirname, '..', rel), 'utf8')
 
@@ -454,17 +455,100 @@ describe('remote-preload.cjs: the hub view’s only bridge', () => {
 })
 
 describe('setup-preload.cjs: agentInboxDesk on This Mac', () => {
-  // #617 PR 4b: Open desk is the hub page's only; This Mac's bridge keeps { open: false } and has no open()
-  it('answers mode local, no terminal action and no changes, without asking main', async () => {
-    const { exposed, invoke, listeners } = loadPreload('electron/setup-preload.cjs', () => HOSTILE)
+  // #787 All view, release 2: the laptop's window asks main's All channels for Open desk and a studio card's file;
+  // main answers yes only while that window shows All (electron/desk-open.cjs and hub-files.cjs openFromAll)
+  const SESSION = 'ab12cd34_00000000-0000-4000-8000-000000000001'
+  const FILE = { kind: 'item', id: 'ab12cd34_6f1c2d3e-4a5b-4c6d-8e7f-001122334455', path: '/Users/owner/garden/watering-plan.md' }
+
+  it('the local agentInboxDesk asks the All channels, with only the checked fields', async () => {
+    const answers: Record<string, unknown> = {
+      'agent-inbox:all-desk-available': { open: true, command: 'ssh -t studio {attach}' },
+      'agent-inbox:all-desk-open': { ok: true, notice: 'Terminal was opened.', file: '/Users/owner/x.command' },
+      'agent-inbox:all-files-available': { files: true, dir: '/Users/owner/hub-files' },
+      'agent-inbox:all-open-file': { ok: false, reason: 'old_hub', detail: 'x' },
+    }
+    const { exposed, invoke } = loadPreload('electron/setup-preload.cjs', (channel) => answers[channel] ?? HOSTILE)
     const desk = exposed.agentInboxDesk as Bridge
-    expect(Object.keys(desk).sort()).toEqual(['available', 'connection', 'onConnection'])
+    expect(Object.keys(desk).sort()).toEqual(['available', 'connection', 'filesAvailable', 'onConnection', 'open', 'openFile'])
+    expect(await desk.available!()).toEqual({ open: true })
+    const request = { session: SESSION }
+    expect(await desk.open!(request)).toEqual({ ok: true, notice: 'Terminal was opened.' })
+    expect(await desk.filesAvailable!()).toEqual({ files: true })
+    expect(await desk.openFile!(FILE)).toEqual({ ok: false, reason: 'old_hub' })
     expect(await desk.connection!()).toEqual({ mode: 'local' })
-    expect(await desk.available!()).toEqual({ open: false })
-    const unsubscribe = desk.onConnection!(() => {})
-    expect(typeof unsubscribe).toBe('function')
+    expect(invoke.mock.calls).toEqual([
+      ['agent-inbox:all-desk-available'],
+      ['agent-inbox:all-desk-open', { session: SESSION }],
+      ['agent-inbox:all-files-available'],
+      ['agent-inbox:all-open-file', FILE],
+    ])
+    // each request is a fresh copy
+    expect(invoke.mock.calls[1]![1]).not.toBe(request)
+    expect(invoke.mock.calls[3]![1]).not.toBe(FILE)
+
+    // an extra key never reaches main, nor a long session, a bad kind, a path with a control character, or extra arguments
+    invoke.mockClear()
+    for (const args of [[{ session: SESSION, desk: 'api' }], [{ session: `ab12cd34_${'a'.repeat(129)}` }], [{ session: 7 }], [SESSION], [], [request, 'x']]) {
+      expect(await desk.open!(...args), JSON.stringify(args)).toEqual({ ok: false, reason: 'bad_request' })
+    }
+    for (const args of [[{ ...FILE, mac: 'ab12cd34' }], [{ ...FILE, kind: 'board' }], [{ ...FILE, id: 'a'.repeat(138) }], [{ ...FILE, path: 'a\u0000b' }],
+      [{ ...FILE, path: '' }], [{ kind: FILE.kind, id: FILE.id }], [], [FILE, 'x']]) {
+      expect(await desk.openFile!(...args), JSON.stringify(args)).toEqual({ ok: false, reason: 'bad_request' })
+    }
+    expect(await desk.available!('x')).toEqual({ open: false })
+    expect(await desk.filesAvailable!('x')).toEqual({ files: false })
     expect(invoke).not.toHaveBeenCalled()
+
+    // answers are rebuilt field by field; anything odd, or a main that throws, says no or failed
+    for (const [value, open, file] of [
+      [{ open: 'yes', files: 1 }, { ok: false, reason: 'failed' }, { ok: false, reason: 'failed' }],
+      [{ ok: false, reason: 'no_command' }, { ok: false, reason: 'no_command' }, { ok: false, reason: 'failed' }],
+      [{ ok: false, reason: 'rm -rf' }, { ok: false, reason: 'failed' }, { ok: false, reason: 'failed' }],
+      [{ ok: true, path: '/Users/owner/x' }, { ok: true }, { ok: true }],
+      [null, { ok: false, reason: 'failed' }, { ok: false, reason: 'failed' }],
+    ] as const) {
+      const odd = loadPreload('electron/setup-preload.cjs', () => value).exposed.agentInboxDesk as Bridge
+      expect(await odd.available!(), JSON.stringify(value)).toEqual({ open: false })
+      expect(await odd.filesAvailable!(), JSON.stringify(value)).toEqual({ files: false })
+      expect(await odd.open!({ session: SESSION }), JSON.stringify(value)).toEqual(open)
+      expect(await odd.openFile!(FILE), JSON.stringify(value)).toEqual(file)
+    }
+    const failing = loadPreload('electron/setup-preload.cjs', () => { throw new Error('gone') }).exposed.agentInboxDesk as Bridge
+    expect(await failing.available!()).toEqual({ open: false })
+    expect(await failing.open!({ session: SESSION })).toEqual({ ok: false, reason: 'failed' })
+    expect(await failing.filesAvailable!()).toEqual({ files: false })
+    expect(await failing.openFile!(FILE)).toEqual({ ok: false, reason: 'failed' })
+  })
+
+  it('onConnection follows the connect change message', async () => {
+    const { exposed, emit, listeners } = loadPreload('electron/setup-preload.cjs', () => HOSTILE)
+    const desk = exposed.agentInboxDesk as Bridge
+    const seen = vi.fn()
+    const unsubscribe = desk.onConnection!(seen) as () => void
+    emit('agent-inbox:connect-changed', HOSTILE)
+    await settle()
+    expect(seen).toHaveBeenCalledTimes(1)
+    // the message carries nothing to the page
+    expect(seen.mock.calls[0]).toEqual([])
+    unsubscribe()
+    emit('agent-inbox:connect-changed')
+    await settle()
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect(typeof desk.onConnection!('not a function')).toBe('function')
     expect([...listeners.keys()].filter((name) => name.includes('desk'))).toEqual([])
+  })
+
+  it('the preload\'s channel names equal ALL_DESK_CHANNELS and CONNECT_CHANNELS.changed', () => {
+    const source = read('electron/setup-preload.cjs')
+    const { ALL_DESK_CHANNELS, CONNECT_CHANNELS } = hubViewModule
+    const desk = source.slice(source.indexOf("contextBridge.exposeInMainWorld('agentInboxDesk'"), source.indexOf("contextBridge.exposeInMainWorld('agentInboxConnect'"))
+    for (const channel of [ALL_DESK_CHANNELS.available, ALL_DESK_CHANNELS.open, ALL_DESK_CHANNELS.filesAvailable, ALL_DESK_CHANNELS.openFile, CONNECT_CHANNELS.changed]) {
+      expect(desk, channel).toContain(`'${channel}'`)
+    }
+    expect(desk.match(/'agent-inbox:[a-z-]+'/g)!.sort()).toEqual([
+      `'${ALL_DESK_CHANNELS.available}'`, `'${ALL_DESK_CHANNELS.filesAvailable}'`, `'${ALL_DESK_CHANNELS.open}'`, `'${ALL_DESK_CHANNELS.openFile}'`,
+      `'${CONNECT_CHANNELS.changed}'`, `'${CONNECT_CHANNELS.changed}'`,
+    ].sort())
   })
 })
 

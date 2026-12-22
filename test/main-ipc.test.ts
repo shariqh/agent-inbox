@@ -392,6 +392,84 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(main.calls).toEqual(['relayClient.createKey', 'relayClient.removeConnection'])
   })
 
+  // All view, release 2: Open desk and a card's file from the All window take a fresh press of their own (allPress)
+  describe('the All window’s own press gate', () => {
+    const all = () => main.evaluate('allPressFrom({ sender: linkWindow.webContents })')
+    const relay = () => main.evaluate('relayPressFrom({ sender: linkWindow.webContents })')
+
+    it('a press in the window opens one desk or file, once', () => {
+      main.evaluate(`allPress.record({ type: 'mouseDown' })`)
+      expect(all()).toBe(true)
+      expect(all()).toBe(false)
+    })
+
+    it('a relay press does not spend it, nor it the relay’s', () => {
+      main.evaluate(`relayPress.record({ type: 'keyDown' })`)
+      expect(all()).toBe(false)
+      expect(relay()).toBe(true)
+      main.evaluate(`allPress.record({ type: 'keyDown' })`)
+      expect(relay()).toBe(false)
+      expect(all()).toBe(true)
+      // one press fed to both, as the window's listener does: each spends its own
+      main.evaluate(`relayPress.record({ type: 'mouseDown' }); allPress.record({ type: 'mouseDown' })`)
+      expect(relay()).toBe(true)
+      expect(all()).toBe(true)
+      expect([all(), relay()]).toEqual([false, false])
+    })
+
+    it('refuses a press older than 5 s, from another sender, or in an unfocused window', () => {
+      const clock = { now: 1_000_000 }
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
+      try {
+        // a main of its own, made while the clock is the test's, so its gate reads that clock
+        const fresh = loadMain()
+        const focus = { value: true }
+        const contents = { id: 7, isDestroyed: () => false, isFocused: () => focus.value }
+        ;(fresh.evaluate('(win) => { linkWindow = win }') as (win: unknown) => void)({ webContents: contents, isDestroyed: () => false })
+        const record = fresh.evaluate('(input) => allPress.record(input)') as (input: unknown) => void
+        const take = fresh.evaluate('(event) => allPressFrom(event)') as (event: unknown) => boolean
+        record({ type: 'mouseDown' })
+        clock.now += 5_000
+        expect(take({ sender: contents })).toBe(false)
+        record({ type: 'mouseDown' })
+        clock.now += 4_999
+        expect(take({ sender: contents })).toBe(true)
+        // another sender, the hub view's or a stranger's, neither takes nor spends it
+        record({ type: 'keyDown' })
+        for (const sender of [{ id: 8, isDestroyed: () => false }, { id: 99 }, null]) expect(take({ sender })).toBe(false)
+        expect(take(null)).toBe(false)
+        expect(take({ sender: contents })).toBe(true)
+        // an unfocused window takes nothing, and keeps the press for when it is focused again
+        record({ type: 'mouseDown' })
+        focus.value = false
+        expect(take({ sender: contents })).toBe(false)
+        focus.value = true
+        expect(take({ sender: contents })).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('a mouse move is not a press', () => {
+      for (const type of ['mouseMove', 'mouseWheel', 'mouseEnter', 'mouseLeave']) main.evaluate(`allPress.record({ type: '${type}' })`)
+      main.evaluate('allPress.record(null)')
+      expect(all()).toBe(false)
+    })
+
+    it('the window’s input-event listener feeds both gates', () => {
+      const source = read('electron/main.cjs')
+      const head = "win.webContents.on('input-event', (_event, input) => {"
+      // one listener, and no other input-event listener anywhere in main
+      expect(source.split("'input-event'")).toHaveLength(2)
+      expect(source.split(head)).toHaveLength(2)
+      const start = source.indexOf(head)
+      const block = source.slice(start, source.indexOf('\n  })\n', start))
+      expect(block).toContain('relayPress.record(input)')
+      expect(block).toContain('allPress.record(input)')
+      expect(block.indexOf('relayPress.record(input)')).toBeLessThan(block.indexOf('allPress.record(input)'))
+    })
+  })
+
   it('agentInboxConnect answers a reused viewer (the window’s page with no file-link grant) { available: false } on every channel', async () => {
     const e = events()
     const shownBefore = shown.length
@@ -1237,7 +1315,7 @@ describe('electron/main.cjs wires the relay client (source)', () => {
     expect(take).toContain('win.webContents.isFocused()')
     expect(take).toContain('relayPress.take(')
     const create = main.slice(main.indexOf('function createWindow() {'), main.indexOf('\n}\n', main.indexOf('function createWindow() {')))
-    expect(create).toContain("win.webContents.on('input-event', (_event, input) => relayPress.record(input))")
+    expect(create).toContain("win.webContents.on('input-event', (_event, input) => {\n    relayPress.record(input)\n")
   })
 
   it('keeps the key in safeStorage under userData, starts only for the owned viewer, and stops before quitting', () => {

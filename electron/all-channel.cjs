@@ -4,16 +4,18 @@
 // checks every value, and sends the request through the connection's hub fetch only. The viewer never
 // names an address, a header or a raw path, and never sees the device secret.
 //
-// Release 1 reads Home, Plans and Find's history: 14 reads and the 19 writes their cards make. Each route
-// carries the first hub release that serves it as the viewer needs it (its floor); a hub below a route's
-// floor is `needs_update` for that route. Every route is on the hub's own REMOTE_ROUTES
-// (src/viewer-remote.ts), checked in test/all-channel-table.test.ts.
+// The table has 16 reads (Home, Plans, Find's history and chats, and the usage panel) and the 19 writes
+// their cards make. Each route carries the first hub release that serves it as the viewer needs it (its
+// floor); a hub below a route's floor is `needs_update` for that route. A query newer than its route
+// (`usage` on chats, `end_ms` on usage) has its own floor too, checked after the route's. Every route is on
+// the hub's own REMOTE_ROUTES (src/viewer-remote.ts), checked in test/all-channel-table.test.ts.
 //
 // Main checks a request in the design's order, each refusal with its own word: the route and its values
 // are in the table (`route`), the pairing is the owner's (`guest`), the connection is online (`refused`,
 // `offline`, or `checking` while the pairing is checked again), the hub's version is at or above the
-// route's floor (`needs_update`), and fewer than 6 reads or 4 writes are in flight (`busy`). The limits are
-// the All view's own, not electron/hub-shared.cjs's: a read has 4.5 s and a body of at most 8 MB.
+// route's floor and then each query's own floor (`needs_update`), and fewer than 6 reads or 4 writes are in
+// flight (`busy`). The limits are the All view's own, not electron/hub-shared.cjs's: GET /api/usage has 11 s,
+// every other read 4.5 s, and a body is at most 8 MB.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The channel).
 
 const { waitingHubFetch } = require('./attention-watch.cjs')

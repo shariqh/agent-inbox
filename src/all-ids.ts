@@ -34,6 +34,7 @@ const ROW_IDS = ['id']
 const ACTIVITY_IDS = ['session', 'parent_session', 'driven_launch']
 const SPAN_IDS = ['session']
 const MESSAGE_IDS = ['id', 'session']
+const CHAT_IDS = ['id', 'session']
 
 function stamp(record: object, fields: readonly string[], mac: string): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...record }
@@ -74,6 +75,10 @@ export function prefixSpan<T extends object>(hub8: string, span: T): Marked<T, s
 
 export function prefixMessage<T extends object>(hub8: string, message: T): Marked<T, string> {
   return stamp(message, MESSAGE_IDS, hub8) as Marked<T, string>
+}
+
+export function prefixChat<T extends object>(hub8: string, chat: T): Marked<T, string> {
+  return stamp(chat, CHAT_IDS, hub8) as Marked<T, string>
 }
 
 /** The laptop's record with `mac: 'this'`, on each of its rows too; no id changes. */

@@ -25,9 +25,11 @@ import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ActResult, AllChannel, AllMac, AllStatus } from './all-channel.js'
 import { createHubCache, recordsOf } from './all-cache.js'
+import type { HubCache } from './all-cache.js'
 import { HUB8, prefixMessage, splitId } from './all-ids.js'
 import { MERGES } from './all-merge.js'
 import type { AllRead, Half } from './all-merge.js'
+import { USAGE_FLOOR, meetsVersion } from './all-version.js'
 import { etagMatches } from './http-tags.js'
 
 const GATE_HEADER = 'x-agent-inbox-shared'
@@ -37,7 +39,12 @@ const QUERIES: Partial<Record<AllRead, readonly string[]>> = {
   '/api/boards/plans': ['ids'],
   '/api/boards/archived/plans': ['ids'],
   '/api/activity/history': ['since_ms', 'project'],
+  '/api/chats': ['all', 'usage'],
 }
+// the lists a hub answers with no ETag (chats, usage) are read by the fresh-copy rule, each waiting up to the
+// channel's own deadline for the route (electron/all-channel.cjs ALL_ROUTES `deadlineMs`; a test pins them)
+export const FRESH_WAIT_MS: Readonly<Record<string, number>> = { '/api/chats': 4_500, '/api/usage': 11_000 }
+const FRESH_MAX_AGE_MS = 15_000
 // the laptop route's own rule for `ids` (src/viewer.ts lingeringPlanIds)
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_IDS = 50
@@ -133,6 +140,26 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     return c.body(JSON.stringify(merged), 200, { 'Content-Type': 'application/json' })
   }
 
+  // what a hub is asked: a studio known to be below the floor of a query is not asked it, so its list is still read
+  // (the channel refuses the whole read for one query below its floor)
+  function queryFor(path: AllRead, mac: AllMac, query: Record<string, string>): Record<string, string> {
+    if (path === '/api/chats' && !meetsVersion(mac.version, USAGE_FLOOR)) {
+      const { usage: _usage, ...rest } = query
+      return rest
+    }
+    return query
+  }
+
+  async function hubHalf(held: HubCache, path: AllRead, route: string, mac: AllMac, query: Record<string, string>, names: readonly string[]): Promise<HubHalf> {
+    const asked = queryFor(path, mac, query)
+    const wait = FRESH_WAIT_MS[path]
+    if (wait === undefined) return { mac, ...(await held.half(mac.id, route, asked, MERGES[path].validate)) }
+    // one copy per query, but for `end_ms`: each copy keeps the end it was read with
+    const slot = search(asked, names.filter((name) => name !== 'end_ms')).slice(1)
+    const copy = await held.fresh(mac.id, route, asked, MERGES[path].validate, { slot, maxAgeMs: FRESH_MAX_AGE_MS, waitMs: wait })
+    return { mac, state: copy.state, body: copy.body, tag: null }
+  }
+
   async function read(c: Context, path: AllRead): Promise<Response> {
     const names = QUERIES[path] ?? []
     const query: Record<string, string> = {}
@@ -146,9 +173,7 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     if (names.includes('ids')) return plans(c, path, route, query, qs, macs)
     const local = await localHalf(`${path}${qs}`)
     if (!local.ok) return local.response
-    const hubs = cache === null ? [] : await Promise.all(macs.map(async (mac): Promise<HubHalf> => ({
-      mac, ...(await cache.half(mac.id, route, query, MERGES[path].validate)),
-    })))
+    const hubs = cache === null ? [] : await Promise.all(macs.map((mac) => hubHalf(cache, path, route, mac, query, names)))
     return answer(c, path, qs, local, hubs)
   }
 

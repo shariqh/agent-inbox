@@ -182,6 +182,47 @@ describe('merge each release-1 list (all-merge)', () => {
     expect(MERGES['/api/items'].validate({ needsYou: [{ project: 'garden', items: [{ ...question, id: undefined }] }], notes: [], done: [] })).toBe(false)
   })
 
+  describe('chats', () => {
+    const day = (n: number) => `2026-12-0${n}T10:00:00.000Z`
+    const chat = (id: string, lastActiveAt: string | null, over: Rec = {}) => ({ id, tool: 'claude', title: id, project: 'garden', cwd: '/Users/owner/garden', lastActiveAt, live: false, hidden: [], ...over })
+    const body = (chats: Rec[], over: Rec = {}) => ({
+      chats, counts: { total: chats.length, hidden: 0, claude: chats.length, copilot: 0, live: 0 }, truncated: false, retention: { claudeDays: 30 }, ...over,
+    })
+
+    it('lists both Macs\' chats newest first', () => {
+      const merged = MERGES['/api/chats'].merge([
+        { mac: 'this', body: body([chat('a', day(1)), chat('c', day(3)), chat('z', null)]) },
+        { mac: HUB, body: body([chat('b', day(2)), chat('d', day(4)), chat('y', null)]) },
+      ]) as Rec
+      expect(merged['chats'].map((entry: Rec) => [entry['id'], entry['mac']])).toEqual([
+        [`${HUB}_d`, HUB], ['c', 'this'], [`${HUB}_b`, HUB], ['a', 'this'], [`${HUB}_y`, HUB], ['z', 'this'],
+      ])
+    })
+
+    it('adds counts field by field, takes truncated from either Mac and claudeDays from This Mac', () => {
+      const merged = MERGES['/api/chats'].merge([
+        { mac: HUB, body: body([chat('b', day(2))], { counts: { total: 5, hidden: 2, claude: 3, copilot: 2, live: 1 }, truncated: true, retention: { claudeDays: 14 } }) },
+        { mac: 'this', body: body([chat('a', day(1))], { counts: { total: 7, hidden: 1, claude: 6, copilot: 1, live: 0 }, retention: { claudeDays: 30 } }) },
+      ]) as Rec
+      expect(merged['counts']).toEqual({ total: 12, hidden: 3, claude: 9, copilot: 3, live: 1 })
+      expect(merged['truncated']).toBe(true)
+      expect(merged['retention']).toEqual({ claudeDays: 30 })
+      const calm = MERGES['/api/chats'].merge([{ mac: 'this', body: body([]) }, { mac: HUB, body: body([]) }]) as Rec
+      expect(calm['truncated']).toBe(false)
+    })
+
+    it('refuses a chats body with a chat that has no id', () => {
+      const validate = MERGES['/api/chats'].validate
+      expect(validate(body([chat('a', day(1))]))).toBe(true)
+      expect(validate({ ...body([]), chats: [{ tool: 'claude' }] })).toBe(false)
+      expect(validate({ ...body([]), chats: [{ id: 'a' }] })).toBe(false)
+      expect(validate({ ...body([]), chats: [{ id: 'a', tool: 'claude', session: 7 }] })).toBe(false)
+      expect(validate({ ...body([]), counts: { total: 0, hidden: 0, claude: 0, copilot: 0 } })).toBe(false)
+      expect(validate({ ...body([]), truncated: 'no' })).toBe(false)
+      expect(validate({ ...body([]), retention: {} })).toBe(false)
+    })
+  })
+
   it('merges three halves', async () => {
     const laptopDb = freshDb()
     const hubDb = freshDb()
@@ -202,5 +243,15 @@ describe('merge each release-1 list (all-merge)', () => {
     const boards = MERGES['/api/boards'].merge(await three('/api/boards')) as Rec[]
     expect(boards.map((board) => board['mac'])).toEqual([HUB, OTHER, 'this'])
     expect(boards[1]!['id'].startsWith(`${OTHER}_`)).toBe(true)
+    const listed = (id: string, lastActiveAt: string, claude: number) => ({
+      chats: [{ id, tool: 'claude', lastActiveAt }], counts: { total: claude, hidden: 0, claude, copilot: 0, live: 0 }, truncated: false, retention: { claudeDays: 30 },
+    })
+    const chats = MERGES['/api/chats'].merge([
+      { mac: OTHER, body: listed('c', '2026-12-01T12:00:00.000Z', 3) },
+      { mac: HUB, body: listed('b', '2026-12-01T11:00:00.000Z', 2) },
+      { mac: 'this', body: listed('a', '2026-12-01T10:00:00.000Z', 1) },
+    ]) as Rec
+    expect(chats['chats'].map((entry: Rec) => entry['mac'])).toEqual([OTHER, HUB, 'this'])
+    expect(chats['counts']['claude']).toBe(6)
   })
 })

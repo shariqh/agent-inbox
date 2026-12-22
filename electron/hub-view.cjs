@@ -95,6 +95,14 @@ const DESK_CHANNELS = Object.freeze({
   // main to the hub view only, with nothing in it: the preload asks `preferences` again
   preferencesChanged: 'agent-inbox:desk-preferences-changed',
 })
+// All view, release 2: Open desk and a card's file from the laptop's own window while it shows All, apart from
+// DESK_CHANNELS so nothing the hub view sends reaches them (electron/desk-open.cjs and hub-files.cjs openFromAll)
+const ALL_DESK_CHANNELS = Object.freeze({
+  available: 'agent-inbox:all-desk-available',
+  open: 'agent-inbox:all-desk-open',
+  filesAvailable: 'agent-inbox:all-files-available',
+  openFile: 'agent-inbox:all-open-file',
+})
 const CONNECT_CHANNELS = Object.freeze({
   view: 'agent-inbox:connect-view',
   connect: 'agent-inbox:connect-connect',
@@ -1203,7 +1211,7 @@ function connectInput(args) {
  * connect-leave-project, for the owned local page only, pass one hub id and project names to `shared()` (main's join
  * watch), which checks the hub and writes the join; view() adds that page's joins to the stored hub.
  */
-function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {}, shared = () => null }) {
+function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen = () => null, hubUpdate = () => null, hubShared = () => null, hubFiles = () => null, signIn = () => null, openSettings = null, onForget = () => {}, shared = () => null, onDeskCommand = () => {} }) {
   function owned(channel, read, call) {
     ipcMain.handle(channel, async (event, ...args) => {
       const input = read(args)
@@ -1307,6 +1315,11 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       } catch {
         // a page that is going away asks again when it loads
       }
+      // the laptop's own page asks again too, whether Open desk is offered in All
+      try {
+        onDeskCommand()
+      } catch {
+      }
     }
     return result
   })
@@ -1405,6 +1418,32 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
       return { ok: false, reason: 'failed' }
     }
   })
+
+  // All view, release 2: the laptop's own page only; each handler runs the All window's checks itself, in order
+  // (the window, All on top, the owner's pairing, the form, a fresh press, the rate, the hub online)
+  function allHandle(channel, handler, call, refusal, failure, answer = (value) => value) {
+    ipcMain.handle(channel, async (event, ...args) => {
+      await settled()
+      let target = null
+      try {
+        target = isOwned(event) ? handler() : null
+      } catch {
+        target = null
+      }
+      if (target === null || target === undefined) return { ...refusal }
+      try {
+        return answer(await target[call](event, args))
+      } catch {
+        return { ...failure }
+      }
+    })
+  }
+  const UNREACHED = { ok: false, reason: 'unavailable' }
+  const FAILED = { ok: false, reason: 'failed' }
+  allHandle(ALL_DESK_CHANNELS.available, deskOpen, 'availableFromAll', { open: false }, { open: false }, (value) => ({ open: value?.open === true }))
+  allHandle(ALL_DESK_CHANNELS.open, deskOpen, 'openFromAll', UNREACHED, FAILED)
+  allHandle(ALL_DESK_CHANNELS.filesAvailable, hubFiles, 'availableFromAll', { files: false }, { files: false }, (value) => ({ files: value?.files === true }))
+  allHandle(ALL_DESK_CHANNELS.openFile, hubFiles, 'openFromAll', UNREACHED, FAILED)
 
   // the same sender rule; begin needs the press, open and cancel the wait this page began
   const signInFor = (event) => {
@@ -1505,6 +1544,7 @@ function registerHubIpc({ ipcMain, settled, isOwned, connect, hubView, deskOpen 
 }
 
 module.exports = {
+  ALL_DESK_CHANNELS,
   CONNECT_CHANNELS,
   DESK_CHANNELS,
   HUB_STRIP_HEIGHT,

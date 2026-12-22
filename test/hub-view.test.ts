@@ -21,7 +21,7 @@ import { cliExists, fakeTailscale } from './remote-entry-fixtures.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const {
-  CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allLandHash, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
+  ALL_DESK_CHANNELS, CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allLandHash, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
   openSettings, partitionFor, registerHubIpc, sendHeaders, trustedDeskSender, watchOnline, windowTitle,
 } = hubViewModule
 const { createRemoteConnect } = remoteConnect
@@ -2253,7 +2253,7 @@ function realConnect(confirmDeskCommand?: (command: string) => boolean) {
   })
 }
 
-function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown; onForget?: (id: string) => void; shared?: unknown } = {}) {
+function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | null; owned?: boolean; hubView?: unknown; deskOpen?: unknown; hubUpdate?: unknown; hubShared?: unknown; hubFiles?: unknown; signIn?: unknown; openSettings?: unknown; onForget?: (id: string) => void; shared?: unknown; onDeskCommand?: () => void } = {}) {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
   // Settings slice 2: the one synchronous channel (ipcMain.on), the view preferences the hub view's preload seeds
   const syncHandlers = new Map<string, (event: { returnValue?: unknown }, ...args: unknown[]) => void>()
@@ -2296,6 +2296,7 @@ function ipcWorld(options: { connect?: ReturnType<typeof createRemoteConnect> | 
     ...(options.openSettings === undefined ? {} : { openSettings: options.openSettings as never }),
     ...(options.onForget === undefined ? {} : { onForget: options.onForget }),
     ...(options.shared === undefined ? {} : { shared: () => options.shared as never }),
+    ...(options.onDeskCommand === undefined ? {} : { onDeskCommand: options.onDeskCommand }),
   })
   const local = { sender: owner, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
   const hubEvent = { sender: hubContents, senderFrame: { url: `${ORIGIN}/`, parent: null } }
@@ -2324,6 +2325,7 @@ describe('registerHubIpc', () => {
       DESK_CHANNELS.signInBegin, DESK_CHANNELS.signInOpen, DESK_CHANNELS.signInCancel,
       DESK_CHANNELS.openSettings, DESK_CHANNELS.preferences, CONNECT_CHANNELS.viewPreferences,
       CONNECT_CHANNELS.joinProject, CONNECT_CHANNELS.leaveProject,
+      ALL_DESK_CHANNELS.available, ALL_DESK_CHANNELS.open, ALL_DESK_CHANNELS.filesAvailable, ALL_DESK_CHANNELS.openFile,
     ].sort())
     // Task 4.2: the friend's join choice and leave, added deliberately
     expect([CONNECT_CHANNELS.joinProject, CONNECT_CHANNELS.leaveProject]).toEqual(['agent-inbox:connect-join-project', 'agent-inbox:connect-leave-project'])
@@ -2395,6 +2397,115 @@ describe('registerHubIpc', () => {
     stored = { id: '0123abcd', machine: 'studio', deskCommand: 'ssh -t studio {attach}', shown: true, guest: false }
     expect(await all()).toEqual([{ open: true }, { ok: true }, { files: true }, { ok: true }, { ok: true, phase: 'idle' }, { ok: true }])
     expect(seen).toEqual(['desk available', 'desk open', 'files available', 'files open', 'update state', 'update start'])
+  })
+
+  // All view, release 2: Open desk and a card's file from the laptop's own window, on channels of their own
+  describe('the All window\u2019s channels', () => {
+    /** A handler that records what reaches it and answers as told. */
+    function recordingAll(answers: { available?: unknown; open?: unknown; throws?: boolean } = {}) {
+      const seen: unknown[][] = []
+      const answer = (name: string, fallback: unknown) => async (event: unknown, args: unknown) => {
+        seen.push([name, event, args])
+        if (answers.throws) throw new Error('broken')
+        return fallback
+      }
+      return {
+        seen,
+        desk: { availableFromAll: answer('desk available', answers.available ?? { open: true }), openFromAll: answer('desk open', answers.open ?? { ok: true }), available: answer('hub desk available', { open: true }), open: answer('hub desk open', { ok: true }) },
+        files: { availableFromAll: answer('files available', answers.available ?? { files: true }), openFromAll: answer('files open', answers.open ?? { ok: true }), available: answer('hub files available', { files: true }), open: answer('hub files open', { ok: true }) },
+      }
+    }
+    const file = { kind: 'item', id: 'ab12cd34_0f1e2d3c', path: '/Users/owner/garden/watering-plan.md' }
+
+    it('registers the All channels apart from the hub view\u2019s', () => {
+      expect(ALL_DESK_CHANNELS).toEqual({
+        available: 'agent-inbox:all-desk-available',
+        open: 'agent-inbox:all-desk-open',
+        filesAvailable: 'agent-inbox:all-files-available',
+        openFile: 'agent-inbox:all-open-file',
+      })
+      const desk = new Set<string>(Object.values(DESK_CHANNELS))
+      const connect = new Set<string>(Object.values(CONNECT_CHANNELS))
+      for (const channel of Object.values(ALL_DESK_CHANNELS)) expect(desk.has(channel) || connect.has(channel), channel).toBe(false)
+      const w = ipcWorld()
+      for (const channel of Object.values(ALL_DESK_CHANNELS)) expect(w.handlers.has(channel), channel).toBe(true)
+    })
+
+    it('the owned page reaches the handlers with the event and its arguments as given', async () => {
+      const r = recordingAll()
+      const w = ipcWorld({ connect: {} as never, deskOpen: r.desk, hubFiles: r.files })
+      expect(await w.call(ALL_DESK_CHANNELS.available, w.local)).toEqual({ open: true })
+      expect(await w.call(ALL_DESK_CHANNELS.open, w.local, { session: 'ab12cd34_s1' })).toEqual({ ok: true })
+      expect(await w.call(ALL_DESK_CHANNELS.filesAvailable, w.local)).toEqual({ files: true })
+      expect(await w.call(ALL_DESK_CHANNELS.openFile, w.local, file)).toEqual({ ok: true })
+      expect(r.seen).toEqual([
+        ['desk available', w.local, []], ['desk open', w.local, [{ session: 'ab12cd34_s1' }]],
+        ['files available', w.local, []], ['files open', w.local, [file]],
+      ])
+      // an availability answer is rebuilt: only true is yes
+      const loose = recordingAll({ available: { open: 'yes', files: 1, extra: true } })
+      const lw = ipcWorld({ connect: {} as never, deskOpen: loose.desk, hubFiles: loose.files })
+      expect([await lw.call(ALL_DESK_CHANNELS.available, lw.local), await lw.call(ALL_DESK_CHANNELS.filesAvailable, lw.local)]).toEqual([{ open: false }, { files: false }])
+    })
+
+    it('with no handler, or one that throws, answers no, unavailable or failed', async () => {
+      const bare = ipcWorld({ connect: {} as never })
+      expect(await bare.call(ALL_DESK_CHANNELS.available, bare.local)).toEqual({ open: false })
+      expect(await bare.call(ALL_DESK_CHANNELS.open, bare.local, { session: 'ab12cd34_s1' })).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await bare.call(ALL_DESK_CHANNELS.filesAvailable, bare.local)).toEqual({ files: false })
+      expect(await bare.call(ALL_DESK_CHANNELS.openFile, bare.local, file)).toEqual({ ok: false, reason: 'unavailable' })
+      const r = recordingAll({ throws: true })
+      const w = ipcWorld({ connect: {} as never, deskOpen: r.desk, hubFiles: r.files })
+      expect(await w.call(ALL_DESK_CHANNELS.available, w.local)).toEqual({ open: false })
+      expect(await w.call(ALL_DESK_CHANNELS.open, w.local, { session: 'ab12cd34_s1' })).toEqual({ ok: false, reason: 'failed' })
+      expect(await w.call(ALL_DESK_CHANNELS.filesAvailable, w.local)).toEqual({ files: false })
+      expect(await w.call(ALL_DESK_CHANNELS.openFile, w.local, file)).toEqual({ ok: false, reason: 'failed' })
+    })
+
+    it('the hub view\u2019s page gets nothing on the All channels', async () => {
+      const r = recordingAll()
+      const w = ipcWorld({ connect: {} as never, deskOpen: r.desk, hubFiles: r.files })
+      const stranger = { sender: { id: 99 }, senderFrame: { url: 'http://127.0.0.1:4319/', parent: null } }
+      for (const event of [w.hubEvent, w.offlineEvent, stranger]) {
+        expect(await w.call(ALL_DESK_CHANNELS.available, event)).toEqual({ open: false })
+        expect(await w.call(ALL_DESK_CHANNELS.open, event, { session: 'ab12cd34_s1' })).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await w.call(ALL_DESK_CHANNELS.filesAvailable, event)).toEqual({ files: false })
+        expect(await w.call(ALL_DESK_CHANNELS.openFile, event, file)).toEqual({ ok: false, reason: 'unavailable' })
+      }
+      expect(r.seen).toEqual([])
+    })
+
+    it('the laptop\u2019s window still gets nothing on the hub view\u2019s channels', async () => {
+      const r = recordingAll()
+      const w = ipcWorld({ connect: { storedHub: async () => ({ id: 'ab12cd34', guest: false }) } as never, deskOpen: r.desk, hubFiles: r.files })
+      expect(await w.call(DESK_CHANNELS.available, w.local)).toEqual({ open: false })
+      expect(await w.call(DESK_CHANNELS.open, w.local, { session: 'ab12cd34_s1' })).toEqual({ ok: false, reason: 'unavailable' })
+      expect(await w.call(DESK_CHANNELS.filesAvailable, w.local)).toEqual({ files: false })
+      expect(await w.call(DESK_CHANNELS.openFile, w.local, file)).toEqual({ ok: false, reason: 'unavailable' })
+      expect(r.seen).toEqual([])
+    })
+
+    it('a saved desk command tells the owned page', async () => {
+      const told: unknown[] = []
+      const w = ipcWorld({ connect: realConnect(() => true), onDeskCommand: () => { told.push(1) } })
+      const connected = await w.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
+      // a refused save tells nobody
+      expect(await w.call(CONNECT_CHANNELS.deskCommand, w.local, { id: connected.id, command: 'x' })).toEqual({ ok: false, reason: 'bad_command' })
+      expect(await w.call(CONNECT_CHANNELS.deskCommand, w.hubEvent, { id: connected.id, command: 'x {desk}' })).toEqual(UNAVAILABLE)
+      expect(told).toEqual([])
+      expect(await w.call(CONNECT_CHANNELS.deskCommand, w.local, { id: connected.id, command: 'x {desk}' })).toEqual({ ok: true })
+      expect(told).toEqual([1])
+      // a cancelled save neither
+      const cancelled: unknown[] = []
+      const c = ipcWorld({ connect: realConnect(() => false), onDeskCommand: () => { cancelled.push(1) } })
+      const other = await c.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
+      expect(await c.call(CONNECT_CHANNELS.deskCommand, c.local, { id: other.id, command: 'x {desk}' })).toEqual({ ok: false, reason: 'cancelled' })
+      expect(cancelled).toEqual([])
+      // a listener that throws changes nothing
+      const t = ipcWorld({ connect: realConnect(() => true), onDeskCommand: () => { throw new Error('gone') } })
+      const third = await t.connect!.connect({ address: HOST, code: '7K3QX-9M2PD' }) as { id: string }
+      expect(await t.call(CONNECT_CHANNELS.deskCommand, t.local, { id: third.id, command: 'x {desk}' })).toEqual({ ok: true })
+    })
   })
 
   // Settings slice 2, decision 4

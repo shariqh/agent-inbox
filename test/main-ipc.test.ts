@@ -144,6 +144,11 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // Settings slice 2: this Mac's six view preferences, set by the owned local page and read by the hub's own page
   'agent-inbox:connect-view-preferences': { allows: 'local page only', args: [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }] },
   'agent-inbox:desk-preferences': { allows: 'hub view', args: [] },
+  // All view, release 2: Open desk and a card's file from the laptop's own window while it shows All, on channels of their own
+  'agent-inbox:all-desk-available': { allows: 'local page only', args: [] },
+  'agent-inbox:all-desk-open': { allows: 'local page only', args: [{ session: `${ID}_session-1` }] },
+  'agent-inbox:all-files-available': { allows: 'local page only', args: [] },
+  'agent-inbox:all-open-file': { allows: 'local page only', args: [{ kind: 'item', id: `${ID}_item-1`, path: '/Users/owner/garden/watering-plan.md' }] },
   // remote access through a relay (electron/relay-client.cjs): this Mac's own Settings only
   'agent-inbox:relay-view': { allows: 'local page only', args: [] },
   'agent-inbox:relay-turn-on': { allows: 'local page only', args: ['https://relay.example.com'] },
@@ -256,7 +261,7 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
         forget: async () => { main.calls.push('remoteConnect.forget'); return { ok: true } },
         connection: () => ({ mode: 'hub', id: ID, label: 'studio', state: 'online', reason: null, version: '2.12.0' }),
         // #617 PR 4b: Open desk reads the stored hub and its base; it never gets as far as a fetch here
-        storedHub: async () => ({ id: ID, machine: 'studio', deskCommand: 'ssh -t studio {attach}' }),
+        storedHub: async () => ({ id: ID, machine: 'studio', deskCommand: 'ssh -t studio {attach}', guest: false }),
         hubBase: (id: unknown) => (id === ID ? `${HUB_ORIGIN}/` : null),
         hubFetch: () => async () => { main.calls.push('remoteConnect.hubFetch'); return new Response('[]') },
       },
@@ -454,6 +459,45 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
       for (const type of ['mouseMove', 'mouseWheel', 'mouseEnter', 'mouseLeave']) main.evaluate(`allPress.record({ type: '${type}' })`)
       main.evaluate('allPress.record(null)')
       expect(all()).toBe(false)
+    })
+
+    it('the All channels reach the handlers with the window’s mode and press', async () => {
+      const harness = (globalThis as unknown as Record<string, { hub: { mode: () => string } }>).__mainIpcHarness!
+      const mode = harness.hub.mode
+      const e = events()
+      const desk = main.handlers.get('agent-inbox:all-desk-open')!
+      const file = main.handlers.get('agent-inbox:all-open-file')!
+      const deskAsk = [{ session: `${ID}_session-1` }]
+      const fileAsk = [{ kind: 'item', id: `${ID}_item-1`, path: '/Users/owner/garden/watering-plan.md' }]
+      main.calls.length = 0
+      try {
+        // This Mac on top: refused before any press is spent or the hub is asked
+        harness.hub.mode = () => 'this'
+        main.evaluate(`allPress.record({ type: 'mouseDown' })`)
+        expect(await desk(e.local, ...deskAsk)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await file(e.local, ...fileAsk)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await main.handlers.get('agent-inbox:all-desk-available')!(e.local)).toEqual({ open: false })
+        expect(await main.handlers.get('agent-inbox:all-files-available')!(e.local)).toEqual({ files: false })
+        expect(main.calls).toEqual([])
+        // All on top: the press is the window's, the hub is the harness's (online, with a saved command)
+        harness.hub.mode = () => 'all'
+        expect(await main.handlers.get('agent-inbox:all-desk-available')!(e.local)).toEqual({ open: true })
+        expect(await main.handlers.get('agent-inbox:all-files-available')!(e.local)).toEqual({ files: true })
+        // the press recorded above, still fresh, opens one desk: the harness hub's activity is an empty list
+        expect(await desk(e.local, ...deskAsk)).toEqual({ ok: false, reason: 'not_found' })
+        expect(main.calls).toEqual(['remoteConnect.hubFetch'])
+        expect(await desk(e.local, ...deskAsk)).toEqual({ ok: false, reason: 'no_gesture' })
+        // a file: one more press, and the harness's fetch answers without the remote entry's marker
+        main.evaluate(`allPress.record({ type: 'keyDown' })`)
+        expect(await file(e.local, ...fileAsk)).toEqual({ ok: false, reason: 'unreachable' })
+        expect(main.calls).toEqual(['remoteConnect.hubFetch', 'remoteConnect.hubFetch'])
+        // the hub view's page, in All with a press waiting, is still nobody here
+        main.evaluate(`allPress.record({ type: 'keyDown' })`)
+        expect(await desk(e.hub, ...deskAsk)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await main.evaluate('allPressFrom({ sender: linkWindow.webContents })')).toBe(true)
+      } finally {
+        harness.hub.mode = mode
+      }
     })
 
     it('the window’s input-event listener feeds both gates', () => {

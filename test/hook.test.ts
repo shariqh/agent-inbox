@@ -89,6 +89,7 @@ function q(over: Partial<Item> = {}): Item {
     head_repo: null,
     repo_root: null,
     relay_conn: null,
+    relay_project: null,
     created_at: new Date(NOW - 60_000).toISOString(),
     updated_at: new Date(NOW - 60_000).toISOString(),
     resolved_at: null,

@@ -1,5 +1,5 @@
-// The relay's store side: the `@relay` reserved project, the `relay_conn` column on items, and the
-// three operations a relay connection may run (src/relay-ops.ts), each limited to that connection's
+// The relay's store side: the `@relay` reserved project, the `relay_conn` and `relay_project` columns on
+// items, and the three operations a relay connection may run (src/relay-ops.ts), each limited to that connection's
 // own items. Real SQLite throughout; the MCP tools are driven in process.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
@@ -75,6 +75,33 @@ describe('the relay_conn column', () => {
   })
 })
 
+describe('the relay_project column', () => {
+  it('is added to a hub made before it, and is null on every item written without it', () => {
+    const old = join(dir, 'old.db')
+    const raw = new Database(old)
+    // the items table as a hub made it once relay_conn was there, before the project label
+    raw.exec(`CREATE TABLE items (id TEXT PRIMARY KEY, project TEXT NOT NULL, stream TEXT NOT NULL DEFAULT '',
+      agent TEXT NOT NULL DEFAULT 'unknown', kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+      next_step TEXT NOT NULL DEFAULT '', action_owner TEXT, impact TEXT NOT NULL DEFAULT '', next_after TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open', annotation TEXT, annotated_at TEXT, annotation_seen_at TEXT, annotation_seen_by TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT, reply_kind TEXT, response_revision INTEGER NOT NULL DEFAULT 0, snoozed_until TEXT,
+      outcome TEXT NOT NULL DEFAULT '', outcome_at TEXT, resolved_at TEXT, relay_conn TEXT)`)
+    raw.prepare(`INSERT INTO items (id, project, agent, kind, title, created_at, relay_conn)
+      VALUES ('x', '@relay', 'relay', 'question', 'Water the beds?', '2026-01-01T00:00:00.000Z', ?)`).run(CONN_A)
+    raw.close()
+    const migrated = openDb(old)
+    try {
+      const columns = migrated.prepare(`SELECT name FROM pragma_table_info('items')`).pluck().all()
+      expect(columns).toContain('relay_project')
+      expect(getItem(migrated, 'x')).toMatchObject({ project: '@relay', relay_conn: CONN_A, relay_project: null })
+      const id = insertItem(migrated, { project: 'garden', stream: '', agent: 'claude-code', kind: 'question', title: 'Ship it?' })
+      expect(getItem(migrated, id)?.relay_project).toBeNull()
+    } finally {
+      migrated.close()
+    }
+  })
+})
+
 describe('ask', () => {
   it('files a question in @relay, agent relay, carrying the connection', () => {
     const id = ask(CONN_A, { title: 'Pick a name', detail: 'Two are left.', options: [{ label: 'Ada' }, { label: 'Grace', detail: 'Shorter.' }], context: 'Long background.' })
@@ -119,7 +146,7 @@ describe('ask', () => {
     ['an option label of 61 characters', { title: 't', options: [{ label: 'x'.repeat(61) }, { label: 'b' }] }],
     ['an option detail of 201 characters', { title: 't', options: [{ label: 'a', detail: 'x'.repeat(201) }, { label: 'b' }] }],
     ['an option with another key', { title: 't', options: [{ label: 'a', recommended: true }, { label: 'b' }] }],
-    ['another key', { title: 't', project: 'agent-inbox' }],
+    ['another key', { title: 't', stream: 'garden' }],
     ['a number for a title', { title: 7 }],
     ['an array', [{ title: 't' }]],
     ['nothing', null],
@@ -149,6 +176,101 @@ describe('ask', () => {
     expect(ops.call('c_short', 'ask', { title: 't' })).toEqual({ ok: false, error: 'bad_connection' })
     expect(ops.call(CONN_A, 'flag', { title: 't' })).toEqual({ ok: false, error: 'unknown_tool' })
     expect(ops.call(CONN_A, 'answer', { id: 'x', text: 'y' })).toEqual({ ok: false, error: 'unknown_tool' })
+  })
+})
+
+describe('ask with a project label', () => {
+  const stored = (id: string) => db.prepare(`SELECT project, relay_project, stream, agent, title, relay_conn FROM items WHERE id = ?`).get(id)
+  const count = () => db.prepare(`SELECT COUNT(*) FROM items`).pluck().get()
+
+  it('ask files a garden question under @relay with its label', () => {
+    const out = ops.call(CONN_A, 'ask', { title: 'Water the beds?', project: 'garden' }, { label: 'Claude' })
+    expect(out).toMatchObject({ ok: true })
+    const id = (out as { data: { id: string } }).data.id
+    expect(stored(id)).toEqual({ project: '@relay', relay_project: 'garden', stream: 'Claude', agent: 'relay', title: 'Water the beds?', relay_conn: CONN_A })
+    expect(getItem(db, id)).toMatchObject({ project: '@relay', relay_project: 'garden', kind: 'question', status: 'open' })
+  })
+
+  it('without a project stores no label, and everything else as before', () => {
+    const id = ask(CONN_A, { title: 'Pick a name', detail: 'Two are left.', options: [{ label: 'Ada' }, { label: 'Grace' }] })
+    expect(stored(id)).toEqual({ project: '@relay', relay_project: null, stream: '', agent: 'relay', title: 'Pick a name', relay_conn: CONN_A })
+    expect(getItem(db, id)).toMatchObject({ detail: 'Two are left.', action_owner: 'decision', options: [{ label: 'Ada' }, { label: 'Grace' }] })
+  })
+
+  it.each([
+    ['empty', ''],
+    ['all spaces', '   '],
+  ])('takes a blank project (%s) as no label', (_name, project) => {
+    const id = ask(CONN_A, { title: 'Water the beds?', project })
+    expect(stored(id)).toMatchObject({ project: '@relay', relay_project: null, title: 'Water the beds?' })
+  })
+
+  it('cleans the label to NFC and trims it', () => {
+    // a decomposed é: a letter only once composed
+    const id = ask(CONN_A, { title: 'Which oven?', project: '  kitche\u0301n  ' })
+    expect(stored(id)).toMatchObject({ relay_project: 'kitch\u00e9n' })
+  })
+
+  it.each([
+    ['garden', 'garden: Water the beds?', 'Water the beds?'],
+    ['kitchen', 'KITCHEN \u2014 Which oven?', 'Which oven?'],
+    ['orchard', 'orchards need pruning?', 'orchards need pruning?'],
+    ['garden', 'garden:', 'garden:'],
+    ['garden', 'Garden | Water the beds?', 'Water the beds?'],
+    ['garden', 'garden - Water the beds?', 'Water the beds?'],
+    ['garden', 'garden- Water the beds?', 'Water the beds?'],
+    // a hyphen inside a word is not a separator
+    ['garden', 'garden-party: Which day?', 'garden-party: Which day?'],
+    ['garden', 'garden \u2013 Water the beds?', 'Water the beds?'],
+    ['garden', 'garden Water the beds?', 'garden Water the beds?'],
+    ['garden++', 'garden++: Which bed?', 'Which bed?'],
+    // a decomposed title matches the composed label
+    ['kitch\u00e9n', 'kitche\u0301n: Which oven?', 'Which oven?'],
+  ])('names the project once: label %s, title %j is stored as %j', (project, title, expected) => {
+    const id = ask(CONN_A, { title, project })
+    expect(stored(id)).toMatchObject({ relay_project: project, title: expected })
+  })
+
+  it('leaves the title as sent when no label is given', () => {
+    const id = ask(CONN_A, { title: 'garden: Water the beds?' })
+    expect(stored(id)).toMatchObject({ relay_project: null, title: 'garden: Water the beds?' })
+  })
+
+  it.each([
+    ['a leading @', '@garden'],
+    ['a slash', 'a/b'],
+    ['41 characters', 'g'.repeat(41)],
+    ['a right-to-left override', '\u202egarden'],
+    ['a zero-width space', 'a\u200bb'],
+    ['a control character', 'gar\u0007den'],
+    ['a line break', 'gar\nden'],
+    ['a leading dot', '.garden'],
+    ['a middle dot separator', 'garden \u00b7 Duet'],
+    ['a number', 5],
+    ['an object', { name: 'garden' }],
+    ['null', null],
+  ])('refuses a project with %s, and writes nothing', (_name, project) => {
+    expect(ops.call(CONN_A, 'ask', { title: 'Water the beds?', project })).toEqual({ ok: false, error: 'bad_request' })
+    expect(count()).toBe(0)
+  })
+
+  it.each(['R&D', 'garden++', "orchard's (beta) #2", 'garden.v2', 'g'.repeat(40), 'k\u00fcche', '2026 plan'])('takes the project %j', (project) => {
+    const id = ask(CONN_A, { title: 'Ready?', project })
+    expect(stored(id)).toMatchObject({ project: '@relay', relay_project: project })
+  })
+
+  it('pending returns the stored title and the project for a labelled question, and no project key for one without', () => {
+    const labelled = ask(CONN_A, { title: 'garden: Water the beds?', project: 'garden' })
+    const plain = ask(CONN_A, { title: 'Pick a name' })
+    replyItem(db, labelled, 'Tonight')
+    replyItem(db, plain, 'Ada')
+    const out = ops.call(CONN_A, 'pending', {})
+    if (!out.ok) throw new Error(out.error)
+    const answers = (out.data as { answers: Array<Record<string, unknown>> }).answers
+    expect(answers.find((a) => a.id === labelled)).toEqual({
+      id: labelled, title: 'Water the beds?', answer: 'Tonight', answered_at: expect.any(String), project: 'garden',
+    })
+    expect(answers.find((a) => a.id === plain)).toEqual({ id: plain, title: 'Pick a name', answer: 'Ada', answered_at: expect.any(String) })
   })
 })
 
@@ -317,6 +439,19 @@ describe('every other session’s tools refuse relay items', () => {
     expect(await refused('pending', { project: '@relay' })).toMatch(/reserved/)
     expect(await refused('register', { project: '@relay' })).toMatch(/reserved/)
     expect(getItem(db, id)).toMatchObject({ status: 'open', reply: 'Yes', reply_source: 'inbox', reply_seen_at: null })
+  })
+
+  it('a labelled question stays out of agents\u2019 reach: no project named like its label reads it, and answer and resolve refuse it', async () => {
+    await connect()
+    const id = ask(CONN_A, { title: 'Water the beds?', project: 'garden' })
+    expect(listPending(db, 'garden')).toEqual([])
+    expect(listPending(db, '@relay')).toEqual([])
+    replyItem(db, id, 'Tonight')
+    expect(await refused('answer', { id, text: 'No' })).toMatch(/reserved|relay/)
+    expect(await refused('resolve', { id, outcome: 'Done.' })).toMatch(/reserved|relay/)
+    const read = await client!.callTool({ name: 'pending', arguments: { project: 'garden' } })
+    expect(JSON.stringify(read)).not.toContain(id)
+    expect(getItem(db, id)).toMatchObject({ status: 'open', reply: 'Tonight', reply_seen_at: null })
   })
 
   it('answer refuses an item carrying a relay connection even outside @relay', async () => {

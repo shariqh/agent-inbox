@@ -43,7 +43,7 @@ describe('the Find stylesheet block', () => {
     expect(Number(block.match(/--find-project-mac:\s*(\d+)px/)?.[1])).toBeGreaterThanOrEqual(2 * 92)
     // the name gives way before the chip, and the chip never shrinks
     expect(block).toMatch(/\.find-project-name\s*\{[^}]*min-width:\s*0[^}]*text-overflow:\s*ellipsis/)
-    expect(css).toMatch(/(?:^|\n)\.mac-chip \{[^}]*flex:\s*none/)
+    expect(css).toMatch(/(?:^|\n)\.mac-chip(?:, \.project-label-chip)? \{[^}]*flex:\s*none/)
   })
 
   it('stacks the row under a container query at 620px, with no @media and no order', () => {

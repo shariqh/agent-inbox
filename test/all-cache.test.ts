@@ -662,4 +662,16 @@ describe('the fresh-copy rule (lists with no ETag)', () => {
     expect((await r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)).body).toEqual(reply(1))
     expect(r.reads).toHaveLength(1)
   })
+
+  it('is not read again by a dirty() that lands while its read is running', async () => {
+    const r = rig()
+    const pending = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    await flush()
+    expect(r.reads).toHaveLength(1)
+    r.cache.dirty(HUB)
+    r.reads[0]!.answer(r.ok(reply(1)))
+    expect((await pending).body).toEqual(reply(1))
+    await flush()
+    expect(r.reads).toHaveLength(1)
+  })
 })

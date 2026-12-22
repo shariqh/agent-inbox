@@ -309,10 +309,10 @@ describe('GET /api/all/chats', () => {
   })
   const viewerWith = (db: ReturnType<typeof freshDb>, chats: ChatEntry[], over: { claudeDays?: number } = {}) =>
     viewerOf(db, { chatIndex: fakeChatIndex(chats, over), chatUsage: counter() })
-  function chatsApp(opts: { mac?: Partial<AllMac>; now?: () => number; hub?: Hono; hubChats?: ChatEntry[] } = {}) {
+  function chatsApp(opts: { mac?: Partial<AllMac>; now?: () => number; hub?: Hono; hubChats?: ChatEntry[]; laptopCounter?: ChatUsageCounter } = {}) {
     const { laptopDb, hubDb } = macs()
     const hub = opts.hub ?? viewerWith(hubDb, opts.hubChats ?? [chat(2, 30), chat(4, 10)], { claudeDays: 14 })
-    return { ...allApp(laptopDb, hubDb, { hub, mac: opts.mac, now: opts.now, laptop: { chatIndex: fakeChatIndex([chat(1, 40), chat(3, 20)]), chatUsage: counter() } }), laptopDb, hubDb }
+    return { ...allApp(laptopDb, hubDb, { hub, mac: opts.mac, now: opts.now, laptop: { chatIndex: fakeChatIndex([chat(1, 40), chat(3, 20)]), chatUsage: opts.laptopCounter ?? counter() } }), laptopDb, hubDb }
   }
   const chatReads = (channel: { reads: string[] }) => channel.reads.filter((route) => route === 'GET /api/chats').length
 
@@ -409,6 +409,20 @@ describe('GET /api/all/chats', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('asks studio while the laptop is still answering, so the waits do not add up', async () => {
+    let freeLaptop = () => {}
+    const slow = new Promise<void>((resolve) => { freeLaptop = resolve })
+    const laptopCounter: ChatUsageCounter = { ...counter(), pass: async () => { await slow; return { files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true } } }
+    const { app, channel } = chatsApp({ laptopCounter })
+    let answered = false
+    const pending = gated(app, '/api/all/chats?all=1&usage=1').then((response) => { answered = true; return response })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(answered).toBe(false)
+    expect(chatReads(channel)).toBe(1)
+    freeLaptop()
+    expect((await (await pending).json())['chats']).toHaveLength(4)
   })
 
   it('pins each fresh wait to the channel\'s deadline', () => {

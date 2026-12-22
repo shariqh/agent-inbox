@@ -171,10 +171,12 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     const route = `GET ${path}`
     const macs = status().macs
     if (names.includes('ids')) return plans(c, path, route, query, qs, macs)
+    // the hubs are asked while the laptop answers, so a slow laptop does not add its time to a hub's wait
+    const asking = cache === null ? null : Promise.all(macs.map((mac) => hubHalf(cache, path, route, mac, query, names)))
+    asking?.catch(() => undefined)
     const local = await localHalf(`${path}${qs}`)
     if (!local.ok) return local.response
-    const hubs = cache === null ? [] : await Promise.all(macs.map((mac) => hubHalf(cache, path, route, mac, query, names)))
-    return answer(c, path, qs, local, hubs)
+    return answer(c, path, qs, local, asking === null ? [] : await asking)
   }
 
   async function plans(c: Context, path: AllRead, route: string, query: Record<string, string>, qs: string, macs: AllMac[]): Promise<Response> {

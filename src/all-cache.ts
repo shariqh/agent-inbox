@@ -364,7 +364,8 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
 
   function dirty(mac: string): void {
     const memo = memoOf(mac)
-    for (const key of memo.jobs.keys()) memo.due.add(key)
+    // a fresh copy is read again on its own age, so a write never queues one more read of it
+    for (const key of memo.jobs.keys()) if (!key.startsWith('fresh\n')) memo.due.add(key)
   }
 
   return { fresh, half, plans, dirty }

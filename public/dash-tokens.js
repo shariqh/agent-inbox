@@ -5,6 +5,7 @@
 // Copilot writes a chat's tokens only when it ends (each resume leg's end), so its part sits at that moment: a lane and
 // the totals count it, and a block never does (a block's tooltip says Copilot's tokens are counted per chat).
 import { formatTokens, inOutText } from './usage.js'
+import { displayProject } from './project-label.js'
 
 export const RANGE_KEYS = new Map([[86_400_000, '24h'], [604_800_000, '7d'], [2_592_000_000, '30d']])
 export const TOOL_LABELS = { 'claude-code': 'Claude Code', copilot: 'Copilot', opencode: 'OpenCode', other: 'Other' }
@@ -367,7 +368,7 @@ const lagSuffix = (tools, figures) => {
  * (figuresFor), which say what a tool without tokens is waiting for.
  */
 export function laneSentence({ project, workMs, chats, tools, figure, figures }) {
-  const head = `${project}: ${formatDuration(workMs)} of agent time over ${plural(chats, 'chat')}`
+  const head = `${displayProject(project)}: ${formatDuration(workMs)} of agent time over ${plural(chats, 'chat')}`
   if (!showsTokens(figure)) return head
   const counted = figures ? [...figures.keys()] : COUNTED_TOOLS.filter((tool) => hasTime(tools, tool))
   if (!counted.length) return head

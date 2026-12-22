@@ -104,6 +104,15 @@ function refreshNotificationTarget(boards, target) {
   return { ...target, boardRevision: board.revision }
 }
 
+// public/project-label.js's two rules, for this CommonJS file: a connector's questions are filed under
+// the key `@relay` and read "Duet", with their own project label in front when they name one
+const RELAY_KEY = '@relay'
+const RELAY_NAME = 'Duet'
+const displayProject = (project) => (project === RELAY_KEY ? RELAY_NAME : project)
+const targetProject = (target) => (target.project === RELAY_KEY && target.relay_project
+  ? `${target.relay_project} · ${RELAY_NAME}`
+  : displayProject(target.project))
+
 // The native notification for one attention entry. A row is keyed by its
 // revision so an edited ask is announced again with buttons pinned to the edit.
 // Moving a row does not change its revision (#158), so a reorder announces
@@ -113,7 +122,10 @@ function attentionNotification(entry) {
     return {
       id: `q:${entry.item.id}`,
       itemId: entry.item.id,
-      text: entry.item.title,
+      // a connector question's title no longer starts with its project (name-once), so the label goes back in front
+      text: entry.item.project === RELAY_KEY && entry.item.relay_project
+        ? `${targetProject(entry.item)} · ${entry.item.title}`
+        : entry.item.title,
       item: entry.item,
       target: { source: 'item', id: entry.item.id },
     }
@@ -186,6 +198,7 @@ function responseTargets(grouped, boards, reader) {
         focusId: item.id,
         session: item.session ?? null,
         project: item.project,
+        relay_project: item.relay_project ?? null,
         stream: item.stream,
         agent: item.agent,
         title: item.title,
@@ -330,8 +343,8 @@ function runWakeAdapter(adapter, payload, options = {}) {
 function formatResponseReminder(targets) {
   const summaries = targets.slice(0, 3).map((target) => (
     target.source === 'row'
-      ? `${target.project} · ${target.title} · ${target.label}`
-      : `${target.project} · ${target.title}`
+      ? `${targetProject(target)} · ${target.title} · ${target.label}`
+      : `${targetProject(target)} · ${target.title}`
   ))
   return {
     title: targets.length === 1
@@ -344,7 +357,8 @@ function formatResponseReminder(targets) {
 function wakeAdapterPayload(targets) {
   return {
     event: 'agent-inbox.response.waiting',
-    targets: targets.map(({ version, actedAtMs, ...target }) => target),
+    // the adapter's targets keep the shape they had: the label is for the reminder's words alone
+    targets: targets.map(({ version, actedAtMs, relay_project: _relayProject, ...target }) => target),
   }
 }
 

@@ -153,9 +153,12 @@ type RepoRoot = 'repo_root'
 // `answered_by`, added by the caller only where the people differ; the raw person columns
 // never do, so an owner-only hub's reads keep the keys they had.
 type PersonColumns = 'person' | 'reply_by' | 'annotation_by'
-export function agentItem<T extends { repo_root?: string | null; watch_issued_at?: string | null }>(item: T): Omit<T, RepoRoot | 'watch_issued_at' | PersonColumns> {
-  const { repo_root: _root, watch_issued_at: _issued, person: _person, reply_by: _replyBy, annotation_by: _annotationBy, ...rest } = item as T & Partial<Record<PersonColumns, unknown>>
-  return rest as Omit<T, RepoRoot | 'watch_issued_at' | PersonColumns>
+// A relay ask's project label is for the page and the relay connection alone (docs/relay.md); no agent
+// reads a relay item, and every other item would carry it only as null.
+type RelayProject = 'relay_project'
+export function agentItem<T extends { repo_root?: string | null; watch_issued_at?: string | null }>(item: T): Omit<T, RepoRoot | 'watch_issued_at' | PersonColumns | RelayProject> {
+  const { repo_root: _root, watch_issued_at: _issued, person: _person, reply_by: _replyBy, annotation_by: _annotationBy, relay_project: _relayProject, ...rest } = item as T & Partial<Record<PersonColumns | RelayProject, unknown>>
+  return rest as Omit<T, RepoRoot | 'watch_issued_at' | PersonColumns | RelayProject>
 }
 
 type RowPersonColumns = 'person' | 'annotation_by' | 'handled_by'

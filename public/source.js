@@ -404,7 +404,8 @@ const COPY_ICON = '<svg class="link-action-icon" viewBox="0 0 16 16" aria-hidden
 // listed file opens its copy; '' or null keeps the default chip.
 // With a link from `shared(link)`, "Open the shared copy" joins the group: after Copy path in the desktop
 // app, before it in another Mac's Inbox, and in a browser beside the chip alone.
-function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fileOn) {
+// #787: `labelOf(mac)` names another Mac's chip in its Copy path title.
+function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fileOn, labelOf) {
   const path = esc(link.path)
   const shown = rootedFile(link.root) ? repoFilePath(link.root, link.path) : link.path
   if (fileOn) return `<span class="src-chip tone-neutral file-elsewhere" title="${esc(`${shown} (on ${fileOn})`)}">${inner} (on ${esc(fileOn)})</span>`
@@ -412,8 +413,9 @@ function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fil
   const chipWith = (attrs = '', title = null, extraClass = '') => `<button type="button" class="src-chip tone-link${extraClass ? ` ${esc(extraClass)}` : ''}" data-link-kind="file" data-link-path="${path}"${root}${attrs}` +
     ` title="${esc(title ?? fileTitle(shown, link.title, copyFiles))}">${inner}</button>`
   const chip = chipWith()
+  const on = typeof labelOf === 'function' && typeof mac === 'string' && mac !== '' && mac !== 'this' ? labelOf(mac) : null
   const copy = `<button type="button" class="link-file-action" data-link-action="copy" data-link-path="${path}"${root}` +
-    ` title="Copy path" aria-label="${esc(`Copy path: ${link.label}`)}">${COPY_ICON}</button>`
+    ` title="${esc(on ? `Copy path (on ${on})` : 'Copy path')}" aria-label="${esc(`Copy path: ${link.label}`)}">${COPY_ICON}</button>`
   const cloud = sharedCopyHtml(shared, link, link.label, 'link-file-action link-shared')
   const hub = typeof hubFile === 'function' ? hubFile(link, { chip: chipWith, copy: `${cloud}${copy}` }) : null
   if (typeof hub === 'string' && hub !== '') return hub
@@ -424,12 +426,12 @@ function fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fil
     `${copy}${cloud}`)
 }
 
-function linkChipHtml(link, actions, copyFiles, hubFile, shared, mac, fileOn) {
+function linkChipHtml(link, actions, copyFiles, hubFile, shared, mac, fileOn, labelOf) {
   if (!link || !Object.hasOwn(LINK_KINDS, link.kind)) return ''
   const inner = `<span class="link-kind">${esc(LINK_KINDS[link.kind])}</span> <span class="link-label">${esc(link.label)}</span>`
   if (link.kind === 'file') {
     if (typeof link.path !== 'string' || !link.path) return ''
-    return fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fileOn)
+    return fileChipHtml(link, inner, actions, copyFiles, hubFile, shared, mac, fileOn, labelOf)
   }
   if (!safeHttpUrl(link.url)) return ''
   return chipHtml(link.url, 'link', inner, link.title || '', true, `data-link-kind="${esc(link.kind)}"`)
@@ -441,9 +443,12 @@ function linkChipHtml(link, actions, copyFiles, hubFile, shared, mac, fileOn) {
 // open state the caller keeps by `key` across rebuilds. `copyFiles`: a file
 // chip's click copies its path here (see fileLinkHtml). `hubFiles` (#634): in
 // another Mac's Inbox, draws a file chip's group from its escaped parts (see fileChipHtml). `shared`: a file's
-// link in the shared location, or null.
-export function linkStripHtml(links, { key = '', open = false, actions = null, copyFiles = false, hubFiles = null, shared = null, mac = null, fileOn = null } = {}) {
-  const chips = (Array.isArray(links) ? links : []).map((link) => linkChipHtml(link, actions, copyFiles, hubFiles, shared, mac, fileOn)).filter(Boolean)
+// link in the shared location, or null. #787: `mac` and `fileOn` may be functions of the link, for a strip
+// whose links come from records on both Macs; `labelOf(mac)`, another Mac's label.
+export function linkStripHtml(links, { key = '', open = false, actions = null, copyFiles = false, hubFiles = null, shared = null, mac = null, fileOn = null, labelOf = null } = {}) {
+  const ofLink = (value, link) => (typeof value === 'function' ? value(link) : value)
+  const chips = (Array.isArray(links) ? links : [])
+    .map((link) => linkChipHtml(link, actions, copyFiles, hubFiles, shared, ofLink(mac, link), ofLink(fileOn, link), labelOf)).filter(Boolean)
   if (!chips.length) return ''
   const rest = chips.slice(STRIP_VISIBLE)
   const more = rest.length

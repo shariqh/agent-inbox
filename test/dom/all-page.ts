@@ -82,7 +82,7 @@ export interface AllPage {
 export async function bootAll(
   laptop: Database.Database, studio: Database.Database,
   opts: {
-    mode?: Mode; boot?: BootOptions; hub?: Record<string, unknown>; mac?: Parameters<typeof fakeChannel>[1]
+    mode?: Mode; boot?: BootOptions; hub?: Record<string, unknown>; mac?: Parameters<typeof fakeChannel>[1]; desk?: Record<string, unknown>
     /** The chats each Mac's viewer lists, through a stand-in index that reads no file. */
     laptopChats?: ChatEntry[]; studioChats?: ChatEntry[]
     /** More options for studio's viewer (over `studioChats`'s index). */
@@ -96,7 +96,8 @@ export async function bootAll(
   const win = window as unknown as Record<string, unknown>
   win['agentInboxConnect'] = connect
   win['agentInboxShared'] = { gate: async () => ALL_GATE }
-  win['agentInboxDesk'] = { connection: async () => ({ mode: 'local' }), onConnection: () => () => {}, available: async () => ({ open: false }) }
+  // `desk`: main's agentInboxDesk for the laptop's window, in place of one that offers nothing
+  win['agentInboxDesk'] = opts.desk ?? { connection: async () => ({ mode: 'local' }), onConnection: () => () => {}, available: async () => ({ open: false }) }
   const given = opts.boot ?? {}
   const bridge = await bootApp(laptop, {
     ...given,

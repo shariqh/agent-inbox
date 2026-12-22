@@ -32,6 +32,10 @@ const LISTED = new Set(HUB_FILE_EXTENSIONS)
 export const HUB_FILE_ROOTS = Object.freeze(['/Users/', '/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'])
 // item and row ids main accepts (electron/hub-files.cjs)
 const ENTITY_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+// #787 All view: a studio item's or row's merged id, `<hub8>_<id>`, the only form main takes from the laptop's
+// window while it shows All (electron/hub-files.cjs ALL_ENTITY_ID)
+export const ALL_ENTITY_ID = /^([0-9a-f]{8})_([A-Za-z0-9][A-Za-z0-9_-]{0,127})$/
+const idForm = (all) => (all ? ALL_ENTITY_ID : ENTITY_ID)
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 const PATH_MAX = 4096
 export const OPEN_COPY = 'Open a copy on this Mac'
@@ -109,9 +113,9 @@ export function hubFileCopyReason(path, root = null) {
   return hubFileListed(sentPath(path, root)) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
 }
 
-/** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null. */
-export function hubFileEntity(entity) {
-  if (entity === null || typeof entity !== 'object' || typeof entity.id !== 'string' || !ENTITY_ID.test(entity.id)) return null
+/** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null; in All (`all`) only for a merged id. */
+export function hubFileEntity(entity, { all = false } = {}) {
+  if (entity === null || typeof entity !== 'object' || typeof entity.id !== 'string' || !idForm(all).test(entity.id)) return null
   if (typeof entity.label === 'string') return { kind: 'row', id: entity.id }
   if (Array.isArray(entity.rows)) return null
   return typeof entity.title === 'string' && typeof entity.kind === 'string' ? { kind: 'item', id: entity.id } : null
@@ -124,7 +128,7 @@ export function hubFileEntity(entity) {
  */
 export function hubFileLinkAttrs(path, entity) {
   if (!hubFileListed(path) || entity === null || typeof entity !== 'object') return null
-  if ((entity.kind !== 'item' && entity.kind !== 'row') || typeof entity.id !== 'string' || !ENTITY_ID.test(entity.id)) return null
+  if ((entity.kind !== 'item' && entity.kind !== 'row') || typeof entity.id !== 'string' || !(ENTITY_ID.test(entity.id) || ALL_ENTITY_ID.test(entity.id))) return null
   return { attrs: ` data-hub-file-kind="${esc(entity.kind)}" data-hub-file-id="${esc(entity.id)}"`, title: `${OPEN_COPY}: ${path}` }
 }
 
@@ -142,6 +146,8 @@ export function hubFileGroupHtml({ chip, copy, link, entity }) {
 export function installHubFiles({
   desk = () => globalThis.agentInboxDesk,
   onChange = () => {},
+  // #787: whether the page shows All, where an item or row is named by its merged id
+  all = () => false,
 } = {}) {
   let files = false
   let asks = 0
@@ -189,7 +195,7 @@ export function installHubFiles({
 
   const valid = (request) => {
     const { kind, id, path } = request ?? {}
-    return (kind === 'item' || kind === 'row') && typeof id === 'string' && ENTITY_ID.test(id) && hubFileListed(path)
+    return (kind === 'item' || kind === 'row') && typeof id === 'string' && idForm(all()).test(id) && hubFileListed(path)
   }
 
   return {

@@ -31,6 +31,10 @@
 // status region. Any other file link copies its path as before, and says why it stays on the other Mac
 // (hubFileCopyReason: hidden, a system location, no owner, or not a document).
 //
+// In the All view (#787) a file element names the Mac its record is on (`data-link-mac`). One whose Mac is not
+// This Mac never reaches `agentInboxLinks`: it opens a studio copy when it carries the copy attributes, and
+// otherwise copies its path and says why; its Reveal does nothing.
+//
 // A repo-relative file (#324) carries the folder its card recorded
 // (data-link-root): main joins the two, and refuses one whose symlinks lead
 // outside that folder. Copying one copies the full path. One that folder does
@@ -54,6 +58,8 @@ const usableBridge = (found) => (found && typeof found.open === 'function' ? fou
 // A file control's path and, for a repo-relative one, its folder; in the All view (#787) also the Mac
 // its record is on, which main refuses unless it is This Mac.
 const fileTarget = (el) => ({ path: el.dataset.linkPath, root: el.dataset.linkRoot || null, mac: el.dataset.linkMac || null })
+// a file control of another Mac's record, which only that Mac's own files reach
+const elsewhere = (target) => target.mac !== null && target.mac !== 'this'
 const fullPath = ({ path, root }) => (root ? repoFilePath(root, path) : path)
 const folderName = (root) => String(root).split(/[\\/]+/).filter(Boolean).pop() || String(root)
 
@@ -251,7 +257,7 @@ export function initLinkOpening({
         const target = fileTarget(action)
         if (!target.path) return
         if (action.dataset.linkAction === 'copy') void copyPath(fullPath(target), '')
-        else if (action.dataset.linkAction === 'reveal' && links) void openFile(links, target, true)
+        else if (action.dataset.linkAction === 'reveal' && links && !elsewhere(target)) void openFile(links, target, true)
         return
       }
       const el = linkElement(event)
@@ -260,14 +266,15 @@ export function initLinkOpening({
         event.preventDefault()
         const target = fileTarget(el)
         if (!target.path) return
-        // in another Mac's Inbox, a listed file that names its owner opens its copy; nothing else is copied
-        const request = hubOn() ? hubFiles.request(el) : null
+        // in another Mac's Inbox, or on another Mac's record in All, a listed file that names its owner opens its
+        // copy; nothing else is copied. This Mac's own file in All is never asked for as a copy.
+        const request = hubOn() && target.mac !== 'this' ? hubFiles.request(el) : null
         if (request) {
           if (!running.has(el)) void openCopy(el, request)
           return
         }
-        if (links) void openFile(links, target, false)
-        else void copyPath(fullPath(target), hubOn() ? hubFileCopyReason(target.path, target.root) : COPY_NOTE)
+        if (links && !elsewhere(target)) void openFile(links, target, false)
+        else void copyPath(fullPath(target), hubOn() || elsewhere(target) ? hubFileCopyReason(target.path, target.root) : COPY_NOTE)
         return
       }
       if (!links || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return

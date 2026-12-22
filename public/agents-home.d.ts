@@ -29,6 +29,8 @@ export interface AgentsHomeDeps {
   doc?: Document
   /** #617 PR 4b: Open desk (public/desk-open.js); a card shows its button only while `available()` says so */
   deskOpen?: () => import('./desk-open.js').DeskOpen | null
+  /** #787: the session Open desk opens for a card's row, or '' where it is not offered (decided by the page, record by record) */
+  deskFor?: (row: unknown) => string
   /** #787 All view: each card's Mac chip, or null for none */
   macChips?: (cards: any[]) => Map<unknown, string | null>
   /** #787 All view: a card of a greyed Mac: what replaces its last call, and why its actions are off */

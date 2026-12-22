@@ -3030,14 +3030,20 @@ const deskOpen = installDeskOpen({
     agentsHome.repaint()
     paintSessionFocus()
   },
+  all: () => allView.on(),
 })
+// #787: in All, Open desk and a card's file copies go to studio's records only, while studio is live: This Mac's
+// sessions get no Open desk, and its files keep opening through agentInboxLinks
+const studioLive = (record) => (allView.on() ? !isThis(record) && allView.live(macOf(record)) : true)
+// the session Open desk opens for a session row, or ''
+const deskSessionFor = (row) => (deskOpen.available() && studioLive(row) ? deskSession(row, { all: allView.on() }) : '')
 
 // #634: a card's files opened as copies on this Mac, offered only where
 // agentInboxDesk.filesAvailable() says so (the hub's page shown from another Mac). Asked once now
 // and on each connection change; a change is a frame input, so the next poll repaints the strips.
-const hubFiles = installHubFiles({ onChange: () => noteOutsideChange() })
+const hubFiles = installHubFiles({ onChange: () => noteOutsideChange(), all: () => allView.on() })
 // the item or row a Links strip's file belongs to, while files open here; else no hub actions
-const hubFileOwner = (entity) => (hubFiles.available() ? (hubFileEntity(entity) ?? null) : null)
+const hubFileOwner = (entity) => (hubFiles.available() && studioLive(entity) ? (hubFileEntity(entity, { all: allView.on() }) ?? null) : null)
 // linkStripHtml's hubFiles option while files open here: a file chip's group for the entity `ownerOf(link)`
 // names, or with none (a plan's own text) the plain group that only copies
 const hubFileChips = (ownerOf) => (link, parts) => (hubFiles.available() ? hubFileGroupHtml({ ...parts, link, entity: ownerOf(link) }) : null)
@@ -3053,6 +3059,7 @@ const agentsHome = installAgentsHome({
   onSetUpAgents: () => { openSettingsGroup('agents') },
   openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
+  deskFor: (row) => deskSessionFor(row),
   // #787: each session card's Mac chip, by project (Working's groups)
   macChips: (cards) => {
     const rows = cards.flatMap((card) => (card.row ? [card.row] : []))
@@ -3632,6 +3639,8 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
   // #634: which item or row first linked each file, for Open a copy on this Mac in another Mac's Inbox
   const owners = new Map()
   const sharedOwners = new Map()
+  // #787: the Mac of the record that first linked each file; each chip is decided by it
+  const macs = new Map()
   const linked = [...card.asks.map((entry) => [dashboardEntryEntity(entry), entry.kind === 'row' ? entry.board : entry.item]),
     ...(focus.board ? [[focus.board, focus.board]] : [])]
   for (const [entity, identity] of linked) {
@@ -3640,15 +3649,20 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
       links.set(link.key, link)
       owners.set(link.key, hubFileOwner(entity))
       sharedOwners.set(link.key, entity)
+      macs.set(link.key, macOf(entity))
     }
   }
   const linksKey = `links:session:${card.id}`
+  const ownerChips = hubFileChips((link) => owners.get(link.key) ?? null)
+  // in All a This Mac chip keeps its own markup; a studio chip is text while studio is not live or files do not open here
+  const studioLink = (link) => allView.on() && macs.get(link.key) !== 'this'
   setFocusPart(aside, aside.querySelector('.dash-focus-links'), linkStripHtml([...links.values()], {
     key: linksKey, open: openContexts.has(linksKey), actions: linkFileActions(), copyFiles: fileLinksCopy(),
-    hubFiles: hubFileChips((link) => owners.get(link.key) ?? null),
+    hubFiles: (link, parts) => (allView.on() && macs.get(link.key) === 'this' ? null : ownerChips(link, parts)),
     shared: (link) => sharedFiles.linkFor(sharedOwners.get(link.key) ?? null, link),
-    // #787: a session's asks and plan are on its own Mac; with none on another, every chip is This Mac's
-    mac: allView.on() ? 'this' : null, fileOn: macElsewhere(card.row, ...linked.flat()),
+    mac: allView.on() ? (link) => macs.get(link.key) : null,
+    fileOn: (link) => (studioLink(link) && !(hubFiles.available() && allView.live(macs.get(link.key))) ? allView.label(macs.get(link.key)) ?? 'the other Mac' : null),
+    labelOf: (mac) => allView.label(mac),
   }))
 }
 
@@ -3657,20 +3671,25 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
 // copies `tmux attach -t '=<desk>'`, built from a pattern-checked desk. A row with neither draws nothing.
 // #617 PR 4b: "Open desk" before Copy attach command, only where the page offers it (the hub's page
 // shown from another Mac), for a row with a desk; its sentence after a refusal sits beside it.
-// #787: another Mac's session is attached to on that Mac, so its command is text naming it, with no Copy or Open desk.
+// #787: another Mac's session is attached to on that Mac, so its command is text naming it, with no Copy; in
+// release 2 Open desk comes before it, as in the hub view, while studio is live and a command is saved for it.
 function paintPlace(aside, row) {
   const url = claudeSessionUrl(row)
   const command = attachCommand(row)
   const there = macElsewhere(row)
-  const desk = deskOpen.available() && !there ? deskSession(row) : ''
+  const desk = deskSessionFor(row)
+  const deskHtml = desk ? [
+    focusButton('place:desk', OPEN_DESK, () => deskOpen.run(desk, aside.querySelector('.dash-focus-place-desk'), aside.querySelector('.dash-focus-place-desk-note')),
+      { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }),
+    '<span class="dash-focus-place-desk-note desk-open-note" role="status" hidden></span>',
+  ].join('') : ''
   setFocusPart(aside, aside.querySelector('.dash-focus-place'), there ? [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
+    deskHtml,
     command ? `<span class="dash-focus-place-text"><code>${esc(command)}</code> (on ${esc(there)})</span>` : '',
   ].join('') : [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
-    desk ? focusButton('place:desk', OPEN_DESK, () => deskOpen.run(desk, aside.querySelector('.dash-focus-place-desk'), aside.querySelector('.dash-focus-place-desk-note')),
-      { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }) : '',
-    desk ? '<span class="dash-focus-place-desk-note desk-open-note" role="status" hidden></span>' : '',
+    deskHtml,
     command ? focusButton('place:copy', 'Copy attach command', () => copyAttachCommand(aside, command), { className: 'dash-focus-place-copy' }) : '',
   ].join(''))
 }
@@ -6349,12 +6368,14 @@ function macElsewhere(...records) {
 // Issue #300: the Links strip under the card's origin, listing every link its
 // text shows; '' when there is nothing beyond the PR and issue chips above it.
 // #634: in another Mac's Inbox, a click on a listed file's chip opens a copy on this Mac (public/hub-files.js).
+// #787: in All so does a live studio record's, and while studio is not live or files do not open here its chips are text.
 function cardLinksHtml(entity, identity) {
   const key = `links:${entity.id}`
   const owner = hubFileOwner(entity)
   return linkStripHtml(cardLinks(entity, identity, linkIndex), {
     key, open: openContexts.has(key), actions: linkFileActions(), copyFiles: fileLinksCopy(), hubFiles: owner ? hubFileChips(() => owner) : null,
-    shared: sharedCopy(entity), mac: allView.on() ? macOf(entity) : null, fileOn: macElsewhere(entity, identity),
+    shared: sharedCopy(entity), mac: allView.on() ? macOf(entity) : null, fileOn: owner ? null : macElsewhere(entity, identity),
+    labelOf: (mac) => allView.label(mac),
   })
 }
 
@@ -6609,7 +6630,7 @@ function relayCardEl(entry, lane) {
   const outcome = entity.outcome ?? ''
   // shared project: another person's card or plan shows its paths as plain text
   const there = macElsewhere(entity, entry.kind === 'row' ? entry.board : null)
-  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : {}
+  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
   card.innerHTML = `
     <div class="relay-meta"><span>${esc(relayProject(entry))}</span><span class="relay-owner">${esc(actionOwnerLabel(entity))}</span></div>
     <h3>${esc(relayTitle(entry))}</h3>
@@ -6838,7 +6859,7 @@ function missionPathEl(path, board) {
   const owner = row.action_owner ? actionOwnerLabel(row) : (STATUS_LABEL[row.status] ?? row.status)
   // shared project: another person's step or plan shows its paths as plain text
   const there = macElsewhere(row, board)
-  const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : {}
+  const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
   action.innerHTML = `
     <span class="mission-node-meta">${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
@@ -8414,7 +8435,7 @@ function messageHistoryHtml(session) {
   const { shown, earlier } = sessionMessages(lastData?.messages, session)
   // #787: another Mac's session's paths are text naming it
   const there = macElsewhere({ session })
-  const ctx = there ? { fileOn: there } : undefined
+  const ctx = there ? { fileOn: there } : allView.on() ? { mac: 'this' } : undefined
   const line = (message) => {
     const status = messageStatus(message, (iso) => rel(iso))
     const note = messageWriteNotes.get(message.id)

@@ -603,7 +603,6 @@ describe('createDeskOpen: available()', () => {
   })
 })
 
-// ── from the All window ──────────────────────────────────────────────────────────
 
 const STUDIO = 'ab12cd34'
 const ALL_EVENT = { all: true }

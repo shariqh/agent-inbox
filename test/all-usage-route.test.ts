@@ -18,9 +18,27 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function usageApp(opts: { laptop?: FakeFigures; studio?: FakeFigures; studioIgnoresEnd?: boolean; mac?: Partial<AllMac>; hub?: Hono; clock?: { now: number } } = {}) {
+const STALLED = { projects: {}, chats: 0, uncounted: 1 }
+
+type Counter = ReturnType<typeof fakeUsage>
+/** A laptop counter that answers each ask from the next of `answers` (the last one again after that): a fake per ask. */
+function nthUsage(answers: FakeFigures[]): Counter {
+  const fakes = answers.map((figures) => fakeUsage(figures))
+  const asks: Counter['asks'] = []
+  return {
+    ...fakes[0]!,
+    asks,
+    async timeline(startMs, endMs, bucketMs, ...rest) {
+      const fake = fakes[Math.min(asks.length, fakes.length - 1)]!
+      asks.push({ startMs, endMs, bucketMs })
+      return fake.timeline(startMs, endMs, bucketMs, ...rest)
+    },
+  }
+}
+
+function usageApp(opts: { laptop?: FakeFigures; laptopUsage?: Counter; studio?: FakeFigures; studioIgnoresEnd?: boolean; mac?: Partial<AllMac>; hub?: Hono; clock?: { now: number } } = {}) {
   const clock = opts.clock ?? { now: Date.now() }
-  const laptopUsage = fakeUsage(opts.laptop ?? LAPTOP)
+  const laptopUsage = opts.laptopUsage ?? fakeUsage(opts.laptop ?? LAPTOP)
   const hubUsage = fakeUsage(opts.studio ?? STUDIO, { ignoresEnd: opts.studioIgnoresEnd })
   const hub = opts.hub ?? viewerOf(freshDb('all-hub-'), { chatUsage: hubUsage })
   const channel = fakeChannel(hub, { version: '3.15.0', clock_offset_ms: 0, ...opts.mac })
@@ -68,7 +86,8 @@ describe('GET /api/all/usage?range=', () => {
     const two = await json(gated(app, '/api/all/usage?range=24h'))
     expect(usageReads(channel)).toBe(1)
     expect(locals.at(-1)).toBe(`/api/usage?range=24h&end_ms=${first}`)
-    expect(laptopUsage.asks.map((ask) => ask.endMs)).toEqual([first, first])
+    // the second call counts the laptop on its own end while studio is read, then on the copy's
+    expect(laptopUsage.asks.map((ask) => ask.endMs)).toEqual([first, first + 10_000, first])
     expect(two.usage_macs[1]).toMatchObject({ added: true, why: null })
     expect(two.timeline.startMs).toBe(one.timeline.startMs)
     expect(two.timeline.projects.garden.in.slice(0, 2)).toEqual([11, 22])
@@ -93,6 +112,82 @@ describe('GET /api/all/usage?range=', () => {
     expect(body.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'update', tokens: null })
     expect(body.timeline.projects.garden.in.slice(0, 2)).toEqual([1, 2])
     expect(laptopUsage.asks.map((ask) => ask.endMs)).toEqual([endOf(clock)])
+  })
+
+  it('does not add studio to a laptop whose own count gave up, and keeps saying it was not counted', async () => {
+    const { app, laptopUsage } = usageApp({ laptop: STALLED })
+    const body = await json(gated(app, '/api/all/usage?range=24h'))
+    expect(laptopUsage.asks).toHaveLength(1)
+    expect(body.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'not_counted', tokens: null })
+    expect(body.timeline).toMatchObject({ projects: {}, chats: 0, uncounted: 1 })
+    expect(body.timeline.copilot).toBeUndefined()
+  })
+
+  it('asks the laptop while studio is still being read, not after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { app, channel, laptopUsage } = usageApp()
+    const release = channel.hang()
+    let answered: Response | null = null
+    void gated(app, '/api/all/usage?range=24h').then((response) => { answered = response })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answered).toBeNull()
+    expect(laptopUsage.asks).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(answered).not.toBeNull()
+    release()
+  })
+
+  it('does not count the laptop again for a reused copy that cannot be added', async () => {
+    const gaveUp = new Hono()
+    gaveUp.get('/api/usage', (c) => c.json({ claude: { today: {}, week: {}, chats: 0, counting: false, uncounted: 1 }, models: {}, timeline: { startMs: Number(c.req.query('end_ms')) - 86_400_000, bucketMs: 300_000, ...STALLED, total: { in: 0, out: 0 }, counting: false } }))
+    const { app, clock, laptopUsage, channel } = usageApp({ hub: gaveUp })
+    const first = endOf(clock)
+    await json(gated(app, '/api/all/usage?range=24h'))
+    clock.now += 10_000
+    const two = await json(gated(app, '/api/all/usage?range=24h'))
+    expect(usageReads(channel)).toBe(1)
+    expect(two.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'not_counted', tokens: null })
+    expect(laptopUsage.asks.map((ask) => ask.endMs)).toEqual([first, endOf(clock)])
+  })
+
+  it('counts the laptop on a reused copy\'s end, and returns this window when that copy cannot be added', async () => {
+    const laptopUsage = nthUsage([LAPTOP, { projects: { garden: { in: [4, 0], out: [0, 0] } } }, STALLED])
+    const { app, clock } = usageApp({ laptopUsage })
+    const first = endOf(clock)
+    await json(gated(app, '/api/all/usage?range=24h'))
+    clock.now += 10_000
+    const second = endOf(clock)
+    const two = await json(gated(app, '/api/all/usage?range=24h'))
+    // this call, then the copy's own end; the copy's count stalled, so the figures are this call's own window
+    expect(laptopUsage.asks.map((ask) => ask.endMs)).toEqual([first, second, first])
+    expect(two.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'not_counted', tokens: null })
+    expect(two.timeline.startMs).toBe(second - 86_400_000)
+    expect(two.timeline.projects.garden.in.slice(0, 2)).toEqual([4, 0])
+    expect(two.usage_macs[0]).toEqual({ mac: 'this', added: true, why: null, tokens: { garden: 4 } })
+  })
+
+  it('does not count the laptop on a reused copy of a studio that ignored end_ms', async () => {
+    const { app, clock, laptopUsage } = usageApp({ mac: { version: null }, studioIgnoresEnd: true })
+    const first = endOf(clock)
+    await json(gated(app, '/api/all/usage?range=24h'))
+    clock.now += 10_000
+    const two = await json(gated(app, '/api/all/usage?range=24h'))
+    expect(two.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'update', tokens: null })
+    expect(laptopUsage.asks.map((ask) => ask.endMs)).toEqual([first, endOf(clock)])
+  })
+
+  it('says not_counted for a studio body the page would not read, and keeps this Mac\'s figures', async () => {
+    const odd = new Hono()
+    odd.get('/api/usage', async (c) => {
+      const real = await usageApp({ studio: STUDIO }).hub.request(c.req.url.replace(/^https?:\/\/[^/]+/, ''))
+      const body = await real.json() as Rec
+      body.timeline.projects.orchard = { in: [1], out: [1] }
+      return c.json(body)
+    })
+    const { app } = usageApp({ hub: odd })
+    const body = await json(gated(app, '/api/all/usage?range=24h'))
+    expect(body.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'not_counted', tokens: null })
+    expect(body.timeline.projects.garden.in.slice(0, 2)).toEqual([1, 2])
   })
 
   it('does not ask when the clocks are near or past 5 minutes apart', async () => {
@@ -166,7 +261,7 @@ describe('GET /api/all/usage?range=', () => {
     clock.now = Date.now()
     const body = await json(gated(app, '/api/all/usage?range=24h'))
     expect(body.usage_macs[1]).toEqual({ mac: HUB, added: false, why: 'not_counted', tokens: null })
-    expect(locals.slice(1)).toEqual([`/api/usage?range=24h&end_ms=${first}`, `/api/usage?range=24h&end_ms=${endOf(clock)}`])
+    expect(locals.slice(1)).toEqual([`/api/usage?range=24h&end_ms=${endOf(clock)}`, `/api/usage?range=24h&end_ms=${first}`])
     expect(laptopUsage.asks.at(-1)?.endMs).toBe(endOf(clock))
     expect(body.timeline.projects.garden.in.slice(0, 2)).toEqual([1, 2])
   })

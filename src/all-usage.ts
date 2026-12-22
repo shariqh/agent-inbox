@@ -40,7 +40,18 @@ function lengthsOf(parts: Part[]): Set<number> {
   return found
 }
 
-/** Whether `body` is a `/api/usage` answer the merge may read. A part of the timeline the page cannot use is not checked beyond its lists. */
+/** The most buckets the page reads in one list (public/dash-tokens.js TIMELINE_MAX_BUCKETS). */
+const MAX_BUCKETS = 1000
+const count = (value: unknown): value is number => finiteNumber(value) && value >= 0
+const countList = (value: unknown): value is number[] => Array.isArray(value) && value.length <= MAX_BUCKETS && value.every(count)
+
+/** Whether one tool's part is what the page's `readPart` (public/dash-tokens.js) reads: a part it would drop costs this Mac's own figures too. */
+function readablePart(part: unknown): boolean {
+  if (!isRecord(part) || typeof part['counting'] !== 'boolean' || !count(part['chats']) || !count(part['uncounted']) || !isRecord(part['projects'])) return false
+  return Object.values(part['projects']).every((project) => isRecord(project) && countList(project['in']) && countList(project['out']) && count(project['uncounted']))
+}
+
+/** Whether `body` is a `/api/usage` answer the merge may add: every part of its timeline is one the page reads, on one bucket count. */
 export function usageBody(body: unknown): boolean {
   if (!isRecord(body) || !summaryBody(body['claude']) || !isRecord(body['models'])) return false
   for (const tool of TOOLS) if (body[tool] !== undefined && !summaryBody(body[tool])) return false
@@ -50,13 +61,20 @@ export function usageBody(body: unknown): boolean {
   const parts: Part[] = []
   for (const part of [timeline, ...TOOLS.map((tool) => timeline[tool])]) {
     if (part === undefined) continue
-    if (!isRecord(part) || !isRecord(part['projects'])) return false
-    for (const project of Object.values(part['projects'])) {
-      if (!isRecord(project) || !numbers(project['in']) || !numbers(project['out'])) return false
-    }
+    if (!readablePart(part)) return false
     parts.push(part as unknown as Part)
   }
   return lengthsOf(parts).size <= 1
+}
+
+/** The stalled answer of src/viewer.ts: nothing counted and one chat given up on. A Mac that gave up has no figures to add. */
+export function gaveUp(timeline: Timeline): boolean {
+  return num(timeline.chats) === 0 && num(timeline.uncounted) > 0 && entries(timeline.projects).length === 0
+}
+
+/** Whether a hub's timeline cannot be added to anything: its count gave up or its own lists disagree. */
+export function hubUnusable(timeline: Timeline): boolean {
+  return gaveUp(timeline) || lengthsOf(partsOf(timeline)).size > 1
 }
 
 /** Two Macs' versions of one part: a project only one Mac has is kept as that Mac's, and the flags and counts add. */
@@ -82,7 +100,7 @@ function addPart(laptop: Part | undefined, hub: Part | undefined): Part | undefi
 
 /**
  * The laptop's timeline and a hub's added, per project and tool. `update` when the two are not on one grid (a hub that
- * answered on another window); `not_counted` when the hub's own count gave up or its lists disagree.
+ * answered on another window); `not_counted` when either Mac's own count gave up or its lists disagree.
  */
 export function addTimelines(laptop: Timeline, hub: Timeline): { ok: true; timeline: Timeline } | { ok: false; why: UsageWhy } {
   const lengths = lengthsOf(partsOf(laptop))
@@ -92,8 +110,8 @@ export function addTimelines(laptop: Timeline, hub: Timeline): { ok: true; timel
   const [mine] = lengths
   const [other] = theirs
   if (mine !== undefined && other !== undefined && mine !== other) return { ok: false, why: 'update' }
-  // the stalled answer of src/viewer.ts: nothing counted, one chat given up on
-  if (num(hub.chats) === 0 && num(hub.uncounted) > 0 && entries(hub.projects).length === 0) return { ok: false, why: 'not_counted' }
+  // either Mac's count that gave up: the other's figures alone would read as both Macs' sum
+  if (gaveUp(laptop) || gaveUp(hub)) return { ok: false, why: 'not_counted' }
   const timeline: Timeline = { ...laptop, ...addPart(laptop, hub)! }
   for (const tool of TOOLS) {
     const added = addPart(laptop[tool], hub[tool])

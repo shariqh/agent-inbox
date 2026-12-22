@@ -1,7 +1,7 @@
 // #787 All view, release 2: adding two Macs' token timelines (src/all-usage.ts).
 import { describe, expect, it } from 'vitest'
 import { readTimelineBody } from '../public/dash-tokens.js'
-import { addTimelines, projectTokens, usageBody } from '../src/all-usage.js'
+import { addTimelines, gaveUp, projectTokens, usageBody } from '../src/all-usage.js'
 
 const START = 1_800_000_000_000
 const part = (projects: Record<string, { in: number[]; out: number[]; uncounted?: number }>, over: Record<string, unknown> = {}) => ({
@@ -45,6 +45,15 @@ describe('adding two Macs\' timelines', () => {
     expect(addTimelines(timeline({ garden: { in: [1], out: [1] } }), gaveUp)).toEqual({ ok: false, why: 'not_counted' })
     // a count with nothing in it, and nothing unreadable, is a real zero
     expect(addTimelines(timeline({ garden: { in: [1], out: [1] } }), { ...gaveUp, uncounted: 0 }).ok).toBe(true)
+  })
+
+  it('says not_counted when this Mac\'s own count gave up, and adds nothing', () => {
+    const stalled = { startMs: START, bucketMs: 300_000, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: false, uncounted: 1 } as Parameters<typeof addTimelines>[0]
+    const hub = timeline({ garden: { in: [1], out: [1] } })
+    expect(addTimelines(stalled, hub)).toEqual({ ok: false, why: 'not_counted' })
+    expect(gaveUp(stalled)).toBe(true)
+    expect(gaveUp(hub)).toBe(false)
+    expect(gaveUp({ ...stalled, uncounted: 0 })).toBe(false)
   })
 
   it('counts while either Mac counts', () => {
@@ -107,6 +116,27 @@ describe('adding two Macs\' timelines', () => {
     const laptop = timeline({ garden: { in: [1], out: [1] } }, { copilot: part({ orchard: { in: [9], out: [9] } }) })
     const added = addTimelines(laptop, body.timeline)
     expect(added.ok && added.timeline.copilot).toEqual(laptop.copilot)
+  })
+
+  it('refuses a body whose timeline the page would not read, so one Mac\'s bad body never costs the other\'s figures', () => {
+    const body = (tl: object) => ({ claude: summary, models: {}, timeline: tl })
+    const good = timeline({ garden: { in: [1], out: [1] } })
+    expect(usageBody(body(good))).toBe(true)
+    const bad: Array<[string, object]> = [
+      ['a project with no uncounted', { ...good, projects: { orchard: { in: [1], out: [1] } } }],
+      ['a negative bucket', { ...good, projects: { orchard: { in: [-1], out: [1], uncounted: 0 } } }],
+      ['a negative uncounted', { ...good, uncounted: -1 }],
+      ['a Copilot part with no chats', { ...good, copilot: { ...part({ orchard: { in: [1], out: [1] } }), chats: undefined } }],
+      ['an OpenCode part with no counting', { ...good, opencode: { ...part({ orchard: { in: [1], out: [1] } }), counting: undefined } }],
+      ['an OpenCode part with no uncounted', { ...good, opencode: { ...part({ orchard: { in: [1], out: [1] } }), uncounted: undefined } }],
+      ['a list past the page\'s limit', { ...good, projects: { orchard: { in: Array.from({ length: 1001 }, () => 0), out: Array.from({ length: 1001 }, () => 0), uncounted: 0 } } }],
+    ]
+    for (const [name, tl] of bad) {
+      expect(usageBody(body(tl)), name).toBe(false)
+    }
+    // and what passes is read by the page, once added to a laptop timeline
+    const sum = addTimelines(good, timeline({ orchard: { in: [2], out: [2] } }, { copilot: part({ kitchen: { in: [3], out: [3] } }) }))
+    expect(sum.ok && readTimelineBody({ timeline: sum.timeline })).toBeTruthy()
   })
 
   it('refuses a usage body of another shape', () => {

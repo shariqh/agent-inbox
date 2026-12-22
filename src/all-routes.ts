@@ -29,7 +29,7 @@ import type { HubCache } from './all-cache.js'
 import { HUB8, prefixMessage, splitId } from './all-ids.js'
 import { MERGES } from './all-merge.js'
 import type { AllRead, Half } from './all-merge.js'
-import { addTimelines, projectTokens, usageBody } from './all-usage.js'
+import { addTimelines, gaveUp, hubUnusable, projectTokens, usageBody } from './all-usage.js'
 import type { Timeline, UsageMac, UsageWhy } from './all-usage.js'
 import { END_MARGIN_MS, END_SKEW_MS, USAGE_END_FLOOR, USAGE_FLOOR, meetsVersion } from './all-version.js'
 import { etagMatches } from './http-tags.js'
@@ -204,6 +204,8 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     const timeline = timelineOf(copy.body)
     // a hub that ignored `range` or `end_ms` answers on a window of its own: it is below the floor in all but name
     if (timeline === null || timeline.startMs !== copyEnd - rangeMs) return said('update')
+    // a copy that cannot be added to anything never costs the laptop a count on its end
+    if (hubUnusable(timeline)) return said('not_counted')
     return { mac, why: null, timeline, end: copyEnd }
   }
 
@@ -216,42 +218,50 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
   // Home's card: the laptop's timeline with each hub's added on one window, and a word for each Mac
   async function usageRange(c: Context, range: string, rangeMs: number): Promise<Response> {
     const end = Math.ceil(now() / 1000) * 1000
+    // the laptop is counted on `end` while the hubs are read, so neither waits on the other
+    const counting = localHalf(rangeUrl(range, end))
+    counting.catch(() => undefined)
     const reads = cache === null ? [] : await Promise.all(status().macs.map((mac) => hubRange(mac, range, rangeMs, end)))
+    const atEnd = await counting
+    if (!atEnd.ok) return atEnd.response
+    const own = timelineOf(atEnd.body)
+    if (own === null) return c.json(atEnd.body)
     const usable = reads.filter((read) => read.timeline !== null)
-    // the laptop is counted on the end of the hub's copy, which may be an older one
-    let laptopEnd = usable[0]?.end ?? end
-    let local = await localHalf(rangeUrl(range, laptopEnd))
-    if (!local.ok && laptopEnd !== end && local.response.status === 400) {
-      // a copy older than 5 minutes: the laptop's own route refuses its end
-      for (const read of usable) refuse(read, 'not_counted')
-      usable.length = 0
-      laptopEnd = end
-      local = await localHalf(rangeUrl(range, end))
+    // This Mac's own count gave up: no sum could be told from studio's alone
+    if (gaveUp(own)) for (const read of usable.splice(0)) refuse(read, 'not_counted')
+    // a hub's copy may be an older one: the laptop is counted again on its end, and only then
+    const copyEnd = usable[0]?.end ?? end
+    let base = own
+    let body = atEnd.body
+    if (copyEnd !== end) {
+      const atCopy = await localHalf(rangeUrl(range, copyEnd))
+      const mine = atCopy.ok ? timelineOf(atCopy.body) : null
+      if (atCopy.ok && mine !== null) {
+        base = mine
+        body = atCopy.body
+      } else for (const read of usable.splice(0)) refuse(read, 'not_counted')
     }
-    if (!local.ok) return local.response
-    const mine = timelineOf(local.body)
-    if (mine === null) return c.json(local.body)
-    let laptop: Timeline = mine
-    const own = projectTokens(mine)
+    let laptop: Timeline = base
     let added = 0
     for (const read of usable) {
       // two hubs' copies on different ends cannot both be added to the one laptop half
-      const sum: ReturnType<typeof addTimelines> = read.end === laptopEnd ? addTimelines(laptop, read.timeline!) : { ok: false, why: 'not_counted' }
+      const sum: ReturnType<typeof addTimelines> = read.end === copyEnd ? addTimelines(laptop, read.timeline!) : { ok: false, why: 'not_counted' }
       if (sum.ok) {
         laptop = sum.timeline
         added += 1
       } else refuse(read, sum.why)
     }
-    if (added === 0 && laptopEnd !== end) {
-      local = await localHalf(rangeUrl(range, end))
-      if (!local.ok) return local.response
-      laptop = timelineOf(local.body) ?? laptop
+    if (added === 0) {
+      // nothing was added: the answer is this window's own count, which is already read
+      base = own
+      body = atEnd.body
+      laptop = own
     }
     const usageMacs: UsageMac[] = [
-      { mac: 'this', added: true, why: null, tokens: own },
+      { mac: 'this', added: true, why: null, tokens: projectTokens(base) },
       ...reads.map((read): UsageMac => ({ mac: read.mac.id, added: read.timeline !== null, why: read.why, tokens: read.timeline === null ? null : projectTokens(read.timeline) })),
     ]
-    return c.json({ ...(local.body as Record<string, unknown>), timeline: laptop, usage_macs: usageMacs })
+    return c.json({ ...(body as Record<string, unknown>), timeline: laptop, usage_macs: usageMacs })
   }
 
   // the panel: the laptop's body beside each hub's own, untouched

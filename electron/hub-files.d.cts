@@ -18,6 +18,8 @@ export const FILE_MAX: number
 /** How long a copy is kept before an open sweeps it. */
 export const KEEP_MS: number
 export const REASONS: readonly HubFileReason[]
+/** An entity as the All view names it, `<hub8>_<ENTITY_ID>`: the hub's id in group 1, its own entity id in group 2. */
+export const ALL_ENTITY_ID: RegExp
 
 /** A name ending in a listed extension, compared without case. */
 export function documentName(name: unknown): boolean
@@ -54,13 +56,21 @@ export function scheduleCopySweep(options: {
 export interface HubFiles {
   available(event: unknown, args: unknown[]): Promise<{ files: boolean }>
   open(event: unknown, args: unknown[]): Promise<HubFileResult>
+  /** All view: `{ files: true }` only for the owned window showing All, for the owner's pairing, its hub online. */
+  availableFromAll(event: unknown, args: unknown[]): Promise<{ files: boolean }>
+  /** All view: a copy of a studio card's file from `[{ kind, id: '<hub8>_<id>', path }]`, checked in order, on the same rate limit as `open`. */
+  openFromAll(event: unknown, args: unknown[]): Promise<HubFileResult>
 }
 
 export function createHubFiles(options: {
   platform: string
   hubView: () => { trusts(event: unknown): 'hub' | 'offline' | null; takeGesture(event: unknown): string | null } | null
+  /** All view: the laptop's own window, its mode and its fresh press (main's allPressFrom); null or left out refuses every All request. */
+  allWindow?: () => { owns(event: unknown): boolean; showsAll(): boolean; takePress(event: unknown): boolean } | null
   connect: () => {
     connection(): Record<string, unknown>
+    /** All view: the stored pairing, read for its `guest` flag; left out, every All request is refused. */
+    storedHub?(): Promise<{ guest?: boolean } | null>
     hubBase(id: string): string | null
     hubFetch(): (url: string, init?: { method?: string; timeoutMs?: number }) => Promise<Response>
   } | null

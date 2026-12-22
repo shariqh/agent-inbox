@@ -9,7 +9,7 @@ import fs, {
   constants, existsSync, lstatSync, lutimesSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs'
 import { readFileSync as readText } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import hubFilesModule from '../electron/hub-files.cjs'
 import linkOpenModule from '../electron/link-open.cjs'
@@ -431,6 +431,268 @@ describe('createHubFiles: available()', () => {
     h.press()
     await h.files.available(HUB_EVENT, [])
     expect(await h.open()).toEqual({ ok: true })
+  })
+})
+
+// ── from the All window ──────────────────────────────────────────────────────
+
+const STUDIO = 'ab12cd34'
+const ALL_EVENT = { sender: 'all' }
+const PLAN = '/Users/owner/garden/watering-plan.md'
+const ALL_FILE = { kind: 'item', id: `${STUDIO}_0f1e2d3c`, path: PLAN }
+
+/** A handler with the All window and the hub view both wired, every dependency a spy that names itself in `seen`. */
+function allHarness(options: { platform?: string; version?: string; base?: string | null; respond?: (url: string) => Response | Promise<Response> } = {}) {
+  const dir = join(scratchDir('hub-files-all-'), 'hub-files')
+  const seen: string[] = []
+  const calls: Array<{ url: string; init: Record<string, unknown> }> = []
+  const opened: string[] = []
+  const logs: string[] = []
+  const gestures: unknown[] = []
+  const state = {
+    clock: Date.now(),
+    owns: true,
+    showsAll: true,
+    press: true,
+    focused: true,
+    hubPress: 0,
+    storedThrows: false,
+    stored: { id: STUDIO, machine: 'studio', deskCommand: null, shown: 'all', guest: false } as unknown,
+    connection: { mode: 'hub', id: STUDIO, label: 'studio', state: 'online', reason: null, version: options.version ?? '3.15.0' } as Record<string, unknown> | null,
+  }
+  const respond = options.respond ?? (() => fileResponse('# Watering plan\n'))
+  const view = {
+    trusts: (event: unknown) => (event === HUB_EVENT ? 'hub' as const : null),
+    takeGesture: (event: unknown) => {
+      gestures.push(event)
+      if (event !== HUB_EVENT || state.hubPress === 0) return null
+      state.hubPress -= 1
+      return STUDIO
+    },
+  }
+  const connect = {
+    connection: () => { seen.push('connection'); return state.connection as never },
+    storedHub: async () => {
+      seen.push('storedHub')
+      if (state.storedThrows) throw new Error('unreadable')
+      return state.stored as never
+    },
+    hubBase: (id: unknown) => {
+      seen.push('hubBase')
+      return options.base === undefined ? (id === STUDIO ? BASE : null) : options.base
+    },
+    hubFetch: () => {
+      seen.push('hubFetch')
+      return async (url: string, init?: Record<string, unknown>) => {
+        calls.push({ url, init: init ?? {} })
+        return respond(url)
+      }
+    },
+  }
+  const files = createHubFiles({
+    platform: options.platform ?? 'darwin',
+    hubView: () => view,
+    connect: () => connect,
+    allWindow: () => ({
+      owns: (event: unknown) => { seen.push('owns'); return event === ALL_EVENT && state.owns },
+      showsAll: () => { seen.push('showsAll'); return state.showsAll },
+      takePress: (event: unknown) => {
+        seen.push('takePress')
+        if (event !== ALL_EVENT || !state.press || !state.focused) return false
+        state.press = false
+        return true
+      },
+    }),
+    dir,
+    openCopy: async (file: string) => { opened.push(file); return { ok: true } },
+    now: () => state.clock,
+    log: (line: string) => logs.push(line),
+  })
+  /** One open from the All window with a fresh press, a second after the last. */
+  const fromAll = (request: unknown = ALL_FILE) => {
+    state.press = true
+    state.clock += 1_000
+    return files.openFromAll(ALL_EVENT, [request])
+  }
+  /** One open from the hub view's page with a fresh press there, a second after the last. */
+  const fromHub = () => {
+    state.hubPress = 1
+    state.clock += 1_000
+    return files.open(HUB_EVENT, [{ kind: 'item', id: '0f1e2d3c', path: PLAN }])
+  }
+  return { dir, seen, calls, opened, logs, gestures, state, files, fromAll, fromHub }
+}
+
+// every spy an open that works calls, in order: the window's three checks, the pairing, the connection and the
+// hub's base, then openChecked's base and fetch
+const FILE_PASSED = ['owns', 'showsAll', 'storedHub', 'takePress', 'connection', 'hubBase', 'hubBase', 'hubFetch']
+const filesUpTo = (last: number) => FILE_PASSED.slice(0, last)
+
+describe('createHubFiles: from the All window', () => {
+  it('opens a copy of studio’s file from a prefixed id', async () => {
+    const h = allHarness()
+    expect(await h.fromAll({ kind: 'item', id: 'ab12cd34_0f1e2d3c', path: '/Users/owner/garden/watering-plan.md' })).toEqual({ ok: true })
+    expect(h.seen).toEqual(FILE_PASSED)
+    const encoded = Buffer.from(PLAN, 'utf8').toString('base64url')
+    expect(h.calls).toEqual([{ url: `${BASE}api/remote/file?kind=item&id=0f1e2d3c&path=${encoded}`, init: { method: 'GET', timeoutMs: 60_000 } }])
+    const file = join(h.dir, STUDIO, key(PLAN), 'watering-plan.md')
+    expect(key(PLAN)).toMatch(/^[0-9a-f]{16}$/)
+    expect(h.opened).toEqual([file])
+    expect(readFileSync(file, 'utf8')).toBe('# Watering plan\n')
+    // a row's file too; the hub view's press is never asked for, nor spent
+    expect(await h.fromAll({ kind: 'row', id: `${STUDIO}_r1`, path: '~/garden/notes.txt' })).toEqual({ ok: true })
+    expect(h.calls[1]!.url).toBe(`${BASE}api/remote/file?kind=row&id=r1&path=${Buffer.from('~/garden/notes.txt', 'utf8').toString('base64url')}`)
+    expect(h.gestures).toEqual([])
+    expect(h.logs).toEqual(['hub-files: opened', 'hub-files: opened'])
+  })
+
+  it('refuses each check in order, with its word', async () => {
+    type Row = [string, (h: ReturnType<typeof allHarness>) => unknown, unknown[] | null, unknown, string, string[], Parameters<typeof allHarness>[0]?]
+    const guest = { id: STUDIO, machine: 'studio', deskCommand: null, shown: 'all', guest: true }
+    const rows: Row[] = [
+      ['off macOS', () => {}, null, ALL_EVENT, 'unavailable', [], { platform: 'linux' }],
+      ['not owned', (h) => { h.state.owns = false }, null, ALL_EVENT, 'unavailable', filesUpTo(1)],
+      ['the hub view’s page', () => {}, null, HUB_EVENT, 'unavailable', filesUpTo(1)],
+      ['not All', (h) => { h.state.showsAll = false }, null, ALL_EVENT, 'unavailable', filesUpTo(2)],
+      ['a guest pairing', (h) => { h.state.stored = guest }, null, ALL_EVENT, 'unavailable', filesUpTo(3)],
+      ['a storedHub that throws', (h) => { h.state.storedThrows = true }, null, ALL_EVENT, 'unavailable', filesUpTo(3)],
+      ['no stored pairing (an unreadable one reads as none)', (h) => { h.state.stored = null }, null, ALL_EVENT, 'unavailable', filesUpTo(3)],
+      ['no prefix', () => {}, [{ kind: 'item', id: '0f1e2d3c', path: PLAN }], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['a prefix that is not lowercase hex', () => {}, [{ kind: 'item', id: 'AB12CD34_0f1e2d3c', path: PLAN }], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['an extra key', () => {}, [{ ...ALL_FILE, mac: STUDIO }], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['a missing key', () => {}, [{ kind: 'item', id: ALL_FILE.id }], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['two arguments', () => {}, [ALL_FILE, ALL_FILE], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['another kind', () => {}, [{ ...ALL_FILE, kind: 'plan' }], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['a path with ..', () => {}, [{ ...ALL_FILE, path: '/Users/owner/garden/../x.md' }], ALL_EVENT, 'bad_request', filesUpTo(3)],
+      ['a hidden folder', () => {}, [{ ...ALL_FILE, path: '/Users/owner/garden/.notes/x.md' }], ALL_EVENT, 'not_a_document', filesUpTo(3)],
+      ['an app’s data', () => {}, [{ ...ALL_FILE, path: '/Users/owner/Library/Prefs/x.json' }], ALL_EVENT, 'not_a_document', filesUpTo(3)],
+      ['no press', (h) => { h.state.press = false }, null, ALL_EVENT, 'no_gesture', filesUpTo(4)],
+      ['an unfocused window', (h) => { h.state.focused = false }, null, ALL_EVENT, 'no_gesture', filesUpTo(4)],
+      ['a second open under 1 s', async (h) => {
+        expect(await h.files.openFromAll(ALL_EVENT, [ALL_FILE])).toEqual({ ok: true })
+        h.seen.length = 0
+        h.logs.length = 0
+        h.calls.length = 0
+        h.opened.length = 0
+        h.state.press = true
+        h.state.clock += 999
+      }, null, ALL_EVENT, 'busy', filesUpTo(4)],
+      ['another hub’s prefix', () => {}, [{ ...ALL_FILE, id: 'cd56ef78_0f1e2d3c' }], ALL_EVENT, 'unreachable', filesUpTo(5)],
+      ['studio retrying', (h) => { h.state.connection = { ...h.state.connection, state: 'retrying' } }, null, ALL_EVENT, 'unreachable', filesUpTo(5)],
+      ['This Mac only, no hub connected', (h) => { h.state.connection = { mode: 'this' } }, null, ALL_EVENT, 'unreachable', filesUpTo(5)],
+      ['no base for the hub', () => {}, null, ALL_EVENT, 'unreachable', filesUpTo(6), { base: null }],
+    ]
+    const unlogged = new Set(['unavailable', 'bad_request', 'not_a_document', 'no_gesture'])
+    for (const [label, breaks, args, event, reason, seen, options] of rows) {
+      const h = allHarness(options)
+      await breaks(h)
+      expect(await h.files.openFromAll(event, args ?? [ALL_FILE]), label).toEqual({ ok: false, reason })
+      expect(h.seen, label).toEqual(seen)
+      expect([h.calls, h.opened, h.gestures], label).toEqual([[], [], []])
+      expect(h.logs, label).toEqual(unlogged.has(reason) ? [] : [`hub-files: ${reason}`])
+    }
+  })
+
+  it('never touches the path on this Mac’s disk', async () => {
+    const h = allHarness()
+    const spies: Array<{ mock: { calls: unknown[][] } }> = []
+    for (const [name, value] of Object.entries(fs)) {
+      // the functions, not the classes (Stats, Dirent, ReadStream…)
+      if (typeof value !== 'function' || !/^[a-z]/.test(name)) continue
+      spies.push(vi.spyOn(fs as unknown as Record<string, (...args: unknown[]) => unknown>, name))
+    }
+    expect(spies.length).toBeGreaterThan(20)
+    expect(await h.fromAll()).toEqual({ ok: true })
+    // the copy was written and opened, through fs, without one call that names the requested path
+    expect(h.opened).toEqual([join(h.dir, STUDIO, key(PLAN), 'watering-plan.md')])
+    const all = spies.flatMap((spy) => spy.mock.calls)
+    expect(all.length).toBeGreaterThan(0)
+    for (const args of all) {
+      for (const arg of args) {
+        if (typeof arg === 'string' || arg instanceof URL || Buffer.isBuffer(arg)) expect(String(arg).includes(PLAN), String(arg)).toBe(false)
+      }
+    }
+  })
+
+  it('keeps every copy inside hub-files/<hub id>/', async () => {
+    const h = allHarness()
+    const inside = join(h.dir, STUDIO) + sep
+    const RLO = String.fromCharCode(0x202e)
+    const cases: Array<[string, string]> = [
+      ['/Users/owner/garden/../../../etc/x.md', 'bad_request'],
+      ['/Users/owner/garden/..', 'bad_request'],
+      [`/Users/owner/garden/${RLO}dm.command.md`, 'ok'],
+      [`/Users/owner/garden/${'a'.repeat(300)}.md`, 'ok'],
+      [`~/${'b'.repeat(300)}.txt`, 'ok'],
+      ['/Users/owner/garden/a\\..\\..\\x.md', 'ok'],
+    ]
+    for (const [path, expected] of cases) {
+      const answer = await h.fromAll({ kind: 'item', id: `${STUDIO}_0f1e2d3c`, path })
+      expect(answer, path).toEqual(expected === 'ok' ? { ok: true } : { ok: false, reason: expected })
+    }
+    // every copy that was saved is under hub-files/ab12cd34/<16 hex>/, with a name of its own
+    expect(h.opened).toHaveLength(4)
+    for (const file of h.opened) {
+      expect(file.startsWith(inside), file).toBe(true)
+      const [copyDir, name, ...rest] = file.slice(inside.length).split(sep)
+      expect([copyDir, rest]).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), []])
+      expect(name!.length).toBeLessThanOrEqual(120)
+      expect(name).not.toMatch(/[‮\\/]/)
+    }
+    expect(readdirSync(h.dir)).toEqual([STUDIO])
+  })
+
+  it('reads a 403 from a hub below 2.16.0 as old_hub', async () => {
+    for (const [version, reason] of [['2.15.0', 'old_hub'], [FILES_FROM, 'refused']] as const) {
+      const h = allHarness({ version, respond: () => new Response('Forbidden', { status: 403 }) })
+      expect(await h.fromAll(), version).toEqual({ ok: false, reason })
+      expect(h.opened).toEqual([])
+    }
+  })
+
+  it('shares one rate limit with the hub view', async () => {
+    const h = allHarness()
+    expect(await h.fromHub()).toEqual({ ok: true })
+    h.state.press = true
+    h.state.clock += 999
+    expect(await h.files.openFromAll(ALL_EVENT, [ALL_FILE])).toEqual({ ok: false, reason: 'busy' })
+    // and the other way round
+    const back = allHarness()
+    expect(await back.fromAll()).toEqual({ ok: true })
+    back.state.hubPress = 1
+    back.state.clock += 999
+    expect(await back.files.open(HUB_EVENT, [{ kind: 'item', id: '0f1e2d3c', path: PLAN }])).toEqual({ ok: false, reason: 'busy' })
+    // twenty a minute across both windows
+    const minute = allHarness()
+    for (let i = 0; i < 20; i += 1) expect(await (i % 2 === 0 ? minute.fromHub() : minute.fromAll()), String(i)).toEqual({ ok: true })
+    expect(await minute.fromAll()).toEqual({ ok: false, reason: 'busy' })
+  })
+
+  it('availableFromAll: files only from the owned window in All, for the owner’s pairing, studio online', async () => {
+    expect(await allHarness().files.availableFromAll(ALL_EVENT, [])).toEqual({ files: true })
+    const rows: Array<[string, (h: ReturnType<typeof allHarness>) => void, unknown, unknown[], Parameters<typeof allHarness>[0]?]> = [
+      ['off macOS', () => {}, ALL_EVENT, [], { platform: 'linux' }],
+      ['an argument', () => {}, ALL_EVENT, ['x']],
+      ['not owned', (h) => { h.state.owns = false }, ALL_EVENT, []],
+      ['the hub view’s page', () => {}, HUB_EVENT, []],
+      ['not All', (h) => { h.state.showsAll = false }, ALL_EVENT, []],
+      ['a guest pairing', (h) => { h.state.stored = { id: STUDIO, machine: 'studio', deskCommand: null, shown: 'all', guest: true } }, ALL_EVENT, []],
+      ['a storedHub that throws', (h) => { h.state.storedThrows = true }, ALL_EVENT, []],
+      ['no stored pairing', (h) => { h.state.stored = null }, ALL_EVENT, []],
+      ['studio retrying', (h) => { h.state.connection = { ...h.state.connection, state: 'retrying' } }, ALL_EVENT, []],
+      ['This Mac only', (h) => { h.state.connection = { mode: 'this' } }, ALL_EVENT, []],
+      ['no connection', (h) => { h.state.connection = null }, ALL_EVENT, []],
+      ['no base for the hub', () => {}, ALL_EVENT, [], { base: null }],
+    ]
+    for (const [label, breaks, event, args, options] of rows) {
+      const h = allHarness(options)
+      breaks(h)
+      expect(await h.files.availableFromAll(event, args), label).toEqual({ files: false })
+    }
+    // it uses no press and fetches nothing
+    const h = allHarness()
+    await h.files.availableFromAll(ALL_EVENT, [])
+    expect([h.seen.includes('takePress'), h.seen.includes('hubFetch'), h.gestures, h.calls]).toEqual([false, false, [], []])
   })
 })
 

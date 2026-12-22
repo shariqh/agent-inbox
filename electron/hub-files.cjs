@@ -23,6 +23,16 @@
 // each open. A refusal logs its reason word, except the first three, which come before the gesture
 // check and so log nothing.
 //
+// All view, release 2 (docs/superpowers/specs/2026-12-17-both-macs-design.md, Security, rule 2): the
+// laptop's own window, while it shows All, opens a copy of a studio card's file through `openFromAll`,
+// on the same instance, so one rate limit covers both windows. The page names `{ kind, id, path }` with
+// the merged id `<hub8>_<id>`; main derives the hub from the prefix alone. Its checks, in order: the
+// sender is the owned window (`unavailable`), that window shows All (`unavailable`), the pairing is the
+// owner's (`unavailable`), the request's form with a prefixed id (`bad_request`), the path the hub
+// would serve (`not_a_document`), a fresh press in that window (`no_gesture`), the rate (`busy`), the
+// prefix is the connected hub's and it is online (`unreachable`); then the bare id goes on as the hub
+// view's does. The refusals before the rate check log nothing.
+//
 // Policy only, with every dependency injected (the hub view, the connection, the opener), so
 // test/hub-files.test.ts runs no fetch and opens no app.
 const { createHash, randomBytes: nodeRandomBytes } = require('node:crypto')
@@ -46,6 +56,8 @@ const NAME_MAX = 120
 // what a file name may hold in UTF-8, with room to spare under the file system's 255
 const NAME_BYTES_MAX = 240
 const ENTITY_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+// an entity as the All view names it: the hub's 8-hex connection id, `_`, then the hub's own ENTITY_ID
+const ALL_ENTITY_ID = /^([0-9a-f]{8})_([A-Za-z0-9][A-Za-z0-9_-]{0,127})$/
 const HUB_ID = /^[0-9a-f]{8}$/
 const COPY_DIR = /^[0-9a-f]{16}$/
 const RANDOM_HEX = /^[0-9a-f]{16}$/
@@ -120,16 +132,29 @@ function servablePath(filePath) {
   return linkedPathForm(filePath) && (filePath.startsWith('~/') || ALLOWED_ROOTS.some((root) => filePath.startsWith(root))) && !APP_DATA.test(filePath) && documentName(filePath.slice(filePath.lastIndexOf('/') + 1)) && !hiddenPath(filePath) && copyName(filePath) !== null
 }
 
-/** `{ kind, id, path }` from exactly one plain object with exactly those keys and a path the hub's form rule takes; else null. */
-function fileRequest(args) {
+/** `{ kind, id, path }` from exactly one plain object with exactly those keys, an id matching `idPattern` and a path the hub's form rule takes; else null. */
+function requestOf(args, idPattern) {
   if (!Array.isArray(args) || args.length !== 1 || !isPlainObject(args[0])) return null
   const given = args[0]
   const keys = Object.keys(given).sort()
   if (keys.join(',') !== 'id,kind,path') return null
   const { kind, id, path: filePath } = given
-  if ((kind !== 'item' && kind !== 'row') || typeof id !== 'string' || !ENTITY_ID.test(id)) return null
+  if ((kind !== 'item' && kind !== 'row') || typeof id !== 'string' || !idPattern.test(id)) return null
   if (!linkedPathForm(filePath)) return null
   return { kind, id, path: filePath }
+}
+
+/** `{ kind, id, path }` from exactly one plain object with exactly those keys and a path the hub's form rule takes; else null. */
+function fileRequest(args) {
+  return requestOf(args, ENTITY_ID)
+}
+
+/** `{ hub, request }` from exactly `[{ kind, id, path }]` with a merged id `<hub8>_<id>`, the request holding the hub's own id; else null. */
+function allFileRequest(args) {
+  const given = requestOf(args, ALL_ENTITY_ID)
+  if (given === null) return null
+  const [, hub, id] = ALL_ENTITY_ID.exec(given.id)
+  return { hub, request: { kind: given.kind, id, path: given.path } }
 }
 
 function isOlder(version, than) {
@@ -323,9 +348,10 @@ async function writeCopy({ folder, name, response, size, random }) {
 }
 
 /**
- * Main's handler for the two file channels. Every dependency is an option: `platform`, `hubView()`
- * (its `trusts(event)` and `takeGesture(event)`), `connect()` (the connection controller: its
- * `connection()`, `hubBase(id)` and `hubFetch()`), `dir` (the hub-files folder), `openCopy(file)`
+ * Main's handler for the two file channels and the All window's two. Every dependency is an option:
+ * `platform`, `hubView()` (its `trusts(event)` and `takeGesture(event)`), `allWindow()` (the laptop's
+ * own window: `owns(event)`, `showsAll()` and `takePress(event)`), `connect()` (the connection
+ * controller: its `connection()`, `storedHub()`, `hubBase(id)` and `hubFetch()`), `dir` (the hub-files folder), `openCopy(file)`
  * (electron/link-open.cjs openHubCopy, which opens only a listed regular file inside that folder:
  * `{ ok: true }` when opened), `now`, `randomBytes` and `log`. No method rejects.
  */
@@ -386,6 +412,43 @@ function createHubFiles(options) {
     while (opens.length > 0 && !(t - opens[0] < MINUTE_MS)) opens.shift()
     if (opens.length >= PER_MINUTE) return false
     return opens.length === 0 || t - opens[opens.length - 1] >= GAP_MS
+  }
+
+  // the laptop's own window, on macOS only; null when it is not given or cannot be read
+  const allWindow = () => {
+    try {
+      return platform === 'darwin' ? options.allWindow?.() ?? null : null
+    } catch {
+      return null
+    }
+  }
+  const yes = (ask) => {
+    try {
+      return ask() === true
+    } catch {
+      return false
+    }
+  }
+
+  // the owner's own pairing: a stored hub that is not a guest's; none, or one that cannot be read, is not
+  async function ownerPaired() {
+    try {
+      const stored = await connection()?.storedHub()
+      return isObject(stored) && stored.guest === false
+    } catch {
+      return false
+    }
+  }
+
+  // hub `id` is the connected hub, online, with a base to read from
+  function onlineHub(id) {
+    try {
+      const connect = connection()
+      const current = connect === null ? null : connect.connection()
+      return isObject(current) && current.mode === 'hub' && current.id === id && current.state === 'online' && typeof connect.hubBase(id) === 'string'
+    } catch {
+      return false
+    }
   }
 
   /** Whether the connection to hub `id` probed a valid version older than the route's. */
@@ -480,6 +543,41 @@ function createHubFiles(options) {
         return { ...OFF }
       }
     },
+    /** `{ files: true }` only for the owned window showing All, with no argument, for the owner's pairing, its hub connected and online. */
+    async availableFromAll(event, args) {
+      try {
+        if (!Array.isArray(args) || args.length !== 0) return { ...OFF }
+        const win = allWindow()
+        if (win === null || !yes(() => win.owns(event)) || !yes(() => win.showsAll()) || !(await ownerPaired())) return { ...OFF }
+        const current = connection()?.connection()
+        return { files: isObject(current) && typeof current.id === 'string' && onlineHub(current.id) }
+      } catch {
+        return { ...OFF }
+      }
+    },
+    /** The All window's checks in order (see the head of this file), then the hub view's from the hub's base on. */
+    async openFromAll(event, args) {
+      const win = allWindow()
+      if (win === null || !yes(() => win.owns(event))) return unlogged('unavailable')
+      if (!yes(() => win.showsAll())) return unlogged('unavailable')
+      if (!(await ownerPaired())) return unlogged('unavailable')
+      const asked = allFileRequest(args)
+      if (asked === null) return unlogged('bad_request')
+      if (!servablePath(asked.request.path)) return unlogged('not_a_document')
+      if (!yes(() => win.takePress(event))) return unlogged('no_gesture')
+      const t = clock()
+      if (inFlight || !mayOpen(t)) return refused('busy')
+      inFlight = true
+      opens.push(t)
+      try {
+        if (!onlineHub(asked.hub)) return refused('unreachable')
+        return await openChecked(asked.hub, asked.request)
+      } catch {
+        return refused('failed')
+      } finally {
+        inFlight = false
+      }
+    },
     /** The checks in order (see the head of this file); `{ ok: true }` or `{ ok: false, reason }`. */
     async open(event, args) {
       const current = platform === 'darwin' ? trusted(event) : null
@@ -512,6 +610,7 @@ function createHubFiles(options) {
 
 module.exports = {
   ALLOWED_ROOTS,
+  ALL_ENTITY_ID,
   DOCUMENT_EXTENSIONS,
   FILES_FROM,
   FILE_MAX,

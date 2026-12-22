@@ -291,7 +291,6 @@ describe('the /api/all routes', () => {
   })
 })
 
-// #787 All view, release 2: chats from both Macs. Each Mac lists from its own chat index stand-in and counts from its own counter stand-in.
 describe('GET /api/all/chats', () => {
   const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
   const chat = (n: number, minutes: number, over: Partial<ChatEntry> = {}): ChatEntry => ({

@@ -507,3 +507,159 @@ describe('the hub half cache', () => {
     expect(ALL_CHANNEL_KEY).toBe('agent-inbox.all-channel')
   })
 })
+
+// #787 All view, release 2: chats and usage answer with no ETag, so their copies follow a read-time rule.
+describe('the fresh-copy rule (lists with no ETag)', () => {
+  const CHATS = 'GET /api/chats'
+  const opts = { slot: 'all=1', maxAgeMs: 15_000, waitMs: 11_000 }
+  const valid = (body: unknown) => (body as { ok?: boolean } | null)?.ok === true
+  const reply = (n: number) => ({ ok: true, n })
+
+  /** The cache holds `body` under the slot, read at the clock's time. */
+  async function seed(r: ReturnType<typeof rig>, body: unknown, query: Record<string, string> = { all: '1' }, slot = opts.slot) {
+    const pending = r.cache.fresh(HUB, CHATS, query, valid, { ...opts, slot })
+    await flush()
+    r.reads.at(-1)!.answer(r.ok(body))
+    return pending
+  }
+
+  it('answers a copy under 15 s old without reading', async () => {
+    const r = rig()
+    const first = await seed(r, reply(1))
+    expect(first).toEqual({ state: 'live', body: reply(1), readAt: T, query: { all: '1' } })
+    r.clock.now = T + 14_999
+    const second = await r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    expect(second).toEqual({ state: 'live', body: reply(1), readAt: T, query: { all: '1' } })
+    expect(r.reads).toHaveLength(1)
+  })
+
+  it('reads again from 15 s and waits for it', async () => {
+    const r = rig()
+    await seed(r, reply(1))
+    r.clock.now = T + 15_000
+    const again = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    expect(await settled(again)).toBe(false)
+    expect(r.reads).toHaveLength(2)
+    expect(r.reads[1]!.request).toEqual({ route: CHATS, query: { all: '1' } })
+    r.reads[1]!.answer(r.ok(reply(2)))
+    expect(await again).toEqual({ state: 'live', body: reply(2), readAt: T + 15_000, query: { all: '1' } })
+  })
+
+  it('falls back to the old copy when a fresh read fails or outlasts its wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const r = rig()
+      await seed(r, reply(1))
+      r.clock.now = T + 15_000
+      const failing = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+      await flush()
+      r.reads[1]!.answer({ ok: false, reason: 'unreadable' })
+      expect(await failing).toEqual({ state: 'live', body: reply(1), readAt: T, query: { all: '1' } })
+      // an invalid body is no better than a failure
+      r.clock.now = T + 30_000
+      const invalid = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+      await flush()
+      r.reads[2]!.answer(r.ok({ ok: false }))
+      expect((await invalid).body).toEqual(reply(1))
+      // a read that outlasts its wait
+      r.clock.now = T + 45_000
+      const slow = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+      await flush()
+      await vi.advanceTimersByTimeAsync(10_999)
+      expect(await settled(slow)).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await slow).toEqual({ state: 'live', body: reply(1), readAt: T, query: { all: '1' } })
+      // with no copy at all
+      const bare = rig()
+      const none = bare.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+      await flush()
+      bare.reads[0]!.answer({ ok: false, reason: 'unreadable' })
+      expect(await none).toEqual({ state: 'missing', body: null, readAt: null, query: null })
+      const held = bare.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+      await flush()
+      await vi.advanceTimersByTimeAsync(11_000)
+      expect(await held).toEqual({ state: 'missing', body: null, readAt: null, query: null })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps one copy per slot', async () => {
+    const r = rig()
+    await seed(r, reply(1), { range: '24h' }, 'range=24h')
+    await seed(r, reply(2), {}, '')
+    expect(r.reads).toHaveLength(2)
+    const third = await r.cache.fresh(HUB, CHATS, { range: '24h' }, valid, { ...opts, slot: 'range=24h' })
+    expect(third.body).toEqual(reply(1))
+    expect(r.reads).toHaveLength(2)
+  })
+
+  it('keeps the query each copy was read with', async () => {
+    const r = rig()
+    await seed(r, reply(1), { range: '24h', end_ms: 'A' }, 'range=24h')
+    r.clock.now = T + 5_000
+    const reused = await r.cache.fresh(HUB, CHATS, { range: '24h', end_ms: 'B' }, valid, { ...opts, slot: 'range=24h' })
+    expect(reused.query).toEqual({ range: '24h', end_ms: 'A' })
+    expect(r.reads).toHaveLength(1)
+  })
+
+  it('joins a read already running for the slot', async () => {
+    const r = rig()
+    const one = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    const two = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    await flush()
+    expect(r.reads).toHaveLength(1)
+    r.reads[0]!.answer(r.ok(reply(1)))
+    expect((await one).body).toEqual(reply(1))
+    expect((await two).body).toEqual(reply(1))
+  })
+
+  it('drops fresh copies when the Mac restarts, and when its records are gone', async () => {
+    const r = rig()
+    await seed(r, reply(1))
+    // the restarted hub answers another list: the chats copy goes with every other copy
+    await hold(r, ITEMS, { n: 1 }, null, 'boot-1')
+    await r.cache.half(HUB, ITEMS, {}, any)
+    r.reads.at(-1)!.answer(r.ok({ n: 2 }, null, 'boot-2'))
+    await flush()
+    const reads = r.reads.length
+    const after = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    await flush()
+    expect(r.reads).toHaveLength(reads + 1)
+    r.reads.at(-1)!.answer(r.ok(reply(3), null, 'boot-2'))
+    expect((await after).body).toEqual(reply(3))
+    // records gone: no copy survives, even when the Mac is back
+    r.mac.state = 'offline'
+    r.mac.since = new Date(T).toISOString()
+    r.clock.now = T + 600_000
+    expect(await r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)).toEqual({ state: 'missing', body: null, readAt: null, query: null })
+    r.mac.state = 'online'
+    r.mac.since = null
+    const back = r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)
+    await flush()
+    expect(r.reads).toHaveLength(reads + 2)
+    r.reads.at(-1)!.answer(r.ok(reply(4), null, 'boot-2'))
+    expect((await back).body).toEqual(reply(4))
+  })
+
+  it('answers a stale copy without reading while studio is offline', async () => {
+    const r = rig()
+    await seed(r, reply(1))
+    r.mac.state = 'offline'
+    r.mac.since = new Date(T).toISOString()
+    r.clock.now = T + 60_000
+    const reads = r.reads.length
+    expect(await r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)).toEqual({ state: 'stale', body: reply(1), readAt: T, query: { all: '1' } })
+    expect(await r.cache.fresh(HUB, CHATS, { all: '1' }, valid, { ...opts, slot: 'other' })).toEqual({ state: 'missing', body: null, readAt: null, query: null })
+    expect(r.reads).toHaveLength(reads)
+  })
+
+  it('is not touched by dirty()', async () => {
+    const r = rig()
+    await seed(r, reply(1))
+    r.cache.dirty(HUB)
+    r.clock.now = T + 1_000
+    expect((await r.cache.fresh(HUB, CHATS, { all: '1' }, valid, opts)).body).toEqual(reply(1))
+    expect(r.reads).toHaveLength(1)
+  })
+})

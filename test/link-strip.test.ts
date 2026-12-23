@@ -200,3 +200,28 @@ describe('a friend\'s card links no file', () => {
     expect(cardLinks(step(null), plan(null), null).some((l) => l.kind === 'file')).toBe(true)
   })
 })
+
+// #787 All view, release 2: a session panel's strip holds links from records on both Macs
+describe('a strip over both Macs', () => {
+  it('takes each chip\'s Mac from a function', () => {
+    const mine = { kind: 'file' as const, key: 'file:/Users/owner/garden/a.md', path: '/Users/owner/garden/a.md', label: 'a.md', title: '/Users/owner/garden/a.md' }
+    const theirs = { ...mine, key: 'file:/Users/owner/garden/b.md', path: '/Users/owner/garden/b.md', label: 'b.md', title: '/Users/owner/garden/b.md' }
+    const away = { ...mine, key: 'file:/Users/owner/garden/c.md', path: '/Users/owner/garden/c.md', label: 'c.md', title: '/Users/owner/garden/c.md' }
+    const macs = new Map([[mine.path, 'this'], [theirs.path, 'ab12cd34'], [away.path, 'ab12cd34']])
+    const html = linkStripHtml([mine, theirs, away], {
+      key: 'k', actions: { reveal: 'Reveal in Finder' },
+      mac: (link: { path?: string }) => macs.get(link.path ?? '') ?? null,
+      fileOn: (link: { path?: string }) => (link.path === away.path ? 'studio' : null),
+      labelOf: (mac: string) => (mac === 'ab12cd34' ? 'studio' : null),
+    })
+    const tags = [...html.matchAll(/<[^>]*data-link-path="([^"]*)"[^>]*>/g)]
+    const marks = (path: string) => tags.filter((tag) => tag[1] === path).map((tag) => /data-link-mac="([^"]*)"/.exec(tag[0])?.[1] ?? null)
+    const copyTitle = (path: string) => /title="([^"]*)"/.exec(tags.find((tag) => tag[1] === path && tag[0].includes('data-link-action="copy"'))![0])![1]
+    expect(marks(mine.path)).toEqual(['this', 'this', 'this'])
+    expect(marks(theirs.path)).toEqual(['ab12cd34', 'ab12cd34', 'ab12cd34'])
+    expect(copyTitle(mine.path)).toBe('Copy path')
+    expect(copyTitle(theirs.path)).toBe('Copy path (on studio)')
+    expect(marks(away.path)).toEqual([])
+    expect(html).toContain('<span class="link-label">c.md</span> (on studio)</span>')
+  })
+})

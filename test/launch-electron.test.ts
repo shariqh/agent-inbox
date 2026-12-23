@@ -2588,8 +2588,20 @@ describe('the preload bridge (§8)', () => {
       if (id !== 'electron') throw new Error(`unexpected require ${id}`)
       return electron
     }, { argv: [] })
-    return { launch: exposed.agentInboxLaunch as Record<string, (...args: unknown[]) => Promise<Json>>, invoke }
+    return {
+      launch: exposed.agentInboxLaunch as Record<string, (...args: unknown[]) => Promise<Json>>, invoke,
+      chats: exposed.agentInboxChats as Record<string, (...args: unknown[]) => Promise<Json>>,
+    }
   }
+
+  it('the preload refuses Resume and Continue here for a prefixed id', async () => {
+    const { launch, chats, invoke } = loadPreload(() => ({ ok: true }))
+    const prefixed = `ab12cd34_${ID}`
+    expect(await chats.resume!({ tool: 'claude', id: prefixed })).toEqual({ ok: false, reason: 'invalid', error: 'This chat can’t be resumed.' })
+    expect(await launch.continueChat!({ tool: 'copilot', id: prefixed, mode: 'read-only', prompt: 'Go on.' }))
+      .toEqual({ ok: false, reason: 'invalid', error: 'This chat can’t be continued here.' })
+    expect(invoke).not.toHaveBeenCalled()
+  })
 
   it('has exactly its eighteen methods, each with exact arity, and passes nothing it was not given', async () => {
     const { launch, invoke } = loadPreload(() => ({ ok: true, launch: ID, path: '/secret', enabled: true }))

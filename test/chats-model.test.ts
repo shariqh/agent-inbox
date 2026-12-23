@@ -8,8 +8,8 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   allSwitchText, chatLaunch, chatsUrl, continueControl, continueOutcome, displayFolder, drivenView, emptyText, filterChats,
-  hiddenLabel, inferHome, isChatsHash, JUMP_GONE_TEXT, JUMP_LABEL, jumpControl, lastActiveView, readChatsBody, resumeCommand, resumeControl, resumeOutcome,
-  resumeTerminalControl, RESUME_CHECKING, RESUME_UNAVAILABLE, retentionText, shouldFetchOnOpen, sortChats, titleView, toolLabel, TRUNCATED_TEXT,
+  hiddenLabel, inferHome, inferHomes, isChatsHash, JUMP_GONE_TEXT, JUMP_LABEL, jumpControl, lastActiveView, readChatsBody, resumeCommand, resumeControl, resumeOutcome,
+  resumeTerminalControl, RESUME_CHECKING, RESUME_UNAVAILABLE, retentionText, shouldFetchOnOpen, sortChats, studioResumeControl, titleView, toolLabel, TRUNCATED_TEXT,
 } from '../public/chats.js'
 import chatResume from '../electron/chat-resume.cjs'
 import type { Chat, ChatFilter } from '../public/chats.js'
@@ -101,6 +101,60 @@ describe('chats model (#586 PR 2)', () => {
       const live = resumeControl(chat({ live: true }))
       expect(live.command).toBe(resumeCommand(chat()))
       expect(live.title.split('\n')).toEqual([live.command, 'This chat is live in another process; resuming it opens a second copy.'])
+    })
+  })
+
+  // #787 All view, release 2: a studio chat's id carries its Mac's prefix, which the command never does
+  describe('a studio chat (All view)', () => {
+    const UUID = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'
+    const studio = (over: Partial<Chat> = {}) => chat({ id: `ab12cd34_${UUID}`, cwd: '/Users/owner/garden', hidden: [], live: false, ...over })
+    const COMMAND = `cd '/Users/owner/garden' && claude --resume ${UUID}`
+
+    it('builds a studio chat\'s command from its own id', () => {
+      expect(studioResumeControl(studio(), 'studio')).toEqual({ command: COMMAND, title: [COMMAND, 'Run on studio.'].join('\n') })
+      const live = studioResumeControl(studio({ live: true }), 'studio')
+      expect(live.command).toBe(COMMAND)
+      expect(live.title.split('\n')).toEqual([COMMAND, 'Run on studio.', 'This chat is live in another process; resuming it opens a second copy.'])
+      expect(studioResumeControl(studio({ tool: 'copilot' }), 'studio').command).toBe(`cd '/Users/owner/garden' && copilot --resume=${UUID}`)
+    })
+
+    it('says why a studio chat has no command, as This Mac\'s does', () => {
+      expect(studioResumeControl(studio({ cwd: null }), 'studio')).toEqual({ command: null, title: "The chat's files name no folder to resume in." })
+      expect(studioResumeControl(studio({ hidden: ['folder-gone'] }), 'studio').command).toBeNull()
+    })
+
+    it('resumeCommand refuses a prefixed id', () => {
+      expect(resumeCommand(studio())).toBeNull()
+      expect(resumeControl(studio()).command).toBeNull()
+    })
+
+    it('never reads studio\'s folder as This Mac\'s when both homes are /Users/owner', () => {
+      const laptop = chat({ cwd: '/Users/owner/kitchen' })
+      const homes = inferHomes([laptop, studio()])
+      expect(homes.get('this')).toBe('/Users/owner')
+      expect(homes.get('ab12cd34')).toBe('/Users/owner')
+      const apart = inferHomes([laptop, studio({ cwd: '/Users/other/garden' })])
+      expect(apart.get('this')).toBe('/Users/owner')
+      expect(apart.get('ab12cd34')).toBe('/Users/other')
+      // each home on its own: one Mac's two users never read as the other's
+      expect(inferHomes([laptop, chat({ id: ID2, cwd: '/Users/other/x' }), studio()]).get('this')).toBeNull()
+      expect(inferHomes([laptop, chat({ id: ID2, cwd: '/Users/other/x' }), studio()]).get('ab12cd34')).toBe('/Users/owner')
+    })
+
+    it('shows each Mac\'s folder against its own home when filtering', () => {
+      const chats = [chat({ id: ID, title: 'kitchen', cwd: '/Users/owner/kitchen' }), studio({ title: 'garden' })]
+      const homes = inferHomes(chats)
+      expect(filterChats(chats, { ...all, query: '~/garden' }, homes).map((c) => c.title)).toEqual(['garden'])
+      expect(filterChats(chats, { ...all, query: 'studio', macLabel: (c) => (c.id.startsWith('ab12cd34_') ? 'studio' : 'This Mac') }, homes).map((c) => c.title)).toEqual(['garden'])
+      expect(filterChats(chats, { ...all, query: 'this mac', macLabel: (c) => (c.id.startsWith('ab12cd34_') ? 'studio' : 'This Mac') }, homes).map((c) => c.title)).toEqual(['kitchen'])
+    })
+
+    it('keeps the Mac a chat names, only as this or eight hex characters', () => {
+      const entry = (mac: unknown) => ({ id: ID, tool: 'claude', mac })
+      const read = (mac: unknown) => readChatsBody({ chats: [entry(mac)], counts: {} })?.chats[0]
+      expect(read('this')?.mac).toBe('this')
+      expect(read('ab12cd34')?.mac).toBe('ab12cd34')
+      for (const bad of ['AB12CD34', 'ab12cd3', 'studio', 7, null]) expect(read(bad)?.mac, String(bad)).toBeUndefined()
     })
   })
 

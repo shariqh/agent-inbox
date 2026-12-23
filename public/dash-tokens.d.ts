@@ -29,6 +29,16 @@ export interface TimelinePart {
 /** Claude Code's part, with Copilot's and OpenCode's beside it (#693 release 2), each null when the reply has none. */
 export interface Timeline extends TimelinePart {
   parts: { copilot: TimelinePart | null; opencode: TimelinePart | null }
+  /** #787 All: what the reply says of each Mac's tokens (readUsageMacs), set by public/dash-usage.js; null outside All. */
+  macs?: UsageMac[] | null
+}
+
+/** #787 All: one Mac's part of the merged reply (src/all-usage.ts `UsageMac`). `away`: not asked (checking, offline or gone). */
+export interface UsageMac {
+  mac: string
+  added: boolean
+  why: null | 'update' | 'not_counted' | 'away'
+  tokens: Record<string, number> | null
 }
 
 export interface Rect { left: number; top: number; right: number; bottom: number; width: number; height: number }
@@ -39,6 +49,12 @@ export function formatDuration(ms: number): string
 export function toolOf(agent: unknown): Tool
 export function agentTime(spans: readonly AgentSpan[] | null | undefined, startMs: number, endMs: number): AgentTime
 export function readTimelineBody(body: unknown): Timeline | null
+/** The reply's `usage_macs`, or null when it has none or one the page cannot trust. */
+export function readUsageMacs(body: unknown): UsageMac[] | null
+/** The sum's hover text in All: each Mac's tokens, over the projects `include` keeps. */
+export function splitTitle(macs: readonly UsageMac[], include: (project: string) => boolean, labelOf: (mac: string) => string): string
+/** A tools-line entry saying why a Mac is not in the sum, or null. */
+export function studioToolLine(entry: UsageMac, label: string): { name: string; rest: string; joiner: string } | null
 export function bucketSum(timeline: TimelinePart | null | undefined, project: string, fromMs?: number, toMs?: number): { in: number; out: number } | null
 export function tokenMode(input: { owner: boolean; on: boolean; timeline: Timeline | null | undefined; failed: boolean }): Mode
 export const COPILOT_BLOCK_WORDS: string
@@ -51,7 +67,7 @@ export function toolFigures(input: { mode: Mode | string; timeline: Timeline | n
 export function totalFigure(input: { mode: Mode | string; timeline: Timeline | null | undefined; byProject: Map<string, ProjectTime> | undefined; include?: (project: string) => boolean }): { figure: Figure | null; uncounted: number }
 /** `mac` (#787, All): the Mac whose tokens the figure counts, named before them */
 export function sumText(figure: Figure | null | undefined, opts?: { mac?: string | null }): string
-export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string; figures?: Map<Tool | string, Figure> }): Array<{ name: string; rest: string }>
+export function toolsLine(input: { byTool: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; uncounted: number; mode: Mode | string; figures?: Map<Tool | string, Figure> }): Array<{ name: string; rest: string; joiner?: string }>
 export function laneTail(workMs: number, figure: Figure | null | undefined): string
 export function laneSentence(input: { project: string; workMs: number; chats: number; tools: Map<Tool | string, number> | undefined; figure: Figure | null | undefined; figures?: Map<Tool | string, Figure> }): string
 export function blockTip(input: { from: string; to: string; ms: number; figure: Figure | null | undefined; tools: Map<Tool | string, number> | undefined; figures?: Map<Tool | string, Figure> }): string

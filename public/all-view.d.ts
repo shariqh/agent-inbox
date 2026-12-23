@@ -6,6 +6,8 @@ export interface AllViewMac {
   records: 'live' | 'stale' | 'gone'
   since: string | null
   version: string | null
+  /** The Mac's clock less this one's, in milliseconds, or null while not known. */
+  clockOffsetMs?: number | null
 }
 
 export interface AllViewStatus {
@@ -14,7 +16,7 @@ export interface AllViewStatus {
   macs: AllViewMac[]
 }
 
-/** The 14 release-1 reads, by their This Mac path. */
+/** The merged reads (release 1's 14 and release 2's chats and usage), by their This Mac path. */
 export const ALL_READS: readonly string[]
 /** The release-1 write routes, `:param` patterns. */
 export const ALL_WRITES: readonly string[]
@@ -38,6 +40,8 @@ export interface AllView {
   status(): AllViewStatus | null
   label(mac: string): string | null
   live(mac: string): boolean
+  /** Whether that Mac's records are still shown: This Mac's, and a Mac listed as live or greyed. */
+  present(mac: string): boolean
   writeRefusal(target: string, reason: unknown): string | null
   countable<T extends { mac?: string }>(records: T[]): T[]
 }

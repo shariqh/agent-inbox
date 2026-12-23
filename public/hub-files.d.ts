@@ -27,8 +27,20 @@ export function hubFileRefusal(reason: unknown): string
 export function hubFileCopyReason(path: unknown, root?: string | null): string
 /** Whether a path may open as a copy: the hub's rule (`~/` or an allowed root, a listed extension, nothing hidden). */
 export function hubFileListed(path: unknown): boolean
-/** `{ kind, id }` for an item or a plan row, else null. */
-export function hubFileEntity(entity: unknown): { kind: 'item' | 'row'; id: string } | null
+/** #787: a studio item's or row's merged id `<hub8>_<id>` (electron/hub-files.cjs ALL_ENTITY_ID). */
+export const ALL_ENTITY_ID: RegExp
+/**
+ * #787: what the person is told about another Mac's file: with a label (the All view) each sentence names that Mac;
+ * with null they are the hub view's words.
+ */
+export function hubFileWords(label: string | null): {
+  getting: string
+  opened: string
+  refusal(reason: unknown): string
+  copyReason(path: unknown, root?: string | null): string
+}
+/** `{ kind, id }` for an item or a plan row, else null; in All (`all`) only for a merged id. */
+export function hubFileEntity(entity: unknown, opts?: { all?: boolean }): { kind: 'item' | 'row'; id: string } | null
 /** The attributes (escaped markup) and the title a file link carries when a click opens its copy, or null (an unlisted path, no owner). */
 export function hubFileLinkAttrs(path: unknown, entity: unknown): { attrs: string; title: string } | null
 /**
@@ -53,10 +65,12 @@ export interface HubFiles {
   /** The request a file link opens with a click (it carries an entity and a listed path; a repo-relative one's joined to its folder), or null while files do not open here. */
   request(el: HTMLElement | null): HubFileRequest | null
   /** One open: `{ ok: true }`, or `{ ok: false, message }` with the sentence to say. Never throws. */
-  open(request: HubFileRequest): Promise<{ ok: true } | { ok: false; message: string }>
+  open(request: HubFileRequest, label?: string | null): Promise<{ ok: true } | { ok: false; message: string }>
 }
 
 export function installHubFiles(opts?: {
   desk?: () => HubFilesBridge | null | undefined
   onChange?: () => void
+  /** #787: whether the page shows All, where an item or row is named by its merged id */
+  all?: () => boolean
 }): HubFiles

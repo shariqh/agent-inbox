@@ -33,4 +33,6 @@ export function initLinkOpening(opts?: {
   finder?: string
   /** #645: in another Mac's Inbox, installHubFiles's object: a click on a listed file's link opens its copy (public/hub-files.js) */
   hubFiles?: HubFiles | null
+  /** #787: the label of the Mac a file element names in `data-link-mac` (the All view's), named in what is said */
+  labelOf?: (mac: string) => string | null | undefined
 }): void

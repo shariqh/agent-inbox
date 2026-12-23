@@ -7,6 +7,7 @@
 // Every chat string here is untrusted text: the view sets it as textContent only.
 
 import { terminalName } from './launches.js'
+import { macOf, unprefixed } from '/mac.js'
 import { relMs } from './rowview.js'
 import { readChatUsage } from './usage.js'
 
@@ -100,6 +101,8 @@ function readChat(entry) {
     pr: readPr(entry.pr),
     hidden: Array.isArray(entry.hidden) ? entry.hidden.filter((r) => typeof r === 'string') : [],
   }
+  // All: the Mac that holds the chat, 'this' or its 8-hex id (public/mac.js)
+  if (entry.mac === 'this' || (typeof entry.mac === 'string' && /^[0-9a-f]{8}$/.test(entry.mac))) chat.mac = entry.mac
   // Jump to session: only a live chat has one, and a chat without one carries no key
   if (chat.live && typeof entry.session === 'string' && entry.session) chat.session = entry.session
   // #693: a Claude Code chat's tokens, when the read asked for them
@@ -154,6 +157,20 @@ export function inferHome(chats) {
   return homes.size === 1 ? [...homes][0] : null
 }
 
+/**
+ * #787 All: `inferHome` over each Mac's chats on their own, keyed by `macOf(chat)`. Two Macs that share a user
+ * name never make one Mac's folder read as the other's, and a Mac whose chats name two users has no home.
+ */
+export function inferHomes(chats) {
+  const byMac = new Map()
+  for (const chat of chats) {
+    const mac = macOf(chat)
+    if (!byMac.has(mac)) byMac.set(mac, [])
+    byMac.get(mac).push(chat)
+  }
+  return new Map([...byMac].map(([mac, own]) => [mac, inferHome(own)]))
+}
+
 /** A folder as shown: the home folder as ~, '' for none. */
 export function displayFolder(cwd, home) {
   if (!cwd) return ''
@@ -162,14 +179,19 @@ export function displayFolder(cwd, home) {
   return cwd
 }
 
-/** The chats that match the search (title, project, branch, folder) and the filters (Find passes no project). */
+/**
+ * The chats that match the search (title, project, branch, folder) and the filters (Find passes no project).
+ * `home` is one folder, or the `inferHomes` map, which gives each chat its own Mac's home; `filter.macLabel`
+ * (All only) names a chat's Mac, which the search matches too.
+ */
 export function filterChats(chats, filter, home) {
   const query = String(filter.query ?? '').trim().toLowerCase()
   return chats.filter((chat) => {
     if (filter.tool !== 'all' && chat.tool !== filter.tool) return false
     if (filter.project !== null && chat.project !== filter.project) return false
     if (!query) return true
-    return [chat.title, chat.project, chat.branch, chat.cwd, displayFolder(chat.cwd, home)]
+    const own = home instanceof Map ? home.get(macOf(chat)) ?? null : home
+    return [chat.title, chat.project, chat.branch, chat.cwd, displayFolder(chat.cwd, own), filter.macLabel ? filter.macLabel(chat) : null]
       .some((field) => typeof field === 'string' && field.toLowerCase().includes(query))
   })
 }
@@ -202,6 +224,16 @@ export function resumeControl(chat) {
   const command = resumeCommand(chat)
   if (!command) return { command: null, title: "This chat's id or folder can't be made into a safe command." }
   return { command, title: chat.live ? `${command}\n${LIVE_WARNING}` : command }
+}
+
+/**
+ * #787 All: Copy resume for a chat on another Mac: the command with the chat's own id (the merged id's prefix
+ * is dropped), which runs on that Mac, so its title says where. Off for the same reasons as `resumeControl`.
+ */
+export function studioResumeControl(chat, label) {
+  const view = resumeControl({ ...chat, id: unprefixed(chat.id) })
+  if (!view.command) return view
+  return { command: view.command, title: [view.command, `Run on ${label}.`, ...(chat.live ? [LIVE_WARNING] : [])].join('\n') }
 }
 
 /**

@@ -9,6 +9,8 @@ import { allRoutes } from '../src/all-routes.js'
 import type { ActResult, AllChannel, AllMac, AllStatus, ReadResult } from '../src/all-channel.js'
 import { insertItem, listBoards, openDb, upsertActivity, upsertBoard } from '../src/store.js'
 import type { ChatEntry, ChatIndex } from '../src/chat-index.js'
+import type { ChatUsageCounter, ClaudeUsageSummary, ToolSummaries, UsageTimeline, UsageTimelineProject } from '../src/chat-usage.js'
+import type { ToolTimeline } from '../src/copilot-usage.js'
 import { createViewer } from '../src/viewer.js'
 import type { ViewerOpts } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
@@ -33,6 +35,51 @@ export function fakeChatIndex(chats: ChatEntry[], opts: { claudeDays?: number; t
     read: () => ({ chats, truncated: opts.truncated ?? false, work: { filesRead: 0, bytesRead: 0 } }),
     readCopilot: () => null,
     claudeDays: () => opts.claudeDays ?? 30,
+  }
+}
+
+/** One tool's figures on any grid: each list is padded with zeros (or cut) to the buckets the window has. */
+type FakePart = { projects?: Record<string, { in: number[]; out: number[]; uncounted?: number }>; chats?: number; counting?: boolean; uncounted?: number }
+/** `summary` and `tools` are the usage panel's day windows (GET /api/usage with no range), which the timeline does not carry. */
+export type FakeFigures = FakePart & { copilot?: FakePart; opencode?: FakePart; summary?: ClaudeUsageSummary; tools?: ToolSummaries }
+
+/**
+ * A token counter that answers fixed figures on the grid `timeline(start, end, bucketMs)` is asked for, reading no
+ * transcript. With `ignoresEnd` it answers on its own end instead, as a hub below the `end_ms` floor does:
+ * `true` is 2 000 ms after the end asked, a number is that many ms. `asks` lists each window it was asked for.
+ */
+export function fakeUsage(figures: FakeFigures = {}, opts: { ignoresEnd?: boolean | number } = {}): ChatUsageCounter & { asks: Array<{ startMs: number; endMs: number; bucketMs: number }> } {
+  const asks: Array<{ startMs: number; endMs: number; bucketMs: number }> = []
+  const empty = { in: 0, out: 0 }
+  const fit = (list: number[], n: number): number[] => Array.from({ length: n }, (_, index) => list[index] ?? 0)
+  const partOf = (part: FakePart, n: number): ToolTimeline => {
+    const projects: Record<string, UsageTimelineProject> = {}
+    const total = { in: 0, out: 0 }
+    for (const [name, project] of Object.entries(part.projects ?? {})) {
+      const lists = { in: fit(project.in, n), out: fit(project.out, n) }
+      total.in += lists.in.reduce((sum, value) => sum + value, 0)
+      total.out += lists.out.reduce((sum, value) => sum + value, 0)
+      projects[name] = { ...lists, uncounted: project.uncounted ?? 0 }
+    }
+    return { projects, total, chats: part.chats ?? 1, counting: part.counting ?? false, uncounted: part.uncounted ?? 0 }
+  }
+  return {
+    asks,
+    pass: async () => ({ files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }),
+    chat: () => null,
+    summary: () => figures.summary ?? { today: empty, week: empty, chats: 0, counting: false, uncounted: 0, readAt: null },
+    ...(figures.tools ? { tools: () => figures.tools! } : {}),
+    work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
+    counts: () => { throw new Error('not used') },
+    async timeline(startMs, endMs, bucketMs): Promise<UsageTimeline> {
+      asks.push({ startMs, endMs, bucketMs })
+      const shift = opts.ignoresEnd === undefined || opts.ignoresEnd === false ? 0 : opts.ignoresEnd === true ? 2_000 : opts.ignoresEnd
+      const n = Math.ceil((endMs - startMs) / bucketMs)
+      const timeline: UsageTimeline = { startMs: startMs + shift, bucketMs, ...partOf(figures, n) }
+      if (figures.copilot) timeline.copilot = partOf(figures.copilot, n)
+      if (figures.opencode) timeline.opencode = partOf(figures.opencode, n)
+      return timeline
+    },
   }
 }
 

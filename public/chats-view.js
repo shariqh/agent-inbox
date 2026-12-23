@@ -19,6 +19,10 @@
 // app's launches holds gets Show session in its slot, Live "· here" while that launch runs, and
 // Resume and Copy resume off. The link is the launches the page already reads with the switch on
 // (each launch's chat_id); with the switch off none of this is drawn or read.
+// #787 All: a chat of another Mac (its id carries that Mac's prefix) is listed and opened here, but nothing is run
+// for it: its slot holds Copy resume with the command to run there, Resume and Continue here… are never drawn or
+// sent (the preload refuses its prefixed id as well), and its body names its Mac and says its folder is there.
+// A Mac whose records have left (public/all-view.js `present`) takes its chats off the list on the next frame.
 // Jump to session (#586): in any window, a live chat the list names a session for gets Jump to
 // session in its body, which asks the app to open that session's card.
 // Token counts (#693): a read counts only while Settings' "Count tokens in chats" is on and the chats
@@ -30,13 +34,14 @@
 
 import {
   allSwitchText, chatLaunch, chatsUrl, CHECKING_TEXT, CONTINUE_LABEL, continueControl, continueOutcome, displayFolder, drivenView, emptyText,
-  HERE_TEXT, hiddenLabel, inferHome, JUMP_GONE_TEXT, JUMP_LABEL, jumpControl, lastActiveView, readChatsBody, RESUME_BUSY_LABEL, RESUME_CHECKING,
+  HERE_TEXT, hiddenLabel, inferHomes, JUMP_GONE_TEXT, JUMP_LABEL, jumpControl, lastActiveView, readChatsBody, RESUME_BUSY_LABEL, RESUME_CHECKING,
   RESUME_LABEL, RESUME_UNAVAILABLE, resumeControl, resumeOutcome, resumeTerminalControl, retentionText, SESSIONS_UNREAD_TEXT, SHOW_SESSION_LABEL,
-  shouldFetchOnOpen, toolLabel, TRUNCATED_TEXT,
+  shouldFetchOnOpen, studioResumeControl, toolLabel, TRUNCATED_TEXT,
 } from './chats.js'
+import { isThis, macOf } from '/mac.js'
 import { githubRef } from './links.js'
 import {
-  chatTokensView, OFF_LINK, OFF_TEXT, PANEL_TITLE, panelView, PLAN_LIMITS_TEXT, readUsageBody,
+  chatTokensView, OFF_LINK, OFF_TEXT, panelTitle, panelView, PLAN_LIMITS_TEXT, readUsageBody, readUsageHubs, UNCOUNTED_TEXT,
 } from './usage.js'
 import { textLinkHtml } from './source.js'
 import { writeClipboard } from './structured-copy.js'
@@ -49,6 +54,8 @@ const TOOL_FILTERS = [['all', 'All tools'], ['claude', 'Claude Code'], ['copilot
 // each time, up to RETRY_MAX_MS
 const RECOUNT_MS = 2000
 const RETRY_MAX_MS = 30_000
+// #787 All: tries at a read of the usage alone for one change of a Mac's state
+const USAGE_TRIES = 3
 
 /**
  * @param {import('./chats-view.js').ChatsViewDeps} deps
@@ -56,6 +63,11 @@ const RETRY_MAX_MS = 30_000
 export function installChatsView({
   doc, fetch, now, resume = () => null, drive = () => null, jump = null, rowEl = () => null, changed = () => {}, reveal = () => {},
   countTokens = () => false, openSettings = () => {}, visible = () => true,
+  // #787 All: whether it is on, a Mac's label, the greying of a chat of a Mac that cannot be reached (null when none),
+  // whether a Mac's records are still shown, and the hub Macs shown now
+  mac = { on: () => false, label: () => null, grey: () => null, present: () => true, hubs: () => [] },
+  // #787 All: the hub Macs' status entries (id, label, clock offset), for the read time of each Mac's usage block
+  macs = () => [],
 }) {
   const win = doc.defaultView
   // window-local and never persisted, like Show archived: they survive leaving Find and reads
@@ -100,10 +112,22 @@ export function installChatsView({
   let launchesRead = false
   let checking = false
   let sessionsUnread = false
-  let home = null // the one home folder every chat folder shares, shown as ~
+  let homes = new Map() // each Mac's one home folder, shown as ~ (inferHomes)
+  // the hub Macs shown when the list was read: one that has left since takes its chats and its share of the counts off
+  let readHubs = new Set()
+  // whether All was on when the list in `body`, and the read in flight, were asked for: the two views read different
+  // lists, so the other view's list is never kept
+  let bodyOn = false
+  let flightOn = false
   // #693: the usage panel's last read (kept when a later read fails), whether the last read counted and left a
   // count unfinished, the failed counting reads in a row, and the timer that reads again
   let usage = null
+  // #787 All: each hub's part of that read (public/usage.js readUsageHubs); [] outside All
+  let usageHubs = []
+  // #787 All: a Mac's records changed state (grey, back, gone) since the usage was read: the panel reads it again, once
+  let macsMoved = false
+  // how many reads of the usage alone failed for that change: a failed one is tried again on the next status poll, up to three
+  let usageFailures = 0
   let counted = false
   let unfinished = false
   let failures = 0
@@ -119,7 +143,38 @@ export function installChatsView({
     win.clearTimeout(recount)
     recount = null
   }
+  // the view (All or This Mac) changed since the chats were read: that list is the other view's, so it is dropped with
+  // the read in flight, and the chats are read again while they show
+  function forgetOtherView() {
+    body = null
+    loadedAt = null
+    error = null
+    readHubs = new Set()
+    departed.clear()
+  }
+  function followView() {
+    const on = mac.on()
+    if (!(body && bodyOn !== on) && !(loading && flightOn !== on)) return
+    drop()
+    forgetOtherView()
+    if (visible()) read({ passive: true, quiet: true })
+  }
   const NOT_DRIVEN = drivenView(null)
+  const homeOf = (chat) => homes.get(macOf(chat)) ?? null
+  const labelOf = (chat) => mac.label(macOf(chat)) ?? 'the other Mac'
+  // a chat of a Mac whose records have left is no longer listed, counted or searched
+  const present = (chat) => !mac.on() || mac.present(macOf(chat))
+  const listed = () => (body ? [...body.chats, ...departedChats()].filter(present) : null)
+  // the counts the read gave, less a Mac that has left since: the read's sums cannot be split by Mac, so what the
+  // chats still listed say is all that is known (exact under Show all; the default list holds no hidden chat)
+  function chatCounts() {
+    if (!body) return null
+    // only when the list holds a chat of a Mac that has left: otherwise the sums never held its share
+    if (![...readHubs].some((id) => !mac.present(id)) || !body.chats.some((chat) => !present(chat))) return body.counts
+    const kept = body.chats.filter(present)
+    const of = (test) => kept.filter(test).length
+    return { total: kept.length, hidden: of((c) => c.hidden.length > 0), claude: of((c) => c.tool === 'claude'), copilot: of((c) => c.tool === 'copilot'), live: of((c) => c.live) }
+  }
 
   const make = (tag, className, text) => {
     const el = doc.createElement(tag)
@@ -157,6 +212,9 @@ export function installChatsView({
   // the list for as long as its note is shown; any other read drops them
   async function read({ passive = false, reset = false, quiet = false, keepNoted = false } = {}) {
     const mine = ++seq
+    const sentOn = mac.on()
+    flightOn = sentOn
+    if (body && bodyOn !== sentOn) forgetOtherView()
     if (keepJumpNotes) keepJumpNotes = false
     else jumpNotes.clear()
     loading = true
@@ -167,10 +225,16 @@ export function installChatsView({
     let failed = null
     const counting = countsNow()
     readCounts = counting
+    // this read's usage is asked for now, after any change of a Mac's state that came before
+    if (counting) {
+      macsMoved = false
+      usageFailures = 0
+    }
     win.clearTimeout(recount)
     recount = null
     const usageRead = counting
-      ? Promise.resolve().then(() => fetch('/api/usage')).then((r) => (r.ok ? r.json() : null)).then(readUsageBody, () => null)
+      ? Promise.resolve().then(() => fetch('/api/usage')).then((r) => (r.ok ? r.json() : null))
+        .then((json) => { const read = readUsageBody(json); return read && { usage: read, hubs: readUsageHubs(json) } }, () => null)
       : Promise.resolve(null)
     try {
       const response = await fetch(chatsUrl(showAll, counting))
@@ -182,12 +246,23 @@ export function installChatsView({
     } catch {
       failed = { status: null }
     }
-    const panel = await usageRead
+    const panelRead = await usageRead
+    const panel = panelRead?.usage ?? null
     if (mine !== seq) return
+    // the view changed while this was read: it is the other view's list
+    if (sentOn !== mac.on()) {
+      followView()
+      return
+    }
     loading = false
     counted = counting
-    if (!counting) usage = null
-    else if (panel) usage = panel
+    if (!counting) {
+      usage = null
+      usageHubs = []
+    } else if (panel) {
+      usage = panel
+      usageHubs = panelRead.hubs
+    }
     if (next) {
       const there = new Set(next.chats.map((chat) => `${chat.tool}:${chat.id}`))
       const before = [...(body?.chats ?? []), ...departed.values()]
@@ -198,6 +273,8 @@ export function installChatsView({
         if (keepNoted && (resumeNotes.has(key) || jumpNotes.has(key))) departed.set(key, chat)
       }
       body = next
+      bodyOn = sentOn
+      readHubs = new Set(mac.on() ? mac.hubs() : [])
       loadedAt = now()
       error = null
     } else {
@@ -205,7 +282,8 @@ export function installChatsView({
     }
     // a counting read that failed is tried again later and later; one that left a count unfinished, soon
     const ok = !failed && (!counting || panel !== null)
-    unfinished = counting && Boolean(usage?.claude.counting || usage?.copilot?.counting || usage?.opencode?.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
+    const stillCounting = (read) => Boolean(read?.claude.counting || read?.copilot?.counting || read?.opencode?.counting)
+    unfinished = counting && Boolean(stillCounting(usage) || (mac.on() && usageHubs.some((hub) => hub.state === 'live' && stillCounting(hub.usage))) || body?.chats.some((chat) => chat.usage?.state === 'counting'))
     failures = ok ? 0 : failures + 1
     const wait = !counting ? null : !ok ? Math.min(RECOUNT_MS * 2 ** (failures - 1), RETRY_MAX_MS) : unfinished ? RECOUNT_MS : null
     if (wait !== null) {
@@ -215,12 +293,46 @@ export function installChatsView({
       }, wait)
     }
     notify({ passive })
+    readUsageAgain()
+  }
+
+  // #787 All: one read of the usage alone, for a Mac's records that changed state since the last one: the panel's blocks then
+  // grey, come back or leave in the same few seconds as the rows. Never on a timer; a change seen while Find is away or a
+  // read is in flight waits for the end of it or for Find to show again.
+  async function readUsageAgain() {
+    if (!macsMoved) return
+    if (!mac.on() || !countTokens()) {
+      macsMoved = false
+      return
+    }
+    if (!visible() || loading) return
+    macsMoved = false
+    const mine = seq
+    let panelRead = null
+    try {
+      const response = await fetch('/api/usage')
+      panelRead = response.ok ? await response.json() : null
+    } catch {
+      panelRead = null
+    }
+    const read = readUsageBody(panelRead)
+    // a read of the chats, a change of view or of what counts, since, makes this one the other's
+    if (mine !== seq || !mac.on() || !countsNow()) return
+    if (!read) {
+      // the panel still shows what it showed: the next status poll asks again (retryUsage), never on a timer, three times at most
+      if (++usageFailures < USAGE_TRIES) macsMoved = true
+      return
+    }
+    usageFailures = 0
+    usage = read
+    usageHubs = readUsageHubs(panelRead)
+    notify({ passive: true })
   }
 
   async function copy(key, control) {
     const chat = chatByKey.get(key)
-    if (!chat || control.getAttribute('aria-disabled') === 'true') return
-    const { command } = resumeControl(chat)
+    if (!chat || control.getAttribute('aria-disabled') === 'true' || mac.grey(chat)) return
+    const { command } = isThis(chat) ? resumeControl(chat) : studioResumeControl(chat, labelOf(chat))
     if (!command) return
     const copied = await writeClipboard(doc, command).catch(() => false)
     // a frame never writes this label, so a poll cannot cut "Copied" short
@@ -249,7 +361,7 @@ export function installChatsView({
   async function resumeChat(key) {
     const chat = chatByKey.get(key)
     const bridge = bridgeOf()
-    if (!chat || !bridge || !canResume() || resumeBusy.has(key) || !resumeTerminalControl(chat, terminal()).enabled) return
+    if (!chat || !isThis(chat) || !bridge || !canResume() || resumeBusy.has(key) || !resumeTerminalControl(chat, terminal()).enabled) return
     // a chat driven here, or one not yet known not to be, is never opened in a terminal too (§3.5)
     if (heldOff.has(key)) return
     resumeBusy.add(key)
@@ -316,7 +428,7 @@ export function installChatsView({
   function continueChat(key) {
     const chat = chatByKey.get(key)
     const bridge = driving()
-    if (!chat || !bridge || drivenByKey.get(key)?.show || continueControl(chat)?.enabled !== true) return
+    if (!chat || !isThis(chat) || !bridge || drivenByKey.get(key)?.show || continueControl(chat)?.enabled !== true) return
     const opened = bridge.continueChat({ tool: chat.tool, id: chat.id, title: chat.title, folder: chat.cwd }, {
       returnFocus: () => rowEl(key)?.querySelector('.chats-continue, .chats-show') ?? null,
       answered: (result) => {
@@ -360,8 +472,9 @@ export function installChatsView({
   const departedChats = () => [...departed].filter(([key]) => resumeNotes.has(key) || jumpNotes.has(key)).map(([, chat]) => chat)
 
   function beginPaint() {
-    const chats = body ? [...body.chats, ...departedChats()] : []
-    home = inferHome(chats)
+    followView()
+    const chats = listed() ?? []
+    homes = inferHomes(chats)
     chatByKey.clear()
     drivenByKey.clear()
     heldOff.clear()
@@ -379,25 +492,33 @@ export function installChatsView({
     for (const chat of chats) {
       const key = `${chat.tool}:${chat.id}`
       chatByKey.set(key, chat)
-      const driven = launchesRead && chat.tool === 'copilot' ? drivenView(chatLaunch(lastLaunches, chat.id)) : NOT_DRIVEN
+      // another Mac's chat is driven by no launch of this app
+      const here = isThis(chat)
+      const driven = here && launchesRead && chat.tool === 'copilot' ? drivenView(chatLaunch(lastLaunches, chat.id)) : NOT_DRIVEN
       drivenByKey.set(key, driven)
       // beside Show session nothing is copied or opened: a second Copilot would open on a chat
       // driven here; nor before the launches are first read, when that is not known yet
-      const offTitle = driven.show ? driven.offTitle : checking && chat.tool === 'copilot' ? CHECKING_TEXT : null
+      const offTitle = driven.show ? driven.offTitle : here && checking && chat.tool === 'copilot' ? CHECKING_TEXT : null
       if (offTitle) heldOff.set(key, offTitle)
     }
   }
 
   // What the slot beside a row's main button holds: Show session for a chat a launch here holds;
   // else Resume wherever the desktop app's bridge exists; else Copy resume.
-  const slotKind = (key) => (drivenByKey.get(key)?.show ? 'show' : bridgeOf() ? 'resume' : 'copy')
+  const slotKind = (key) => {
+    // another Mac's chat is never resumed here: its slot always holds the command to copy
+    if (!isThis(chatByKey.get(key))) return 'copy'
+    return drivenByKey.get(key)?.show ? 'show' : bridgeOf() ? 'resume' : 'copy'
+  }
 
   function paintCopy(control, key) {
     const chat = chatByKey.get(key)
     const offTitle = heldOff.get(key) ?? null
-    const view = resumeControl(chat)
-    setAttr(control, 'title', offTitle ?? view.title)
-    setAttr(control, 'aria-disabled', view.command && !offTitle ? null : 'true')
+    const view = isThis(chat) ? resumeControl(chat) : studioResumeControl(chat, labelOf(chat))
+    // a chat of a Mac that cannot be reached is greyed, with the reason in place of the command's words
+    const grey = mac.grey(chat)
+    setAttr(control, 'title', grey ? grey.reason : offTitle ?? view.title)
+    setAttr(control, 'aria-disabled', view.command && !offTitle && !grey ? null : 'true')
   }
 
   function paintResume(control, key) {
@@ -479,7 +600,7 @@ export function installChatsView({
   // session here holds has Show session for that, and while this window does not yet know whether
   // one does (a Copilot chat before the launches are read) it draws neither. Returns the control.
   function paintJump(actions, key, chat, driven) {
-    const unsure = checking && chat.tool === 'copilot'
+    const unsure = checking && chat.tool === 'copilot' && isThis(chat)
     const view = jump && !driven.show && !unsure ? jumpControl(chat) : null
     let control = actions.querySelector('.chats-jump')
     if (!view) {
@@ -537,8 +658,22 @@ export function installChatsView({
     if (!chat) return
     if (el.dataset.chatKey !== key) buildBody(el, key)
     const facts = el.querySelector('.chats-facts')
-    const [, tool, , branchCell, , folder, , active, , tokens, , live, , reasons] = facts.children
+    const cell = (name) => facts.querySelector(`:scope > .chats-${name}`)
+    const [tool, branchCell, folder, active, tokens, live, reasons] = ['tool', 'branch', 'folder', 'active', 'tokens', 'live', 'reasons'].map(cell)
+    const mine = isThis(chat)
     setText(tool, toolLabel(chat.tool))
+    // only another Mac's chat names its Mac, right after Tool; This Mac's body is as it was before All
+    let macCell = cell('mac')
+    if (!mine && !macCell) {
+      const dt = make('dt', '', 'Mac')
+      macCell = make('dd', 'chats-mac')
+      tool.after(dt, macCell)
+    } else if (mine && macCell) {
+      macCell.previousElementSibling.remove()
+      macCell.remove()
+      macCell = null
+    }
+    if (macCell) setText(macCell, labelOf(chat))
     setText(branchCell.querySelector('.chats-branch-text'), chat.branch ?? '')
     const pr = branchCell.querySelector('.chats-pr')
     const prUrl = chat.pr?.url ?? ''
@@ -549,8 +684,11 @@ export function installChatsView({
       pr.innerHTML = ref?.kind === 'pr' ? textLinkHtml(prUrl, `#${ref.number}`, 'pr') : ''
     }
     showFact(branchCell, Boolean(chat.branch) || pr.childElementCount > 0)
-    setText(folder, displayFolder(chat.cwd, home) || '—')
-    setAttr(folder, 'title', chat.cwd ?? 'No folder recorded')
+    // a folder of another Mac is said to be there: `~/garden (on studio)`
+    const where = mine ? '' : ` (on ${labelOf(chat)})`
+    const shown = displayFolder(chat.cwd, homeOf(chat))
+    setText(folder, shown ? `${shown}${where}` : '—')
+    setAttr(folder, 'title', chat.cwd ? `${chat.cwd}${where}` : chat.cwd ?? 'No folder recorded')
     // the exact local time ("No activity recorded" without one), with how long ago as its title
     const when = lastActiveView(chat.lastActiveAt, nowMs)
     setText(active, when.title)
@@ -588,14 +726,14 @@ export function installChatsView({
       if (!copyControl) copyControl = button('chats-copy', COPY_LABEL, () => copy(key, copyControl))
       paintCopy(copyControl, key)
     }
-    const allowed = launchesRead
+    const allowed = launchesRead && mine
     // a live Copilot chat's Continue here… could only be off: Jump to session takes its place
     const jumpButton = paintJump(actions, key, chat, driven)
     const continueButton = paintContinue(actions, key, chat, driven, allowed && !jumpButton)
     // the note: Resume's, Continue here…'s or a failed jump's. A row that can get one has it from the
     // start, empty, so a screen reader hears it when it is filled.
     let note = actions.querySelector('.chats-resume-note')
-    if (!bridgeOf() && !allowed && !jumpButton && !jumpNotes.has(key) && !resumeNotes.has(key)) {
+    if (!(mine && bridgeOf()) && !allowed && !jumpButton && !jumpNotes.has(key) && !resumeNotes.has(key)) {
       note?.remove()
       note = null
     } else {
@@ -658,17 +796,31 @@ export function installChatsView({
     return { root, tools, allInput, allLabel: all.querySelector('.chats-all-label'), refresh, truncated, errorBox, errorText, state, panel }
   }
 
-  // #693: the usage panel at the top of the Chats line: its head (title, when it was read, Refresh), Claude Code's
-  // day windows and plan-limits line, and the model servers' runs; or, with counting off, the line that says so
-  function buildPanel() {
-    const root = make('section', 'chats-usage')
-    root.setAttribute('aria-label', PANEL_TITLE)
+  // #693: the usage panel at the top of the Chats line: one block per Mac (#787 All), each with its head (title, when it was
+  // read, and Refresh in the first block alone), Claude Code's day windows and plan-limits line, and the model servers' runs;
+  // or, with counting off, the line that says so. This Mac's block is first and always there; a hub's block follows it.
+  function buildBlock({ first }) {
+    const root = make('div', 'chats-usage-block')
+    root.setAttribute('role', 'group')
     const head = make('div', 'chats-usage-head')
+    // a hub's block is titled when it is painted, with its Mac's label
+    const title = make('h3', 'chats-usage-title', first ? panelTitle(null) : '')
+    if (first) root.setAttribute('aria-label', panelTitle(null))
     const ago = make('span', 'chats-usage-ago')
-    const refresh = button('header-toggle chats-usage-refresh', 'Refresh', () => {
-      if (!loading) read()
-    })
-    head.append(make('h3', 'chats-usage-title', PANEL_TITLE), ago, refresh)
+    let refresh = null
+    if (first) {
+      refresh = button('header-toggle chats-usage-refresh', 'Refresh', () => {
+        if (!loading) read()
+      })
+    } else {
+      // no control, but its room: this block's read time lines up with the first block's
+      refresh = make('span', 'header-toggle chats-usage-spacer', 'Refresh')
+      refresh.setAttribute('aria-hidden', 'true')
+    }
+    head.append(title, ago, refresh)
+    // the one line a hub's block holds when it has no figures: update to add them, or not counted
+    const note = make('p', 'chats-usage-note')
+    note.hidden = true
     const claudeRow = make('div', 'chats-usage-row chats-usage-claude')
     const claudeValues = make('span', 'chats-usage-values')
     claudeRow.append(make('span', 'chats-usage-label', 'Claude Code'), claudeValues)
@@ -687,8 +839,17 @@ export function installChatsView({
     modelsRow.append(modelsLabel, modelsValues)
     const off = make('p', 'chats-usage-off')
     off.append(`${OFF_TEXT} · `, button('chats-usage-settings', OFF_LINK, () => openSettings()))
-    root.append(head, claudeRow, plan, copilotRow, opencodeRow, modelsRow, off)
-    return { root, head, ago, refresh, claudeRow, claudeValues, plan, copilotRow, copilotValues, opencodeRow, opencodeValues, modelsRow, modelsValues, off }
+    root.append(head, note, claudeRow, plan, copilotRow, opencodeRow, modelsRow, ...(first ? [off] : []))
+    return { root, head, title, ago, refresh, note, claudeRow, claudeValues, plan, copilotRow, copilotValues, opencodeRow, opencodeValues, modelsRow, modelsValues, off: first ? off : null }
+  }
+
+  function buildPanel() {
+    const root = make('section', 'chats-usage')
+    // the panel stays the named region it was; with a Mac's block beside This Mac's it is named for them all (paintPanel)
+    root.setAttribute('aria-label', panelTitle(null))
+    const first = buildBlock({ first: true })
+    root.append(first.root)
+    return { root, first, hubs: new Map() }
   }
 
   const fillValues = (el, parts) => {
@@ -698,24 +859,67 @@ export function installChatsView({
     el.replaceChildren(...parts.map((part) => make('span', 'chats-usage-part', part)))
   }
 
+  // the rows both kinds of block draw from a panel view
+  function paintRows(block, view) {
+    setHidden(block.modelsRow, !view?.models)
+    setHidden(block.copilotRow, !view?.copilot)
+    setHidden(block.opencodeRow, !view?.opencode)
+    if (!view) return
+    fillValues(block.claudeValues, view.claude)
+    if (view.models) fillValues(block.modelsValues, view.models)
+    if (view.copilot) fillValues(block.copilotValues, view.copilot)
+    if (view.opencode) fillValues(block.opencodeValues, view.opencode)
+  }
+
+  // #787 All: one hub's block. Its read time is on its own clock, corrected by the offset the status route gives; greyed, it
+  // says when it was last read instead; below 3.9.0 or unread it holds one line in place of its figures.
+  function paintHubBlock(block, hub, nowMs) {
+    const label = mac.label(hub.mac)
+    const title = panelTitle(label)
+    setText(block.title, title)
+    setAttr(block.root, 'aria-label', title)
+    const grey = hub.state === 'stale' ? mac.grey({ mac: hub.mac }) : null
+    if (block.root.classList.contains('mac-stale') !== (hub.state === 'stale')) block.root.classList.toggle('mac-stale', hub.state === 'stale')
+    const offset = macs().find((entry) => entry.id === hub.mac)?.clockOffsetMs ?? 0
+    const view = hub.usage ? panelView(hub.usage, nowMs + offset) : null
+    const words = hub.why === 'update' ? `${label}: update to add its figures` : hub.why === 'not_counted' ? UNCOUNTED_TEXT : ''
+    setText(block.note, words)
+    setHidden(block.note, words === '')
+    for (const el of [block.claudeRow, block.plan]) setHidden(el, !view)
+    setText(block.ago, hub.state === 'stale' ? grey?.lastRead ?? '' : view?.readAgo ?? '')
+    paintRows(block, view)
+  }
+
   function paintPanel(panel, nowMs) {
     const on = countTokens()
     // before the first read with counting on, and after a read that found no panel, there is nothing to show yet
     const view = on && counted ? panelView(usage, nowMs) : null
+    const block = panel.first
     setHidden(panel.root, on && !view)
-    setHidden(panel.off, on)
-    for (const el of [panel.head, panel.claudeRow, panel.plan]) setHidden(el, !view)
-    setHidden(panel.modelsRow, !view?.models)
-    setHidden(panel.copilotRow, !view?.copilot)
-    setHidden(panel.opencodeRow, !view?.opencode)
+    setHidden(block.off, on)
+    for (const el of [block.head, block.claudeRow, block.plan]) setHidden(el, !view)
+    // the other Macs' blocks, in the order the answer gave them: only while All is on and the Mac is still shown
+    const hubs = on && counted && view && mac.on() ? usageHubs.filter((hub) => mac.label(hub.mac) !== null && mac.present(hub.mac)) : []
+    for (const [id, hubBlock] of panel.hubs) {
+      if (hubs.some((hub) => hub.mac === id)) continue
+      hubBlock.root.remove()
+      panel.hubs.delete(id)
+    }
+    setAttr(panel.root, 'aria-label', hubs.length ? 'Usage on these Macs' : panelTitle(null))
+    hubs.forEach((hub, index) => {
+      let hubBlock = panel.hubs.get(hub.mac)
+      if (!hubBlock) {
+        hubBlock = buildBlock({ first: false })
+        panel.hubs.set(hub.mac, hubBlock)
+      }
+      paintHubBlock(hubBlock, hub, nowMs)
+      if (panel.root.children[index + 1] !== hubBlock.root) panel.root.insertBefore(hubBlock.root, panel.root.children[index + 1] ?? null)
+    })
+    paintRows(block, view)
     if (!view) return
-    setText(panel.ago, view.readAgo)
-    setText(panel.refresh, loading ? 'Refreshing…' : 'Refresh')
-    setAttr(panel.refresh, 'aria-disabled', loading ? 'true' : null)
-    fillValues(panel.claudeValues, view.claude)
-    if (view.models) fillValues(panel.modelsValues, view.models)
-    if (view.copilot) fillValues(panel.copilotValues, view.copilot)
-    if (view.opencode) fillValues(panel.opencodeValues, view.opencode)
+    setText(block.ago, view.readAgo)
+    setText(block.refresh, loading ? 'Refreshing…' : 'Refresh')
+    setAttr(block.refresh, 'aria-disabled', loading ? 'true' : null)
   }
 
   const errorWords = () => {
@@ -747,7 +951,7 @@ export function installChatsView({
       setAttr(toggle, 'aria-pressed', String(on))
     }
     if (bar.allInput.checked !== showAll) bar.allInput.checked = showAll
-    setText(bar.allLabel, allSwitchText(body?.counts ?? null))
+    setText(bar.allLabel, allSwitchText(chatCounts()))
     setText(bar.refresh, loading ? 'Refreshing…' : 'Refresh')
     // aria-disabled, not disabled: a focused control that becomes disabled drops focus to the page
     setAttr(bar.refresh, 'aria-disabled', loading ? 'true' : null)
@@ -756,7 +960,7 @@ export function installChatsView({
     if (error) setText(bar.errorText, errorWords())
     paintSessionsNote(sessionsUnread)
     const stateText = body
-      ? emptyText({ loaded: body.chats.length, shown, hidden: body.counts.hidden, all: showAll })
+      ? emptyText({ loaded: body.chats.filter(present).length, shown, hidden: chatCounts().hidden, all: showAll })
       : loading ? 'Loading chats…' : null
     setText(bar.state, stateText ?? '')
     setHidden(bar.state, stateText === null)
@@ -796,10 +1000,23 @@ export function installChatsView({
   return {
     /** Find was entered from elsewhere (or from Settings): ask the bridges again, and read when nothing is loaded or the list is stale. */
     opened() {
+      followView()
       askResume()
       askDrive()
       // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says
       if (!loading && (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() }) || wantsCount())) read({ passive: true, quiet: true })
+      readUsageAgain()
+    },
+    /** #787 All: a hub's records changed state (greyed, live again, gone): the usage panel reads again, once. */
+    macsChanged() {
+      if (!mac.on()) return
+      macsMoved = true
+      usageFailures = 0
+      readUsageAgain()
+    },
+    /** #787 All: a status poll's turn to try a failed read of the usage again; nothing to do when none failed. */
+    retryUsage() {
+      readUsageAgain()
     },
     /** #693: Find's chip changed: a read in flight that counts by the other rule is dropped, and the chats are read when they now count and did not. */
     chipChanged() {
@@ -811,7 +1028,7 @@ export function installChatsView({
     /** #693: Find was left: a read in flight and the timer are dropped. */
     left: drop,
     /** The list as last read, plus a chat that left it while its refusal note shows; null before any read. */
-    list: () => (body ? [...body.chats, ...departedChats()] : null),
+    list: listed,
     /** The Chats line's tool toggle. */
     tool: () => filter.tool,
     /** Whether the last read failed. */

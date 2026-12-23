@@ -120,3 +120,53 @@ describe('chats styles (#586 PR 2; step B)', () => {
     expect(ruleBody('.find-chats[hidden], .find-chats-foot[hidden]')).toMatch(/display:\s*none;/)
   })
 })
+
+// #787 All, release 2: a greyed row says "last read 5:10 PM" in place of its age. The age cell is 32px wide, so the text
+// must be one line, cut and never spilled, and the column widens for the whole list only while a greyed row is listed.
+describe('a greyed row’s "last read" text (#787 All)', () => {
+  const px = (value: string | undefined): number => Number(/^(\d+(?:\.\d+)?)px$/.exec(value?.trim() ?? '')?.[1] ?? Number.NaN)
+  const find = ruleBody('.find')
+
+  it('keeps the age on one line, cut with an ellipsis and never spilled', () => {
+    const age = ruleBody('.find-age')
+    for (const rule of [/white-space:\s*nowrap;/, /overflow:\s*hidden;/, /text-overflow:\s*ellipsis;/, /width:\s*var\(--find-age\);/, /flex:\s*none;/]) expect(age).toMatch(rule)
+  })
+
+  it('reads one width for the cell and the slot’s offset, and widens it only while a greyed row is listed', () => {
+    // one variable: the cell, and the slot beyond the age and project columns, both read it
+    expect(ruleBody('.find-age')).toMatch(/width:\s*var\(--find-age\);/)
+    expect(ruleBody('.find-slot')).toMatch(/var\(--find-age\)/)
+    // with no greyed row listed it is the 32px it always was, and that is the only place it is declared there
+    expect(find).toMatch(/--find-age:\s*32px;/)
+    // the narrow layout hands the list back the 32px: its rows size their second line by themselves
+    expect(css.match(/--find-age:\s*[^;]+;/g)).toEqual(['--find-age: 32px;', '--find-age: var(--find-age-grey);', '--find-age: inherit;'])
+    // wide enough for "last read 12:59 PM" at the meta size (12px): about 105px of text, measured in Chrome
+    expect(px(/--find-age-grey:\s*([^;]+);/.exec(find)?.[1])).toBeGreaterThanOrEqual(112)
+    // the list takes the wider one under a class the page sets while it lists a greyed row
+    expect(css).toMatch(/#findList\.find-grey\s*\{\s*--find-age:\s*var\(--find-age-grey\);\s*\}/)
+  })
+
+  it('gives the narrow layout its own width for the text, on the row’s second line, beside the project', () => {
+    expect(findStart).toBeGreaterThan(0)
+    expect(ruleBody('.find-age', findStart)).toMatch(/grid-area:\s*age;/)
+    const grey = ruleBody('.find-row.mac-stale .find-age', findStart)
+    expect(grey).toMatch(/width:\s*auto;/)
+    // never narrower than the column the list's other rows keep, and cut where a very long text would spill
+    expect(grey).toMatch(/min-width:\s*var\(--find-age\);/)
+    expect(grey).toMatch(/max-width:\s*160px;/)
+    // the age column of a greyed row holds its whole text; its project gives way, cut inside its own cell
+    expect(ruleBody('.find-row.mac-stale > .find-row-main', findStart)).toMatch(/grid-template-columns:\s*var\(--find-icon\) minmax\(0, 1fr\) auto minmax\(min-content, auto\);/)
+    expect(ruleBody('.find-row.mac-stale .find-project', findStart)).toMatch(/min-width:\s*0;\s*overflow:\s*hidden;/)
+    // a chat row's slot column keeps the room for the button, so the wider age column never squeezes the slot over the project
+    expect(ruleBody('.find-row.mac-stale[data-find-type="chat"] > .find-row-main', findStart)).toMatch(/minmax\(var\(--find-slot-button\), 1fr\) auto minmax\(min-content, auto\);/)
+    expect(px(/--find-slot-button:\s*([^;]+);/.exec(find)?.[1])).toBeGreaterThanOrEqual(104)
+    // the list's live rows keep the narrow columns they always had: the wide layout's 112px is handed back, and no live row is restyled
+    expect(findBlock).toMatch(/#findList\.find-grey \{ --find-age: inherit; \}/)
+    expect(findBlock).not.toMatch(/#findList\.find-grey[^{]*\{[^}]*grid-template-columns/)
+    // a Live or New mark keeps its own width and its right edge in the column the text widens
+    expect(findBlock).toMatch(/\.find-row\.mac-stale :is\(\.find-live, \.find-new\) \{ justify-self: end; \}/)
+    // the two lines keep their fixed heights, so a longer text cannot grow the row
+    expect(findBlock).toMatch(/\.find-row\[data-find-type="chat"\] > \.find-row-main \{ grid-template-rows: var\(--find-line\) var\(--find-slot-h\); \}/)
+  })
+})
+

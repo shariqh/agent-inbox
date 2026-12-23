@@ -32,6 +32,10 @@ const LISTED = new Set(HUB_FILE_EXTENSIONS)
 export const HUB_FILE_ROOTS = Object.freeze(['/Users/', '/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'])
 // item and row ids main accepts (electron/hub-files.cjs)
 const ENTITY_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+// #787 All view: a studio item's or row's merged id, `<hub8>_<id>`, the only form main takes from the laptop's
+// window while it shows All (electron/hub-files.cjs ALL_ENTITY_ID)
+export const ALL_ENTITY_ID = /^([0-9a-f]{8})_([A-Za-z0-9][A-Za-z0-9_-]{0,127})$/
+const idForm = (all) => (all ? ALL_ENTITY_ID : ENTITY_ID)
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 const PATH_MAX = 4096
 export const OPEN_COPY = 'Open a copy on this Mac'
@@ -102,16 +106,52 @@ const sentPath = (path, root) => {
  * `path` is the link's path; `root`, a repo-relative one's folder, joined to it as the open would.
  */
 export function hubFileCopyReason(path, root = null) {
-  if (typeof path !== 'string') return HUB_FILE_REFUSALS.not_a_document
-  const full = rooted(root) ? repoFilePath(root, path) : path
-  if (full.split('/').some((segment) => segment.startsWith('.'))) return 'Hidden files stay on the other Mac.'
-  if ((!full.startsWith('~/') && !HUB_FILE_ROOTS.some((allowed) => full.startsWith(allowed))) || appData(full)) return 'Apps and system files stay on the other Mac.'
-  return hubFileListed(sentPath(path, root)) ? ONLY_THERE : HUB_FILE_REFUSALS.not_a_document
+  return copyReasonIn(path, root, {
+    hidden: 'Hidden files stay on the other Mac.', system: 'Apps and system files stay on the other Mac.', only: ONLY_THERE, other: HUB_FILE_REFUSALS.not_a_document,
+  })
 }
 
-/** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null. */
-export function hubFileEntity(entity) {
-  if (entity === null || typeof entity !== 'object' || typeof entity.id !== 'string' || !ENTITY_ID.test(entity.id)) return null
+function copyReasonIn(path, root, words) {
+  if (typeof path !== 'string') return words.other
+  const full = rooted(root) ? repoFilePath(root, path) : path
+  if (full.split('/').some((segment) => segment.startsWith('.'))) return words.hidden
+  if ((!full.startsWith('~/') && !HUB_FILE_ROOTS.some((allowed) => full.startsWith(allowed))) || appData(full)) return words.system
+  return hubFileListed(sentPath(path, root)) ? words.only : words.other
+}
+
+// #787 All view: the hub view's notes and refusals with "the other Mac" replaced by a Mac's label
+const labelled = (label) => ({
+  unreachable: `${label}’s Inbox could not be reached. Try again.`,
+  old_hub: `${label} runs an older Agent Inbox that can’t send files. Update it once on ${label}: Agent Inbox → Check for Updates…`,
+  refused: `${label} didn’t accept this Mac’s request. Check that this Mac is still listed under Settings → Macs on ${label}.`,
+  not_a_document: `Only documents and images open from ${label}.`,
+  not_found: `The file isn’t there on ${label}.`,
+  unreadable: `${label} couldn’t read the file.`,
+})
+
+/**
+ * What the person is told about a file of another Mac: `getting` while its copy is fetched, `opened` once it
+ * opens, `refusal(reason)` for main's refusal word and `copyReason(path, root)` after "Copied the path.". With a
+ * Mac's label (the All view) each names that Mac; with null they are the hub view's words, unchanged.
+ */
+export function hubFileWords(label) {
+  if (typeof label !== 'string' || label === '') {
+    return { getting: 'Getting the file from the other Mac…', opened: 'Opened a copy on this Mac.', refusal: hubFileRefusal, copyReason: hubFileCopyReason }
+  }
+  const refusals = { ...HUB_FILE_REFUSALS, ...labelled(label) }
+  return {
+    getting: `Getting the file from ${label}…`,
+    opened: `Opened a copy from ${label}.`,
+    refusal: (reason) => (typeof reason === 'string' && Object.hasOwn(refusals, reason) ? refusals[reason] : HUB_FILE_FALLBACK),
+    copyReason: (path, root = null) => copyReasonIn(path, root, {
+      hidden: `Hidden files stay on ${label}.`, system: `Apps and system files stay on ${label}.`, only: `This file opens only on ${label}.`, other: refusals.not_a_document,
+    }),
+  }
+}
+
+/** `{ kind, id }` for an item or a plan row (the entities whose text the hub reads), else null; in All (`all`) only for a merged id. */
+export function hubFileEntity(entity, { all = false } = {}) {
+  if (entity === null || typeof entity !== 'object' || typeof entity.id !== 'string' || !idForm(all).test(entity.id)) return null
   if (typeof entity.label === 'string') return { kind: 'row', id: entity.id }
   if (Array.isArray(entity.rows)) return null
   return typeof entity.title === 'string' && typeof entity.kind === 'string' ? { kind: 'item', id: entity.id } : null
@@ -124,7 +164,7 @@ export function hubFileEntity(entity) {
  */
 export function hubFileLinkAttrs(path, entity) {
   if (!hubFileListed(path) || entity === null || typeof entity !== 'object') return null
-  if ((entity.kind !== 'item' && entity.kind !== 'row') || typeof entity.id !== 'string' || !ENTITY_ID.test(entity.id)) return null
+  if ((entity.kind !== 'item' && entity.kind !== 'row') || typeof entity.id !== 'string' || !(ENTITY_ID.test(entity.id) || ALL_ENTITY_ID.test(entity.id))) return null
   return { attrs: ` data-hub-file-kind="${esc(entity.kind)}" data-hub-file-id="${esc(entity.id)}"`, title: `${OPEN_COPY}: ${path}` }
 }
 
@@ -142,6 +182,8 @@ export function hubFileGroupHtml({ chip, copy, link, entity }) {
 export function installHubFiles({
   desk = () => globalThis.agentInboxDesk,
   onChange = () => {},
+  // #787: whether the page shows All, where an item or row is named by its merged id
+  all = () => false,
 } = {}) {
   let files = false
   let asks = 0
@@ -189,7 +231,7 @@ export function installHubFiles({
 
   const valid = (request) => {
     const { kind, id, path } = request ?? {}
-    return (kind === 'item' || kind === 'row') && typeof id === 'string' && ENTITY_ID.test(id) && hubFileListed(path)
+    return (kind === 'item' || kind === 'row') && typeof id === 'string' && idForm(all()).test(id) && hubFileListed(path)
   }
 
   return {
@@ -212,9 +254,10 @@ export function installHubFiles({
     /**
      * One open: sends `{ kind, id, path }` through the bridge and answers `{ ok: true }`, or
      * `{ ok: false, message }` with the sentence to say (the fallback for a request that is not valid, a
-     * missing bridge, a bridge that throws or an answer it does not understand). Never throws.
+     * missing bridge, a bridge that throws or an answer it does not understand). Never throws. `label`
+     * (#787): the Mac the file is on, named in a refusal (hubFileWords).
      */
-    async open(request) {
+    async open(request, label = null) {
       const api = bridge()
       if (!files || !api || !valid(request)) return { ok: false, message: HUB_FILE_FALLBACK }
       const { kind, id, path } = request
@@ -225,7 +268,7 @@ export function installHubFiles({
         answer = null
       }
       if (answer !== null && typeof answer === 'object' && answer.ok === true) return { ok: true }
-      return { ok: false, message: hubFileRefusal(answer?.reason) }
+      return { ok: false, message: hubFileWords(label).refusal(answer?.reason) }
     },
   }
 }

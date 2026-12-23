@@ -15,6 +15,10 @@ import { PLACE_NAME } from './place.js'
 
 // the session ids main accepts (electron/desk-open.cjs SESSION)
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/
+// #787 All view: a studio session's merged id, `<hub8>_<session>`, the only form main takes from the laptop's
+// window while it shows All (electron/desk-open.cjs ALL_SESSION)
+export const ALL_SESSION = /^([0-9a-f]{8})_([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})$/
+const sessionForm = (all) => (all ? ALL_SESSION : SESSION)
 export const OPEN_DESK = 'Open desk'
 const OPENED = 'Opened'
 const OPENED_MS = 1500
@@ -38,17 +42,22 @@ export function deskRefusal(reason) {
   return typeof reason === 'string' && Object.hasOwn(DESK_REFUSALS, reason) ? DESK_REFUSALS[reason] : DESK_FALLBACK
 }
 
-/** The row's session when it may show Open desk (a pattern-checked desk and a session id), else ''. */
-export function deskSession(row) {
+/**
+ * The row's session when it may show Open desk (a pattern-checked desk and a session id), else ''. In All
+ * (`all`) only a merged id `<hub8>_<session>` is one: This Mac's sessions never show it there.
+ */
+export function deskSession(row, { all = false } = {}) {
   if (row === null || typeof row !== 'object') return ''
   const { desk, session } = row
-  return typeof desk === 'string' && PLACE_NAME.test(desk) && typeof session === 'string' && SESSION.test(session) ? session : ''
+  return typeof desk === 'string' && PLACE_NAME.test(desk) && typeof session === 'string' && sessionForm(all).test(session) ? session : ''
 }
 
 export function installDeskOpen({
   desk = () => globalThis.agentInboxDesk,
   onChange = () => {},
   setTimeout: later = (fn, ms) => globalThis.setTimeout(fn, ms),
+  // #787: whether the page shows All, where a session is named by its merged id
+  all = () => false,
 } = {}) {
   let open = false
   let asks = 0
@@ -114,7 +123,7 @@ export function installDeskOpen({
   /** One open: the button is disabled while it runs, then says Opened, or the refusal is said beside it. */
   async function run(session, button, note) {
     const api = bridge()
-    if (!api || !button || !note || button.disabled || typeof session !== 'string' || !SESSION.test(session)) return null
+    if (!api || !button || !note || button.disabled || typeof session !== 'string' || !sessionForm(all()).test(session)) return null
     button.disabled = true
     show(button, note, OPEN_DESK, '', 0)
     let answer = null
@@ -135,7 +144,7 @@ export function installDeskOpen({
    * desk. Its click is its own: it never reaches the card, so the card and its panel stay as they are.
    */
   function control(doc, row) {
-    const session = deskSession(row)
+    const session = deskSession(row, { all: all() })
     if (!open || session === '') return null
     const wrap = doc.createElement('span')
     wrap.className = 'desk-open'

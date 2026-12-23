@@ -659,18 +659,65 @@ contextBridge.exposeInMainWorld('agentInboxMesh', {
   },
 })
 
-// #617 PR 3b: the same `agentInboxDesk` the hub view has, answering for This Mac. No IPC: the
-// local page is This Mac. #617 PR 4b: Open desk is offered only in the hub's page, so here
-// `available()` stays `{ open: false }` and there is no `open`.
+// #617 PR 3b: the same `agentInboxDesk` the hub view has, answering for This Mac; `connection()` needs no IPC.
+// #787 All view, release 2: Open desk and a studio card's file, asked of main on the All window's own channels
+// (electron/hub-view.cjs ALL_DESK_CHANNELS); main says yes only while this window shows All, and checks every
+// request again. Each request is a fresh copy of exactly its fields, each answer rebuilt field by field.
+// A merged id is `<hub8>_` and an id of at most 128 characters: at most 137 in all.
+const ALL_ID_MAX = 137
+const ALL_DESK_REASONS = new Set([
+  'unavailable', 'bad_request', 'no_gesture', 'busy', 'no_command', 'unreachable', 'not_found', 'no_desk', 'not_on_hub', 'failed', 'terminal_failed',
+])
+const ALL_FILE_REASONS = new Set([
+  'unavailable', 'bad_request', 'no_gesture', 'busy', 'unreachable', 'old_hub', 'refused',
+  'not_linked', 'not_a_document', 'too_large', 'not_found', 'unreadable', 'failed', 'open_failed',
+])
+const ALL_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+const allBadRequest = () => Promise.resolve({ ok: false, reason: 'bad_request' })
+const allIdOf = (value) => (typeof value === 'string' && value.length >= 1 && value.length <= ALL_ID_MAX ? value : null)
+const onlyKeys = (value, keys) => isPlainObject(value) && Object.keys(value).sort().join(',') === keys
+function allDeskAnswer(value) {
+  if (isPlainObject(value) && value.ok === true) {
+    return typeof value.notice === 'string' && value.notice.length <= 200 && !ALL_CONTROL.test(value.notice) ? { ok: true, notice: value.notice } : { ok: true }
+  }
+  return isPlainObject(value) && value.ok === false && ALL_DESK_REASONS.has(value.reason) ? { ok: false, reason: value.reason } : { ok: false, reason: 'failed' }
+}
+function allFileAnswer(value) {
+  if (isPlainObject(value) && value.ok === true) return { ok: true }
+  return isPlainObject(value) && value.ok === false && ALL_FILE_REASONS.has(value.reason) ? { ok: false, reason: value.reason } : { ok: false, reason: 'failed' }
+}
 contextBridge.exposeInMainWorld('agentInboxDesk', {
-  available() {
-    return Promise.resolve({ open: false })
+  available(...args) {
+    if (args.length !== 0) return Promise.resolve({ open: false })
+    return ipcRenderer.invoke('agent-inbox:all-desk-available').then((value) => ({ open: value?.open === true }), () => ({ open: false }))
+  },
+  // { session } and nothing else; main derives the Mac from the id's prefix and reads the desk from that Mac itself
+  open(...args) {
+    const session = args.length === 1 && onlyKeys(args[0], 'session') ? allIdOf(args[0].session) : null
+    if (session === null) return allBadRequest()
+    return ipcRenderer.invoke('agent-inbox:all-desk-open', { session }).then(allDeskAnswer, () => ({ ok: false, reason: 'failed' }))
+  },
+  filesAvailable(...args) {
+    if (args.length !== 0) return Promise.resolve({ files: false })
+    return ipcRenderer.invoke('agent-inbox:all-files-available').then((value) => ({ files: value?.files === true }), () => ({ files: false }))
+  },
+  // { kind, id, path } and nothing else; main fetches the file from that Mac, which serves only a path its card links
+  openFile(...args) {
+    if (args.length !== 1 || !onlyKeys(args[0], 'id,kind,path')) return allBadRequest()
+    const { kind, id, path } = args[0]
+    if ((kind !== 'item' && kind !== 'row') || allIdOf(id) === null) return allBadRequest()
+    if (typeof path !== 'string' || path.length < 1 || path.length > 4096 || ALL_CONTROL.test(path)) return allBadRequest()
+    return ipcRenderer.invoke('agent-inbox:all-open-file', { kind, id, path }).then(allFileAnswer, () => ({ ok: false, reason: 'failed' }))
   },
   connection() {
     return Promise.resolve({ mode: 'local' })
   },
-  onConnection() {
-    return () => {}
+  // main's connect change message carries nothing: the page asks available() and filesAvailable() again
+  onConnection(callback) {
+    if (typeof callback !== 'function') return () => {}
+    const listener = () => callback()
+    ipcRenderer.on('agent-inbox:connect-changed', listener)
+    return () => ipcRenderer.removeListener('agent-inbox:connect-changed', listener)
   },
 })
 

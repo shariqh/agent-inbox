@@ -43,7 +43,7 @@ import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import {
-  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
+  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
   totalFigure,
 } from '/dash-tokens.js'
 import { createDashUsage } from '/dash-usage.js'
@@ -158,10 +158,34 @@ let lastData = null
 let hubStrip = null
 const allView = installAllView({
   fetchImpl: (url, init) => stallLimited((signal) => fetch(url, { ...init, signal })),
-  onChange: () => { void reloadAndPaint() },
+  onChange: () => {
+    // Home's card holds the other view's figures: All adds both Macs' tokens, This Mac counts its own
+    dashUsage.reset()
+    studioUsageKey = null
+    macRecordsKey = null
+    void reloadAndPaint()
+  },
   // the strip's state word follows each round's status read (installHubStrip, below)
-  onStatus: (status) => hubStrip?.status(status),
+  onStatus: (status) => {
+    hubStrip?.status(status)
+    dropUsageOnStudioChange(status)
+  },
 })
+// #787: what Home's card last knew of the hubs' state and version: a change drops its figures, so it never shows a sum
+// studio's figures no longer belong in (null until the first status read after All is chosen)
+let studioUsageKey = null
+function dropUsageOnStudioChange(status) {
+  const key = JSON.stringify(status.macs.map((mac) => [mac.id, mac.state, mac.version]))
+  const changed = studioUsageKey !== null && studioUsageKey !== key
+  studioUsageKey = key
+  if (changed) dashUsage.reset()
+  // the usage panel follows a Mac's records going grey, live or gone, as the rows do: it reads again, once per change (a failed read at the next polls, three at most)
+  const records = JSON.stringify(status.macs.map((mac) => [mac.id, mac.records]))
+  if (macRecordsKey !== null && macRecordsKey !== records) chatsView.macsChanged()
+  else chatsView.retryUsage()
+  macRecordsKey = records
+}
+let macRecordsKey = null
 // #787: the Mac chip each record of one list shows, or none: a studio record always, a This Mac record beside a
 // studio record of the same key (public/mac.js macChips). Outside All no record has one.
 function chipsFor(records, keyOf) {
@@ -170,6 +194,9 @@ function chipsFor(records, keyOf) {
 // #787: the Mac a record is searched by in Find and ⌘K, while All is on only (public/search-index.js)
 const macSearchLabel = (record) => allView.label(macOf(record))
 const searchMacLabel = () => (allView.on() ? macSearchLabel : null)
+// #787: a chat's key for the Mac chips: its title, so two Macs' chats chip only on an exact title (case counts); an
+// untitled chat is its own, so it never clashes
+const chatTitleKey = (chat) => (typeof chat.title === 'string' && chat.title !== '' ? `t:${chat.title}` : `id:${chat.tool}:${chat.id}`)
 const macChipHtml = (label) => (label ? `<span class="mac-chip">${esc(label)}</span>` : '')
 // a connector question's own project, on its row; the text sits in its own span so a long one is cut
 const projectLabelChipHtml = (item) => {
@@ -213,6 +240,11 @@ function pageFetch(path, signal) {
   const target = allView.url(path)
   return fetch(target, allView.init(target, { signal }))
 }
+// a read of one of the page's own routes with the caller's own init: the same rewrite and gate header
+function allFetch(url, init) {
+  const target = allView.url(url)
+  return fetch(target, allView.init(target, init))
+}
 // every poll read ends when it stalls (public/stall.js); snapshots.js stays a pure reader
 const readSnapshot = createSnapshotReader((url, init) => stallLimited((signal) => {
   const target = allView.url(url)
@@ -223,7 +255,8 @@ const readPlans = createPlansReader(readSnapshot)
 let dashboardRangeMs = 24 * 60 * 60 * 1000
 // #693: Home's card reads /api/usage?range= for its tokens, once per range (public/dash-usage.js says when)
 const dashUsage = createDashUsage({
-  fetch: (url, init) => fetch(url, init),
+  // through All while it is chosen: the merged reply adds both Macs' tokens, or says why it cannot
+  fetch: (url, init) => allFetch(url, init),
   now: Date.now,
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id),
@@ -1010,7 +1043,7 @@ const meshSetup = installMeshSetup({
 const chatsView = installChatsView({
   doc: document,
   // #701: a hub's guest has no chats there to read
-  fetch: (url) => (guestHub() ? Promise.resolve(new Response('[]', { headers: { 'content-type': 'application/json' } })) : fetch(url)),
+  fetch: (url) => (guestHub() ? Promise.resolve(new Response('[]', { headers: { 'content-type': 'application/json' } })) : allFetch(url)),
   now: () => Date.now(),
   // #586 PR 3: Resume in Terminal, only where the desktop app's preload exposes it
   resume: () => window.agentInboxChats ?? null,
@@ -1036,6 +1069,16 @@ const chatsView = installChatsView({
   openSettings: () => openSettingsGroup('general'),
   visible: () => !document.getElementById('find').hidden && (findChip === 'chats' || findChip === 'all') && !guestHub(),
   changed: (change) => chatsChanged(change),
+  // #787 All: a studio chat names its Mac, copies its command to run there and is never resumed here; a Mac whose records
+  // have left takes its chats off the list
+  mac: {
+    on: () => allView.on(),
+    label: (mac) => allView.label(mac),
+    grey: (chat) => macGrey(chat),
+    present: (mac) => allView.present(mac),
+    hubs: () => (allView.status()?.macs ?? []).filter((entry) => allView.present(entry.id)).map((entry) => entry.id),
+  },
+  macs: () => allView.status()?.macs ?? [],
   // a note for an action pressed on a collapsed row opens it, after the person's own press
   // The row is open the next time it is listed; it is kept in place only when it is drawn now, so
   // an answer that lands after the person moved to another chip or filter never brings it in.
@@ -3013,14 +3056,20 @@ const deskOpen = installDeskOpen({
     agentsHome.repaint()
     paintSessionFocus()
   },
+  all: () => allView.on(),
 })
+// #787: in All, Open desk and a card's file copies go to studio's records only, while studio is live: This Mac's
+// sessions get no Open desk, and its files keep opening through agentInboxLinks
+const studioLive = (record) => (allView.on() ? !isThis(record) && allView.live(macOf(record)) : true)
+// the session Open desk opens for a session row, or ''
+const deskSessionFor = (row) => (deskOpen.available() && studioLive(row) ? deskSession(row, { all: allView.on() }) : '')
 
 // #634: a card's files opened as copies on this Mac, offered only where
 // agentInboxDesk.filesAvailable() says so (the hub's page shown from another Mac). Asked once now
 // and on each connection change; a change is a frame input, so the next poll repaints the strips.
-const hubFiles = installHubFiles({ onChange: () => noteOutsideChange() })
+const hubFiles = installHubFiles({ onChange: () => noteOutsideChange(), all: () => allView.on() })
 // the item or row a Links strip's file belongs to, while files open here; else no hub actions
-const hubFileOwner = (entity) => (hubFiles.available() ? (hubFileEntity(entity) ?? null) : null)
+const hubFileOwner = (entity) => (hubFiles.available() && studioLive(entity) ? (hubFileEntity(entity, { all: allView.on() }) ?? null) : null)
 // linkStripHtml's hubFiles option while files open here: a file chip's group for the entity `ownerOf(link)`
 // names, or with none (a plan's own text) the plain group that only copies
 const hubFileChips = (ownerOf) => (link, parts) => (hubFiles.available() ? hubFileGroupHtml({ ...parts, link, entity: ownerOf(link) }) : null)
@@ -3036,6 +3085,7 @@ const agentsHome = installAgentsHome({
   onSetUpAgents: () => { openSettingsGroup('agents') },
   openGuide: (id, from) => guideSheet?.open(id, from),
   deskOpen: () => deskOpen,
+  deskFor: (row) => deskSessionFor(row),
   // #787: each session card's Mac chip, by project (Working's groups)
   macChips: (cards) => {
     const rows = cards.flatMap((card) => (card.row ? [card.row] : []))
@@ -3615,6 +3665,8 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
   // #634: which item or row first linked each file, for Open a copy on this Mac in another Mac's Inbox
   const owners = new Map()
   const sharedOwners = new Map()
+  // #787: the Mac of the record that first linked each file; each chip is decided by it
+  const macs = new Map()
   const linked = [...card.asks.map((entry) => [dashboardEntryEntity(entry), entry.kind === 'row' ? entry.board : entry.item]),
     ...(focus.board ? [[focus.board, focus.board]] : [])]
   for (const [entity, identity] of linked) {
@@ -3623,15 +3675,20 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
       links.set(link.key, link)
       owners.set(link.key, hubFileOwner(entity))
       sharedOwners.set(link.key, entity)
+      macs.set(link.key, macOf(entity))
     }
   }
   const linksKey = `links:session:${card.id}`
+  const ownerChips = hubFileChips((link) => owners.get(link.key) ?? null)
+  // in All a This Mac chip keeps its own markup; a studio chip is text while studio is not live or files do not open here
+  const studioLink = (link) => allView.on() && macs.get(link.key) !== 'this'
   setFocusPart(aside, aside.querySelector('.dash-focus-links'), linkStripHtml([...links.values()], {
     key: linksKey, open: openContexts.has(linksKey), actions: linkFileActions(), copyFiles: fileLinksCopy(),
-    hubFiles: hubFileChips((link) => owners.get(link.key) ?? null),
+    hubFiles: (link, parts) => (allView.on() && macs.get(link.key) === 'this' ? null : ownerChips(link, parts)),
     shared: (link) => sharedFiles.linkFor(sharedOwners.get(link.key) ?? null, link),
-    // #787: a session's asks and plan are on its own Mac; with none on another, every chip is This Mac's
-    mac: allView.on() ? 'this' : null, fileOn: macElsewhere(card.row, ...linked.flat()),
+    mac: allView.on() ? (link) => macs.get(link.key) : null,
+    fileOn: (link) => (studioLink(link) && !(hubFiles.available() && allView.live(macs.get(link.key))) ? allView.label(macs.get(link.key)) ?? 'the other Mac' : null),
+    labelOf: (mac) => allView.label(mac),
   }))
 }
 
@@ -3640,20 +3697,25 @@ function renderDashFocus(aside, model, { forced = false } = {}) {
 // copies `tmux attach -t '=<desk>'`, built from a pattern-checked desk. A row with neither draws nothing.
 // #617 PR 4b: "Open desk" before Copy attach command, only where the page offers it (the hub's page
 // shown from another Mac), for a row with a desk; its sentence after a refusal sits beside it.
-// #787: another Mac's session is attached to on that Mac, so its command is text naming it, with no Copy or Open desk.
+// #787: another Mac's session is attached to on that Mac, so its command is text naming it, with no Copy; in
+// release 2 Open desk comes before it, as in the hub view, while studio is live and a command is saved for it.
 function paintPlace(aside, row) {
   const url = claudeSessionUrl(row)
   const command = attachCommand(row)
   const there = macElsewhere(row)
-  const desk = deskOpen.available() && !there ? deskSession(row) : ''
+  const desk = deskSessionFor(row)
+  const deskHtml = desk ? [
+    focusButton('place:desk', OPEN_DESK, () => deskOpen.run(desk, aside.querySelector('.dash-focus-place-desk'), aside.querySelector('.dash-focus-place-desk-note')),
+      { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }),
+    '<span class="dash-focus-place-desk-note desk-open-note" role="status" hidden></span>',
+  ].join('') : ''
   setFocusPart(aside, aside.querySelector('.dash-focus-place'), there ? [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
+    deskHtml,
     command ? `<span class="dash-focus-place-text"><code>${esc(command)}</code> (on ${esc(there)})</span>` : '',
   ].join('') : [
     url ? textLinkHtml(url, 'Open in claude.ai', 'web') : '',
-    desk ? focusButton('place:desk', OPEN_DESK, () => deskOpen.run(desk, aside.querySelector('.dash-focus-place-desk'), aside.querySelector('.dash-focus-place-desk-note')),
-      { className: 'dash-focus-place-desk', attrs: ` title="${esc('Open this session’s tmux desk in your terminal')}" data-desk-session="${esc(desk)}"` }) : '',
-    desk ? '<span class="dash-focus-place-desk-note desk-open-note" role="status" hidden></span>' : '',
+    deskHtml,
     command ? focusButton('place:copy', 'Copy attach command', () => copyAttachCommand(aside, command), { className: 'dash-focus-place-copy' }) : '',
   ].join(''))
 }
@@ -4031,13 +4093,14 @@ function renderDashTools(host, lines, off) {
   const says = JSON.stringify([lines, off])
   if (host.dataset.says === says) return
   host.dataset.says = says
-  host.replaceChildren(...lines.map(({ name, rest }) => {
+  // an entry's `joiner` sits between its name and the rest ("studio: update to add its figures"); a space when it has none
+  host.replaceChildren(...lines.map(({ name, rest, joiner = ' ' }) => {
     const el = document.createElement('span')
     el.className = 'dash-ribbon-tool'
     const label = document.createElement('span')
     label.className = 'dash-ribbon-tool-name'
     label.textContent = name
-    el.append(label, ` ${rest}`)
+    el.append(label, `${joiner}${rest}`)
     return el
   }))
   if (!off) return
@@ -4113,12 +4176,29 @@ function renderDashRibbon(panel, model) {
   const closed = dashboardClosedSet()
   const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
   const { figure, uncounted } = totalFigure({ ...dashTokens, include })
-  // #787: in All the time covers both Macs and the tokens only This Mac's (summed in release 2)
-  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure, { mac: allView.on() ? 'This Mac' : null }))
+  // #787: in All the time covers both Macs. The tokens do when the reply added studio's: the sum names no Mac and its hover text
+  // splits it. Otherwise they are This Mac's alone, named so, and the tools line says why studio's are not in (a Mac not asked
+  // says nothing).
+  const sumEl = panel.querySelector('.dash-ribbon-sum')
+  const macs = allView.on() ? timeline?.macs ?? [] : []
+  const hubs = macs.filter((entry) => entry.mac !== 'this')
+  const added = hubs.length > 0 && hubs.every((entry) => entry.added)
+  setText(sumEl, sumText(figure, { mac: allView.on() && !added ? 'This Mac' : null }))
+  // the split only where it can match the sum: a sum that shows tokens, and no agent lens (the sum then counts that agent's tool
+  // alone, while each Mac's tokens add every tool)
+  if (added && figure?.kind === 'tokens' && !agentFilter) setAttr(sumEl, 'title', splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac'))
+  else if (sumEl.hasAttribute('title')) sumEl.removeAttribute('title')
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
   // each tool's own figure on its line; the sum above adds them
   const figures = toolFigures({ ...dashTokens, include })
-  renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures }), mode === 'off')
+  const lines = toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures })
+  if (mode !== 'off' && mode !== 'hidden') {
+    for (const entry of hubs) {
+      const line = studioToolLine(entry, allView.label(entry.mac) ?? 'the other Mac')
+      if (line) lines.push(line)
+    }
+  }
+  renderDashTools(toolsHost, lines, mode === 'off')
   setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.
@@ -6332,12 +6412,14 @@ function macElsewhere(...records) {
 // Issue #300: the Links strip under the card's origin, listing every link its
 // text shows; '' when there is nothing beyond the PR and issue chips above it.
 // #634: in another Mac's Inbox, a click on a listed file's chip opens a copy on this Mac (public/hub-files.js).
+// #787: in All so does a live studio record's, and while studio is not live or files do not open here its chips are text.
 function cardLinksHtml(entity, identity) {
   const key = `links:${entity.id}`
   const owner = hubFileOwner(entity)
   return linkStripHtml(cardLinks(entity, identity, linkIndex), {
     key, open: openContexts.has(key), actions: linkFileActions(), copyFiles: fileLinksCopy(), hubFiles: owner ? hubFileChips(() => owner) : null,
-    shared: sharedCopy(entity), mac: allView.on() ? macOf(entity) : null, fileOn: macElsewhere(entity, identity),
+    shared: sharedCopy(entity), mac: allView.on() ? macOf(entity) : null, fileOn: owner ? null : macElsewhere(entity, identity),
+    labelOf: (mac) => allView.label(mac),
   })
 }
 
@@ -6592,7 +6674,7 @@ function relayCardEl(entry, lane) {
   const outcome = entity.outcome ?? ''
   // shared project: another person's card or plan shows its paths as plain text
   const there = macElsewhere(entity, entry.kind === 'row' ? entry.board : null)
-  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : {}
+  const plainText = plainFiles(entity, entry.kind === 'row' ? entry.board : null) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
   card.innerHTML = `
     <div class="relay-meta"><span>${esc(relayProject(entry))}</span><span class="relay-owner">${esc(actionOwnerLabel(entity))}</span></div>
     <h3>${esc(relayTitle(entry))}</h3>
@@ -6821,7 +6903,7 @@ function missionPathEl(path, board) {
   const owner = row.action_owner ? actionOwnerLabel(row) : (STATUS_LABEL[row.status] ?? row.status)
   // shared project: another person's step or plan shows its paths as plain text
   const there = macElsewhere(row, board)
-  const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : {}
+  const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
   action.innerHTML = `
     <span class="mission-node-meta">${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
@@ -8397,7 +8479,7 @@ function messageHistoryHtml(session) {
   const { shown, earlier } = sessionMessages(lastData?.messages, session)
   // #787: another Mac's session's paths are text naming it
   const there = macElsewhere({ session })
-  const ctx = there ? { fileOn: there } : undefined
+  const ctx = there ? { fileOn: there } : allView.on() ? { mac: 'this' } : undefined
   const line = (message) => {
     const status = messageStatus(message, (iso) => rel(iso))
     const note = messageWriteNotes.get(message.id)
@@ -10186,10 +10268,11 @@ function syncFindControls() {
     chip.setAttribute('aria-pressed', String(chip.dataset.findChip === findChip))
     if (chip.dataset.findChip === 'chats') {
       chip.hidden = guestHub()
-      // #787: chats are read on this Mac only, so in All the chip says so
-      setText(chip, allView.on() ? 'Chats on this Mac' : 'Chats')
+      setText(chip, 'Chats')
     }
   }
+  // #787: in All the project column takes the width of a Mac chip too, so a chat row's slot never covers one
+  document.getElementById('findList')?.classList.toggle('find-macs', allView.on())
   const input = findField()
   if (input && input.value !== findQuery && document.activeElement !== input) input.value = findQuery
 }
@@ -10405,9 +10488,10 @@ function reconcileFindList(list, rows, nowMs) {
   // a control inside a row (a chat's slot, a control in an open body) the move below would blur
   const focusedInside = focused && !focusOnMain ? document.activeElement : null
   const wanted = new Set(rows.map((row) => row.key))
-  // #787: a Mac chip by project over the records listed; chats are This Mac's in release 1 and take none
+  // #787: a Mac chip by project over the records listed, and by exact title over the chats listed
   const records = rows.flatMap((row) => (row.entity && row.type !== 'chat' ? [row.entity] : []))
   const chips = chipsFor(records, (record) => record.project ?? '')
+  const chatChips = chipsFor(rows.flatMap((row) => (row.chat ? [row.chat] : [])), chatTitleKey)
   const existing = new Map()
   for (const child of [...list.children]) {
     // the rows that left go first, so none of the placements below moves a row past them
@@ -10415,18 +10499,26 @@ function reconcileFindList(list, rows, nowMs) {
     else child.remove()
   }
   let previous = null
+  let anyGrey = false
   for (const row of rows) {
     let el = existing.get(row.key)
     if (!el) el = findRowEl(row.key)
-    const grey = row.entity && row.type !== 'chat' ? macGrey(row.entity) : null
-    updateFindRow(el, row, nowMs, row.entity ? chips.get(row.entity) ?? null : null, grey)
+    // a chat row's own controls grey in the chats view, which paints them on every frame
+    const grey = row.chat ? macGrey(row.chat) : row.entity ? macGrey(row.entity) : null
+    if (grey) anyGrey = true
+    updateFindRow(el, row, nowMs, row.chat ? chatChips.get(row.chat) ?? null : row.entity ? chips.get(row.entity) ?? null : null, grey)
     el.classList.toggle('mac-stale', grey !== null)
-    if (grey) greyControls(el, grey.reason)
-    else ungreyControls(el)
+    // a chat row's slot is the chats view's, which writes its state on every frame
+    if (!row.chat) {
+      if (grey) greyControls(el, grey.reason)
+      else ungreyControls(el)
+    }
     const expected = previous ? previous.nextElementSibling : list.firstElementChild
     if (el !== expected) list.insertBefore(el, expected)
     previous = el
   }
+  // #787: the age column is wider for the whole list while a greyed row says "last read …" in place of its age
+  if (list.classList.contains('find-grey') !== anyGrey) list.classList.toggle('find-grey', anyGrey)
   if (focusOnMain && (!document.activeElement || document.activeElement === document.body)) {
     list.querySelector(`:scope > [data-find-key="${CSS.escape(focusKey)}"] > .find-row-main`)?.focus({ preventScroll: true })
   } else if (focusedInside?.isConnected && (!document.activeElement || document.activeElement === document.body)) {
@@ -15457,7 +15549,7 @@ initIdleFrame()
 initPlansHold()
 initAgentSelect()
 initStructuredTextCopy()
-initLinkOpening({ hubFiles })
+initLinkOpening({ hubFiles, labelOf: (mac) => allView.label(mac) })
 initCopyOnSelect()
 initViewPreferences()
 initGear()

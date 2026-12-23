@@ -141,8 +141,14 @@ export function linkStripHtml(
     key?: string; open?: boolean; actions?: { reveal: string } | null; copyFiles?: boolean
     hubFiles?: ((link: StripLink, parts: { chip: (attrs?: string, title?: string | null, extraClass?: string) => string; copy: string }) => string | null) | null
     shared?: ((link: StripLink) => string | null) | null
-    /** #787 — the Mac the strip's record is on, named on each file chip; `fileOn`: another Mac's label, and file chips are text */
-    mac?: string | null; fileOn?: string | null
+    /**
+     * #787 — the Mac the strip's record is on, named on each file chip; `fileOn`: another Mac's label, and file chips are text.
+     * Either may be a function of the link, for a strip whose links come from records on both Macs.
+     */
+    mac?: string | null | ((link: StripLink) => string | null | undefined)
+    fileOn?: string | null | ((link: StripLink) => string | null | undefined)
+    /** #787 — another Mac's label, named in its file chips' Copy path title */
+    labelOf?: ((mac: string) => string | null | undefined) | null
   },
 ): string
 /** issue #588 — the repository and folder an entity's bare #N and repo-relative paths are read against */

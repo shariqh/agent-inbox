@@ -668,6 +668,29 @@ describe('createHubFiles: from the All window', () => {
     expect(await minute.fromAll()).toEqual({ ok: false, reason: 'busy' })
   })
 
+  it('never has two opens in flight across the hub view and All, past the rate limits', async () => {
+    type Opener = (h: ReturnType<typeof allHarness>) => Promise<unknown>
+    const hub: Opener = (h) => { h.state.hubPress = 1; return h.files.open(HUB_EVENT, [{ kind: 'item', id: '0f1e2d3c', path: PLAN }]) }
+    const all: Opener = (h) => { h.state.press = true; return h.files.openFromAll(ALL_EVENT, [ALL_FILE]) }
+    const pairs: Array<[string, Opener, Opener]> = [['hub view, then All', hub, all], ['All, then hub view', all, hub], ['All, then All', all, all]]
+    for (const [label, first, second] of pairs) {
+      // the first fetch waits until released; any later one answers at once, so a second open let through ends
+      const held: { release: (() => void) | null } = { release: null }
+      const h = allHarness({
+        respond: () => (held.release === null
+          ? new Promise<Response>((resolve) => { held.release = () => resolve(fileResponse('# Watering plan\n')) })
+          : fileResponse('# Watering plan\n')),
+      })
+      const opening = first(h)
+      await vi.waitFor(() => expect(h.calls, label).toHaveLength(1))
+      h.state.clock += 60_000
+      expect(await second(h), label).toEqual({ ok: false, reason: 'busy' })
+      held.release!()
+      expect(await opening, label).toEqual({ ok: true })
+      expect(h.opened, label).toHaveLength(1)
+    }
+  })
+
   it('availableFromAll: files only from the owned window in All, for the owner’s pairing, studio online', async () => {
     expect(await allHarness().files.availableFromAll(ALL_EVENT, [])).toEqual({ files: true })
     const rows: Array<[string, (h: ReturnType<typeof allHarness>) => void, unknown, unknown[], Parameters<typeof allHarness>[0]?]> = [

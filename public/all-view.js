@@ -11,11 +11,11 @@
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md.
 import { HUB_PREFIX, isThis, macOf } from '/mac.js'
 
-/** The release-1 reads the merged routes serve, by their This Mac path. */
+/** The reads the merged routes serve (release 1's, and release 2's chats and usage), by their This Mac path. */
 export const ALL_READS = Object.freeze([
   '/api/items', '/api/items/history', '/api/boards', '/api/boards/tags', '/api/boards/plans', '/api/boards/archived',
   '/api/boards/archived/summary', '/api/boards/archived/plans', '/api/activity', '/api/activity/history',
-  '/api/projects/closed', '/api/links', '/api/issues', '/api/messages',
+  '/api/projects/closed', '/api/links', '/api/issues', '/api/messages', '/api/chats', '/api/usage',
 ])
 
 /** The release-1 writes the viewer routes to the Mac that holds the record (src/all-routes.ts). */
@@ -78,6 +78,8 @@ function macEntry(value) {
     id: value.id, label: value.label, state: value.state, records: value.records,
     since: typeof value.since === 'string' ? value.since : null,
     version: typeof value.version === 'string' ? value.version : null,
+    // how far that Mac's clock is from this one's, for the read time of its usage block
+    clockOffsetMs: typeof value.clock_offset_ms === 'number' && Number.isFinite(value.clock_offset_ms) ? value.clock_offset_ms : null,
   }
 }
 
@@ -256,6 +258,11 @@ export function installAllView({
     label: (mac) => (mac === 'this' ? 'This Mac' : macEntryOf(mac)?.label ?? null),
     /** False while that Mac's records are greyed. */
     live: (mac) => mac === 'this' || macEntryOf(mac)?.records !== 'stale',
+    /**
+     * Whether that Mac's records are still on the page: This Mac's, and those of a Mac the status lists as live or greyed. A
+     * Mac the status does not list, or lists as gone, has left (its records go after ten minutes, with no re-read of a list).
+     */
+    present: (mac) => mac === 'this' || macEntryOf(mac)?.records === 'live' || macEntryOf(mac)?.records === 'stale',
     /** The words for a write the viewer refused in All with `reason`, or null when it has none. */
     writeRefusal(target, reason) {
       const words = typeof reason === 'string' && Object.hasOwn(ALL_WRITE_WORDS, reason) ? ALL_WRITE_WORDS[reason] : null

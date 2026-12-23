@@ -1,8 +1,8 @@
 // #693: Home's card, pure: agent time per project and tool, the token figures, and the exact words the owner approved.
 import { describe, expect, it } from 'vitest'
 import {
-  RANGE_KEYS, TOOL_LABELS, agentTime, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, readTimelineBody,
-  sumText, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, totalFigure,
+  RANGE_KEYS, TOOL_LABELS, agentTime, blockTip, bucketSum, figureFor, figuresFor, formatDuration, laneSentence, laneTail, readTimelineBody, readUsageMacs,
+  splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolMode, toolOf, toolsLine, totalFigure,
 } from '../public/dash-tokens.js'
 import type { Tool } from '../public/dash-tokens.js'
 
@@ -573,6 +573,51 @@ describe('public/dash-tokens.js (#693)', () => {
         const [from, to] = [b.top - card.top, b.bottom - card.top]
         expect(y + tip.height <= from || y >= to, `bar at ${top}, pointer ${pointerX}`).toBe(true)
       }
+    })
+  })
+
+  describe('the card across two Macs (#787 All view)', () => {
+    const body = (macs: unknown) => ({ ...reply(), usage_macs: macs })
+    const THIS = { mac: 'this', added: true, why: null, tokens: { garden: 1_000_000, kitchen: 925_000 } }
+    const STUDIO = { mac: 'ab12cd34', added: true, why: null, tokens: { garden: 1_405_900, orchard: 577_500 } }
+
+    it('reads each Mac\'s part of the reply', () => {
+      expect(readUsageMacs(body([THIS, STUDIO]))).toEqual([THIS, STUDIO])
+      expect(readUsageMacs(body([THIS, { mac: 'ab12cd34', added: false, why: 'update', tokens: null }, { mac: 'bb12cd34', added: false, why: 'not_counted', tokens: null }, { mac: 'cc12cd34', added: false, why: 'away', tokens: null }])))
+        .toEqual([THIS, { mac: 'ab12cd34', added: false, why: 'update', tokens: null }, { mac: 'bb12cd34', added: false, why: 'not_counted', tokens: null }, { mac: 'cc12cd34', added: false, why: 'away', tokens: null }])
+    })
+
+    it('is null when the reply has none or one the page cannot trust', () => {
+      expect(readUsageMacs(reply())).toBeNull()
+      expect(readUsageMacs(null)).toBeNull()
+      expect(readUsageMacs(body('studio'))).toBeNull()
+      const bad: unknown[] = [
+        null, { ...STUDIO, mac: 'studio' }, { ...STUDIO, mac: 7 }, { ...STUDIO, added: 'yes' }, { ...STUDIO, why: 'later' }, { ...STUDIO, tokens: [1] },
+        { ...STUDIO, tokens: { garden: 'many' } }, { ...STUDIO, tokens: { garden: -1 } }, { ...STUDIO, tokens: { garden: Number.NaN } },
+      ]
+      for (const entry of bad) expect(readUsageMacs(body([THIS, entry])), JSON.stringify(entry)).toBeNull()
+    })
+
+    it('splits the sum by Mac, in order, with two decimals, over the projects the lens keeps', () => {
+      const label = (mac: string) => (mac === 'this' ? 'This Mac' : 'studio')
+      expect(splitTitle([THIS, STUDIO], () => true, label)).toBe('This Mac 1.92M · studio 1.98M')
+      expect(splitTitle([THIS, STUDIO], (project) => project !== 'orchard', label)).toBe('This Mac 1.92M · studio 1.4M')
+    })
+
+    it('leaves out a closed project', () => {
+      const label = (mac: string) => (mac === 'this' ? 'This Mac' : 'studio')
+      expect(splitTitle([THIS, STUDIO], (project) => project !== 'garden', label)).toBe('This Mac 925k · studio 577k')
+    })
+
+    it('says why a Mac is not in the sum as a tools-line entry, and nothing for a Mac added or not asked', () => {
+      expect(studioToolLine({ mac: 'ab12cd34', added: false, why: 'update', tokens: null }, 'studio')).toEqual({ name: 'studio', rest: 'update to add its figures', joiner: ': ' })
+      expect(studioToolLine({ mac: 'ab12cd34', added: false, why: 'not_counted', tokens: null }, 'studio')).toEqual({ name: 'studio', rest: 'not counted', joiner: ': ' })
+      expect(studioToolLine({ mac: 'ab12cd34', added: false, why: 'away', tokens: null }, 'studio')).toBeNull()
+      expect(studioToolLine(STUDIO, 'studio')).toBeNull()
+    })
+
+    it('skips a Mac that has no figures', () => {
+      expect(splitTitle([THIS, { mac: 'ab12cd34', added: false, why: 'update', tokens: null }], () => true, () => 'This Mac')).toBe('This Mac 1.92M')
     })
   })
 })

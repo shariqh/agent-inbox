@@ -95,8 +95,11 @@ export function normalizeLocalPath(value: unknown, homeDir: unknown): string | n
 export function joinRepoPath(value: unknown, root: unknown): { root: string; path: string } | null
 export function blockedFileName(value: unknown): boolean
 export function fileOpenPlan(value: unknown, deps?: FileDeps & { rules?: LinkRules | null }): Promise<FilePlan>
-/** `filesPermitted`: main's word that the window shows the viewer this app owns; local files need it. */
-export function openLinkRequest(raw: unknown, deps: FileDeps & OpenOptions & { shell: LinkShell; filesPermitted?: boolean }): Promise<LinkResult>
+/**
+ * `filesPermitted`: main's word that the window shows the viewer this app owns; local files need it. `all` (#787): the
+ * window shows the All view, where a file request without `mac: 'this'` is refused.
+ */
+export function openLinkRequest(raw: unknown, deps: FileDeps & OpenOptions & { shell: LinkShell; filesPermitted?: boolean; all?: boolean }): Promise<LinkResult>
 export function isTrustedLinkSender(input: {
   sender: unknown
   senderFrame: { url: string; parent: unknown } | null | undefined

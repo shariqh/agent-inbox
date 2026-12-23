@@ -13,8 +13,10 @@ export const DESK_REFUSALS: Readonly<Record<string, string>>
 export const DESK_FALLBACK: string
 /** The sentence for a refusal word, DESK_FALLBACK for any other. */
 export function deskRefusal(reason: unknown): string
-/** The row's session when it has a pattern-checked desk and a session id, else ''. */
-export function deskSession(row: unknown): string
+/** #787: a studio session's merged id `<hub8>_<session>` (electron/desk-open.cjs ALL_SESSION). */
+export const ALL_SESSION: RegExp
+/** The row's session when it has a pattern-checked desk and a session id, else ''; in All (`all`) only a merged id. */
+export function deskSession(row: unknown, opts?: { all?: boolean }): string
 
 export interface DeskOpen {
   /** Whether Open desk is offered on this page (the last `available()` answer). */
@@ -31,4 +33,6 @@ export function installDeskOpen(opts?: {
   desk?: () => DeskOpenBridge | null | undefined
   onChange?: () => void
   setTimeout?: (fn: () => void, ms: number) => unknown
+  /** #787: whether the page shows All, where a session is named by its merged id */
+  all?: () => boolean
 }): DeskOpen

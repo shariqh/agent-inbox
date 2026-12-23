@@ -1,6 +1,8 @@
 // #693: the token counts' pure model (public/usage.js): number format, read time, the chat's Tokens fact and the panel.
 import { describe, expect, it } from 'vitest'
-import { chatTokensView, inOutText, countTokensOn, formatTokens, panelView, readAgoText, readChatUsage, readUsageBody } from '../public/usage.js'
+import {
+  chatTokensView, inOutText, countTokensOn, formatTokens, formatTokensSplit, panelTitle, panelView, readAgoText, readChatUsage, readUsageBody, readUsageHubs,
+} from '../public/usage.js'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -100,5 +102,54 @@ describe('public/usage.js (#693)', () => {
     expect(countTokensOn(store('true'))).toBe(true)
     expect(countTokensOn(store('false'))).toBe(false)
     expect(countTokensOn({ getItem: () => { throw new Error('no storage') } })).toBe(true)
+  })
+
+  describe('one block per Mac (#787 All view)', () => {
+    const windows = (over: Record<string, unknown> = {}) => ({ today: { in: 1_300_000, out: 19_000 }, week: { in: 8_400_000, out: 96_000 }, chats: 3, counting: false, uncounted: 0, readAt: ago(1), ...over })
+    const usageBody = (over: Record<string, unknown> = {}) => ({ claude: windows(over), models: { on: false } })
+
+    it('titles the panel for This Mac or for a Mac by its label', () => {
+      expect(panelTitle(null)).toBe('Usage on this Mac')
+      expect(panelTitle('studio')).toBe('Usage on studio')
+    })
+
+    it('reads each hub\'s state, why it has no figures, and its body as the panel reads one', () => {
+      const hubs = readUsageHubs({
+        ...usageBody(),
+        hubs: [
+          { mac: 'ab12cd34', state: 'live', why: null, body: usageBody() },
+          { mac: 'bb12cd34', state: 'stale', why: null, body: usageBody() },
+          { mac: 'cc12cd34', state: 'live', why: 'update', body: null },
+          { mac: 'dd12cd34', state: 'stale', why: 'not_counted', body: null },
+        ],
+      })
+      expect(hubs.map((hub) => [hub.mac, hub.state, hub.why, hub.usage !== null])).toEqual([
+        ['ab12cd34', 'live', null, true], ['bb12cd34', 'stale', null, true], ['cc12cd34', 'live', 'update', false], ['dd12cd34', 'stale', 'not_counted', false],
+      ])
+      expect(hubs[0]!.usage).toEqual(readUsageBody(usageBody()))
+    })
+
+    it('says not counted for a hub that has no why and a body the panel cannot read', () => {
+      expect(readUsageHubs({ hubs: [{ mac: 'ab12cd34', state: 'live', why: null, body: { claude: 3 } }, { mac: 'bb12cd34', state: 'live', why: null }] })
+        .map((hub) => [hub.why, hub.usage])).toEqual([['not_counted', null], ['not_counted', null]])
+    })
+
+    it('drops a bad entry and gives nothing outside All', () => {
+      expect(readUsageHubs(usageBody())).toEqual([])
+      expect(readUsageHubs(null)).toEqual([])
+      expect(readUsageHubs({ hubs: 'ab12cd34' })).toEqual([])
+      const bad = [
+        null, 'studio', [], { state: 'live', why: null, body: usageBody() }, { mac: 7, state: 'live', why: null, body: usageBody() },
+        { mac: 'studio', state: 'live', why: null, body: usageBody() }, { mac: 'ab12cd34', state: 'gone', why: null, body: usageBody() },
+        { mac: 'ab12cd34', state: 'live', why: 'away', body: null }, { mac: 'ab12cd34', state: 'live', why: 'later', body: null },
+      ]
+      expect(readUsageHubs({ hubs: [...bad, { mac: 'ab12cd34', state: 'live', why: 'update', body: null }] }).map((hub) => hub.why)).toEqual(['update'])
+    })
+  })
+
+  it('formats a token count with two decimals under ten of a unit, rounded down, for the sum\'s split', () => {
+    const cases: Array<[number, string]> = [[1_925_000, '1.92M'], [1_983_400, '1.98M'], [577_500, '577k'], [4_100, '4.1k'], [950, '950'], [4_123, '4.12k'], [12_900_000, '12M']]
+    for (const [n, text] of cases) expect(formatTokensSplit(n), String(n)).toBe(text)
+    expect(formatTokensSplit(-1)).toBe('—')
   })
 })

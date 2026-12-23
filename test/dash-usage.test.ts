@@ -257,4 +257,39 @@ describe('public/dash-usage.js (#693)', () => {
       expect(r.usage.view('24h').failed).toBe(true)
     })
   })
+
+  describe('both Macs (#787 All view)', () => {
+    const macs = [
+      { mac: 'this', added: true, why: null, tokens: { garden: 1_000_000 } },
+      { mac: 'ab12cd34', added: false, why: 'update', tokens: null },
+    ]
+
+    it('keeps each Mac\'s part of the reply', async () => {
+      const r = rig()
+      r.state.auto = () => ok({ ...body(false), usage_macs: macs })
+      r.usage.poke()
+      await vi.advanceTimersByTimeAsync(0)
+      const timeline = r.usage.view('24h').timeline as unknown as { macs: unknown; chats: number }
+      expect(timeline.macs).toEqual(macs)
+      expect(timeline.chats).toBe(1)
+    })
+
+    it('keeps no Macs from a reply that names none', async () => {
+      const r = rig()
+      r.state.auto = () => ok(body(false))
+      r.usage.poke()
+      await vi.advanceTimersByTimeAsync(0)
+      expect((r.usage.view('24h').timeline as unknown as { macs: unknown }).macs).toBeNull()
+    })
+
+    it('keeps the Macs null when the reply\'s part is malformed, and the timeline with it', async () => {
+      const r = rig()
+      r.state.auto = () => ok({ ...body(false), usage_macs: [{ mac: 'studio' }] })
+      r.usage.poke()
+      await vi.advanceTimersByTimeAsync(0)
+      const view = r.usage.view('24h')
+      expect(view.failed).toBe(false)
+      expect((view.timeline as unknown as { macs: unknown }).macs).toBeNull()
+    })
+  })
 })

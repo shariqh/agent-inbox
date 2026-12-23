@@ -21,7 +21,6 @@ import { deliveryState } from './messages.js'
 import { forgettable } from './launches.js'
 import { pinLaneOrder, tracePath } from './lanes.js'
 import { placeLine } from './place.js'
-import { deskSession } from './desk-open.js'
 import { guideLink } from './guide-sheet.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -332,9 +331,9 @@ export function installAgentsHome(deps) {
   }
 
   // #617 PR 4b: the session Open desk would open for this card, or '' when the page does not offer it
+  // (#787: the page decides it record by record, deps.deskFor)
   function deskFor(card) {
-    const desk = deps.deskOpen?.() ?? null
-    return desk !== null && desk.available() === true ? deskSession(card.row) : ''
+    return deps.deskFor?.(card.row) ?? ''
   }
 
   function worktreeKept(card) {

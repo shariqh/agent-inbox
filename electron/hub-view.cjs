@@ -68,8 +68,11 @@ const STEADY_MS = 60_000
  */
 const certificateError = (code) => Number.isInteger(code) && ((code <= -200 && code >= -299) || code === -150)
 const STATES = new Set(['online', 'retrying', 'refused'])
-// input that is a person's press, not a hover: a mouse move or wheel does not count
-const PRESSES = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'keyUp', 'char', 'gestureTap', 'touchStart', 'touchEnd'])
+// Only a press's start arms a gate that wants a fresh press, so one press pays for one action: a click
+// by its mouseDown, Enter or Space on a button by its key down. The same press's mouseUp, char and keyUp,
+// a held key's auto-repeats, a hover or a wheel, and touch, gesture and pointer input never do (a Mac has
+// no touch input, and a tap's synthesized mouse events would count it again).
+const PRESS_STARTS = new Set(['mouseDown', 'rawKeyDown', 'keyDown'])
 
 const DESK_CHANNELS = Object.freeze({
   connection: 'agent-inbox:desk-connection',
@@ -182,7 +185,20 @@ function allowPermission(permission, requestingUrl, origin, isMainFrame) {
   return permission === CLIPBOARD_WRITE && isMainFrame === true && typeof requestingUrl === 'string' && hubHref(requestingUrl, origin) !== null
 }
 
-/** True only while the view has focus and its last input event is under 5 seconds old. */
+/**
+ * Whether `input` starts a press, for the hub view and for main's All window. electron.d.ts: input-event
+ * hands an InputEvent, which marks a repeat with 'isautorepeat' in its optional `modifiers`; the keyboard
+ * Input of before-input-event has `isAutoRepeat: boolean`. Either form is a repeat, and a `modifiers` that
+ * is there but not a list cannot be read, so it is not a press either.
+ */
+function pressStart(input) {
+  if (input === null || typeof input !== 'object' || !PRESS_STARTS.has(input.type)) return false
+  if (input.isAutoRepeat !== undefined && input.isAutoRepeat !== false) return false
+  const { modifiers } = input
+  return modifiers === undefined || (Array.isArray(modifiers) && !modifiers.includes('isautorepeat'))
+}
+
+/** True only while the view has focus and its last press started under 5 seconds ago. */
 function mayOpenExternally({ focused, lastInputAt, now } = {}) {
   return focused === true && Number.isFinite(lastInputAt) && Number.isFinite(now) && now >= lastInputAt && now - lastInputAt < INPUT_WINDOW_MS
 }
@@ -637,9 +653,14 @@ function createHubView(options) {
     contents.on('will-frame-navigate', (event) => guard(entry, event, event?.isMainFrame === true))
     contents.on('will-redirect', (event) => guard(entry, event, event?.isMainFrame === true))
     contents.on('before-input-event', (event, input) => {
-      entry.lastInputAt = clock()
-      // the Settings shortcut never reaches the hub's page or the menu: one press, one result
-      if (!settingsKey(input)) return
+      // the Settings shortcut never reaches the hub's page or the menu: one press, one result. The page
+      // never sees it, so it is not a press the page may spend, and neither is the Cmd or Ctrl key that
+      // went down first on its own and armed the gate.
+      if (!settingsKey(input)) {
+        if (pressStart(input)) entry.lastInputAt = clock()
+        return
+      }
+      entry.lastInputAt = null
       try {
         event.preventDefault()
         // a held key repeats: kept from the page too, asked once
@@ -649,7 +670,7 @@ function createHubView(options) {
       }
     })
     contents.on('input-event', (_event, input) => {
-      if (PRESSES.has(input?.type)) entry.lastInputAt = clock()
+      if (pressStart(input)) entry.lastInputAt = clock()
     })
     contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
       if (isMainFrame === true && code !== ERR_ABORTED) lost(entry, code)
@@ -1561,6 +1582,7 @@ module.exports = {
   mayOpenExternally,
   openSettings,
   partitionFor,
+  pressStart,
   registerHubIpc,
   sendHeaders,
   trustedDeskSender,

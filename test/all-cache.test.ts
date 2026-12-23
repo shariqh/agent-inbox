@@ -508,6 +508,125 @@ describe('the hub half cache', () => {
   })
 })
 
+// A write to the hub answers only once the copies the page reads next hold it (src/all-routes.ts write()).
+describe('settle after a write', () => {
+  const WAIT = 2_500
+
+  it('waits for a list it holds, and the next read has the new body at once', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 }, '"items-1"')
+    const settling = r.cache.settle(HUB, [{ route: ITEMS, validate: any }], WAIT)
+    expect(await settled(settling)).toBe(false)
+    expect(r.reads).toHaveLength(2)
+    expect(r.reads[1]!.request).toEqual({ route: ITEMS, query: {}, ifNoneMatch: '"items-1"' })
+    r.reads[1]!.answer(r.ok({ n: 2 }, '"items-2"'))
+    await settling
+    const answer = r.cache.half(HUB, ITEMS, {}, any)
+    expect(await settled(answer)).toBe(true)
+    expect(await answer).toEqual({ state: 'live', body: { n: 2 }, tag: '"items-2"' })
+  })
+
+  it('waits past a read already running at the write for the read after it', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    await r.cache.half(HUB, ITEMS, {}, any)
+    expect(r.reads).toHaveLength(2)
+    const settling = r.cache.settle(HUB, [{ route: ITEMS, validate: any }], WAIT)
+    // the running read sampled the hub before the write
+    r.reads[1]!.answer(r.ok({ n: 1 }))
+    await flush()
+    expect(await settled(settling)).toBe(false)
+    expect(r.reads).toHaveLength(3)
+    r.reads[2]!.answer(r.ok({ n: 2 }))
+    await settling
+    expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
+  })
+
+  it('leaves a row\'s plan at the tag the tags list names, so plans() answers it without a read', async () => {
+    const r = rig()
+    const a1 = { id: 'A', v: 1 }
+    const a2 = { id: 'A', v: 2 }
+    const first = r.cache.plans(HUB, PLANS, ['A'], any)
+    await flush()
+    r.reads.at(-1)!.answer(r.ok({ plans: [{ tag: 't1', plan: a1 }] }))
+    await first
+    await hold(r, TAGS, { plans: [{ id: 'A', tag: 't1' }] })
+    const reads = r.reads.length
+    const settling = r.cache.settle(HUB, [{ route: TAGS, validate: any }, { route: PLANS, id: 'A', validate: any }, { route: ARCHIVED, id: 'A', validate: any }], WAIT)
+    await flush()
+    expect(r.reads.slice(reads).map((read) => read.request)).toEqual([
+      { route: TAGS, query: {}, ifNoneMatch: null },
+      { route: PLANS, query: { ids: 'A' } },
+    ])
+    r.reads[reads]!.answer(r.ok({ plans: [{ id: 'A', tag: 't2' }] }))
+    r.reads[reads + 1]!.answer(r.ok({ plans: [{ tag: 't2', plan: a2 }] }))
+    await settling
+    const answer = r.cache.plans(HUB, PLANS, ['A'], any)
+    expect(await settled(answer)).toBe(true)
+    expect(await answer).toEqual({ state: 'live', plans: [{ tag: 't2', plan: a2 }] })
+    expect(r.reads).toHaveLength(reads + 2)
+  })
+
+  it('waits for a plans chunk running at the write, and the read after it', async () => {
+    const r = rig()
+    const first = r.cache.plans(HUB, PLANS, ['A'], any)
+    await flush()
+    r.reads.at(-1)!.answer(r.ok({ plans: [{ tag: 't1', plan: { id: 'A', v: 1 } }] }))
+    await first
+    await hold(r, TAGS, { plans: [{ id: 'A', tag: 't2' }, { id: 'B', tag: 'tb' }] })
+    void r.cache.plans(HUB, PLANS, ['A', 'B'], any)
+    await flush()
+    const chunk = r.reads.length - 1
+    expect(r.reads[chunk]!.request.query).toEqual({ ids: 'A,B' })
+    const settling = r.cache.settle(HUB, [{ route: PLANS, id: 'A', validate: any }], WAIT)
+    r.reads[chunk]!.answer(r.ok({ plans: [{ tag: 't2', plan: { id: 'A', v: 2 } }, { tag: 'tb', plan: { id: 'B' } }] }))
+    await flush()
+    expect(await settled(settling)).toBe(false)
+    expect(r.reads.at(-1)!.request.query).toEqual({ ids: 'A,B' })
+    r.reads.at(-1)!.answer(r.ok({ plans: [{ tag: 't3', plan: { id: 'A', v: 3 } }, { tag: 'tb', plan: { id: 'B' } }] }))
+    await settling
+  })
+
+  it('stops waiting at the bound, and the read still lands after it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const r = rig()
+      await hold(r, ITEMS, { n: 1 })
+      const settling = r.cache.settle(HUB, [{ route: ITEMS, validate: any }], WAIT)
+      await vi.advanceTimersByTimeAsync(WAIT - 1)
+      expect(await settled(settling)).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await settled(settling)).toBe(true)
+      expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 1 })
+      r.reads[1]!.answer(r.ok({ n: 2 }))
+      await flush()
+      expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads nothing for a list or a plan it does not hold', async () => {
+    const r = rig()
+    await hold(r, BOARDS, [])
+    const settling = r.cache.settle(HUB, [{ route: ITEMS, validate: any }, { route: TAGS, validate: any }, { route: PLANS, id: 'A', validate: any }, { route: ARCHIVED, id: 'A', validate: any }], WAIT)
+    expect(await settled(settling)).toBe(true)
+    expect(r.reads).toHaveLength(1)
+  })
+
+  it('does not wait while studio cannot be read', async () => {
+    for (const state of ['checking', 'offline'] as const) {
+      const r = rig()
+      await hold(r, ITEMS, { n: 1 })
+      r.mac.state = state
+      r.mac.since = new Date(T).toISOString()
+      const settling = r.cache.settle(HUB, [{ route: ITEMS, validate: any }], WAIT)
+      expect(await settled(settling), state).toBe(true)
+      expect(r.reads, state).toHaveLength(1)
+    }
+  })
+})
+
 // #787 All view, release 2: chats and usage answer with no ETag, so their copies follow a read-time rule.
 describe('the fresh-copy rule (lists with no ETag)', () => {
   const CHATS = 'GET /api/chats'

@@ -51,6 +51,8 @@ type Validate = (body: unknown) => boolean
 type HalfState = 'live' | 'stale' | 'missing'
 type Held = { tag: string; plan: unknown }
 type Request = Parameters<AllChannel['read']>[0]
+/** A list to read again after a write; with `id`, that one plan in the plans store of `route`. */
+export type SettleTarget = { route: string; validate: Validate; id?: string }
 interface Entry { mac: string; query: string; body: unknown; tag: string | null }
 interface Job { key: string; request: () => Request; settle: (result: ReadResult | null) => void; done: Promise<void>; finish: () => void; resent: boolean }
 interface MacMemo {
@@ -82,6 +84,7 @@ export interface HubCache {
   half(mac: string, route: string, query: Record<string, string>, validate: Validate): Promise<{ state: HalfState; body: unknown; tag: string | null }>
   plans(mac: string, route: string, ids: string[], validate: Validate): Promise<{ state: HalfState; plans: Held[] }>
   dirty(mac: string): void
+  settle(mac: string, targets: SettleTarget[], waitMs: number): Promise<void>
 }
 
 const MISSING = Object.freeze({ state: 'missing' as const, body: null, tag: null })
@@ -164,10 +167,10 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     if (boot !== null) memo.boot = boot
   }
 
-  async function capped(pending: Promise<unknown>): Promise<void> {
+  async function capped(pending: Promise<unknown>, waitMs = FIRST_WAIT_MS): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([pending, new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, FIRST_WAIT_MS)
+      timer = setTimeout(resolve, waitMs)
       timer.unref()
     })])
     clearTimeout(timer)
@@ -222,6 +225,18 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     }
   }
 
+  function readList(mac: string, route: string, query: Record<string, string>, validate: Validate): Promise<void> {
+    const key = keyOf(mac, route)
+    const asked = queryOf(query)
+    return schedule(mac, `${key}\n${asked}`, () => ({ route, query, ifNoneMatch: held(key, asked)?.tag ?? null }), (result) => {
+      if (!result?.ok) return
+      admit(mac, result.boot, result.status === 304 ? key : undefined)
+      if (result.status === 304) return
+      if (validate(result.body)) put(entries, key, { mac, query: asked, body: result.body, tag: validTag(result.etag) }, maxEntries)
+      else entries.delete(key)
+    })
+  }
+
   async function half(mac: string, route: string, query: Record<string, string>, validate: Validate) {
     const { status, records } = recordsNow(mac)
     if (records === 'gone') {
@@ -231,13 +246,7 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     const memo = memoOf(mac)
     const key = keyOf(mac, route)
     const asked = queryOf(query)
-    const read = () => schedule(mac, `${key}\n${asked}`, () => ({ route, query, ifNoneMatch: held(key, asked)?.tag ?? null }), (result) => {
-      if (!result?.ok) return
-      admit(mac, result.boot, result.status === 304 ? key : undefined)
-      if (result.status === 304) return
-      if (validate(result.body)) put(entries, key, { mac, query: asked, body: result.body, tag: validTag(result.etag) }, maxEntries)
-      else entries.delete(key)
-    })
+    const read = () => readList(mac, route, query, validate)
     const copy = held(key, asked)
     if (copy) {
       put(entries, key, copy, maxEntries)
@@ -368,5 +377,31 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     for (const key of memo.jobs.keys()) if (!key.startsWith('fresh\n')) memo.due.add(key)
   }
 
-  return { fresh, half, plans, dirty }
+  // a read running at the write may have sampled the hub before it: wait for it and for the read after it
+  async function rereadOf(memo: MacMemo, key: string): Promise<void> {
+    const running = memo.jobs.get(key)
+    if (!running) return
+    memo.due.add(key)
+    await running.done
+    await memo.jobs.get(key)?.done
+  }
+
+  async function settle(mac: string, targets: SettleTarget[], waitMs: number): Promise<void> {
+    if (recordsNow(mac).records !== 'live') return
+    const memo = memoOf(mac)
+    const reads = targets.map(({ route, validate, id }) => {
+      if (id !== undefined) {
+        if (!memo.plans.get(route)?.has(id)) return null
+        const chunks = [...memo.jobs.keys()].filter((key) => key.startsWith(`${route}\n`) && key.slice(route.length + 1).split(',').includes(id))
+        return chunks.length > 0 ? Promise.all(chunks.map((key) => rereadOf(memo, key))) : readChunk(mac, memo, route, [id], validate)
+      }
+      const copy = entries.get(keyOf(mac, route))
+      if (!copy) return null
+      const key = `${keyOf(mac, route)}\n${copy.query}`
+      return memo.jobs.has(key) ? rereadOf(memo, key) : readList(mac, route, Object.fromEntries(JSON.parse(copy.query) as Array<[string, string]>), validate)
+    })
+    await capped(Promise.all(reads), waitMs)
+  }
+
+  return { fresh, half, plans, dirty, settle }
 }

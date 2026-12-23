@@ -16,6 +16,8 @@ export const EXAMPLE_DESK: 'example-desk'
 export const REASONS: readonly DeskOpenReason[]
 /** A session id the page may name: `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`. */
 export const SESSION: RegExp
+/** A hub's session as the All view names it, `<hub8>_<SESSION>`: the hub's id in group 1, its own session id in group 2. */
+export const ALL_SESSION: RegExp
 
 /** The template filled for `desk`: `{desk}` bare, `{attach}` as one shell word; null unless both pass their rules. */
 export function fillDeskCommand(template: unknown, desk: unknown): string | null
@@ -34,12 +36,20 @@ export function deskRequest(args: unknown): string | null
 export interface DeskOpen {
   available(event: unknown, args: unknown[]): Promise<{ open: boolean }>
   open(event: unknown, args: unknown[]): Promise<DeskOpenResult>
+  /** All view: `{ open: true }` only for the owned window showing All, for the owner's pairing with a valid command, its hub online. */
+  availableFromAll(event: unknown, args: unknown[]): Promise<{ open: boolean }>
+  /** All view: a studio session's desk from `[{ session: '<hub8>_<id>' }]`, checked in order, on the same rate limit as `open`. */
+  openFromAll(event: unknown, args: unknown[]): Promise<DeskOpenResult>
 }
 
 export function createDeskOpen(options: {
   platform: string
   hubView: () => { trusts(event: unknown): 'hub' | 'offline' | null; takeGesture(event: unknown): string | null } | null
-  storedHub: () => Promise<{ id: string; machine: string | null; deskCommand: string | null } | null>
+  /** All view: the laptop's own window, its mode and its fresh press (main's allPressFrom); null or left out refuses every All request. */
+  allWindow?: () => { owns(event: unknown): boolean; showsAll(): boolean; takePress(event: unknown): boolean } | null
+  /** All view: the connection's state (remoteConnect.connection()); null or left out reads as no hub online. */
+  connection?: () => Record<string, unknown> | null
+  storedHub: () => Promise<{ id: string; machine: string | null; deskCommand: string | null; guest?: boolean } | null>
   hubFetch: () => (input: unknown, init?: RequestInit) => Promise<Response>
   hubBase: (id: string) => string | null
   scriptDir: string

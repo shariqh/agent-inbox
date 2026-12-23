@@ -952,9 +952,18 @@ let hubView = null
 // reads the hub's activity through the hub fetch, writes its scripts to desk-open/ beside the local
 // database (where chat-resume/ is), and opens them with Settings → Terminal's app.
 let deskOpen = null
+// All view, release 2: the laptop's own window while it shows All, for Open desk and a card's file: its owned
+// page (the gate secret's pair), its mode, and its own fresh press (allPressFrom)
+const allWindow = () => ({
+  owns: (event) => linkSender(event) && linkFilesPermitted(event),
+  showsAll: () => hubView?.mode() === 'all',
+  takePress: allPressFrom,
+})
 const deskOpenFor = () => (remoteConnect === null || hubView === null ? null : (deskOpen ??= createDeskOpen({
   platform: process.platform,
   hubView: () => hubView,
+  allWindow,
+  connection: () => remoteConnect?.connection() ?? null,
   storedHub: () => remoteConnect.storedHub(),
   hubFetch: () => remoteConnect.hubFetch(),
   hubBase: (id) => remoteConnect.hubBase(id),
@@ -981,6 +990,7 @@ const hubFilesFor = () => {
   return (hubFiles ??= createHubFiles({
     platform: process.platform,
     hubView: () => hubView,
+    allWindow,
     connect: () => remoteConnect,
     dir,
     openCopy: (file) => openHubCopy(file, { dir, shell }),
@@ -1009,6 +1019,12 @@ registerHubIpc({
   // shared project (task 3.3): a removed or replaced hub's joins go, and their asks close here (switching
   // to This Mac or losing the link never does this)
   onForget: (id) => { sharedAsksWatch?.forgetHub(id) },
+  // All view: a saved or removed Open desk command; the owned page asks again whether Open desk is offered
+  onDeskCommand: () => {
+    const win = linkWindow
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return
+    if (fileLinkWebContentsId === win.webContents.id) win.webContents.send(CONNECT_CHANNELS.changed)
+  },
   // shared project (task 4.2): the friend's Settings joins one of this Mac's projects to a hub project, or leaves it;
   // main is the only writer of joins
   shared: () => (sharedAsksWatch === null ? null : {
@@ -1032,6 +1048,16 @@ function relayPressFrom(event) {
   const win = linkWindow
   if (!win || win.isDestroyed() || win.webContents.isDestroyed() || event?.sender !== win.webContents) return false
   return relayPress.take(win.webContents.isFocused())
+}
+
+// All view, release 2: Open desk and a card's file from the All window take a fresh press of their own, one
+// gate for both actions, fed by the same input events; neither spends the relay's press, nor it theirs
+const allPress = createPressGate()
+
+function allPressFrom(event) {
+  const win = linkWindow
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed() || event?.sender !== win.webContents) return false
+  return allPress.take(win.webContents.isFocused())
 }
 
 // a message with nothing in it, to this Mac's own page only: it asks the relay's view again
@@ -1638,8 +1664,11 @@ function createWindow() {
   syncThemeChrome(win)
   // Keep our title; the page's <title> would otherwise overwrite it.
   win.on('page-title-updated', (e) => e.preventDefault())
-  // the relay's fresh press: a key press or click in this window (relayPressFrom)
-  win.webContents.on('input-event', (_event, input) => relayPress.record(input))
+  // a key press or click in this window: the relay's fresh press (relayPressFrom), and the All window's (allPressFrom)
+  win.webContents.on('input-event', (_event, input) => {
+    relayPress.record(input)
+    allPress.record(input)
+  })
 
   // Any target=_blank / window.open goes to the system browser, never a new
   // Electron window, and only when it is http(s) (#300): agent text can carry

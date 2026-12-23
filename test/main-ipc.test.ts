@@ -461,6 +461,141 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
       expect(all()).toBe(false)
     })
 
+    // One physical press pays for one action: only a press's start arms the gate. A main of its own on the test's
+    // clock, showing All; time moves only when a test says so. An open that passes the press check reads the
+    // harness hub: Open desk finds no session (`not_found`), a file finds no remote entry (`unreachable`).
+    async function onAllClock(run: (rig: {
+      press: (...inputs: unknown[]) => void
+      later: (ms: number) => void
+      take: () => boolean
+      desk: () => Promise<unknown>
+      file: () => Promise<unknown>
+    }) => Promise<void>) {
+      const clock = { now: 1_000_000 }
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
+      try {
+        const fresh = loadMain()
+        fresh.evaluate(`{
+          const h = globalThis.__mainIpcHarness
+          linkWindow = h.win; fileLinkWebContentsId = 7; remoteConnect = h.connect; hubView = { ...h.hub, mode: () => 'all' }
+        }`)
+        const record = fresh.evaluate('(input) => allPress.record(input)') as (input: unknown) => void
+        const e = events()
+        await run({
+          press: (...inputs) => { for (const input of inputs) record(input) },
+          later: (ms) => { clock.now += ms },
+          take: () => fresh.evaluate('allPressFrom({ sender: linkWindow.webContents })') as boolean,
+          desk: async () => fresh.handlers.get('agent-inbox:all-desk-open')!(e.local, { session: `${ID}_session-1` }),
+          file: async () => fresh.handlers.get('agent-inbox:all-open-file')!(e.local, { kind: 'item', id: `${ID}_item-1`, path: '/Users/owner/garden/watering-plan.md' }),
+        })
+      } finally {
+        spy.mockRestore()
+      }
+    }
+    const DESK_PASSED = { ok: false, reason: 'not_found' }
+    const FILE_PASSED = { ok: false, reason: 'unreachable' }
+    const NO_GESTURE = { ok: false, reason: 'no_gesture' }
+
+    it('a click’s mouseDown pays for one action, and its mouseUp for none: file then desk, desk then file', async () => {
+      await onAllClock(async ({ press, desk, file }) => {
+        press({ type: 'mouseDown' })
+        expect(await file()).toEqual(FILE_PASSED)
+        press({ type: 'mouseUp' })
+        expect(await desk()).toEqual(NO_GESTURE)
+      })
+      await onAllClock(async ({ press, desk, file }) => {
+        press({ type: 'mouseDown' })
+        expect(await desk()).toEqual(DESK_PASSED)
+        press({ type: 'mouseUp' })
+        expect(await file()).toEqual(NO_GESTURE)
+      })
+    })
+
+    it('one keystroke (rawKeyDown, char, keyUp) pays for exactly one action', async () => {
+      await onAllClock(async ({ press, later, desk, file }) => {
+        press({ type: 'rawKeyDown' })
+        expect(await file()).toEqual(FILE_PASSED)
+        press({ type: 'char' })
+        expect(await desk()).toEqual(NO_GESTURE)
+        // past the file rate's gap, so only the press check can refuse it
+        later(1_000)
+        press({ type: 'keyUp' })
+        expect(await file()).toEqual(NO_GESTURE)
+      })
+    })
+
+    // electron.d.ts (the installed Electron): a window's input-event hands an InputEvent, whose optional
+    // `modifiers` lists 'isautorepeat' for a repeat; the keyboard Input of before-input-event has `isAutoRepeat: boolean`
+    it('a key’s auto-repeat is not a press, in every form Electron’s types give it', async () => {
+      await onAllClock(async ({ press, take }) => {
+        for (const type of ['rawKeyDown', 'keyDown']) {
+          for (const repeat of [
+            { type, modifiers: ['isautorepeat'] },
+            { type, modifiers: ['shift', 'isautorepeat'] },
+            { type, isAutoRepeat: true },
+            { type, isAutoRepeat: true, modifiers: [] },
+            { type, isAutoRepeat: false, modifiers: ['isautorepeat'] },
+            // a `modifiers` that is there but not a list cannot be read: not a press
+            { type, modifiers: 'isautorepeat' },
+            { type, modifiers: null },
+          ]) {
+            press(repeat)
+            expect(take(), JSON.stringify(repeat)).toBe(false)
+          }
+        }
+        // a held key: its first rawKeyDown pays for one action, and its repeats for none
+        press({ type: 'rawKeyDown' })
+        expect(take()).toBe(true)
+        for (let i = 0; i < 3; i++) {
+          press({ type: 'rawKeyDown', modifiers: ['isautorepeat'] })
+          expect(take()).toBe(false)
+        }
+        // with modifiers but no repeat, or no modifiers at all, it is a press
+        for (const start of [{ type: 'keyDown', modifiers: ['shift'] }, { type: 'mouseDown', modifiers: ['leftbuttondown'] }, { type: 'keyDown', isAutoRepeat: false, modifiers: [] }]) {
+          press(start)
+          expect(take(), JSON.stringify(start)).toBe(true)
+        }
+      })
+    })
+
+    it('no input but a press’s start arms it: mouseUp, keyUp, char, touch, gesture and pointer input alone do not', async () => {
+      // every InputEvent type in the installed electron.d.ts but mouseDown, rawKeyDown and keyDown
+      const others = ['undefined', 'mouseUp', 'mouseMove', 'mouseEnter', 'mouseLeave', 'contextMenu', 'mouseWheel', 'keyUp', 'char',
+        'gestureScrollBegin', 'gestureScrollEnd', 'gestureScrollUpdate', 'gestureFlingStart', 'gestureFlingCancel', 'gesturePinchBegin',
+        'gesturePinchEnd', 'gesturePinchUpdate', 'gestureTapDown', 'gestureShowPress', 'gestureTap', 'gestureTapCancel', 'gestureShortPress',
+        'gestureLongPress', 'gestureLongTap', 'gestureTwoFingerTap', 'gestureTapUnconfirmed', 'gestureDoubleTap', 'touchStart', 'touchMove',
+        'touchEnd', 'touchCancel', 'touchScrollStarted', 'pointerDown', 'pointerUp', 'pointerMove', 'pointerRawUpdate', 'pointerCancel',
+        'pointerCausedUaAction']
+      await onAllClock(async ({ press, take }) => {
+        for (const type of others) {
+          press({ type })
+          expect(take(), type).toBe(false)
+        }
+        press(undefined, {}, { type: 'MouseDown' }, { type: ['mouseDown'] })
+        expect(take()).toBe(false)
+      })
+    })
+
+    it('a click, Enter and Space on a focused button each still open one desk or file', async () => {
+      await onAllClock(async ({ press, later, desk, file }) => {
+        // a click: the page's click handler sends the request after mouseUp
+        press({ type: 'mouseDown' }, { type: 'mouseUp' })
+        expect(await desk()).toEqual(DESK_PASSED)
+        expect(await desk()).toEqual(NO_GESTURE)
+        // Enter: the button's click comes on keydown, before the char and keyUp
+        later(60_000)
+        press({ type: 'rawKeyDown' })
+        expect(await file()).toEqual(FILE_PASSED)
+        press({ type: 'char' }, { type: 'keyUp' })
+        expect(await file()).toEqual(NO_GESTURE)
+        // Space: the button's click comes on keyup
+        later(60_000)
+        press({ type: 'rawKeyDown' }, { type: 'char' }, { type: 'keyUp' })
+        expect(await desk()).toEqual(DESK_PASSED)
+        expect(await file()).toEqual(NO_GESTURE)
+      })
+    })
+
     it('the All channels reach the handlers with the window’s mode and press', async () => {
       const harness = (globalThis as unknown as Record<string, { hub: { mode: () => string } }>).__mainIpcHarness!
       const mode = harness.hub.mode

@@ -1052,8 +1052,31 @@ function relayPressFrom(event) {
 }
 
 // All view, release 2: Open desk and a card's file from the All window take a fresh press of their own, one
-// gate for both actions, fed by the same input events; neither spends the relay's press, nor it theirs
-const allPress = createPressGate()
+// gate for both actions, fed by the same input events; neither spends the relay's press, nor it theirs.
+// Only a press's start arms it, so one press pays for one action: a click by its mouseDown, Enter or Space
+// on a button by its rawKeyDown. The same press's mouseUp, char and keyUp, a held key's auto-repeats, and
+// touch, gesture and pointer input never do (a Mac has no touch input, and a tap's synthesized mouse
+// events would count it again).
+const ALL_PRESS_STARTS = new Set(['mouseDown', 'rawKeyDown', 'keyDown'])
+
+// electron.d.ts: a window's input-event hands an InputEvent, which marks a repeat with 'isautorepeat'
+// in its optional `modifiers`; the keyboard Input of before-input-event has `isAutoRepeat: boolean`.
+// Either form is a repeat, and a `modifiers` that is there but not a list cannot be read, so it is not a
+// press either.
+function allPressStart(input) {
+  if (input === null || typeof input !== 'object' || !ALL_PRESS_STARTS.has(input.type)) return false
+  if (input.isAutoRepeat !== undefined && input.isAutoRepeat !== false) return false
+  const { modifiers } = input
+  return modifiers === undefined || (Array.isArray(modifiers) && !modifiers.includes('isautorepeat'))
+}
+
+const allPressGate = createPressGate()
+const allPress = Object.freeze({
+  record(input) {
+    if (allPressStart(input)) allPressGate.record(input)
+  },
+  take: (focused) => allPressGate.take(focused),
+})
 
 function allPressFrom(event) {
   const win = linkWindow
@@ -1665,7 +1688,8 @@ function createWindow() {
   syncThemeChrome(win)
   // Keep our title; the page's <title> would otherwise overwrite it.
   win.on('page-title-updated', (e) => e.preventDefault())
-  // a key press or click in this window: the relay's fresh press (relayPressFrom), and the All window's (allPressFrom)
+  // a key press or click in this window: the relay's fresh press (relayPressFrom), and the All window's
+  // (allPressFrom), which counts only a press's start (allPressStart)
   win.webContents.on('input-event', (_event, input) => {
     relayPress.record(input)
     allPress.record(input)

@@ -19,6 +19,16 @@
 // the hub into the command; nothing else the hub or its page says does. A refusal logs its reason
 // word, except the first three, which come before the gesture check and so log nothing.
 //
+// All view, release 2 (docs/superpowers/specs/2026-12-17-both-macs-design.md, Security, rule 2): the
+// laptop's own window, while it shows All, opens a studio session's desk through `openFromAll`, on the
+// same instance, so one rate limit covers both windows. The page names only the merged session id
+// `<hub8>_<id>`; main derives the hub from its prefix alone. Its checks, in order: the sender is the
+// owned window (`unavailable`), that window shows All (`unavailable`), the pairing is the owner's
+// (`unavailable`), the request is exactly `{ session }` with a prefixed id (`bad_request`), a fresh
+// press in that window (`no_gesture`), the rate (`busy`), the prefix is the connected hub's and it is
+// online (`unreachable`); then the bare id goes on as the hub view's does, from the command check on.
+// The refusals before the rate check log nothing.
+//
 // Policy only, with every dependency injected, so test/desk-open.test.ts runs no terminal, no
 // fetch and no shell but the `sh` it parses quoting with.
 const { randomBytes: nodeRandomBytes } = require('node:crypto')
@@ -29,6 +39,8 @@ const { openInTerminal, terminalId, terminalName } = require('./terminal-launch.
 
 // a session id as cards key them: UUIDs, and other keys such as `launch:<id>`
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/
+// a hub's session as the All view names it: the hub's 8-hex connection id, `_`, then the hub's own SESSION
+const ALL_SESSION = /^([0-9a-f]{8})_([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})$/
 // this module's own scripts only: chat resume's names never match, so neither sweeps the other's
 const DESK_SCRIPT = /^desk-[0-9a-f]{16}\.command$/
 const RANDOM_HEX = /^[0-9a-f]{16}$/
@@ -106,13 +118,26 @@ function deskScript(shell, command) {
   ].join('\n')
 }
 
-/** The session from exactly one plain object holding exactly `session`, a session id; else null. */
-function deskRequest(args) {
+/** The text of `session` from exactly one plain object holding exactly that key; else null. */
+function sessionText(args) {
   if (!Array.isArray(args) || args.length !== 1 || !isPlainObject(args[0])) return null
   const keys = Object.keys(args[0])
   if (keys.length !== 1 || keys[0] !== 'session') return null
   const { session } = args[0]
-  return typeof session === 'string' && SESSION.test(session) ? session : null
+  return typeof session === 'string' ? session : null
+}
+
+/** The session from exactly one plain object holding exactly `session`, a session id; else null. */
+function deskRequest(args) {
+  const session = sessionText(args)
+  return session !== null && SESSION.test(session) ? session : null
+}
+
+/** `{ hub, session }` from exactly `[{ session }]` holding a merged id `<hub8>_<id>`; else null. */
+function allDeskRequest(args) {
+  const session = sessionText(args)
+  const match = session === null ? null : ALL_SESSION.exec(session)
+  return match === null ? null : { hub: match[1], session: match[2] }
 }
 
 /** The hub's activity rows through `fetchImpl`, or null: a failed or non-200 read, a body over 5 MB, or one that is not an array. */
@@ -133,10 +158,12 @@ async function readActivity(fetchImpl, url) {
 }
 
 /**
- * Main's handler for the two desk channels. Every dependency is an option: `platform`, `hubView()`
- * (its `trusts(event)` and `takeGesture(event)`), `storedHub()`, `hubFetch()` and `hubBase(id)` (the
- * connect controller's), `scriptDir`, `terminal: { read, run }`, `now`, `randomBytes`, `userShell`,
- * `readShells`, `writeScript` and `log`. No method rejects.
+ * Main's handler for the two desk channels and the All window's two. Every dependency is an option:
+ * `platform`, `hubView()` (its `trusts(event)` and `takeGesture(event)`), `allWindow()` (the laptop's
+ * own window: `owns(event)`, `showsAll()` and `takePress(event)`), `connection()` (the connect
+ * controller's state), `storedHub()`, `hubFetch()` and `hubBase(id)` (the connect controller's),
+ * `scriptDir`, `terminal: { read, run }`, `now`, `randomBytes`, `userShell`, `readShells`,
+ * `writeScript` and `log`. No method rejects.
  */
 function createDeskOpen(options) {
   const {
@@ -187,6 +214,42 @@ function createDeskOpen(options) {
       return current !== null && current.trusts(event) === 'hub' ? current : null
     } catch {
       return null
+    }
+  }
+
+  // the laptop's own window, on macOS only; null when it is not given or cannot be read
+  const allWindow = () => {
+    try {
+      return platform === 'darwin' ? options.allWindow?.() ?? null : null
+    } catch {
+      return null
+    }
+  }
+  const yes = (ask) => {
+    try {
+      return ask() === true
+    } catch {
+      return false
+    }
+  }
+
+  // the owner's own pairing: a stored hub that is not a guest's; none, or one that cannot be read, is not
+  async function ownerPaired() {
+    try {
+      const stored = await storedHub()
+      return isObject(stored) && stored.guest === false ? stored : null
+    } catch {
+      return null
+    }
+  }
+
+  // hub `id` is the connected hub, online, with a base to read from
+  function onlineHub(id) {
+    try {
+      const current = options.connection?.() ?? null
+      return isObject(current) && current.mode === 'hub' && current.id === id && current.state === 'online' && typeof hubBase(id) === 'string'
+    } catch {
+      return false
     }
   }
 
@@ -269,6 +332,41 @@ function createDeskOpen(options) {
         return { ...OFF }
       }
     },
+    /** `{ open: true }` only for the owned window showing All, with no argument, for the owner's pairing with a valid stored command, its hub connected and online. */
+    async availableFromAll(event, args) {
+      try {
+        if (!Array.isArray(args) || args.length !== 0) return { ...OFF }
+        const win = allWindow()
+        if (win === null || !yes(() => win.owns(event)) || !yes(() => win.showsAll())) return { ...OFF }
+        const stored = await ownerPaired()
+        if (stored === null || typeof stored.id !== 'string' || !validDeskCommand(stored.deskCommand)) return { ...OFF }
+        return { open: onlineHub(stored.id) }
+      } catch {
+        return { ...OFF }
+      }
+    },
+    /** The All window's checks in order (see the head of this file), then the hub view's from the command on. */
+    async openFromAll(event, args) {
+      const win = allWindow()
+      if (win === null || !yes(() => win.owns(event))) return unlogged('unavailable')
+      if (!yes(() => win.showsAll())) return unlogged('unavailable')
+      if ((await ownerPaired()) === null) return unlogged('unavailable')
+      const request = allDeskRequest(args)
+      if (request === null) return unlogged('bad_request')
+      if (!yes(() => win.takePress(event))) return unlogged('no_gesture')
+      const t = clock()
+      if (inFlight || !mayOpen(t)) return refused('busy')
+      inFlight = true
+      opens.push(t)
+      try {
+        if (!onlineHub(request.hub)) return refused('unreachable')
+        return await openChecked(request.hub, request.session)
+      } catch {
+        return refused('failed')
+      } finally {
+        inFlight = false
+      }
+    },
     /** The checks in order (see the head of this file); `{ ok: true, notice? }` or `{ ok: false, reason }`. */
     async open(event, args) {
       const current = platform === 'darwin' ? trusted(event) : null
@@ -299,6 +397,7 @@ function createDeskOpen(options) {
 
 module.exports = {
   ACTIVITY_MAX,
+  ALL_SESSION,
   DESK_SCRIPT,
   EXAMPLE_DESK,
   REASONS,

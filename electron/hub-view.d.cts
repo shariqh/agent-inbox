@@ -36,6 +36,11 @@ export const DESK_CHANNELS: Readonly<{
   changed: 'agent-inbox:desk-changed'
   preferencesChanged: 'agent-inbox:desk-preferences-changed'
 }>
+/** All view, release 2: Open desk and a card's file from the laptop's own window, apart from DESK_CHANNELS. */
+export const ALL_DESK_CHANNELS: Readonly<{
+  available: 'agent-inbox:all-desk-available'; open: 'agent-inbox:all-desk-open'
+  filesAvailable: 'agent-inbox:all-files-available'; openFile: 'agent-inbox:all-open-file'
+}>
 export const CONNECT_CHANNELS: Readonly<{
   view: 'agent-inbox:connect-view'; connect: 'agent-inbox:connect-connect'; forget: 'agent-inbox:connect-forget'; show: 'agent-inbox:connect-show'
   /** #617 PR 4b */
@@ -226,5 +231,7 @@ export interface HubIpcOptions {
     leave(project: string): Promise<unknown>
     joins(id: string): Array<{ project: string; hubProject: string }>
   } | null
+  /** All view: told after a saved or removed Open desk command, so the laptop's own page asks again. */
+  onDeskCommand?: () => void
 }
 export function registerHubIpc(options: HubIpcOptions): void

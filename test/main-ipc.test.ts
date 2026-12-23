@@ -144,6 +144,11 @@ const CHANNELS: Record<string, { allows: 'local page only' | 'hub view'; args: u
   // Settings slice 2: this Mac's six view preferences, set by the owned local page and read by the hub's own page
   'agent-inbox:connect-view-preferences': { allows: 'local page only', args: [{ theme: 'light', motion: 'calm', sort: 'newest', later: false, groupPlans: true, copy: true }] },
   'agent-inbox:desk-preferences': { allows: 'hub view', args: [] },
+  // All view, release 2: Open desk and a card's file from the laptop's own window while it shows All, on channels of their own
+  'agent-inbox:all-desk-available': { allows: 'local page only', args: [] },
+  'agent-inbox:all-desk-open': { allows: 'local page only', args: [{ session: `${ID}_session-1` }] },
+  'agent-inbox:all-files-available': { allows: 'local page only', args: [] },
+  'agent-inbox:all-open-file': { allows: 'local page only', args: [{ kind: 'item', id: `${ID}_item-1`, path: '/Users/owner/garden/watering-plan.md' }] },
   // remote access through a relay (electron/relay-client.cjs): this Mac's own Settings only
   'agent-inbox:relay-view': { allows: 'local page only', args: [] },
   'agent-inbox:relay-turn-on': { allows: 'local page only', args: ['https://relay.example.com'] },
@@ -256,7 +261,7 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
         forget: async () => { main.calls.push('remoteConnect.forget'); return { ok: true } },
         connection: () => ({ mode: 'hub', id: ID, label: 'studio', state: 'online', reason: null, version: '2.12.0' }),
         // #617 PR 4b: Open desk reads the stored hub and its base; it never gets as far as a fetch here
-        storedHub: async () => ({ id: ID, machine: 'studio', deskCommand: 'ssh -t studio {attach}' }),
+        storedHub: async () => ({ id: ID, machine: 'studio', deskCommand: 'ssh -t studio {attach}', guest: false }),
         hubBase: (id: unknown) => (id === ID ? `${HUB_ORIGIN}/` : null),
         hubFetch: () => async () => { main.calls.push('remoteConnect.hubFetch'); return new Response('[]') },
       },
@@ -390,6 +395,123 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(await create(e.stranger, 'Claude')).toEqual({ available: false })
     expect(await main.handlers.get('agent-inbox:relay-remove')!(e.local, `c_${'a'.repeat(32)}`)).toEqual({ available: true, enabled: false })
     expect(main.calls).toEqual(['relayClient.createKey', 'relayClient.removeConnection'])
+  })
+
+  // All view, release 2: Open desk and a card's file from the All window take a fresh press of their own (allPress)
+  describe('the All window’s own press gate', () => {
+    const all = () => main.evaluate('allPressFrom({ sender: linkWindow.webContents })')
+    const relay = () => main.evaluate('relayPressFrom({ sender: linkWindow.webContents })')
+
+    it('a press in the window opens one desk or file, once', () => {
+      main.evaluate(`allPress.record({ type: 'mouseDown' })`)
+      expect(all()).toBe(true)
+      expect(all()).toBe(false)
+    })
+
+    it('a relay press does not spend it, nor it the relay’s', () => {
+      main.evaluate(`relayPress.record({ type: 'keyDown' })`)
+      expect(all()).toBe(false)
+      expect(relay()).toBe(true)
+      main.evaluate(`allPress.record({ type: 'keyDown' })`)
+      expect(relay()).toBe(false)
+      expect(all()).toBe(true)
+      // one press fed to both, as the window's listener does: each spends its own
+      main.evaluate(`relayPress.record({ type: 'mouseDown' }); allPress.record({ type: 'mouseDown' })`)
+      expect(relay()).toBe(true)
+      expect(all()).toBe(true)
+      expect([all(), relay()]).toEqual([false, false])
+    })
+
+    it('refuses a press older than 5 s, from another sender, or in an unfocused window', () => {
+      const clock = { now: 1_000_000 }
+      const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
+      try {
+        // a main of its own, made while the clock is the test's, so its gate reads that clock
+        const fresh = loadMain()
+        const focus = { value: true }
+        const contents = { id: 7, isDestroyed: () => false, isFocused: () => focus.value }
+        ;(fresh.evaluate('(win) => { linkWindow = win }') as (win: unknown) => void)({ webContents: contents, isDestroyed: () => false })
+        const record = fresh.evaluate('(input) => allPress.record(input)') as (input: unknown) => void
+        const take = fresh.evaluate('(event) => allPressFrom(event)') as (event: unknown) => boolean
+        record({ type: 'mouseDown' })
+        clock.now += 5_000
+        expect(take({ sender: contents })).toBe(false)
+        record({ type: 'mouseDown' })
+        clock.now += 4_999
+        expect(take({ sender: contents })).toBe(true)
+        // another sender, the hub view's or a stranger's, neither takes nor spends it
+        record({ type: 'keyDown' })
+        for (const sender of [{ id: 8, isDestroyed: () => false }, { id: 99 }, null]) expect(take({ sender })).toBe(false)
+        expect(take(null)).toBe(false)
+        expect(take({ sender: contents })).toBe(true)
+        // an unfocused window takes nothing, and keeps the press for when it is focused again
+        record({ type: 'mouseDown' })
+        focus.value = false
+        expect(take({ sender: contents })).toBe(false)
+        focus.value = true
+        expect(take({ sender: contents })).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('a mouse move is not a press', () => {
+      for (const type of ['mouseMove', 'mouseWheel', 'mouseEnter', 'mouseLeave']) main.evaluate(`allPress.record({ type: '${type}' })`)
+      main.evaluate('allPress.record(null)')
+      expect(all()).toBe(false)
+    })
+
+    it('the All channels reach the handlers with the window’s mode and press', async () => {
+      const harness = (globalThis as unknown as Record<string, { hub: { mode: () => string } }>).__mainIpcHarness!
+      const mode = harness.hub.mode
+      const e = events()
+      const desk = main.handlers.get('agent-inbox:all-desk-open')!
+      const file = main.handlers.get('agent-inbox:all-open-file')!
+      const deskAsk = [{ session: `${ID}_session-1` }]
+      const fileAsk = [{ kind: 'item', id: `${ID}_item-1`, path: '/Users/owner/garden/watering-plan.md' }]
+      main.calls.length = 0
+      try {
+        // This Mac on top: refused before any press is spent or the hub is asked
+        harness.hub.mode = () => 'this'
+        main.evaluate(`allPress.record({ type: 'mouseDown' })`)
+        expect(await desk(e.local, ...deskAsk)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await file(e.local, ...fileAsk)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await main.handlers.get('agent-inbox:all-desk-available')!(e.local)).toEqual({ open: false })
+        expect(await main.handlers.get('agent-inbox:all-files-available')!(e.local)).toEqual({ files: false })
+        expect(main.calls).toEqual([])
+        // All on top: the press is the window's, the hub is the harness's (online, with a saved command)
+        harness.hub.mode = () => 'all'
+        expect(await main.handlers.get('agent-inbox:all-desk-available')!(e.local)).toEqual({ open: true })
+        expect(await main.handlers.get('agent-inbox:all-files-available')!(e.local)).toEqual({ files: true })
+        // the press recorded above, still fresh, opens one desk: the harness hub's activity is an empty list
+        expect(await desk(e.local, ...deskAsk)).toEqual({ ok: false, reason: 'not_found' })
+        expect(main.calls).toEqual(['remoteConnect.hubFetch'])
+        expect(await desk(e.local, ...deskAsk)).toEqual({ ok: false, reason: 'no_gesture' })
+        // a file: one more press, and the harness's fetch answers without the remote entry's marker
+        main.evaluate(`allPress.record({ type: 'keyDown' })`)
+        expect(await file(e.local, ...fileAsk)).toEqual({ ok: false, reason: 'unreachable' })
+        expect(main.calls).toEqual(['remoteConnect.hubFetch', 'remoteConnect.hubFetch'])
+        // the hub view's page, in All with a press waiting, is still nobody here
+        main.evaluate(`allPress.record({ type: 'keyDown' })`)
+        expect(await desk(e.hub, ...deskAsk)).toEqual({ ok: false, reason: 'unavailable' })
+        expect(await main.evaluate('allPressFrom({ sender: linkWindow.webContents })')).toBe(true)
+      } finally {
+        harness.hub.mode = mode
+      }
+    })
+
+    it('the window’s input-event listener feeds both gates', () => {
+      const source = read('electron/main.cjs')
+      const head = "win.webContents.on('input-event', (_event, input) => {"
+      // one listener, and no other input-event listener anywhere in main
+      expect(source.split("'input-event'")).toHaveLength(2)
+      expect(source.split(head)).toHaveLength(2)
+      const start = source.indexOf(head)
+      const block = source.slice(start, source.indexOf('\n  })\n', start))
+      expect(block).toContain('relayPress.record(input)')
+      expect(block).toContain('allPress.record(input)')
+      expect(block.indexOf('relayPress.record(input)')).toBeLessThan(block.indexOf('allPress.record(input)'))
+    })
   })
 
   it('agentInboxConnect answers a reused viewer (the window’s page with no file-link grant) { available: false } on every channel', async () => {
@@ -642,6 +764,58 @@ describe('electron/main.cjs: every IPC channel, and the hub view', () => {
     expect(retried).toEqual([])
     expect(await retry(e.hubOffline)).toEqual({ ok: true })
     expect(retried).toEqual([1])
+  })
+
+  // All view: a saved Open desk command tells the owned page, and only it, to ask again whether Open desk is offered
+  it('a saved desk command sends connect-changed to the owned page once, and to a reused viewer or a closed window never', async () => {
+    const e = events()
+    const save = main.handlers.get('agent-inbox:connect-desk-command')!
+    const connect = ((globalThis as Record<string, unknown>).__mainIpcHarness as { connect: Record<string, unknown> }).connect
+    const answer: { value: unknown } = { value: { ok: true } }
+    const sent: unknown[][] = []
+    const send = local.send
+    connect.setDeskCommand = async () => answer.value
+    local.send = (...args: unknown[]) => { sent.push(args) }
+    try {
+      expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: true })
+      expect(sent).toEqual([['agent-inbox:connect-changed']])
+      sent.length = 0
+      answer.value = { ok: false, reason: 'refused' }
+      expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: false, reason: 'refused' })
+      expect(sent).toEqual([])
+      answer.value = { ok: true }
+      // the window's page without the file-link grant is refused at the channel and never told
+      main.evaluate('fileLinkWebContentsId = null')
+      try {
+        expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ available: false })
+      } finally {
+        main.evaluate('fileLinkWebContentsId = 7')
+      }
+      expect(sent).toEqual([])
+      // the grant goes (a reused viewer loads) while the save runs: the save stands, the page is not told
+      connect.setDeskCommand = async () => { main.evaluate('fileLinkWebContentsId = null'); return { ok: true } }
+      try {
+        expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: true })
+      } finally {
+        main.evaluate('fileLinkWebContentsId = 7')
+        connect.setDeskCommand = async () => answer.value
+      }
+      expect(sent).toEqual([])
+      // the window closes while the save runs: it gets nothing, and the save stands
+      connect.setDeskCommand = async () => {
+        main.evaluate('linkWindow = { isDestroyed: () => true, webContents: globalThis.__mainIpcHarness.win.webContents }')
+        return { ok: true }
+      }
+      try {
+        expect(await save(e.local, { id: ID, command: 'ssh -t studio {attach}' })).toEqual({ ok: true })
+      } finally {
+        main.evaluate('linkWindow = globalThis.__mainIpcHarness.win')
+      }
+      expect(sent).toEqual([])
+    } finally {
+      local.send = send
+      delete connect.setDeskCommand
+    }
   })
 
   // #787: the page's own All is the person's choice, as its This Mac is; nothing offers it yet
@@ -1237,7 +1411,7 @@ describe('electron/main.cjs wires the relay client (source)', () => {
     expect(take).toContain('win.webContents.isFocused()')
     expect(take).toContain('relayPress.take(')
     const create = main.slice(main.indexOf('function createWindow() {'), main.indexOf('\n}\n', main.indexOf('function createWindow() {')))
-    expect(create).toContain("win.webContents.on('input-event', (_event, input) => relayPress.record(input))")
+    expect(create).toContain("win.webContents.on('input-event', (_event, input) => {\n    relayPress.record(input)\n")
   })
 
   it('keeps the key in safeStorage under userData, starts only for the owned viewer, and stops before quitting', () => {

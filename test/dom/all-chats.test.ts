@@ -262,6 +262,34 @@ describe('a studio chat says its Mac', () => {
     expect(slotOf(studioKey(uuid(22)))?.title.split('\n')[1]).toBe('Run on studio.')
   })
 
+  it('marks the list greyed exactly while a greyed row is listed', async () => {
+    const { channel } = await bootAll(freshDb(), freshDb(), { laptopChats: LAPTOP, studioChats: STUDIO })
+    await openFindChats()
+    const marked = () => document.getElementById('findList')!.classList.contains('find-grey')
+    expect(marked()).toBe(false)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    expect(marked()).toBe(true)
+    channel.set({ state: 'online', since: null })
+    await pollTick()
+    expect(marked()).toBe(false)
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    expect(marked()).toBe(true)
+    // its records leave after ten minutes: no greyed row is listed
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES)
+    await settle()
+    expect(marked()).toBe(false)
+  })
+
+  it('never marks the list greyed outside All', async () => {
+    const { channel } = await bootAll(freshDb(), freshDb(), { mode: 'this', laptopChats: LAPTOP, studioChats: STUDIO })
+    await openFindChats()
+    channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    expect(document.getElementById('findList')!.classList.contains('find-grey')).toBe(false)
+  })
+
   it('drops studio\'s chats when its records go gone, with no chats re-read', async () => {
     const laptopChats = [chat(1, 2, { title: 'Draft' }), chat(2, 90, { title: 'Hidden here', hidden: ['empty'] })]
     const studioChats = [chat(11, 1, { title: 'Map' }), chat(12, 91, { title: 'Hidden there', hidden: ['temp'] }), chat(13, 92, { title: 'And there', hidden: ['empty'] })]

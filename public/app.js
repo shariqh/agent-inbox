@@ -10498,11 +10498,13 @@ function reconcileFindList(list, rows, nowMs) {
     else child.remove()
   }
   let previous = null
+  let anyGrey = false
   for (const row of rows) {
     let el = existing.get(row.key)
     if (!el) el = findRowEl(row.key)
     // a chat row's own controls grey in the chats view, which paints them on every frame
     const grey = row.chat ? macGrey(row.chat) : row.entity ? macGrey(row.entity) : null
+    if (grey) anyGrey = true
     updateFindRow(el, row, nowMs, row.chat ? chatChips.get(row.chat) ?? null : row.entity ? chips.get(row.entity) ?? null : null, grey)
     el.classList.toggle('mac-stale', grey !== null)
     // a chat row's slot is the chats view's, which writes its state on every frame
@@ -10514,6 +10516,8 @@ function reconcileFindList(list, rows, nowMs) {
     if (el !== expected) list.insertBefore(el, expected)
     previous = el
   }
+  // #787: the age column is wider for the whole list while a greyed row says "last read …" in place of its age
+  if (list.classList.contains('find-grey') !== anyGrey) list.classList.toggle('find-grey', anyGrey)
   if (focusOnMain && (!document.activeElement || document.activeElement === document.body)) {
     list.querySelector(`:scope > [data-find-key="${CSS.escape(focusKey)}"] > .find-row-main`)?.focus({ preventScroll: true })
   } else if (focusedInside?.isConnected && (!document.activeElement || document.activeElement === document.body)) {

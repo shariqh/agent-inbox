@@ -3813,6 +3813,8 @@ body.hub-reconnecting #status { display: none; }
   --find-project: 92px;
   --find-project-mac: 184px;
   --find-age: 32px;
+  /* #787 All: the age column while a greyed row is listed, wide enough for "last read 12:59 PM" at the meta size */
+  --find-age-grey: 120px;
   --find-icon: 20px;
   container: find / inline-size;
   display: flex;
@@ -3860,7 +3862,10 @@ body.hub-reconnecting #status { display: none; }
 .find-project:has(> .mac-chip) { width: auto; min-width: var(--find-project); max-width: var(--find-project-mac); }
 /* #787 All: the project column takes the chip's width, so a chat row's slot (placed beyond it) never covers a chip */
 #findList.find-macs { --find-project: var(--find-project-mac); }
-.find-age { flex: none; width: var(--find-age); color: var(--app-text-soft); font-size: var(--fs-meta); text-align: right; }
+.find-age { flex: none; width: var(--find-age); overflow: hidden; color: var(--app-text-soft); font-size: var(--fs-meta); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+/* #787 All: a greyed row says "last read 5:10 PM" in place of its age. While one is listed the age column is wider for the
+   whole list (the cell and a chat row's slot both read --find-age), so its columns stay aligned; the page sets the class */
+#findList.find-grey { --find-age: var(--find-age-grey); }
 .find-row-body { padding: 0 var(--sp-4) var(--sp-4) calc(var(--sp-4) + var(--find-icon) + var(--sp-3)); }
 /* who wrote it: one quiet line above the card */
 .find-row-origin { margin: 0 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-meta); }
@@ -3902,6 +3907,8 @@ body.hub-reconnecting #status { display: none; }
   .find-extra, .find-extra[data-extra] { grid-area: extra; justify-self: start; max-width: 100%; margin-left: 0; text-align: left; }
   .find-project { grid-area: project; width: auto; max-width: var(--find-project); margin-left: 0; }
   .find-age { grid-area: age; }
+  /* a greyed row's text takes its own width on the second line (never less than the list's age column) */
+  .find-row.mac-stale .find-age { width: auto; min-width: var(--find-age); }
   .find-row-body { padding-left: var(--sp-4); }
   /* a chat row: the title keeps the whole first line (its Live mark at the end); the slot leads the
      second line, before the project and the age */

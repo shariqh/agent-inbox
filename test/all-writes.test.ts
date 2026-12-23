@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import allChannelModule from '../electron/all-channel.cjs'
 import { allRoutes } from '../src/all-routes.js'
 import { archiveBoard, closeProject, closedProjects, createLaunch, fileLaunchAsk, getItem, listBoards, upsertActivity } from '../src/store.js'
@@ -355,9 +355,18 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     expect((await card())?.['reply']).toBeNull()
     await settle()
     const release = channel.hang()
-    const posting = post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })
-    expect(await quick(posting)).toBeNull()
-    expect((await posting).status).toBe(200)
+    // the bound runs on a fake clock: on a loaded machine a real 100 ms can pass before the first check
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const posting = post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })
+      expect(await quick(posting)).toBeNull()
+      await vi.advanceTimersByTimeAsync(99)
+      expect(await quick(posting)).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await posting).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(getItem(hubDb, theirs)?.reply).toBe('Yes, dig')
     expect((await card())?.['reply']).toBeNull()
     release()

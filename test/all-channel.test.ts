@@ -123,7 +123,7 @@ describe('all channel: the checks, in the design’s order', () => {
   it('checks in the design’s order', async () => {
     type Row = [string, (h: ReturnType<typeof harness>) => void, string, string?]
     const rows: Row[] = [
-      ['a route outside the table', () => {}, 'route', 'GET /api/chats'],
+      ['a route outside the table', () => {}, 'route', 'GET /api/version'],
       ['a POST route read', () => {}, 'route', 'POST /api/items/:id/reply'],
       ['a guest pairing, also offline and old', (h) => { h.setStored({ id: HUB, guest: true }); h.set({ state: 'retrying', reason: 'unreachable', version: '2.0.0' }) }, 'guest'],
       ['a refused connection, also old', (h) => h.set({ state: 'refused', reason: 'device_removed', version: '2.0.0' }), 'refused'],
@@ -142,7 +142,7 @@ describe('all channel: the checks, in the design’s order', () => {
   it('a route outside the table never calls hubFetch', async () => {
     const h = harness()
     await h.attach()
-    for (const route of ['GET /api/chats', 'GET /api/version', '/api/items', 'GET /api/items?scope=x', 'POST /api/launches/:id/stop']) {
+    for (const route of ['GET /api/version', '/api/items', 'GET /api/items?scope=x', 'POST /api/launches/:id/stop']) {
       expect(await read(h, route), route).toEqual({ ok: false, reason: 'route' })
       expect(await act(h, route), route).toEqual({ ok: false, reason: 'route' })
     }
@@ -402,6 +402,57 @@ describe('all channel: limits', () => {
     expect(h.sent).toHaveLength(2)
     vi.advanceTimersByTime(4_500)
     expect(await stalled).toEqual({ ok: false, reason: 'timeout' })
+  })
+
+  it('ends a usage read at 11 s and every other at 4.5 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const h = harness({ timers: true })
+    await h.attach()
+    h.respond((_url, init) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+    }))
+    const usage = read(h, 'GET /api/usage', { query: { range: '24h' } })
+    await flush()
+    expect(h.sent).toHaveLength(1)
+    vi.advanceTimersByTime(10_999)
+    expect(h.sent[0]!.signal!.aborted).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(await usage).toEqual({ ok: false, reason: 'timeout' })
+
+    const chats = read(h, 'GET /api/chats')
+    await flush()
+    expect(h.sent).toHaveLength(2)
+    vi.advanceTimersByTime(4_499)
+    expect(h.sent[1]!.signal!.aborted).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(await chats).toEqual({ ok: false, reason: 'timeout' })
+  })
+
+  it('refuses a query below its floor and only that read', async () => {
+    const end = { range: '24h', end_ms: '1766397600000' }
+    const recent = harness({ version: '3.13.1' })
+    await recent.attach()
+    recent.respond(() => json({}))
+    expect(await read(recent, 'GET /api/usage', { query: end })).toEqual({ ok: false, reason: 'needs_update' })
+    expect(recent.sent).toHaveLength(0)
+    expect(await read(recent, 'GET /api/usage', { query: { range: '24h' } })).toMatchObject({ ok: true })
+    expect(recent.holder.status().macs[0]!.state).toBe('online')
+
+    const older = harness({ version: '3.8.0' })
+    await older.attach()
+    older.respond(() => json({}))
+    expect(await read(older, 'GET /api/chats', { query: { usage: '1' } })).toEqual({ ok: false, reason: 'needs_update' })
+    expect(older.sent).toHaveLength(0)
+    expect(await read(older, 'GET /api/chats')).toMatchObject({ ok: true })
+    expect(await read(older, 'GET /api/usage')).toEqual({ ok: false, reason: 'needs_update' })
+    expect(older.holder.status().macs[0]!.state).toBe('online')
+
+    const unknown = harness({ version: null })
+    await unknown.attach()
+    unknown.respond(() => json({}))
+    expect(await read(unknown, 'GET /api/usage', { query: end })).toMatchObject({ ok: true })
+    expect(await read(unknown, 'GET /api/chats', { query: { usage: '1' } })).toMatchObject({ ok: true })
+    expect(unknown.holder.status().macs[0]!.state).toBe('online')
   })
 
   it('refuses a body over 8 MB, bad UTF-8 and bad JSON as unreadable', async () => {

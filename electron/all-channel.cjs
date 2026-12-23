@@ -4,16 +4,18 @@
 // checks every value, and sends the request through the connection's hub fetch only. The viewer never
 // names an address, a header or a raw path, and never sees the device secret.
 //
-// Release 1 reads Home, Plans and Find's history: 14 reads and the 19 writes their cards make. Each route
-// carries the first hub release that serves it as the viewer needs it (its floor); a hub below a route's
-// floor is `needs_update` for that route. Every route is on the hub's own REMOTE_ROUTES
-// (src/viewer-remote.ts), checked in test/all-channel-table.test.ts.
+// The table has 16 reads (Home, Plans, Find's history and chats, and the usage panel) and the 19 writes
+// their cards make. Each route carries the first hub release that serves it as the viewer needs it (its
+// floor); a hub below a route's floor is `needs_update` for that route. A query newer than its route
+// (`usage` on chats, `end_ms` on usage) has its own floor too, checked after the route's. Every route is on
+// the hub's own REMOTE_ROUTES (src/viewer-remote.ts), checked in test/all-channel-table.test.ts.
 //
 // Main checks a request in the design's order, each refusal with its own word: the route and its values
 // are in the table (`route`), the pairing is the owner's (`guest`), the connection is online (`refused`,
 // `offline`, or `checking` while the pairing is checked again), the hub's version is at or above the
-// route's floor (`needs_update`), and fewer than 6 reads or 4 writes are in flight (`busy`). The limits are
-// the All view's own, not electron/hub-shared.cjs's: a read has 4.5 s and a body of at most 8 MB.
+// route's floor and then each query's own floor (`needs_update`), and fewer than 6 reads or 4 writes are in
+// flight (`busy`). The limits are the All view's own, not electron/hub-shared.cjs's: GET /api/usage has 11 s,
+// every other read 4.5 s, and a body is at most 8 MB.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The channel).
 
 const { waitingHubFetch } = require('./attention-watch.cjs')
@@ -26,16 +28,27 @@ const FLOOR = '2.12.0'
 // GET /api/boards/tags and /api/boards/plans arrived in 2.25.2
 const PLANS_FLOOR = '2.25.2'
 const RELEASE_FLOOR = PLANS_FLOOR
+// a chat's tokens (`usage=1`) and GET /api/usage arrived in 3.9.0; `end_ms` on /api/usage is release 2's own version
+const USAGE_FLOOR = '3.9.0'
+const USAGE_END_FLOOR = '3.15.0'
+
+const READ_MS = 4_500
 
 // one path segment; `.` and `..` would move the URL to another route
 const PARAM = /^(?!\.{1,2}$)[A-Za-z0-9._:-]{1,200}$/
 const QUERY_RULES = Object.freeze({
   ids: (value) => /^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,49}$/.test(value),
   since_ms: (value) => /^\d{1,15}$/.test(value),
+  all: (value) => value === '1',
+  usage: (value) => value === '1',
+  range: (value) => value === '24h' || value === '7d' || value === '30d',
+  end_ms: (value) => /^\d{1,15}$/.test(value),
   project: (value) => value.length >= 1 && value.length <= 200 && value.isWellFormed() && !/[\u0000-\u001f\u007f]/.test(value),
 })
 
-const route = (method, path, floor = FLOOR, query = []) => Object.freeze({ key: `${method} ${path}`, method, path, floor, query: Object.freeze(query) })
+const route = (method, path, floor = FLOOR, query = [], { queryFloors = {}, deadlineMs = READ_MS } = {}) => Object.freeze({
+  key: `${method} ${path}`, method, path, floor, query: Object.freeze(query), queryFloors: Object.freeze({ ...queryFloors }), deadlineMs,
+})
 
 const ALL_ROUTES = Object.freeze([
   route('GET', '/api/items'),
@@ -52,6 +65,8 @@ const ALL_ROUTES = Object.freeze([
   route('GET', '/api/issues'),
   route('GET', '/api/messages'),
   route('GET', '/api/projects/closed'),
+  route('GET', '/api/chats', FLOOR, ['all', 'usage'], { queryFloors: { usage: USAGE_FLOOR } }),
+  route('GET', '/api/usage', USAGE_FLOOR, ['range', 'end_ms'], { queryFloors: { end_ms: USAGE_END_FLOOR }, deadlineMs: 11_000 }),
   ...['resolve', 'acknowledge', 'dismiss', 'annotate', 'reply', 'snooze', 'stop-waiting', 'later'].map((action) => route('POST', `/api/items/:id/${action}`)),
   route('POST', '/api/boards/:id/archive'),
   route('POST', '/api/boards/:id/unarchive'),
@@ -107,7 +122,6 @@ function routeFor(key, params, query) {
 
 const READS_MAX = 6
 const WRITES_MAX = 4
-const READ_MS = 4_500
 const BODY_MAX = 8 * 1024 * 1024
 const WRITE_BODY_MAX = 256 * 1024
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
@@ -263,7 +277,7 @@ function createAllChannel(options) {
   }
 
   /** `{ current, base }` when the request may go, else `{ word }`: checks 2 to 4 of the design's order. */
-  async function admit(entry) {
+  async function admit(entry, query = {}) {
     const first = connectionOf()
     if (first === null) return { word: 'offline' }
     if (guestScope(first)) return { word: 'guest' }
@@ -274,6 +288,10 @@ function createAllChannel(options) {
     if (current.state !== 'online') return { word: current.reason === 'connecting' && !everOnline ? 'checking' : 'offline' }
     // while the pairing is checked again a request still tries: the hub fetch says whether it may go
     if (!meetsFloor(current.version, entry.floor)) return { word: 'needs_update' }
+    // a query that needs a newer hub than the route does is refused alone: the Mac's state follows RELEASE_FLOOR only
+    for (const name of Object.keys(query)) {
+      if (Object.hasOwn(entry.queryFloors, name) && !meetsFloor(current.version, entry.queryFloors[name])) return { word: 'needs_update' }
+    }
     let base = null
     try {
       base = connect.hubBase(current.id)
@@ -309,12 +327,12 @@ function createAllChannel(options) {
       const built = routeFor(entry.key, request.params ?? {}, request.query ?? {})
       const validator = request.ifNoneMatch ?? null
       if (built === null || (validator !== null && (typeof validator !== 'string' || !VALIDATOR.test(validator)))) return refuse('route')
-      const admitted = await admit(entry)
+      const admitted = await admit(entry, request.query ?? {})
       if (admitted.word !== undefined) return refuse(admitted.word)
       if (readsInFlight >= READS_MAX) return refuse('busy')
       readsInFlight += 1
       const limit = new AbortController()
-      const timer = setTimeoutFn(() => limit.abort(), READ_MS)
+      const timer = setTimeoutFn(() => limit.abort(), entry.deadlineMs)
       try {
         return await readOnce(admitted, entry, built.path, validator, limit.signal)
       } finally {
@@ -447,6 +465,8 @@ module.exports = {
   ALL_CHANNEL_KEY,
   ALL_ROUTES,
   RELEASE_FLOOR,
+  USAGE_END_FLOOR,
+  USAGE_FLOOR,
   createAllChannel,
   routeFor,
 }

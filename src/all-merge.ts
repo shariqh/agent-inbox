@@ -5,7 +5,7 @@
 // keep their Mac's own order, the laptop's half first.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The routes).
 import { createHash } from 'node:crypto'
-import { markThis, prefixActivity, prefixBoard, prefixId, prefixItem, prefixMessage, prefixSpan } from './all-ids.js'
+import { markThis, prefixActivity, prefixBoard, prefixChat, prefixId, prefixItem, prefixMessage, prefixSpan } from './all-ids.js'
 
 export type Half<T> = { mac: 'this' | string; body: T }
 
@@ -54,6 +54,11 @@ const issueGraph = (value: unknown): boolean => record(value) && value['version'
   && (value['truncated'] === undefined || record(value['truncated']))
 const message = (value: unknown): boolean => strings(value, ['id', 'session', 'text', 'status', 'created_at']) && Number.isInteger(value['revision'])
 const messages = (value: unknown): boolean => record(value) && listOf(value['open'], message) && listOf(value['closed'], message)
+
+const CHAT_COUNTS = ['total', 'hidden', 'claude', 'copilot', 'live'] as const
+const chat = (value: unknown): boolean => strings(value, ['id', 'tool']) && optionalStrings(value, ['session'])
+const chatsBody = (value: unknown): boolean => record(value) && listOf(value['chats'], chat) && counts(value['counts'], CHAT_COUNTS)
+  && typeof value['truncated'] === 'boolean' && record(value['retention']) && typeof value['retention']['claudeDays'] === 'number'
 
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -227,7 +232,28 @@ function mergeMessages(halves: Half<unknown>[]): Rec {
   }
 }
 
-/** Release 1's 14 merged reads, by the laptop route each one merges. */
+// the chats list's own order (src/chat-index.ts chatsResponse): newest activity first, a chat with no time last, then by id
+const activeAt = (value: unknown): number => (typeof value === 'string' ? Date.parse(value) : Number.NaN)
+function byActivity(a: Rec, b: Rec): number {
+  const x = activeAt(a['lastActiveAt'])
+  const y = activeAt(b['lastActiveAt'])
+  if (Number.isNaN(x) !== Number.isNaN(y)) return Number.isNaN(x) ? 1 : -1
+  return (Number.isNaN(x) ? 0 : y - x) || byName(text(a['id']), text(b['id']))
+}
+
+function mergeChats(halves: Half<unknown>[]): Rec {
+  const all = ordered(halves as Half<Rec>[])
+  const total = Object.fromEntries(CHAT_COUNTS.map((key) => [key, all.reduce((sum, { body }) => sum + ((body['counts'] as Rec)[key] as number), 0)]))
+  return {
+    chats: all.flatMap(({ mac, body }) => (body['chats'] as Rec[]).map(marker(mac, prefixChat))).sort(byActivity),
+    counts: total,
+    truncated: all.some(({ body }) => body['truncated'] === true),
+    // the days a Claude Code chat is kept are This Mac's setting, and the laptop's half comes first
+    retention: all[0]!.body['retention'],
+  }
+}
+
+/** Release 1's 14 merged reads and release 2's chats, by the laptop route each one merges. */
 export const MERGES = {
   '/api/items': { validate: items, merge: mergeItems },
   '/api/items/history': { validate: history, merge: mergeHistoryItems },
@@ -243,6 +269,7 @@ export const MERGES = {
   '/api/links': { validate: links, merge: mergeLinks },
   '/api/issues': { validate: issueGraph, merge: mergeIssues },
   '/api/messages': { validate: messages, merge: mergeMessages },
+  '/api/chats': { validate: chatsBody, merge: mergeChats },
 } as const satisfies Record<string, Merge>
 
 export type AllRead = keyof typeof MERGES

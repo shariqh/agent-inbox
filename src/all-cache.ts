@@ -12,6 +12,12 @@
 // while the pairing is checked again, and for 10 minutes after it goes offline; then gone, and its
 // copies are dropped. A hub whose boot changed (it restarted) has every copy dropped.
 //
+// Chats and usage answer with no ETag, so a refresh can never be a 304 and the rule above would show a
+// Refresh the list from the read before. `fresh` keeps one copy per (Mac, route, slot) beside those entries,
+// with the time it was read and the query it was read with: a copy under maxAgeMs answers at once; an older
+// one is read again, and the merged answer waits for that read up to the route's own deadline, then falls
+// back to the old copy or answers `missing`. A new boot or gone records drop it like every other copy.
+//
 // Plans are held by plan, not by query: the page's plans reader (public/plans-reader.js) asks a new set
 // of ids whenever a tag moves. Active plans are read again only when the hub's tags list says they moved;
 // archived ones are read again on every ask, with the chunk's ETag.
@@ -63,13 +69,24 @@ interface MacMemo {
   chunkTags: Map<string, string>
 }
 
+interface FreshAnswer {
+  state: HalfState
+  body: unknown
+  readAt: number | null
+  /** the query the copy was read with, so a reused usage copy keeps its own `end_ms` */
+  query: Record<string, string> | null
+}
+
 export interface HubCache {
+  fresh(mac: string, route: string, query: Record<string, string>, validate: Validate, opts: { slot: string; maxAgeMs: number; waitMs: number }): Promise<FreshAnswer>
   half(mac: string, route: string, query: Record<string, string>, validate: Validate): Promise<{ state: HalfState; body: unknown; tag: string | null }>
   plans(mac: string, route: string, ids: string[], validate: Validate): Promise<{ state: HalfState; plans: Held[] }>
   dirty(mac: string): void
 }
 
 const MISSING = Object.freeze({ state: 'missing' as const, body: null, tag: null })
+const MISSING_FRESH: FreshAnswer = Object.freeze({ state: 'missing' as const, body: null, readAt: null, query: null })
+interface FreshEntry { mac: string; body: unknown; readAt: number; query: Record<string, string> }
 const planOf = (plan: unknown): string | null => {
   const id = (plan as { id?: unknown } | null)?.id
   return typeof id === 'string' ? id : null
@@ -84,6 +101,8 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
   // one slot per (Mac, route), least recently used first: a new query (the history window moves each hour) takes the slot
   const entries = new Map<string, Entry>()
   const macs = new Map<string, MacMemo>()
+  // lists with no ETag, one per (Mac, route, slot), least recently used first
+  const freshCopies = new Map<string, FreshEntry>()
 
   const keyOf = (mac: string, route: string): string => JSON.stringify([mac, route])
   const queryOf = (query: Record<string, string>): string => JSON.stringify(Object.entries(query).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -127,6 +146,7 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
 
   function drop(mac: string): void {
     for (const [key, entry] of entries) if (entry.mac === mac) entries.delete(key)
+    for (const [key, entry] of freshCopies) if (entry.mac === mac) freshCopies.delete(key)
     const memo = memoOf(mac)
     memo.generation += 1
     for (const field of [memo.tried, memo.plans, memo.chunkTags]) field.clear()
@@ -236,6 +256,36 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     return { state: state === 'live' ? 'live' as const : 'stale' as const, body: after.body, tag: after.tag }
   }
 
+  async function fresh(mac: string, route: string, query: Record<string, string>, validate: Validate, rule: { slot: string; maxAgeMs: number; waitMs: number }): Promise<FreshAnswer> {
+    const { status, records } = recordsNow(mac)
+    if (records === 'gone') {
+      drop(mac)
+      return MISSING_FRESH
+    }
+    const key = JSON.stringify([mac, route, rule.slot])
+    const answerOf = (copy: FreshEntry | undefined): FreshAnswer => {
+      const state = recordsNow(mac).records
+      if (!copy || state === 'gone') return MISSING_FRESH
+      put(freshCopies, key, copy, maxEntries)
+      return { state: state === 'live' ? 'live' : 'stale', body: copy.body, readAt: copy.readAt, query: { ...copy.query } }
+    }
+    const copy = freshCopies.get(key)
+    if (copy && now() - copy.readAt < rule.maxAgeMs) return answerOf(copy)
+    if (!refreshes(status)) return answerOf(copy)
+    const pending = schedule(mac, `fresh\n${key}`, () => ({ route, query }), (result) => {
+      if (!result?.ok || result.status !== 200) return
+      admit(mac, result.boot)
+      if (validate(result.body)) put(freshCopies, key, { mac, body: result.body, readAt: now(), query: { ...query } }, maxEntries)
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([pending, new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, rule.waitMs)
+      timer.unref()
+    })])
+    clearTimeout(timer)
+    return answerOf(freshCopies.get(key))
+  }
+
   // the hub's own tag of each active plan, from the tags list this cache holds
   function latestTags(mac: string): Map<string, string> {
     const body = held(keyOf(mac, TAGS), queryOf({}))?.body as { plans?: Array<{ id: string; tag: string }> } | undefined
@@ -314,8 +364,9 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
 
   function dirty(mac: string): void {
     const memo = memoOf(mac)
-    for (const key of memo.jobs.keys()) memo.due.add(key)
+    // a fresh copy is read again on its own age, so a write never queues one more read of it
+    for (const key of memo.jobs.keys()) if (!key.startsWith('fresh\n')) memo.due.add(key)
   }
 
-  return { half, plans, dirty }
+  return { fresh, half, plans, dirty }
 }

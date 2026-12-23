@@ -1,6 +1,6 @@
 // #787 All view, PR 2: every hub id carries the hub's 8-hex id, and every merged record says which Mac holds it.
 import { describe, expect, it } from 'vitest'
-import { markThis, prefixActivity, prefixBoard, prefixId, prefixItem, prefixMessage, prefixSpan, splitId } from '../src/all-ids.js'
+import { markThis, prefixActivity, prefixBoard, prefixChat, prefixId, prefixItem, prefixMessage, prefixSpan, splitId } from '../src/all-ids.js'
 import { etagMatches } from '../src/http-tags.js'
 import { ownStream } from '../public/people.js'
 
@@ -61,6 +61,17 @@ describe('hub ids carry the hub id (all-ids)', () => {
 
     const sent = prefixMessage(HUB, message())
     expect([sent.id, sent.session, sent.revision, sent.mac]).toEqual([`${HUB}_m-1`, `${HUB}_s-6`, 2, HUB])
+  })
+
+  it('prefixes a chat\'s id and session and sets mac last', () => {
+    const chat = { id: '0f1e2d3c-0000-4000-8000-000000000001', session: 's-7', tool: 'claude', mac: 'this', cwd: '/Users/owner/garden', project: 'garden', pr: null }
+    const one = prefixChat(HUB, chat)
+    expect([one.id, one.session, one.mac]).toEqual([`${HUB}_0f1e2d3c-0000-4000-8000-000000000001`, `${HUB}_s-7`, HUB])
+    expect([one.cwd, one.project, one.pr, one.tool]).toEqual(['/Users/owner/garden', 'garden', null, 'claude'])
+    // a chat with no live session has none to prefix, and none is made up
+    const quiet = prefixChat(HUB, { id: 'c-2', tool: 'copilot' })
+    expect(quiet).toEqual({ id: `${HUB}_c-2`, tool: 'copilot', mac: HUB })
+    expect(Object.keys(prefixChat(HUB, chat)).at(-1)).toBe('mac')
   })
 
   it('leaves person ids as the hub wrote them', () => {

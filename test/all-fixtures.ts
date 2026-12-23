@@ -8,10 +8,12 @@ import allChannelModule from '../electron/all-channel.cjs'
 import { allRoutes } from '../src/all-routes.js'
 import type { ActResult, AllChannel, AllMac, AllStatus, ReadResult } from '../src/all-channel.js'
 import { insertItem, listBoards, openDb, upsertActivity, upsertBoard } from '../src/store.js'
+import type { ChatEntry, ChatIndex } from '../src/chat-index.js'
 import { createViewer } from '../src/viewer.js'
+import type { ViewerOpts } from '../src/viewer.js'
 import { scratchDir } from './scratch.js'
 
-const { routeFor } = allChannelModule
+const { ALL_ROUTES, routeFor } = allChannelModule
 
 /** The hub's 8-hex id in every All test. */
 export const HUB = 'ab12cd34'
@@ -20,9 +22,18 @@ export function freshDb(prefix = 'all-'): Database.Database {
   return openDb(join(scratchDir(prefix), 'inbox.db'))
 }
 
-/** A Mac's own viewer, reading no real home. */
-export function viewerOf(db: Database.Database): Hono {
-  return createViewer(db, { agentHome: scratchDir('all-home-') })
+/** A Mac's own viewer, reading no real home. A test that lists chats or counts tokens gives its own `chatIndex` and `chatUsage`. */
+export function viewerOf(db: Database.Database, opts: Partial<ViewerOpts> = {}): Hono {
+  return createViewer(db, { agentHome: scratchDir('all-home-'), ...opts })
+}
+
+/** A chat index over the chats given, reading no file: what GET /api/chats lists. */
+export function fakeChatIndex(chats: ChatEntry[], opts: { claudeDays?: number; truncated?: boolean } = {}): ChatIndex {
+  return {
+    read: () => ({ chats, truncated: opts.truncated ?? false, work: { filesRead: 0, bytesRead: 0 } }),
+    readCopilot: () => null,
+    claudeDays: () => opts.claudeDays ?? 30,
+  }
 }
 
 export async function body(app: Hono, path: string): Promise<unknown> {
@@ -69,6 +80,8 @@ export type FakeChannel = AllChannel & {
   hang(): () => void
   /** Each read the channel was asked for, by route key. */
   reads: string[]
+  /** The path each accepted read asked the hub for, query included. */
+  paths: string[]
   /** The most reads it held at once, and how many it refused as `busy`. */
   most: number
   busy: number
@@ -81,6 +94,14 @@ export type FakeChannel = AllChannel & {
    * the hub wrote it (the answer was lost). null sends them again.
    */
   failWrites(reason: 'not_sent' | 'unreadable' | null, opts?: { sent?: boolean }): void
+}
+
+/** Whether the plain x.y.z `version` is below `floor`, compared as numbers. */
+function below(version: string, floor: string): boolean {
+  const left = version.split('.').map(Number)
+  const right = floor.split('.').map(Number)
+  for (let index = 0; index < 3; index += 1) if (left[index] !== right[index]) return left[index]! < right[index]!
+  return false
 }
 
 /**
@@ -97,6 +118,7 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
   let writesHeld: Promise<void> | null = null
   let failure: { reason: 'not_sent' | 'unreadable'; sent: boolean } | null = null
   const reads: string[] = []
+  const paths: string[] = []
   let out = 0
   let writing = 0
   const holdUntilReleased = (set: (hold: Promise<void> | null) => void): () => void => {
@@ -110,6 +132,7 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
   const mac: AllMac = { id: HUB, label: 'studio', state: 'online', since: null, version: '3.11.1', clock_offset_ms: 0, ...opts }
   const fake: FakeChannel = {
     reads,
+    paths,
     most: 0,
     busy: 0,
     async read(request): Promise<ReadResult> {
@@ -117,6 +140,13 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
       const built = routeFor(request.route, request.params ?? {}, request.query ?? {})
       if (built === null || !request.route.startsWith('GET ')) return { ok: false, reason: 'route' }
       if (mac.state !== 'online') return { ok: false, reason: mac.state === 'checking' ? 'checking' : 'offline' }
+      // electron/all-channel.cjs `queryFloors`: a query a hub's version is known to be below is refused, the whole read with it
+      const floors = ALL_ROUTES.find((entry) => entry.key === request.route)?.queryFloors ?? {}
+      for (const name of Object.keys(request.query ?? {})) {
+        const floor = floors[name]
+        if (floor !== undefined && mac.version !== null && below(mac.version, floor)) return { ok: false, reason: 'needs_update' }
+      }
+      paths.push(built.path)
       // electron/all-channel.cjs READS_MAX
       if (out >= 6) {
         fake.busy += 1
@@ -176,10 +206,10 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
 }
 
 /** The laptop's viewer with the All routes on it, its hub behind a fake channel. */
-export function allApp(laptopDb: Database.Database, hubDb: Database.Database, opts: { hub?: Hono; now?: () => number; mac?: Partial<AllMac> } = {}) {
+export function allApp(laptopDb: Database.Database, hubDb: Database.Database, opts: { hub?: Hono; now?: () => number; mac?: Partial<AllMac>; laptop?: Partial<ViewerOpts> } = {}) {
   const hub = opts.hub ?? viewerOf(hubDb)
   const channel = fakeChannel(hub, opts.mac)
-  const app = viewerOf(laptopDb)
+  const app = viewerOf(laptopDb, opts.laptop)
   allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init), now: opts.now })
   return { app, channel, hub }
 }

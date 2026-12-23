@@ -22,7 +22,7 @@ import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const {
   ALL_DESK_CHANNELS, CONNECT_CHANNELS, DESK_CHANNELS, HUB_STRIP_HEIGHT, allLandHash, allowNavigation, insetFor, zoomMenuItems, allowPermission, createHubView, deskConnection, hubMenuItems, mayOpenExternally,
-  openSettings, partitionFor, registerHubIpc, sendHeaders, trustedDeskSender, watchOnline, windowTitle,
+  openSettings, partitionFor, pressStart, registerHubIpc, sendHeaders, trustedDeskSender, watchOnline, windowTitle,
 } = hubViewModule
 const { createRemoteConnect } = remoteConnect
 const { createDeskOpen } = deskOpenModule
@@ -562,7 +562,9 @@ describe('createHubView: the Settings shortcut pressed in the hub view', () => {
     expect(asked).not.toHaveBeenCalled()
   })
 
-  it('still counts as input, and a caller that throws or was not given stops nothing', async () => {
+  // the page never sees the key, so a press it was kept from is not one it may spend on a link, a desk,
+  // a file or Settings of its own
+  it('does not arm the page’s press, and a caller that throws or was not given stops nothing', async () => {
     const w = await shownWith(() => { throw new Error('boom') })
     w.contents().focused = true
     const { event, input } = press()
@@ -570,7 +572,8 @@ describe('createHubView: the Settings shortcut pressed in the hub view', () => {
     expect(event.defaultPrevented).toBe(true)
     const nav = navEvent('https://elsewhere.example.com/a')
     w.contents().emit('will-navigate', nav, nav.url)
-    expect(w.opened).toEqual(['https://elsewhere.example.com/a'])
+    expect(w.opened).toEqual([])
+    expect(w.hub.takeGesture({ sender: w.contents(), senderFrame: { url: `${ORIGIN}/`, parent: null } })).toBeNull()
     // no onSettingsKey at all: the key is still kept from the page, so it never does the page's own thing
     const bare = world()
     bare.connect.set(hubState('online'))
@@ -2207,6 +2210,180 @@ describe('createHubView: takeGesture(event), Open desk’s gesture check', () =>
     const event = hubEvent(w)
     w.hub.destroy()
     expect(w.hub.takeGesture(event)).toBeNull()
+  })
+})
+
+// electron.d.ts (the installed Electron): before-input-event hands a keyboard Input whose type is keyDown or
+// keyUp, with `isAutoRepeat: boolean`; input-event hands an InputEvent, which marks a repeat with
+// 'isautorepeat' in its optional `modifiers`. main.cjs's All window counts presses by the same rule.
+describe('pressStart: only the start of a press', () => {
+  it('is a mouseDown, a rawKeyDown or a keyDown, with or without modifiers', () => {
+    for (const input of [{ type: 'mouseDown' }, { type: 'rawKeyDown' }, { type: 'keyDown' }, { type: 'mouseDown', modifiers: ['leftbuttondown'] },
+      { type: 'keyDown', modifiers: ['shift'] }, { type: 'keyDown', isAutoRepeat: false }, { type: 'keyDown', isAutoRepeat: false, modifiers: [] }]) {
+      expect(pressStart(input), JSON.stringify(input)).toBe(true)
+    }
+  })
+
+  it('is never a repeat, in either form, nor a modifiers that cannot be read', () => {
+    for (const type of ['rawKeyDown', 'keyDown']) {
+      for (const input of [{ type, modifiers: ['isautorepeat'] }, { type, modifiers: ['shift', 'isautorepeat'] }, { type, isAutoRepeat: true },
+        { type, isAutoRepeat: true, modifiers: [] }, { type, isAutoRepeat: false, modifiers: ['isautorepeat'] }, { type, isAutoRepeat: 1 },
+        { type, modifiers: 'isautorepeat' }, { type, modifiers: null }]) {
+        expect(pressStart(input), JSON.stringify(input)).toBe(false)
+      }
+    }
+  })
+
+  it('is never the rest of a press, a hover, touch, a gesture or something that is not an input', () => {
+    for (const type of ['undefined', 'mouseUp', 'mouseMove', 'mouseEnter', 'mouseLeave', 'contextMenu', 'mouseWheel', 'keyUp', 'char', 'gestureTap',
+      'gestureTapDown', 'gestureLongPress', 'touchStart', 'touchEnd', 'pointerDown', 'pointerUp', 'MouseDown']) {
+      expect(pressStart({ type }), type).toBe(false)
+    }
+    for (const input of [undefined, null, 'mouseDown', 7, [], { type: ['mouseDown'] }]) expect(pressStart(input), String(input)).toBe(false)
+  })
+})
+
+// One press arms the view's gate once, at its start. A click arrives as mouseDown then mouseUp, a key as
+// before-input-event's keyDown with input-event's rawKeyDown, then char and keyUp from both: had every one
+// of those armed it again, a page could take one action on mousedown and another on click from one press.
+describe('createHubView: one press pays for one action', () => {
+  async function shown() {
+    const w = world()
+    w.connect.set(hubState('online'))
+    await settle()
+    w.hub.show(ID)
+    w.contents().focused = true
+    return w
+  }
+  type W = Awaited<ReturnType<typeof shown>>
+  const take = (w: W) => w.hub.takeGesture({ sender: w.contents(), senderFrame: { url: `${ORIGIN}/`, parent: null } })
+  const open = (w: W, url: string) => w.contents().windowOpen!({ url })
+  const input = (w: W, sent: unknown) => w.contents().emit('input-event', {}, sent)
+  const before = (w: W, sent: unknown) => {
+    const event = { defaultPrevented: false, preventDefault() { event.defaultPrevented = true } }
+    w.contents().emit('before-input-event', event, sent)
+    return event
+  }
+  const key = (type: string, k: string, extra: Record<string, unknown> = {}) =>
+    ({ type, key: k, code: k, meta: false, control: false, alt: false, shift: false, isAutoRepeat: false, ...extra })
+  // a key going down, as Electron hands it to both listeners
+  const keyDown = (w: W, k: string) => {
+    before(w, key('keyDown', k))
+    input(w, { type: 'rawKeyDown', modifiers: [] })
+  }
+  // the rest of the same key: its char and its key going up
+  const keyRest = (w: W, k: string) => {
+    input(w, { type: 'char', modifiers: [] })
+    before(w, key('keyUp', k))
+    input(w, { type: 'keyUp', modifiers: [] })
+  }
+
+  it('a click: its mouseDown arms the gate, and its mouseUp does not arm it again once spent', async () => {
+    const w = await shown()
+    input(w, { type: 'mouseDown', modifiers: ['leftbuttondown'] })
+    expect(take(w)).toBe(ID)
+    input(w, { type: 'mouseUp', modifiers: [] })
+    expect(take(w)).toBeNull()
+    input(w, { type: 'mouseDown', modifiers: ['leftbuttondown'] })
+    open(w, 'https://elsewhere.example.com/a')
+    input(w, { type: 'mouseUp', modifiers: [] })
+    open(w, 'https://elsewhere.example.com/b')
+    expect(w.opened).toEqual(['https://elsewhere.example.com/a'])
+  })
+
+  it('a key: its key down arms the gate, and its char and keyUp do not arm it again once spent', async () => {
+    const w = await shown()
+    keyDown(w, 'Enter')
+    open(w, 'https://elsewhere.example.com/a')
+    keyRest(w, 'Enter')
+    open(w, 'https://elsewhere.example.com/b')
+    expect(take(w)).toBeNull()
+    expect(w.opened).toEqual(['https://elsewhere.example.com/a'])
+    keyDown(w, 'Enter')
+    expect(take(w)).toBe(ID)
+    keyRest(w, 'Enter')
+    expect(take(w)).toBeNull()
+  })
+
+  it('a held key: its repeats never arm the gate, in either listener’s form', async () => {
+    const w = await shown()
+    keyDown(w, 'a')
+    expect(take(w)).toBe(ID)
+    for (let i = 0; i < 3; i++) {
+      before(w, key('keyDown', 'a', { isAutoRepeat: true }))
+      input(w, { type: 'rawKeyDown', modifiers: ['isautorepeat'] })
+      input(w, { type: 'char', modifiers: ['isautorepeat'] })
+      expect(take(w)).toBeNull()
+    }
+    for (const sent of [{ type: 'keyDown', modifiers: ['isautorepeat'] }, { type: 'rawKeyDown', isAutoRepeat: true }]) {
+      input(w, sent)
+      expect(take(w), JSON.stringify(sent)).toBeNull()
+    }
+  })
+
+  it('Space on a button: the page acts on key up, and finds the press its key down armed, once', async () => {
+    const w = await shown()
+    keyDown(w, ' ')
+    w.clock.t += 400
+    keyRest(w, ' ')
+    expect(take(w)).toBe(ID)
+    expect(take(w)).toBeNull()
+    keyDown(w, ' ')
+    w.clock.t += 4_999
+    keyRest(w, ' ')
+    open(w, 'https://elsewhere.example.com/a')
+    open(w, 'https://elsewhere.example.com/b')
+    expect(w.opened).toEqual(['https://elsewhere.example.com/a'])
+  })
+
+  it('two separate presses pay for two actions', async () => {
+    const w = await shown()
+    input(w, { type: 'mouseDown', modifiers: [] })
+    input(w, { type: 'mouseUp', modifiers: [] })
+    expect(take(w)).toBe(ID)
+    input(w, { type: 'mouseDown', modifiers: [] })
+    input(w, { type: 'mouseUp', modifiers: [] })
+    open(w, 'https://elsewhere.example.com/a')
+    keyDown(w, 'Enter')
+    expect(take(w)).toBe(ID)
+    keyRest(w, 'Enter')
+    keyDown(w, 'Enter')
+    open(w, 'https://elsewhere.example.com/b')
+    expect(w.opened).toEqual(['https://elsewhere.example.com/a', 'https://elsewhere.example.com/b'])
+  })
+
+  it('the Settings shortcut is kept from the page, asks once, and arms nothing, held or not, its Cmd key included', async () => {
+    const asked = vi.fn()
+    const w = world({ onSettingsKey: asked })
+    w.connect.set(hubState('online'))
+    await settle()
+    w.hub.show(ID)
+    w.contents().focused = true
+    // Cmd goes down on its own first, and the page sees it as a press start
+    before(w, key('keyDown', 'Meta', { meta: true }))
+    input(w, { type: 'rawKeyDown', modifiers: ['meta'] })
+    const first = before(w, key('keyDown', ',', { meta: true }))
+    const held = before(w, key('keyDown', ',', { meta: true, isAutoRepeat: true }))
+    expect([first.defaultPrevented, held.defaultPrevented]).toEqual([true, true])
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(take(w)).toBeNull()
+    open(w, 'https://elsewhere.example.com/a')
+    expect(w.opened).toEqual([])
+    // the key that follows is the page's own press again
+    keyDown(w, 'Enter')
+    expect(take(w)).toBe(ID)
+  })
+
+  it('a mouse move, a wheel, touch, a gesture, and input that is not an object arm nothing', async () => {
+    const w = await shown()
+    for (const type of ['mouseMove', 'mouseWheel', 'mouseEnter', 'contextMenu', 'gestureTap', 'touchStart', 'touchEnd', 'pointerDown']) input(w, { type, modifiers: [] })
+    for (const sent of [undefined, null, 'mouseDown', 7, { type: ['mouseDown'] }]) {
+      input(w, sent)
+      expect(() => before(w, sent)).not.toThrow()
+    }
+    expect(take(w)).toBeNull()
+    open(w, 'https://elsewhere.example.com/a')
+    expect(w.opened).toEqual([])
   })
 })
 

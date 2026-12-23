@@ -731,6 +731,9 @@ let frontClosed = false
 // The row that came to the front by itself and has not been clicked since: the
 // person's first click or Enter on it opens it as theirs, focus into its card.
 let frontAutoId = null
+// Home's list as this frame found it, before renderNeedsYou rebuilt it: the operable rows' ids in
+// order and the ask that was open. Only the frame that captured it reads it (render resets it).
+let framePlace = null
 // The model and entry each list row was drawn from, so a frame can draw the
 // card of the ask it brings to the front (bringAskToFront).
 const rowBuilds = new WeakMap()
@@ -763,8 +766,9 @@ function syncAskFront() {
 // `fromPanel`, the person just closed the session panel, focus is back on that
 // session's card, and the ask they had in front returns now (closeSessionFocus);
 // and `steady`, the ask in front left the list in this frame, so the next one
-// takes its place without moving anything beside it.
-function bringAskToFront({ fromPanel = false, steady = false } = {}) {
+// takes its place without moving anything beside it: the waiting ask that followed
+// it in `place` (framePlace), else the nearest before it.
+function bringAskToFront({ fromPanel = false, steady = false, place = null } = {}) {
   frontWaitsOnLanes = false
   if (layout !== 'wide' || activeTab !== 'dashboard' || settingsOpen()) return
   const waiting = new Set(attentionEntries(allItems(lastData.g), lastData.boards, Date.now(), liveSessionIds(), lastData.closed ?? [], countReader())
@@ -772,7 +776,8 @@ function bringAskToFront({ fromPanel = false, steady = false } = {}) {
   // the person's close holds until nothing waits anywhere: a lens or a filter that shows no
   // waiting ask must not bring back, on the way out of it, the ask they closed
   if (!waiting.size) frontClosed = false
-  const first = rowEls().find((el) => waiting.has(el.dataset.cardId))
+  const eligible = rowEls().filter((el) => waiting.has(el.dataset.cardId))
+  const first = (steady && place ? rowInPlaceOf(place.openId, place.order, eligible) : null) ?? eligible[0]
   if (!first) return
   if (openRowId !== null || focusSession || frontClosed) return
   // a native dialog (New session…) carries no aria-modal, so keyboardScope() does not see it
@@ -4759,6 +4764,7 @@ function render() {
   // A frame that throws part way is not a frame the poll may keep (#298).
   paintedFrame = null
   listShows = null
+  framePlace = null
   // A prepared frame belongs to the poll; explicit forceRender enters without one.
   const paintAllPanes = preparedFrame === null || !editablePanesPainted
   // The rebuild below detaches the nodes a text selection lives in (#223).
@@ -4797,7 +4803,7 @@ function render() {
   requestedDraftFocusBookmark = null
   const hadFront = document.body.classList.contains('ask-front')
   const restoreQueueView = paintEditableSurfaces(frame)
-  bringAskToFront({ steady: hadFront })
+  bringAskToFront({ steady: hadFront, place: framePlace })
   pagedFocusId = null
   if (ownsFocus) {
     if (missionFocus && missionBoardId) {
@@ -9299,6 +9305,10 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // this BEFORE the list gets cleared below, since clearing a focused element's
   // subtree shifts document.activeElement immediately (to <body>, typically).
   const hadListFocus = !!activeFocusElement()?.closest?.('#needsYouList .nrow[data-card-id]')
+  // Removing the node that holds focus makes Chrome move the window at the next layout (to 0 at
+  // 1280 by 800, measured); restoreQueueView puts it back when no open row's repair does.
+  const pageY = window.scrollY
+  framePlace = { order: rowEls().map((el) => el.dataset.cardId), openId: scrollOwnerId }
   const header = needsYouHeader()
   listClock = []
   clockReads = listClock
@@ -9343,6 +9353,12 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // Badges and editor sizing change the footer's scroll range. Restore against
   // their final geometry, otherwise the browser clamps a valid saved offset early.
   const restoreQueueView = () => {
+    const ownerLeft = scrollOwnerId !== null && !needsYouRowEl(scrollOwnerId)
+    if (ownerLeft || (scrollOwnerId === null && openRowId === null && hadListFocus)) {
+      // reading scrollY lays the page out, so the browser's own move has happened by now
+      if (Math.abs(window.scrollY - pageY) > 0.5) window.scrollTo(0, pageY)
+      return
+    }
     if (openRowId !== scrollOwnerId) return
     const restoredRow = openRowId ? needsYouRowEl(openRowId) : null
     const restoredCard = restoredRow?.querySelector('.nrow-card') ?? null
@@ -9370,7 +9386,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // so reapply it. Neither selection nor an open card suspends polling. Restore
   // row focus only when focus was already inside the list and the open card did
   // not restore its own control; a poll must never yank focus from elsewhere.
-  restoreRowSelection(hadListFocus && !restoredCardFocus && !restoredAskedTimeFocus)
+  restoreRowSelection(hadListFocus && !restoredCardFocus && !restoredAskedTimeFocus, framePlace.order)
   return restoreQueueView
 }
 
@@ -13752,6 +13768,26 @@ function selectRow(id) {
   if (id) rowEls().find((el) => el.dataset.cardId === id)?.focus({ preventScroll: false })
 }
 
+// The row of `els` that takes the place of `id`, which left the list: the first that came after it
+// in `order` (rows new to the list count as after), else the nearest before it. Null when `id` was
+// not in `order`.
+function rowInPlaceOf(id, order, els) {
+  const at = order ? order.indexOf(id) : -1
+  if (at < 0) return null
+  const rank = (el) => {
+    const i = order.indexOf(el.dataset.cardId)
+    return i < 0 ? order.length : i
+  }
+  let next = null
+  let previous = null
+  for (const el of els) {
+    const r = rank(el)
+    if (r > at && (!next || r < rank(next))) next = el
+    if (r < at && (!previous || r > rank(previous))) previous = el
+  }
+  return next ?? previous
+}
+
 // §13 fix round 1: `renderNeedsYou` rebuilds every `.nrow` from scratch on
 // every render() — poll tick or user action — and has no idea a row was
 // selected. Without this, `selectedId` (and j/k navigation) kept working in
@@ -13761,14 +13797,16 @@ function selectRow(id) {
 // clean failure. `focusIt` is true only when focus was already inside the
 // list before the rebuild (see `hadListFocus` in renderNeedsYou) — otherwise
 // this would steal focus from the search box or a draft input on every poll.
-function restoreRowSelection(focusIt) {
+// `order`: the list's ids before the rebuild; a selected row that left hands the
+// selection to the row that took its place, never to the top of the list.
+function restoreRowSelection(focusIt, order) {
   const rows = rowEls()
   if (!rows.length && document.getElementById('needsYou')?.hidden) {
     markSelectedRow(null)
     return
   }
   if (!selectedId || !rows.some((el) => el.dataset.cardId === selectedId)) {
-    selectedId = rows[0]?.dataset.cardId ?? null
+    selectedId = (rowInPlaceOf(selectedId, order, rows) ?? rows[0])?.dataset.cardId ?? null
   }
   markSelectedRow(selectedId)
   if (focusIt) {

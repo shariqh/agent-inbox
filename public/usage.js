@@ -41,6 +41,20 @@ export function formatTokens(n) {
   return short(n / 1e9, 'B')
 }
 
+/**
+ * #787 All: `formatTokens` with two decimals under ten of a unit, rounded down, so the sum's hover text splits
+ * "3.9M" into "This Mac 1.92M · studio 1.98M". Used for that text alone: the card's own figures keep `formatTokens`.
+ */
+export function formatTokensSplit(n) {
+  if (!tokens(n)) return '—'
+  // whole hundredths of the unit, counted on the integers so 4_100 is 4.1k and never 4.09k
+  const short = (size, unit) => `${n < size * 10 ? (Math.floor((n * 100) / size) / 100).toString() : Math.floor(n / size).toString()}${unit}`
+  if (n < 1000) return String(Math.round(n))
+  if (n < 1e6) return short(1e3, 'k')
+  if (n < 1e9) return short(1e6, 'M')
+  return short(1e9, 'B')
+}
+
 /** "1.2M in · 48k out". */
 export function inOutText(span) {
   return `${formatTokens(span.in)} in · ${formatTokens(span.out)} out`

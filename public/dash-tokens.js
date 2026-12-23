@@ -4,7 +4,7 @@
 // Release 2 counts Copilot and OpenCode too. OpenCode's tokens sit at each message's time, like Claude Code's.
 // Copilot writes a chat's tokens only when it ends (each resume leg's end), so its part sits at that moment: a lane and
 // the totals count it, and a block never does (a block's tooltip says Copilot's tokens are counted per chat).
-import { formatTokens, inOutText } from './usage.js'
+import { formatTokens, formatTokensSplit, inOutText } from './usage.js'
 import { displayProject } from './project-label.js'
 
 export const RANGE_KEYS = new Map([[86_400_000, '24h'], [604_800_000, '7d'], [2_592_000_000, '30d']])
@@ -110,6 +110,57 @@ export function readTimelineBody(body) {
   }
   const whole = (part) => ({ startMs: t.startMs, bucketMs: t.bucketMs, buckets: buckets ?? 0, projects: part.projects, chats: part.chats, counting: part.counting, uncounted: part.uncounted })
   return { ...whole(claude), parts: { copilot: parts.copilot && whole(parts.copilot), opencode: parts.opencode && whole(parts.opencode) } }
+}
+
+const MAC_ID = /^(this|[0-9a-f]{8})$/
+const MAC_WHY = new Set(['update', 'not_counted', 'away'])
+
+/**
+ * #787 All: what the merged reply says of each Mac's tokens (`usage_macs`, src/all-usage.ts `UsageMac`), This Mac first:
+ * its id, whether its tokens are in the reply's timeline, why not (`update`, `not_counted`, or `away` for a Mac not asked),
+ * and its own tokens per project. Null when the reply has none (outside All) or one the page cannot trust.
+ */
+export function readUsageMacs(body) {
+  const list = body?.usage_macs
+  if (!Array.isArray(list)) return null
+  const macs = []
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object' || typeof entry.mac !== 'string' || !MAC_ID.test(entry.mac) || typeof entry.added !== 'boolean') return null
+    if (entry.why !== null && !MAC_WHY.has(entry.why)) return null
+    let tokens = null
+    if (entry.tokens !== null) {
+      if (!entry.tokens || typeof entry.tokens !== 'object' || Array.isArray(entry.tokens)) return null
+      if (!Object.values(entry.tokens).every(count)) return null
+      tokens = { ...entry.tokens }
+    }
+    macs.push({ mac: entry.mac, added: entry.added, why: entry.why, tokens })
+  }
+  return macs
+}
+
+/**
+ * The sum's hover text in All: each Mac's tokens, "This Mac 1.92M · studio 1.98M", over the projects `include` keeps (the card's
+ * lens). A Mac with no figures of its own is left out.
+ */
+export function splitTitle(macs, include, labelOf) {
+  return macs
+    .filter((entry) => entry.tokens !== null)
+    .map((entry) => {
+      const sum = Object.entries(entry.tokens).reduce((total, [project, tokens]) => (include(project) ? total + tokens : total), 0)
+      return `${labelOf(entry.mac)} ${formatTokensSplit(sum)}`
+    })
+    .join(' · ')
+}
+
+const STUDIO_WORDS = { update: 'update to add its figures', not_counted: 'not counted' }
+
+/**
+ * The tools-line entry that says why a Mac's tokens are not in the card's sum ("studio: update to add its figures"), or null
+ * for a Mac that is added or was not asked (`away`).
+ */
+export function studioToolLine(entry, label) {
+  if (entry.added || !Object.hasOwn(STUDIO_WORDS, entry.why)) return null
+  return { name: label, rest: STUDIO_WORDS[entry.why], joiner: ': ' }
 }
 
 /**

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-// #787 All view, release 2, PR 6: the usage panel with one block per Mac (picture C). The laptop is the harness's own viewer and studio a second real viewer
+// #787 All view, release 2, PR 6: the usage panel with one block per Mac (picture C), and Home's card that adds both Macs'
+// tokens or says why it cannot (pictures D and E). The laptop is the harness's own viewer and studio a second real viewer
 // behind the fake channel; each counts from a stand-in counter that reads no transcript. Presses are real input events.
 // Synthetic values: studio `ab12cd34`; projects garden, kitchen, orchard.
 import { Hono } from 'hono'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type Database from 'better-sqlite3'
 import type { ClaudeUsageSummary } from '../../src/chat-usage.js'
+import { endActivity, upsertActivity } from '../../src/store.js'
+import { COUNT_TOKENS_KEY } from '../../public/usage.js'
 import { macClock } from '../../public/mac.js'
 import { HUB, freshDb } from '../all-fixtures.js'
 import type { FakeFigures } from '../all-fixtures.js'
@@ -16,6 +20,7 @@ useDomTest()
 useAllBridges()
 
 const MIN = 60_000
+const HOUR = 60 * MIN
 const iso = (ms: number) => new Date(ms).toISOString()
 
 function windows(over: Partial<ClaudeUsageSummary> = {}): ClaudeUsageSummary {
@@ -31,6 +36,20 @@ const STUDIO_PANEL: FakeFigures = {
   summary: windows({ today: { in: 1_300_000, out: 19_000 }, week: { in: 8_400_000, out: 96_000 }, chats: 3, readAt: iso(T0 - 3 * MIN) }),
   tools: { copilot: windows({ today: { in: 566_000, out: 11_000 }, week: { in: 2_100_000, out: 41_000 }, chats: 1 }), opencode: windows({ today: { in: 0, out: 0 }, week: { in: 0, out: 0 }, chats: 0 }) },
 }
+
+// Home's card (picture D): This Mac 1.925M, studio 1.9834M, Claude Code 1.5M and 1.4M, orchard only on studio
+const LAPTOP_CARD: FakeFigures = {
+  ...LAPTOP_PANEL,
+  projects: { garden: { in: [900_000], out: [100_000] }, kitchen: { in: [450_000], out: [50_000] } },
+  copilot: { projects: { kitchen: { in: [400_000], out: [25_000] } }, chats: 1 },
+}
+const STUDIO_CARD: FakeFigures = {
+  ...STUDIO_PANEL,
+  projects: { garden: { in: [750_000], out: [72_500] }, orchard: { in: [500_000], out: [77_500] } },
+  copilot: { projects: { garden: { in: [550_000], out: [33_400] } }, chats: 1 },
+}
+
+const ADDS_STUDIO = '3.15.0'
 
 const panel = () => document.querySelector<HTMLElement>('#findChats .chats-usage')!
 const blocks = () => [...panel().querySelectorAll<HTMLElement>(':scope > .chats-usage-block')]
@@ -156,5 +175,135 @@ describe('the usage panel, one block per Mac (picture C)', () => {
   it('draws This Mac\'s block alone outside All', async () => {
     await boot({ mode: 'this' })
     expect(blocks().map((el) => el.getAttribute('aria-label'))).toEqual(['Usage on this Mac'])
+  })
+})
+
+// agent time for the card: a session's span, on its own Mac
+function span(db: Database.Database, session: string, project: string, agent: string, fromMs: number, toMs: number): void {
+  vi.setSystemTime(fromMs)
+  upsertActivity(db, { project, stream: 'main', agent, session, doing: `Work for ${session}` })
+  vi.setSystemTime(toMs)
+  endActivity(db, session)
+}
+
+function seedMacs(): { laptop: Database.Database; studio: Database.Database } {
+  const laptop = freshDb()
+  const studio = freshDb()
+  span(laptop, 'weed-1', 'garden', 'claude-code', T0 - 6 * HOUR, T0 - 2 * HOUR)
+  span(laptop, 'cook-1', 'kitchen', 'claude-code', T0 - 5 * HOUR, T0 - 3 * HOUR)
+  span(laptop, 'cook-2', 'kitchen', 'copilot', T0 - 4 * HOUR, T0 - 3 * HOUR)
+  span(studio, 'prune-1', 'orchard', 'claude-code', T0 - 5 * HOUR, T0 - 2 * HOUR)
+  span(studio, 'water-1', 'garden', 'copilot', T0 - 4 * HOUR, T0 - 2 * HOUR)
+  vi.setSystemTime(T0)
+  return { laptop, studio }
+}
+
+async function bootCard(opts: Parameters<typeof bootAll>[2] = {}) {
+  const { laptop, studio } = seedMacs()
+  return bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, ...opts })
+}
+
+const sum = () => document.querySelector<HTMLElement>('.dash-ribbon-sum')!
+const tools = () => [...document.querySelectorAll<HTMLElement>('.dash-ribbon-tool')]
+const toolText = (name: string) => tools().find((el) => el.querySelector('.dash-ribbon-tool-name')?.textContent === name)?.textContent
+const tail = (project: string) => document.querySelector(`.dash-ribbon-lane[data-ribbon-project="${project}"] .dash-ribbon-tail`)!.textContent!
+const cardReads = (page: AllPage) => page.fetched.filter((read) => /^\/api\/(all\/)?usage\?range=/.test(read.url))
+
+describe("Home's card adds both Macs, or says why not (pictures D and E)", () => {
+  it("adds both Macs on Home's card", async () => {
+    const page = await bootCard({ studioVersion: ADDS_STUDIO })
+    expect(cardReads(page).map((read) => read.url)).toEqual(['/api/all/usage?range=24h'])
+    expect(sum().textContent).toBe(' of agent time · 3.9M tokens')
+    expect(sum().getAttribute('title')).toBe('This Mac 1.92M · studio 1.98M')
+    expect(toolText('Claude Code')).toMatch(/2\.9M tokens$/)
+    expect(tail('orchard')).toMatch(/ · 577k$/)
+    expect(toolText('studio')).toBeUndefined()
+  })
+
+  it("keeps This Mac's tokens and says studio: update to add its figures", async () => {
+    // studio below the floor of end_ms: picture E
+    await bootCard({ studioVersion: '3.11.1' })
+    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(sum().hasAttribute('title')).toBe(false)
+    const studio = tools().filter((el) => el.querySelector('.dash-ribbon-tool-name')?.textContent === 'studio')
+    expect(studio).toHaveLength(1)
+    expect(studio[0]!.textContent).toBe('studio: update to add its figures')
+    expect(tail('orchard')).toMatch(/ · —$/)
+    expect(toolText('Claude Code')).toMatch(/1\.5M tokens$/)
+  })
+
+  it('says studio: not counted when its figures could not be used', async () => {
+    // a studio whose count gave up has nothing to add
+    await bootCard({ studioVersion: ADDS_STUDIO, studioUsage: { chats: 0, uncounted: 1, projects: {} } })
+    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(sum().hasAttribute('title')).toBe(false)
+    expect(toolText('studio')).toBe('studio: not counted')
+  })
+
+  it("shows This Mac's tokens with no studio line while studio is offline", async () => {
+    await bootCard({ studioVersion: ADDS_STUDIO, mac: { state: 'offline', since: iso(T0 - 2 * MIN) } })
+    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(sum().hasAttribute('title')).toBe(false)
+    expect(toolText('studio')).toBeUndefined()
+  })
+
+  it("shows This Mac's tokens with no studio line while studio is checked again", async () => {
+    await bootCard({ studioVersion: ADDS_STUDIO, mac: { state: 'checking' } })
+    expect(sum().textContent).toBe(' of agent time · This Mac: 1.9M tokens')
+    expect(toolText('studio')).toBeUndefined()
+  })
+
+  it('drops its figures when All is chosen or left, and when studio\'s state or version changes', async () => {
+    let hold: Promise<void> | null = null
+    const page = await bootCard({
+      studioVersion: ADDS_STUDIO,
+      boot: { interceptFetch: async (input, _init, next) => (/usage\?range=/.test(String(input)) && hold ? hold.then(next) : next()) },
+    })
+    expect(sum().textContent).toBe(' of agent time · 3.9M tokens')
+    let reads = cardReads(page).length
+    const dropped = async (change: () => void | Promise<void>, then: string) => {
+      let release = () => {}
+      hold = new Promise<void>((resolve) => { release = resolve })
+      await change()
+      await pollTick()
+      // read again at the next paint, and calculating until it lands
+      expect(cardReads(page)).toHaveLength(reads + 1)
+      expect(sum().textContent).toMatch(/ · (This Mac: )?calculating…$/)
+      hold = null
+      release()
+      await settle()
+      await pollTick()
+      expect(sum().textContent).toBe(then)
+      reads += 1
+    }
+    // studio's version falls below end_ms's floor
+    await dropped(() => page.channel.set({ version: '3.11.1' }), ' of agent time · This Mac: 1.9M tokens')
+    expect(toolText('studio')).toBe('studio: update to add its figures')
+    await dropped(() => page.channel.set({ version: ADDS_STUDIO }), ' of agent time · 3.9M tokens')
+    await dropped(() => page.channel.set({ state: 'checking' }), ' of agent time · This Mac: 1.9M tokens')
+    expect(toolText('studio')).toBeUndefined()
+    await dropped(() => page.channel.set({ state: 'online' }), ' of agent time · 3.9M tokens')
+    await dropped(() => page.connect.set('this'), ' of agent time · 1.9M tokens')
+    expect(cardReads(page).at(-1)!.url).toBe('/api/usage?range=24h')
+    await dropped(() => page.connect.set('all'), ' of agent time · 3.9M tokens')
+    expect(cardReads(page).at(-1)!.url).toBe('/api/all/usage?range=24h')
+  })
+
+  it('does not drop its figures when nothing about studio changed', async () => {
+    const page = await bootCard({ studioVersion: ADDS_STUDIO })
+    const reads = cardReads(page).length
+    await pollTick()
+    await pollTick()
+    expect(cardReads(page)).toHaveLength(reads)
+    expect(sum().textContent).toBe(' of agent time · 3.9M tokens')
+  })
+
+  it('asks nothing while counting is off', async () => {
+    localStorage.setItem(COUNT_TOKENS_KEY, 'false')
+    const page = await bootCard({ studioVersion: ADDS_STUDIO })
+    await pollTick()
+    expect(page.fetched.filter((read) => /\/api\/(all\/)?usage/.test(read.url))).toEqual([])
+    expect(sum().textContent).toBe(' of agent time')
+    expect(page.channel.paths.filter((path) => path.startsWith('/api/usage'))).toEqual([])
   })
 })

@@ -203,7 +203,11 @@ describe('Archive all, Chats and tokens in All', () => {
     vi.setSystemTime(T0 - 60 * 60_000)
     endActivity(laptop, 'dig-1')
     vi.setSystemTime(T0)
-    const usage = { timeline: { startMs: Date.now() - DAY, bucketMs: 5 * 60_000, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0 } }
+    // in All the card reads the merged route, whose answer says studio's tokens are not in the sum
+    const usage = {
+      timeline: { startMs: Date.now() - DAY, bucketMs: 5 * 60_000, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0 },
+      usage_macs: [{ mac: 'this', added: true, why: null, tokens: {} }, { mac: HUB, added: false, why: 'update', tokens: null }],
+    }
     await bootAll(laptop, studio, {
       boot: {
         interceptFetch: async (input, _init, next) => String(input).startsWith('/api/all/usage')
@@ -213,6 +217,7 @@ describe('Archive all, Chats and tokens in All', () => {
     })
     expect(document.querySelector('#find [data-find-chip="chats"]')!.textContent).toBe('Chats')
     expect(document.querySelector('.dash-ribbon-sum')!.textContent).toBe(' of agent time · This Mac: calculating…')
+    expect(document.querySelector('.dash-ribbon-tools')!.textContent).toContain('studio: update to add its figures')
   })
 
   it('keeps the plain words outside All', async () => {

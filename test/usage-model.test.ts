@@ -1,7 +1,7 @@
 // #693: the token counts' pure model (public/usage.js): number format, read time, the chat's Tokens fact and the panel.
 import { describe, expect, it } from 'vitest'
 import {
-  chatTokensView, inOutText, countTokensOn, formatTokens, panelTitle, panelView, readAgoText, readChatUsage, readUsageBody, readUsageHubs,
+  chatTokensView, inOutText, countTokensOn, formatTokens, formatTokensSplit, panelTitle, panelView, readAgoText, readChatUsage, readUsageBody, readUsageHubs,
 } from '../public/usage.js'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
@@ -145,5 +145,11 @@ describe('public/usage.js (#693)', () => {
       ]
       expect(readUsageHubs({ hubs: [...bad, { mac: 'ab12cd34', state: 'live', why: 'update', body: null }] }).map((hub) => hub.why)).toEqual(['update'])
     })
+  })
+
+  it('formats a token count with two decimals under ten of a unit, rounded down, for the sum\'s split', () => {
+    const cases: Array<[number, string]> = [[1_925_000, '1.92M'], [1_983_400, '1.98M'], [577_500, '577k'], [4_100, '4.1k'], [950, '950'], [4_123, '4.12k'], [12_900_000, '12M']]
+    for (const [n, text] of cases) expect(formatTokensSplit(n), String(n)).toBe(text)
+    expect(formatTokensSplit(-1)).toBe('—')
   })
 })

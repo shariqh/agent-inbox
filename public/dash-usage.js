@@ -3,12 +3,18 @@
 // start a read. While the counter reports it is still counting, the page asks every 5 s for two minutes, then once a
 // minute. A read that has not finished within STALL_MS counts as failed. Nothing here touches the DOM: the page passes in
 // fetch, the clock and the timer.
-import { readTimelineBody } from './dash-tokens.js'
+import { readTimelineBody, readUsageMacs } from './dash-tokens.js'
 import { STALL_MS } from './stall.js'
 
 export const COUNTING_EVERY_MS = 5_000
 export const COUNTING_FOR_MS = 120_000
 export const REFRESH_EVERY_MS = 60_000
+
+// the card's reply: the timeline, with each Mac's part of it (null outside All, and for one the page cannot trust)
+function readReply(body) {
+  const timeline = readTimelineBody(body)
+  return timeline && { ...timeline, macs: readUsageMacs(body) }
+}
 
 /**
  * wanted(): '24h' | '7d' | '30d' | null. Null when the card is not shown, the page is hidden, counting is off or the
@@ -55,7 +61,7 @@ export function createDashUsage({ fetch, now, setTimeout, clearTimeout, wanted, 
     const mineReading = { stallTimer, stop }
     reading.add(mineReading)
     Promise.race([sent, late])
-      .then(readTimelineBody, () => null)
+      .then(readReply, () => null)
       .then((timeline) => {
         clearTimeout(stallTimer)
         reading.delete(mineReading)

@@ -43,7 +43,7 @@ import { captureSelection, restoreSelection } from '/selection.js'
 import { installChatsView } from '/chats-view.js'
 import { COUNT_TOKENS_KEY, COUNT_TOKENS_LABEL, countTokensOn } from '/usage.js'
 import {
-  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
+  RANGE_KEYS, agentTime, blockTip, figureFor, figuresFor, formatDuration, laneSentence, laneTail, splitTitle, studioToolLine, sumText, tipPlacement, tokenMode, toolFigures, toolsLine,
   totalFigure,
 } from '/dash-tokens.js'
 import { createDashUsage } from '/dash-usage.js'
@@ -158,10 +158,27 @@ let lastData = null
 let hubStrip = null
 const allView = installAllView({
   fetchImpl: (url, init) => stallLimited((signal) => fetch(url, { ...init, signal })),
-  onChange: () => { void reloadAndPaint() },
+  onChange: () => {
+    // Home's card holds the other view's figures: All adds both Macs' tokens, This Mac counts its own
+    dashUsage.reset()
+    studioUsageKey = null
+    void reloadAndPaint()
+  },
   // the strip's state word follows each round's status read (installHubStrip, below)
-  onStatus: (status) => hubStrip?.status(status),
+  onStatus: (status) => {
+    hubStrip?.status(status)
+    dropUsageOnStudioChange(status)
+  },
 })
+// #787: what Home's card last knew of the hubs' state and version: a change drops its figures, so it never shows a sum
+// studio's figures no longer belong in (null until the first status read after All is chosen)
+let studioUsageKey = null
+function dropUsageOnStudioChange(status) {
+  const key = JSON.stringify(status.macs.map((mac) => [mac.id, mac.state, mac.version]))
+  const changed = studioUsageKey !== null && studioUsageKey !== key
+  studioUsageKey = key
+  if (changed) dashUsage.reset()
+}
 // #787: the Mac chip each record of one list shows, or none: a studio record always, a This Mac record beside a
 // studio record of the same key (public/mac.js macChips). Outside All no record has one.
 function chipsFor(records, keyOf) {
@@ -4069,13 +4086,14 @@ function renderDashTools(host, lines, off) {
   const says = JSON.stringify([lines, off])
   if (host.dataset.says === says) return
   host.dataset.says = says
-  host.replaceChildren(...lines.map(({ name, rest }) => {
+  // an entry's `joiner` sits between its name and the rest ("studio: update to add its figures"); a space when it has none
+  host.replaceChildren(...lines.map(({ name, rest, joiner = ' ' }) => {
     const el = document.createElement('span')
     el.className = 'dash-ribbon-tool'
     const label = document.createElement('span')
     label.className = 'dash-ribbon-tool-name'
     label.textContent = name
-    el.append(label, ` ${rest}`)
+    el.append(label, `${joiner}${rest}`)
     return el
   }))
   if (!off) return
@@ -4151,12 +4169,27 @@ function renderDashRibbon(panel, model) {
   const closed = dashboardClosedSet()
   const include = (project) => !agentFilter && !closed.has(project) && (!projectFilter || project === projectFilter)
   const { figure, uncounted } = totalFigure({ ...dashTokens, include })
-  // #787: in All the time covers both Macs and the tokens only This Mac's (summed in release 2)
-  setText(panel.querySelector('.dash-ribbon-sum'), sumText(figure, { mac: allView.on() ? 'This Mac' : null }))
+  // #787: in All the time covers both Macs. The tokens do when the reply added studio's: the sum names no Mac and its hover text
+  // splits it. Otherwise they are This Mac's alone, named so, and the tools line says why studio's are not in (a Mac not asked
+  // says nothing).
+  const sumEl = panel.querySelector('.dash-ribbon-sum')
+  const macs = allView.on() ? timeline?.macs ?? [] : []
+  const hubs = macs.filter((entry) => entry.mac !== 'this')
+  const added = hubs.length > 0 && hubs.every((entry) => entry.added)
+  setText(sumEl, sumText(figure, { mac: allView.on() && !added ? 'This Mac' : null }))
+  if (added) setAttr(sumEl, 'title', splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac'))
+  else if (sumEl.hasAttribute('title')) sumEl.removeAttribute('title')
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
   // each tool's own figure on its line; the sum above adds them
   const figures = toolFigures({ ...dashTokens, include })
-  renderDashTools(toolsHost, toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures }), mode === 'off')
+  const lines = toolsLine({ byTool: times.byTool, figure: figures.get('claude-code'), uncounted, mode, figures })
+  if (mode !== 'off' && mode !== 'hidden') {
+    for (const entry of hubs) {
+      const line = studioToolLine(entry, allView.label(entry.mac) ?? 'the other Mac')
+      if (line) lines.push(line)
+    }
+  }
+  renderDashTools(toolsHost, lines, mode === 'off')
   setHidden(toolsHost, Boolean(kind) || !toolsHost.childElementCount)
   setText(panel.querySelector('.dash-ribbon-from'), from)
   // Read aloud too: the axis labels are hidden from assistive tech, the note is not.

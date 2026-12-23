@@ -28,6 +28,8 @@ export const OFF_TEXT: string
 export const OFF_LINK: string
 export function countTokensOn(storage: Pick<Storage, 'getItem'> | null | undefined): boolean
 export function formatTokens(n: number): string
+/** `formatTokens` with two decimals, rounded down, under ten of a unit: the sum's hover text in All. */
+export function formatTokensSplit(n: number): string
 export function inOutText(span: UsageSpan): string
 export function readAgoText(iso: string | null | undefined, nowMs: number): string
 export function readChatUsage(value: unknown): ChatUsage | null

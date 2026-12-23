@@ -9308,6 +9308,8 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // Removing the node that holds focus makes Chrome move the window at the next layout (to 0 at
   // 1280 by 800, measured); restoreQueueView puts it back when no open row's repair does.
   const pageY = window.scrollY
+  // a window in the background keeps its focused node, and Chrome moves the scroll there too (measured)
+  const listHeldFocus = !!document.activeElement?.closest?.('#needsYouList .nrow[data-card-id]')
   framePlace = { order: rowEls().map((el) => el.dataset.cardId), openId: scrollOwnerId }
   const header = needsYouHeader()
   listClock = []
@@ -9356,7 +9358,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
     const ownerLeft = scrollOwnerId !== null && !needsYouRowEl(scrollOwnerId)
     // with no row open at the start, the only opener in this frame is bringAskToFront, which scrolls nothing
     // a hidden Home held no focus, and the scroll then belongs to the tab on screen
-    if (activeTab === 'dashboard' && (ownerLeft || (scrollOwnerId === null && hadListFocus))) {
+    if (activeTab === 'dashboard' && (ownerLeft || (scrollOwnerId === null && listHeldFocus))) {
       // reading scrollY lays the page out, so the browser's own move has happened by now. This keeps
       // the scroll, not the row: rows that left above the open one move the list up by their height.
       if (Math.abs(window.scrollY - pageY) > 0.5) window.scrollTo(0, pageY)

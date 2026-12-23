@@ -244,6 +244,28 @@ describe('the window stays put', () => {
     await changedPollTick(db)
     expect(win.scrollTo).not.toHaveBeenCalled()
   })
+  it('puts the scroll back when a row held focus in a window in the background, and moves no focus', async () => {
+    setViewport('narrow')
+    db = freshDb()
+    const ids = asks(db, 5)
+    const win = windowModel(1430)
+    await bootApp(db)
+    click(row(ids[2]!))
+    await settle()
+    click(row(ids[2]!))
+    await settle()
+    expect(openIds()).toEqual([])
+    row(ids[2]!)!.focus()
+    win.page.y = 1430
+    win.scrollTo.mockClear()
+    // the person went to another window: the page keeps its focused row but no longer has the window's focus
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    await changedPollTick(db)
+    expect(win.page.y).toBe(1430)
+    expect(win.scrollTo).toHaveBeenCalledWith(0, 1430)
+    expect(selectedIds()).toEqual([ids[2]])
+    expect(document.activeElement, 'focus is not put back in a window in the background').toBe(document.body)
+  })
   it('leaves the scroll to Plans when the ask Home kept open leaves while Plans shows', async () => {
     db = freshDb()
     const ids = asks(db, 5)

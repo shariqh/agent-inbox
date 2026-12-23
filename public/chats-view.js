@@ -800,6 +800,8 @@ export function installChatsView({
 
   function buildPanel() {
     const root = make('section', 'chats-usage')
+    // the panel stays the named region it was; with a Mac's block beside This Mac's it is named for them all (paintPanel)
+    root.setAttribute('aria-label', panelTitle(null))
     const first = buildBlock({ first: true })
     root.append(first.root)
     return { root, first, hubs: new Map() }
@@ -858,6 +860,7 @@ export function installChatsView({
       hubBlock.root.remove()
       panel.hubs.delete(id)
     }
+    setAttr(panel.root, 'aria-label', hubs.length ? 'Usage on these Macs' : panelTitle(null))
     hubs.forEach((hub, index) => {
       let hubBlock = panel.hubs.get(hub.mac)
       if (!hubBlock) {

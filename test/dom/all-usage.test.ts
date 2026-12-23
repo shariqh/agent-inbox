@@ -7,10 +7,10 @@ import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import type { ClaudeUsageSummary } from '../../src/chat-usage.js'
-import { endActivity, upsertActivity } from '../../src/store.js'
+import { endActivity, insertItem, upsertActivity } from '../../src/store.js'
 import { COUNT_TOKENS_KEY } from '../../public/usage.js'
 import { macClock } from '../../public/mac.js'
-import { HUB, freshDb } from '../all-fixtures.js'
+import { HUB, ask, freshDb } from '../all-fixtures.js'
 import type { FakeFigures } from '../all-fixtures.js'
 import { T0, advanceClock, openFindChats, pollTick, settle, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
@@ -71,6 +71,9 @@ describe('the usage panel, one block per Mac (picture C)', () => {
     expect(blocks().map((el) => el.querySelector('.chats-usage-title')!.textContent)).toEqual(['Usage on this Mac', 'Usage on studio'])
     expect(blocks().map((el) => el.getAttribute('aria-label'))).toEqual(['Usage on this Mac', 'Usage on studio'])
     expect(blocks().map((el) => el.getAttribute('role'))).toEqual(['group', 'group'])
+    // the panel is a named region in All too
+    expect(panel().tagName).toBe('SECTION')
+    expect(panel().getAttribute('aria-label')).toBe('Usage on these Macs')
     expect(parts(block(null), '.chats-usage-claude')).toEqual(['today 1.4M in · 20k out', '7 days 1.4M in · 20k out', '2 chats'])
     expect(parts(block('studio'), '.chats-usage-claude')).toEqual(['today 1.3M in · 19k out', '7 days 8.4M in · 96k out', '3 chats'])
     expect(parts(block('studio'), '.chats-usage-copilot')).toEqual(['today 566k in · 11k out', '7 days 2.1M in · 41k out', '1 chat that ended'])
@@ -175,6 +178,9 @@ describe('the usage panel, one block per Mac (picture C)', () => {
   it('draws This Mac\'s block alone outside All', async () => {
     await boot({ mode: 'this' })
     expect(blocks().map((el) => el.getAttribute('aria-label'))).toEqual(['Usage on this Mac'])
+    // the region keeps the name it always had
+    expect(panel().tagName).toBe('SECTION')
+    expect(panel().getAttribute('aria-label')).toBe('Usage on this Mac')
   })
 })
 
@@ -218,6 +224,46 @@ describe("Home's card adds both Macs, or says why not (pictures D and E)", () =>
     expect(toolText('Claude Code')).toMatch(/2\.9M tokens$/)
     expect(tail('orchard')).toMatch(/ · 577k$/)
     expect(toolText('studio')).toBeUndefined()
+  })
+
+  it('gives the split only when the sum shows both Macs\' tokens: not under an agent lens', async () => {
+    const { laptop, studio } = seedMacs()
+    insertItem(laptop, { project: 'garden', stream: 'main', agent: 'claude-code', kind: 'question', title: 'Pick a tomato variety' })
+    await bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, studioVersion: ADDS_STUDIO })
+    expect(sum().getAttribute('title')).toBe('This Mac 1.92M · studio 1.98M')
+    const agents = document.getElementById('agentSelect') as HTMLSelectElement
+    expect([...agents.options].map((option) => option.value)).toContain('claude-code')
+    agents.value = 'claude-code'
+    agents.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    await pollTick()
+    // the sum still reads the agent's tokens, and a split of every tool's tokens cannot match it
+    expect(sum().textContent).toMatch(/ of agent time · [\d.]+[kM] tokens$/)
+    expect(sum().hasAttribute('title')).toBe(false)
+    agents.value = ''
+    agents.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    await pollTick()
+    expect(sum().getAttribute('title')).toBe('This Mac 1.92M · studio 1.98M')
+  })
+
+  it("splits the sum under a project lens over that project's tokens", async () => {
+    const { laptop, studio } = seedMacs()
+    ask(laptop, { project: 'garden', title: 'Pick a tomato variety' })
+    await bootAll(laptop, studio, { laptopUsage: LAPTOP_CARD, studioUsage: STUDIO_CARD, studioVersion: ADDS_STUDIO })
+    press(document.querySelector('#rail button.rail-tab[data-project="garden"]'))
+    await settle()
+    await pollTick()
+    // garden: This Mac 1.0M Claude Code; studio 822.5k Claude Code + 583.4k Copilot
+    expect(sum().textContent).toBe(' of agent time · 2.4M tokens')
+    expect(sum().getAttribute('title')).toBe('This Mac 1M · studio 1.4M')
+  })
+
+  it('gives no split while the sum is still calculating', async () => {
+    // studio's count has not finished: its tokens are in the reply, the merged sum says calculating
+    await bootCard({ studioVersion: ADDS_STUDIO, studioUsage: { ...STUDIO_CARD, counting: true } })
+    expect(sum().textContent).toBe(' of agent time · calculating…')
+    expect(sum().hasAttribute('title')).toBe(false)
   })
 
   it("keeps This Mac's tokens and says studio: update to add its figures", async () => {

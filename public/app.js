@@ -4177,7 +4177,9 @@ function renderDashRibbon(panel, model) {
   const hubs = macs.filter((entry) => entry.mac !== 'this')
   const added = hubs.length > 0 && hubs.every((entry) => entry.added)
   setText(sumEl, sumText(figure, { mac: allView.on() && !added ? 'This Mac' : null }))
-  if (added) setAttr(sumEl, 'title', splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac'))
+  // the split only where it can match the sum: a sum that shows tokens, and no agent lens (the sum then counts that agent's tool
+  // alone, while each Mac's tokens add every tool)
+  if (added && figure?.kind === 'tokens' && !agentFilter) setAttr(sumEl, 'title', splitTitle(macs, include, (mac) => allView.label(mac) ?? 'the other Mac'))
   else if (sumEl.hasAttribute('title')) sumEl.removeAttribute('title')
   const toolsHost = panel.querySelector('.dash-ribbon-tools')
   // each tool's own figure on its line; the sum above adds them

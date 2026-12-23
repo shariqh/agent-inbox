@@ -244,6 +244,31 @@ describe('the window stays put', () => {
     await changedPollTick(db)
     expect(win.scrollTo).not.toHaveBeenCalled()
   })
+  it('leaves the scroll to Plans when the ask Home kept open leaves while Plans shows', async () => {
+    db = freshDb()
+    const ids = asks(db, 5)
+    const win = windowModel(1430)
+    await bootApp(db)
+    click(row(ids[2]!))
+    await settle()
+    click(document.querySelector('#tabs .tab[data-tab="boards"]'))
+    await settle()
+    expect(document.getElementById('dashboard')!.hidden).toBe(true)
+    expect(openIds(), 'Home keeps its open ask while Plans shows').toEqual([ids[2]])
+    win.page.y = 300
+    win.scrollTo.mockClear()
+    // Plans' own rebuild moves the window after Home's list has been rebuilt in the same frame
+    const innerHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!
+    vi.spyOn(Element.prototype, 'innerHTML', 'set').mockImplementation(function (this: Element, value: string) {
+      if (this.matches('#boards .boards')) win.page.y = 340
+      innerHTML.set!.call(this, value)
+    })
+    resolveItem(db, ids[2]!)
+    await pollTick()
+    expect(row(ids[2]!)).toBeNull()
+    expect(win.page.y).toBe(340)
+    expect(win.scrollTo).not.toHaveBeenCalled()
+  })
   it('puts the scroll back when an ask comes forward by itself while focus is on a row and none was open', async () => {
     db = freshDb()
     const ids = asks(db, 3)

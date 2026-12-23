@@ -9355,7 +9355,8 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const restoreQueueView = () => {
     const ownerLeft = scrollOwnerId !== null && !needsYouRowEl(scrollOwnerId)
     // with no row open at the start, the only opener in this frame is bringAskToFront, which scrolls nothing
-    if (ownerLeft || (scrollOwnerId === null && hadListFocus)) {
+    // a hidden Home held no focus, and the scroll then belongs to the tab on screen
+    if (activeTab === 'dashboard' && (ownerLeft || (scrollOwnerId === null && hadListFocus))) {
       // reading scrollY lays the page out, so the browser's own move has happened by now. This keeps
       // the scroll, not the row: rows that left above the open one move the list up by their height.
       if (Math.abs(window.scrollY - pageY) > 0.5) window.scrollTo(0, pageY)

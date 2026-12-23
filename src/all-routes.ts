@@ -56,13 +56,15 @@ const USAGE_ROUTE = 'GET /api/usage'
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_IDS = 50
 // release 1's single-record writes (electron/all-channel.cjs ALL_ROUTES), each routed by the ids in its path
+const SEND_MESSAGE = '/api/sessions/:session/messages'
+const WITHDRAW_MESSAGE = '/api/messages/:id/withdraw'
 const WRITES = [
   ...['resolve', 'acknowledge', 'dismiss', 'annotate', 'reply', 'snooze', 'stop-waiting', 'later'].map((action) => `/api/items/:id/${action}`),
   '/api/boards/:id/archive',
   '/api/boards/:id/unarchive',
   ...['annotate', 'snooze', 'stop-waiting', 'later', 'handled'].map((action) => `/api/boards/:id/rows/:rowId/${action}`),
-  '/api/sessions/:session/messages',
-  '/api/messages/:id/withdraw',
+  SEND_MESSAGE,
+  WITHDRAW_MESSAGE,
 ]
 // the channel answered after the request may have reached the hub
 const MAYBE_SENT = new Set(['not_sent', 'unreadable'])
@@ -76,7 +78,8 @@ function settles(path: string, plan: string | undefined): SettleTarget[] {
   // an unarchived plan the active store never held, or holds from before the archive, is read too
   if (path.endsWith('/unarchive')) return [reread('/api/boards/tags'), reread('/api/boards/archived/summary'), reread('/api/boards/archived'), { ...reread('/api/boards/plans', plan), always: true }]
   if (path.startsWith('/api/boards/')) return [reread('/api/boards/tags'), reread('/api/boards/archived/summary'), reread('/api/boards/archived')]
-  return [reread('/api/messages')]
+  if (path === SEND_MESSAGE || path === WITHDRAW_MESSAGE) return [reread('/api/messages')]
+  return []
 }
 
 type Local = (path: string, init?: RequestInit) => Response | Promise<Response>

@@ -585,6 +585,25 @@ describe('settle after a write', () => {
     expect(r.reads).toHaveLength(reads + 2)
   })
 
+  it('reads an archived plan it holds again, so plans() answers the new copy at once', async () => {
+    const r = rig()
+    const first = r.cache.plans(HUB, ARCHIVED, ['A'], any)
+    await flush()
+    r.reads.at(-1)!.answer(r.ok([{ id: 'A', v: 1 }], '"archived-1"'))
+    await first
+    const reads = r.reads.length
+    const settling = r.cache.settle(HUB, [{ route: ARCHIVED, id: 'A', validate: any }], WAIT)
+    await flush()
+    expect(r.reads.slice(reads).map((read) => read.request)).toEqual([{ route: ARCHIVED, query: { ids: 'A' }, ifNoneMatch: '"archived-1"' }])
+    r.reads[reads]!.answer(r.ok([{ id: 'A', v: 2 }], '"archived-2"'))
+    await settling
+    const answer = r.cache.plans(HUB, ARCHIVED, ['A'], any)
+    expect(await settled(answer)).toBe(true)
+    expect((await answer).plans.map((entry) => entry.plan)).toEqual([{ id: 'A', v: 2 }])
+    // an archived plan is read again on every ask: the only read after the settle is that ordinary refresh, not waited for
+    expect(r.reads.slice(reads + 1).map((read) => read.request)).toEqual([{ route: ARCHIVED, query: { ids: 'A' }, ifNoneMatch: '"archived-2"' }])
+  })
+
   it('waits for a plans chunk running at the write, and the read after it', async () => {
     const r = rig()
     const first = r.cache.plans(HUB, PLANS, ['A'], any)

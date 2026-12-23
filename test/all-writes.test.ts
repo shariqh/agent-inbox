@@ -246,6 +246,76 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     release()
   })
 
+  it('answers a message send once the messages list the page reads next holds it', async () => {
+    const { laptopDb, hubDb } = macs()
+    live(hubDb, 'studio-session')
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const listed = async (): Promise<string[]> => {
+      const messages = await (await gated(app, '/api/all/messages')).json()
+      return [...messages['open'], ...messages['closed']].map((entry: Rec) => entry['id'])
+    }
+    expect(await listed()).toEqual([])
+    await settle()
+    expect((await post(app, `/api/all/sessions/${HUB}_studio-session/messages`, { id: MESSAGE_ID, text: 'Water the beds' })).status).toBe(200)
+    const release = channel.hang()
+    expect(await listed()).toEqual([`${HUB}_${MESSAGE_ID}`])
+    release()
+  })
+
+  it('answers a message withdraw once the messages list the page reads next shows it withdrawn', async () => {
+    const { laptopDb, hubDb } = macs()
+    live(hubDb, 'studio-session')
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const sent = await answer(post(app, `/api/all/sessions/${HUB}_studio-session/messages`, { id: MESSAGE_ID, text: 'Water the beds' }))
+    const statuses = async (): Promise<Rec> => {
+      const messages = await (await gated(app, '/api/all/messages')).json()
+      return Object.fromEntries([...messages['open'], ...messages['closed']].map((entry: Rec) => [entry['id'], entry['status']]))
+    }
+    expect(Object.values(await statuses())).not.toContain('withdrawn')
+    await settle()
+    expect((await post(app, `/api/all/messages/${HUB}_${MESSAGE_ID}/withdraw`, { revision: sent.body['message'].revision })).status).toBe(200)
+    const release = channel.hang()
+    expect(await statuses()).toEqual({ [`${HUB}_${MESSAGE_ID}`]: 'withdrawn' })
+    release()
+  })
+
+  it('answers an archive once the tags list and the archived summary the page reads next hold it', async () => {
+    const { laptopDb, hubDb } = macs()
+    const board = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const tagged = async (): Promise<string[]> => ((await (await gated(app, '/api/all/boards/tags')).json())['plans'] as Rec[]).map((entry) => entry['id'])
+    const summarised = async (): Promise<string[]> => ((await (await gated(app, '/api/all/boards/archived/summary')).json())['plans'] as Rec[]).map((entry) => entry['id'])
+    expect(await tagged()).toEqual([`${HUB}_${board}`])
+    expect(await summarised()).toEqual([])
+    await settle()
+    expect(await answer(post(app, `/api/all/boards/${HUB}_${board}/archive`, { expected_version: rowOf(hubDb, board).board.revision }))).toEqual({ status: 200, body: { ok: true } })
+    const release = channel.hang()
+    expect(await tagged()).toEqual([])
+    expect(await summarised()).toEqual([`${HUB}_${board}`])
+    release()
+  })
+
+  it('answers a resolve once the items and the history the page reads next hold it', async () => {
+    for (const action of ['resolve', 'dismiss'] as const) {
+      const { laptopDb, hubDb } = macs()
+      const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
+      const { app, channel } = allApp(laptopDb, hubDb)
+      const open = async (): Promise<boolean> => {
+        const groups = (await (await gated(app, '/api/all/items')).json())['needsYou'] as Rec[]
+        return groups.some((group) => (group['items'] as Rec[]).some((item) => item['id'] === `${HUB}_${theirs}`))
+      }
+      const done = async (): Promise<string[]> => ((await (await gated(app, '/api/all/items/history')).json())['done'] as Rec[]).map((entry) => entry['id'])
+      expect(await open(), action).toBe(true)
+      expect(await done(), action).toEqual([])
+      await settle()
+      expect((await post(app, `/api/all/items/${HUB}_${theirs}/${action}`)).status, action).toBe(200)
+      const release = channel.hang()
+      expect(await open(), action).toBe(false)
+      expect(await done(), action).toEqual([`${HUB}_${theirs}`])
+      release()
+    }
+  })
+
   it('reads studio\'s current row after a row write it refused', async () => {
     const { laptopDb, hubDb } = macs()
     const board = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })

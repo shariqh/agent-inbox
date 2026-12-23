@@ -21,6 +21,9 @@
 // Plans are held by plan, not by query: the page's plans reader (public/plans-reader.js) asks a new set
 // of ids whenever a tag moves. Active plans are read again only when the hub's tags list says they moved;
 // archived ones are read again on every ask, with the chunk's ETag.
+//
+// After a write the hub answered, `settle` reads again the copies that write changed, only those the cache
+// already holds, and waits for them up to a bound; reads themselves never wait.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The page's one-server rules, Timing).
 import { createHash } from 'node:crypto'
 import type { AllChannel, AllMac, ReadResult } from './all-channel.js'

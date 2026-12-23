@@ -654,11 +654,13 @@ function createHubView(options) {
     contents.on('will-redirect', (event) => guard(entry, event, event?.isMainFrame === true))
     contents.on('before-input-event', (event, input) => {
       // the Settings shortcut never reaches the hub's page or the menu: one press, one result. The page
-      // never sees it, so it is not a press the page may spend.
+      // never sees it, so it is not a press the page may spend, and neither is the Cmd or Ctrl key that
+      // went down first on its own and armed the gate.
       if (!settingsKey(input)) {
         if (pressStart(input)) entry.lastInputAt = clock()
         return
       }
+      entry.lastInputAt = null
       try {
         event.preventDefault()
         // a held key repeats: kept from the page too, asked once

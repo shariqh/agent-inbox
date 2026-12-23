@@ -2352,13 +2352,16 @@ describe('createHubView: one press pays for one action', () => {
     expect(w.opened).toEqual(['https://elsewhere.example.com/a', 'https://elsewhere.example.com/b'])
   })
 
-  it('the Settings shortcut is kept from the page, asks once, and arms nothing, held or not', async () => {
+  it('the Settings shortcut is kept from the page, asks once, and arms nothing, held or not, its Cmd key included', async () => {
     const asked = vi.fn()
     const w = world({ onSettingsKey: asked })
     w.connect.set(hubState('online'))
     await settle()
     w.hub.show(ID)
     w.contents().focused = true
+    // Cmd goes down on its own first, and the page sees it as a press start
+    before(w, key('keyDown', 'Meta', { meta: true }))
+    input(w, { type: 'rawKeyDown', modifiers: ['meta'] })
     const first = before(w, key('keyDown', ',', { meta: true }))
     const held = before(w, key('keyDown', ',', { meta: true, isAutoRepeat: true }))
     expect([first.defaultPrevented, held.defaultPrevented]).toEqual([true, true])

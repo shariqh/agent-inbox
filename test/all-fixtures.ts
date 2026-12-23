@@ -253,11 +253,11 @@ export function fakeChannel(hub: Hono, opts: Partial<AllMac> = {}): FakeChannel 
 }
 
 /** The laptop's viewer with the All routes on it, its hub behind a fake channel. */
-export function allApp(laptopDb: Database.Database, hubDb: Database.Database, opts: { hub?: Hono; now?: () => number; mac?: Partial<AllMac>; laptop?: Partial<ViewerOpts> } = {}) {
+export function allApp(laptopDb: Database.Database, hubDb: Database.Database, opts: { hub?: Hono; now?: () => number; mac?: Partial<AllMac>; laptop?: Partial<ViewerOpts>; settleMs?: number } = {}) {
   const hub = opts.hub ?? viewerOf(hubDb)
   const channel = fakeChannel(hub, opts.mac)
   const app = viewerOf(laptopDb, opts.laptop)
-  allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init), now: opts.now })
+  allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init), now: opts.now, settleMs: opts.settleMs })
   return { app, channel, hub }
 }
 

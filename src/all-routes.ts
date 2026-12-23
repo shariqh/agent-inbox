@@ -19,13 +19,15 @@
 // a time, stopping at the first that does not answer `{ ok: true }`; the laptop is written only after
 // every hub did. Release 1 has one hub, so a refusal leaves both Macs as they were; with several, a hub
 // before the refusing one keeps the write. A laptop write that fails after a hub's answers `hub_only`.
+// A single-record write the hub answered waits, up to SETTLE_MS, until the cache has read again the lists it
+// changes (`settles`), so the page's read right after it finds the change.
 // Docs: docs/superpowers/specs/2026-12-17-both-macs-design.md (The routes).
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ActResult, AllChannel, AllMac, AllStatus } from './all-channel.js'
 import { createHubCache, recordsOf } from './all-cache.js'
-import type { HubCache } from './all-cache.js'
+import type { HubCache, SettleTarget } from './all-cache.js'
 import { HUB8, prefixMessage, splitId } from './all-ids.js'
 import { MERGES } from './all-merge.js'
 import type { AllRead, Half } from './all-merge.js'
@@ -54,16 +56,31 @@ const USAGE_ROUTE = 'GET /api/usage'
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_IDS = 50
 // release 1's single-record writes (electron/all-channel.cjs ALL_ROUTES), each routed by the ids in its path
+const SEND_MESSAGE = '/api/sessions/:session/messages'
+const WITHDRAW_MESSAGE = '/api/messages/:id/withdraw'
 const WRITES = [
   ...['resolve', 'acknowledge', 'dismiss', 'annotate', 'reply', 'snooze', 'stop-waiting', 'later'].map((action) => `/api/items/:id/${action}`),
   '/api/boards/:id/archive',
   '/api/boards/:id/unarchive',
   ...['annotate', 'snooze', 'stop-waiting', 'later', 'handled'].map((action) => `/api/boards/:id/rows/:rowId/${action}`),
-  '/api/sessions/:session/messages',
-  '/api/messages/:id/withdraw',
+  SEND_MESSAGE,
+  WITHDRAW_MESSAGE,
 ]
 // the channel answered after the request may have reached the hub
 const MAYBE_SENT = new Set(['not_sent', 'unreadable'])
+// how long a hub write waits for the copies the page reads next to hold it
+const SETTLE_MS = 2_500
+const reread = (path: AllRead, id?: string): SettleTarget => ({ route: `GET ${path}`, validate: MERGES[path].validate, ...(id === undefined ? {} : { id }) })
+/** The hub lists a write in WRITES changes, each read again only where the cache holds it. */
+function settles(path: string, plan: string | undefined): SettleTarget[] {
+  if (path.startsWith('/api/items/')) return [reread('/api/items'), reread('/api/items/history')]
+  if (path.includes('/rows/')) return [reread('/api/boards/tags'), reread('/api/boards'), reread('/api/boards/plans', plan), reread('/api/boards/archived/plans', plan)]
+  // an unarchived plan the active store never held, or holds from before the archive, is read too
+  if (path.endsWith('/unarchive')) return [reread('/api/boards/tags'), reread('/api/boards/archived/summary'), reread('/api/boards/archived'), { ...reread('/api/boards/plans', plan), always: true }]
+  if (path.startsWith('/api/boards/')) return [reread('/api/boards/tags'), reread('/api/boards/archived/summary'), reread('/api/boards/archived')]
+  if (path === SEND_MESSAGE || path === WITHDRAW_MESSAGE) return [reread('/api/messages')]
+  return []
+}
 
 type Local = (path: string, init?: RequestInit) => Response | Promise<Response>
 type LocalHalf = { ok: true; etag: string | null; body: unknown } | { ok: false; response: Response }
@@ -79,7 +96,7 @@ const search = (query: Record<string, string>, names: readonly string[]): string
   return parts.length === 0 ? '' : `?${parts.join('&')}`
 }
 
-export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: string | null; local: Local; now?: () => number }): void {
+export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: string | null; local: Local; now?: () => number; settleMs?: number }): void {
   const now = deps.now ?? Date.now
   const expected = deps.gate === null ? null : Buffer.from(deps.gate)
   const allowed = (given: string | undefined): boolean => {
@@ -373,7 +390,10 @@ export function allRoutes(app: Hono, deps: { channel: AllChannel | null; gate: s
     const refused = unwritable(c, hub8)
     if (refused) return refused
     const stripped = Object.fromEntries(splits.map(([name, split]) => [name, split.id]))
-    return hubAnswer(c, hub8, await sendToHub(hub8, `POST ${path}`, stripped, body))
+    const result = await sendToHub(hub8, `POST ${path}`, stripped, body)
+    // a refusal too: the page reads again after it, and must see studio's row as it is now
+    if (result.ok) await cache?.settle(hub8, settles(path, stripped['id']), deps.settleMs ?? SETTLE_MS)
+    return hubAnswer(c, hub8, result)
   }
 
   async function project(c: Context, path: string): Promise<Response> {

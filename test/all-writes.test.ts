@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import allChannelModule from '../electron/all-channel.cjs'
 import { allRoutes } from '../src/all-routes.js'
-import { closeProject, closedProjects, createLaunch, fileLaunchAsk, getItem, listBoards, upsertActivity } from '../src/store.js'
+import { archiveBoard, closeProject, closedProjects, createLaunch, fileLaunchAsk, getItem, listBoards, upsertActivity } from '../src/store.js'
 import type { NewLaunch } from '../src/store.js'
 import { ALL_GATE, HUB, allApp, ask, fakeChannel, freshDb, gated, plan, viewerOf } from './all-fixtures.js'
 
@@ -36,6 +36,26 @@ const MESSAGE_ID = '0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d'
 const live = (db: Parameters<typeof upsertActivity>[0], session: string) => upsertActivity(db, {
   session, project: 'garden', stream: 'main', agent: 'planter', doing: 'digging', receives_messages: true,
 })
+type App = Parameters<typeof gated>[0]
+// studio's question as the page's next items read shows it
+const studioCard = (app: App, id: string) => async (): Promise<Rec | undefined> => {
+  const items = (await (await gated(app, '/api/all/items')).json())['needsYou'][0].items as Rec[]
+  return items.find((item) => item['id'] === `${HUB}_${id}`)
+}
+// studio's plan as the page's plans reader reads it: the tags list, then the plan by id
+async function studioPlan(app: App, board: string): Promise<Rec> {
+  const tags = (await (await gated(app, '/api/all/boards/tags')).json())['plans'] as Rec[]
+  expect(tags.map((entry) => entry['id'])).toContain(`${HUB}_${board}`)
+  const read = await (await gated(app, `/api/all/boards/plans?ids=${HUB}_${board}`)).json()
+  return read['plans'][0]['plan']
+}
+// the status a write answers with within a few turns of the event loop, or null while it still waits
+async function quick(response: Promise<Response>): Promise<number | null> {
+  let status: number | null = null
+  void response.then((done) => { status = done.status })
+  await settle(20)
+  return status
+}
 
 describe('/api/all writes: each goes to the Mac that holds its record', () => {
   it('registers exactly the table\'s writes, each behind the gate secret', async () => {
@@ -170,22 +190,185 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     expect(channel.acts).toHaveLength(3)
   })
 
-  it('refreshes after a hub write without waiting', async () => {
+  it('answers a hub write once the copy the page reads next holds it', async () => {
     const { laptopDb, hubDb } = macs()
     const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
     const { app, channel } = allApp(laptopDb, hubDb)
-    const card = async (): Promise<Rec | undefined> => {
-      const items = (await (await gated(app, '/api/all/items')).json())['needsYou'][0].items as Rec[]
-      return items.find((item) => item['id'] === `${HUB}_${theirs}`)
-    }
+    const card = studioCard(app, theirs)
     expect((await card())?.['reply']).toBeNull()
     await settle()
     expect((await post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })).status).toBe(200)
     const reads = channel.reads.length
     const release = channel.hang()
-    // answers at once with the body it holds, and starts a hub read
-    expect((await card())?.['reply']).toBeNull()
+    // answered from the copy at once, with only its background refresh started
+    expect((await card())?.['reply']).toBe('Yes, dig')
     expect(channel.reads.length).toBe(reads + 1)
+    release()
+  })
+
+  it('answers a row write once the tags and the plan the page reads next hold it', async () => {
+    for (const action of ['annotate', 'handled'] as const) {
+      const { laptopDb, hubDb } = macs()
+      const board = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })
+      const { app, channel } = allApp(laptopDb, hubDb)
+      const before = (await studioPlan(app, board)).rows[0]
+      expect(before['annotation'] ?? null, action).toBeNull()
+      expect(before['handled_at'] ?? null, action).toBeNull()
+      await settle()
+      const versions = rowOf(hubDb, board)
+      const path = `/api/all/boards/${HUB}_${board}/rows/${HUB}_${versions.row.id}/${action}`
+      const sent = { expected_revision: versions.row.revision, expected_board_version: versions.board.revision, ...(action === 'annotate' ? { text: 'Hold' } : {}) }
+      expect(await answer(post(app, path, sent)), action).toEqual({ status: 200, body: { ok: true } })
+      const reads = channel.reads.length
+      const release = channel.hang()
+      const after = (await studioPlan(app, board)).rows[0]
+      if (action === 'annotate') expect(after['annotation']).toBe('Hold')
+      else expect(after['handled_at']).not.toBeNull()
+      // the plan is held at the new tags' tag: no plans read, only the tags list's background refresh
+      expect(channel.reads.slice(reads), action).toEqual(['GET /api/boards/tags'])
+      release()
+    }
+  })
+
+  it('answers an unarchive once the page\'s next plans read finds the plan, archived before All read it', async () => {
+    const { laptopDb, hubDb } = macs()
+    const paths = plan(hubDb, { project: 'garden', title: 'Paths', rows: ['Edge'] })
+    const beds = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })
+    const revision = rowOf(hubDb, beds).board.revision
+    expect(archiveBoard(hubDb, beds, revision)).toBe(true)
+    const { app, channel } = allApp(laptopDb, hubDb)
+    expect((await studioPlan(app, paths))['title']).toBe('Paths')
+    expect((await gated(app, '/api/all/boards/archived/summary')).status).toBe(200)
+    await settle()
+    expect(await answer(post(app, `/api/all/boards/${HUB}_${beds}/unarchive`, { expected_version: revision + 1 }))).toEqual({ status: 200, body: { ok: true } })
+    const release = channel.hang()
+    expect((await studioPlan(app, beds))['title']).toBe('Beds')
+    release()
+  })
+
+  it('answers a message send once the messages list the page reads next holds it', async () => {
+    const { laptopDb, hubDb } = macs()
+    live(hubDb, 'studio-session')
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const listed = async (): Promise<string[]> => {
+      const messages = await (await gated(app, '/api/all/messages')).json()
+      return [...messages['open'], ...messages['closed']].map((entry: Rec) => entry['id'])
+    }
+    expect(await listed()).toEqual([])
+    await settle()
+    expect((await post(app, `/api/all/sessions/${HUB}_studio-session/messages`, { id: MESSAGE_ID, text: 'Water the beds' })).status).toBe(200)
+    const release = channel.hang()
+    expect(await listed()).toEqual([`${HUB}_${MESSAGE_ID}`])
+    release()
+  })
+
+  it('answers a message withdraw once the messages list the page reads next shows it withdrawn', async () => {
+    const { laptopDb, hubDb } = macs()
+    live(hubDb, 'studio-session')
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const sent = await answer(post(app, `/api/all/sessions/${HUB}_studio-session/messages`, { id: MESSAGE_ID, text: 'Water the beds' }))
+    const statuses = async (): Promise<Rec> => {
+      const messages = await (await gated(app, '/api/all/messages')).json()
+      return Object.fromEntries([...messages['open'], ...messages['closed']].map((entry: Rec) => [entry['id'], entry['status']]))
+    }
+    expect(Object.values(await statuses())).not.toContain('withdrawn')
+    await settle()
+    expect((await post(app, `/api/all/messages/${HUB}_${MESSAGE_ID}/withdraw`, { revision: sent.body['message'].revision })).status).toBe(200)
+    const release = channel.hang()
+    expect(await statuses()).toEqual({ [`${HUB}_${MESSAGE_ID}`]: 'withdrawn' })
+    release()
+  })
+
+  it('answers an archive once the tags list and the archived summary the page reads next hold it', async () => {
+    const { laptopDb, hubDb } = macs()
+    const board = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })
+    const { app, channel } = allApp(laptopDb, hubDb)
+    const tagged = async (): Promise<string[]> => ((await (await gated(app, '/api/all/boards/tags')).json())['plans'] as Rec[]).map((entry) => entry['id'])
+    const summarised = async (): Promise<string[]> => ((await (await gated(app, '/api/all/boards/archived/summary')).json())['plans'] as Rec[]).map((entry) => entry['id'])
+    expect(await tagged()).toEqual([`${HUB}_${board}`])
+    expect(await summarised()).toEqual([])
+    await settle()
+    expect(await answer(post(app, `/api/all/boards/${HUB}_${board}/archive`, { expected_version: rowOf(hubDb, board).board.revision }))).toEqual({ status: 200, body: { ok: true } })
+    const release = channel.hang()
+    expect(await tagged()).toEqual([])
+    expect(await summarised()).toEqual([`${HUB}_${board}`])
+    release()
+  })
+
+  it('answers a resolve once the items and the history the page reads next hold it', async () => {
+    for (const action of ['resolve', 'dismiss'] as const) {
+      const { laptopDb, hubDb } = macs()
+      const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
+      const { app, channel } = allApp(laptopDb, hubDb)
+      const open = async (): Promise<boolean> => {
+        const groups = (await (await gated(app, '/api/all/items')).json())['needsYou'] as Rec[]
+        return groups.some((group) => (group['items'] as Rec[]).some((item) => item['id'] === `${HUB}_${theirs}`))
+      }
+      const done = async (): Promise<string[]> => ((await (await gated(app, '/api/all/items/history')).json())['done'] as Rec[]).map((entry) => entry['id'])
+      expect(await open(), action).toBe(true)
+      expect(await done(), action).toEqual([])
+      await settle()
+      expect((await post(app, `/api/all/items/${HUB}_${theirs}/${action}`)).status, action).toBe(200)
+      const release = channel.hang()
+      expect(await open(), action).toBe(false)
+      expect(await done(), action).toEqual([`${HUB}_${theirs}`])
+      release()
+    }
+  })
+
+  it('reads studio\'s current row after a row write it refused', async () => {
+    const { laptopDb, hubDb } = macs()
+    const board = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })
+    const { app, channel } = allApp(laptopDb, hubDb)
+    expect((await studioPlan(app, board)).rows.map((row: Rec) => row['label'])).toEqual(['Dig'])
+    await settle()
+    const versions = rowOf(hubDb, board)
+    // studio's plan moves on before the write lands
+    plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig', 'Water'] })
+    const path = `/api/all/boards/${HUB}_${board}/rows/${HUB}_${versions.row.id}/annotate`
+    const sent = { text: 'Hold', expected_revision: versions.row.revision, expected_board_version: versions.board.revision }
+    expect(await answer(post(app, path, sent))).toEqual({ status: 200, body: { ok: false, reason: 'version_mismatch' } })
+    const release = channel.hang()
+    expect((await studioPlan(app, board)).rows.map((row: Rec) => row['label'])).toEqual(['Dig', 'Water'])
+    release()
+  })
+
+  it('answers at once when the write was not sent or its answer was lost', async () => {
+    const { laptopDb, hubDb } = macs()
+    const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
+    const { app, channel } = allApp(laptopDb, hubDb, { settleMs: 60_000 })
+    await studioCard(app, theirs)()
+    await settle()
+    const release = channel.hang()
+    channel.failWrites('not_sent')
+    expect(await quick(post(app, `/api/all/items/${HUB}_${theirs}/resolve`))).toBe(502)
+    channel.failWrites('unreadable', { sent: true })
+    expect(await quick(post(app, `/api/all/items/${HUB}_${theirs}/resolve`))).toBe(502)
+    release()
+  })
+
+  it('answers a write at the bound while studio\'s read hangs, and the next read catches up', async () => {
+    const { laptopDb, hubDb } = macs()
+    const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
+    const { app, channel } = allApp(laptopDb, hubDb, { settleMs: 100 })
+    const card = studioCard(app, theirs)
+    expect((await card())?.['reply']).toBeNull()
+    await settle()
+    const release = channel.hang()
+    // the bound runs on a fake clock: on a loaded machine a real 100 ms can pass before the first check
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const posting = post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })
+      expect(await quick(posting)).toBeNull()
+      await vi.advanceTimersByTimeAsync(99)
+      expect(await quick(posting)).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await posting).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(getItem(hubDb, theirs)?.reply).toBe('Yes, dig')
+    expect((await card())?.['reply']).toBeNull()
     release()
     await settle()
     expect((await card())?.['reply']).toBe('Yes, dig')
@@ -195,10 +378,7 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     const { laptopDb, hubDb } = macs()
     const theirs = ask(hubDb, { project: 'garden', title: 'Studio asks' })
     const { app, channel } = allApp(laptopDb, hubDb)
-    const card = async (): Promise<Rec | undefined> => {
-      const items = (await (await gated(app, '/api/all/items')).json())['needsYou'][0].items as Rec[]
-      return items.find((item) => item['id'] === `${HUB}_${theirs}`)
-    }
+    const card = studioCard(app, theirs)
     expect((await card())?.['reply']).toBeNull()
     await settle()
     // a read samples the hub at once, and its answer is held
@@ -213,10 +393,11 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
     held = new Promise<void>((resolve) => { release = resolve })
     expect((await card())?.['reply']).toBeNull()
     await settle()
-    expect((await post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })).status).toBe(200)
+    const posting = post(app, `/api/all/items/${HUB}_${theirs}/reply`, { text: 'Yes, dig' })
+    await settle()
     held = null
     release()
-    await settle(16)
+    expect((await posting).status).toBe(200)
     expect((await card())?.['reply']).toBe('Yes, dig')
   })
 

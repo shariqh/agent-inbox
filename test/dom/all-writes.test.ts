@@ -5,9 +5,9 @@
 // input events. Synthetic values: studio `ab12cd34`; projects garden, kitchen, orchard.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { claimDriverSlot, closedProjects, createLaunch, getItem, holdDriverLeases, markDriverTurn, recordActivityCall, upsertActivity } from '../../src/store.js'
+import { claimDriverSlot, closedProjects, createLaunch, getBoard, getItem, holdDriverLeases, markDriverTurn, recordActivityCall, upsertActivity, upsertBoard } from '../../src/store.js'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
-import { advanceClock, answerInput, badgeCount, changedPollTick, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
+import { advanceClock, answerInput, badgeCount, buttonLabelled, changedPollTick, pollTick, row, sendButton, settle, type, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 
 useDomTest()
@@ -63,6 +63,43 @@ describe('writes in All go to the Mac that holds the record', () => {
     expect(getItem(studio, theirs)?.reply).toBe('In March.')
     expect(getItem(laptop, mine)?.reply).toBe('Tonight.')
     expect(getItem(laptop, theirs)).toBeNull()
+    expect(status()).toBe('')
+  })
+
+  it('shows a studio card answered right after the write, with no poll tick', async () => {
+    const laptop = freshDb()
+    const studio = freshDb()
+    const question = ask(studio, { project: 'orchard', title: 'Prune the pear trees?' })
+    const rows = (label: string, task: boolean) => ({
+      label, status: 'blocked' as const, next_step: `Decide on ${label}.`,
+      action_owner: task ? 'task' as const : 'decision' as const, ...(task ? {} : { options: [{ label: 'Ship it', recommended: true }, { label: 'Hold' }] }),
+    })
+    upsertBoard(studio, { project: 'orchard', stream: 'main', agent: 'planter', title: 'Harvest', rows: [rows('Pick the pears', false), rows('Wash the crates', true)] })
+    const step = (label: string) => getBoard(studio, 'orchard', 'Harvest')!.rows.find((entry) => entry.label === label)!
+    const decision = `${HUB}_${step('Pick the pears').id}`
+    const task = `${HUB}_${step('Wash the crates').id}`
+    await bootAll(laptop, studio)
+    // the page polls every 3 s: under that, no poll tick ran
+    const started = Date.now()
+
+    await answer(`${HUB}_${question}`, 'In March.')
+    expect(row(`${HUB}_${question}`)?.className).toContain('answered')
+    expect(answerInput(`${HUB}_${question}`)?.value ?? '').toBe('')
+
+    press(row(decision))
+    await settle()
+    press(row(decision)?.querySelector('.opt-pill[data-press-control="option:Hold"]'))
+    await settle()
+    expect(step('Pick the pears').annotation).toBe('Hold')
+    expect(row(decision)?.className).toContain('answered')
+
+    press(row(task))
+    await settle()
+    press(buttonLabelled('I’ve done my part', row(task)!))
+    await settle()
+    expect(step('Wash the crates').handled_at).not.toBeNull()
+    expect(row(task)?.className).toContain('answered')
+    expect(Date.now() - started).toBeLessThan(3_000)
     expect(status()).toBe('')
   })
 

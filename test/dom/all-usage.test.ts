@@ -167,11 +167,9 @@ describe('the usage panel, one block per Mac (picture C)', () => {
     const page = await boot()
     const reads = () => panelReads(page).length
     const start = reads()
-    // nothing changed: the poll runs and the panel is not read
     await pollTick()
     await pollTick()
     expect(reads()).toBe(start)
-    // studio goes offline: the rows grey and the panel is read once, with no press
     const since = iso(T0 - 5 * MIN)
     page.channel.set({ state: 'offline', since })
     await pollTick()
@@ -180,13 +178,11 @@ describe('the usage panel, one block per Mac (picture C)', () => {
     expect(block('studio').classList.contains('mac-stale')).toBe(true)
     expect(block('studio').querySelector('.chats-usage-ago')!.textContent).toBe(`last read ${macClock(since)}`)
     expect(block(null).classList.contains('mac-stale')).toBe(false)
-    // later polls with the same state read nothing, and no timer reads
     await pollTick()
     await pollTick()
     await vi.advanceTimersByTimeAsync(4 * MIN)
     await settle()
     expect(reads()).toBe(start + 1)
-    // studio is back: one more read, and the block is live again
     page.channel.set({ state: 'online', since: null })
     await pollTick()
     await settle()
@@ -199,19 +195,16 @@ describe('the usage panel, one block per Mac (picture C)', () => {
     let fails = 0
     const page = await boot({ boot: { interceptFetch: (input, _init, next) => (String(input) === '/api/all/usage' && fails > 0 ? (fails--, Promise.resolve(new Response('{}', { status: 500 }))) : next()) } })
     const start = panelReads(page).length
-    // studio goes offline and the one read of the panel fails: the block keeps its live look for now
     fails = 1
     page.channel.set({ state: 'offline', since: iso(T0 - 5 * MIN) })
     await pollTick()
     await settle()
     expect(panelReads(page)).toHaveLength(start + 1)
     expect(block('studio').classList.contains('mac-stale')).toBe(false)
-    // the next poll reads it again, with no press, and the block greys
     await pollTick()
     await settle()
     expect(panelReads(page)).toHaveLength(start + 2)
     expect(block('studio').classList.contains('mac-stale')).toBe(true)
-    // read, so later polls read nothing more
     await pollTick()
     await pollTick()
     expect(panelReads(page)).toHaveLength(start + 2)

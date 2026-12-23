@@ -13482,9 +13482,10 @@ function answerEl(it, { surface = null } = {}) {
     ctxRow.classList.add('shown')
   }
   if (contextEditorFor === it.id) ctxRow.classList.add('shown')
-  // on the way down, so a control that repaints draws it shown
-  wrap.addEventListener('click', showContextEditor, true)
-  wrap.addEventListener('focusin', () => { if (!pressHeld(pressedAt, Date.now())) showContextEditor() })
+  // on the way down, so a control that repaints draws it shown; a click that sends or sets the ask
+  // aside (an option, Send, a set-aside action) does not, and neither does focus a repaint puts back
+  wrap.addEventListener('click', (event) => { if (!event.target.closest?.('[data-press-scope]')) showContextEditor() }, true)
+  wrap.addEventListener('focusin', () => { if (!passiveFocus && !pressHeld(pressedAt, Date.now())) showContextEditor() })
   // Change answer's prefill was not typed here: pin it to the question it is shown against.
   if (itemDraftMeta[it.id]?.answer === undefined
     && (draftReplies[it.id] !== undefined || draftReplyContexts[it.id] !== undefined)) rememberDraftOwner()

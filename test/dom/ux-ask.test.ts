@@ -161,6 +161,50 @@ describe('the answer area (UX ask, point 3)', () => {
     expect(shown(contextRow(id))).toBe(false)
   })
 
+  it('keeps the context editor out when the click sends the answer, and shows it on a click in the text box', async () => {
+    db = freshDb()
+    const id = question(db)
+    const second = question(db, { title: 'Second' })
+    attachStylesheet()
+    await bootApp(db)
+    await showInbox()
+    click(row(id))
+    await settle()
+    // a press that sends: the row would grow by the editor and shrink again once the answered look drew
+    const pill = row(id)!.querySelector<HTMLElement>('.nrow-card-compose .opt-pill')!
+    click(pill.firstElementChild ?? pill)
+    expect(shown(contextRow(id))).toBe(false)
+    await settle()
+    expect(getItem(db, id)?.reply).toBe('Canary')
+    const after = row(id)?.querySelector<HTMLElement>('.nrow-card-compose > .options > .reply-context-row')
+    if (after) expect(shown(after)).toBe(false)
+    click(row(second))
+    await settle()
+    click(buttonLabelled('Send', row(second)!))
+    expect(shown(contextRow(second))).toBe(false)
+    click(answerInput(second))
+    expect(shown(contextRow(second))).toBe(true)
+  })
+
+  it('does not bring the context editor in when a repaint puts focus back into the card', async () => {
+    db = freshDb()
+    const id = question(db)
+    attachStylesheet()
+    await bootApp(db)
+    await showInbox()
+    click(row(id))
+    await settle()
+    // pressed and let go off the control: focus is on More, and no click landed
+    const more = () => row(id)!.querySelector<HTMLElement>('.nrow-card-compose .disposition-menu > summary')!
+    press(more())
+    more().focus()
+    release(more())
+    await vi.advanceTimersByTimeAsync(1500)
+    await repaint()
+    expect(document.activeElement).toBe(more())
+    expect(shown(contextRow(id))).toBe(false)
+  })
+
   it('always shows a context editor that holds text', async () => {
     db = freshDb()
     const id = question(db)

@@ -194,7 +194,7 @@ describe('Chats in Find (#586 PR 2; UX pass, slice 4, step B)', () => {
     expect([copilot.getAttribute('aria-pressed'), copilot.classList.contains('active')]).toEqual(['true', true])
     const allTools = q('[data-chats-tool="all"]')!
     expect([allTools.getAttribute('aria-pressed'), allTools.classList.contains('active')]).toEqual(['false', false])
-    expect(q('[role="group"]')?.getAttribute('aria-label')).toBe('Tool')
+    expect(allTools.closest('[role="group"]')?.getAttribute('aria-label')).toBe('Tool')
 
     // the project select is dropped on purpose: the field matches project names
     expect(line().querySelector('select')).toBeNull()

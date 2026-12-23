@@ -162,6 +162,7 @@ const allView = installAllView({
     // Home's card holds the other view's figures: All adds both Macs' tokens, This Mac counts its own
     dashUsage.reset()
     studioUsageKey = null
+    macRecordsKey = null
     void reloadAndPaint()
   },
   // the strip's state word follows each round's status read (installHubStrip, below)
@@ -178,7 +179,12 @@ function dropUsageOnStudioChange(status) {
   const changed = studioUsageKey !== null && studioUsageKey !== key
   studioUsageKey = key
   if (changed) dashUsage.reset()
+  // the usage panel follows a Mac's records going grey, live or gone, as the rows do: it reads again, once per change
+  const records = JSON.stringify(status.macs.map((mac) => [mac.id, mac.records]))
+  if (macRecordsKey !== null && macRecordsKey !== records) chatsView.macsChanged()
+  macRecordsKey = records
 }
+let macRecordsKey = null
 // #787: the Mac chip each record of one list shows, or none: a studio record always, a This Mac record beside a
 // studio record of the same key (public/mac.js macChips). Outside All no record has one.
 function chipsFor(records, keyOf) {

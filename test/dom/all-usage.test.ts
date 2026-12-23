@@ -12,7 +12,7 @@ import { COUNT_TOKENS_KEY } from '../../public/usage.js'
 import { macClock } from '../../public/mac.js'
 import { HUB, ask, freshDb } from '../all-fixtures.js'
 import type { FakeFigures } from '../all-fixtures.js'
-import { T0, advanceClock, openFindChats, pollTick, settle, useDomTest } from './harness.js'
+import { T0, advanceClock, click, openFindChats, pollTick, settle, useDomTest } from './harness.js'
 import { bootAll, press, useAllBridges } from './all-page.js'
 import type { AllPage } from './all-page.js'
 
@@ -161,6 +161,73 @@ describe('the usage panel, one block per Mac (picture C)', () => {
     // its last figures stay, and the one Refresh stays in the first block
     expect(parts(studio, '.chats-usage-claude')[0]).toBe('today 1.3M in · 19k out')
     expect(studio.querySelector('button.chats-usage-refresh')).toBeNull()
+  })
+
+  it('follows studio\'s state with one read of the usage each, and never on a timer', async () => {
+    const page = await boot()
+    const reads = () => panelReads(page).length
+    const start = reads()
+    // nothing changed: the poll runs and the panel is not read
+    await pollTick()
+    await pollTick()
+    expect(reads()).toBe(start)
+    // studio goes offline: the rows grey and the panel is read once, with no press
+    const since = iso(T0 - 5 * MIN)
+    page.channel.set({ state: 'offline', since })
+    await pollTick()
+    await settle()
+    expect(reads()).toBe(start + 1)
+    expect(block('studio').classList.contains('mac-stale')).toBe(true)
+    expect(block('studio').querySelector('.chats-usage-ago')!.textContent).toBe(`last read ${macClock(since)}`)
+    expect(block(null).classList.contains('mac-stale')).toBe(false)
+    // later polls with the same state read nothing, and no timer reads
+    await pollTick()
+    await pollTick()
+    await vi.advanceTimersByTimeAsync(4 * MIN)
+    await settle()
+    expect(reads()).toBe(start + 1)
+    // studio is back: one more read, and the block is live again
+    page.channel.set({ state: 'online', since: null })
+    await pollTick()
+    await settle()
+    expect(reads()).toBe(start + 2)
+    expect(block('studio').classList.contains('mac-stale')).toBe(false)
+    expect(block('studio').querySelector('.chats-usage-ago')!.textContent).toMatch(/^read /)
+  })
+
+  it('takes studio\'s block away, with one read, when its records leave', async () => {
+    const page = await boot()
+    page.channel.set({ state: 'offline', since: new Date().toISOString() })
+    await pollTick()
+    await settle()
+    const before = panelReads(page).length
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await settle()
+    expect(blocks().map((el) => el.getAttribute('aria-label'))).toEqual(['Usage on this Mac'])
+    expect(panelReads(page)).toHaveLength(before + 1)
+  })
+
+  it('reads the usage after a change of state seen while Find was away, once Find is shown again', async () => {
+    const page = await boot()
+    const start = panelReads(page).length
+    click(document.querySelector('.tab[data-tab="dashboard"]'))
+    await settle()
+    page.channel.set({ state: 'offline', since: iso(T0 - 5 * MIN) })
+    await pollTick()
+    await settle()
+    expect(panelReads(page)).toHaveLength(start)
+    await openFindChats()
+    await settle()
+    expect(block('studio').classList.contains('mac-stale')).toBe(true)
+  })
+
+  it('reads the usage on no state change outside All', async () => {
+    const page = await boot({ mode: 'this' })
+    const start = page.fetched.filter((read) => /\/api\/(all\/)?usage$/.test(read.url)).length
+    page.channel.set({ state: 'offline', since: iso(T0 - 5 * MIN) })
+    await pollTick()
+    await settle()
+    expect(page.fetched.filter((read) => /\/api\/(all\/)?usage$/.test(read.url))).toHaveLength(start)
   })
 
   it('says not counted when studio\'s body could not be read', async () => {

@@ -122,6 +122,8 @@ export function installChatsView({
   let usage = null
   // #787 All: each hub's part of that read (public/usage.js readUsageHubs); [] outside All
   let usageHubs = []
+  // #787 All: a Mac's records changed state (grey, back, gone) since the usage was read: the panel reads it again, once
+  let macsMoved = false
   let counted = false
   let unfinished = false
   let failures = 0
@@ -219,6 +221,8 @@ export function installChatsView({
     let failed = null
     const counting = countsNow()
     readCounts = counting
+    // this read's usage is asked for now, after any change of a Mac's state that came before
+    if (counting) macsMoved = false
     win.clearTimeout(recount)
     recount = null
     const usageRead = counting
@@ -282,6 +286,34 @@ export function installChatsView({
       }, wait)
     }
     notify({ passive })
+    readUsageAgain()
+  }
+
+  // #787 All: one read of the usage alone, for a Mac's records that changed state since the last one: the panel's blocks then
+  // grey, come back or leave in the same few seconds as the rows. Never on a timer; a change seen while Find is away or a
+  // read is in flight waits for the end of it or for Find to show again.
+  async function readUsageAgain() {
+    if (!macsMoved) return
+    if (!mac.on() || !countTokens()) {
+      macsMoved = false
+      return
+    }
+    if (!visible() || loading) return
+    macsMoved = false
+    const mine = seq
+    let panelRead = null
+    try {
+      const response = await fetch('/api/usage')
+      panelRead = response.ok ? await response.json() : null
+    } catch {
+      panelRead = null
+    }
+    const read = readUsageBody(panelRead)
+    // a read of the chats, a change of view or of what counts, since, makes this one the other's
+    if (!read || mine !== seq || !mac.on() || !countsNow()) return
+    usage = read
+    usageHubs = readUsageHubs(panelRead)
+    notify({ passive: true })
   }
 
   async function copy(key, control) {
@@ -960,6 +992,13 @@ export function installChatsView({
       askDrive()
       // an unfinished count, or chats last read without counting, are read at once whatever the 60-second rule says
       if (!loading && (shouldFetchOnOpen({ loadedAt, loading, nowMs: now() }) || wantsCount())) read({ passive: true, quiet: true })
+      readUsageAgain()
+    },
+    /** #787 All: a hub's records changed state (greyed, live again, gone): the usage panel reads again, once. */
+    macsChanged() {
+      if (!mac.on()) return
+      macsMoved = true
+      readUsageAgain()
     },
     /** #693: Find's chip changed: a read in flight that counts by the other rule is dropped, and the chats are read when they now count and did not. */
     chipChanged() {

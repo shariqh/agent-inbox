@@ -67,7 +67,9 @@ export function sendHeaders(
 export function allowNavigation(url: unknown, origin: unknown, offlineUrl: unknown): boolean
 /** Only `clipboard-sanitized-write`, only for the hub origin's top frame. */
 export function allowPermission(permission: unknown, requestingUrl: unknown, origin: unknown, isMainFrame: unknown): boolean
-/** The view has focus and its last input event is under 5 seconds old. */
+/** Whether `input` (a before-input-event Input or an input-event InputEvent) starts a press: a mouseDown, a rawKeyDown or a keyDown that is not an auto-repeat. */
+export function pressStart(input: unknown): boolean
+/** The view has focus and its last press started under 5 seconds ago. */
 export function mayOpenExternally(input: { focused: unknown; lastInputAt: unknown; now: unknown }): boolean
 /** Whether an IPC event comes from the hub view's top frame on the hub origin (`hub`) or on the offline file (`offline`). */
 export function trustedDeskSender(event: unknown, view: unknown, origin: unknown, offlineUrl: unknown): 'hub' | 'offline' | null

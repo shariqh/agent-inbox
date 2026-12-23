@@ -1374,7 +1374,7 @@ describe('electron/main.cjs wires the hub view (source)', () => {
 
   it('requires the two modules by destructuring, so the dead-module guard sees them', () => {
     expect(main).toContain("const { createRemoteConnect } = require('./remote-connect.cjs')")
-    expect(main).toContain("const { CONNECT_CHANNELS, allLandHash, createHubView, hubMenuItems, openSettings, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')")
+    expect(main).toContain("const { CONNECT_CHANNELS, allLandHash, createHubView, hubMenuItems, openSettings, pressStart, registerHubIpc, watchOnline, windowTitle, zoomMenuItems } = require('./hub-view.cjs')")
   })
 
   // #635: quitting with the hub's Inbox on top and opening the app again showed This Mac

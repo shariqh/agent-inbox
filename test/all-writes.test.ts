@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import allChannelModule from '../electron/all-channel.cjs'
 import { allRoutes } from '../src/all-routes.js'
-import { closeProject, closedProjects, createLaunch, fileLaunchAsk, getItem, listBoards, upsertActivity } from '../src/store.js'
+import { archiveBoard, closeProject, closedProjects, createLaunch, fileLaunchAsk, getItem, listBoards, upsertActivity } from '../src/store.js'
 import type { NewLaunch } from '../src/store.js'
 import { ALL_GATE, HUB, allApp, ask, fakeChannel, freshDb, gated, plan, viewerOf } from './all-fixtures.js'
 
@@ -228,6 +228,22 @@ describe('/api/all writes: each goes to the Mac that holds its record', () => {
       expect(channel.reads.slice(reads), action).toEqual(['GET /api/boards/tags'])
       release()
     }
+  })
+
+  it('answers an unarchive once the page\'s next plans read finds the plan, archived before All read it', async () => {
+    const { laptopDb, hubDb } = macs()
+    const paths = plan(hubDb, { project: 'garden', title: 'Paths', rows: ['Edge'] })
+    const beds = plan(hubDb, { project: 'garden', title: 'Beds', rows: ['Dig'] })
+    const revision = rowOf(hubDb, beds).board.revision
+    expect(archiveBoard(hubDb, beds, revision)).toBe(true)
+    const { app, channel } = allApp(laptopDb, hubDb)
+    expect((await studioPlan(app, paths))['title']).toBe('Paths')
+    expect((await gated(app, '/api/all/boards/archived/summary')).status).toBe(200)
+    await settle()
+    expect(await answer(post(app, `/api/all/boards/${HUB}_${beds}/unarchive`, { expected_version: revision + 1 }))).toEqual({ status: 200, body: { ok: true } })
+    const release = channel.hang()
+    expect((await studioPlan(app, beds))['title']).toBe('Beds')
+    release()
   })
 
   it('reads studio\'s current row after a row write it refused', async () => {

@@ -51,8 +51,8 @@ type Validate = (body: unknown) => boolean
 type HalfState = 'live' | 'stale' | 'missing'
 type Held = { tag: string; plan: unknown }
 type Request = Parameters<AllChannel['read']>[0]
-/** A list to read again after a write; with `id`, that one plan in the plans store of `route`. */
-export type SettleTarget = { route: string; validate: Validate; id?: string }
+/** A list to read again after a write; with `id`, that one plan in the plans store of `route`, and with `always` even when the store does not hold it. */
+export type SettleTarget = { route: string; validate: Validate; id?: string; always?: boolean }
 interface Entry { mac: string; query: string; body: unknown; tag: string | null }
 interface Job { key: string; request: () => Request; settle: (result: ReadResult | null) => void; done: Promise<void>; finish: () => void; resent: boolean }
 interface MacMemo {
@@ -377,10 +377,12 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
     for (const key of memo.jobs.keys()) if (!key.startsWith('fresh\n')) memo.due.add(key)
   }
 
-  // a read running at the write may have sampled the hub before it: wait for it and for the read after it
+  // a read sent before the write may have sampled the hub before it: wait for it and for the read after it;
+  // one still queued builds its request when it is sent, after the write
   async function rereadOf(memo: MacMemo, key: string): Promise<void> {
     const running = memo.jobs.get(key)
     if (!running) return
+    if (memo.queue.includes(running)) return running.done
     memo.due.add(key)
     await running.done
     await memo.jobs.get(key)?.done
@@ -389,9 +391,9 @@ export function createHubCache(opts: { channel: AllChannel; now?: () => number; 
   async function settle(mac: string, targets: SettleTarget[], waitMs: number): Promise<void> {
     if (recordsNow(mac).records !== 'live') return
     const memo = memoOf(mac)
-    const reads = targets.map(({ route, validate, id }) => {
+    const reads = targets.map(({ route, validate, id, always }) => {
       if (id !== undefined) {
-        if (!memo.plans.get(route)?.has(id)) return null
+        if (!always && !memo.plans.get(route)?.has(id)) return null
         const chunks = [...memo.jobs.keys()].filter((key) => key.startsWith(`${route}\n`) && key.slice(route.length + 1).split(',').includes(id))
         return chunks.length > 0 ? Promise.all(chunks.map((key) => rereadOf(memo, key))) : readChunk(mac, memo, route, [id], validate)
       }

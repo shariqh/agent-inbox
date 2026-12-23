@@ -73,6 +73,8 @@ const reread = (path: AllRead, id?: string): SettleTarget => ({ route: `GET ${pa
 function settles(path: string, plan: string | undefined): SettleTarget[] {
   if (path.startsWith('/api/items/')) return [reread('/api/items'), reread('/api/items/history')]
   if (path.includes('/rows/')) return [reread('/api/boards/tags'), reread('/api/boards'), reread('/api/boards/plans', plan), reread('/api/boards/archived/plans', plan)]
+  // an unarchived plan the active store never held, or holds from before the archive, is read too
+  if (path.endsWith('/unarchive')) return [reread('/api/boards/tags'), reread('/api/boards/archived/summary'), reread('/api/boards/archived'), { ...reread('/api/boards/plans', plan), always: true }]
   if (path.startsWith('/api/boards/')) return [reread('/api/boards/tags'), reread('/api/boards/archived/summary'), reread('/api/boards/archived')]
   return [reread('/api/messages')]
 }

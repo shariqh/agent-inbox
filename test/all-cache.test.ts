@@ -542,6 +542,24 @@ describe('settle after a write', () => {
     expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
   })
 
+  it('waits only for a read still queued at the write, which asks the hub after it', async () => {
+    const r = rig()
+    await hold(r, ITEMS, { n: 1 })
+    for (const route of [BOARDS, TAGS, 'GET /api/links', 'GET /api/issues', 'GET /api/messages']) void r.cache.half(HUB, route, {}, any)
+    await r.cache.half(HUB, ITEMS, {}, any)
+    await flush()
+    expect(r.reads).toHaveLength(6)
+    r.cache.dirty(HUB)
+    const settling = r.cache.settle(HUB, [{ route: ITEMS, validate: any }], WAIT)
+    for (const read of r.reads.slice(1, 6)) read.answer(r.ok({ n: 0 }))
+    await flush()
+    expect(r.reads[6]!.request.route).toBe(ITEMS)
+    r.reads[6]!.answer(r.ok({ n: 2 }))
+    await flush()
+    expect(await settled(settling)).toBe(true)
+    expect((await r.cache.half(HUB, ITEMS, {}, any)).body).toEqual({ n: 2 })
+  })
+
   it('leaves a row\'s plan at the tag the tags list names, so plans() answers it without a read', async () => {
     const r = rig()
     const a1 = { id: 'A', v: 1 }

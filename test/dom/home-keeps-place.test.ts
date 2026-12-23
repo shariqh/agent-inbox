@@ -201,7 +201,6 @@ describe('the window stays put', () => {
     // focus out of the list: jsdom has no layout for the open row's own repair to measure
     ;(document.activeElement as HTMLElement).blur()
     await changedPollTick(db)
-    // the person scrolls; an idle tick keeps the list as it is
     win.page.y = 600
     const kept = row(ids[2]!)
     await pollTick()

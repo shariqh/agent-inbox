@@ -54,6 +54,8 @@ const TOOL_FILTERS = [['all', 'All tools'], ['claude', 'Claude Code'], ['copilot
 // each time, up to RETRY_MAX_MS
 const RECOUNT_MS = 2000
 const RETRY_MAX_MS = 30_000
+// #787 All: tries at a read of the usage alone for one change of a Mac's state
+const USAGE_TRIES = 3
 
 /**
  * @param {import('./chats-view.js').ChatsViewDeps} deps
@@ -124,6 +126,8 @@ export function installChatsView({
   let usageHubs = []
   // #787 All: a Mac's records changed state (grey, back, gone) since the usage was read: the panel reads it again, once
   let macsMoved = false
+  // how many reads of the usage alone failed for that change: a failed one is tried again on the next status poll, up to three
+  let usageFailures = 0
   let counted = false
   let unfinished = false
   let failures = 0
@@ -222,7 +226,10 @@ export function installChatsView({
     const counting = countsNow()
     readCounts = counting
     // this read's usage is asked for now, after any change of a Mac's state that came before
-    if (counting) macsMoved = false
+    if (counting) {
+      macsMoved = false
+      usageFailures = 0
+    }
     win.clearTimeout(recount)
     recount = null
     const usageRead = counting
@@ -310,7 +317,13 @@ export function installChatsView({
     }
     const read = readUsageBody(panelRead)
     // a read of the chats, a change of view or of what counts, since, makes this one the other's
-    if (!read || mine !== seq || !mac.on() || !countsNow()) return
+    if (mine !== seq || !mac.on() || !countsNow()) return
+    if (!read) {
+      // the panel still shows what it showed: the next status poll asks again (retryUsage), never on a timer, three times at most
+      if (++usageFailures < USAGE_TRIES) macsMoved = true
+      return
+    }
+    usageFailures = 0
     usage = read
     usageHubs = readUsageHubs(panelRead)
     notify({ passive: true })
@@ -998,6 +1011,11 @@ export function installChatsView({
     macsChanged() {
       if (!mac.on()) return
       macsMoved = true
+      usageFailures = 0
+      readUsageAgain()
+    },
+    /** #787 All: a status poll's turn to try a failed read of the usage again; nothing to do when none failed. */
+    retryUsage() {
       readUsageAgain()
     },
     /** #693: Find's chip changed: a read in flight that counts by the other rule is dropped, and the chats are read when they now count and did not. */

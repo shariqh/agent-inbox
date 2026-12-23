@@ -179,9 +179,10 @@ function dropUsageOnStudioChange(status) {
   const changed = studioUsageKey !== null && studioUsageKey !== key
   studioUsageKey = key
   if (changed) dashUsage.reset()
-  // the usage panel follows a Mac's records going grey, live or gone, as the rows do: it reads again, once per change
+  // the usage panel follows a Mac's records going grey, live or gone, as the rows do: it reads again, once per change (a failed read at the next polls, three at most)
   const records = JSON.stringify(status.macs.map((mac) => [mac.id, mac.records]))
   if (macRecordsKey !== null && macRecordsKey !== records) chatsView.macsChanged()
+  else chatsView.retryUsage()
   macRecordsKey = records
 }
 let macRecordsKey = null

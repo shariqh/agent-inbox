@@ -3804,6 +3804,8 @@ body.hub-reconnecting #status { display: none; }
 .find {
   --find-slot: 152px;
   --find-slot-h: 32px;
+  /* the widest button a slot holds (Copy resume), where a greyed row's slot column may not be squeezed below it */
+  --find-slot-button: 112px;
   --find-line: 24px;
   --find-column: 780px;
   --find-field: 64px;
@@ -3814,7 +3816,7 @@ body.hub-reconnecting #status { display: none; }
   --find-project-mac: 184px;
   --find-age: 32px;
   /* #787 All: the age column while a greyed row is listed, wide enough for "last read 12:59 PM" at the meta size */
-  --find-age-grey: 120px;
+  --find-age-grey: 112px;
   --find-icon: 20px;
   container: find / inline-size;
   display: flex;
@@ -3907,8 +3909,17 @@ body.hub-reconnecting #status { display: none; }
   .find-extra, .find-extra[data-extra] { grid-area: extra; justify-self: start; max-width: 100%; margin-left: 0; text-align: left; }
   .find-project { grid-area: project; width: auto; max-width: var(--find-project); margin-left: 0; }
   .find-age { grid-area: age; }
-  /* a greyed row's text takes its own width on the second line (never less than the list's age column) */
-  .find-row.mac-stale .find-age { width: auto; min-width: var(--find-age); }
+  /* a greyed row's text takes its own width on the second line, never less than the list's age column and cut at 160px. Its
+     row's age column holds the whole text and its slot column keeps the room for the button, so the project gives way: it
+     cuts its name, then its chip, inside its own cell. A live row of the same list keeps the columns it always had */
+  .find-row.mac-stale .find-age { width: auto; min-width: var(--find-age); max-width: 160px; }
+  .find-row.mac-stale > .find-row-main { grid-template-columns: var(--find-icon) minmax(0, 1fr) auto minmax(min-content, auto); }
+  .find-row.mac-stale[data-find-type="chat"] > .find-row-main { grid-template-columns: var(--find-icon) minmax(var(--find-slot-button), 1fr) auto minmax(min-content, auto); }
+  .find-row.mac-stale .find-project { min-width: 0; overflow: hidden; }
+  /* the wide layout's wider age column is not used here (the second line sizes each row's own), so the list keeps its 32px */
+  #findList.find-grey { --find-age: inherit; }
+  /* a mark keeps its own width in the column a greyed row's text widens, at its right edge */
+  .find-row.mac-stale :is(.find-live, .find-new) { justify-self: end; }
   .find-row-body { padding-left: var(--sp-4); }
   /* a chat row: the title keeps the whole first line (its Live mark at the end); the slot leads the
      second line, before the project and the age */

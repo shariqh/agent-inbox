@@ -195,6 +195,46 @@ describe('the usage panel, one block per Mac (picture C)', () => {
     expect(block('studio').querySelector('.chats-usage-ago')!.textContent).toMatch(/^read /)
   })
 
+  it('tries a failed read of the usage again, on the next poll, and stops after three tries for one change', async () => {
+    let fails = 0
+    const page = await boot({ boot: { interceptFetch: (input, _init, next) => (String(input) === '/api/all/usage' && fails > 0 ? (fails--, Promise.resolve(new Response('{}', { status: 500 }))) : next()) } })
+    const start = panelReads(page).length
+    // studio goes offline and the one read of the panel fails: the block keeps its live look for now
+    fails = 1
+    page.channel.set({ state: 'offline', since: iso(T0 - 5 * MIN) })
+    await pollTick()
+    await settle()
+    expect(panelReads(page)).toHaveLength(start + 1)
+    expect(block('studio').classList.contains('mac-stale')).toBe(false)
+    // the next poll reads it again, with no press, and the block greys
+    await pollTick()
+    await settle()
+    expect(panelReads(page)).toHaveLength(start + 2)
+    expect(block('studio').classList.contains('mac-stale')).toBe(true)
+    // read, so later polls read nothing more
+    await pollTick()
+    await pollTick()
+    expect(panelReads(page)).toHaveLength(start + 2)
+  })
+
+  it('stops trying a failing read of the usage after three tries for one change', async () => {
+    let failing = false
+    const page = await boot({ boot: { interceptFetch: (input, _init, next) => (failing && String(input) === '/api/all/usage' ? Promise.resolve(new Response('{}', { status: 500 })) : next()) } })
+    const start = panelReads(page).length
+    failing = true
+    page.channel.set({ state: 'offline', since: iso(T0 - 5 * MIN) })
+    for (let round = 0; round < 6; round++) {
+      await pollTick()
+      await settle()
+    }
+    expect(panelReads(page)).toHaveLength(start + 3)
+    // a new change of state starts the count again
+    page.channel.set({ state: 'online', since: null })
+    await pollTick()
+    await settle()
+    expect(panelReads(page)).toHaveLength(start + 4)
+  })
+
   it('takes studio\'s block away, with one read, when its records leave', async () => {
     const page = await boot()
     page.channel.set({ state: 'offline', since: new Date().toISOString() })

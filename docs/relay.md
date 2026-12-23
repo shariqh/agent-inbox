@@ -137,14 +137,24 @@ The tools, checked cheaply by the relay and fully by the Inbox:
 
 | Tool | Input | Output |
 |---|---|---|
-| `ask` | `title` 1 to 120 characters; `detail` at most 240; `options`, optional, 2 to 4 of `{ label 1 to 60, detail at most 200 }`; `context` at most 4000, optional; `project`, optional, the project the question belongs to (see below) | `{ id }`; refused with `too_many` while the connection has 50 unanswered asks |
+| `ask` | `title` 1 to 120 characters; `detail` at most 240; `options`, optional, 2 to 4 of `{ label 1 to 60, detail at most 200 }`; `context` at most 4000, optional; `project`, the project, channel or workspace the session works in (see below) | `{ id }`, with a `note` when the ask named no usable project; refused with `too_many` while the connection has 50 unanswered asks |
 | `pending` | `{}` | `{ answers: [{ id, title, answer, answered_at, note?, kind?, project? }], open }`: the connection's answered, unresolved items, oldest first, at most 50 and at most what fits one frame; `title` is the title as the Inbox stored it; `answer` and `note` at most 2000 characters each; `kind` is `clarify` (the person asks to clarify the question) or `decline` (they declined it), and absent for a plain answer; `project` is the ask's project, absent when it gave none; `open` counts its unanswered items |
 | `resolve` | `id`; `outcome` at most 240, optional | `{ ok: true }`, for the connection's own items only |
 
-An ask's `project` is a short name for the project it belongs to. After NFC normalising and trimming
-it is 1 to 40 characters, starts with a letter or digit, and holds only letters, digits, spaces and
-`. _ - & + ' # ( )`; anything else (another type, a longer name, other characters) refuses the ask
-with `bad_request`, and a blank one counts as none. The item is still filed in `@relay`, and nothing
+An ask's `project` is a short name for the project, channel or workspace the session works in, the
+same for every ask from one conversation. After NFC normalising and trimming it is 1 to 40
+characters, starts with a letter or digit, and holds only letters, digits, spaces and
+`. _ - & + ' # ( )`; the Inbox refuses anything else (another type, a longer name, other characters)
+with `bad_request`, and a blank one counts as none.
+
+The relay's tool list asks for `project` with every ask, because a session that sees an optional
+field leaves it out. The relay itself never refuses an ask over it, so a label cannot cost the
+person a question: an ask with no project is passed on as it is, and one whose project the Inbox
+would refuse is passed on without it. In both cases the answer carries a fixed `note` beside the
+`id`, saying the question was posted and what to pass next time. The note never repeats the value
+sent, and an answer that already has a `note` from the Inbox is passed on unchanged.
+
+The item is still filed in `@relay`, and nothing
 about who may read, answer or close it changes: the name is kept beside it for display, search and
 the connection's own `pending`. The Inbox shows `@relay` as "Duet", and a question with a project as
 "garden · Duet", with a small chip saying "garden" on its row. A title that starts with the project's

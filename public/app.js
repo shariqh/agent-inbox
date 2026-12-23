@@ -9354,8 +9354,10 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   // their final geometry, otherwise the browser clamps a valid saved offset early.
   const restoreQueueView = () => {
     const ownerLeft = scrollOwnerId !== null && !needsYouRowEl(scrollOwnerId)
-    if (ownerLeft || (scrollOwnerId === null && openRowId === null && hadListFocus)) {
-      // reading scrollY lays the page out, so the browser's own move has happened by now
+    // with no row open at the start, the only opener in this frame is bringAskToFront, which scrolls nothing
+    if (ownerLeft || (scrollOwnerId === null && hadListFocus)) {
+      // reading scrollY lays the page out, so the browser's own move has happened by now. This keeps
+      // the scroll, not the row: rows that left above the open one move the list up by their height.
       if (Math.abs(window.scrollY - pageY) > 0.5) window.scrollTo(0, pageY)
       return
     }
@@ -13769,24 +13771,23 @@ function selectRow(id) {
   if (id) rowEls().find((el) => el.dataset.cardId === id)?.focus({ preventScroll: false })
 }
 
-// The row of `els` that takes the place of `id`, which left the list: the first that came after it
-// in `order` (rows new to the list count as after), else the nearest before it. Null when `id` was
-// not in `order`.
+// The row of `els` (in list order) that takes the place of `id`, which left the list. Its place in
+// the new list is just above the first row that followed it in `order` and is still listed, else
+// just below the nearest such row before it: the first of `els` at or after that place, else the
+// nearest before it. Null when `id` was not in `order`.
 function rowInPlaceOf(id, order, els) {
   const at = order ? order.indexOf(id) : -1
   if (at < 0) return null
-  const rank = (el) => {
-    const i = order.indexOf(el.dataset.cardId)
-    return i < 0 ? order.length : i
-  }
-  let next = null
+  const listed = new Map(rowEls().map((el, i) => [el.dataset.cardId, i]))
+  const after = order.slice(at + 1).find((other) => listed.has(other))
+  const before = order.slice(0, at).findLast((other) => listed.has(other))
+  const place = after !== undefined ? listed.get(after) : before !== undefined ? listed.get(before) + 1 : 0
   let previous = null
   for (const el of els) {
-    const r = rank(el)
-    if (r > at && (!next || r < rank(next))) next = el
-    if (r < at && (!previous || r > rank(previous))) previous = el
+    if (listed.get(el.dataset.cardId) >= place) return el
+    previous = el
   }
-  return next ?? previous
+  return previous
 }
 
 // §13 fix round 1: `renderNeedsYou` rebuilds every `.nrow` from scratch on

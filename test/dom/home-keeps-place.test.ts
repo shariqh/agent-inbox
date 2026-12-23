@@ -129,6 +129,21 @@ describe('the ask in front leaves: the next one takes its place (wide)', () => {
     expect(document.activeElement, 'focus was not in the list, so none moves').toBe(document.body)
     expect(focus).not.toHaveBeenCalled()
   })
+  it('in the Newest sort, a new ask drawn at the top is not taken for the one that followed', async () => {
+    localStorage.setItem('agent-inbox-default-sort', 'newest')
+    db = freshDb()
+    const ids = asks(db, 4)
+    await bootApp(db)
+    expect(rows().map((el) => el.dataset.cardId)).toEqual([...ids].reverse())
+    click(row(ids[0]!))
+    await settle()
+    resolveItem(db, ids[0]!)
+    const [fresh] = asks(db, 1)
+    await pollTick()
+    expect(rows()[0]!.dataset.cardId).toBe(fresh)
+    expect(openIds()).toEqual([ids[1]])
+    expect(selectedIds()).toEqual([ids[1]])
+  })
 })
 
 describe('the window stays put', () => {
@@ -229,6 +244,32 @@ describe('the window stays put', () => {
     await changedPollTick(db)
     expect(win.scrollTo).not.toHaveBeenCalled()
   })
+  it('puts the scroll back when an ask comes forward by itself while focus is on a row and none was open', async () => {
+    db = freshDb()
+    const ids = asks(db, 3)
+    const win = windowModel(1430)
+    await bootApp(db)
+    click(row(ids[2]!))
+    await settle()
+    replyItem(db, ids[0]!, 'Yes')
+    replyItem(db, ids[1]!, 'Yes')
+    await pollTick()
+    expect(openIds()).toEqual([ids[2]])
+    sendIn(ids[2]!).focus()
+    // jsdom has no layout for the open row's own repair of the frames above to measure
+    win.page.y = 1430
+    // the last waiting ask leaves: nothing comes forward, and focus goes to the row in its place
+    resolveItem(db, ids[2]!)
+    await pollTick()
+    expect(openIds()).toEqual([])
+    expect(document.activeElement).toBe(row(ids[1]!))
+    expect(win.page.y).toBe(1430)
+    // the agent's next ask arrives and comes forward in a frame that removed the focused row
+    const [next] = asks(db, 1)
+    await pollTick()
+    expect(openIds()).toEqual([next])
+    expect(win.page.y).toBe(1430)
+  })
 })
 
 describe('narrow: the open row leaves', () => {
@@ -260,6 +301,20 @@ describe('narrow: the open row leaves', () => {
     resolveItem(db, ids[3]!)
     await pollTick()
     expect(selectedIds()).toEqual([ids[2]])
+  })
+  it('in the Newest sort, selects the row before it, not a new ask drawn at the top', async () => {
+    setViewport('narrow')
+    localStorage.setItem('agent-inbox-default-sort', 'newest')
+    db = freshDb()
+    const ids = asks(db, 4)
+    await bootApp(db)
+    click(row(ids[0]!))
+    await settle()
+    resolveItem(db, ids[0]!)
+    const [fresh] = asks(db, 1)
+    await pollTick()
+    expect(rows()[0]!.dataset.cardId).toBe(fresh)
+    expect(selectedIds()).toEqual([ids[1]])
   })
 })
 

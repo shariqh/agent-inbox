@@ -613,6 +613,7 @@ interface AllRigOptions {
   stored?: unknown
   connection?: unknown
   base?: string | null
+  activity?: (url: string, init: unknown) => Response | Promise<Response>
 }
 
 /** A handler with the All window and the hub view both wired, every dependency a spy that names itself in `seen`. */
@@ -659,7 +660,7 @@ function allRig(options: AllRigOptions = {}) {
       seen.push('hubFetch')
       return async (url: unknown, init: unknown) => {
         fetches.push([String(url), init])
-        return json(state.rows)
+        return options.activity ? options.activity(String(url), init) : json(state.rows)
       }
     },
     hubBase: (id: string) => {
@@ -795,6 +796,29 @@ describe('createDeskOpen: from the All window', () => {
     expect(await minute.fromAll()).toEqual({ ok: true })
     expect(await minute.fromHub()).toEqual({ ok: true })
     expect(await minute.fromAll()).toEqual({ ok: false, reason: 'busy' })
+  })
+
+  it('never has two opens in flight across the hub view and All, past the rate limits', async () => {
+    type Opener = (r: ReturnType<typeof allRig>) => Promise<unknown>
+    const hub: Opener = (r) => { r.state.hubInput = true; return r.desk.open(HUB_EVENT, [{ session: 'studio-garden-1' }]) }
+    const all: Opener = (r) => { r.state.press = true; return r.desk.openFromAll(ALL_EVENT, [{ session: MERGED }]) }
+    const pairs: Array<[string, Opener, Opener]> = [['hub view, then All', hub, all], ['All, then hub view', all, hub], ['All, then All', all, all]]
+    for (const [label, first, second] of pairs) {
+      // the first fetch waits until released; any later one answers at once, so a second open let through ends
+      const held: { release: (() => void) | null } = { release: null }
+      const r = allRig({
+        activity: () => (held.release === null
+          ? new Promise<Response>((resolve) => { held.release = () => resolve(json([{ session: 'studio-garden-1', machine: 'studio', desk: 'garden-2' }])) })
+          : json([{ session: 'studio-garden-1', machine: 'studio', desk: 'garden-2' }])),
+      })
+      const opening = first(r)
+      await vi.waitFor(() => expect(r.fetches, label).toHaveLength(1))
+      r.state.clock += 60_000
+      expect(await second(r), label).toEqual({ ok: false, reason: 'busy' })
+      held.release!()
+      expect(await opening, label).toEqual({ ok: true })
+      expect(r.runs, label).toHaveLength(1)
+    }
   })
 
   it('reads studio’s activity at the click, never a copy', async () => {

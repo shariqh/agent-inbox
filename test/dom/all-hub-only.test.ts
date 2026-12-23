@@ -206,7 +206,7 @@ describe('Archive all, Chats and tokens in All', () => {
     const usage = { timeline: { startMs: Date.now() - DAY, bucketMs: 5 * 60_000, projects: {}, total: { in: 0, out: 0 }, chats: 0, counting: true, uncounted: 0 } }
     await bootAll(laptop, studio, {
       boot: {
-        interceptFetch: async (input, _init, next) => String(input).startsWith('/api/usage')
+        interceptFetch: async (input, _init, next) => String(input).startsWith('/api/all/usage')
           ? new Response(JSON.stringify(usage), { headers: { 'content-type': 'application/json' } })
           : next(),
       },

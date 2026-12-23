@@ -8,6 +8,10 @@
 export const COUNT_TOKENS_KEY = 'agent-inbox-count-tokens'
 export const COUNT_TOKENS_LABEL = 'Count tokens in chats'
 export const PANEL_TITLE = 'Usage on this Mac'
+/** #787 All: a block's title, for This Mac (null) or the Mac named `label`. */
+export function panelTitle(label) {
+  return label === null ? PANEL_TITLE : `Usage on ${label}`
+}
 export const COUNTING_TEXT = 'calculating…'
 export const UNCOUNTED_TEXT = 'not counted'
 // #693 release 2: Copilot writes a chat's tokens only when it ends (each resume leg's end)
@@ -118,6 +122,28 @@ export function readUsageBody(body) {
     opencode: readWindows(body.opencode),
     models: agents.map((a) => ({ name: a.name, runs: a.runs, tokens: a.tokens })),
   }
+}
+
+const HUB_ID = /^[0-9a-f]{8}$/
+const HUB_WHY = new Set(['update', 'not_counted'])
+
+/**
+ * #787 All: the hubs of GET /api/all/usage's panel answer, one entry per Mac but this one: its id, whether its figures are
+ * `live` or `stale` (greyed), why it has none (`update`: below 3.9.0, `not_counted`: its body could not be read), and its body
+ * as the panel reads one. An entry that is not one is left out; a reply with none (outside All) gives [].
+ */
+export function readUsageHubs(body) {
+  const hubs = body && typeof body === 'object' ? body.hubs : null
+  if (!Array.isArray(hubs)) return []
+  const out = []
+  for (const hub of hubs) {
+    if (!hub || typeof hub !== 'object' || Array.isArray(hub)) continue
+    if (typeof hub.mac !== 'string' || !HUB_ID.test(hub.mac) || (hub.state !== 'live' && hub.state !== 'stale')) continue
+    if (hub.why !== null && !HUB_WHY.has(hub.why)) continue
+    const usage = hub.why === null ? readUsageBody(hub.body) : null
+    out.push({ mac: hub.mac, state: hub.state, why: hub.why ?? (usage ? null : 'not_counted'), usage })
+  }
+  return out
 }
 
 const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`

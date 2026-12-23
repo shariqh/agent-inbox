@@ -42,10 +42,12 @@ export interface ChatsViewDeps {
   mac?: {
     on(): boolean
     label(mac: string): string | null
-    grey(chat: Chat): { reason: string } | null
+    grey(record: { mac?: string }): { reason: string; lastRead?: string | null } | null
     present(mac: string): boolean
     hubs(): string[]
   }
+  /** #787 All: the hub Macs' status entries: their id, label and clock offset, for each usage block's read time */
+  macs?: () => Array<{ id: string; label: string; clockOffsetMs: number | null }>
 }
 
 export interface ChatsView {

@@ -9,7 +9,7 @@ import { allRoutes } from '../src/all-routes.js'
 import type { ActResult, AllChannel, AllMac, AllStatus, ReadResult } from '../src/all-channel.js'
 import { insertItem, listBoards, openDb, upsertActivity, upsertBoard } from '../src/store.js'
 import type { ChatEntry, ChatIndex } from '../src/chat-index.js'
-import type { ChatUsageCounter, UsageTimeline, UsageTimelineProject } from '../src/chat-usage.js'
+import type { ChatUsageCounter, ClaudeUsageSummary, ToolSummaries, UsageTimeline, UsageTimelineProject } from '../src/chat-usage.js'
 import type { ToolTimeline } from '../src/copilot-usage.js'
 import { createViewer } from '../src/viewer.js'
 import type { ViewerOpts } from '../src/viewer.js'
@@ -40,7 +40,8 @@ export function fakeChatIndex(chats: ChatEntry[], opts: { claudeDays?: number; t
 
 /** One tool's figures on any grid: each list is padded with zeros (or cut) to the buckets the window has. */
 type FakePart = { projects?: Record<string, { in: number[]; out: number[]; uncounted?: number }>; chats?: number; counting?: boolean; uncounted?: number }
-export type FakeFigures = FakePart & { copilot?: FakePart; opencode?: FakePart }
+/** `summary` and `tools` are the usage panel's day windows (GET /api/usage with no range), which the timeline does not carry. */
+export type FakeFigures = FakePart & { copilot?: FakePart; opencode?: FakePart; summary?: ClaudeUsageSummary; tools?: ToolSummaries }
 
 /**
  * A token counter that answers fixed figures on the grid `timeline(start, end, bucketMs)` is asked for, reading no
@@ -66,7 +67,8 @@ export function fakeUsage(figures: FakeFigures = {}, opts: { ignoresEnd?: boolea
     asks,
     pass: async () => ({ files: 0, filesRead: 0, bytesRead: 0, ms: 0, longestSliceMs: 0, longestSliceCpuMs: 0, done: true }),
     chat: () => null,
-    summary: () => ({ today: empty, week: empty, chats: 0, counting: false, uncounted: 0, readAt: null }),
+    summary: () => figures.summary ?? { today: empty, week: empty, chats: 0, counting: false, uncounted: 0, readAt: null },
+    ...(figures.tools ? { tools: () => figures.tools! } : {}),
     work: () => ({ passes: 0, filesRead: 0, bytesRead: 0 }),
     counts: () => { throw new Error('not used') },
     async timeline(startMs, endMs, bucketMs): Promise<UsageTimeline> {

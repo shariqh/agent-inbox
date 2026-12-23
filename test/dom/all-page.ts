@@ -9,8 +9,8 @@ import type { ChatEntry } from '../../src/chat-index.js'
 import { allRoutes } from '../../src/all-routes.js'
 import type { ChatUsageCounter } from '../../src/chat-usage.js'
 import type { ViewerOpts } from '../../src/viewer.js'
-import { ALL_GATE, HUB, fakeChannel, fakeChatIndex, viewerOf } from '../all-fixtures.js'
-import type { FakeChannel } from '../all-fixtures.js'
+import { ALL_GATE, HUB, fakeChannel, fakeChatIndex, fakeUsage, viewerOf } from '../all-fixtures.js'
+import type { FakeChannel, FakeFigures } from '../all-fixtures.js'
 import { bootApp } from './harness.js'
 import type { BootOptions, ViewerBridge } from './harness.js'
 
@@ -87,10 +87,22 @@ export async function bootAll(
     laptopChats?: ChatEntry[]; studioChats?: ChatEntry[]
     /** More options for studio's viewer (over `studioChats`'s index). */
     studioViewer?: Partial<ViewerOpts>
+    /** The token figures each Mac's viewer counts, through a stand-in counter that reads no transcript (test/all-fixtures.ts `fakeUsage`). */
+    laptopUsage?: FakeFigures; studioUsage?: FakeFigures
+    /** What the channel stand-in's status says of studio: its `version` and its `clock_offset_ms`. */
+    studioVersion?: string; clockOffsetMs?: number | null
   } = {},
 ): Promise<AllPage> {
-  const studioOpts: Partial<ViewerOpts> = { ...(opts.studioChats ? { chatIndex: fakeChatIndex(opts.studioChats), chatUsage: noCounts() } : {}), ...opts.studioViewer }
-  const channel = fakeChannel(viewerOf(studio, studioOpts), opts.mac)
+  const studioOpts: Partial<ViewerOpts> = {
+    ...(opts.studioChats ? { chatIndex: fakeChatIndex(opts.studioChats), chatUsage: noCounts() } : {}),
+    ...(opts.studioUsage ? { chatUsage: fakeUsage(opts.studioUsage) } : {}),
+    ...opts.studioViewer,
+  }
+  const channel = fakeChannel(viewerOf(studio, studioOpts), {
+    ...(opts.studioVersion !== undefined ? { version: opts.studioVersion } : {}),
+    ...(opts.clockOffsetMs !== undefined ? { clock_offset_ms: opts.clockOffsetMs } : {}),
+    ...opts.mac,
+  })
   const connect = connectBridge(opts.mode ?? 'all', opts.hub)
   const fetched: AllPage['fetched'] = []
   const win = window as unknown as Record<string, unknown>
@@ -101,7 +113,9 @@ export async function bootAll(
   const given = opts.boot ?? {}
   const bridge = await bootApp(laptop, {
     ...given,
-    ...(opts.laptopChats ? { viewer: { chatIndex: fakeChatIndex(opts.laptopChats), chatUsage: noCounts(), ...given.viewer } } : {}),
+    ...(opts.laptopChats || opts.laptopUsage
+      ? { viewer: { ...(opts.laptopChats ? { chatIndex: fakeChatIndex(opts.laptopChats), chatUsage: noCounts() } : {}), ...(opts.laptopUsage ? { chatUsage: fakeUsage(opts.laptopUsage) } : {}), ...given.viewer } }
+      : {}),
     extend: (app) => {
       allRoutes(app, { channel, gate: ALL_GATE, local: (path, init) => app.request(path, init) })
       given.extend?.(app)

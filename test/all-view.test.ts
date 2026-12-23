@@ -70,8 +70,8 @@ describe('the page in All (public/all-view.js)', () => {
     expect(allView.url('/api/version')).toBe('/api/version')
     expect(allView.url('/api/launches')).toBe('/api/launches')
     expect(allView.url('/api/launches/l1/interrupt')).toBe('/api/launches/l1/interrupt')
-    expect(allView.url('/api/usage?range=24h')).toBe('/api/usage?range=24h')
-    expect(ALL_READS).toHaveLength(15)
+    expect(allView.url('/api/usage?range=24h')).toBe('/api/all/usage?range=24h')
+    expect(ALL_READS).toHaveLength(16)
     b.change({ available: true, hub: { id: HUB, label: 'studio' }, mode: 'this' })
     await flush()
     expect(allView.on()).toBe(false)
@@ -150,6 +150,17 @@ describe('the page in All (public/all-view.js)', () => {
     expect(new Headers(calls[0]!.init!.headers).get('x-agent-inbox-shared')).toBe(GATE)
     expect(allView.on()).toBe(false)
     expect(changes()).toBe(1)
+  })
+
+  it('keeps the clock offset of each Mac, or null when the status has none', async () => {
+    const entry = (extra: Record<string, unknown>) => ({ ...status('online', 'live').macs[0], ...extra })
+    let body = { available: true, reason: null, macs: [entry({ clock_offset_ms: -120_000 }), entry({ id: 'ffffffff', clock_offset_ms: 'late' }), entry({ id: 'eeeeeeee', clock_offset_ms: null })] }
+    const { allView } = install(ALL, { answer: () => new Response(JSON.stringify(body), { status: 200 }) })
+    await allView.ready()
+    const read = await allView.readStatus()
+    expect(read!.macs.map((mac) => [mac.id, mac.clockOffsetMs])).toEqual([[HUB, -120_000], ['ffffffff', null], ['eeeeeeee', null]])
+    body = { available: true, reason: null, macs: [entry({ clock_offset_ms: undefined })] }
+    expect((await allView.readStatus())!.macs[0]!.clockOffsetMs).toBeNull()
   })
 
   it('countable leaves out an offline Mac\'s records and keeps a checking Mac\'s', async () => {

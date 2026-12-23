@@ -6,6 +6,8 @@ export interface AllViewMac {
   records: 'live' | 'stale' | 'gone'
   since: string | null
   version: string | null
+  /** The Mac's clock less this one's, in milliseconds, or null while not known. */
+  clockOffsetMs?: number | null
 }
 
 export interface AllViewStatus {
@@ -14,7 +16,7 @@ export interface AllViewStatus {
   macs: AllViewMac[]
 }
 
-/** The merged reads (release 1's 14 and release 2's chats), by their This Mac path. */
+/** The merged reads (release 1's 14 and release 2's chats and usage), by their This Mac path. */
 export const ALL_READS: readonly string[]
 /** The release-1 write routes, `:param` patterns. */
 export const ALL_WRITES: readonly string[]

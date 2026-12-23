@@ -2365,8 +2365,13 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .chats-tokens-split[hidden] { display: none; }
 /* #693: the usage panel at the top of Find's Chats list: a head (title, when it was read, Refresh), then one line
    per source with its label in a fixed column; or, with counting off, the line that says so */
-.chats-usage { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); font-size: var(--fs-meta); }
-.chats-usage[hidden], .chats-usage > [hidden] { display: none; }
+/* #787 All: the panel is one block per Mac, each a card of its own (This Mac's first); the host only stacks them */
+.chats-usage { display: flex; flex-direction: column; gap: var(--sp-2); }
+.chats-usage-block { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); font-size: var(--fs-meta); }
+.chats-usage[hidden], .chats-usage-block > [hidden] { display: none; }
+/* a block with no Refresh keeps its room (visibility, not hidden) so its read time lines up with the first block's */
+.chats-usage-spacer { visibility: hidden; }
+.chats-usage-note { margin: 0; color: var(--app-muted); }
 .chats-usage-head { display: flex; align-items: baseline; gap: var(--sp-2); }
 .chats-usage-title { margin: 0; font-size: var(--fs-meta); font-weight: 650; }
 .chats-usage-ago { margin-left: auto; color: var(--app-muted); }

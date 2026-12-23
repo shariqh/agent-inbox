@@ -41,7 +41,7 @@ import {
 import { isThis, macOf } from '/mac.js'
 import { githubRef } from './links.js'
 import {
-  chatTokensView, OFF_LINK, OFF_TEXT, PANEL_TITLE, panelView, PLAN_LIMITS_TEXT, readUsageBody,
+  chatTokensView, OFF_LINK, OFF_TEXT, panelTitle, panelView, PLAN_LIMITS_TEXT, readUsageBody, readUsageHubs, UNCOUNTED_TEXT,
 } from './usage.js'
 import { textLinkHtml } from './source.js'
 import { writeClipboard } from './structured-copy.js'
@@ -64,6 +64,8 @@ export function installChatsView({
   // #787 All: whether it is on, a Mac's label, the greying of a chat of a Mac that cannot be reached (null when none),
   // whether a Mac's records are still shown, and the hub Macs shown now
   mac = { on: () => false, label: () => null, grey: () => null, present: () => true, hubs: () => [] },
+  // #787 All: the hub Macs' status entries (id, label, clock offset), for the read time of each Mac's usage block
+  macs = () => [],
 }) {
   const win = doc.defaultView
   // window-local and never persisted, like Show archived: they survive leaving Find and reads
@@ -118,6 +120,8 @@ export function installChatsView({
   // #693: the usage panel's last read (kept when a later read fails), whether the last read counted and left a
   // count unfinished, the failed counting reads in a row, and the timer that reads again
   let usage = null
+  // #787 All: each hub's part of that read (public/usage.js readUsageHubs); [] outside All
+  let usageHubs = []
   let counted = false
   let unfinished = false
   let failures = 0
@@ -218,7 +222,8 @@ export function installChatsView({
     win.clearTimeout(recount)
     recount = null
     const usageRead = counting
-      ? Promise.resolve().then(() => fetch('/api/usage')).then((r) => (r.ok ? r.json() : null)).then(readUsageBody, () => null)
+      ? Promise.resolve().then(() => fetch('/api/usage')).then((r) => (r.ok ? r.json() : null))
+        .then((json) => { const read = readUsageBody(json); return read && { usage: read, hubs: readUsageHubs(json) } }, () => null)
       : Promise.resolve(null)
     try {
       const response = await fetch(chatsUrl(showAll, counting))
@@ -230,7 +235,8 @@ export function installChatsView({
     } catch {
       failed = { status: null }
     }
-    const panel = await usageRead
+    const panelRead = await usageRead
+    const panel = panelRead?.usage ?? null
     if (mine !== seq) return
     // the view changed while this was read: it is the other view's list
     if (sentOn !== mac.on()) {
@@ -239,8 +245,13 @@ export function installChatsView({
     }
     loading = false
     counted = counting
-    if (!counting) usage = null
-    else if (panel) usage = panel
+    if (!counting) {
+      usage = null
+      usageHubs = []
+    } else if (panel) {
+      usage = panel
+      usageHubs = panelRead.hubs
+    }
     if (next) {
       const there = new Set(next.chats.map((chat) => `${chat.tool}:${chat.id}`))
       const before = [...(body?.chats ?? []), ...departed.values()]
@@ -260,7 +271,8 @@ export function installChatsView({
     }
     // a counting read that failed is tried again later and later; one that left a count unfinished, soon
     const ok = !failed && (!counting || panel !== null)
-    unfinished = counting && Boolean(usage?.claude.counting || usage?.copilot?.counting || usage?.opencode?.counting || body?.chats.some((chat) => chat.usage?.state === 'counting'))
+    const stillCounting = (read) => Boolean(read?.claude.counting || read?.copilot?.counting || read?.opencode?.counting)
+    unfinished = counting && Boolean(stillCounting(usage) || (mac.on() && usageHubs.some((hub) => hub.state === 'live' && stillCounting(hub.usage))) || body?.chats.some((chat) => chat.usage?.state === 'counting'))
     failures = ok ? 0 : failures + 1
     const wait = !counting ? null : !ok ? Math.min(RECOUNT_MS * 2 ** (failures - 1), RETRY_MAX_MS) : unfinished ? RECOUNT_MS : null
     if (wait !== null) {
@@ -739,17 +751,31 @@ export function installChatsView({
     return { root, tools, allInput, allLabel: all.querySelector('.chats-all-label'), refresh, truncated, errorBox, errorText, state, panel }
   }
 
-  // #693: the usage panel at the top of the Chats line: its head (title, when it was read, Refresh), Claude Code's
-  // day windows and plan-limits line, and the model servers' runs; or, with counting off, the line that says so
-  function buildPanel() {
-    const root = make('section', 'chats-usage')
-    root.setAttribute('aria-label', PANEL_TITLE)
+  // #693: the usage panel at the top of the Chats line: one block per Mac (#787 All), each with its head (title, when it was
+  // read, and Refresh in the first block alone), Claude Code's day windows and plan-limits line, and the model servers' runs;
+  // or, with counting off, the line that says so. This Mac's block is first and always there; a hub's block follows it.
+  function buildBlock({ first }) {
+    const root = make('div', 'chats-usage-block')
+    root.setAttribute('role', 'group')
     const head = make('div', 'chats-usage-head')
+    // a hub's block is titled when it is painted, with its Mac's label
+    const title = make('h3', 'chats-usage-title', first ? panelTitle(null) : '')
+    if (first) root.setAttribute('aria-label', panelTitle(null))
     const ago = make('span', 'chats-usage-ago')
-    const refresh = button('header-toggle chats-usage-refresh', 'Refresh', () => {
-      if (!loading) read()
-    })
-    head.append(make('h3', 'chats-usage-title', PANEL_TITLE), ago, refresh)
+    let refresh = null
+    if (first) {
+      refresh = button('header-toggle chats-usage-refresh', 'Refresh', () => {
+        if (!loading) read()
+      })
+    } else {
+      // no control, but its room: this block's read time lines up with the first block's
+      refresh = make('span', 'header-toggle chats-usage-spacer', 'Refresh')
+      refresh.setAttribute('aria-hidden', 'true')
+    }
+    head.append(title, ago, refresh)
+    // the one line a hub's block holds when it has no figures: update to add them, or not counted
+    const note = make('p', 'chats-usage-note')
+    note.hidden = true
     const claudeRow = make('div', 'chats-usage-row chats-usage-claude')
     const claudeValues = make('span', 'chats-usage-values')
     claudeRow.append(make('span', 'chats-usage-label', 'Claude Code'), claudeValues)
@@ -768,8 +794,15 @@ export function installChatsView({
     modelsRow.append(modelsLabel, modelsValues)
     const off = make('p', 'chats-usage-off')
     off.append(`${OFF_TEXT} · `, button('chats-usage-settings', OFF_LINK, () => openSettings()))
-    root.append(head, claudeRow, plan, copilotRow, opencodeRow, modelsRow, off)
-    return { root, head, ago, refresh, claudeRow, claudeValues, plan, copilotRow, copilotValues, opencodeRow, opencodeValues, modelsRow, modelsValues, off }
+    root.append(head, note, claudeRow, plan, copilotRow, opencodeRow, modelsRow, ...(first ? [off] : []))
+    return { root, head, title, ago, refresh, note, claudeRow, claudeValues, plan, copilotRow, copilotValues, opencodeRow, opencodeValues, modelsRow, modelsValues, off: first ? off : null }
+  }
+
+  function buildPanel() {
+    const root = make('section', 'chats-usage')
+    const first = buildBlock({ first: true })
+    root.append(first.root)
+    return { root, first, hubs: new Map() }
   }
 
   const fillValues = (el, parts) => {
@@ -779,24 +812,66 @@ export function installChatsView({
     el.replaceChildren(...parts.map((part) => make('span', 'chats-usage-part', part)))
   }
 
+  // the rows both kinds of block draw from a panel view
+  function paintRows(block, view) {
+    setHidden(block.modelsRow, !view?.models)
+    setHidden(block.copilotRow, !view?.copilot)
+    setHidden(block.opencodeRow, !view?.opencode)
+    if (!view) return
+    fillValues(block.claudeValues, view.claude)
+    if (view.models) fillValues(block.modelsValues, view.models)
+    if (view.copilot) fillValues(block.copilotValues, view.copilot)
+    if (view.opencode) fillValues(block.opencodeValues, view.opencode)
+  }
+
+  // #787 All: one hub's block. Its read time is on its own clock, corrected by the offset the status route gives; greyed, it
+  // says when it was last read instead; below 3.9.0 or unread it holds one line in place of its figures.
+  function paintHubBlock(block, hub, nowMs) {
+    const label = mac.label(hub.mac)
+    const title = panelTitle(label)
+    setText(block.title, title)
+    setAttr(block.root, 'aria-label', title)
+    const grey = hub.state === 'stale' ? mac.grey({ mac: hub.mac }) : null
+    if (block.root.classList.contains('mac-stale') !== (hub.state === 'stale')) block.root.classList.toggle('mac-stale', hub.state === 'stale')
+    const offset = macs().find((entry) => entry.id === hub.mac)?.clockOffsetMs ?? 0
+    const view = hub.usage ? panelView(hub.usage, nowMs + offset) : null
+    const words = hub.why === 'update' ? `${label}: update to add its figures` : hub.why === 'not_counted' ? UNCOUNTED_TEXT : ''
+    setText(block.note, words)
+    setHidden(block.note, words === '')
+    for (const el of [block.claudeRow, block.plan]) setHidden(el, !view)
+    setText(block.ago, hub.state === 'stale' ? grey?.lastRead ?? '' : view?.readAgo ?? '')
+    paintRows(block, view)
+  }
+
   function paintPanel(panel, nowMs) {
     const on = countTokens()
     // before the first read with counting on, and after a read that found no panel, there is nothing to show yet
     const view = on && counted ? panelView(usage, nowMs) : null
+    const block = panel.first
     setHidden(panel.root, on && !view)
-    setHidden(panel.off, on)
-    for (const el of [panel.head, panel.claudeRow, panel.plan]) setHidden(el, !view)
-    setHidden(panel.modelsRow, !view?.models)
-    setHidden(panel.copilotRow, !view?.copilot)
-    setHidden(panel.opencodeRow, !view?.opencode)
+    setHidden(block.off, on)
+    for (const el of [block.head, block.claudeRow, block.plan]) setHidden(el, !view)
+    // the other Macs' blocks, in the order the answer gave them: only while All is on and the Mac is still shown
+    const hubs = on && counted && view && mac.on() ? usageHubs.filter((hub) => mac.label(hub.mac) !== null && mac.present(hub.mac)) : []
+    for (const [id, hubBlock] of panel.hubs) {
+      if (hubs.some((hub) => hub.mac === id)) continue
+      hubBlock.root.remove()
+      panel.hubs.delete(id)
+    }
+    hubs.forEach((hub, index) => {
+      let hubBlock = panel.hubs.get(hub.mac)
+      if (!hubBlock) {
+        hubBlock = buildBlock({ first: false })
+        panel.hubs.set(hub.mac, hubBlock)
+      }
+      paintHubBlock(hubBlock, hub, nowMs)
+      if (panel.root.children[index + 1] !== hubBlock.root) panel.root.insertBefore(hubBlock.root, panel.root.children[index + 1] ?? null)
+    })
+    paintRows(block, view)
     if (!view) return
-    setText(panel.ago, view.readAgo)
-    setText(panel.refresh, loading ? 'Refreshing…' : 'Refresh')
-    setAttr(panel.refresh, 'aria-disabled', loading ? 'true' : null)
-    fillValues(panel.claudeValues, view.claude)
-    if (view.models) fillValues(panel.modelsValues, view.models)
-    if (view.copilot) fillValues(panel.copilotValues, view.copilot)
-    if (view.opencode) fillValues(panel.opencodeValues, view.opencode)
+    setText(block.ago, view.readAgo)
+    setText(block.refresh, loading ? 'Refreshing…' : 'Refresh')
+    setAttr(block.refresh, 'aria-disabled', loading ? 'true' : null)
   }
 
   const errorWords = () => {

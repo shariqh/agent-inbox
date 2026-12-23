@@ -231,7 +231,8 @@ const readPlans = createPlansReader(readSnapshot)
 let dashboardRangeMs = 24 * 60 * 60 * 1000
 // #693: Home's card reads /api/usage?range= for its tokens, once per range (public/dash-usage.js says when)
 const dashUsage = createDashUsage({
-  fetch: (url, init) => fetch(url, init),
+  // through All while it is chosen: the merged reply adds both Macs' tokens, or says why it cannot
+  fetch: (url, init) => allFetch(url, init),
   now: Date.now,
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id),
@@ -1053,6 +1054,7 @@ const chatsView = installChatsView({
     present: (mac) => allView.present(mac),
     hubs: () => (allView.status()?.macs ?? []).filter((entry) => allView.present(entry.id)).map((entry) => entry.id),
   },
+  macs: () => allView.status()?.macs ?? [],
   // a note for an action pressed on a collapsed row opens it, after the person's own press
   // The row is open the next time it is listed; it is kept in place only when it is drawn now, so
   // an answer that lands after the person moved to another chip or filter never brings it in.

@@ -335,6 +335,9 @@ describe('unseenItems', () => {
 
 describe('confirmSeeded', () => {
   let server: Server | null = null
+  // one set for the whole describe, so each stand-in gets a port no earlier test used: fetch keeps
+  // idle sockets to a port it has asked, and one to a closed stand-in fails the next request there
+  const taken = new Set<number>()
   afterEach(async () => {
     if (server) await new Promise((done) => server!.close(done))
     server = null
@@ -343,10 +346,11 @@ describe('confirmSeeded', () => {
   /** A small viewer stand-in on 127.0.0.1 at a port from pickPort; it records the paths asked for. */
   async function viewerAnswering(status: number, body: unknown): Promise<{ port: number; asked: string[] }> {
     const asked: string[] = []
-    const port = await pickPort(portIsFree, new Set())
+    const port = await pickPort(portIsFree, taken)
     server = createServer((req, res) => {
       asked.push(`${req.method} ${req.url}`)
-      res.writeHead(status, { 'content-type': 'application/json' })
+      // no socket outlives an answer, so none can be reused after the stand-in closes
+      res.writeHead(status, { 'content-type': 'application/json', connection: 'close' })
       res.end(JSON.stringify(body))
     })
     await new Promise<void>((done) => server!.listen(port, '127.0.0.1', done))

@@ -16,6 +16,7 @@
 // usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>]
 //        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>] --theme t --size WxH
 //        (attach mode runs exactly one combination, as the app's store is seeded once)
+//        proof.mjs surfaces [--write]: the tests that pin each surface, as Markdown (--write: design/one-at-a-time/tests-by-surface.md)
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -34,6 +35,7 @@ import {
   installRecorder, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
+import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
 import { HUB, deskBridge, newSecret, remoteSetting, startHeaderProxy } from './views.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -661,8 +663,24 @@ async function runProof(o, log) {
   return report
 }
 
+/** The `surfaces` command: prints the list of tests per surface, or with `--write` writes it into the design folder. */
+export function surfacesCommand(argv, print = (text) => process.stdout.write(text)) {
+  const { positionals, values } = parseArgs({ args: argv, strict: true, allowPositionals: true, options: { write: { type: 'boolean' } } })
+  if (positionals.length !== 1 || positionals[0] !== 'surfaces') throw new Error('usage: proof.mjs surfaces [--write]')
+  const markdown = surfacesMarkdown(REPO)
+  if (values.write) {
+    mkdirSync(dirname(OUTPUT_FILE), { recursive: true })
+    writeFileSync(OUTPUT_FILE, markdown)
+    print(`wrote ${OUTPUT_FILE}\n`)
+  } else print(markdown)
+}
+
 export async function main(argv) {
   try {
+    if (argv[0] === 'surfaces') {
+      surfacesCommand(argv)
+      return
+    }
     const options = parseRunArgs(argv)
     const report = await runProof(options, (line) => process.stdout.write(`${line}\n`))
     if (!report.ok) process.exitCode = 1

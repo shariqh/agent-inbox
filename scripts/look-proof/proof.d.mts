@@ -65,6 +65,8 @@ export function emptyMeasure(o: {
   unmeasuredMarks?: number
 }): string[]
 export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[] }): Report
+/** `surfaces [--write]`: prints the Markdown of the tests that pin each surface, or writes it to design/one-at-a-time/tests-by-surface.md. */
+export function surfacesCommand(argv: string[], print?: (text: string) => void): void
 export function main(argv: string[]): Promise<void>
 /** The recorder's poll count, or -1 unless the document ran the start-up source stamped with `marker`. */
 export function pollsIn(win: object, marker: string): number

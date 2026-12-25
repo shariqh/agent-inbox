@@ -1,0 +1,75 @@
+[
+  {
+    "surface": "Look",
+    "releases": ["1"],
+    "selectors": [],
+    "helpers": [],
+    "tests": ["look-", "theme.", "colors.", "plans-bars.", "electron-theme.", "remote-offline.", "dashboard-tokens.", "dead-exports."]
+  },
+  {
+    "surface": "Shell",
+    "releases": ["2"],
+    "selectors": [".tab[data-tab=", "#tabs", "#sessionsIndicator", ".brand-copy", "#pauseHint"],
+    "helpers": ["tabCount", "showInbox"]
+  },
+  {
+    "surface": "Home's asks",
+    "releases": ["6"],
+    "selectors": ["#needsYouList", ".nrow", ".nrow-card", "data-card-id", ".nrow-title", ".nrow-dismiss"],
+    "helpers": ["rows", "row", "rowTitles", "collapseRow"]
+  },
+  {
+    "surface": "An ask's answer",
+    "releases": ["6"],
+    "selectors": [".opt-pill", ".opt-detail", ".compare-toggle", ".reply-input", ".reply-row", "data-press-control", ".write-error"],
+    "helpers": ["answerInput", "sendButton"]
+  },
+  {
+    "surface": "Plans",
+    "releases": ["7"],
+    "selectors": ["#boards", ".board-row", ".row-panel", "#plans-view-toggle", "#missionbox"],
+    "helpers": []
+  },
+  {
+    "surface": "Agents and sessions",
+    "releases": ["5"],
+    "selectors": [".sc-doing", ".dash-ribbon", ".dash-focus-close", ".agents-result"],
+    "helpers": []
+  },
+  {
+    "surface": "Agent cards",
+    "releases": ["8"],
+    "selectors": ["#cards", "data-tab=\"cards\""],
+    "helpers": []
+  },
+  {
+    "surface": "Settings and the guide sheet",
+    "releases": ["3"],
+    "selectors": ["#gear", "#setup", "settings-group-", ".settings-nav", ".settings-row", "theme-preference", "#guideSheet", ".guide-close"],
+    "helpers": []
+  },
+  {
+    "surface": "Search and Find",
+    "releases": ["4", "8"],
+    "selectors": ["#search", "#searchResults", "#find", "#findQuery", "data-tab=\"find\"", ".find-row", "data-find-chip"],
+    "helpers": ["searchFor", "findFor", "findRowFor", "openOnFind", "openFindChats"]
+  },
+  {
+    "surface": "Dialogs",
+    "releases": ["4", "6b"],
+    "selectors": [".launch-dialog", "#lightbox", "#relaybox"],
+    "helpers": []
+  },
+  {
+    "surface": "Views",
+    "releases": ["1", "2", "6"],
+    "selectors": ["#hubStrip", ".hub-strip", "#hubReconnecting", "data-guest", ".mac-chip", ".hub-strip-all"],
+    "helpers": []
+  },
+  {
+    "surface": "Keys",
+    "releases": ["2", "9"],
+    "selectors": ["#keyboardbox", "data-go-prefix", "keys-shown", ".key-hints-layer"],
+    "helpers": []
+  }
+]

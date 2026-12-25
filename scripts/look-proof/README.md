@@ -122,6 +122,26 @@ lists. No check is loosened for them and the case has no exception.
 - **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
   there through the three polls, in every combination.
 
+## Which tests pin a surface
+
+A release that changes one surface of the app reads that surface's tests first. `surfaces.json`
+names each surface with its releases, its selectors, the `test/dom` harness helpers its tests call,
+and any tests named by file-name prefix. The list made from it is
+[`design/one-at-a-time/tests-by-surface.md`](../../design/one-at-a-time/tests-by-surface.md):
+
+```sh
+node scripts/look-proof/proof.mjs surfaces            # print the Markdown
+node scripts/look-proof/proof.mjs surfaces --write    # write design/one-at-a-time/tests-by-surface.md
+```
+
+A test file counts for a surface when it contains a selector followed by a character that cannot
+continue a name (so `#search` does not match `#searchResults`; a selector ending in `-`, such as
+`settings-group-`, is a prefix), when a `test/dom` file that imports `./harness` calls one of its
+helpers as `name(`, or when its base name starts with one of the surface's named tests. That is
+wider than a plain `grep -rlF` of the selectors. After adding a selector or helper, write the list
+again and commit it with the change; `test/look-proof-surfaces.test.ts` checks that every selector
+is found in `public/` and every helper in `test/dom/harness.ts`, so a typo fails.
+
 ## What it keeps where
 
 - **The run folder.** One folder under `$TMPDIR` named `look-proof-` and six random

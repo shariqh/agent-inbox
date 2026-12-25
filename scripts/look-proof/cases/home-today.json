@@ -12,7 +12,7 @@
   ],
   "steps": [
     { "do": "picture", "name": "home" },
-    { "do": "count", "selector": "#needsYouList .nrow", "equals": 3 },
+    { "do": "count", "selector": "#needsYouList .nrow.nrow-item", "equals": 3 },
     { "do": "measure", "scope": "main", "checks": ["overlap", "clip", "contrast"] },
     {
       "do": "still",

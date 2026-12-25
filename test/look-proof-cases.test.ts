@@ -226,4 +226,10 @@ describe('home-today.json', () => {
       'home-today-this-mac-light-1000x700',
     ])
   })
+
+  it('counts the asks by their item class, so the board row (nrow-row) is not counted', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
+    const count = steps.find((step) => step.do === 'count')
+    expect(count).toEqual({ do: 'count', selector: '#needsYouList .nrow.nrow-item', equals: 3 })
+  })
 })

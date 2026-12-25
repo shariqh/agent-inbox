@@ -495,6 +495,15 @@ async function devtoolsJson(port, path) {
 async function runProof(o, log) {
   const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
   if (combos.length === 0) throw new Error('no combination to run')
+  // a combination's id names its folder and its pictures, so two with one id would overwrite each other
+  const ids = new Set()
+  for (const { id } of combos) {
+    if (ids.has(id)) {
+      throw new Error(`two combinations have the id ${id}, so they would share one folder and overwrite each other's pictures: `
+        + 'give each case its own name, and each --case, --view, --theme and --size once')
+    }
+    ids.add(id)
+  }
   const attach = o.mode === 'attach'
   // the app's store is seeded once, so a second combination would meet the first one's asks
   if (attach && combos.length !== 1) {

@@ -196,7 +196,9 @@ Motion is forced to calm in every combination. A case that needs the full motion
 
 A case is a JSON file in `cases/`. Each one runs once for every view, theme and size (twelve
 combinations for `home-today`), each on a fresh store and a fresh browser origin. A combination's id is
-`<case>-<view>-<theme>-<width>x<height>`, such as `home-today-this-mac-dark-1440x900`.
+`<case>-<view>-<theme>-<width>x<height>`, such as `home-today-this-mac-dark-1440x900`. It names the
+combination's folder and its pictures, so the tool refuses two combinations with one id (the same
+`--case` given twice, or two cases with one `name`) before it makes any folder or starts anything.
 [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.

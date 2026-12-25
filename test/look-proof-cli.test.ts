@@ -2,7 +2,7 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -91,6 +91,28 @@ describe('the run command refuses bad arguments', () => {
     expect(result.stderr).toBe('look-proof: attach mode needs a case that seeds at least one ask (a flag op), and no-ask seeds none: '
       + 'without one it cannot confirm the viewer reads --db\n')
     expect(readdirSync(tmp)).toEqual([])
+  })
+
+  it('refuses two combinations with one id, naming it, before it makes any folder', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const out = join(root, 'out')
+    const env = { PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }
+    const home = join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json')
+    const twin = join(root, 'twin.json')
+    writeFileSync(twin, readFileSync(home, 'utf8'))
+    const repeated = (id: string) => `look-proof: two combinations have the id ${id}, so they would share one folder and overwrite `
+      + "each other's pictures: give each case its own name, and each --case, --view, --theme and --size once\n"
+
+    // the same --case twice, and two files whose cases share one name
+    for (const args of [['--case', home, '--case', home], ['--case', home, '--case', twin]]) {
+      const result = await runIn(env, 'run', '--out', out, ...args)
+      expect(result.status).toBe(1)
+      expect(result.stderr).toBe(repeated('home-today-this-mac-dark-1440x900'))
+      expect(readdirSync(tmp)).toEqual([])
+      expect(existsSync(out)).toBe(false)
+    }
   })
 
   it('refuses an --out and a $TMPDIR inside .agent-inbox before it makes any folder', async () => {

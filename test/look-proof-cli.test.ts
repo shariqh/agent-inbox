@@ -2,24 +2,29 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it } from 'vitest'
-import { parseRunArgs, pickViewerPage, pollsIn, reportOf, startSource, type ComboResult } from '../scripts/look-proof/proof.mjs'
+import { afterEach, describe, expect, it } from 'vitest'
+import { emptyMeasure, parseRunArgs, pickViewerPage, pollsIn, reportOf, startSource, type ComboResult } from '../scripts/look-proof/proof.mjs'
+import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
 const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
 // outside the repository; nothing is written there, as every run below stops at its arguments
 const OUT = '/tmp/look-proof-cli-out'
 
+afterEach(removeScratchDirs)
+
 // asynchronous, as launch-locale-probe.test.ts runs its command
-function run(...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
+function runIn(env: NodeJS.ProcessEnv | undefined, ...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 30_000 }, (error, stdout, stderr) => {
+    execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 30_000, env }, (error, stdout, stderr) => {
       done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
     })
   })
 }
+const run = (...args: string[]) => runIn(undefined, ...args)
 
 describe('the run command refuses bad arguments', () => {
   it.each([
@@ -45,6 +50,36 @@ describe('the run command refuses bad arguments', () => {
     expect(() => parseRunArgs(['run', '--out', REPO])).toThrow('--out must be outside the repository')
     expect(() => parseRunArgs(['run', '--out', join(REPO, '..', basename(REPO), 'docs', '..', 'x')]))
       .toThrow('--out must be outside the repository')
+  })
+
+  it('refuses attach mode with more than one combination before it starts anything', async () => {
+    const result = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: attach mode runs one combination on one fresh store, not 4: '
+      + 'pick one --theme and one --size (and one case and view), and start the app on a new database for each run\n')
+    const two = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--theme', 'dark')
+    expect(two.stderr).toMatch(/^look-proof: attach mode runs one combination on one fresh store, not 2: /)
+  })
+
+  it('refuses an --out and a $TMPDIR inside .agent-inbox before it makes any folder', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const home = join(root, 'home')
+    const inside = join(home, '.agent-inbox')
+    mkdirSync(join(root, 'tmp'), { recursive: true })
+    mkdirSync(inside, { recursive: true })
+    const env = { PATH: process.env.PATH ?? '', HOME: home, TMPDIR: join(root, 'tmp') }
+
+    const out = await runIn(env, 'run', '--out', join(inside, 'out'))
+    expect(out.status).toBe(1)
+    expect(out.stderr).toMatch(/^look-proof: --out .*\/out lies inside .*\.agent-inbox\n$/)
+    expect(readdirSync(inside)).toEqual([])
+    expect(readdirSync(join(root, 'tmp'))).toEqual([])
+
+    const tmp = await runIn({ ...env, TMPDIR: inside }, 'run', '--out', join(root, 'out'))
+    expect(tmp.status).toBe(1)
+    expect(tmp.stderr).toMatch(/^look-proof: the temporary folder .* lies inside .*\.agent-inbox\n$/)
+    expect(readdirSync(inside)).toEqual([])
+    expect(existsSync(join(root, 'out'))).toBe(false)
   })
 
   it('refuses an unknown option and a missing command', async () => {
@@ -202,5 +237,32 @@ describe('the start-up marker', () => {
     const other = documentAt('http://127.0.0.1:4402', 2)
     runInNewContext(source, other)
     expect(pollsIn(other, marker)).toBe(-1)
+  })
+})
+
+describe('emptyMeasure', () => {
+  const base = { scope: 'main', checks: ['overlap', 'clip', 'contrast'], scoped: 1, texts: 20, unmeasuredTexts: 0, controls: 5 }
+
+  it('passes a step that measured something for every check', () => {
+    expect(emptyMeasure(base)).toEqual([])
+    expect(emptyMeasure({ ...base, unmeasuredTexts: 19 })).toEqual([])
+    expect(emptyMeasure({ ...base, checks: ['clip'], texts: 0, controls: 0 })).toEqual([])
+  })
+
+  it('fails a scope that matches nothing, with that one sentence', () => {
+    expect(emptyMeasure({ ...base, scope: 'mian', scoped: 0, texts: 0, controls: 0 })).toEqual(['nothing matches mian'])
+  })
+
+  it('fails a contrast check that measured no text, found or not', () => {
+    expect(emptyMeasure({ ...base, texts: 0 })).toEqual(['no text under main could be measured for contrast (0 found, 0 unmeasured)'])
+    expect(emptyMeasure({ ...base, texts: 3, unmeasuredTexts: 3 }))
+      .toEqual(['no text under main could be measured for contrast (3 found, 3 unmeasured)'])
+    expect(emptyMeasure({ ...base, checks: ['overlap'], texts: 0 })).toEqual([])
+  })
+
+  it('fails declared marks that were all unmeasured, and an overlap check with no control', () => {
+    expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 2 })).toEqual(['no mark could be measured for contrast (2 found, 2 unmeasured)'])
+    expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 1 })).toEqual([])
+    expect(emptyMeasure({ ...base, controls: 0 })).toEqual(['no control under main to check for overlap'])
   })
 })

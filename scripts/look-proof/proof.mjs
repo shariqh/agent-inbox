@@ -11,7 +11,8 @@
 // report never go inside the repository. It imports nothing from src/.
 //
 // usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>]
-//        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>]...
+//        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>] --theme t --size WxH
+//        (attach mode runs exactly one combination, as the app's store is seeded once)
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -22,8 +23,8 @@ import { parseArgs } from 'node:util'
 import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
-  UnsafeRunError, assertSafe, checkAttach, checkRun, childEnv, forbiddenRoots, macPaths, makeRun, pickPort, portIsFree,
-  resolvedPath, startChrome, startViewer,
+  UnsafeRunError, assertSafe, checkAttach, checkOutside, checkRun, childEnv, forbiddenRoots, macPaths, makeRun, pickPort,
+  portIsFree, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
   USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
@@ -37,7 +38,7 @@ const DEFAULT_CASE = join(HERE, 'cases', 'home-today.json')
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
 const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>], '
-  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>]...'
+  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>]'
 
 // the page polls with setInterval(load, 3000) (public/app.js)
 const POLL_MS = 3_000
@@ -154,6 +155,22 @@ export async function pressStep(page, selector) {
 }
 
 const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
+
+/**
+ * The problems of a measure step that measured nothing, so a mistyped scope or a surface the tool cannot read
+ * never passes: a scope that matches no element, a contrast check that measured no text (or no mark, when the
+ * case declares marks), an overlap check with no control. Clipping is not here: no clipped candidate is the pass.
+ */
+export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks }) {
+  if (scoped === 0) return [`nothing matches ${scope}`]
+  const problems = []
+  if (checks.includes('contrast')) {
+    if (texts - unmeasuredTexts <= 0) problems.push(`no text under ${scope} could be measured for contrast (${texts} found, ${unmeasuredTexts} unmeasured)`)
+    if (marks !== undefined && marks - unmeasuredMarks <= 0) problems.push(`no mark could be measured for contrast (${marks} found, ${unmeasuredMarks} unmeasured)`)
+  }
+  if (checks.includes('overlap') && controls === 0) problems.push(`no control under ${scope} to check for overlap`)
+  return problems
+}
 
 /** The report: each combination with its steps, the unmeasured samples lifted out with their combination id. */
 export function reportOf(results, { commit, runRoot, pids }) {
@@ -279,6 +296,7 @@ const STEPS = {
     const { page, combo } = ctx
     const scope = fill(step.scope, ctx.refs)
     const exceptions = combo.case.exceptions ?? {}
+    const scoped = await page.evaluate(countOf, scope)
     const texts = await page.evaluate(collectTexts, scope, exceptions.contrast ?? [])
     const controls = await page.evaluate(collectControls, scope, exceptions.overlap ?? [])
     const clips = await page.evaluate(collectClips, scope, exceptions.clip ?? [])
@@ -286,10 +304,12 @@ const STEPS = {
     const failures = {}
     const unmeasured = []
     const counts = { texts: texts.length, controls: controls.length, clips: clips.length }
+    const empty = { scope, checks: step.checks, scoped, texts: texts.length, unmeasuredTexts: 0, controls: controls.length }
     if (step.checks.includes('contrast')) {
       const text = contrastFailures(texts)
       failures.contrast = text.failures
       unmeasured.push(...text.unmeasured)
+      empty.unmeasuredTexts = text.unmeasured.length
       for (const f of text.failures) problems.push(`contrast ${f.ratio} to 1 for "${f.text}" at ${f.path}`)
       if (combo.case.marks?.length) {
         const samples = await page.evaluate(collectMarks, combo.case.marks)
@@ -297,9 +317,12 @@ const STEPS = {
         counts.marks = samples.length
         failures.marks = marks.failures
         unmeasured.push(...marks.unmeasured)
+        empty.marks = samples.length
+        empty.unmeasuredMarks = marks.unmeasured.length
         for (const f of marks.failures) problems.push(`mark contrast ${f.ratio} to 1 at ${f.path}`)
       }
     }
+    problems.unshift(...emptyMeasure(empty))
     if (step.checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
       for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
@@ -393,9 +416,16 @@ async function runProof(o, log) {
   const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
   if (combos.length === 0) throw new Error('no combination to run')
   const attach = o.mode === 'attach'
+  // the app's store is seeded once, so a second combination would meet the first one's asks
+  if (attach && combos.length !== 1) {
+    throw new Error(`attach mode runs one combination on one fresh store, not ${combos.length}: `
+      + 'pick one --theme and one --size (and one case and view), and start the app on a new database for each run')
+  }
   const forbidden = forbiddenRoots()
   if (attach) assertSafe(checkAttach({ db: o.db, viewerPort: o.viewerPort, devtoolsPort: o.attach, forbidden }))
-  const runRoot = makeRun()
+  // refused before any folder or process is made
+  assertSafe(checkOutside(o.out, forbidden, '--out'))
+  const runRoot = makeRun(forbidden)
   const taken = new Set()
   const pids = []
   const ownerToken = randomBytes(16).toString('hex')
@@ -428,7 +458,7 @@ async function runProof(o, log) {
     let devtoolsPort = o.attach
     if (!attach) {
       devtoolsPort = await pickPort(portIsFree, taken)
-      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot })
+      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden })
       pids.push(chrome.pid)
       track(() => chrome.stop())
     }
@@ -508,8 +538,9 @@ async function runProof(o, log) {
         if (failed.length > 0) result.error = [result.error, ...failed].filter(Boolean).join('; ')
         if (seeder) pids.push(...seeder.pids)
       }
-      const [line] = reportOf([result], { commit: '', runRoot, pids: [] }).combos
-      log(`${combo.id}: ${line.ok ? 'passed' : `failed: ${result.error ?? firstProblem(line.steps)}`}`)
+      const one = reportOf([result], { commit: '', runRoot, pids: [] })
+      const [line] = one.combos
+      log(`${combo.id}: ${line.ok ? 'passed' : `failed: ${result.error ?? firstProblem(line.steps)}`} (${one.unmeasured.length} unmeasured)`)
     }
     if (previous !== null) {
       if (attach) previous.detach()

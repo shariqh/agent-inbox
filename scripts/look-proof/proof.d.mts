@@ -46,6 +46,19 @@ export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean
 export function parseRunArgs(argv: string[]): RunOptions
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
+/** The problems of a measure step that measured nothing; [] when it measured something for every check it asked. */
+export function emptyMeasure(o: {
+  scope: string
+  checks: string[]
+  /** How many elements the scope matches. */
+  scoped: number
+  texts: number
+  unmeasuredTexts: number
+  controls: number
+  /** Only when the case declares marks. */
+  marks?: number
+  unmeasuredMarks?: number
+}): string[]
 export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[] }): Report
 export function main(argv: string[]): Promise<void>
 /** The recorder's poll count, or -1 unless the document ran the start-up source stamped with `marker`. */

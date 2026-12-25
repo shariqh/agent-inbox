@@ -31,7 +31,7 @@ const secretSha256 = (secret) => createHash('sha256').update(secret, 'ascii').di
 function portProblem(port, what, taken) {
   const problem = checkPort(port)
   if (problem) return `${what}: ${problem}`
-  if (taken && !taken.has(port)) return `${what}: port ${port} was not picked by this run`
+  if (!taken?.has(port)) return `${what}: port ${port} was not picked by this run`
   return null
 }
 
@@ -86,10 +86,11 @@ export function proxiedHeaders(incoming, who) {
 
 /**
  * The stand-in for Tailscale Serve: listens on 127.0.0.1:<listenPort> and passes each request, its target as
- * sent, to 127.0.0.1:<targetPort> with proxiedHeaders. The gate and everything behind it are the app's own.
+ * sent, to 127.0.0.1:<targetPort> with proxiedHeaders. Both ports must pass checkPort and be ones this run picked
+ * (`taken`), as remoteSetting's are. The gate and everything behind it are the app's own.
  */
-export async function startHeaderProxy({ listenPort, targetPort, who }) {
-  const problems = [portProblem(listenPort, 'the proxy'), portProblem(targetPort, 'the remote entry')].filter(Boolean)
+export async function startHeaderProxy({ listenPort, targetPort, who, taken }) {
+  const problems = [portProblem(listenPort, 'the proxy', taken), portProblem(targetPort, 'the remote entry', taken)].filter(Boolean)
   if (listenPort === targetPort) problems.push(`the proxy and the remote entry cannot share port ${listenPort}`)
   if (problems.length > 0) throw new UnsafeRunError(problems.join('; '))
   // its own connections, so close() leaves none open to the entry

@@ -29,8 +29,13 @@ export function remoteSetting(o: {
 
 export function proxiedHeaders(incoming: Record<string, string | string[] | undefined>, who: Who): Record<string, string | string[] | undefined>
 
-/** Rejects with UnsafeRunError for a port checkPort refuses, before anything listens. */
-export function startHeaderProxy(o: { listenPort: number; targetPort: number; who: Who }): Promise<{ port: number; close(): Promise<void> }>
+/** Rejects with UnsafeRunError for a port checkPort refuses or this run did not pick (`taken`), before anything listens. */
+export function startHeaderProxy(o: {
+  listenPort: number
+  targetPort: number
+  who: Who
+  taken: ReadonlySet<number>
+}): Promise<{ port: number; close(): Promise<void> }>
 
 /** Start-up source that defines `window.agentInboxDesk` as the hub view's bridge for studio. */
 export function deskBridge(version: string): string

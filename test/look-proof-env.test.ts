@@ -27,6 +27,7 @@ import {
   makeRun,
   pickPort,
   recordPid,
+  releasePorts,
   resolvedPath,
   startChrome,
   stopRecorded,
@@ -358,6 +359,47 @@ describe('pickPort', () => {
     expect(taken.has(4402)).toBe(true)
     await expect(pickPort(async () => false, new Set())).rejects.toThrow('no free port in 4400-4499')
     await expect(pickPort(async () => false, new Set())).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+
+  it('pickPort takes a port the run has not used before one it freed, and a freed one when no other is left', async () => {
+    const used = new Set([4400, 4401])
+    const taken = new Set<number>()
+    expect(await pickPort(async () => true, taken, used)).toBe(4402)
+    expect(used.has(4402) && taken.has(4402)).toBe(true)
+    // every port but the freed 4400 and 4401 is held by another program
+    expect(await pickPort(async (p) => p < 4402, taken, used)).toBe(4400)
+  })
+})
+
+describe('releasePorts', () => {
+  it('frees each port that is closed again, and keeps one that is still open', async () => {
+    const taken = new Set([4400, 4401, 4402, 4410])
+    const open = await releasePorts([4400, 4401, 4402], taken, async (p) => p !== 4401)
+    expect(open).toEqual([4401])
+    expect([...taken].sort()).toEqual([4401, 4410])
+  })
+
+  it('a run of four cases in every view no longer runs out of ports', async () => {
+    // Chrome's port, then per combination a viewer, and for studio its remote entry and proxy; 48 combinations
+    const taken = new Set<number>()
+    const used = new Set<number>()
+    const listening = new Set<number>()
+    const free = async (p: number) => !listening.has(p)
+    const listen = async () => {
+      const port = await pickPort(free, taken, used)
+      listening.add(port)
+      return port
+    }
+    await listen()
+    for (let combo = 0; combo < 48; combo++) {
+      const ports = [await listen()]
+      if (combo % 3 !== 0) ports.push(await listen(), await listen())
+      // the combination's processes stop, and their ports close
+      for (const port of ports) listening.delete(port)
+      expect(await releasePorts(ports, taken, free)).toEqual([])
+    }
+    expect(taken.size).toBe(1)
+    expect(used.size).toBe(100)
   })
 })
 

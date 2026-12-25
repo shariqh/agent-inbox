@@ -45,7 +45,10 @@ export function checkAttach(o: { db: string; viewerPort: number; devtoolsPort: n
 export function assertSafe(problems: string[]): void
 export function checkOutside(path: string, forbidden: string[], what: string): string[]
 
-export function pickPort(isFree: (port: number) => Promise<boolean>, taken: Set<number>): Promise<number>
+/** With `used`, a port the run has not used yet comes first, then one it freed; the port goes into `taken` and `used`. */
+export function pickPort(isFree: (port: number) => Promise<boolean>, taken: Set<number>, used?: Set<number>): Promise<number>
+/** Takes each port that `isFree` shows closed off `taken`; returns those still open, which stay taken. */
+export function releasePorts(ports: readonly number[], taken: Set<number>, isFree: (port: number) => Promise<boolean>): Promise<number[]>
 export function portIsFree(port: number): Promise<boolean>
 
 /** The executable and its arguments joined by single spaces, as `ps -o command=` shows a child spawned without a shell. */

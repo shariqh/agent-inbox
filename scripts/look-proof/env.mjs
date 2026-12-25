@@ -236,16 +236,36 @@ export function assertSafe(problems) {
   if (problems.length > 0) throw new UnsafeRunError(problems.join('; '))
 }
 
-/** The lowest port in the range that checkPort allows and nothing listens on; added to `taken`. */
-export async function pickPort(isFree, taken) {
-  for (let port = PORT_RANGE.from; port <= PORT_RANGE.to; port++) {
-    if (checkPort(port, taken) !== null) continue
-    if (await isFree(port)) {
-      taken.add(port)
-      return port
+/**
+ * The lowest port in the range that checkPort allows and nothing listens on; added to `taken`. With `used`, a
+ * port the run has not used yet comes first (so each combination gets a fresh browser origin while the range
+ * lasts), then one it freed; the port is added to `used` too.
+ */
+export async function pickPort(isFree, taken, used) {
+  for (const fresh of used ? [true, false] : [false]) {
+    for (let port = PORT_RANGE.from; port <= PORT_RANGE.to; port++) {
+      if (checkPort(port, taken) !== null || (fresh && used.has(port))) continue
+      if (await isFree(port)) {
+        taken.add(port)
+        used?.add(port)
+        return port
+      }
     }
   }
   throw new UnsafeRunError(`no free port in ${PORT_RANGE.from}-${PORT_RANGE.to}`)
+}
+
+/**
+ * Takes each of `ports` off `taken` once `isFree` shows nothing listens on it, for a combination whose processes
+ * have stopped; returns the ones still open, which stay taken.
+ */
+export async function releasePorts(ports, taken, isFree) {
+  const open = []
+  for (const port of ports) {
+    if (await isFree(port)) taken.delete(port)
+    else open.push(port)
+  }
+  return open
 }
 
 /** Binds 127.0.0.1:<port> and closes it again: true when the bind worked. */

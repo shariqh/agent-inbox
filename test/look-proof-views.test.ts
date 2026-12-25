@@ -91,9 +91,22 @@ describe('startHeaderProxy', () => {
   const who = { login: HUB.login, secret: 'S'.repeat(43) }
 
   it('startHeaderProxy refuses 4392 and 4500', async () => {
-    await expect(startHeaderProxy({ listenPort: 4392, targetPort: 4401, who })).rejects.toThrow(UnsafeRunError)
-    await expect(startHeaderProxy({ listenPort: 4401, targetPort: 4500, who })).rejects.toThrow(UnsafeRunError)
-    await expect(startHeaderProxy({ listenPort: 4401, targetPort: 4319, who })).rejects.toThrow('port 4319 is forbidden')
+    const taken = new Set([4392, 4401, 4500, 4319])
+    await expect(startHeaderProxy({ listenPort: 4392, targetPort: 4401, who, taken })).rejects.toThrow(UnsafeRunError)
+    await expect(startHeaderProxy({ listenPort: 4401, targetPort: 4500, who, taken })).rejects.toThrow(UnsafeRunError)
+    await expect(startHeaderProxy({ listenPort: 4401, targetPort: 4319, who, taken })).rejects.toThrow('port 4319 is forbidden')
+  })
+
+  it('startHeaderProxy refuses a port this run did not pick, before anything listens', async () => {
+    const taken = new Set<number>()
+    const listenPort = await pickPort(portIsFree, taken)
+    const targetPort = await pickPort(portIsFree, taken)
+    taken.delete(listenPort)
+    await expect(startHeaderProxy({ listenPort, targetPort, who, taken })).rejects.toThrow(`the proxy: port ${listenPort} was not picked by this run`)
+    expect(await portIsFree(listenPort)).toBe(true)
+    taken.add(listenPort)
+    taken.delete(targetPort)
+    await expect(startHeaderProxy({ listenPort, targetPort, who, taken })).rejects.toThrow(`the remote entry: port ${targetPort} was not picked by this run`)
   })
 
   it('forwards the request target, method and body as sent, with the hub\'s headers', async () => {
@@ -112,7 +125,7 @@ describe('startHeaderProxy', () => {
     await new Promise<void>((done) => target.listen(targetPort, '127.0.0.1', done))
     closers.push(() => new Promise((done) => target.close(() => done())))
     const listenPort = await pickPort(portIsFree, taken)
-    const proxy = await startHeaderProxy({ listenPort, targetPort, who })
+    const proxy = await startHeaderProxy({ listenPort, targetPort, who, taken })
     closers.push(() => proxy.close())
     expect(proxy.port).toBe(listenPort)
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // scripts/look-proof/proof.mjs: the proof tool's command. `run` expands each case into its combinations
 // (view, theme, size) and runs each one in its own folder of the run folder (a fresh store, HOME, mesh folder
-// and runtime root), on a fresh viewer port (so a fresh browser origin with empty storage) and a fresh tab of
-// one headless Chrome: it seeds through real MCP calls, opens the page with the theme set and motion calm,
+// and runtime root), on a viewer port the run has not used yet while the range lasts (so a fresh browser origin
+// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the page with the theme set and motion calm,
 // then runs the case's steps with real input and writes <out>/report.json and
 // <out>/<combination id>-<picture name>.png. In the this-mac view the page is the viewer's own (Mac `laptop`);
 // in other-mac and guest it is studio's, served through its real remote entry behind a stand-in for Tailscale
@@ -28,7 +28,7 @@ import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
   UnsafeRunError, assertSafe, checkAttach, checkOutside, checkPort, checkRun, childEnv, forbiddenRoots, makeRun, pickPort,
-  portIsFree, resolvedPath, startChrome, startViewer,
+  portIsFree, releasePorts, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
   USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
@@ -514,7 +514,9 @@ async function runProof(o, log) {
   // refused before any folder or process is made
   assertSafe(checkOutside(o.out, forbidden, '--out'))
   const runRoot = makeRun(forbidden)
+  // the ports open now, and every port the run has used: a combination's ports leave `taken` once they are closed
   const taken = new Set()
+  const used = new Set()
   const pids = []
   const ownerToken = randomBytes(16).toString('hex')
   mkdirSync(o.out, { recursive: true })
@@ -545,7 +547,7 @@ async function runProof(o, log) {
   try {
     let devtoolsPort = o.attach
     if (!attach) {
-      devtoolsPort = await pickPort(portIsFree, taken)
+      devtoolsPort = await pickPort(portIsFree, taken, used)
       const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot, forbidden })
       pids.push(chrome.pid)
       track(() => chrome.stop())
@@ -561,6 +563,13 @@ async function runProof(o, log) {
       let proxyStop = null
       let seederStop = null
       let seeder = null
+      // the ports this combination picked, freed once its processes have stopped
+      const ports = []
+      const pick = async () => {
+        const port = await pickPort(portIsFree, taken, used)
+        ports.push(port)
+        return port
+      }
       try {
         let viewerPort
         let env
@@ -573,7 +582,7 @@ async function runProof(o, log) {
           guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
         } else {
           const mac = combo.view === 'this-mac' ? 'laptop' : 'studio'
-          viewerPort = await pickPort(portIsFree, taken)
+          viewerPort = await pick()
           // the combination's own folder holds its store, HOME, mesh folder and runtime root, so each starts empty
           env = childEnv({ runRoot, combo: combo.id, mac, port: viewerPort, ownerToken })
           guard = () => checkRun(env, { runRoot, forbidden })
@@ -581,8 +590,8 @@ async function runProof(o, log) {
           let who = null
           let remotePort = null
           if (mac === 'studio') {
-            remotePort = await pickPort(portIsFree, taken)
-            proxyPort = await pickPort(portIsFree, taken)
+            remotePort = await pick()
+            proxyPort = await pick()
             const ownerSecret = newSecret()
             const guestSecret = newSecret()
             writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
@@ -592,7 +601,7 @@ async function runProof(o, log) {
           pids.push(viewer.pid)
           viewerStop = track(() => viewer.stop())
           if (who !== null) {
-            const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who })
+            const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who, taken })
             proxyStop = track(() => proxy.close())
           }
         }
@@ -647,6 +656,8 @@ async function runProof(o, log) {
         const failed = (await Promise.all(stops)).filter((s) => typeof s === 'string')
         if (failed.length > 0) result.error = [result.error, ...failed].filter(Boolean).join('; ')
         if (seeder) pids.push(...seeder.pids)
+        // a port still open stays taken, so no later combination is given it
+        await releasePorts(ports, taken, portIsFree)
       }
       const one = reportOf([result], { commit: '', runRoot, pids: [] })
       const [line] = one.combos

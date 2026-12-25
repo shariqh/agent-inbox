@@ -179,7 +179,11 @@ is found in `public/` and every helper in `test/dom/harness.ts`, so a typo fails
   `SHELL`, `TERM` and `USER` from the tool before it lays the given environment over them, so
   the list gives those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the
   guard refuses a child whose values differ. Ports come from 4400-4499;
-  4319 and 4392 are never used. The tool stops only the processes it recorded, by their pid,
+  4319 and 4392 are never used. A combination's ports are freed once its processes have stopped
+  and nothing listens on them any more. A port the run has not used yet is picked first, so each
+  combination has a fresh browser origin until the range runs out; after that a freed port is used
+  again (each combination clears the page's `localStorage` first either way). The proxy in front
+  of studio's remote entry, like `remote.json`, refuses a port this run did not pick. The tool stops only the processes it recorded, by their pid,
   and only when `ps -o pid=,command= -p <pid>` shows the whole command it started: the executable
   and every argument, so for a node child the script it runs, and for Chrome its `--user-data-dir`
   in the run folder. A pid that another program holds by then, even the same node running another

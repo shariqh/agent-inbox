@@ -5,7 +5,9 @@
 //
 // The state each child is pinned to, all inside the run folder: HOME, TMPDIR, the database
 // (AGENT_INBOX_DB), the mesh folder (AGENT_INBOX_MESH_DIR) and the runtime root
-// (AGENT_INBOX_RUNTIME_ROOT), one set per Mac (`laptop`, `studio`). HOME matters as much as
+// (AGENT_INBOX_RUNTIME_ROOT), one set per Mac (`laptop`, `studio`) inside each combination's own
+// folder (<runRoot>/<combination id>/), so no combination starts on files another one left. Only
+// tmp/, chrome/, chrome-home/ and pids.json are shared by the run. HOME matters as much as
 // the database: the viewer reads chats and agent hosts under homedir() (src/viewer.ts:953),
 // so an inherited HOME would show the person's real chats in a picture. AGENT_INBOX_GH is
 // /usr/bin/false, so any `gh` call fails at once (src/prstate.ts resolveGh), and the owner
@@ -36,9 +38,16 @@ export class UnsafeRunError extends Error {
   }
 }
 
-/** Where one Mac's state lives inside a run folder; tmp is shared by the run. */
-export function macPaths(runRoot, mac) {
-  const base = join(runRoot, mac)
+// the folders and the file every combination of a run shares, which a combination id may not name
+const SHARED = Object.freeze(['tmp', 'chrome', 'chrome-home', 'pids.json'])
+const COMBO_ID = /^[a-z0-9][a-z0-9-]*$/
+
+/** Where one Mac's state lives: in its combination's own folder inside the run folder; tmp is shared by the run. */
+export function macPaths(runRoot, combo, mac) {
+  if (typeof combo !== 'string' || !COMBO_ID.test(combo) || SHARED.includes(combo)) {
+    throw new UnsafeRunError(`a combination id must be one folder name of a-z, 0-9 and -, not one the run shares: ${String(combo)}`)
+  }
+  const base = join(runRoot, combo, mac)
   return {
     home: join(base, 'home'),
     db: join(base, 'db', 'inbox.db'),
@@ -49,16 +58,27 @@ export function macPaths(runRoot, mac) {
   }
 }
 
+/**
+ * The MCP SDK's StdioClientTransport copies HOME, LOGNAME, PATH, SHELL, TERM and USER from the tool's own
+ * environment, then lays the given one over them (@modelcontextprotocol/sdk, client/stdio.js,
+ * DEFAULT_INHERITED_ENV_VARS). childEnv sets HOME and PATH, and gives the other four these fixed values, so
+ * nothing of the parent's environment reaches a seeding server. SHELL is /usr/bin/false, as AGENT_INBOX_GH is.
+ */
+export const FIXED_ENV = Object.freeze({ LOGNAME: 'owner', SHELL: '/usr/bin/false', TERM: 'dumb', USER: 'owner' })
+
 // every variable childEnv sets, and the only ones checkRun lets through
 const CHILD_KEYS = Object.freeze([
   'PATH', 'TMPDIR', 'TZ', 'HOME', 'AGENT_INBOX_DB', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_RUNTIME_ROOT',
-  'AGENT_INBOX_PORT', 'AGENT_INBOX_MACHINE', 'AGENT_INBOX_GH', 'AGENT_INBOX_OWNER_TOKEN',
+  'AGENT_INBOX_PORT', 'AGENT_INBOX_MACHINE', 'AGENT_INBOX_GH', 'AGENT_INBOX_OWNER_TOKEN', ...Object.keys(FIXED_ENV),
 ])
 const PATH_KEYS = Object.freeze(['HOME', 'TMPDIR', 'AGENT_INBOX_DB', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_RUNTIME_ROOT'])
 
-/** The whole environment of a viewer or MCP server: these eleven variables and nothing else. `db` is for attach mode only. */
-export function childEnv({ runRoot, mac, port, ownerToken, path = process.env.PATH ?? '', db }) {
-  const p = macPaths(runRoot, mac)
+/**
+ * The whole environment of a viewer or MCP server: these fifteen variables and nothing else, its paths in the
+ * combination's own folder. `db` is for attach mode only.
+ */
+export function childEnv({ runRoot, combo, mac, port, ownerToken, path = process.env.PATH ?? '', db }) {
+  const p = macPaths(runRoot, combo, mac)
   return {
     PATH: path,
     TMPDIR: p.tmp,
@@ -71,6 +91,7 @@ export function childEnv({ runRoot, mac, port, ownerToken, path = process.env.PA
     AGENT_INBOX_MACHINE: mac,
     AGENT_INBOX_GH: '/usr/bin/false',
     AGENT_INBOX_OWNER_TOKEN: ownerToken,
+    ...FIXED_ENV,
   }
 }
 
@@ -126,17 +147,17 @@ export function forbiddenRoots(homes = [userInfo().homedir, process.env.HOME]) {
   return roots
 }
 
-// macOS folders are case-insensitive by default, so `.Agent-Inbox` is the same folder there
-const fold = (p) => (process.platform === 'darwin' ? p.toLowerCase() : p)
-
+/** True when `child` is `root` or inside it, compared exactly: where a path must lie inside a folder, another case is another folder. */
 function isInside(child, root) {
-  const c = fold(child)
-  const r = fold(root)
-  return c === r || c.startsWith(r.endsWith(sep) ? r : r + sep)
+  return child === root || child.startsWith(root.endsWith(sep) ? root : root + sep)
 }
 
+// macOS folders are case-insensitive by default, so `.Agent-Inbox` is the same folder there: the fold is
+// only used against a forbidden root, where it makes the guard stricter
+const fold = (p) => (process.platform === 'darwin' ? p.toLowerCase() : p)
+
 function forbiddenHit(resolved, forbidden) {
-  return forbidden.flatMap((f) => [f, resolvedPath(f)]).find((f) => isInside(resolved, f))
+  return forbidden.flatMap((f) => [f, resolvedPath(f)]).find((f) => isInside(fold(resolved), fold(f)))
 }
 
 /** One sentence when `path`, resolved, lies inside a forbidden root; [] when it does not. `what` names it. */
@@ -163,6 +184,11 @@ export function checkRun(env, { runRoot, forbidden }) {
   if (rootHit) problems.push(`the run folder ${runRoot} lies inside ${rootHit}`)
   for (const key of Object.keys(env)) {
     if (!CHILD_KEYS.includes(key)) problems.push(`${key} is not a variable the tool sets`)
+  }
+  // a missing one would be filled from the tool's own environment by the MCP SDK
+  for (const [key, fixed] of Object.entries(FIXED_ENV)) {
+    if (env[key] === undefined) problems.push(`${key} is missing: it must be ${fixed}`)
+    else if (env[key] !== fixed) problems.push(`${key} is ${env[key]}: it must be ${fixed}`)
   }
   for (const key of PATH_KEYS) {
     const value = env[key]
@@ -374,14 +400,14 @@ export function CHROME_ARGS(port, runRoot) {
     '--no-first-run',
     '--no-default-browser-check',
     '--use-mock-keychain',
-    '--password-store=basic',
+    '--password-store=basic', // found to have no effect on the Chrome the tool was built against; kept for other builds
     '--disable-background-networking',
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
     '--disable-breakpad',
-    '--disable-crash-reporter',
-    '--disable-client-side-phishing-detection',
+    '--disable-crash-reporter', // found to have no effect on the Chrome the tool was built against; kept for other builds
+    '--disable-client-side-phishing-detection', // found to have no effect on the Chrome the tool was built against; kept for other builds
     '--disable-component-extensions-with-background-pages',
     '--disable-default-apps',
     '--disable-extensions',

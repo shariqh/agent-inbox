@@ -41,11 +41,16 @@ export type Report = {
   pids: number[]
 }
 
-export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; hit: boolean; target: string | null }
+/** `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence. */
+export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; trusted: boolean; hit: boolean; target: string | null }
 
 export function parseRunArgs(argv: string[]): RunOptions
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
+/** The seeded ids an /api/items answer (needsYou and notes by project, and done) does not list, in order. */
+export function unseenItems(ids: readonly string[], answer: unknown): string[]
+/** Attach mode, after seeding: rejects with UnsafeRunError unless the viewer on `viewerPort` lists every seeded id. */
+export function confirmSeeded(viewerPort: number, ids: readonly string[]): Promise<void>
 /** The problems of a measure step that measured nothing; [] when it measured something for every check it asked. */
 export function emptyMeasure(o: {
   scope: string

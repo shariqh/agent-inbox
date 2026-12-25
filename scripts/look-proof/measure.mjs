@@ -170,6 +170,9 @@ export function installRecorder(win) {
       const classes = el && typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean) : []
       state.press.clicks.push({
         landed: Boolean(el && el.closest('[data-look-proof-press]')),
+        // on the control of a marked label: the click the browser sends it when the label is clicked
+        control: Boolean(el && el.closest('[data-look-proof-press-control]')),
+        trusted: event.isTrusted === true,
         target: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('') : String(t),
       })
     },
@@ -177,17 +180,20 @@ export function installRecorder(win) {
   )
 }
 
-/** Marks the first match and arms the recorder; false when nothing matches. */
+/** Marks the first match (and, for a label, its control) and arms the recorder; false when nothing matches. */
 export function markPress(win, selector) {
   const state = win.__lookProof
   if (!state) throw new Error('look-proof recorder is not installed')
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
+  for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
   const el = win.document.querySelector(selector)
   if (!el) {
     state.press = null
     return false
   }
   el.setAttribute('data-look-proof-press', '')
+  // a label's click makes the browser click its control too (scripts/look-proof/README.md): one press, one target
+  if (el.tagName === 'LABEL' && el.control) el.control.setAttribute('data-look-proof-press-control', '')
   state.press = { clicks: [] }
   return true
 }
@@ -205,13 +211,20 @@ export function aimPress(win) {
   return { x, y, hit: Boolean(top) && (top === el || el.contains(top)) }
 }
 
-/** What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark. */
+/**
+ * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark;
+ * `trusted` that this click came from real input, not a page script. A click on a marked label's control that
+ * directly follows a landed click on the label is the browser's own, and counts as part of that press.
+ */
 export function pressResult(win) {
   const state = win.__lookProof
-  const clicks = state && state.press ? state.press.clicks : []
+  const recorded = state && state.press ? state.press.clicks : []
   if (state) state.press = null
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
-  return { clicks: clicks.length, landed: clicks.length === 1 && clicks[0].landed, target: clicks.length ? clicks[0].target : null }
+  for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
+  const clicks = recorded.filter((c, i) => !(c.control && i > 0 && recorded[i - 1].landed && !recorded[i - 1].control))
+  const landed = clicks.length === 1 && clicks[0].landed
+  return { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }
 }
 
 /**

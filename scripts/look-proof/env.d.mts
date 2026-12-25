@@ -9,15 +9,37 @@ export class UnsafeRunError extends Error {
 }
 
 export type MacPaths = { home: string; db: string; mesh: string; runtime: string; work: string; tmp: string }
-export function macPaths(runRoot: string, mac: Mac): MacPaths
+/**
+ * One Mac's paths inside its combination's own folder: `<runRoot>/<combo>/<mac>/home`, `.../db/inbox.db`, `.../mesh`,
+ * `.../runtime`, `.../work`, and `<runRoot>/tmp`, which the run shares. So no combination starts on files another
+ * left: only `tmp/`, `chrome/`, `chrome-home/` and `pids.json` are shared. A combo that is not one folder name of
+ * a-z, 0-9 and -, or that names a shared folder, throws UnsafeRunError.
+ */
+export function macPaths(runRoot: string, combo: string, mac: Mac): MacPaths
 
-export function childEnv(o: { runRoot: string; mac: Mac; port: number; ownerToken: string; path?: string; db?: string }): Record<string, string>
+/** LOGNAME, SHELL, TERM and USER: the values childEnv gives the variables the MCP SDK would copy from the parent. */
+export const FIXED_ENV: Readonly<{ LOGNAME: 'owner'; SHELL: '/usr/bin/false'; TERM: 'dumb'; USER: 'owner' }>
+
+/** A child's whole environment, its paths from macPaths(runRoot, combo, mac); checkRun verifies each of them. */
+export function childEnv(o: {
+  runRoot: string
+  combo: string
+  mac: Mac
+  port: number
+  ownerToken: string
+  path?: string
+  db?: string
+}): Record<string, string>
 export function chromeEnv(runRoot: string, path?: string): Record<string, string>
 
 export function resolvedPath(p: string): string
 export function forbiddenRoots(homes?: ReadonlyArray<string | undefined>): string[]
 
 export function checkPort(port: unknown, taken?: ReadonlySet<number>): string | null
+/**
+ * A path must lie inside the run folder (and the attach database inside the temporary folder) exactly, case
+ * included; against a forbidden root the case is folded on macOS, so `.Agent-Inbox` is still refused there.
+ */
 export function checkRun(env: Record<string, string>, o: { runRoot: string; forbidden: string[] }): string[]
 export function checkAttach(o: { db: string; viewerPort: number; devtoolsPort: number; forbidden: string[]; tmp?: string }): string[]
 export function assertSafe(problems: string[]): void

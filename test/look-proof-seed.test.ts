@@ -4,8 +4,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths } from '../scripts/look-proof/env.mjs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths } from '../scripts/look-proof/env.mjs'
 import { createSeeder, type Seeder } from '../scripts/look-proof/seed.mjs'
 import { getBoard, listItems, openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -14,11 +14,23 @@ import { waitUntil } from './wait.js'
 const REPO = new URL('..', import.meta.url).pathname
 const SLOW = 60_000
 
+const COMBO = 'seed-this-mac-dark-1440x900'
+
 const seeders: Seeder[] = []
 afterEach(async () => {
   for (const seeder of seeders.splice(0)) await seeder.close().catch(() => {})
   removeScratchDirs()
+  vi.unstubAllEnvs()
 })
+
+/** The environment a running process of ours was started with: `ps -E` on macOS, /proc on Linux. */
+function environmentOf(pid: number): Record<string, string> {
+  const pairs = process.platform === 'linux'
+    ? readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean)
+    // the command line, then each variable as NAME=value; the fixed values hold no spaces
+    : execFileSync('/bin/ps', ['-E', '-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim().split(' ').filter((w) => /^[A-Z_][A-Z0-9_]*=/.test(w))
+  return Object.fromEntries(pairs.map((p) => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)]))
+}
 
 /** A run folder in scratch, laid out as makeRun() lays one out, with the laptop's environment and guard. */
 function setup(over: Record<string, string> = {}) {
@@ -27,7 +39,7 @@ function setup(over: Record<string, string> = {}) {
   const runRoot = join(root, 'run')
   mkdirSync(join(runRoot, 'tmp'), { recursive: true })
   const forbidden = forbiddenRoots([join(root, 'fakehome')])
-  const env = { ...childEnv({ runRoot, mac: 'laptop', port: 4401, ownerToken: 'seed-test' }), ...over }
+  const env = { ...childEnv({ runRoot, combo: COMBO, mac: 'laptop', port: 4401, ownerToken: 'seed-test' }), ...over }
   const guard = () => checkRun(env, { runRoot, forbidden })
   return { root, runRoot, env, guard }
 }
@@ -74,7 +86,7 @@ describe('createSeeder', () => {
     expect(seeder.pids).toHaveLength(1)
     const recorded = JSON.parse(readFileSync(join(s.runRoot, 'pids.json'), 'utf8')) as Array<{ pid: number; executable: string }>
     expect(recorded).toEqual([expect.objectContaining({ pid: seeder.pids[0], executable: process.execPath })])
-    expect(existsSync(join(macPaths(s.runRoot, 'laptop').work, 'garden'))).toBe(true)
+    expect(existsSync(join(macPaths(s.runRoot, COMBO, 'laptop').work, 'garden'))).toBe(true)
   }, SLOW)
 
   it('ages a claim by 20 minutes', async () => {
@@ -123,6 +135,19 @@ describe('createSeeder', () => {
     await expect(seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: ['Loam'] }))
       .rejects.toThrow(/^flag for session a was refused: .*requires 2-4 options/)
     expect(seeder.refs.soil).toBeUndefined()
+  }, SLOW)
+
+  it('starts the server with the fixed values, not the parent\'s, where the MCP SDK would copy them', async () => {
+    vi.stubEnv('LOGNAME', 'parent-logname')
+    vi.stubEnv('SHELL', '/bin/parent-shell')
+    vi.stubEnv('TERM', 'parent-term')
+    vi.stubEnv('USER', 'parent-user')
+    const s = setup()
+    const seeder = seederFor(s)
+    await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
+    const handed = environmentOf(seeder.pids[0]!)
+    expect(handed).toMatchObject(FIXED_ENV)
+    expect(Object.keys(handed).sort()).toEqual(Object.keys(s.env).sort())
   }, SLOW)
 
   it('close leaves no recorded pid running', async () => {

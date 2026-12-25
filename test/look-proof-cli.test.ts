@@ -3,10 +3,16 @@
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { emptyMeasure, parseRunArgs, pickViewerPage, pollsIn, reportOf, startSource, type ComboResult } from '../scripts/look-proof/proof.mjs'
+import type { Page } from '../scripts/look-proof/cdp.mjs'
+import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
+import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
+import {
+  confirmSeeded, emptyMeasure, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, unseenItems, type ComboResult,
+} from '../scripts/look-proof/proof.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -264,5 +270,104 @@ describe('emptyMeasure', () => {
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 2 })).toEqual(['no mark could be measured for contrast (2 found, 2 unmeasured)'])
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 1 })).toEqual([])
     expect(emptyMeasure({ ...base, controls: 0 })).toEqual(['no control under main to check for overlap'])
+  })
+})
+
+describe('pressStep', () => {
+  // a page whose recorder answers with `recorded`; the press itself is a no-op
+  function pageThatRecords(recorded: { clicks: number; landed: boolean; trusted: boolean; target: string | null }): Page {
+    const answers = new Map<unknown, unknown>([[markPress, true], [aimPress, { x: 10, y: 20, hit: true }], [pressResult, recorded]])
+    return {
+      evaluate: async (fn: unknown) => answers.get(fn),
+      mouse: async () => {},
+    } as unknown as Page
+  }
+
+  it('passes a landed press whose click was trusted', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: true, target: 'button#go' }), '#go')
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'button#go' })
+  })
+
+  it('fails a landed press whose click was not trusted, with its own sentence', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 1, landed: true, trusted: false, target: 'button#go' }), '#go')
+    expect(r.ok).toBe(false)
+    expect(r.landed).toBe(true)
+    expect(r.trusted).toBe(false)
+    expect(r.problems).toEqual(['the click on #go was not trusted: a page script clicked it, not the real press'])
+  })
+
+  it('reports a press that did not land, trusted or not', async () => {
+    const r = await pressStep(pageThatRecords({ clicks: 0, landed: false, trusted: false, target: null }), '#go')
+    expect(r.ok).toBe(false)
+    expect(r.problems).toEqual(['the press on #go did not land: 0 clicks'])
+  })
+})
+
+describe('unseenItems', () => {
+  const answer = {
+    needsYou: [{ project: 'garden', items: [{ id: 'soil' }, { id: 'fence' }] }, { project: 'kitchen', items: [{ id: 'jars' }] }],
+    notes: [{ project: 'garden', items: [{ id: 'note' }] }],
+    done: [{ id: 'old' }],
+    history: { closed: 1 },
+  }
+
+  it('is empty when every seeded item is in the answer, in any group', () => {
+    expect(unseenItems(['soil', 'jars', 'note', 'old'], answer)).toEqual([])
+    expect(unseenItems([], answer)).toEqual([])
+  })
+
+  it('lists each seeded item the answer lacks, in order', () => {
+    expect(unseenItems(['tomatoes', 'soil', 'beans'], answer)).toEqual(['tomatoes', 'beans'])
+  })
+
+  it('lists every item when the answer is not the items shape', () => {
+    expect(unseenItems(['soil'], null)).toEqual(['soil'])
+    expect(unseenItems(['soil'], { needsYou: 'x', notes: [{ items: 'y' }], done: [null] })).toEqual(['soil'])
+  })
+})
+
+describe('confirmSeeded', () => {
+  let server: Server | null = null
+  afterEach(async () => {
+    if (server) await new Promise((done) => server!.close(done))
+    server = null
+  })
+
+  /** A small viewer stand-in on 127.0.0.1 at a port from pickPort; it records the paths asked for. */
+  async function viewerAnswering(status: number, body: unknown): Promise<{ port: number; asked: string[] }> {
+    const asked: string[] = []
+    const port = await pickPort(portIsFree, new Set())
+    server = createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`)
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(body))
+    })
+    await new Promise<void>((done) => server!.listen(port, '127.0.0.1', done))
+    return { port, asked }
+  }
+
+  it('resolves when the viewer lists every seeded item', async () => {
+    const { port, asked } = await viewerAnswering(200, { needsYou: [{ project: 'garden', items: [{ id: 'soil' }] }], notes: [], done: [] })
+    await expect(confirmSeeded(port, ['soil'])).resolves.toBeUndefined()
+    expect(asked).toEqual(['GET /api/items'])
+  })
+
+  it('stops with UnsafeRunError naming the items the viewer does not list', async () => {
+    const { port } = await viewerAnswering(200, { needsYou: [{ project: 'garden', items: [{ id: 'soil' }] }], notes: [], done: [] })
+    const refused = confirmSeeded(port, ['soil', 'fence'])
+    await expect(refused).rejects.toBeInstanceOf(UnsafeRunError)
+    await expect(confirmSeeded(port, ['soil', 'fence'])).rejects.toThrow(
+      `the viewer on ${port} does not list fence, which this run seeded: it reads another store than --db`,
+    )
+  })
+
+  it('stops with UnsafeRunError when the viewer does not answer with items', async () => {
+    const { port } = await viewerAnswering(500, { error: 'no' })
+    await expect(confirmSeeded(port, ['soil'])).rejects.toThrow(`the viewer on ${port} answered /api/items with 500`)
+    await expect(confirmSeeded(port, ['soil'])).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+
+  it('refuses a forbidden port before it asks anything', async () => {
+    await expect(confirmSeeded(4319, ['soil'])).rejects.toBeInstanceOf(UnsafeRunError)
   })
 })

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // scripts/look-proof/proof.mjs: the proof tool's command. `run` expands each case into its combinations
-// (view, theme, size) and runs each one on a fresh store, a fresh viewer port (so a fresh browser origin
-// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the
-// page with the theme set and motion calm, then runs the case's steps with real input and writes
-// <out>/report.json and <out>/<combination id>-<picture name>.png. Attach mode drives a page that is
-// already open in a development copy of the app instead.
+// (view, theme, size) and runs each one in its own folder of the run folder (a fresh store, HOME, mesh folder
+// and runtime root), on a fresh viewer port (so a fresh browser origin with empty storage) and a fresh tab of
+// one headless Chrome: it seeds through real MCP calls, opens the page with the theme set and motion calm,
+// then runs the case's steps with real input and writes <out>/report.json and
+// <out>/<combination id>-<picture name>.png. Attach mode drives a page that is already open in a development
+// copy of the app instead.
 //
 // Everything it starts keeps its state in one run folder that makeRun() made in $TMPDIR, and is stopped
 // by the pid it recorded; the tool deletes nothing and prints the folder at the end. Pictures and the
@@ -23,7 +24,7 @@ import { parseArgs } from 'node:util'
 import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
 import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
 import {
-  UnsafeRunError, assertSafe, checkAttach, checkOutside, checkRun, childEnv, forbiddenRoots, macPaths, makeRun, pickPort,
+  UnsafeRunError, assertSafe, checkAttach, checkOutside, checkPort, checkRun, childEnv, forbiddenRoots, makeRun, pickPort,
   portIsFree, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
@@ -46,6 +47,7 @@ const FIRST_POLL_LIMIT_MS = 30_000
 const POLL_STEP_MS = 100
 // time for the click a release makes to reach the page's listeners
 const AFTER_PRESS_MS = 150
+const ITEMS_TIMEOUT_MS = 10_000
 
 const message = (error) => (error instanceof Error ? error.message : String(error))
 const round = (n) => Math.round(n * 10) / 10
@@ -134,9 +136,12 @@ export function pickViewerPage(list, viewerPort) {
     && typeof t.url === 'string' && originOf(t.url) === origin)
 }
 
-/** One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it. */
+/**
+ * One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it and
+ * that click was trusted, so a page script calling `el.click()` never counts as a press.
+ */
 export async function pressStep(page, selector) {
-  const missed = (problem) => ({ ok: false, problems: [problem], landed: false, hit: false, target: null })
+  const missed = (problem) => ({ ok: false, problems: [problem], landed: false, trusted: false, hit: false, target: null })
   if (!(await page.evaluate(markPress, selector))) return missed(`nothing matches ${selector}`)
   const aim = await page.evaluate(aimPress)
   if (aim === null || !aim.hit) {
@@ -148,10 +153,43 @@ export async function pressStep(page, selector) {
   await page.mouse(aim.x, aim.y)
   await delay(AFTER_PRESS_MS)
   const r = await page.evaluate(pressResult)
-  const problems = r.landed
-    ? []
-    : [`the press on ${selector} did not land: ${r.clicks} click${r.clicks === 1 ? '' : 's'}${r.target ? `, the first on ${r.target}` : ''}`]
-  return { ok: r.landed, problems, landed: r.landed, hit: true, target: r.target }
+  const problems = []
+  if (!r.landed) {
+    problems.push(`the press on ${selector} did not land: ${r.clicks} click${r.clicks === 1 ? '' : 's'}${r.target ? `, the first on ${r.target}` : ''}`)
+  } else if (!r.trusted) {
+    problems.push(`the click on ${selector} was not trusted: a page script clicked it, not the real press`)
+  }
+  return { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
+}
+
+const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
+
+/** The seeded ids that an /api/items answer does not list, in order; [] when it lists them all. */
+export function unseenItems(ids, answer) {
+  const listed = new Set([
+    ...[...(Array.isArray(answer?.needsYou) ? answer.needsYou : []), ...(Array.isArray(answer?.notes) ? answer.notes : [])]
+      .flatMap((group) => idsIn(group?.items)),
+    ...idsIn(answer?.done),
+  ])
+  return ids.filter((id) => !listed.has(id))
+}
+
+/** Attach mode: stops with UnsafeRunError unless the viewer on `viewerPort` lists every item this run seeded. */
+export async function confirmSeeded(viewerPort, ids) {
+  const problem = checkPort(viewerPort)
+  if (problem) throw new UnsafeRunError(`the viewer cannot be asked for its items: ${problem}`)
+  let response
+  try {
+    response = await fetch(`http://127.0.0.1:${viewerPort}/api/items`, { signal: AbortSignal.timeout(ITEMS_TIMEOUT_MS) })
+  } catch (error) {
+    throw new UnsafeRunError(`the viewer on ${viewerPort} did not answer /api/items: ${message(error)}`)
+  }
+  if (!response.ok) throw new UnsafeRunError(`the viewer on ${viewerPort} answered /api/items with ${response.status}`)
+  const answer = await response.json().catch(() => null)
+  const unseen = unseenItems(ids, answer)
+  if (unseen.length > 0) {
+    throw new UnsafeRunError(`the viewer on ${viewerPort} does not list ${unseen.join(', ')}, which this run seeded: it reads another store than --db`)
+  }
 }
 
 const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
@@ -478,12 +516,12 @@ async function runProof(o, log) {
         let guard
         if (attach) {
           viewerPort = o.viewerPort
-          env = childEnv({ runRoot, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
+          env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
           guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
         } else {
           viewerPort = await pickPort(portIsFree, taken)
-          // one store per combination, so each starts empty
-          env = childEnv({ runRoot, mac: 'laptop', port: viewerPort, ownerToken, db: join(dirname(macPaths(runRoot, 'laptop').db), `${combo.id}.db`) })
+          // the combination's own folder holds its store, HOME, mesh folder and runtime root, so each starts empty
+          env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken })
           guard = () => checkRun(env, { runRoot, forbidden })
           mkdirSync(dirname(env.AGENT_INBOX_DB), { recursive: true })
           const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden })
@@ -493,6 +531,8 @@ async function runProof(o, log) {
         seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort })
         seederStop = track(() => seeder.close())
         for (const op of combo.case.seed) await seeder.apply(op)
+        // the app's viewer must read the store this run seeded, not another one
+        if (attach) await confirmSeeded(viewerPort, Object.values(seeder.refs))
 
         const origin = `http://127.0.0.1:${viewerPort}`
         let page

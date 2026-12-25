@@ -65,8 +65,12 @@ function seedProblems(op, state) {
   return out
 }
 
-/** The problems with one step and, for a still step, the steps in during; `at` is the position prefix. */
-function stepProblems(step, at, caseViews, state) {
+/**
+ * The problems with one step and, for a still step, the steps in during; `at` is the position prefix. `outer` is
+ * the views the enclosing still step runs in (the case's views at the top level); `state.checked` holds each
+ * earlier see or press with the views it runs in, so a gone cannot pass on a selector that never matched.
+ */
+function stepProblems(step, at, caseViews, state, outer = caseViews) {
   if (!isObject(step)) return [`${at}: a step must be an object`]
   if (!STEP_DOS.includes(step.do)) return [`${at}: unknown do ${JSON.stringify(step.do)}`]
   const out = []
@@ -75,14 +79,22 @@ function stepProblems(step, at, caseViews, state) {
     const ok = Array.isArray(step.views) && step.views.length > 0 && step.views.every((v) => caseViews.includes(v))
     if (!ok) bad('views must name views the case runs')
   }
+  // the views this step runs in, as stepsFor keeps it
+  const runsIn = outer.filter((v) => !Array.isArray(step.views) || step.views.includes(v))
   const needSelector = () => {
     if (!isText(step.selector)) bad(`${step.do} needs a selector`)
   }
   switch (step.do) {
     case 'press':
-    case 'gone':
       needSelector()
       break
+    case 'gone': {
+      needSelector()
+      if (!isText(step.selector)) break
+      const unchecked = runsIn.filter((v) => !state.checked.some((c) => c.selector === step.selector && c.views.includes(v)))
+      if (unchecked.length > 0) bad(`gone needs an earlier see or press of ${step.selector} in view ${unchecked.join(', ')}`)
+      break
+    }
     case 'key':
       if (!isText(step.key)) bad('key needs a key')
       for (const mod of ['meta', 'ctrl', 'shift']) if (step[mod] !== undefined && typeof step[mod] !== 'boolean') bad(`key ${mod} must be true or false`)
@@ -123,7 +135,7 @@ function stepProblems(step, at, caseViews, state) {
       if (!step.during.some((s) => isObject(s) && (s.do === 'press' || s.do === 'seed'))) {
         bad('a still step needs a press or a seed in during')
       }
-      step.during.forEach((inner, i) => out.push(...stepProblems(inner, `${at}, during ${i + 1}`, caseViews, state)))
+      step.during.forEach((inner, i) => out.push(...stepProblems(inner, `${at}, during ${i + 1}`, caseViews, state, runsIn)))
       break
     }
     case 'seed': {
@@ -143,6 +155,7 @@ function stepProblems(step, at, caseViews, state) {
       for (const ref of refsIn(sel)) if (!state.refs.has(ref)) bad(`unknown ref {${ref}}`)
     }
   }
+  if ((step.do === 'see' || step.do === 'press') && isText(step.selector)) state.checked.push({ selector: step.selector, views: runsIn })
   return out
 }
 
@@ -182,7 +195,7 @@ export function validateCase(json) {
     }
   }
 
-  const state = { sessions: new Set(), refs: new Set() }
+  const state = { sessions: new Set(), refs: new Set(), checked: [] }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')

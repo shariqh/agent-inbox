@@ -10,14 +10,20 @@
 // Today's app fails some of the Home case's checks. TODAY lists each one exactly, so this test passes on
 // today's app and fails on any new, changed or fixed finding: when release 1 fixes one, it comes off the
 // list (scripts/look-proof/README.md lists the same ones). No check is loosened and the case has no exception.
-import { execFile, spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs'
+//
+// A test that fails or times out first stops every process recorded in a pids.json of its folders, through the
+// tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep, test/look-proof-keep.ts).
+// The `stopAndKeep` block at the end is a fast test that runs without the switch.
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
-import { pickPort, portIsFree, startChrome, type Started } from '../scripts/look-proof/env.mjs'
+import { pickPort, portIsFree, recordPid, startChrome, type Started } from '../scripts/look-proof/env.mjs'
 import { collectControls, installRecorder, overlappingPairs } from '../scripts/look-proof/measure.mjs'
 import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
+import { stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -94,19 +100,30 @@ const off = process.env.AGENT_INBOX_LOOK_PROOF !== '1' || !existsSync(CHROME)
 
 const started: Started[] = []
 const pages: Page[] = []
-afterEach(async () => {
+// the folders a failed test keeps: each may hold a pids.json, or a look-proof-* run folder that does
+const evidence: string[] = []
+const STOP_AND_KEEP_MS = 120_000
+afterEach(async (context) => {
+  const folders = evidence.splice(0)
+  // before any other clean-up, so nothing is stopped or removed that the record should still name
+  if (context.task.result?.state === 'fail') {
+    const { stopped, kept } = await stopAndKeep(folders)
+    console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+  }
   for (const page of pages.splice(0)) await page.close().catch(() => {})
   for (const chrome of started.splice(0)) await chrome.stop()
   removeScratchDirs()
-})
+}, STOP_AND_KEEP_MS)
 
-// asynchronous, as launch-locale-probe.test.ts runs its command; the environment is only what the tool needs
+// asynchronous, as launch-locale-probe.test.ts runs its command; the environment is only what the tool needs.
+// The command's own pid goes in <tmp>/pids.json, so a failed test stops it first: it then stops its children.
 function runProof(args: string[], tmp: string, ms: number): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: tmp }
   return new Promise((done) => {
-    execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env, timeout: ms }, (error, stdout, stderr) => {
+    const child = execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env, timeout: ms }, (error, stdout, stderr) => {
       done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
     })
+    if (child.pid !== undefined) recordPid(tmp, { pid: child.pid, executable: process.execPath, what: 'the proof command' })
   })
 }
 
@@ -124,9 +141,10 @@ function startsWithPng(file: string): boolean {
 // ps exits 1 when no process has the id
 const gone = (pid: number) => spawnSync('/bin/ps', ['-p', String(pid)], { stdio: 'ignore' }).status === 1
 
-/** Chrome on a free port with its profile in a scratch folder, and one tab on `html`, loaded. */
-async function chromeWith(html: string): Promise<Page> {
+/** Chrome on a free port with its profile in a scratch folder, and one tab on `html`, loaded once `ready` matches. */
+async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   const runRoot = scratchDir('look-proof-live-chrome-')
+  evidence.push(runRoot)
   mkdirSync(join(runRoot, 'chrome-home'))
   mkdirSync(join(runRoot, 'tmp'))
   const port = await pickPort(portIsFree, new Set())
@@ -136,9 +154,9 @@ async function chromeWith(html: string): Promise<Page> {
   const deadline = Date.now() + 10_000
   for (;;) {
     // the tab can still be on its first empty document, or swapping it, as the data page loads
-    const ready = await page.evaluate((win) => win.document.readyState === 'complete' && win.document.querySelector('button') !== null)
+    const loaded = await page.evaluate((win, selector) => win.document.readyState === 'complete' && win.document.querySelector(selector) !== null, ready)
       .catch(() => false)
-    if (ready) return page
+    if (loaded) return page
     if (Date.now() > deadline) throw new Error('the data: page did not load within 10 s')
     await new Promise((done) => setTimeout(done, 50))
   }
@@ -148,6 +166,7 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
   it("proves today's Home on This Mac", async () => {
     const tmp = scratchDir('look-proof-live-')
     const out = scratchDir('look-proof-live-out-')
+    evidence.push(tmp, out)
     const result = await runProof(['run', '--out', out, '--view', 'this-mac'], tmp, 4 * COMBO_MS - 10_000)
     const file = join(out, 'report.json')
     expect(existsSync(file), `${result.stdout}\n${result.stderr}`).toBe(true)
@@ -172,11 +191,18 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(report.ok).toBe(!failing)
     expect(report.unmeasured).toEqual([])
 
+    // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
+    const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+    expect(runs).toHaveLength(1)
+    expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual([...Object.keys(TODAY), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
+    for (const id of Object.keys(TODAY)) expect(readdirSync(join(tmp, runs[0]!, id)), id).toEqual(['laptop'])
+
     for (const combo of report.combos) {
       expect(typeof combo.gutter, combo.id).toBe('number')
       const still = combo.steps.find((s) => s.do === 'still')!
       const presses = (still.during ?? []).filter((s) => s.do === 'press')
       expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
+      expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
       expect(still.boxes, combo.id).toHaveLength(5)
       const measure = combo.steps.find((s) => s.do === 'measure')!
       expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
@@ -208,6 +234,22 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(r.landed).toBe(false)
   }, 60_000)
 
+  it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0">
+<label id="l" for="c" style="position:absolute;left:40px;top:40px;width:120px;height:40px;display:block">Loam</label>
+<input id="c" type="checkbox" style="position:absolute;left:300px;top:40px">
+<script>
+  window.seen = []
+  addEventListener('click', (e) => window.seen.push({ on: e.target.id, trusted: e.isTrusted }), true)
+</script></body>`, '#c')
+    await page.evaluate(installRecorder)
+    const r = await pressStep(page, '#l')
+    expect(r).toEqual({ ok: true, problems: [], landed: true, trusted: true, hit: true, target: 'label#l' })
+    // what Chrome fired: the label's click, then one on its control, both trusted (scripts/look-proof/README.md)
+    expect(await page.evaluate('window.seen')).toEqual([{ on: 'l', trusted: true }, { on: 'c', trusted: true }])
+    expect(await page.evaluate('document.getElementById("c").checked')).toBe(true)
+  }, 60_000)
+
   it('reports two overlapping buttons', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">
 <button style="position:absolute;left:40px;top:40px;width:120px;height:40px">Loam</button>
@@ -217,4 +259,61 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(controls).toHaveLength(2)
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
+})
+
+describe('stopAndKeep', () => {
+  const SLEEPER = join(REPO, 'test', 'fixtures', 'look-proof-sleeper.mjs')
+  let child: ChildProcess | null = null
+  afterEach(async () => {
+    // only this test's own child, by its handle
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL')
+      await once(child, 'exit')
+    }
+    child = null
+  })
+
+  async function sleeper(): Promise<ChildProcess> {
+    child = spawn(process.execPath, [SLEEPER], { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+    await once(child, 'spawn')
+    return child
+  }
+
+  it('stops the recorded process through stopRecorded, then keeps the folder and its record', async () => {
+    const folder = scratchDir('look-proof-keep-')
+    const run = join(folder, 'look-proof-AbC123')
+    mkdirSync(run)
+    const own = await sleeper()
+    const exited = once(own, 'exit')
+    recordPid(run, { pid: own.pid!, executable: process.execPath, what: 'a sleeper' })
+
+    const { stopped, kept } = await stopAndKeep([folder])
+    await exited
+    expect(stopped).toEqual([own.pid])
+    expect(kept).toEqual([`${folder}-kept`])
+    expect(existsSync(folder)).toBe(false)
+    expect(JSON.parse(readFileSync(join(`${folder}-kept`, 'look-proof-AbC123', 'pids.json'), 'utf8'))).toEqual([
+      { pid: own.pid, executable: process.execPath, what: 'a sleeper' },
+    ])
+    // back where the scratch clean-up removes it
+    renameSync(`${folder}-kept`, folder)
+  })
+
+  it('leaves a recorded pid alone when ps shows another command', async () => {
+    const folder = scratchDir('look-proof-keep-')
+    const own = await sleeper()
+    recordPid(folder, { pid: own.pid!, executable: '/usr/bin/false', what: 'not this sleeper' })
+    const { stopped, kept } = await stopAndKeep([folder])
+    expect(stopped).toEqual([])
+    expect(own.exitCode === null && own.signalCode === null).toBe(true)
+    renameSync(kept[0]!, folder)
+  })
+
+  it('keeps a folder with no record, and skips one that is gone', async () => {
+    const folder = scratchDir('look-proof-keep-')
+    const { stopped, kept } = await stopAndKeep([folder, join(folder, 'missing')])
+    expect(stopped).toEqual([])
+    expect(kept).toEqual([`${folder}-kept`])
+    renameSync(kept[0]!, folder)
+  })
 })

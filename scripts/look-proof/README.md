@@ -12,12 +12,26 @@ does not: when the page rebuilds a row between the press and the release, Chrome
 at all, or sends it to an ancestor of the button, and the answer is lost. jsdom cannot show
 this, because it has no layout and no real input. `look-proof` presses with real input events
 at the centre of the element, records where the click lands, and reports a press that landed
-anywhere else as "did not land". It also measures what a picture alone would miss:
+anywhere else as "did not land". It also records whether the click was trusted, that is made by
+the browser from real input: a press whose click landed but was not trusted (a page script calling
+`el.click()`) fails as "not trusted", so it can never count as a press. And it measures what a
+picture alone would miss:
 
 - text contrast of at least 4.5 to 1, and 3 to 1 for the marks a case declares;
 - controls whose boxes overlap;
 - text clipped by a box that does not scroll;
 - boxes that must hold still through an answer and the polls after it.
+
+## A press on a label
+
+A label passes its click on to the control it names. Checked in headless Chrome 159 through the
+tool's own driver: one real press on a `<label for="...">` fires two clicks, the first on the
+label and then one on its control, at the same point, and both are trusted. A label that holds
+its control fires the same pair. So when a `press` step's selector matches a label, the tool marks
+the label's control too, and counts a click on that control that directly follows the label's
+own click as part of the same press: one landed, trusted press. A click on the control alone is
+not a press on its label. The live test checks this (`counts a press on a label as one landed,
+trusted press`).
 
 ## The two commands
 
@@ -38,7 +52,10 @@ exits 1 when anything failed.
 
 `npm run test:look-proof` sets `AGENT_INBOX_LOOK_PROOF=1` and runs
 `test/look-proof-live.test.ts`. Without the switch, or without Chrome at
-`/Applications/Google Chrome.app`, that file is skipped, so CI runs only the fast tests.
+`/Applications/Google Chrome.app`, its Chrome tests are skipped, so CI runs only the fast tests.
+When a live test fails or times out, it first stops every process recorded in its run folder's
+`pids.json` (each after `ps` shows the recorded command), then keeps its folders, renamed with
+`-kept` at the end, and prints where they are. A passing test removes its folders.
 
 ## What today's Home fails
 
@@ -59,16 +76,21 @@ lists. No check is loosened for them and the case has no exception.
 ## What it keeps where
 
 - **The run folder.** One folder under `$TMPDIR` named `look-proof-` and six random
-  characters. It holds Chrome's profile and home, each combination's store, the MCP servers'
-  homes, and `pids.json`, a list of every process the tool started (`pid`, `executable`,
-  `what`). The tool deletes nothing: it prints the folder's path at the end and leaves it for
+  characters. Each combination has its own folder in it, named by its id, holding one folder
+  per Mac (`laptop/`) with that Mac's store, `HOME`, mesh folder, runtime root and the MCP
+  servers' work folders, so no combination starts on files another one left. Only `tmp/`,
+  Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a list of every
+  process the tool started (`pid`, `executable`, `what`), are shared. The tool deletes nothing: it prints the folder's path at the end and leaves it for
   the workspace sweep (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
   `<combination id>-<name>.png`. The tool refuses an `--out` inside the repository, and an
   `--out` or a `$TMPDIR` that resolves inside the real `~/.agent-inbox`, before it makes any
   folder or starts any process.
 - **Processes.** Each child gets an environment built from a short list, never the tool's own,
-  with `HOME` and every Agent Inbox path inside the run folder. Ports come from 4400-4499;
+  with `HOME` and every Agent Inbox path inside the run folder. The MCP SDK copies `LOGNAME`,
+  `SHELL`, `TERM` and `USER` from the tool before it lays the given environment over them, so
+  the list gives those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the
+  guard refuses a child whose values differ. Ports come from 4400-4499;
   4319 and 4392 are never used. The tool stops only the processes it recorded, by their pid,
   after `ps` shows the command it started.
 
@@ -92,6 +114,8 @@ combinations today), each on a fresh store and a fresh browser origin. A combina
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), or an overlap check with no control.
+  A `gone` step needs an earlier `see` or `press` of the same selector, in each view it runs in,
+  so it cannot pass on a selector that never matched.
   A selector can name a seeded ask as `{ref}`, which becomes its id.
 - `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
   3 to 1.
@@ -118,7 +142,9 @@ node scripts/look-proof/proof.mjs run --attach <devtools port> --viewer-port <vi
 Attach mode runs exactly one combination, so it needs one `--theme` and one `--size` (and a
 case with one view): it seeds the app's store, and a second combination would meet the first
 one's asks. Start the copy on a new database for each run. The tool refuses a database outside
-`$TMPDIR` or under the real `~/.agent-inbox`, and a port outside 4400-4499. It reloads the page
+`$TMPDIR` or under the real `~/.agent-inbox`, and a port outside 4400-4499. After seeding, it
+reads `/api/items` from the viewer on `--viewer-port` and stops unless every ask it seeded is
+there, so a viewer that reads another store than `--db` is never driven. It reloads the page
 and only detaches at the end: it never closes the app's window.
 
 ## If something is off

@@ -16,7 +16,7 @@ const mark = send(markPress)
 const aim = send(aimPress)
 const result = send(pressResult)
 
-type Recorder = { polls: number; press: unknown }
+type Recorder = { polls: number; press: { clicks: Array<{ trusted: boolean }> } | null }
 const recorder = () => (window as unknown as { __lookProof: Recorder }).__lookProof
 
 function click(el: Element) {
@@ -73,12 +73,12 @@ describe('the press recorder', () => {
   it('reports a click on another element as not landed', () => {
     expect(mark(window, '#go')).toBe(true)
     click(document.getElementById('other') as Element)
-    expect(result(window)).toEqual({ clicks: 1, landed: false, target: 'button#other' })
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#other' })
   })
 
   it('reports no click as not landed', () => {
     mark(window, '#go')
-    expect(result(window)).toEqual({ clicks: 0, landed: false, target: null })
+    expect(result(window)).toEqual({ clicks: 0, landed: false, trusted: false, target: null })
   })
 
   it('reports two clicks as not landed', () => {
@@ -90,10 +90,16 @@ describe('the press recorder', () => {
     expect(r.landed).toBe(false)
   })
 
-  it('reports a click on a child of the marked element as landed', () => {
+  it('reports a click on a child of the marked element as landed, and not trusted from a script', () => {
     mark(window, '#go')
     click(document.getElementById('in') as Element)
-    expect(result(window)).toEqual({ clicks: 1, landed: true, target: 'span#in' })
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#in' })
+  })
+
+  it('records whether each click was trusted: a dispatched one is not', () => {
+    mark(window, '#go')
+    click(document.getElementById('go') as Element)
+    expect(recorder().press?.clicks.map((c) => c.trusted)).toEqual([false])
   })
 
   it('names the tag, id and classes of the target', () => {
@@ -132,6 +138,54 @@ describe('the press recorder', () => {
     expect(recorder().press).toBeNull()
     click(document.getElementById('go') as Element)
     expect(result(window).clicks).toBe(0)
+  })
+})
+
+describe('a press on a label', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<label id="lab" for="box">Loam</label><input id="box" type="checkbox">'
+      + '<label id="wrap"><span id="wt">Wrap</span> <input id="wc" type="radio"></label><button id="other">Other</button>'
+    install(window)
+  })
+
+  it('counts the label and the click the browser sends its control as one landed press', () => {
+    mark(window, '#lab')
+    click(document.getElementById('lab') as Element)
+    // the label's activation clicked its control, as Chrome does
+    expect((document.getElementById('box') as HTMLInputElement).checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'label#lab' })
+  })
+
+  it('counts a label that holds its control the same way', () => {
+    mark(window, '#wrap')
+    click(document.getElementById('wt') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#wt' })
+  })
+
+  it('marks the control while the label is marked, and clears both', () => {
+    mark(window, '#lab')
+    expect(document.getElementById('box')?.hasAttribute('data-look-proof-press-control')).toBe(true)
+    mark(window, '#other')
+    expect(document.querySelector('[data-look-proof-press-control]')).toBeNull()
+    mark(window, '#lab')
+    result(window)
+    expect(document.querySelector('[data-look-proof-press], [data-look-proof-press-control]')).toBeNull()
+  })
+
+  it('does not take a click on the control alone for a press on its label', () => {
+    mark(window, '#lab')
+    click(document.getElementById('box') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'input#box' })
+  })
+
+  it('still reports a second press on the label as two clicks', () => {
+    mark(window, '#lab')
+    click(document.getElementById('lab') as Element)
+    click(document.getElementById('lab') as Element)
+    const r = result(window)
+    expect(r.clicks).toBe(2)
+    expect(r.landed).toBe(false)
   })
 })
 

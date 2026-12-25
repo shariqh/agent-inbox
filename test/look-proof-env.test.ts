@@ -5,9 +5,11 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CHROME_ARGS,
+  FIXED_ENV,
   FORBIDDEN_PORTS,
   PORT_RANGE,
   UnsafeRunError,
@@ -35,8 +37,9 @@ afterEach(vi.unstubAllEnvs)
 
 const CHILD_KEYS = [
   'AGENT_INBOX_DB', 'AGENT_INBOX_GH', 'AGENT_INBOX_MACHINE', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_OWNER_TOKEN',
-  'AGENT_INBOX_PORT', 'AGENT_INBOX_RUNTIME_ROOT', 'HOME', 'PATH', 'TMPDIR', 'TZ',
+  'AGENT_INBOX_PORT', 'AGENT_INBOX_RUNTIME_ROOT', 'HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'TMPDIR', 'TZ', 'USER',
 ]
+const COMBO = 'home-today-this-mac-dark-1440x900'
 
 /** A scratch root with a fake home whose .agent-inbox is a real folder, and the forbidden roots of that home. */
 function setup(): { root: string; forbidden: string[] } {
@@ -45,8 +48,8 @@ function setup(): { root: string; forbidden: string[] } {
   return { root, forbidden: forbiddenRoots([join(root, 'fakehome')]) }
 }
 
-function laptopEnv(runRoot: string, port = 4400): Record<string, string> {
-  return childEnv({ runRoot, mac: 'laptop', port, ownerToken: 'owner-token' })
+function laptopEnv(runRoot: string, port = 4400, combo = COMBO): Record<string, string> {
+  return childEnv({ runRoot, combo, mac: 'laptop', port, ownerToken: 'owner-token' })
 }
 
 describe('constants', () => {
@@ -59,11 +62,17 @@ describe('constants', () => {
 })
 
 describe('macPaths', () => {
-  it('puts each Mac in its own folder and shares tmp', () => {
-    expect(macPaths('/r', 'studio')).toEqual({
-      home: '/r/studio/home', db: '/r/studio/db/inbox.db', mesh: '/r/studio/mesh',
-      runtime: '/r/studio/runtime', work: '/r/studio/work', tmp: '/r/tmp',
+  it('puts each Mac in its own folder inside the combination\'s folder and shares tmp', () => {
+    expect(macPaths('/r', COMBO, 'studio')).toEqual({
+      home: `/r/${COMBO}/studio/home`, db: `/r/${COMBO}/studio/db/inbox.db`, mesh: `/r/${COMBO}/studio/mesh`,
+      runtime: `/r/${COMBO}/studio/runtime`, work: `/r/${COMBO}/studio/work`, tmp: '/r/tmp',
     })
+  })
+
+  it('refuses a combination id that is not one plain folder name, or names a shared folder', () => {
+    for (const combo of ['', '..', '.', 'a/b', '../x', 'A-b', 'tmp', 'chrome', 'chrome-home', '-x']) {
+      expect(() => macPaths('/r', combo, 'laptop'), combo).toThrow(UnsafeRunError)
+    }
   })
 })
 
@@ -74,17 +83,48 @@ describe('childEnv', () => {
     vi.stubEnv('XDG_DATA_HOME', '/x')
     const env = laptopEnv(root)
     expect(Object.keys(env).sort()).toEqual(CHILD_KEYS)
-    expect(env.HOME).toBe(`${root}/laptop/home`)
+    expect(env.HOME).toBe(`${root}/${COMBO}/laptop/home`)
     expect(env).toMatchObject({
-      TZ: 'UTC', TMPDIR: `${root}/tmp`, AGENT_INBOX_DB: `${root}/laptop/db/inbox.db`, AGENT_INBOX_PORT: '4400',
+      TZ: 'UTC', TMPDIR: `${root}/tmp`, AGENT_INBOX_DB: `${root}/${COMBO}/laptop/db/inbox.db`, AGENT_INBOX_PORT: '4400',
       AGENT_INBOX_MACHINE: 'laptop', AGENT_INBOX_GH: '/usr/bin/false', AGENT_INBOX_OWNER_TOKEN: 'owner-token',
     })
   })
 
   it('takes the attach database and the PATH it is given', () => {
-    const env = childEnv({ runRoot: '/r', mac: 'studio', port: 4401, ownerToken: 't', path: '/usr/bin:/bin', db: '/t/r/db/inbox.db' })
+    const env = childEnv({ runRoot: '/r', combo: COMBO, mac: 'studio', port: 4401, ownerToken: 't', path: '/usr/bin:/bin', db: '/t/r/db/inbox.db' })
     expect(env.PATH).toBe('/usr/bin:/bin')
     expect(env.AGENT_INBOX_DB).toBe('/t/r/db/inbox.db')
+  })
+
+  it('gives two combinations of one run no HOME, mesh folder, runtime root or database in common', () => {
+    const { root, forbidden } = setup()
+    const dark = laptopEnv(root, 4400, 'home-today-this-mac-dark-1440x900')
+    const light = laptopEnv(root, 4401, 'home-today-this-mac-light-1440x900')
+    for (const key of ['HOME', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_RUNTIME_ROOT', 'AGENT_INBOX_DB']) {
+      expect(dark[key], key).not.toBe(light[key])
+      expect(dark[key]!.startsWith(`${root}/home-today-this-mac-dark-1440x900/`), key).toBe(true)
+      expect(light[key]!.startsWith(`${root}/home-today-this-mac-light-1440x900/`), key).toBe(true)
+    }
+    // the shared temporary folder is the one thing they keep in common
+    expect(dark.TMPDIR).toBe(light.TMPDIR)
+    expect(checkRun(dark, { runRoot: root, forbidden })).toEqual([])
+    expect(checkRun(light, { runRoot: root, forbidden })).toEqual([])
+  })
+
+  it('fixes the four variables the MCP SDK would copy from the parent', () => {
+    expect(FIXED_ENV).toEqual({ LOGNAME: 'owner', SHELL: '/usr/bin/false', TERM: 'dumb', USER: 'owner' })
+    expect(Object.isFrozen(FIXED_ENV)).toBe(true)
+    vi.stubEnv('LOGNAME', 'parent-logname')
+    vi.stubEnv('SHELL', '/bin/parent-shell')
+    vi.stubEnv('TERM', 'parent-term')
+    vi.stubEnv('USER', 'parent-user')
+    const env = laptopEnv('/r')
+    expect(env).toMatchObject(FIXED_ENV)
+    // what StdioClientTransport hands the server: the SDK's inherited variables, then the given environment over them
+    const handed = { ...getDefaultEnvironment(), ...env }
+    expect(Object.keys(handed).sort()).toEqual(CHILD_KEYS)
+    expect(handed).toMatchObject(FIXED_ENV)
+    expect(Object.values(handed).some((v) => v.startsWith('parent-') || v === '/bin/parent-shell')).toBe(false)
   })
 })
 
@@ -98,7 +138,7 @@ describe('chromeEnv and CHROME_ARGS', () => {
     expect(env.TMPDIR!.startsWith(`${root}/`)).toBe(true)
   })
 
-  it('CHROME_ARGS fences the network', () => {
+  it('CHROME_ARGS is pinned to this exact list', () => {
     const { root } = setup()
     const args = CHROME_ARGS(4401, root)
     expect(args).toContain('--disable-background-networking')
@@ -189,6 +229,37 @@ describe('checkRun', () => {
     expect(problems.some((p) => p.includes('AGENT_INBOX_PORT'))).toBe(true)
   })
 
+  it('refuses a fixed variable that is missing or changed, as the SDK would fill or keep it', () => {
+    const { root, forbidden } = setup()
+    const missing: Record<string, string> = { ...laptopEnv(root) }
+    delete missing.USER
+    expect(checkRun(missing, { runRoot: root, forbidden })).toEqual(['USER is missing: it must be owner'])
+    const changed = { ...laptopEnv(root), SHELL: '/bin/zsh', TERM: 'xterm-256color' }
+    expect(checkRun(changed, { runRoot: root, forbidden })).toEqual([
+      'SHELL is /bin/zsh: it must be /usr/bin/false',
+      'TERM is xterm-256color: it must be dumb',
+    ])
+  })
+
+  it('compares the run folder exactly, so a folder named in another case is outside it', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'look-proof-aBcDeF')
+    const other = join(root, 'look-proof-AbCdEf')
+    const env = { ...laptopEnv(run), HOME: join(other, COMBO, 'laptop', 'home') }
+    const problems = checkRun(env, { runRoot: run, forbidden })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/^HOME \(.*look-proof-AbCdEf.*\) lies outside the run folder .*look-proof-aBcDeF$/)
+  })
+
+  it.runIf(process.platform === 'darwin')('still refuses .Agent-Inbox in another case on macOS', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'fakehome', '.Agent-Inbox', 'run')
+    const problems = checkRun(laptopEnv(run), { runRoot: run, forbidden })
+    expect(problems.some((p) => p.startsWith('the run folder') && p.includes('.agent-inbox'))).toBe(true)
+    expect(problems.some((p) => p.startsWith('HOME') && p.includes('.agent-inbox'))).toBe(true)
+    expect(checkOutside(join(root, 'fakehome', '.AGENT-INBOX', 'out'), forbidden, '--out')).toHaveLength(1)
+  })
+
   it('refuses a variable childEnv does not set', () => {
     const { root, forbidden } = setup()
     const problems = checkRun({ ...laptopEnv(root), XDG_DATA_HOME: '/x' }, { runRoot: root, forbidden })
@@ -245,6 +316,22 @@ describe('checkAttach', () => {
   it('checkAttach refuses a relative database', () => {
     const { root, forbidden } = setup()
     expect(checkAttach({ db: 'r/db/inbox.db', viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 't') }).length).toBeGreaterThan(0)
+  })
+
+  it('compares the temporary folder exactly, so one named in another case is outside it', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({
+      db: join(root, 'look-proof-AbCdEf', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 'look-proof-aBcDeF'),
+    })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/^the database .* lies outside the temporary folder /)
+  })
+
+  it.runIf(process.platform === 'darwin')('checkAttach still refuses a database under .AGENT-INBOX on macOS', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({ db: join(root, 'fakehome', '.AGENT-INBOX', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: root })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/lies inside .*\.agent-inbox$/)
   })
 
   it('checkAttach accepts a database inside the temporary folder on two free ports', () => {

@@ -1,0 +1,493 @@
+// scripts/look-proof/measure.mjs: what the proof tool measures. The first half is pure Node: contrast,
+// overlap, clipped text, boxes that hold still, and the protocol methods the driver needs. The second
+// half is the small functions the driver sends into the page as `(${fn})(window, ...args)`. Each of
+// those stands alone (no imports, no outer names, so a few helpers repeat) and returns plain JSON, so
+// all the judging happens in the pure functions. It imports nothing from src/.
+
+/** The DevTools methods the driver sends; the tool fails at the start when Chrome lacks one. */
+export const USED_METHODS = Object.freeze([
+  'Page.enable',
+  'Page.navigate',
+  'Page.reload',
+  'Page.addScriptToEvaluateOnNewDocument',
+  'Page.captureScreenshot',
+  'Runtime.enable',
+  'Runtime.evaluate',
+  'Input.dispatchMouseEvent',
+  'Input.dispatchKeyEvent',
+  'Emulation.setDeviceMetricsOverride',
+  'Emulation.setFocusEmulationEnabled',
+])
+
+/** The methods in `used` that the browser's own /json/protocol document does not list. */
+export function missingMethods(protocol, used) {
+  const have = new Set()
+  for (const d of protocol?.domains ?? []) for (const c of d.commands ?? []) have.add(`${d.domain}.${c.name}`)
+  return used.filter((method) => !have.has(method))
+}
+
+// Colour. Channels are 0-255 and alpha is 0-1, and nothing is rounded on the way.
+
+/** `top` over `bottom`, straight alpha. */
+export function composite(top, bottom) {
+  const [tr, tg, tb, ta] = top
+  const [br, bg, bb, ba] = bottom
+  const a = ta + ba * (1 - ta)
+  if (a === 0) return [0, 0, 0, 0]
+  const mix = (t, b) => (t * ta + b * ba * (1 - ta)) / a
+  return [mix(tr, br), mix(tg, bg), mix(tb, bb), a]
+}
+
+function luminance([r, g, b]) {
+  const lin = (c) => {
+    const s = c / 255
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** The WCAG contrast ratio of two colours; only their channels count, so pass opaque ones. */
+export function contrastRatio(fg, bg) {
+  const a = luminance(fg)
+  const b = luminance(bg)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+const twoPlaces = (n) => Math.round(n * 100) / 100
+const OPAQUE = 1 - 1e-9
+
+/** The backgrounds (nearest first) laid over each other, farthest first; null until the result is opaque. */
+function settle(backgrounds) {
+  let under = null
+  for (let i = backgrounds.length - 1; i >= 0; i--) under = under ? composite(backgrounds[i], under) : backgrounds[i]
+  return under && under[3] >= OPAQUE ? under : null
+}
+
+/** Why a sample cannot be measured, or the ratio of its fill over its backgrounds. */
+function judge(fill, opacity, backgrounds, image) {
+  if (image) return { reason: 'over an image or gradient' }
+  if (!fill) return { reason: 'no colour to measure' }
+  const under = settle(backgrounds)
+  if (!under) return { reason: 'backgrounds never become opaque' }
+  const shown = composite([fill[0], fill[1], fill[2], fill[3] * opacity], under)
+  return { ratio: contrastRatio(shown, under) }
+}
+
+/**
+ * Text that falls under `floor`, and the samples it could not measure (over an image, or on
+ * backgrounds that never become opaque). An excepted sample is neither.
+ */
+export function contrastFailures(texts, floor = 4.5) {
+  const failures = []
+  const unmeasured = []
+  for (const t of texts) {
+    if (t.excepted) continue
+    const r = judge(t.color, t.opacity, t.backgrounds, t.image)
+    if (r.reason) unmeasured.push({ path: t.path, text: t.text, reason: r.reason })
+    else if (r.ratio < floor) failures.push({ path: t.path, text: t.text, ratio: twoPlaces(r.ratio) })
+  }
+  return { failures, unmeasured }
+}
+
+/** The same rule for a mark's fill (a dot, an icon, a bar); `fill: null` is unmeasured. */
+export function markFailures(marks, floor = 3) {
+  const failures = []
+  const unmeasured = []
+  for (const m of marks) {
+    const r = judge(m.fill, 1, m.backgrounds, m.image === true)
+    if (r.reason) unmeasured.push({ path: m.path, reason: r.reason })
+    else if (r.ratio < floor) failures.push({ path: m.path, ratio: twoPlaces(r.ratio) })
+  }
+  return { failures, unmeasured }
+}
+
+/** Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other. */
+export function overlappingPairs(controls, tol = 0.5) {
+  const out = []
+  for (let i = 0; i < controls.length; i++) {
+    for (let j = i + 1; j < controls.length; j++) {
+      const a = controls[i]
+      const b = controls[j]
+      if (a.excepted || b.excepted || a.within.includes(j) || b.within.includes(i)) continue
+      const width = Math.min(a.box.x + a.box.width, b.box.x + b.box.width) - Math.max(a.box.x, b.box.x)
+      const height = Math.min(a.box.y + a.box.height, b.box.y + b.box.height) - Math.max(a.box.y, b.box.y)
+      if (width > tol && height > tol) out.push({ a: a.path, b: b.path, width, height })
+    }
+  }
+  return out
+}
+
+/** Entries whose content is wider or taller than they are, on an axis that does not scroll. */
+export function clippedText(entries, tol = 1) {
+  const out = []
+  for (const e of entries) {
+    if (e.excepted || !(e.clientWidth > 0)) continue
+    const axes = []
+    if (e.scrollWidth - e.clientWidth > tol && e.overflowX !== 'auto' && e.overflowX !== 'scroll') axes.push('x')
+    if (e.scrollHeight - e.clientHeight > tol && e.overflowY !== 'auto' && e.overflowY !== 'scroll') axes.push('y')
+    if (axes.length === 0) continue
+    const { path, scrollWidth, clientWidth, scrollHeight, clientHeight } = e
+    out.push({ path, axes, scrollWidth, clientWidth, scrollHeight, clientHeight })
+  }
+  return out
+}
+
+const FIELDS = ['x', 'y', 'width', 'height']
+
+/** The selectors whose box differs between two readings by more than `tol`, or appeared or went. */
+export function movedBoxes(before, after, tol = 0.5) {
+  const out = []
+  for (const selector of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const b = before[selector] ?? null
+    const a = after[selector] ?? null
+    if (b === null && a === null) continue
+    if (b === null || a === null || FIELDS.some((f) => Math.abs(b[f] - a[f]) > tol)) out.push({ selector, before: b, after: a })
+  }
+  return out
+}
+
+// Page functions. Everything below runs inside the page: no imports, no outer names.
+
+/** Counts the page's polls and records clicks while a press is armed. */
+export function installRecorder(win) {
+  const state = { polls: 0, press: null }
+  win.__lookProof = state
+  const real = win.fetch
+  if (typeof real === 'function') {
+    win.fetch = function (input, ...rest) {
+      const raw = typeof input === 'string' ? input : input && input.url ? input.url : String(input)
+      const path = raw.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '').split(/[?#]/)[0]
+      if (path === '/api/items' || path === '/api/all/items') state.polls += 1
+      return real.call(win, input, ...rest)
+    }
+  }
+  win.addEventListener(
+    'click',
+    (event) => {
+      if (!state.press) return
+      const t = event.target
+      const el = t && t.closest ? t : null
+      const classes = el && typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean) : []
+      state.press.clicks.push({
+        landed: Boolean(el && el.closest('[data-look-proof-press]')),
+        target: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('') : String(t),
+      })
+    },
+    true,
+  )
+}
+
+/** Marks the first match and arms the recorder; false when nothing matches. */
+export function markPress(win, selector) {
+  const state = win.__lookProof
+  if (!state) throw new Error('look-proof recorder is not installed')
+  for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
+  const el = win.document.querySelector(selector)
+  if (!el) {
+    state.press = null
+    return false
+  }
+  el.setAttribute('data-look-proof-press', '')
+  state.press = { clicks: [] }
+  return true
+}
+
+/** The marked element's centre in viewport pixels, and whether that point is on it; null for an empty box. */
+export function aimPress(win) {
+  const el = win.document.querySelector('[data-look-proof-press]')
+  if (!el) return null
+  if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
+  const r = el.getBoundingClientRect()
+  if (!(r.width > 0 && r.height > 0)) return null
+  const x = r.left + r.width / 2
+  const y = r.top + r.height / 2
+  const top = win.document.elementFromPoint(x, y)
+  return { x, y, hit: Boolean(top) && (top === el || el.contains(top)) }
+}
+
+/** What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark. */
+export function pressResult(win) {
+  const state = win.__lookProof
+  const clicks = state && state.press ? state.press.clicks : []
+  if (state) state.press = null
+  for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
+  return { clicks: clicks.length, landed: clicks.length === 1 && clicks[0].landed, target: clicks.length ? clicks[0].target : null }
+}
+
+/**
+ * Every visible piece of text under `scope`, one sample per element that holds it: the colour as bytes
+ * (text fill, alpha included), the opacity of the element and its ancestors, and the backgrounds from
+ * the element up to the first opaque one. `image` is set when an image or gradient is met on the way.
+ * `exceptions` are `{ selector }` objects or plain selectors; text inside a match is `excepted`.
+ */
+export function collectTexts(win, scope, exceptions) {
+  const doc = win.document
+  const ctx = (() => {
+    const c = doc.createElement('canvas')
+    c.width = 1
+    c.height = 1
+    return c.getContext('2d', { willReadFrequently: true })
+  })()
+  // a colour in any form the page computes (rgb, color(srgb ...), ...) as [r, g, b, alpha 0-1]
+  const bytes = (value) => {
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = '#010203'
+    ctx.fillStyle = value
+    if (ctx.fillStyle === '#010203' && value !== '#010203') return null
+    ctx.fillRect(0, 0, 1, 1)
+    const d = ctx.getImageData(0, 0, 1, 1).data
+    return [d[0], d[1], d[2], d[3] / 255]
+  }
+  const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
+  const excepted = (el) =>
+    selectors.some((s) => {
+      try {
+        return el.closest(s) !== null
+      } catch {
+        return false
+      }
+    })
+  const segment = (el) => {
+    const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
+    const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('')
+  }
+  const pathOf = (el) => {
+    const parts = []
+    for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
+    return parts.join(' > ')
+  }
+  const held = new Map()
+  for (const root of doc.querySelectorAll(scope)) {
+    const walker = doc.createTreeWalker(root, 4)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = (node.nodeValue || '').replace(/\s+/g, ' ').trim()
+      const parent = node.parentElement
+      if (!text || !parent || /^(script|style|noscript|template)$/i.test(parent.tagName)) continue
+      held.set(parent, held.has(parent) ? held.get(parent) + ' ' + text : text)
+    }
+  }
+  const out = []
+  for (const [el, text] of held) {
+    const cs = win.getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0)) continue
+    let opacity = 1
+    for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
+    if (!(opacity > 0)) continue
+    const backgrounds = []
+    let image = false
+    for (let e = el; e; e = e.parentElement) {
+      const s = win.getComputedStyle(e)
+      if (s.backgroundImage && s.backgroundImage !== 'none') {
+        image = true
+        break
+      }
+      const bg = bytes(s.backgroundColor)
+      if (bg && bg[3] > 0) backgrounds.push(bg)
+      if (bg && bg[3] >= 1) break
+    }
+    out.push({
+      path: pathOf(el),
+      text: text.slice(0, 80),
+      color: bytes(cs.webkitTextFillColor || cs.color),
+      opacity,
+      backgrounds,
+      image,
+      excepted: excepted(el),
+    })
+  }
+  return out
+}
+
+/**
+ * The fill of each element a selector in `selectors` matches, with the backgrounds behind it: an SVG
+ * shape's fill (or stroke), else an HTML element's background, else its border, else its text colour;
+ * `fill: null` when it has none. The opacity of the element and its ancestors is folded into the alpha.
+ */
+export function collectMarks(win, selectors) {
+  const doc = win.document
+  const ctx = (() => {
+    const c = doc.createElement('canvas')
+    c.width = 1
+    c.height = 1
+    return c.getContext('2d', { willReadFrequently: true })
+  })()
+  const bytes = (value) => {
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = '#010203'
+    ctx.fillStyle = value
+    if (ctx.fillStyle === '#010203' && value !== '#010203') return null
+    ctx.fillRect(0, 0, 1, 1)
+    const d = ctx.getImageData(0, 0, 1, 1).data
+    return [d[0], d[1], d[2], d[3] / 255]
+  }
+  const segment = (el) => {
+    const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
+    const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('')
+  }
+  const pathOf = (el) => {
+    const parts = []
+    for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
+    return parts.join(' > ')
+  }
+  const seen = new Set()
+  const out = []
+  for (const selector of selectors) {
+    for (const el of doc.querySelectorAll(selector)) {
+      if (seen.has(el)) continue
+      seen.add(el)
+      const cs = win.getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0)) continue
+      let opacity = 1
+      for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
+      if (!(opacity > 0)) continue
+      let fill = null
+      if (el instanceof win.SVGElement) {
+        fill = cs.fill && cs.fill !== 'none' ? bytes(cs.fill) : cs.stroke && cs.stroke !== 'none' ? bytes(cs.stroke) : null
+      } else {
+        const bg = bytes(cs.backgroundColor)
+        const border = parseFloat(cs.borderTopWidth) > 0 ? bytes(cs.borderTopColor) : null
+        if (bg && bg[3] > 0) fill = bg
+        else if (border && border[3] > 0) fill = border
+        else if ((el.textContent || '').trim()) fill = bytes(cs.webkitTextFillColor || cs.color)
+      }
+      if (fill && fill[3] === 0) fill = null
+      if (fill) fill = [fill[0], fill[1], fill[2], fill[3] * opacity]
+      const backgrounds = []
+      let image = false
+      for (let e = el.parentElement; e; e = e.parentElement) {
+        const s = win.getComputedStyle(e)
+        if (s.backgroundImage && s.backgroundImage !== 'none') {
+          image = true
+          break
+        }
+        const bg = bytes(s.backgroundColor)
+        if (bg && bg[3] > 0) backgrounds.push(bg)
+        if (bg && bg[3] >= 1) break
+      }
+      out.push({ path: pathOf(el), fill, backgrounds, image })
+    }
+  }
+  return out
+}
+
+/**
+ * The controls under `scope` that are shown and inside the viewport, with their boxes (viewport
+ * pixels), `within` (the indices of the other controls that contain each one) and `excepted`.
+ */
+export function collectControls(win, scope, exceptions) {
+  const doc = win.document
+  const controls = 'button, a[href], input, textarea, select, [role=tab], [role=button]'
+  const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
+  const excepted = (el) =>
+    selectors.some((s) => {
+      try {
+        return el.closest(s) !== null
+      } catch {
+        return false
+      }
+    })
+  const segment = (el) => {
+    const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
+    const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('')
+  }
+  const pathOf = (el) => {
+    const parts = []
+    for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
+    return parts.join(' > ')
+  }
+  const found = new Set()
+  for (const root of doc.querySelectorAll(scope)) {
+    if (root.matches(controls)) found.add(root)
+    for (const el of root.querySelectorAll(controls)) found.add(el)
+  }
+  const els = []
+  const boxes = []
+  for (const el of found) {
+    if (el.tagName === 'INPUT' && el.type === 'hidden') continue
+    const cs = win.getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0)) continue
+    if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) continue
+    let opacity = 1
+    for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
+    if (!(opacity > 0)) continue
+    els.push(el)
+    boxes.push({ x: r.left, y: r.top, width: r.width, height: r.height })
+  }
+  return els.map((el, i) => ({
+    path: pathOf(el),
+    box: boxes[i],
+    within: els.flatMap((other, j) => (j !== i && other.contains(el) ? [j] : [])),
+    excepted: excepted(el),
+  }))
+}
+
+/**
+ * The elements under `scope` whose content is larger than they are (the only ones that can be
+ * clipped), with their scroll and client sizes and overflow. The page and body scroll, they do not clip.
+ */
+export function collectClips(win, scope, exceptions) {
+  const doc = win.document
+  const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
+  const excepted = (el) =>
+    selectors.some((s) => {
+      try {
+        return el.closest(s) !== null
+      } catch {
+        return false
+      }
+    })
+  const segment = (el) => {
+    const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
+    const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('')
+  }
+  const pathOf = (el) => {
+    const parts = []
+    for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
+    return parts.join(' > ')
+  }
+  const found = new Set()
+  for (const root of doc.querySelectorAll(scope)) {
+    found.add(root)
+    for (const el of root.querySelectorAll('*')) found.add(el)
+  }
+  const out = []
+  for (const el of found) {
+    if (el === doc.documentElement || el === doc.body) continue
+    if (!(el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)) continue
+    const cs = win.getComputedStyle(el)
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue
+    out.push({
+      path: pathOf(el),
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      overflowX: cs.overflowX,
+      overflowY: cs.overflowY,
+      excepted: excepted(el),
+    })
+  }
+  return out
+}
+
+/** The box of the first match of each selector: `null` when nothing matches or it is not rendered. */
+export function boxesOf(win, selectors) {
+  const out = {}
+  for (const selector of selectors) {
+    const el = win.document.querySelector(selector)
+    if (!el || el.getClientRects().length === 0) {
+      out[selector] = null
+      continue
+    }
+    const r = el.getBoundingClientRect()
+    out[selector] = { x: r.left, y: r.top, width: r.width, height: r.height }
+  }
+  return out
+}

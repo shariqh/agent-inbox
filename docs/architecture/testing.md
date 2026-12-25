@@ -59,6 +59,13 @@ Moved out of `CLAUDE.md` and `.github/copilot-instructions.md` by #379, nearly v
   which of two competing rules wins when one is a selector list.
   Cover those cases with pure-JS behavior or source-level assertions instead of
   treating computed style as evidence.
+- jsdom cannot press like a person either: `element.click()` always reaches the
+  element it names, so a row the page rebuilds between press and release looks
+  fine there. The proof tool, `scripts/look-proof/` (see its README), presses with
+  real input in headless Chrome and also measures contrast, overlap, clipped text
+  and boxes that must hold still through polls. Its live test,
+  `test/look-proof-live.test.ts`, runs only with `AGENT_INBOX_LOOK_PROOF=1`
+  (`npm run test:look-proof`) and Chrome at its default path, so CI skips it.
 
 ## Invariants in detail
 

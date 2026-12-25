@@ -1,0 +1,373 @@
+// test/look-proof-env.test.ts: the proof tool's run folder, closed environments and guard
+// (scripts/look-proof/env.mjs). Every forbidden root here comes from a fake home inside the
+// scratch folder, so nothing reads the real home.
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  CHROME_ARGS,
+  FORBIDDEN_PORTS,
+  PORT_RANGE,
+  UnsafeRunError,
+  assertSafe,
+  checkAttach,
+  checkOutside,
+  checkPort,
+  checkRun,
+  childEnv,
+  chromeEnv,
+  forbiddenRoots,
+  isOurProcess,
+  macPaths,
+  makeRun,
+  pickPort,
+  recordPid,
+  resolvedPath,
+  startChrome,
+  stopRecorded,
+} from '../scripts/look-proof/env.mjs'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+afterEach(removeScratchDirs)
+afterEach(vi.unstubAllEnvs)
+
+const CHILD_KEYS = [
+  'AGENT_INBOX_DB', 'AGENT_INBOX_GH', 'AGENT_INBOX_MACHINE', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_OWNER_TOKEN',
+  'AGENT_INBOX_PORT', 'AGENT_INBOX_RUNTIME_ROOT', 'HOME', 'PATH', 'TMPDIR', 'TZ',
+]
+
+/** A scratch root with a fake home whose .agent-inbox is a real folder, and the forbidden roots of that home. */
+function setup(): { root: string; forbidden: string[] } {
+  const root = scratchDir('look-proof-env-')
+  mkdirSync(join(root, 'fakehome', '.agent-inbox'), { recursive: true })
+  return { root, forbidden: forbiddenRoots([join(root, 'fakehome')]) }
+}
+
+function laptopEnv(runRoot: string, port = 4400): Record<string, string> {
+  return childEnv({ runRoot, mac: 'laptop', port, ownerToken: 'owner-token' })
+}
+
+describe('constants', () => {
+  it('pins the port range and the forbidden ports', () => {
+    expect(PORT_RANGE).toEqual({ from: 4400, to: 4499 })
+    expect(FORBIDDEN_PORTS).toEqual([4319, 4392])
+    expect(Object.isFrozen(PORT_RANGE)).toBe(true)
+    expect(Object.isFrozen(FORBIDDEN_PORTS)).toBe(true)
+  })
+})
+
+describe('macPaths', () => {
+  it('puts each Mac in its own folder and shares tmp', () => {
+    expect(macPaths('/r', 'studio')).toEqual({
+      home: '/r/studio/home', db: '/r/studio/db/inbox.db', mesh: '/r/studio/mesh',
+      runtime: '/r/studio/runtime', work: '/r/studio/work', tmp: '/r/tmp',
+    })
+  })
+})
+
+describe('childEnv', () => {
+  it('childEnv copies nothing else from process.env', () => {
+    const { root } = setup()
+    vi.stubEnv('LOOK_PROOF_SENTINEL', 'x')
+    vi.stubEnv('XDG_DATA_HOME', '/x')
+    const env = laptopEnv(root)
+    expect(Object.keys(env).sort()).toEqual(CHILD_KEYS)
+    expect(env.HOME).toBe(`${root}/laptop/home`)
+    expect(env).toMatchObject({
+      TZ: 'UTC', TMPDIR: `${root}/tmp`, AGENT_INBOX_DB: `${root}/laptop/db/inbox.db`, AGENT_INBOX_PORT: '4400',
+      AGENT_INBOX_MACHINE: 'laptop', AGENT_INBOX_GH: '/usr/bin/false', AGENT_INBOX_OWNER_TOKEN: 'owner-token',
+    })
+  })
+
+  it('takes the attach database and the PATH it is given', () => {
+    const env = childEnv({ runRoot: '/r', mac: 'studio', port: 4401, ownerToken: 't', path: '/usr/bin:/bin', db: '/t/r/db/inbox.db' })
+    expect(env.PATH).toBe('/usr/bin:/bin')
+    expect(env.AGENT_INBOX_DB).toBe('/t/r/db/inbox.db')
+  })
+})
+
+describe('chromeEnv and CHROME_ARGS', () => {
+  it('chromeEnv has exactly four keys, all inside the run folder', () => {
+    const { root } = setup()
+    vi.stubEnv('LOOK_PROOF_SENTINEL', 'x')
+    const env = chromeEnv(root)
+    expect(Object.keys(env).sort()).toEqual(['HOME', 'PATH', 'TMPDIR', 'TZ'])
+    expect(env.HOME!.startsWith(`${root}/`)).toBe(true)
+    expect(env.TMPDIR!.startsWith(`${root}/`)).toBe(true)
+  })
+
+  it('CHROME_ARGS fences the network', () => {
+    const { root } = setup()
+    const args = CHROME_ARGS(4401, root)
+    expect(args).toContain('--disable-background-networking')
+    expect(args).toContain('--disable-crash-reporter')
+    expect(args).toContain('--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1')
+    expect(args).toContain(`--user-data-dir=${root}/chrome`)
+    expect(args).toEqual([
+      '--headless', '--remote-debugging-port=4401', `--user-data-dir=${root}/chrome`, '--no-first-run',
+      '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic', '--disable-background-networking',
+      '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      '--disable-breakpad', '--disable-crash-reporter', '--disable-client-side-phishing-detection',
+      '--disable-component-extensions-with-background-pages', '--disable-default-apps', '--disable-extensions',
+      '--disable-sync', '--metrics-recording-only', '--force-color-profile=srgb', '--mute-audio', '--hide-scrollbars',
+      '--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank',
+    ])
+  })
+})
+
+describe('checkRun', () => {
+  it('checkRun accepts childEnv\'s own output', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'run')
+    expect(checkRun(laptopEnv(run), { runRoot: run, forbidden })).toEqual([])
+  })
+
+  it('refuses a path outside the run folder', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'run')
+    const problems = checkRun({ ...laptopEnv(run), AGENT_INBOX_DB: '/Users/owner/elsewhere/inbox.db' }, { runRoot: run, forbidden })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('AGENT_INBOX_DB')
+  })
+
+  it('refuses a path that leaves the run folder through ..', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'run')
+    mkdirSync(run)
+    const db = `${run}/laptop/../../fakehome/.agent-inbox/inbox.db`
+    const problems = checkRun({ ...laptopEnv(run), AGENT_INBOX_DB: db }, { runRoot: run, forbidden })
+    expect(problems.length).toBeGreaterThan(0)
+    expect(problems.every((p) => p.includes('AGENT_INBOX_DB'))).toBe(true)
+    expect(problems.some((p) => p.includes('.agent-inbox'))).toBe(true)
+  })
+
+  it('refuses a database whose folder is a symlink into .agent-inbox', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'run')
+    mkdirSync(join(run, 'laptop'), { recursive: true })
+    symlinkSync(join(root, 'fakehome', '.agent-inbox'), join(run, 'laptop', 'db'))
+    const problems = checkRun({ ...laptopEnv(run), AGENT_INBOX_DB: `${run}/laptop/db/inbox.db` }, { runRoot: run, forbidden })
+    expect(problems.some((p) => p.includes('AGENT_INBOX_DB'))).toBe(true)
+  })
+
+  it('refuses a path that climbs out through .. after a symlinked folder', () => {
+    // the kernel takes `..` after a symlink from the target's parent, not lexically
+    const { root, forbidden } = setup()
+    const run = join(root, 'run')
+    mkdirSync(join(root, 'fakehome', '.agent-inbox', 'sub'))
+    mkdirSync(join(run, 'laptop'), { recursive: true })
+    symlinkSync(join(root, 'fakehome', '.agent-inbox', 'sub'), join(run, 'laptop', 'link'))
+    const db = `${run}/laptop/link/../inbox.db`
+    expect(resolvedPath(db)).toBe(join(realpathSync(join(root, 'fakehome', '.agent-inbox')), 'inbox.db'))
+    const problems = checkRun({ ...laptopEnv(run), AGENT_INBOX_DB: db }, { runRoot: run, forbidden })
+    expect(problems.some((p) => p.includes('AGENT_INBOX_DB'))).toBe(true)
+  })
+
+  it('refuses a run folder under .agent-inbox', () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'fakehome', '.agent-inbox', 'x')
+    const problems = checkRun(laptopEnv(run), { runRoot: run, forbidden })
+    expect(problems.some((p) => p.includes('run folder'))).toBe(true)
+    expect(problems.some((p) => p.includes('AGENT_INBOX_DB'))).toBe(true)
+  })
+
+  it('refuses a relative HOME', () => {
+    const { root, forbidden } = setup()
+    const problems = checkRun({ ...laptopEnv(root), HOME: 'laptop/home' }, { runRoot: root, forbidden })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('HOME')
+  })
+
+  it('refuses a missing path and a port outside the range', () => {
+    const { root, forbidden } = setup()
+    const env: Record<string, string> = { ...laptopEnv(root), AGENT_INBOX_PORT: '4319' }
+    delete env.AGENT_INBOX_MESH_DIR
+    const problems = checkRun(env, { runRoot: root, forbidden })
+    expect(problems.some((p) => p.includes('AGENT_INBOX_MESH_DIR'))).toBe(true)
+    expect(problems.some((p) => p.includes('AGENT_INBOX_PORT'))).toBe(true)
+  })
+
+  it('refuses a variable childEnv does not set', () => {
+    const { root, forbidden } = setup()
+    const problems = checkRun({ ...laptopEnv(root), XDG_DATA_HOME: '/x' }, { runRoot: root, forbidden })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('XDG_DATA_HOME')
+  })
+})
+
+describe('forbiddenRoots', () => {
+  it('forbiddenRoots follows a symlinked .agent-inbox', () => {
+    const { root } = setup()
+    mkdirSync(join(root, 'elsewhere'))
+    mkdirSync(join(root, 'home2'))
+    symlinkSync(join(root, 'elsewhere'), join(root, 'home2', '.agent-inbox'))
+    const roots = forbiddenRoots([join(root, 'home2')])
+    expect(roots).toContain(join(root, 'home2', '.agent-inbox'))
+    expect(roots).toContain(realpathSync(join(root, 'elsewhere')))
+  })
+
+  it('skips an undefined home and repeats nothing', () => {
+    const roots = forbiddenRoots(['/Users/owner', undefined, '/Users/owner'])
+    expect(roots).toEqual(['/Users/owner/.agent-inbox'])
+  })
+})
+
+describe('checkPort', () => {
+  it('checkPort refuses 4319, 4392, 4399, 4500, 4400.5 and a taken port', () => {
+    for (const port of [4319, 4392, 4399, 4500, 4400.5, '4400', undefined]) expect(checkPort(port)).not.toBeNull()
+    expect(checkPort(4401, new Set([4401]))).not.toBeNull()
+    expect(checkPort(4400)).toBeNull()
+    expect(checkPort(4499, new Set([4400]))).toBeNull()
+  })
+})
+
+describe('checkAttach', () => {
+  it('checkAttach refuses a database under .agent-inbox', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({ db: join(root, 'fakehome', '.agent-inbox', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden })
+    expect(problems.some((p) => p.includes('.agent-inbox'))).toBe(true)
+  })
+
+  it('checkAttach refuses a database outside the temporary folder', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({ db: join(root, 'other', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 't') })
+    expect(problems).toHaveLength(1)
+  })
+
+  it('checkAttach refuses one port for both', () => {
+    const { root, forbidden } = setup()
+    const problems = checkAttach({ db: join(root, 't', 'r', 'db', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4401, forbidden, tmp: join(root, 't') })
+    expect(problems).toHaveLength(1)
+  })
+
+  it('checkAttach refuses a relative database', () => {
+    const { root, forbidden } = setup()
+    expect(checkAttach({ db: 'r/db/inbox.db', viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 't') }).length).toBeGreaterThan(0)
+  })
+
+  it('checkAttach accepts a database inside the temporary folder on two free ports', () => {
+    const { root, forbidden } = setup()
+    expect(checkAttach({ db: join(root, 't', 'r', 'db', 'inbox.db'), viewerPort: 4401, devtoolsPort: 4402, forbidden, tmp: join(root, 't') })).toEqual([])
+  })
+})
+
+describe('assertSafe', () => {
+  it('throws UnsafeRunError joining the problems', () => {
+    expect(() => assertSafe([])).not.toThrow()
+    expect(() => assertSafe(['one', 'two'])).toThrow(UnsafeRunError)
+    expect(() => assertSafe(['one', 'two'])).toThrow('one; two')
+    expect(new UnsafeRunError('x').name).toBe('UnsafeRunError')
+  })
+})
+
+describe('pickPort', () => {
+  it('pickPort skips taken and busy ports', async () => {
+    const taken = new Set([4401])
+    const port = await pickPort(async (p) => p !== 4400, taken)
+    expect(port).toBe(4402)
+    expect(taken.has(4402)).toBe(true)
+    await expect(pickPort(async () => false, new Set())).rejects.toThrow('no free port in 4400-4499')
+    await expect(pickPort(async () => false, new Set())).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+})
+
+describe('isOurProcess', () => {
+  it('matches the pid and the executable only', () => {
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    const line = ` 4242 ${chrome} --headless`
+    expect(isOurProcess(line, 4242, chrome)).toBe(true)
+    expect(isOurProcess(line, 4243, chrome)).toBe(false)
+    expect(isOurProcess(' 4242 /usr/bin/other', 4242, chrome)).toBe(false)
+    expect(isOurProcess('', 4242, chrome)).toBe(false)
+  })
+})
+
+describe('recordPid', () => {
+  it('recordPid keeps every entry', () => {
+    const { root } = setup()
+    recordPid(root, { pid: 4242, executable: '/usr/bin/node', what: 'viewer laptop' })
+    recordPid(root, { pid: 4243, executable: '/usr/bin/chrome', what: 'chrome' })
+    expect(JSON.parse(readFileSync(join(root, 'pids.json'), 'utf8'))).toEqual([
+      { pid: 4242, executable: '/usr/bin/node', what: 'viewer laptop' },
+      { pid: 4243, executable: '/usr/bin/chrome', what: 'chrome' },
+    ])
+  })
+})
+
+describe('the run folder and Chrome refuse a forbidden root before anything starts', () => {
+  it('makeRun refuses a $TMPDIR inside .agent-inbox and makes no folder there', () => {
+    const { root, forbidden } = setup()
+    const inside = join(root, 'fakehome', '.agent-inbox', 'tmp')
+    mkdirSync(inside)
+    vi.stubEnv('TMPDIR', inside)
+    expect(() => makeRun(forbidden)).toThrow(UnsafeRunError)
+    expect(() => makeRun(forbidden)).toThrow(/the temporary folder .* lies inside /)
+    expect(readdirSync(inside)).toEqual([])
+  })
+
+  it('makeRun refuses a $TMPDIR that reaches .agent-inbox through a symlink', () => {
+    const { root, forbidden } = setup()
+    symlinkSync(join(root, 'fakehome', '.agent-inbox'), join(root, 'link'))
+    vi.stubEnv('TMPDIR', join(root, 'link'))
+    expect(() => makeRun(forbidden)).toThrow(UnsafeRunError)
+    expect(readdirSync(join(root, 'fakehome', '.agent-inbox'))).toEqual([])
+  })
+
+  it('makeRun makes look-proof-XXXXXX with tmp and chrome-home in a safe $TMPDIR', () => {
+    const { root, forbidden } = setup()
+    mkdirSync(join(root, 'tmp'))
+    vi.stubEnv('TMPDIR', join(root, 'tmp'))
+    const run = makeRun(forbidden)
+    expect(run.startsWith(join(realpathSync(join(root, 'tmp')), 'look-proof-'))).toBe(true)
+    expect(existsSync(join(run, 'tmp')) && existsSync(join(run, 'chrome-home'))).toBe(true)
+  })
+
+  it('startChrome refuses a run folder inside .agent-inbox before it spawns anything', async () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'fakehome', '.agent-inbox', 'run')
+    // the executable does not exist: a spawn would fail with a different message
+    await expect(startChrome({ chrome: join(root, 'no-chrome'), port: 4400, runRoot: run, forbidden }))
+      .rejects.toThrow(/the run folder .* lies inside /)
+    expect(existsSync(join(run, 'pids.json'))).toBe(false)
+  })
+
+  it('checkOutside names the forbidden root, and is empty outside it', () => {
+    const { root, forbidden } = setup()
+    expect(checkOutside(join(root, 'out'), forbidden, '--out')).toEqual([])
+    expect(checkOutside(join(root, 'fakehome', '.agent-inbox', 'out'), forbidden, '--out')[0]).toMatch(/^--out .* lies inside /)
+  })
+})
+
+describe('stopRecorded', () => {
+  let child: ChildProcess | null = null
+  afterEach(async () => {
+    // only this test's own child, by its handle
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL')
+      await once(child, 'exit')
+    }
+    child = null
+  })
+
+  it('signals only the pid running the recorded executable, and nothing once it is gone', async () => {
+    child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+    await once(child, 'spawn')
+    const pid = child.pid!
+    const exited = once(child, 'exit')
+
+    const wrong = vi.fn()
+    expect(stopRecorded(pid, '/usr/bin/false', wrong)).toBe(false)
+    expect(wrong).not.toHaveBeenCalled()
+
+    const right = vi.fn(() => child!.kill('SIGTERM'))
+    expect(stopRecorded(pid, process.execPath, right)).toBe(true)
+    expect(right).toHaveBeenCalledTimes(1)
+    await exited
+
+    const late = vi.fn()
+    expect(stopRecorded(pid, process.execPath, late)).toBe(false)
+    expect(late).not.toHaveBeenCalled()
+  })
+})

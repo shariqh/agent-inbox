@@ -1,0 +1,418 @@
+// scripts/look-proof/env.mjs: the proof tool's safety base. One run folder per run, made by
+// makeRun() in $TMPDIR and never deleted by the tool; a closed environment for every child it
+// starts, built from an allowlist and never from process.env; and a guard (checkRun,
+// checkAttach, checkPort) that refuses a run before any process starts.
+//
+// The state each child is pinned to, all inside the run folder: HOME, TMPDIR, the database
+// (AGENT_INBOX_DB), the mesh folder (AGENT_INBOX_MESH_DIR) and the runtime root
+// (AGENT_INBOX_RUNTIME_ROOT), one set per Mac (`laptop`, `studio`). HOME matters as much as
+// the database: the viewer reads chats and agent hosts under homedir() (src/viewer.ts:953),
+// so an inherited HOME would show the person's real chats in a picture. AGENT_INBOX_GH is
+// /usr/bin/false, so any `gh` call fails at once (src/prstate.ts resolveGh), and the owner
+// token makes a spawned viewer exit when the tool dies (src/exit-with-parent.ts).
+//
+// Ports are 4400-4499 only, never 4319 (the packaged app) or 4392 (a checkout's Electron).
+// A process is stopped only by the pid this file recorded, after `ps` shows the command it
+// started. macOS and Linux only. Nothing here imports from src/.
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
+import { tmpdir, userInfo } from 'node:os'
+import { dirname, isAbsolute, join, sep } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+
+export const PORT_RANGE = Object.freeze({ from: 4400, to: 4499 })
+export const FORBIDDEN_PORTS = Object.freeze([4319, 4392])
+
+// An absolute URL: the MCP servers run with their cwd in a plain temp folder, where a bare `tsx` would not resolve
+export const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
+
+export class UnsafeRunError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'UnsafeRunError'
+  }
+}
+
+/** Where one Mac's state lives inside a run folder; tmp is shared by the run. */
+export function macPaths(runRoot, mac) {
+  const base = join(runRoot, mac)
+  return {
+    home: join(base, 'home'),
+    db: join(base, 'db', 'inbox.db'),
+    mesh: join(base, 'mesh'),
+    runtime: join(base, 'runtime'),
+    work: join(base, 'work'),
+    tmp: join(runRoot, 'tmp'),
+  }
+}
+
+// every variable childEnv sets, and the only ones checkRun lets through
+const CHILD_KEYS = Object.freeze([
+  'PATH', 'TMPDIR', 'TZ', 'HOME', 'AGENT_INBOX_DB', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_RUNTIME_ROOT',
+  'AGENT_INBOX_PORT', 'AGENT_INBOX_MACHINE', 'AGENT_INBOX_GH', 'AGENT_INBOX_OWNER_TOKEN',
+])
+const PATH_KEYS = Object.freeze(['HOME', 'TMPDIR', 'AGENT_INBOX_DB', 'AGENT_INBOX_MESH_DIR', 'AGENT_INBOX_RUNTIME_ROOT'])
+
+/** The whole environment of a viewer or MCP server: these eleven variables and nothing else. `db` is for attach mode only. */
+export function childEnv({ runRoot, mac, port, ownerToken, path = process.env.PATH ?? '', db }) {
+  const p = macPaths(runRoot, mac)
+  return {
+    PATH: path,
+    TMPDIR: p.tmp,
+    TZ: 'UTC',
+    HOME: p.home,
+    AGENT_INBOX_DB: db ?? p.db,
+    AGENT_INBOX_MESH_DIR: p.mesh,
+    AGENT_INBOX_RUNTIME_ROOT: p.runtime,
+    AGENT_INBOX_PORT: String(port),
+    AGENT_INBOX_MACHINE: mac,
+    AGENT_INBOX_GH: '/usr/bin/false',
+    AGENT_INBOX_OWNER_TOKEN: ownerToken,
+  }
+}
+
+/** Chrome's whole environment: its own home and temp folder inside the run folder. */
+export function chromeEnv(runRoot, path = process.env.PATH ?? '') {
+  return { PATH: path, HOME: join(runRoot, 'chrome-home'), TMPDIR: join(runRoot, 'tmp'), TZ: 'UTC' }
+}
+
+const MAX_LINKS = 40
+
+/**
+ * The path the kernel would reach: symbolic links anywhere along the existing part are followed, and a `..`
+ * is taken from the folder reached so far, as the kernel takes it (so `link/..` is the link target's parent,
+ * not the link's). A part that does not exist yet is kept as written.
+ */
+export function resolvedPath(p) {
+  const segments = (text) => text.split('/').filter((s) => s !== '' && s !== '.')
+  let todo = segments(isAbsolute(p) ? p : `${process.cwd()}/${p}`)
+  let current = '/'
+  let links = 0
+  while (todo.length > 0) {
+    const segment = todo.shift()
+    if (segment === '..') {
+      current = dirname(current)
+      continue
+    }
+    const next = join(current, segment)
+    let target = null
+    try {
+      if (lstatSync(next).isSymbolicLink()) target = readlinkSync(next)
+    } catch {
+      // missing (or under a file): kept as written
+    }
+    if (target === null) {
+      current = next
+      continue
+    }
+    if (++links > MAX_LINKS) throw new UnsafeRunError(`too many symbolic links in ${p}`)
+    todo = [...segments(target), ...todo]
+    if (isAbsolute(target)) current = '/'
+  }
+  return current
+}
+
+/** Every form of each home's .agent-inbox: as written and as resolved, so a symlinked one is caught by its target too. */
+export function forbiddenRoots(homes = [userInfo().homedir, process.env.HOME]) {
+  const roots = []
+  for (const home of homes) {
+    if (typeof home !== 'string' || home === '') continue
+    const root = join(home, '.agent-inbox')
+    for (const r of [root, resolvedPath(root)]) if (!roots.includes(r)) roots.push(r)
+  }
+  return roots
+}
+
+// macOS folders are case-insensitive by default, so `.Agent-Inbox` is the same folder there
+const fold = (p) => (process.platform === 'darwin' ? p.toLowerCase() : p)
+
+function isInside(child, root) {
+  const c = fold(child)
+  const r = fold(root)
+  return c === r || c.startsWith(r.endsWith(sep) ? r : r + sep)
+}
+
+function forbiddenHit(resolved, forbidden) {
+  return forbidden.flatMap((f) => [f, resolvedPath(f)]).find((f) => isInside(resolved, f))
+}
+
+/** One sentence when `path`, resolved, lies inside a forbidden root; [] when it does not. `what` names it. */
+export function checkOutside(path, forbidden, what) {
+  const hit = forbiddenHit(resolvedPath(path), forbidden)
+  return hit ? [`${what} ${path} lies inside ${hit}`] : []
+}
+
+/** A sentence when `port` may not be used by this run, else null. */
+export function checkPort(port, taken) {
+  if (FORBIDDEN_PORTS.includes(port)) return `port ${port} is forbidden: it belongs to the owner's Agent Inbox`
+  if (!Number.isInteger(port) || port < PORT_RANGE.from || port > PORT_RANGE.to) {
+    return `port ${String(port)} is not a whole number in ${PORT_RANGE.from}-${PORT_RANGE.to}`
+  }
+  if (taken?.has(port)) return `port ${port} is already taken by this run`
+  return null
+}
+
+/** One sentence per problem with a child's environment; [] means it is safe to start. */
+export function checkRun(env, { runRoot, forbidden }) {
+  const problems = []
+  const root = resolvedPath(runRoot)
+  const rootHit = forbiddenHit(root, forbidden)
+  if (rootHit) problems.push(`the run folder ${runRoot} lies inside ${rootHit}`)
+  for (const key of Object.keys(env)) {
+    if (!CHILD_KEYS.includes(key)) problems.push(`${key} is not a variable the tool sets`)
+  }
+  for (const key of PATH_KEYS) {
+    const value = env[key]
+    if (typeof value !== 'string' || value === '') {
+      problems.push(`${key} is missing`)
+      continue
+    }
+    if (!isAbsolute(value)) {
+      problems.push(`${key} is not an absolute path: ${value}`)
+      continue
+    }
+    const resolved = resolvedPath(value)
+    if (!isInside(resolved, root)) problems.push(`${key} (${value}) lies outside the run folder ${root}`)
+    const hit = forbiddenHit(resolved, forbidden)
+    if (hit) problems.push(`${key} (${value}) lies inside ${hit}`)
+  }
+  const port = env.AGENT_INBOX_PORT
+  const portProblem = checkPort(typeof port === 'string' && /^\d+$/.test(port) ? Number(port) : port)
+  if (portProblem) problems.push(`AGENT_INBOX_PORT: ${portProblem}`)
+  return problems
+}
+
+/** One sentence per problem with attaching to a store another run made; [] means it is safe. */
+export function checkAttach({ db, viewerPort, devtoolsPort, forbidden, tmp }) {
+  const problems = []
+  if (typeof db !== 'string' || !isAbsolute(db)) {
+    problems.push(`the database is not an absolute path: ${String(db)}`)
+  } else {
+    const resolved = resolvedPath(db)
+    const temporary = resolvedPath(tmp ?? tmpdir())
+    if (!isInside(resolved, temporary)) problems.push(`the database ${db} lies outside the temporary folder ${temporary}`)
+    const hit = forbiddenHit(resolved, forbidden)
+    if (hit) problems.push(`the database ${db} lies inside ${hit}`)
+  }
+  const viewerProblem = checkPort(viewerPort)
+  if (viewerProblem) problems.push(`viewer ${viewerProblem}`)
+  const devtoolsProblem = checkPort(devtoolsPort)
+  if (devtoolsProblem) problems.push(`DevTools ${devtoolsProblem}`)
+  if (viewerPort === devtoolsPort) problems.push(`the viewer and DevTools cannot share port ${viewerPort}`)
+  return problems
+}
+
+export function assertSafe(problems) {
+  if (problems.length > 0) throw new UnsafeRunError(problems.join('; '))
+}
+
+/** The lowest port in the range that checkPort allows and nothing listens on; added to `taken`. */
+export async function pickPort(isFree, taken) {
+  for (let port = PORT_RANGE.from; port <= PORT_RANGE.to; port++) {
+    if (checkPort(port, taken) !== null) continue
+    if (await isFree(port)) {
+      taken.add(port)
+      return port
+    }
+  }
+  throw new UnsafeRunError(`no free port in ${PORT_RANGE.from}-${PORT_RANGE.to}`)
+}
+
+/** Binds 127.0.0.1:<port> and closes it again: true when the bind worked. */
+export function portIsFree(port) {
+  const problem = checkPort(port)
+  if (problem) return Promise.reject(new UnsafeRunError(problem))
+  return new Promise((done) => {
+    const server = createServer()
+    server.once('error', () => done(false))
+    server.listen({ port, host: '127.0.0.1', exclusive: true }, () => server.close(() => done(true)))
+  })
+}
+
+/** True only when a `ps -o pid=,command=` line shows `pid` running `executable`. */
+export function isOurProcess(psLine, pid, executable) {
+  const match = /^\s*(\d+)\s+(.*)$/.exec(psLine)
+  if (!match) return false
+  const command = match[2]
+  return Number(match[1]) === pid && (command === executable || command.startsWith(`${executable} `))
+}
+
+/** Adds one started process to <runRoot>/pids.json, so a leftover can be stopped by its id after the tool was killed. */
+export function recordPid(runRoot, entry) {
+  const file = join(runRoot, 'pids.json')
+  const entries = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+  entries.push({ pid: entry.pid, executable: entry.executable, what: entry.what })
+  const partial = `${file}.partial`
+  writeFileSync(partial, `${JSON.stringify(entries, null, 2)}\n`)
+  renameSync(partial, file)
+}
+
+/** Calls `signal` only when `ps` shows `pid` still running `executable`; false when it is gone or someone else's. */
+export function stopRecorded(pid, executable, signal) {
+  let line
+  try {
+    line = execFileSync('/bin/ps', ['-o', 'pid=,command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (error) {
+    if (error && typeof error === 'object' && 'status' in error && error.status === 1) return false
+    throw error
+  }
+  if (!isOurProcess(line.split('\n')[0] ?? '', pid, executable)) return false
+  signal()
+  return true
+}
+
+/**
+ * A new run folder in $TMPDIR, resolved, with its shared tmp and Chrome's home made. A $TMPDIR that resolves
+ * inside a forbidden root is refused before the folder is made. The tool never deletes it.
+ */
+export function makeRun(forbidden = forbiddenRoots()) {
+  const parent = tmpdir()
+  assertSafe(checkOutside(parent, forbidden, 'the temporary folder'))
+  const root = realpathSync(mkdtempSync(join(parent, 'look-proof-')))
+  assertSafe(checkOutside(root, forbidden, 'the run folder'))
+  mkdirSync(join(root, 'tmp'))
+  mkdirSync(join(root, 'chrome-home'))
+  return root
+}
+
+const TAIL_BYTES = 8 * 1024
+const STOP_WAIT_MS = 5_000
+const READY_STEP_MS = 100
+const READY_LIMIT_MS = 30_000
+
+/**
+ * Spawns one child, records its pid, and keeps the last 8 KiB of its output. Once the child has printed a line
+ * matching `printed`, `ready(match)` is asked every 100 ms until it is true; a child that exits first, or is
+ * not ready in 30 s, fails with its tail.
+ */
+async function startChild({ executable, args, options, runRoot, what, printed, ready }) {
+  const child = spawn(executable, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+  const last = (buffer) => (buffer.length > TAIL_BYTES ? buffer.subarray(buffer.length - TAIL_BYTES) : buffer)
+  let output = Buffer.alloc(0)
+  let match = null
+  // each stream is searched on its own, so a line split across chunks is still found and the other
+  // stream's output cannot land inside it; the match is kept once seen, so later output cannot push it out
+  const listen = (stream) => {
+    let own = Buffer.alloc(0)
+    stream.on('data', (chunk) => {
+      output = last(Buffer.concat([output, chunk]))
+      own = Buffer.concat([own, chunk])
+      match ??= printed.exec(own.toString('utf8'))
+      own = last(own)
+    })
+  }
+  listen(child.stdout)
+  listen(child.stderr)
+  const tail = () => output.toString('utf8')
+  let exited = false
+  const exit = new Promise((done) => child.once('exit', () => { exited = true; done() }))
+  await new Promise((done, fail) => {
+    child.once('spawn', done)
+    child.once('error', (error) => fail(new Error(`${what} did not start: ${error.message}\n${tail()}`)))
+  })
+  const pid = child.pid
+  recordPid(runRoot, { pid, executable, what })
+
+  const exitWithin = (ms) => Promise.race([exit.then(() => true), delay(ms, false)])
+  const started = {
+    pid,
+    executable,
+    tail,
+    async stop() {
+      if (exited) return
+      if (!stopRecorded(pid, executable, () => child.kill('SIGTERM'))) return
+      if (await exitWithin(STOP_WAIT_MS)) return
+      if (!stopRecorded(pid, executable, () => child.kill('SIGKILL'))) return
+      await exitWithin(STOP_WAIT_MS)
+    },
+  }
+
+  const deadline = Date.now() + READY_LIMIT_MS
+  while (Date.now() < deadline) {
+    if (exited) throw new Error(`${what} exited before it was ready (code ${child.exitCode}, signal ${child.signalCode})\n${tail()}`)
+    if (match !== null && (await ready(match)) && !exited) return started
+    await delay(READY_STEP_MS)
+  }
+  await started.stop()
+  throw new Error(`${what} was not ready after ${READY_LIMIT_MS / 1000} s\n${tail()}`)
+}
+
+async function answers(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1_000) })
+    return response.ok ? response : null
+  } catch {
+    return null
+  }
+}
+
+/** One viewer from the worktree, on the environment checkRun just accepted. */
+export async function startViewer({ repo, runRoot, env, forbidden }) {
+  assertSafe(checkRun(env, { runRoot, forbidden }))
+  const port = env.AGENT_INBOX_PORT
+  // the printed line (src/viewer-server.ts) proves the answer comes from this child, not a leftover viewer on the port
+  return startChild({
+    executable: process.execPath,
+    args: ['--import', TSX, 'src/viewer-server.ts'],
+    options: { cwd: repo, env },
+    runRoot,
+    what: `viewer ${env.AGENT_INBOX_MACHINE} on ${port}`,
+    printed: new RegExp(`^agent-inbox viewer on http://127\\.0\\.0\\.1:${port}$`, 'm'),
+    ready: async () => (await answers(`http://127.0.0.1:${port}/api/version`)) !== null,
+  })
+}
+
+/** Chrome's arguments: headless, its profile in the run folder, and no network beyond 127.0.0.1. */
+export function CHROME_ARGS(port, runRoot) {
+  return [
+    '--headless',
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${join(runRoot, 'chrome')}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--use-mock-keychain',
+    '--password-store=basic',
+    '--disable-background-networking',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--disable-breakpad',
+    '--disable-crash-reporter',
+    '--disable-client-side-phishing-detection',
+    '--disable-component-extensions-with-background-pages',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-sync',
+    '--metrics-recording-only',
+    '--force-color-profile=srgb',
+    '--mute-audio',
+    '--hide-scrollbars',
+    '--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1',
+    'about:blank',
+  ]
+}
+
+/** One headless Chrome on `port`, with its own home and profile inside a run folder that lies outside every forbidden root. */
+export async function startChrome({ chrome, port, runRoot, forbidden = forbiddenRoots() }) {
+  const problem = checkPort(port)
+  if (problem) throw new UnsafeRunError(problem)
+  assertSafe(checkOutside(runRoot, forbidden, 'the run folder'))
+  // Chrome prints the browser's socket when it listens; the answer must name the same one, so a
+  // leftover Chrome on the port is never taken for ours
+  return startChild({
+    executable: chrome,
+    args: CHROME_ARGS(port, runRoot),
+    options: { env: chromeEnv(runRoot) },
+    runRoot,
+    what: `Chrome on ${port}`,
+    printed: new RegExp(`^DevTools listening on (ws://127\\.0\\.0\\.1:${port}/devtools/browser/\\S+)`, 'm'),
+    ready: async (match) => {
+      const response = await answers(`http://127.0.0.1:${port}/json/version`)
+      const version = response === null ? null : await response.json().catch(() => null)
+      return version?.webSocketDebuggerUrl === match[1]
+    },
+  })
+}

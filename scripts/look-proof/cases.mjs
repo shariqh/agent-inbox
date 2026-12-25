@@ -1,0 +1,237 @@
+// scripts/look-proof/cases.mjs: the proof tool's cases as data. A case is a JSON file under
+// scripts/look-proof/cases/: what to seed into a scratch store, then the steps to run on the page
+// (press, type, measure, take a picture, check that boxes hold still). This file checks a case,
+// expands it into the combinations to run (view, theme, size) and fills in the ids a seed made.
+// It reads nothing but the case file and imports nothing from src/.
+import { readFileSync } from 'node:fs'
+
+export const THEMES = Object.freeze(['dark', 'light'])
+export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1000, 700])])
+// PR 2 adds 'other-mac' and 'guest'
+export const VIEWS = Object.freeze(['this-mac'])
+
+const NAME = /^[a-z0-9-]{1,40}$/
+const CHECKS = ['overlap', 'clip', 'contrast']
+const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap']
+const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'seed', 'steps']
+const AGENTS = ['claude-code', 'copilot']
+const STEP_DOS = ['press', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
+
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isText = (v) => typeof v === 'string' && v.trim() !== ''
+const isWhole = (v, min) => Number.isInteger(v) && v >= min
+const refsIn = (text) => [...text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1])
+
+/** The problems with one seed op, without a position prefix; `state` tracks sessions and flag refs so far. */
+function seedProblems(op, state) {
+  if (!isObject(op)) return ['a seed must be an object']
+  const out = []
+  const needText = (...keys) => {
+    for (const key of keys) if (!isText(op[key])) out.push(`${op.op} needs ${key}`)
+  }
+  const needSession = () => {
+    if (isText(op.session) && !state.sessions.has(op.session)) out.push(`session "${op.session}" has no status before it`)
+  }
+  switch (op.op) {
+    case 'status':
+      needText('session', 'project', 'doing')
+      if (op.agent !== undefined && !AGENTS.includes(op.agent)) out.push(`status agent must be ${AGENTS.join(' or ')}`)
+      if (out.length === 0) state.sessions.add(op.session)
+      break
+    case 'flag':
+    case 'row':
+      needText('session', ...(op.op === 'flag' ? ['ref', 'title'] : ['board', 'label']))
+      if (!Array.isArray(op.options) || op.options.length < 2 || op.options.length > 4 || !op.options.every(isText)) {
+        out.push(`${op.op} needs 2 to 4 options`)
+      }
+      needSession()
+      if (op.op === 'flag' && isText(op.ref)) {
+        if (state.refs.has(op.ref)) out.push(`flag ref "${op.ref}" is already used`)
+        else state.refs.add(op.ref)
+      }
+      break
+    case 'reply':
+      needText('ref', 'text')
+      if (isText(op.ref) && !state.refs.has(op.ref)) out.push(`reply needs a flag with ref "${op.ref}" before it`)
+      break
+    case 'age':
+      needText('session')
+      if (!isWhole(op.minutes, 1) || op.minutes > 29) out.push('age minutes must be 1 to 29')
+      needSession()
+      break
+    default:
+      out.push(`unknown op ${JSON.stringify(op.op)}`)
+  }
+  return out
+}
+
+/** The problems with one step and, for a still step, the steps in during; `at` is the position prefix. */
+function stepProblems(step, at, caseViews, state) {
+  if (!isObject(step)) return [`${at}: a step must be an object`]
+  if (!STEP_DOS.includes(step.do)) return [`${at}: unknown do ${JSON.stringify(step.do)}`]
+  const out = []
+  const bad = (msg) => out.push(`${at}: ${msg}`)
+  if (step.views !== undefined) {
+    const ok = Array.isArray(step.views) && step.views.length > 0 && step.views.every((v) => caseViews.includes(v))
+    if (!ok) bad('views must name views the case runs')
+  }
+  const needSelector = () => {
+    if (!isText(step.selector)) bad(`${step.do} needs a selector`)
+  }
+  switch (step.do) {
+    case 'press':
+    case 'gone':
+      needSelector()
+      break
+    case 'key':
+      if (!isText(step.key)) bad('key needs a key')
+      for (const mod of ['meta', 'ctrl', 'shift']) if (step[mod] !== undefined && typeof step[mod] !== 'boolean') bad(`key ${mod} must be true or false`)
+      break
+    case 'type':
+      if (typeof step.text !== 'string') bad('type needs text')
+      break
+    case 'blur':
+      break
+    case 'wait':
+      if (!isWhole(step.polls, 1)) bad('wait needs a whole number of polls')
+      break
+    case 'picture':
+      if (!NAME.test(step.name ?? '')) bad('picture needs a name of 1 to 40 of a-z, 0-9 and -')
+      break
+    case 'measure':
+      if (!isText(step.scope)) bad('measure needs a scope')
+      if (!Array.isArray(step.checks) || step.checks.length === 0 || !step.checks.every((c) => CHECKS.includes(c))) {
+        bad(`measure needs checks from ${CHECKS.join(', ')}`)
+      }
+      break
+    case 'see':
+      needSelector()
+      if (step.text !== undefined && typeof step.text !== 'string') bad('see text must be text')
+      if (step.exact !== undefined && (typeof step.exact !== 'boolean' || step.text === undefined)) bad('see exact needs text and true or false')
+      break
+    case 'count':
+      needSelector()
+      if (!isWhole(step.equals, 0)) bad('count needs a whole number in equals')
+      break
+    case 'still': {
+      if (!Array.isArray(step.selectors) || step.selectors.length === 0 || !step.selectors.every(isText)) bad('still needs selectors')
+      if (!isWhole(step.polls, 1)) bad('still needs a whole number of polls')
+      if (!Array.isArray(step.during)) {
+        bad('still needs a during list')
+        break
+      }
+      if (!step.during.some((s) => isObject(s) && (s.do === 'press' || s.do === 'seed'))) {
+        bad('a still step needs a press or a seed in during')
+      }
+      step.during.forEach((inner, i) => out.push(...stepProblems(inner, `${at}, during ${i + 1}`, caseViews, state)))
+      break
+    }
+    case 'seed': {
+      const { do: _do, ...op } = step
+      for (const msg of seedProblems(op, state)) bad(`seed ${msg}`)
+      break
+    }
+  }
+  // a {ref} in any text the tool will fill must name a flag seeded before this step
+  for (const key of ['selector', 'text', 'scope']) {
+    if (typeof step[key] !== 'string') continue
+    for (const ref of refsIn(step[key])) if (!state.refs.has(ref)) bad(`unknown ref {${ref}}`)
+  }
+  if (Array.isArray(step.selectors)) {
+    for (const sel of step.selectors) {
+      if (typeof sel !== 'string') continue
+      for (const ref of refsIn(sel)) if (!state.refs.has(ref)) bad(`unknown ref {${ref}}`)
+    }
+  }
+  return out
+}
+
+/** The problems with a case, each in plain words; an empty list means the case is valid. Every N is 1-based. */
+export function validateCase(json) {
+  if (!isObject(json)) return ['a case must be an object']
+  const out = []
+  for (const key of Object.keys(json)) if (!CASE_KEYS.includes(key)) out.push(`unknown key ${JSON.stringify(key)}`)
+  if (!NAME.test(json.name ?? '')) out.push('name: expected 1 to 40 of a-z, 0-9 and -')
+  if (!isText(json.about)) out.push('about: a sentence is required')
+
+  let caseViews = VIEWS
+  if (json.views !== undefined) {
+    if (Array.isArray(json.views) && json.views.length > 0 && json.views.every((v) => VIEWS.includes(v))) caseViews = json.views
+    else out.push(`views: expected one or more of ${VIEWS.join(', ')}`)
+  }
+  if (json.storage !== undefined && !(isObject(json.storage) && Object.values(json.storage).every((v) => typeof v === 'string'))) {
+    out.push('storage: expected text values')
+  }
+  if (json.marks !== undefined) {
+    if (Array.isArray(json.marks)) json.marks.forEach((m, i) => isText(m) || out.push(`marks ${i + 1}: a selector is required`))
+    else out.push('marks: expected a list of selectors')
+  }
+  if (json.exceptions !== undefined) {
+    if (!isObject(json.exceptions)) out.push('exceptions: expected an object')
+    else {
+      for (const [kind, list] of Object.entries(json.exceptions)) {
+        if (!EXCEPTION_KINDS.includes(kind)) out.push(`exceptions: unknown kind ${JSON.stringify(kind)}`)
+        else if (!Array.isArray(list)) out.push(`exceptions.${kind}: expected a list`)
+        else {
+          list.forEach((e, i) => {
+            if (!isObject(e) || !isText(e.selector)) out.push(`exceptions.${kind} ${i + 1}: a selector is required`)
+            if (!isObject(e) || !isText(e.reason)) out.push(`exceptions.${kind} ${i + 1}: a reason is required`)
+          })
+        }
+      }
+    }
+  }
+
+  const state = { sessions: new Set(), refs: new Set() }
+  if (!Array.isArray(json.seed)) out.push('seed: expected a list')
+  else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
+  if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')
+  else json.steps.forEach((s, i) => out.push(...stepProblems(s, `step ${i + 1}`, caseViews, state)))
+  return out
+}
+
+/** Every combination of view, theme and size a case runs, views first, then themes, then sizes. */
+export function expandCase(c, filter = {}) {
+  const views = (c.views ?? VIEWS).filter((v) => !filter.views || filter.views.includes(v))
+  const themes = THEMES.filter((t) => !filter.themes || filter.themes.includes(t))
+  const sizes = SIZES.filter(([w, h]) => !filter.sizes || filter.sizes.some(([fw, fh]) => fw === w && fh === h))
+  const combos = []
+  for (const view of views) {
+    for (const theme of themes) {
+      for (const [width, height] of sizes) {
+        combos.push({ case: c, view, theme, width, height, id: `${c.name}-${view}-${theme}-${width}x${height}` })
+      }
+    }
+  }
+  return combos
+}
+
+/** The case's steps for one view: a step whose `views` leaves it out is dropped, inside `during` too. */
+export function stepsFor(c, view) {
+  const keep = (steps) =>
+    steps
+      .filter((s) => !s.views || s.views.includes(view))
+      .map((s) => (s.do === 'still' ? { ...s, during: keep(s.during) } : s))
+  return keep(c.steps)
+}
+
+/** Replace each {ref} with the id a seed made for it; an unknown ref throws. */
+export function fill(text, refs) {
+  return text.replace(/\{([^{}]+)\}/g, (_, ref) => {
+    if (!Object.hasOwn(refs, ref)) throw new Error(`unknown ref {${ref}}`)
+    return refs[ref]
+  })
+}
+
+/** Read and check a case file; throws `<file>: <first problem>`. */
+export function loadCase(file) {
+  let json
+  try {
+    json = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (err) {
+    throw new Error(`${file}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  const problems = validateCase(json)
+  if (problems.length > 0) throw new Error(`${file}: ${problems[0]}`)
+  return json
+}

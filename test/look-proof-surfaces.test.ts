@@ -47,6 +47,31 @@ describe('filesPinning', () => {
     expect(filesPinning(surface({ helpers: ['answerInput'] }), files)).toEqual({ dom: [], other: [] })
   })
 
+  it('a helper counts only when the file imports that name from ./harness', () => {
+    // the file imports other helpers, and defines its own row and rows
+    const own = `import { bootApp, answerInput } from './harness.js'\nfunction row(id: string) { return id }\nconst rows = () => []\nrow('x')\nrows()\n`
+    expect(filesPinning(surface({ helpers: ['row', 'rows'] }), [{ path: 'test/dom/a.test.ts', text: own }]).dom).toEqual([])
+    const imported = `import {\n  bootApp,\n  rows,\n} from './harness'\nrows()\nrow('x')\n`
+    expect(filesPinning(surface({ helpers: ['row', 'rows'] }), [{ path: 'test/dom/a.test.ts', text: imported }]).dom)
+      .toEqual([{ path: 'test/dom/a.test.ts', matched: ['rows('] }])
+    // a type-only import is not a call; a helper named `type`, or one imported under another name, is
+    const typeOnly = `import type { rows } from './harness.js'\nimport { type row } from './harness.js'\nrows()\nrow()\n`
+    expect(filesPinning(surface({ helpers: ['row', 'rows'] }), [{ path: 'test/dom/a.test.ts', text: typeOnly }]).dom).toEqual([])
+    const renamed = `import { type, rows as allRows } from './harness.js'\ntype('x')\nallRows()\n`
+    expect(filesPinning(surface({ helpers: ['type', 'rows'] }), [{ path: 'test/dom/a.test.ts', text: renamed }]).dom)
+      .toEqual([{ path: 'test/dom/a.test.ts', matched: ['type(', 'rows('] }])
+  })
+
+  it("leaves the proof tool's own tests out", () => {
+    const s = surface({ selectors: ['.opt-pill'], tests: ['look-'] })
+    const found = filesPinning(s, [
+      { path: 'test/look-proof-cases.test.ts', text: '.opt-pill' },
+      { path: 'test/dom/look-proof-x.test.ts', text: '.opt-pill' },
+      { path: 'test/look-landing.test.ts', text: '' },
+    ])
+    expect(found).toEqual({ dom: [], other: [{ path: 'test/look-landing.test.ts', matched: ['look-'] }] })
+  })
+
   it('a dom file that does not import the harness does not count for a helper', () => {
     const files = [{ path: 'test/dom/a.test.ts', text: `answerInput()` }]
     expect(filesPinning(surface({ helpers: ['answerInput'] }), files).dom).toEqual([])
@@ -81,6 +106,14 @@ describe('renderSurfaces', () => {
     expect(text.indexOf('test/dom/d.test.ts')).toBeLessThan(text.indexOf('test/o.test.ts'))
     expect(text).toContain('## Sample')
     expect(text).toContain('`test/o.test.ts`: `.opt-pill`')
+  })
+
+  it('heads the list with a line saying it is a snapshot that each release writes again, with no date', () => {
+    const text = renderSurfaces([{ surface: surface({}), dom: [], other: [] }])
+    const [title, blank, first] = text.split('\n')
+    expect([title, blank]).toEqual(['# Tests by surface', ''])
+    expect(first).toBe('A snapshot written by `node scripts/look-proof/proof.mjs surfaces --write`, to be written again by the plan of each release.')
+    expect(text).not.toMatch(/\b20\d\d-\d\d-\d\d\b/)
   })
 
   it('says how it was made and how a file counts', () => {

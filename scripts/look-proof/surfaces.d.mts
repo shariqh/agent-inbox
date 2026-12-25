@@ -23,6 +23,7 @@ export function nameOf(selector: string): string | null
 export function loadSurfaces(file?: string): Surface[]
 /** Every `*.test.ts` under `<repo>/test`, repo-relative with `/`, as { path, text }, sorted by path. */
 export function readTestFiles(repo: string): SurfaceFile[]
+/** A helper counts only in a test/dom file that imports it from ./harness and calls it; `look-proof-*` files are left out. */
 export function filesPinning(surface: Surface, files: readonly SurfaceFile[]): Pinning
 export function renderSurfaces(result: Array<{ surface: Surface } & Pinning>): string
 /** The Markdown for every surface in surfaces.json against the repository's test files. */

@@ -11,8 +11,10 @@ import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
 import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
 import {
-  confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, unseenItems, type ComboResult,
+  confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
+  type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
+import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 const REPO = resolve(import.meta.dirname, '..')
@@ -143,6 +145,31 @@ describe('the run command refuses bad arguments', () => {
     const none = await run()
     expect(none.status).toBe(1)
     expect(none.stderr).toMatch(/^look-proof: usage: /)
+  })
+})
+
+describe('the surfaces command', () => {
+  it('prints the list, and writes nothing, without --write', async () => {
+    const printed: string[] = []
+    surfacesCommand(['surfaces'], (text) => printed.push(text))
+    expect(printed).toEqual([surfacesMarkdown(REPO)])
+    const result = await run('surfaces')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe(surfacesMarkdown(REPO))
+    expect(result.stderr).toBe('')
+  })
+
+  it('refuses an extra word with its usage', async () => {
+    expect(() => surfacesCommand(['surfaces', 'extra'], () => {})).toThrow('usage: proof.mjs surfaces [--write]')
+    const result = await run('surfaces', 'extra')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: usage: proof.mjs surfaces [--write]\n')
+    expect(result.stdout).toBe('')
+  })
+
+  it('is named in the usage a missing command prints', async () => {
+    const none = await run()
+    expect(none.stderr).toMatch(/^look-proof: usage: proof\.mjs run .*, or proof\.mjs surfaces \[--write\]\n$/)
   })
 })
 

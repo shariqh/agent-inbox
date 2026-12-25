@@ -44,7 +44,8 @@ const DEFAULT_CASE = join(HERE, 'cases', 'home-today.json')
 const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
 const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>], '
-  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>]'
+  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> --theme t --size WxH [--case <file>], '
+  + 'or proof.mjs surfaces [--write]'
 
 // the page polls with setInterval(load, 3000) (public/app.js)
 const POLL_MS = 3_000

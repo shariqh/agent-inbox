@@ -145,7 +145,8 @@ card with its More open instead).
 A release that changes one surface of the app reads that surface's tests first. `surfaces.json`
 names each surface with its releases, its selectors, the `test/dom` harness helpers its tests call,
 and any tests named by file-name prefix. The list made from it is
-[`design/one-at-a-time/tests-by-surface.md`](../../design/one-at-a-time/tests-by-surface.md):
+[`design/one-at-a-time/tests-by-surface.md`](../../design/one-at-a-time/tests-by-surface.md), a
+snapshot that the plan of each release writes again:
 
 ```sh
 node scripts/look-proof/proof.mjs surfaces            # print the Markdown
@@ -154,9 +155,10 @@ node scripts/look-proof/proof.mjs surfaces --write    # write design/one-at-a-ti
 
 A test file counts for a surface when it contains a selector followed by a character that cannot
 continue a name (so `#search` does not match `#searchResults`; a selector ending in `-`, such as
-`settings-group-`, is a prefix), when a `test/dom` file that imports `./harness` calls one of its
-helpers as `name(`, or when its base name starts with one of the surface's named tests. That is
-wider than a plain `grep -rlF` of the selectors. After adding a selector or helper, write the list
+`settings-group-`, is a prefix), when a `test/dom` file imports one of its helpers from `./harness`
+and calls it as `name(` (a file that defines its own `row` does not count for the harness's), or
+when its base name starts with one of the surface's named tests. That is wider than a plain
+`grep -rlF` of the selectors. The tool's own tests (`look-proof-*`) are left out. After adding a selector or helper, write the list
 again and commit it with the change; `test/look-proof-surfaces.test.ts` checks that every selector
 is found in `public/` and every helper in `test/dom/harness.ts`, so a typo fails.
 

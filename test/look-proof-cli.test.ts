@@ -184,7 +184,7 @@ describe('the start-up marker', () => {
     return doc
   }
 
-  it('pollsIn counts only in the document stamped with this combination's marker', () => {
+  it("pollsIn counts only in the document stamped with this combination's marker", () => {
     expect(pollsIn({ __lookProof: { polls: 4 }, 'look-proof-aaa': true }, 'look-proof-aaa')).toBe(4)
     // the previous document after Page.reload: its recorder has polled, but under the last combination's marker
     expect(pollsIn({ __lookProof: { polls: 4 }, 'look-proof-aaa': true }, 'look-proof-bbb')).toBe(-1)

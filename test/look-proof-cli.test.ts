@@ -2,9 +2,10 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { parseRunArgs, pickViewerPage, reportOf, type ComboResult } from '../scripts/look-proof/proof.mjs'
+import { parseRunArgs, pickViewerPage, pollsIn, reportOf, startSource, type ComboResult } from '../scripts/look-proof/proof.mjs'
 
 const REPO = resolve(import.meta.dirname, '..')
 const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
@@ -42,7 +43,7 @@ describe('the run command refuses bad arguments', () => {
 
   it('refuses the repository itself and a path that climbs back into it', () => {
     expect(() => parseRunArgs(['run', '--out', REPO])).toThrow('--out must be outside the repository')
-    expect(() => parseRunArgs(['run', '--out', join(REPO, '..', 'agent-inbox-wt-look0', 'docs', '..', 'x')]))
+    expect(() => parseRunArgs(['run', '--out', join(REPO, '..', basename(REPO), 'docs', '..', 'x')]))
       .toThrow('--out must be outside the repository')
   })
 
@@ -163,5 +164,43 @@ describe('reportOf', () => {
     ])
     // lifted out of the steps, so each sample is listed once
     expect(report.combos[1]!.steps[0]).toEqual({ index: 1, do: 'measure', ok: true, problems: [], texts: 2, controls: 1, clips: 0 })
+  })
+})
+
+describe('the start-up marker', () => {
+  const origin = 'http://127.0.0.1:4401'
+
+  // a document on the viewer's origin whose recorder is already installed, so the start-up source only
+  // stamps its marker (the recorder itself needs a real page)
+  function documentAt(at: string, polls: number): Record<string, unknown> {
+    const storage = () => ({ getItem: () => '1', setItem: () => {}, clear: () => {} })
+    const doc: Record<string, unknown> = {
+      location: { origin: at },
+      sessionStorage: storage(),
+      localStorage: storage(),
+      __lookProof: { polls, press: null },
+    }
+    doc.window = doc
+    return doc
+  }
+
+  it('pollsIn counts only in the document stamped with this combination's marker', () => {
+    expect(pollsIn({ __lookProof: { polls: 4 }, 'look-proof-aaa': true }, 'look-proof-aaa')).toBe(4)
+    // the previous document after Page.reload: its recorder has polled, but under the last combination's marker
+    expect(pollsIn({ __lookProof: { polls: 4 }, 'look-proof-aaa': true }, 'look-proof-bbb')).toBe(-1)
+    expect(pollsIn({ 'look-proof-aaa': true }, 'look-proof-aaa')).toBe(-1)
+    expect(pollsIn({}, 'look-proof-aaa')).toBe(-1)
+  })
+
+  it('startSource stamps its marker on every document on the origin, and on no other', () => {
+    const marker = 'look-proof-ccc'
+    const source = startSource({ origin, theme: 'light', marker })
+    const viewer = documentAt(origin, 2)
+    runInNewContext(source, viewer)
+    expect(pollsIn(viewer, marker)).toBe(2)
+    expect(pollsIn(viewer, 'look-proof-ddd')).toBe(-1)
+    const other = documentAt('http://127.0.0.1:4402', 2)
+    runInNewContext(source, other)
+    expect(pollsIn(other, marker)).toBe(-1)
   })
 })

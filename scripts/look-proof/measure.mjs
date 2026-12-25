@@ -101,8 +101,6 @@ export function markFailures(marks, floor = 3) {
   return { failures, unmeasured }
 }
 
-// Layout.
-
 /** Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other. */
 export function overlappingPairs(controls, tol = 0.5) {
   const out = []

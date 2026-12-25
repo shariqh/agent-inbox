@@ -13,8 +13,9 @@
 // changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
 // the same ones). No check is loosened and the case has no exception.
 //
-// A test that fails or times out first stops every process recorded in a pids.json of its folders, through the
-// tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep, test/look-proof-keep.ts).
+// A test that fails or times out first stops the proof command and waits for it, then every process recorded in
+// its run folders, through the tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep,
+// test/look-proof-keep.ts).
 // The `stopAndKeep` block at the end is a fast test that runs without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -22,7 +23,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
-import { pickPort, portIsFree, recordPid, startChrome, type Started } from '../scripts/look-proof/env.mjs'
+import { commandOf, pickPort, portIsFree, recordPid, startChrome, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
 } from '../scripts/look-proof/measure.mjs'
@@ -154,25 +155,33 @@ const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
 afterEach(async (context) => {
   const folders = evidence.splice(0)
-  // before any other clean-up, so nothing is stopped or removed that the record should still name
+  // before any other clean-up, so nothing is stopped or removed that the record should still name; if it throws,
+  // the rest of the clean-up still runs, and the error is raised at the end
+  let keepError: unknown = null
   if (context.task.result?.state === 'fail') {
-    const { stopped, kept } = await stopAndKeep(folders)
-    console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+    try {
+      const { stopped, kept } = await stopAndKeep(folders)
+      console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
+    } catch (error) {
+      keepError = error
+    }
   }
   for (const page of pages.splice(0)) await page.close().catch(() => {})
   for (const chrome of started.splice(0)) await chrome.stop()
   removeScratchDirs()
+  if (keepError !== null) throw keepError
 }, STOP_AND_KEEP_MS)
 
 // asynchronous, as launch-locale-probe.test.ts runs its command; the environment is only what the tool needs.
 // The command's own pid goes in <tmp>/pids.json, so a failed test stops it first: it then stops its children.
 function runProof(args: string[], tmp: string, ms: number): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: tmp }
+  const argv = [SCRIPT, ...args]
   return new Promise((done) => {
-    const child = execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env, timeout: ms }, (error, stdout, stderr) => {
+    const child = execFile(process.execPath, argv, { encoding: 'utf8', env, timeout: ms }, (error, stdout, stderr) => {
       done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
     })
-    if (child.pid !== undefined) recordPid(tmp, { pid: child.pid, executable: process.execPath, what: 'the proof command' })
+    if (child.pid !== undefined) recordPid(tmp, { pid: child.pid, command: commandOf(process.execPath, argv), what: 'the proof command' })
   })
 }
 
@@ -369,6 +378,7 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
 
 describe('stopAndKeep', () => {
   const SLEEPER = join(REPO, 'test', 'fixtures', 'look-proof-sleeper.mjs')
+  const PARENT = join(REPO, 'test', 'fixtures', 'look-proof-parent.mjs')
   let child: ChildProcess | null = null
   afterEach(async () => {
     // only this test's own child, by its handle
@@ -391,7 +401,8 @@ describe('stopAndKeep', () => {
     mkdirSync(run)
     const own = await sleeper()
     const exited = once(own, 'exit')
-    recordPid(run, { pid: own.pid!, executable: process.execPath, what: 'a sleeper' })
+    const command = commandOf(process.execPath, [SLEEPER])
+    recordPid(run, { pid: own.pid!, command, what: 'a sleeper' })
 
     const { stopped, kept } = await stopAndKeep([folder])
     await exited
@@ -399,7 +410,7 @@ describe('stopAndKeep', () => {
     expect(kept).toEqual([`${folder}-kept`])
     expect(existsSync(folder)).toBe(false)
     expect(JSON.parse(readFileSync(join(`${folder}-kept`, 'look-proof-AbC123', 'pids.json'), 'utf8'))).toEqual([
-      { pid: own.pid, executable: process.execPath, what: 'a sleeper' },
+      { pid: own.pid, command, what: 'a sleeper' },
     ])
     // back where the scratch clean-up removes it
     renameSync(`${folder}-kept`, folder)
@@ -408,10 +419,31 @@ describe('stopAndKeep', () => {
   it('leaves a recorded pid alone when ps shows another command', async () => {
     const folder = scratchDir('look-proof-keep-')
     const own = await sleeper()
-    recordPid(folder, { pid: own.pid!, executable: '/usr/bin/false', what: 'not this sleeper' })
+    recordPid(folder, { pid: own.pid!, command: '/usr/bin/false', what: 'not this sleeper' })
+    // a stale id that the same node now holds for another script
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [join(REPO, 'scripts', 'look-proof', 'proof.mjs'), 'run']), what: 'the proof command' })
     const { stopped, kept } = await stopAndKeep([folder])
     expect(stopped).toEqual([])
     expect(own.exitCode === null && own.signalCode === null).toBe(true)
+    renameSync(kept[0]!, folder)
+  })
+
+  it('stops the proof command first, and only then reads the run folder, so a child it started meanwhile is stopped too', async () => {
+    const folder = scratchDir('look-proof-keep-')
+    const run = join(folder, 'look-proof-AbC123')
+    mkdirSync(run)
+    const args = [PARENT, run]
+    const own = spawn(process.execPath, args, { env: { PATH: process.env.PATH ?? '' }, stdio: ['ignore', 'pipe', 'ignore'] })
+    child = own
+    const [ready] = await once(own.stdout!, 'data') as [Buffer]
+    expect(ready.toString()).toBe('ready\n')
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, args), what: 'the proof command' })
+
+    const { stopped, kept } = await stopAndKeep([folder])
+    const late = JSON.parse(readFileSync(join(kept[0]!, 'look-proof-AbC123', 'pids.json'), 'utf8')) as Array<{ pid: number; command: string }>
+    expect(late).toEqual([expect.objectContaining({ command: commandOf(process.execPath, [SLEEPER]) })])
+    expect(stopped).toEqual([own.pid, late[0]!.pid])
+    expect(gone(late[0]!.pid)).toBe(true)
     renameSync(kept[0]!, folder)
   })
 

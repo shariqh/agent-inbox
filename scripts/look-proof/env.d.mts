@@ -48,13 +48,16 @@ export function checkOutside(path: string, forbidden: string[], what: string): s
 export function pickPort(isFree: (port: number) => Promise<boolean>, taken: Set<number>): Promise<number>
 export function portIsFree(port: number): Promise<boolean>
 
-export function isOurProcess(psLine: string, pid: number, executable: string): boolean
-export function recordPid(runRoot: string, entry: { pid: number; executable: string; what: string }): void
-export function stopRecorded(pid: number, executable: string, signal: () => void): boolean
+/** The executable and its arguments joined by single spaces, as `ps -o command=` shows a child spawned without a shell. */
+export function commandOf(executable: string, args: readonly string[]): string
+/** True only when the `ps -o pid=,command=` line shows `pid` running exactly `command`. */
+export function isOurProcess(psLine: string, pid: number, command: string): boolean
+export function recordPid(runRoot: string, entry: { pid: number; command: string; what: string }): void
+export function stopRecorded(pid: number, command: string, signal: () => void): boolean
 
 export function makeRun(forbidden?: string[]): string
 
-export type Started = { pid: number; executable: string; tail(): string; stop(): Promise<void> }
+export type Started = { pid: number; command: string; tail(): string; stop(): Promise<void> }
 export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[] }): Promise<Started>
 export function CHROME_ARGS(port: number, runRoot: string): string[]
 export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[] }): Promise<Started>

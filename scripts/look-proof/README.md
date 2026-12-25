@@ -65,9 +65,10 @@ exits 1 when anything failed.
 `npm run test:look-proof` sets `AGENT_INBOX_LOOK_PROOF=1` and runs
 `test/look-proof-live.test.ts`. Without the switch, or without Chrome at
 `/Applications/Google Chrome.app`, its Chrome tests are skipped, so CI runs only the fast tests.
-When a live test fails or times out, it first stops every process recorded in its run folder's
-`pids.json` (each after `ps` shows the recorded command), then keeps its folders, renamed with
-`-kept` at the end, and prints where they are. A passing test removes its folders.
+When a live test fails or times out, it first stops the proof command and waits for it to exit, then
+every process recorded in its run folder's `pids.json` (each only when `ps` shows the whole recorded
+command), then keeps its folders, renamed with `-kept` at the end, and prints where they are. A
+passing test removes its folders.
 
 ## The three views
 
@@ -167,7 +168,7 @@ is found in `public/` and every helper in `test/dom/harness.ts`, so a typo fails
   `HOME`, mesh folder, runtime root and the MCP servers' work folders, and for studio its
   `remote.json` beside the store, so no combination starts on files another one left. Only `tmp/`,
   Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a list of every
-  process the tool started (`pid`, `executable`, `what`), are shared. The tool deletes nothing: it prints the folder's path at the end and leaves it for
+  process the tool started (`pid`, `command`, `what`), are shared. The tool deletes nothing: it prints the folder's path at the end and leaves it for
   the workspace sweep (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
   `<combination id>-<name>.png`. The tool refuses an `--out` inside the repository, and an
@@ -179,7 +180,10 @@ is found in `public/` and every helper in `test/dom/harness.ts`, so a typo fails
   the list gives those four fixed values (`owner`, `/usr/bin/false`, `dumb`, `owner`) and the
   guard refuses a child whose values differ. Ports come from 4400-4499;
   4319 and 4392 are never used. The tool stops only the processes it recorded, by their pid,
-  after `ps` shows the command it started.
+  and only when `ps -o pid=,command= -p <pid>` shows the whole command it started: the executable
+  and every argument, so for a node child the script it runs, and for Chrome its `--user-data-dir`
+  in the run folder. A pid that another program holds by then, even the same node running another
+  script, is left alone.
 
 Motion is forced to calm in every combination. A case that needs the full motion sets it in its
 `storage`: `"storage": { "agent-inbox-motion": "full" }`.
@@ -252,4 +256,4 @@ and only detaches at the end: it never closes the app's window.
   `npm run sweep` list it.
 - **A leftover process** after the tool was killed: read `pids.json` in the run folder, run
   `ps -o pid=,command= -p <pid>` for each entry, and stop it with `kill <pid>` only when the
-  command is the `executable` recorded beside it. Never stop processes by name.
+  command `ps` shows is exactly the `command` recorded beside it. Never stop processes by name.

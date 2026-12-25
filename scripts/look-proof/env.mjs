@@ -14,8 +14,9 @@
 // token makes a spawned viewer exit when the tool dies (src/exit-with-parent.ts).
 //
 // Ports are 4400-4499 only, never 4319 (the packaged app) or 4392 (a checkout's Electron).
-// A process is stopped only by the pid this file recorded, after `ps` shows the command it
-// started. macOS and Linux only. Nothing here imports from src/.
+// A process is stopped only by the pid this file recorded, after `ps` shows the whole command it
+// started, its executable and every argument: a pid that another program holds by then, even the
+// same node running another script, is left alone. macOS and Linux only. Nothing here imports from src/.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -258,26 +259,34 @@ export function portIsFree(port) {
   })
 }
 
-/** True only when a `ps -o pid=,command=` line shows `pid` running `executable`. */
-export function isOurProcess(psLine, pid, executable) {
+/**
+ * A started process's command as `ps -o command=` shows it: the executable and every argument, joined by single
+ * spaces. ps prints a process's whole argument list when its output is not a terminal (man ps, -w), so a child
+ * spawned without a shell shows exactly this.
+ */
+export function commandOf(executable, args) {
+  return [executable, ...args].join(' ')
+}
+
+/** True only when a `ps -o pid=,command=` line shows `pid` running exactly `command` (commandOf). */
+export function isOurProcess(psLine, pid, command) {
   const match = /^\s*(\d+)\s+(.*)$/.exec(psLine)
   if (!match) return false
-  const command = match[2]
-  return Number(match[1]) === pid && (command === executable || command.startsWith(`${executable} `))
+  return Number(match[1]) === pid && match[2] === command
 }
 
 /** Adds one started process to <runRoot>/pids.json, so a leftover can be stopped by its id after the tool was killed. */
 export function recordPid(runRoot, entry) {
   const file = join(runRoot, 'pids.json')
   const entries = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
-  entries.push({ pid: entry.pid, executable: entry.executable, what: entry.what })
+  entries.push({ pid: entry.pid, command: entry.command, what: entry.what })
   const partial = `${file}.partial`
   writeFileSync(partial, `${JSON.stringify(entries, null, 2)}\n`)
   renameSync(partial, file)
 }
 
-/** Calls `signal` only when `ps` shows `pid` still running `executable`; false when it is gone or someone else's. */
-export function stopRecorded(pid, executable, signal) {
+/** Calls `signal` only when `ps` shows `pid` still running exactly `command`; false when it is gone or someone else's. */
+export function stopRecorded(pid, command, signal) {
   let line
   try {
     line = execFileSync('/bin/ps', ['-o', 'pid=,command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -285,7 +294,7 @@ export function stopRecorded(pid, executable, signal) {
     if (error && typeof error === 'object' && 'status' in error && error.status === 1) return false
     throw error
   }
-  if (!isOurProcess(line.split('\n')[0] ?? '', pid, executable)) return false
+  if (!isOurProcess(line.split('\n')[0] ?? '', pid, command)) return false
   signal()
   return true
 }
@@ -340,18 +349,19 @@ async function startChild({ executable, args, options, runRoot, what, printed, r
     child.once('error', (error) => fail(new Error(`${what} did not start: ${error.message}\n${tail()}`)))
   })
   const pid = child.pid
-  recordPid(runRoot, { pid, executable, what })
+  const command = commandOf(executable, args)
+  recordPid(runRoot, { pid, command, what })
 
   const exitWithin = (ms) => Promise.race([exit.then(() => true), delay(ms, false)])
   const started = {
     pid,
-    executable,
+    command,
     tail,
     async stop() {
       if (exited) return
-      if (!stopRecorded(pid, executable, () => child.kill('SIGTERM'))) return
+      if (!stopRecorded(pid, command, () => child.kill('SIGTERM'))) return
       if (await exitWithin(STOP_WAIT_MS)) return
-      if (!stopRecorded(pid, executable, () => child.kill('SIGKILL'))) return
+      if (!stopRecorded(pid, command, () => child.kill('SIGKILL'))) return
       await exitWithin(STOP_WAIT_MS)
     },
   }

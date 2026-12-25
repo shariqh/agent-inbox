@@ -87,8 +87,12 @@ describe('createSeeder', () => {
       db.close()
     }
     expect(seeder.pids).toHaveLength(1)
-    const recorded = JSON.parse(readFileSync(join(s.runRoot, 'pids.json'), 'utf8')) as Array<{ pid: number; executable: string }>
-    expect(recorded).toEqual([expect.objectContaining({ pid: seeder.pids[0], executable: process.execPath })])
+    const recorded = JSON.parse(readFileSync(join(s.runRoot, 'pids.json'), 'utf8')) as Array<{ pid: number; command: string }>
+    expect(recorded).toEqual([expect.objectContaining({ pid: seeder.pids[0], command: expect.stringContaining('mcp-server.ts --project garden') })])
+    // the whole recorded command is what ps shows for the running server, so close() can recognise it
+    const shown = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(seeder.pids[0])], { encoding: 'utf8' }).trimEnd()
+    expect(shown).toBe(recorded[0]!.command)
+    expect(shown.startsWith(`${process.execPath} --import `)).toBe(true)
     expect(existsSync(join(macPaths(s.runRoot, COMBO, 'laptop').work, 'garden'))).toBe(true)
   }, SLOW)
 

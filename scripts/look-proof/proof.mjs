@@ -465,20 +465,27 @@ function writeRemoteSetting(env, setting, guard) {
   chmodSync(file, 0o600)
 }
 
-/** studio's version, once its remote entry answers /api/version through the proxy, as the page will ask it. */
-async function hubVersion(proxyPort) {
+/**
+ * studio's version, once its remote entry answers /api/version through the proxy, as the page will ask it. An
+ * answer without a string `current` throws, so the page's bridge is never given an empty version.
+ */
+export async function hubVersion(proxyPort) {
+  const problem = checkPort(proxyPort)
+  if (problem) throw new UnsafeRunError(`studio's version cannot be asked for: ${problem}`)
   const deadline = Date.now() + HUB_READY_MS
   let last = 'no answer'
   for (;;) {
+    let answer = null
     try {
       const response = await fetch(`http://127.0.0.1:${proxyPort}/api/version`, { signal: AbortSignal.timeout(1_000) })
-      if (response.ok) {
-        const body = await response.json().catch(() => null)
-        return typeof body?.current === 'string' ? body.current : ''
-      }
-      last = `${response.status}`
+      if (response.ok) answer = { body: await response.json().catch(() => null) }
+      else last = `${response.status}`
     } catch (error) {
       last = message(error)
+    }
+    if (answer !== null) {
+      if (typeof answer.body?.current === 'string') return answer.body.current
+      throw new Error(`studio's remote entry answered /api/version through the proxy without a version: no string "current" in its answer`)
     }
     if (Date.now() > deadline) throw new Error(`studio's remote entry did not answer /api/version through the proxy within ${HUB_READY_MS / 1000} s (${last})`)
     await delay(HUB_STEP_MS)

@@ -51,6 +51,8 @@ export function pressStep(page: Page, selector: string): Promise<PressStepResult
 export function unseenItems(ids: readonly string[], answer: unknown): string[]
 /** Attach mode, after seeding: rejects with UnsafeRunError unless the viewer on `viewerPort` lists every seeded id. */
 export function confirmSeeded(viewerPort: number, ids: readonly string[]): Promise<void>
+/** studio's version from /api/version through the proxy; throws when the answer has no string `current`. */
+export function hubVersion(proxyPort: number): Promise<string>
 /** The problems of a measure step that measured nothing; [] when it measured something for every check it asked. */
 export function emptyMeasure(o: {
   scope: string

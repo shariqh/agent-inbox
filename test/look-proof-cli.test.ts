@@ -11,7 +11,7 @@ import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
 import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
 import {
-  confirmSeeded, emptyMeasure, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, unseenItems, type ComboResult,
+  confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, unseenItems, type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -374,30 +374,53 @@ describe('unseenItems', () => {
   })
 })
 
-describe('confirmSeeded', () => {
-  let server: Server | null = null
-  // one set for the whole describe, so each stand-in gets a port no earlier test used: fetch keeps
-  // idle sockets to a port it has asked, and one to a closed stand-in fails the next request there
-  const taken = new Set<number>()
-  afterEach(async () => {
-    if (server) await new Promise((done) => server!.close(done))
-    server = null
+let server: Server | null = null
+// one set for the whole file, so each stand-in gets a port no earlier test used: fetch keeps
+// idle sockets to a port it has asked, and one to a closed stand-in fails the next request there
+const standInPorts = new Set<number>()
+afterEach(async () => {
+  if (server) await new Promise((done) => server!.close(done))
+  server = null
+})
+
+/** A small viewer stand-in on 127.0.0.1 at a port from pickPort; it records the paths asked for. */
+async function viewerAnswering(status: number, body: unknown): Promise<{ port: number; asked: string[] }> {
+  const asked: string[] = []
+  const port = await pickPort(portIsFree, standInPorts)
+  server = createServer((req, res) => {
+    asked.push(`${req.method} ${req.url}`)
+    // no socket outlives an answer, so none can be reused after the stand-in closes
+    res.writeHead(status, { 'content-type': 'application/json', connection: 'close' })
+    res.end(JSON.stringify(body))
+  })
+  await new Promise<void>((done) => server!.listen(port, '127.0.0.1', done))
+  return { port, asked }
+}
+
+describe('hubVersion', () => {
+  it("reads studio's version through the proxy", async () => {
+    const { port, asked } = await viewerAnswering(200, { current: '3.15.1' })
+    expect(await hubVersion(port)).toBe('3.15.1')
+    expect(asked).toEqual(['GET /api/version'])
   })
 
-  /** A small viewer stand-in on 127.0.0.1 at a port from pickPort; it records the paths asked for. */
-  async function viewerAnswering(status: number, body: unknown): Promise<{ port: number; asked: string[] }> {
-    const asked: string[] = []
-    const port = await pickPort(portIsFree, taken)
-    server = createServer((req, res) => {
-      asked.push(`${req.method} ${req.url}`)
-      // no socket outlives an answer, so none can be reused after the stand-in closes
-      res.writeHead(status, { 'content-type': 'application/json', connection: 'close' })
-      res.end(JSON.stringify(body))
-    })
-    await new Promise<void>((done) => server!.listen(port, '127.0.0.1', done))
-    return { port, asked }
-  }
+  it('throws when the answer has no string "current", instead of giving the page an empty version', async () => {
+    for (const body of [{}, { current: 3 }, null]) {
+      const { port } = await viewerAnswering(200, body)
+      await expect(hubVersion(port)).rejects.toThrow(
+        `studio's remote entry answered /api/version through the proxy without a version: no string "current" in its answer`,
+      )
+      await new Promise((done) => server!.close(done))
+      server = null
+    }
+  })
 
+  it('refuses a forbidden port before it asks anything', async () => {
+    await expect(hubVersion(4392)).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+})
+
+describe('confirmSeeded', () => {
   it('resolves when the viewer lists every seeded item', async () => {
     const { port, asked } = await viewerAnswering(200, { needsYou: [{ project: 'garden', items: [{ id: 'soil' }] }], notes: [], done: [] })
     await expect(confirmSeeded(port, ['soil'])).resolves.toBeUndefined()

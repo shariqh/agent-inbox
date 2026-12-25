@@ -45,6 +45,7 @@ function seedProblems(op, state) {
         out.push(`${op.op} needs 2 to 4 options`)
       }
       needSession()
+      if (op.op === 'flag' && op.next_step !== undefined && !isText(op.next_step)) out.push('flag next_step must be text')
       if (op.op === 'flag' && isText(op.ref)) {
         if (state.refs.has(op.ref)) out.push(`flag ref "${op.ref}" is already used`)
         else state.refs.add(op.ref)

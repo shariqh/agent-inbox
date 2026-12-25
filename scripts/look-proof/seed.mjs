@@ -151,6 +151,8 @@ export function createSeeder({ repo, runRoot, env, guard, viewerPort }) {
             kind: 'question',
             title: op.title,
             ...SEEDED,
+            // the page shows an ask's next step as its row's headline, so a case tells its asks apart by it
+            next_step: op.next_step ?? SEEDED.next_step,
             impact: 'The agent waits for this answer.',
             options: choices(op.options),
           })

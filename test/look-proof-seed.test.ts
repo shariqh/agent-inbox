@@ -60,11 +60,11 @@ const running = (pid: number): boolean => {
 }
 
 describe('createSeeder', () => {
-  it('seeds a claim, two asks and a blocked row', async () => {
+  it('seeds a claim, two asks (one with its own next step) and a blocked row', async () => {
     const s = setup()
     const seeder = seederFor(s)
     await seeder.apply({ op: 'status', session: 'a', project: 'garden', doing: 'Planting the beds' })
-    await seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Clay'] })
+    await seeder.apply({ op: 'flag', session: 'a', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Clay'], next_step: 'Pick the soil for the beds.' })
     await seeder.apply({ op: 'flag', session: 'a', ref: 'water', title: 'Water at dawn?', options: ['Yes', 'No', 'Later'] })
     await seeder.apply({ op: 'row', session: 'a', board: 'Spring plan', label: 'Pick the seeds', options: ['Tomatoes', 'Beans'] })
 
@@ -76,6 +76,9 @@ describe('createSeeder', () => {
       for (const item of [soil, water]) {
         expect(item).toMatchObject({ project: 'garden', agent: 'claude-code', kind: 'question' })
       }
+      // a flag's own next step, which the page shows as the row's headline, or the default
+      expect(soil?.next_step).toBe('Pick the soil for the beds.')
+      expect(water?.next_step).toBe('Choose one option.')
       expect(seeder.refs.soil).toBe(soil!.id)
       expect(seeder.refs.water).toBe(water!.id)
       const board = getBoard(db, 'garden', 'Spring plan')

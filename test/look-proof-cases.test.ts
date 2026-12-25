@@ -66,6 +66,16 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 2: flag needs 2 to 4 options'])
   })
 
+  it('accepts a flag with its own next step, and refuses one that is not text', () => {
+    const c = base()
+    c.seed[1].next_step = 'Pick the soil for the beds.'
+    expect(validateCase(c)).toEqual([])
+    c.seed[1].next_step = ' '
+    expect(validateCase(c)).toEqual(['seed 2: flag next_step must be text'])
+    c.seed[1].next_step = 3
+    expect(validateCase(c)).toEqual(['seed 2: flag next_step must be text'])
+  })
+
   it('numbers a seed from 1', () => {
     const c = base()
     c.seed = [

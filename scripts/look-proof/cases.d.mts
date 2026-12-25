@@ -8,7 +8,8 @@ export const VIEWS: readonly View[]
 
 export type SeedOp =
   | { op: 'status'; session: string; project: string; doing: string; agent?: 'claude-code' | 'copilot' }
-  | { op: 'flag'; session: string; ref: string; title: string; options: string[] }
+  /** `next_step`, which the page shows as the row's headline, defaults to "Choose one option." */
+  | { op: 'flag'; session: string; ref: string; title: string; options: string[]; next_step?: string }
   | { op: 'row'; session: string; board: string; label: string; options: string[] }
   | { op: 'reply'; ref: string; text: string }
   | { op: 'age'; session: string; minutes: number }

@@ -251,6 +251,9 @@ async function proveView(view: View): Promise<void> {
   expect(runs).toHaveLength(1)
   expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual([...Object.keys(today), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
   for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id)), id).toEqual([MAC[view]])
+  // the Mac's folder holds its store and the MCP servers' work folders; its HOME, mesh and runtime paths are set
+  // but nothing makes them (the README says so)
+  for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id, MAC[view])).sort(), id).toEqual(['db', 'work'])
   // studio's remote entry was turned on by a remote.json beside its store, readable by its owner alone
   for (const id of Object.keys(today)) {
     const remote = join(tmp, runs[0]!, id, MAC[view], 'db', 'remote.json')

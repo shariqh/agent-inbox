@@ -266,6 +266,7 @@ describe('loadCase', () => {
 })
 
 describe('home-today.json', () => {
+  const KITCHEN = '#dashboard [data-session-card][aria-label*=" in kitchen"]'
   const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')
 
   it('validates', () => {
@@ -284,9 +285,10 @@ describe('home-today.json', () => {
   it('checks the guest mark only in guest and the hub\'s name only in other-mac', () => {
     const c = loadCase(file)
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
-    expect(sees('this-mac')).toEqual(['#needsYouList .nrow.answered[data-card-id="{soil}"]'])
-    expect(sees('guest')).toEqual(['#needsYouList .nrow.answered[data-card-id="{soil}"]', 'html[data-guest]'])
-    expect(sees('other-mac')).toEqual(['#needsYouList .nrow.answered[data-card-id="{soil}"]', '.brand-copy small'])
+    const answered = '#needsYouList .nrow.answered[data-card-id="{soil}"]'
+    expect(sees('this-mac')).toEqual([answered, KITCHEN])
+    expect(sees('guest')).toEqual([answered, 'html[data-guest]'])
+    expect(sees('other-mac')).toEqual([answered, '.brand-copy small', KITCHEN])
     expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '.brand-copy small'))
       .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
@@ -295,5 +297,29 @@ describe('home-today.json', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; equals?: number }>
     const count = steps.find((step) => step.do === 'count')
     expect(count).toEqual({ do: 'count', selector: '#needsYouList .nrow.nrow-item', equals: 3 })
+  })
+
+  it('proves a guest sees no kitchen card by the selector the owner\'s views see one with', () => {
+    const c = loadCase(file)
+    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'count' && s.selector === KITCHEN)
+    expect(counts('guest')).toEqual([{ do: 'count', selector: KITCHEN, equals: 0, views: ['guest'] }])
+    expect(counts('this-mac')).toEqual([])
+    expect(counts('other-mac')).toEqual([])
+  })
+
+  it('gives each ask its own next step, so their rows are told apart in pictures', () => {
+    const flags = loadCase(file).seed.filter((op) => op.op === 'flag')
+    const steps = flags.map((op) => (op.op === 'flag' ? op.next_step : undefined))
+    expect(steps.every((step) => typeof step === 'string')).toBe(true)
+    expect(new Set(steps).size).toBe(flags.length)
+    expect(flags).toHaveLength(3)
+  })
+
+  it('opens each disclosure of the board row\'s card with a press, takes its picture and measures it', () => {
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; scope?: string }>
+    const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
+    expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
+      'press', 'press', 'picture details', 'measure', 'press', 'press', 'key', 'picture more', 'measure',
+    ])
   })
 })

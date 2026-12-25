@@ -22,6 +22,18 @@ picture alone would miss:
 - text clipped by a box that does not scroll;
 - boxes that must hold still through an answer and the polls after it.
 
+## Only what is rendered
+
+Every measurement skips what the page does not render, as a picture would. Checked in headless
+Chrome 159 through the tool's own driver: an element inside a closed `<details>` has a full box
+(`getBoundingClientRect()` gives it a width and a height, laid over whatever follows) and its computed
+`display` and `visibility` are as usual, but its `checkVisibility()` is false, as it is under
+`content-visibility: hidden` (the condition MDN lists for the method with no options). So the contrast,
+overlap, clip and mark checks and the boxes a `still` step reads leave out an element whose
+`checkVisibility()` is false; a page without the method (jsdom) has no layout to skip. To measure what a
+disclosure holds, a case opens it with a real press and measures it open, with a picture of that state. The
+live test checks this on a small page (`measures nothing in a closed details, ...`).
+
 ## A press on a label
 
 A label passes its click on to the control it names. Checked in headless Chrome 159 through the
@@ -113,14 +125,19 @@ test lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it p
 app and fails on any new, changed or fixed finding. The findings below hold in all three views. When a release fixes one, take it off both
 lists. No check is loosened for them and the case has no exception.
 
-- **Contrast, light theme**: the `Plan` glyph on a board row, 4.26 to 1 (both sizes); the
-  `Plan · Spring plan` line in the open row card, 3.86 to 1; the board id beside it, 2.62 to 1;
-  the `Decline` button, 4.44 to 1 (the last three at 1440x900, where the card is open).
-- **Contrast, dark theme**: the board id in the open row card, 3.2 to 1 (1440x900).
-- **Clipping**: the outcomes card on the dashboard and its list, in every combination; the reply
-  box (`textarea.reply-input`) at 1440x900, 34 px of content in 32 px.
+Each finding is named with the state it shows in, which is also the picture to find it in:
+`home` (the first picture), `details` (the board row's card with its Details open) and `more` (the same
+card with its More open instead).
+
+- **Contrast, light theme**: in `home`, the `Plan` glyph on a board row, 4.26 to 1 (both sizes). In
+  `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and the board id beside it, 2.62 to
+  1 (both sizes). In `more`, the `Decline` button, 4.44 to 1 (both sizes).
+- **Contrast, dark theme**: in `details`, the board id, 3.2 to 1 (both sizes).
+- **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination. The
+  reply box (`textarea.reply-input`), 34 px of content in 32 px, wherever the board row's card is open:
+  in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open by itself.
 - **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
-  there through the three polls, in every combination.
+  there through the three polls, in every combination (between the `home` and `open` pictures).
 
 ## Which tests pin a surface
 
@@ -178,7 +195,8 @@ combinations for `home-today`), each on a fresh store and a fresh browser origin
 - `views`: the views the case runs in (all three when it is left out).
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at
-  work), `flag` (an ask with options, named by `ref`), `row` (a board row waiting), `reply` and
+  work), `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as
+  the row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
   `age`.
 - `steps`, run in order: `press`, `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast` within a scope), `still` (boxes that must not move
@@ -189,7 +207,9 @@ combinations for `home-today`), each on a fresh store and a fresh browser origin
   so it cannot pass on a selector that never matched.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
-  "studio's Inbox" in other-mac only.
+  "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
+  beside a `see` of the same selector in the views that show it, so the selector is proven to match:
+  `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
 - `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
   3 to 1.
 

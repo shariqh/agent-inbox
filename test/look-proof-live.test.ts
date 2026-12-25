@@ -8,9 +8,10 @@
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
 // pids.json) lies inside it and afterEach removes it; the tool itself deletes nothing.
 //
-// Today's app fails some of the Home case's checks. TODAY lists each one exactly, so this test passes on
-// today's app and fails on any new, changed or fixed finding: when release 1 fixes one, it comes off the
-// list (scripts/look-proof/README.md lists the same ones). No check is loosened and the case has no exception.
+// Today's app fails some of the Home case's checks. TODAY lists each one exactly, with the state it shows in
+// (the picture taken before its measure step), so this test passes on today's app and fails on any new,
+// changed or fixed finding: when release 1 fixes one, it comes off the list (scripts/look-proof/README.md lists
+// the same ones). No check is loosened and the case has no exception.
 //
 // A test that fails or times out first stops every process recorded in a pids.json of its folders, through the
 // tool's own stopRecorded, then keeps its folders and prints where (stopAndKeep, test/look-proof-keep.ts).
@@ -36,13 +37,22 @@ const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
 const CASE = JSON.parse(readFileSync(join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json'), 'utf8')) as {
-  steps: Array<{ do: string; selectors?: string[] }>
+  steps: Array<{ do: string; selectors?: string[]; name?: string }>
 }
 // the still step's selectors as the case writes them, so a moved box is named without its random card id
 const HELD = CASE.steps.find((s) => s.do === 'still')!.selectors!
+// each measure step's state: the name of the picture taken just before it (home, details, more)
+const STATES: string[] = []
+{
+  let shown = ''
+  for (const step of CASE.steps) {
+    if (step.do === 'picture') shown = step.name!
+    if (step.do === 'measure') STATES.push(shown)
+  }
+}
 
-// what today's app fails, by combination; each entry is `contrast <ratio> at <path>`, `clip <path>`,
-// `overlap <a> and <b>`, `mark <ratio> at <path>` or `moved <selector as the case writes it>`
+// what today's app fails, by combination; each entry is `<state>: contrast <ratio> at <path>`, `<state>: clip <path>`,
+// `<state>: overlap <a> and <b>`, `<state>: mark <ratio> at <path>` or `moved <selector as the case writes it>`
 const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
 const OUTCOMES = 'section#dashboard.panel > div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes'
 const OUTCOME_LIST = 'div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes > div.dashboard-outcome-list'
@@ -52,15 +62,22 @@ const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context
 const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
 // the fence and tomatoes rows move up 2.3 px when the soil card opens, and stay there through the polls
 const MOVED = [`moved ${HELD[1]}`, `moved ${HELD[2]}`]
+// the outcomes card is clipped at home; the reply box is clipped wherever the board row's card is open (at home only
+// at 1440x900, where that card is open by itself)
+const OUTCOMES_CLIPPED = [`home: clip ${OUTCOMES}`, `home: clip ${OUTCOME_LIST}`]
+const CARD_REPLY = [`details: clip ${REPLY}`, `more: clip ${REPLY}`]
 // by theme and size; each view starts from these
 const HOME: Record<string, string[]> = {
-  'dark-1440x900': [`contrast 3.2 at ${BOARD_ID}`, `clip ${REPLY}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
-  'dark-1000x700': [`clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
+  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: clip ${REPLY}`, `details: contrast 3.2 at ${BOARD_ID}`, ...CARD_REPLY, ...MOVED],
+  'dark-1000x700': [...OUTCOMES_CLIPPED, `details: contrast 3.2 at ${BOARD_ID}`, ...CARD_REPLY, ...MOVED],
   'light-1440x900': [
-    `contrast 4.26 at ${GLYPH}`, `contrast 3.86 at ${PLAN_META}`, `contrast 2.62 at ${BOARD_ID}`, `contrast 4.44 at ${DECLINE}`,
-    `clip ${REPLY}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED,
+    `home: contrast 4.26 at ${GLYPH}`, ...OUTCOMES_CLIPPED, `home: clip ${REPLY}`,
+    `details: contrast 3.86 at ${PLAN_META}`, `details: contrast 2.62 at ${BOARD_ID}`, `more: contrast 4.44 at ${DECLINE}`, ...CARD_REPLY, ...MOVED,
   ],
-  'light-1000x700': [`contrast 4.26 at ${GLYPH}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
+  'light-1000x700': [
+    `home: contrast 4.26 at ${GLYPH}`, ...OUTCOMES_CLIPPED,
+    `details: contrast 3.86 at ${PLAN_META}`, `details: contrast 2.62 at ${BOARD_ID}`, `more: contrast 4.44 at ${DECLINE}`, ...CARD_REPLY, ...MOVED,
+  ],
 }
 type View = 'this-mac' | 'other-mac' | 'guest'
 const VIEW_FINDINGS: Record<View, Record<string, string[]>> = {
@@ -76,10 +93,12 @@ const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio',
 // the fewest controls a measure step must find under main, so it never passes on an empty page: a guest's page
 // at 1000x700 has four (Show keys, Keyboard, Filter, and one session's Open; a guest sends no messages)
 const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
+// the kitchen session's card: the owner sees it on both Macs, and a guest, given garden only, never does
+const KITCHEN = { selector: '#dashboard [data-session-card][aria-label*=" in kitchen"]' }
 // what each view must see that the others do not (the see steps the case limits by view)
 const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
-  'this-mac': [],
-  'other-mac': [{ selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
+  'this-mac': [KITCHEN],
+  'other-mac': [KITCHEN, { selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
   guest: [{ selector: 'html[data-guest]' }],
 }
 
@@ -92,16 +111,22 @@ type Failures = {
 
 /** A combination's measure and still findings in TODAY's terms, sorted, without repeats. */
 function findingsOf(steps: StepResult[]): string[] {
-  const measure = steps.find((s) => s.do === 'measure')!
+  const measures = steps.filter((s) => s.do === 'measure')
+  expect(measures).toHaveLength(STATES.length)
   const still = steps.find((s) => s.do === 'still')!
-  const failures = measure.failures as Failures
   const selectors = still.selectors as string[]
   const moved = still.moved as Array<{ selector: string }>
   return [...new Set([
-    ...(failures.contrast ?? []).map((f) => `contrast ${f.ratio} at ${f.path}`),
-    ...(failures.clip ?? []).map((f) => `clip ${f.path}`),
-    ...(failures.overlap ?? []).map((f) => `overlap ${f.a} and ${f.b}`),
-    ...(failures.marks ?? []).map((f) => `mark ${f.ratio} at ${f.path}`),
+    ...measures.flatMap((measure, i) => {
+      const failures = measure.failures as Failures
+      const at = STATES[i]
+      return [
+        ...(failures.contrast ?? []).map((f) => `${at}: contrast ${f.ratio} at ${f.path}`),
+        ...(failures.clip ?? []).map((f) => `${at}: clip ${f.path}`),
+        ...(failures.overlap ?? []).map((f) => `${at}: overlap ${f.a} and ${f.b}`),
+        ...(failures.marks ?? []).map((f) => `${at}: mark ${f.ratio} at ${f.path}`),
+      ]
+    }),
     ...moved.map((m) => `moved ${HELD[selectors.indexOf(m.selector)]}`),
   ])].sort()
 }
@@ -244,10 +269,17 @@ async function proveView(view: View): Promise<void> {
     // and none of another view's
     const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
     expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
+    // the guest's page holds no kitchen card, by the selector the other views prove matches one
+    const kitchen = combo.steps.filter((s) => s.do === 'count' && s.selector === KITCHEN.selector)
+    expect(kitchen.map((s) => [s.ok, s.count]), combo.id).toEqual(view === 'guest' ? [[true, 0]] : [])
+    // each disclosure of the board row's card opened with a real press, and was measured open
+    expect(combo.steps.filter((s) => s.do === 'press').map((s) => [s.landed, s.trusted]), combo.id).toEqual(Array(4).fill([true, true]))
+    for (const measure of combo.steps.filter((s) => s.do === 'measure').slice(1)) expect(measure.texts, combo.id).toBeGreaterThanOrEqual(10)
   }
 
   const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
-  expect(pictures).toHaveLength(12)
+  // home, open and answered, then the board row's card with its Details open and with its More open
+  expect(pictures).toHaveLength(20)
   for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
 }
 

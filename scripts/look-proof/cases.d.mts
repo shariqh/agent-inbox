@@ -1,0 +1,55 @@
+export type Theme = 'dark' | 'light'
+export type Size = readonly [number, number]
+export type View = 'this-mac'
+
+export const THEMES: readonly Theme[]
+export const SIZES: readonly Size[]
+export const VIEWS: readonly View[]
+
+export type SeedOp =
+  | { op: 'status'; session: string; project: string; doing: string; agent?: 'claude-code' | 'copilot' }
+  | { op: 'flag'; session: string; ref: string; title: string; options: string[] }
+  | { op: 'row'; session: string; board: string; label: string; options: string[] }
+  | { op: 'reply'; ref: string; text: string }
+  | { op: 'age'; session: string; minutes: number }
+
+export type Check = 'overlap' | 'clip' | 'contrast'
+
+type Limited = { views?: View[] }
+
+export type Step = Limited &
+  (
+    | { do: 'press'; selector: string }
+    | { do: 'key'; key: string; meta?: boolean; ctrl?: boolean; shift?: boolean }
+    | { do: 'type'; text: string }
+    | { do: 'blur' }
+    | { do: 'wait'; polls: number }
+    | { do: 'picture'; name: string }
+    | { do: 'measure'; scope: string; checks: Check[] }
+    | { do: 'still'; selectors: string[]; polls: number; during: Step[] }
+    | { do: 'see'; selector: string; text?: string; exact?: boolean }
+    | { do: 'gone'; selector: string }
+    | { do: 'count'; selector: string; equals: number }
+    | ({ do: 'seed' } & SeedOp)
+  )
+
+export type Exception = { selector: string; reason: string }
+
+export type Case = {
+  name: string
+  about: string
+  views?: View[]
+  storage?: Record<string, string>
+  exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[] }
+  marks?: string[]
+  seed: SeedOp[]
+  steps: Step[]
+}
+
+export type Combo = { case: Case; view: View; theme: Theme; width: number; height: number; id: string }
+
+export function validateCase(json: unknown): string[]
+export function expandCase(c: Case, filter?: { views?: readonly View[]; themes?: readonly Theme[]; sizes?: readonly Size[] }): Combo[]
+export function stepsFor(c: Case, view: View): Step[]
+export function fill(text: string, refs: Record<string, string>): string
+export function loadCase(file: string): Case

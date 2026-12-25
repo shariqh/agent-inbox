@@ -1,0 +1,35 @@
+{
+  "name": "home-today",
+  "about": "Today's Home: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls.",
+  "storage": { "agent-inbox-default-sort": "newest" },
+  "seed": [
+    { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
+    { "op": "flag", "session": "g1", "ref": "soil", "title": "Which soil for the raised beds?", "options": ["Loam", "Compost mix"] },
+    { "op": "flag", "session": "g1", "ref": "tomatoes", "title": "Plant the tomatoes this week?", "options": ["Yes", "Wait a week"] },
+    { "op": "flag", "session": "g1", "ref": "fence", "title": "How tall should the fence be?", "options": ["Four feet", "Six feet"] },
+    { "op": "row", "session": "g1", "board": "Spring plan", "label": "Order seeds", "options": ["Order now", "Wait"] },
+    { "op": "status", "session": "k1", "project": "kitchen", "doing": "Sorting the spice rack" }
+  ],
+  "steps": [
+    { "do": "picture", "name": "home" },
+    { "do": "count", "selector": "#needsYouList .nrow", "equals": 3 },
+    { "do": "measure", "scope": "main", "checks": ["overlap", "clip", "contrast"] },
+    {
+      "do": "still",
+      "selectors": [
+        ".tab[data-tab=\"dashboard\"]",
+        "#needsYouList .nrow[data-card-id=\"{fence}\"]",
+        "#needsYouList .nrow[data-card-id=\"{tomatoes}\"]"
+      ],
+      "polls": 3,
+      "during": [
+        { "do": "press", "selector": "#needsYouList .nrow[data-card-id=\"{soil}\"] .nrow-title" },
+        { "do": "picture", "name": "open" },
+        { "do": "press", "selector": "#needsYouList .nrow[data-card-id=\"{soil}\"] .opt-pill.rec" },
+        { "do": "seed", "op": "status", "session": "k1", "project": "kitchen", "doing": "Labelling the jars" }
+      ]
+    },
+    { "do": "see", "selector": "#needsYouList .nrow.answered[data-card-id=\"{soil}\"]" },
+    { "do": "picture", "name": "answered" }
+  ]
+}

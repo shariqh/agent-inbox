@@ -1,0 +1,229 @@
+// test/look-proof-cases.test.ts: the proof tool's cases as data (scripts/look-proof/cases.mjs):
+// the validator's exact messages, the combinations a case expands to, and today's Home case.
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { expandCase, fill, loadCase, stepsFor, validateCase } from '../scripts/look-proof/cases.mjs'
+import type { Case } from '../scripts/look-proof/cases.mjs'
+import { removeScratchDirs, scratchDir } from './scratch.js'
+
+afterEach(removeScratchDirs)
+
+/** A small case that is valid; each test breaks one thing in a copy. */
+function base(): Record<string, any> {
+  return {
+    name: 'small',
+    about: 'A small case.',
+    seed: [
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' },
+      { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil?', options: ['Loam', 'Compost'] },
+    ],
+    steps: [
+      { do: 'picture', name: 'start' },
+      { do: 'count', selector: '.nrow', equals: 1 },
+      { do: 'press', selector: '.tab' },
+    ],
+  }
+}
+
+describe('validateCase', () => {
+  it('accepts the small case', () => {
+    expect(validateCase(base())).toEqual([])
+  })
+
+  it('refuses a name outside a-z, 0-9 and -', () => {
+    const c = base()
+    c.name = 'Bad Name'
+    expect(validateCase(c)).toEqual(['name: expected 1 to 40 of a-z, 0-9 and -'])
+  })
+
+  it('refuses an unknown step, counting from 1', () => {
+    const c = base()
+    c.steps[1] = { do: 'click', selector: '.x' }
+    expect(validateCase(c)).toEqual(['step 2: unknown do "click"'])
+  })
+
+  it('refuses a still step with no press and no seed in during', () => {
+    const c = base()
+    c.steps[2] = { do: 'still', selectors: ['.tab'], polls: 3, during: [{ do: 'wait', polls: 1 }] }
+    expect(validateCase(c)).toEqual(['step 3: a still step needs a press or a seed in during'])
+  })
+
+  it('accepts a still step with a seed in during', () => {
+    const c = base()
+    c.steps[2] = {
+      do: 'still',
+      selectors: ['.tab'],
+      polls: 3,
+      during: [{ do: 'seed', op: 'status', session: 'k1', project: 'kitchen', doing: 'Jars' }],
+    }
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses a flag with one option', () => {
+    const c = base()
+    c.seed[1].options = ['Loam']
+    expect(validateCase(c)).toEqual(['seed 2: flag needs 2 to 4 options'])
+  })
+
+  it('numbers a seed from 1', () => {
+    const c = base()
+    c.seed = [
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding' },
+      { op: 'status', session: 'g2', project: 'garden', doing: 'Raking' },
+      { op: 'status', session: 'g3', project: 'garden', doing: 'Mulching' },
+      { op: 'age', session: 'g1', minutes: 30 },
+    ]
+    expect(validateCase(c)).toEqual(['seed 4: age minutes must be 1 to 29'])
+  })
+
+  it('refuses a missing reason, counting the exception entry from 1', () => {
+    const c = base()
+    c.exceptions = { contrast: [{ selector: '.dim', reason: '' }] }
+    expect(validateCase(c)).toEqual(['exceptions.contrast 1: a reason is required'])
+  })
+
+  it('refuses a seed for a session with no status before it', () => {
+    const c = base()
+    c.seed[1].session = 'g9'
+    expect(validateCase(c)).toEqual(['seed 2: session "g9" has no status before it'])
+  })
+
+  it('refuses a step limited to a view the case does not run', () => {
+    const c = base()
+    c.views = ['this-mac']
+    c.steps = [
+      { do: 'picture', name: 'a' },
+      { do: 'picture', name: 'b' },
+      { do: 'picture', name: 'c' },
+      { do: 'picture', name: 'd' },
+      { do: 'picture', name: 'e' },
+      { do: 'picture', name: 'f', views: ['other-mac'] },
+    ]
+    expect(validateCase(c)).toEqual(['step 6: views must name views the case runs'])
+  })
+
+  it('refuses a count with no whole number in equals', () => {
+    const c = base()
+    c.steps = [
+      { do: 'picture', name: 'a' },
+      { do: 'picture', name: 'b' },
+      { do: 'picture', name: 'c' },
+      { do: 'picture', name: 'd' },
+      { do: 'count', selector: '.nrow', equals: 1.5 },
+    ]
+    expect(validateCase(c)).toEqual(['step 5: count needs a whole number in equals'])
+  })
+
+  it('refuses a reply to a flag that was never seeded, and a ref no step can fill', () => {
+    const c = base()
+    c.seed.push({ op: 'reply', ref: 'nope', text: 'Loam' })
+    c.steps[2] = { do: 'press', selector: '[data-card-id="{ghost}"]' }
+    expect(validateCase(c)).toEqual(['seed 3: reply needs a flag with ref "nope" before it', 'step 3: unknown ref {ghost}'])
+  })
+
+  it('refuses something that is not an object, and an unknown key', () => {
+    expect(validateCase(null)).toEqual(['a case must be an object'])
+    const c = base()
+    c.stpes = []
+    expect(validateCase(c)).toEqual(['unknown key "stpes"'])
+  })
+})
+
+describe('expandCase', () => {
+  const c = base() as Case
+
+  it('gives four combinations in order', () => {
+    expect(expandCase(c).map((x) => x.id)).toEqual([
+      'small-this-mac-dark-1440x900',
+      'small-this-mac-dark-1000x700',
+      'small-this-mac-light-1440x900',
+      'small-this-mac-light-1000x700',
+    ])
+  })
+
+  it('carries the parts of each combination', () => {
+    expect(expandCase(c)[1]).toEqual({ case: c, view: 'this-mac', theme: 'dark', width: 1000, height: 700, id: 'small-this-mac-dark-1000x700' })
+  })
+
+  it('a theme filter keeps two', () => {
+    expect(expandCase(c, { themes: ['light'] }).map((x) => x.id)).toEqual([
+      'small-this-mac-light-1440x900',
+      'small-this-mac-light-1000x700',
+    ])
+  })
+
+  it('a size filter and a view filter narrow it further', () => {
+    expect(expandCase(c, { sizes: [[1000, 700]], views: ['this-mac'] }).map((x) => x.id)).toEqual([
+      'small-this-mac-dark-1000x700',
+      'small-this-mac-light-1000x700',
+    ])
+  })
+})
+
+describe('stepsFor', () => {
+  it('drops a step limited to another view, inside during too', () => {
+    const c = base() as Case
+    ;(c as any).steps = [
+      { do: 'picture', name: 'both' },
+      { do: 'picture', name: 'other-only', views: ['other-mac'] },
+      {
+        do: 'still',
+        selectors: ['.tab'],
+        polls: 3,
+        during: [
+          { do: 'press', selector: '.a' },
+          { do: 'press', selector: '.b', views: ['other-mac'] },
+          { do: 'press', selector: '.c', views: ['this-mac', 'other-mac'] },
+        ],
+      },
+    ]
+    const steps = stepsFor(c, 'this-mac')
+    expect(steps.map((s) => s.do)).toEqual(['picture', 'still'])
+    expect((steps[1] as any).during.map((s: any) => s.selector)).toEqual(['.a', '.c'])
+    // the case itself is left alone
+    expect((c.steps[2] as any).during).toHaveLength(3)
+  })
+})
+
+describe('fill', () => {
+  it('replaces refs and refuses an unknown one', () => {
+    expect(fill('.nrow[data-card-id="{soil}"] .{soil}', { soil: 'abc' })).toBe('.nrow[data-card-id="abc"] .abc')
+    expect(() => fill('{missing}', { soil: 'abc' })).toThrow('unknown ref {missing}')
+  })
+
+  it('leaves text with no braces alone', () => {
+    expect(fill('.tab[data-tab="dashboard"]', {})).toBe('.tab[data-tab="dashboard"]')
+  })
+})
+
+describe('loadCase', () => {
+  it('throws the file and the first problem', () => {
+    const file = join(scratchDir('look-cases-'), 'bad.json')
+    writeFileSync(file, JSON.stringify({ ...base(), name: 'NO' }))
+    expect(() => loadCase(file)).toThrow(`${file}: name: expected 1 to 40 of a-z, 0-9 and -`)
+  })
+
+  it('throws the file and a parse error for text that is not JSON', () => {
+    const file = join(scratchDir('look-cases-'), 'broken.json')
+    writeFileSync(file, '{ not json')
+    expect(() => loadCase(file)).toThrow(`${file}: `)
+  })
+})
+
+describe('home-today.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'home-today.json')
+
+  it('validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to four combinations in this-mac', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual([
+      'home-today-this-mac-dark-1440x900',
+      'home-today-this-mac-dark-1000x700',
+      'home-today-this-mac-light-1440x900',
+      'home-today-this-mac-light-1000x700',
+    ])
+  })
+})

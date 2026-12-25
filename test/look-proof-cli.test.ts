@@ -1,0 +1,167 @@
+// test/look-proof-cli.test.ts: the proof tool's command (scripts/look-proof/proof.mjs): its arguments and
+// their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
+// or browser starts here: every command run below stops at its arguments.
+import { execFile } from 'node:child_process'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parseRunArgs, pickViewerPage, reportOf, type ComboResult } from '../scripts/look-proof/proof.mjs'
+
+const REPO = resolve(import.meta.dirname, '..')
+const SCRIPT = join(REPO, 'scripts', 'look-proof', 'proof.mjs')
+// outside the repository; nothing is written there, as every run below stops at its arguments
+const OUT = '/tmp/look-proof-cli-out'
+
+// asynchronous, as launch-locale-probe.test.ts runs its command
+function run(...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((done) => {
+    execFile(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 30_000 }, (error, stdout, stderr) => {
+      done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
+    })
+  })
+}
+
+describe('the run command refuses bad arguments', () => {
+  it.each([
+    [['run'], '--out is required'],
+    [['run', '--out', OUT, '--size', '800x600'], '--size must be one of 1440x900, 1000x700'],
+    [['run', '--out', OUT, '--attach', '4410'], '--attach needs --viewer-port and --db'],
+    [['run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411'], '--attach needs --viewer-port and --db'],
+    [['run', '--out', OUT, '--attach', '4410', '--db', '/tmp/x/inbox.db'], '--attach needs --viewer-port and --db'],
+  ])('%j says %s', async (args, message) => {
+    const result = await run(...args)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe(`look-proof: ${message}\n`)
+    expect(result.stdout).toBe('')
+  })
+
+  it('refuses an --out inside the repository', async () => {
+    const result = await run('run', '--out', join(REPO, 'docs', 'x'))
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: --out must be outside the repository\n')
+  })
+
+  it('refuses the repository itself and a path that climbs back into it', () => {
+    expect(() => parseRunArgs(['run', '--out', REPO])).toThrow('--out must be outside the repository')
+    expect(() => parseRunArgs(['run', '--out', join(REPO, '..', 'agent-inbox-wt-look0', 'docs', '..', 'x')]))
+      .toThrow('--out must be outside the repository')
+  })
+
+  it('refuses an unknown option and a missing command', async () => {
+    const unknown = await run('run', '--out', OUT, '--colour', 'red')
+    expect(unknown.status).toBe(1)
+    expect(unknown.stderr).toMatch(/^look-proof: .*--colour/)
+    const none = await run()
+    expect(none.status).toBe(1)
+    expect(none.stderr).toMatch(/^look-proof: usage: /)
+  })
+})
+
+describe('parseRunArgs', () => {
+  it('parseRunArgs reads two sizes and a theme', () => {
+    const options = parseRunArgs(['run', '--out', OUT, '--size', '1000x700', '--size', '1440x900', '--theme', 'light'])
+    expect(options.mode).toBe('run')
+    expect(options.out).toBe(resolve(OUT))
+    expect(options.sizes).toEqual([[1000, 700], [1440, 900]])
+    expect(options.themes).toEqual(['light'])
+    expect(options.views).toBeUndefined()
+    expect(options.cases).toEqual([join(REPO, 'scripts', 'look-proof', 'cases', 'home-today.json')])
+    expect(options.chrome).toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+  })
+
+  it('reads attach mode with its ports and database', () => {
+    const options = parseRunArgs(['run', '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--out', OUT, '--case', 'a.json'])
+    expect(options).toMatchObject({ mode: 'attach', attach: 4410, viewerPort: 4411, db: '/tmp/x/inbox.db', cases: [resolve('a.json')] })
+  })
+
+  it('refuses a theme or view it does not know', () => {
+    expect(() => parseRunArgs(['run', '--out', OUT, '--theme', 'sepia'])).toThrow('--theme must be one of dark, light')
+    expect(() => parseRunArgs(['run', '--out', OUT, '--view', 'all'])).toThrow('--view must be one of this-mac')
+  })
+})
+
+describe('pickViewerPage', () => {
+  it('pickViewerPage takes only the viewer\'s own origin', () => {
+    const page = { id: 'P', type: 'page', url: 'http://127.0.0.1:4401/', webSocketDebuggerUrl: 'ws://x/page' }
+    expect(pickViewerPage([
+      { id: 'W', type: 'service_worker', url: 'http://127.0.0.1:4401/sw.js', webSocketDebuggerUrl: 'ws://x/sw' },
+      { id: 'O', type: 'page', url: 'http://127.0.0.1:44010/', webSocketDebuggerUrl: 'ws://x/other-port' },
+      { id: 'N', type: 'page', url: 'http://127.0.0.1:4401/', webSocketDebuggerUrl: 7 },
+      { id: 'E', type: 'page', url: 'http://127.0.0.1:4401.example.com/', webSocketDebuggerUrl: 'ws://x/lookalike' },
+      page,
+    ], 4401)).toBe(page)
+    expect(pickViewerPage([{ id: 'L', type: 'page', url: 'http://localhost:4401/', webSocketDebuggerUrl: 'ws://x' }], 4401)).toBeUndefined()
+    expect(pickViewerPage([{ id: 'S', type: 'page', url: 'https://127.0.0.1:4401/', webSocketDebuggerUrl: 'ws://x' }], 4401)).toBeUndefined()
+    expect(pickViewerPage([{ id: 'B', type: 'page', url: 'not a url', webSocketDebuggerUrl: 'ws://x' }], 4401)).toBeUndefined()
+    expect(pickViewerPage({ not: 'a list' }, 4401)).toBeUndefined()
+  })
+})
+
+const passed = (index: number, extra: object = {}) => ({ index, do: 'see', ok: true, problems: [], ...extra })
+
+describe('reportOf', () => {
+  const meta = { commit: 'abc1234', runRoot: '/tmp/look-proof-x', pids: [101, 102] }
+
+  it('is ok when every step of every combination is', () => {
+    const results: ComboResult[] = [
+      { id: 'home-today-this-mac-dark-1440x900', gutter: 0, steps: [passed(1), passed(2)] },
+      { id: 'home-today-this-mac-light-1440x900', gutter: 0, steps: [passed(1)] },
+    ]
+    const report = reportOf(results, meta)
+    expect(report).toMatchObject({ tool: 'look-proof', commit: 'abc1234', runRoot: '/tmp/look-proof-x', ok: true, pids: [101, 102], unmeasured: [] })
+    expect(report.combos.map((c) => [c.id, c.ok, c.gutter])).toEqual([
+      ['home-today-this-mac-dark-1440x900', true, 0],
+      ['home-today-this-mac-light-1440x900', true, 0],
+    ])
+  })
+
+  it('reportOf is not ok when one step of one combination fails', () => {
+    const results: ComboResult[] = [
+      { id: 'a', gutter: 0, steps: [passed(1), passed(2)] },
+      { id: 'b', gutter: 15, steps: [passed(1), { index: 2, do: 'count', ok: false, problems: ['4 match, not 3'], count: 4 }] },
+    ]
+    const report = reportOf(results, meta)
+    expect(report.ok).toBe(false)
+    expect(report.combos.map((c) => c.ok)).toEqual([true, false])
+    expect(report.combos[1]!.steps[1]).toEqual({ index: 2, do: 'count', ok: false, problems: ['4 match, not 3'], count: 4 })
+    expect(report.combos[1]!.gutter).toBe(15)
+  })
+
+  it('is not ok when a combination failed inside a still step or stopped with an error', () => {
+    const inner = { index: 1, do: 'press', ok: false, problems: ['did not land'], landed: false }
+    const still = reportOf([{ id: 'a', gutter: 0, steps: [{ index: 1, do: 'still', ok: false, problems: [], during: [inner] }] }], meta)
+    expect(still.ok).toBe(false)
+    const stopped = reportOf([{ id: 'a', gutter: null, steps: [passed(1)], error: 'viewer laptop on 4401 exited' }], meta)
+    expect(stopped.ok).toBe(false)
+    expect(stopped.combos[0]).toMatchObject({ ok: false, error: 'viewer laptop on 4401 exited' })
+    expect(reportOf([{ id: 'a', gutter: 0, steps: [] }], meta).ok).toBe(false)
+    expect(reportOf([], meta).ok).toBe(false)
+  })
+
+  it('collects unmeasured samples with their combination id', () => {
+    const results: ComboResult[] = [
+      { id: 'a', gutter: 0, steps: [passed(1)] },
+      {
+        id: 'b',
+        gutter: 0,
+        steps: [
+          { index: 1, do: 'measure', ok: true, problems: [], texts: 2, controls: 1, clips: 0, unmeasured: [{ path: 'div.hero', text: 'Garden', reason: 'over an image or gradient' }] },
+          {
+            index: 2,
+            do: 'still',
+            ok: true,
+            problems: [],
+            during: [{ index: 1, do: 'measure', ok: true, problems: [], texts: 1, controls: 0, clips: 0, unmeasured: [{ path: 'span.dot', reason: 'no colour to measure' }] }],
+          },
+        ],
+      },
+    ]
+    const report = reportOf(results, meta)
+    expect(report.ok).toBe(true)
+    expect(report.unmeasured).toEqual([
+      { combo: 'b', step: 1, path: 'div.hero', text: 'Garden', reason: 'over an image or gradient' },
+      { combo: 'b', step: 2, path: 'span.dot', reason: 'no colour to measure' },
+    ])
+    // lifted out of the steps, so each sample is listed once
+    expect(report.combos[1]!.steps[0]).toEqual({ index: 1, do: 'measure', ok: true, problems: [], texts: 2, controls: 1, clips: 0 })
+  })
+})

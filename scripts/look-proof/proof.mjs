@@ -1,0 +1,532 @@
+#!/usr/bin/env node
+// scripts/look-proof/proof.mjs: the proof tool's command. `run` expands each case into its combinations
+// (view, theme, size) and runs each one on a fresh store, a fresh viewer port (so a fresh browser origin
+// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the
+// page with the theme set and motion calm, then runs the case's steps with real input and writes
+// <out>/report.json and <out>/<combination id>-<picture name>.png. Attach mode drives a page that is
+// already open in a development copy of the app instead.
+//
+// Everything it starts keeps its state in one run folder that makeRun() made in $TMPDIR, and is stopped
+// by the pid it recorded; the tool deletes nothing and prints the folder at the end. Pictures and the
+// report never go inside the repository. It imports nothing from src/.
+//
+// usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>]
+//        proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>]...
+import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { attachPage, closeStartTabs, openPage } from './cdp.mjs'
+import { SIZES, THEMES, VIEWS, expandCase, fill, loadCase, stepsFor } from './cases.mjs'
+import {
+  UnsafeRunError, assertSafe, checkAttach, checkRun, childEnv, forbiddenRoots, macPaths, makeRun, pickPort, portIsFree,
+  resolvedPath, startChrome, startViewer,
+} from './env.mjs'
+import {
+  USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
+  installRecorder, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
+} from './measure.mjs'
+import { createSeeder } from './seed.mjs'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const REPO = resolve(HERE, '..', '..')
+const DEFAULT_CASE = join(HERE, 'cases', 'home-today.json')
+const DEFAULT_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const SIZE_NAMES = SIZES.map(([w, h]) => `${w}x${h}`)
+const USAGE = 'usage: proof.mjs run --out <dir> [--case <file>]... [--view v]... [--theme t]... [--size WxH]... [--chrome <path>], '
+  + 'or proof.mjs run --attach <devtools-port> --viewer-port <n> --db <file> --out <dir> [--case <file>]...'
+
+// the page polls with setInterval(load, 3000) (public/app.js)
+const POLL_MS = 3_000
+const FIRST_POLL_LIMIT_MS = 30_000
+const POLL_STEP_MS = 100
+// time for the click a release makes to reach the page's listeners
+const AFTER_PRESS_MS = 150
+
+const message = (error) => (error instanceof Error ? error.message : String(error))
+const round = (n) => Math.round(n * 10) / 10
+
+// macOS folders are case-insensitive by default, as env.mjs folds them
+const fold = (p) => (process.platform === 'darwin' ? p.toLowerCase() : p)
+function within(child, root) {
+  const c = fold(child)
+  const r = fold(root)
+  return c === r || c.startsWith(r.endsWith(sep) ? r : r + sep)
+}
+
+function oneOf(values, allowed, flag) {
+  if (values === undefined) return undefined
+  for (const v of values) if (!allowed.includes(v)) throw new Error(`${flag} must be one of ${allowed.join(', ')}`)
+  return [...values]
+}
+
+function portNumber(value, flag) {
+  if (!/^\d+$/.test(value)) throw new Error(`${flag} must be a port number`)
+  return Number(value)
+}
+
+/** The `run` command's options; every error is one plain sentence. */
+export function parseRunArgs(argv) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: true,
+    options: {
+      out: { type: 'string' },
+      case: { type: 'string', multiple: true },
+      view: { type: 'string', multiple: true },
+      theme: { type: 'string', multiple: true },
+      size: { type: 'string', multiple: true },
+      chrome: { type: 'string' },
+      attach: { type: 'string' },
+      'viewer-port': { type: 'string' },
+      db: { type: 'string' },
+    },
+  })
+  if (positionals.length !== 1 || positionals[0] !== 'run') throw new Error(USAGE)
+  if (values.out === undefined || values.out === '') throw new Error('--out is required')
+  const out = resolve(values.out)
+  if (within(resolvedPath(out), resolvedPath(REPO))) throw new Error('--out must be outside the repository')
+  const sizes = oneOf(values.size, SIZE_NAMES, '--size')?.map((name) => {
+    const [w, h] = SIZES[SIZE_NAMES.indexOf(name)]
+    return [w, h]
+  })
+  const options = {
+    mode: 'run',
+    out,
+    cases: (values.case ?? [DEFAULT_CASE]).map((file) => resolve(file)),
+    views: oneOf(values.view, VIEWS, '--view'),
+    themes: oneOf(values.theme, THEMES, '--theme'),
+    sizes,
+    chrome: values.chrome ?? DEFAULT_CHROME,
+  }
+  if (values.attach !== undefined) {
+    if (values['viewer-port'] === undefined || values.db === undefined) throw new Error('--attach needs --viewer-port and --db')
+    return {
+      ...options,
+      mode: 'attach',
+      attach: portNumber(values.attach, '--attach'),
+      viewerPort: portNumber(values['viewer-port'], '--viewer-port'),
+      db: resolve(values.db),
+    }
+  }
+  if (values['viewer-port'] !== undefined || values.db !== undefined) throw new Error('--viewer-port and --db go with --attach')
+  return options
+}
+
+const originOf = (url) => {
+  try {
+    return new URL(url).origin
+  } catch {
+    return null
+  }
+}
+
+/** The page target whose origin is exactly the viewer's, as attach mode needs; anything else is undefined. */
+export function pickViewerPage(list, viewerPort) {
+  if (!Array.isArray(list)) return undefined
+  const origin = `http://127.0.0.1:${viewerPort}`
+  return list.find((t) => t?.type === 'page' && typeof t.id === 'string' && typeof t.webSocketDebuggerUrl === 'string'
+    && typeof t.url === 'string' && originOf(t.url) === origin)
+}
+
+/** One press with real input on the first match of `selector`; `ok` only when exactly one click landed on it. */
+export async function pressStep(page, selector) {
+  const missed = (problem) => ({ ok: false, problems: [problem], landed: false, hit: false, target: null })
+  if (!(await page.evaluate(markPress, selector))) return missed(`nothing matches ${selector}`)
+  const aim = await page.evaluate(aimPress)
+  if (aim === null || !aim.hit) {
+    await page.evaluate(pressResult)
+    return missed(aim === null
+      ? `${selector} has no box to press`
+      : `the centre of ${selector} (${round(aim.x)}, ${round(aim.y)}) is covered by another element`)
+  }
+  await page.mouse(aim.x, aim.y)
+  await delay(AFTER_PRESS_MS)
+  const r = await page.evaluate(pressResult)
+  const problems = r.landed
+    ? []
+    : [`the press on ${selector} did not land: ${r.clicks} click${r.clicks === 1 ? '' : 's'}${r.target ? `, the first on ${r.target}` : ''}`]
+  return { ok: r.landed, problems, landed: r.landed, hit: true, target: r.target }
+}
+
+const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
+
+/** The report: each combination with its steps, the unmeasured samples lifted out with their combination id. */
+export function reportOf(results, { commit, runRoot, pids }) {
+  const unmeasured = []
+  const lift = (step, top, combo) => {
+    const { unmeasured: samples, during, ...rest } = step
+    for (const sample of samples ?? []) unmeasured.push({ combo, step: top, ...sample })
+    return during === undefined ? rest : { ...rest, during: during.map((d) => lift(d, top, combo)) }
+  }
+  const combos = results.map((r) => {
+    const steps = r.steps.map((s) => lift(s, s.index, r.id))
+    const ok = r.error === undefined && steps.length > 0 && steps.every(stepPassed)
+    return { id: r.id, ok, gutter: r.gutter, steps, ...(r.error === undefined ? {} : { error: r.error }) }
+  })
+  return { tool: 'look-proof', commit, runRoot, ok: combos.length > 0 && combos.every((c) => c.ok), combos, unmeasured, pids }
+}
+
+// Page functions, sent as `(${fn})(window, ...args)`: no outer names.
+
+const pollsIn = (win) => (win.__lookProof ? win.__lookProof.polls : -1)
+const twoFrames = (win) => new Promise((done) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done(true))))
+const gutterOf = (win) => win.innerWidth - win.document.documentElement.clientWidth
+const blurIn = (win) => {
+  const el = win.document.activeElement
+  if (el && el !== win.document.body && typeof el.blur === 'function') el.blur()
+}
+const textOf = (win, selector) => {
+  const el = win.document.querySelector(selector)
+  if (!el) return null
+  return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+const countOf = (win, selector) => win.document.querySelectorAll(selector).length
+
+/**
+ * What every new document in the tab runs first. On the viewer's origin only, and once per tab (a
+ * sessionStorage marker), it clears localStorage, sets the theme, calm motion, then the case's own storage;
+ * then it installs the press recorder in each document, once.
+ */
+function startSource({ origin, theme, storage, marker }) {
+  return `(() => {
+  if (location.origin !== ${JSON.stringify(origin)}) return
+  if (sessionStorage.getItem(${JSON.stringify(marker)}) === null) {
+    sessionStorage.setItem(${JSON.stringify(marker)}, '1')
+    localStorage.clear()
+    localStorage.setItem('agent-inbox-theme', ${JSON.stringify(theme)})
+    localStorage.setItem('agent-inbox-motion', 'calm')
+    for (const [key, value] of Object.entries(${JSON.stringify(storage ?? {})})) localStorage.setItem(key, value)
+  }
+  if (!window.__lookProof) (${installRecorder.toString()})(window)
+})()`
+}
+
+/** Waits until the page has started `target` polls; false when `deadline` passes first. Then two frames. */
+async function pollsReach(page, target, deadline) {
+  for (;;) {
+    if ((await page.evaluate(pollsIn)) >= target) break
+    if (Date.now() > deadline) return false
+    await delay(POLL_STEP_MS)
+  }
+  await page.evaluate(twoFrames)
+  return true
+}
+
+const pollLimit = (n) => POLL_MS * (n + 2) + 5_000
+
+async function pollsNow(page) {
+  const polls = await page.evaluate(pollsIn)
+  if (polls < 0) throw new Error('the press recorder is not installed in the page')
+  return polls
+}
+
+/** The first failure in a list of step results, for the one line a combination prints. */
+function firstProblem(steps) {
+  for (const s of steps) {
+    if (s.ok) continue
+    const inner = s.during ? firstProblem(s.during) : null
+    return `step ${s.index} ${s.do}: ${s.problems[0] ?? inner ?? 'failed'}`
+  }
+  return null
+}
+
+const STEPS = {
+  async press(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const { ok: _ok, ...r } = await pressStep(ctx.page, selector)
+    return { selector, ...r }
+  },
+  async key(step, ctx) {
+    await ctx.page.key({ key: step.key, meta: step.meta, ctrl: step.ctrl, shift: step.shift })
+    return { problems: [] }
+  },
+  async type(step, ctx) {
+    await ctx.page.type(fill(step.text, ctx.refs))
+    return { problems: [] }
+  },
+  async blur(_step, ctx) {
+    await ctx.page.evaluate(blurIn)
+    return { problems: [] }
+  },
+  async wait(step, ctx) {
+    const limit = pollLimit(step.polls)
+    const reached = await pollsReach(ctx.page, (await pollsNow(ctx.page)) + step.polls + 1, Date.now() + limit)
+    return { problems: reached ? [] : [`the page did not poll ${step.polls} times within ${limit} ms`] }
+  },
+  async picture(step, ctx) {
+    const file = join(ctx.out, `${ctx.combo.id}-${step.name}.png`)
+    await ctx.page.picture(file)
+    return { problems: [], file }
+  },
+  async measure(step, ctx) {
+    const { page, combo } = ctx
+    const scope = fill(step.scope, ctx.refs)
+    const exceptions = combo.case.exceptions ?? {}
+    const texts = await page.evaluate(collectTexts, scope, exceptions.contrast ?? [])
+    const controls = await page.evaluate(collectControls, scope, exceptions.overlap ?? [])
+    const clips = await page.evaluate(collectClips, scope, exceptions.clip ?? [])
+    const problems = []
+    const failures = {}
+    const unmeasured = []
+    const counts = { texts: texts.length, controls: controls.length, clips: clips.length }
+    if (step.checks.includes('contrast')) {
+      const text = contrastFailures(texts)
+      failures.contrast = text.failures
+      unmeasured.push(...text.unmeasured)
+      for (const f of text.failures) problems.push(`contrast ${f.ratio} to 1 for "${f.text}" at ${f.path}`)
+      if (combo.case.marks?.length) {
+        const samples = await page.evaluate(collectMarks, combo.case.marks)
+        const marks = markFailures(samples)
+        counts.marks = samples.length
+        failures.marks = marks.failures
+        unmeasured.push(...marks.unmeasured)
+        for (const f of marks.failures) problems.push(`mark contrast ${f.ratio} to 1 at ${f.path}`)
+      }
+    }
+    if (step.checks.includes('overlap')) {
+      failures.overlap = overlappingPairs(controls)
+      for (const p of failures.overlap) problems.push(`${p.a} overlaps ${p.b} by ${round(p.width)} x ${round(p.height)} px`)
+    }
+    if (step.checks.includes('clip')) {
+      failures.clip = clippedText(clips)
+      for (const c of failures.clip) problems.push(`${c.path} is clipped (${c.axes.join(' and ')})`)
+    }
+    return { problems, scope, ...counts, failures, unmeasured }
+  },
+  async still(step, ctx) {
+    const { page } = ctx
+    const selectors = step.selectors.map((s) => fill(s, ctx.refs))
+    const problems = []
+    const records = [{ at: 'before', boxes: await page.evaluate(boxesOf, selectors) }]
+    for (const selector of selectors) if (records[0].boxes[selector] === null) problems.push(`nothing matches ${selector} before the hold`)
+    const during = await runSteps(step.during, ctx)
+    records.push({ at: 'after during', boxes: await page.evaluate(boxesOf, selectors) })
+    const limit = pollLimit(step.polls)
+    const deadline = Date.now() + limit
+    const base = await pollsNow(page)
+    for (let k = 1; k <= step.polls; k++) {
+      if (!(await pollsReach(page, base + k + 1, deadline))) {
+        problems.push(`the page did not poll ${step.polls} times within ${limit} ms`)
+        break
+      }
+      records.push({ at: `poll ${k}`, boxes: await page.evaluate(boxesOf, selectors) })
+    }
+    const moved = records.slice(1).flatMap((r) => movedBoxes(records[0].boxes, r.boxes).map((m) => ({ at: r.at, ...m })))
+    for (const m of moved) problems.push(`${m.selector} moved (${m.at})`)
+    for (const d of during) if (!stepPassed(d)) problems.push(`during step ${d.index} (${d.do}) failed`)
+    return { problems, selectors, boxes: records, moved, during }
+  },
+  async see(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const text = await ctx.page.evaluate(textOf, selector)
+    if (text === null) return { problems: [`nothing matches ${selector}`], selector }
+    if (step.text === undefined) return { problems: [], selector }
+    const want = fill(step.text, ctx.refs)
+    const ok = step.exact ? text === want : text.includes(want)
+    return { problems: ok ? [] : [`${selector} reads "${text.slice(0, 120)}", which ${step.exact ? 'is not' : 'does not contain'} "${want}"`], selector, text }
+  },
+  async gone(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const count = await ctx.page.evaluate(countOf, selector)
+    return { problems: count === 0 ? [] : [`${selector} is still there`], selector }
+  },
+  async count(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const count = await ctx.page.evaluate(countOf, selector)
+    return { problems: count === step.equals ? [] : [`${count} match ${selector}, not ${step.equals}`], selector, count }
+  },
+  async seed(step, ctx) {
+    const { do: _do, views: _views, ...op } = step
+    await ctx.seeder.apply(op)
+    return { problems: [] }
+  },
+}
+
+/** Runs steps in order; a step that throws ends the combination. Indexes are 1-based. */
+async function runSteps(steps, ctx) {
+  const out = []
+  for (const [i, step] of steps.entries()) {
+    const { problems, ...measured } = await STEPS[step.do](step, ctx)
+    out.push({ index: i + 1, do: step.do, ok: problems.length === 0, problems, ...measured })
+  }
+  return out
+}
+
+function commitOf() {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: REPO,
+      env: { PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    return 'unknown'
+  }
+}
+
+async function devtoolsJson(port, path) {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(10_000) })
+  if (!response.ok) throw new Error(`DevTools ${path} answered ${response.status}`)
+  return response.json()
+}
+
+/** Runs every combination of every case; returns the report it wrote. */
+async function runProof(o, log) {
+  const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
+  if (combos.length === 0) throw new Error('no combination to run')
+  const attach = o.mode === 'attach'
+  const forbidden = forbiddenRoots()
+  if (attach) assertSafe(checkAttach({ db: o.db, viewerPort: o.viewerPort, devtoolsPort: o.attach, forbidden }))
+  const runRoot = makeRun()
+  const taken = new Set()
+  const pids = []
+  const ownerToken = randomBytes(16).toString('hex')
+  mkdirSync(o.out, { recursive: true })
+
+  // what a signal must stop, newest last; each entry stops one thing at most once
+  const active = new Set()
+  const track = (stop) => {
+    const entry = async () => {
+      active.delete(entry)
+      await stop()
+    }
+    active.add(entry)
+    return entry
+  }
+  const stopAll = async () => {
+    for (const entry of [...active].reverse()) await entry().catch(() => {})
+  }
+  const onSignal = (signal) => {
+    stopAll().finally(() => {
+      process.stderr.write(`look-proof: stopped by ${signal}\nrun folder: ${runRoot}\n`)
+      process.exit(1)
+    })
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+
+  const results = []
+  try {
+    let devtoolsPort = o.attach
+    if (!attach) {
+      devtoolsPort = await pickPort(portIsFree, taken)
+      const chrome = await startChrome({ chrome: o.chrome, port: devtoolsPort, runRoot })
+      pids.push(chrome.pid)
+      track(() => chrome.stop())
+    }
+    const missing = missingMethods(await devtoolsJson(devtoolsPort, '/json/protocol'), USED_METHODS)
+    if (missing.length > 0) throw new Error(`the browser lacks ${missing.join(', ')}`)
+
+    let previous = null
+    for (const combo of combos) {
+      const result = { id: combo.id, gutter: null, steps: [] }
+      results.push(result)
+      let viewerStop = null
+      let seederStop = null
+      let seeder = null
+      try {
+        let viewerPort
+        let env
+        let guard
+        if (attach) {
+          viewerPort = o.viewerPort
+          env = childEnv({ runRoot, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
+          guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
+        } else {
+          viewerPort = await pickPort(portIsFree, taken)
+          // one store per combination, so each starts empty
+          env = childEnv({ runRoot, mac: 'laptop', port: viewerPort, ownerToken, db: join(dirname(macPaths(runRoot, 'laptop').db), `${combo.id}.db`) })
+          guard = () => checkRun(env, { runRoot, forbidden })
+          mkdirSync(dirname(env.AGENT_INBOX_DB), { recursive: true })
+          const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden })
+          pids.push(viewer.pid)
+          viewerStop = track(() => viewer.stop())
+        }
+        seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort })
+        seederStop = track(() => seeder.close())
+        for (const op of combo.case.seed) await seeder.apply(op)
+
+        const origin = `http://127.0.0.1:${viewerPort}`
+        let page
+        if (attach) {
+          const target = pickViewerPage(await devtoolsJson(devtoolsPort, '/json/list'), viewerPort)
+          if (!target) throw new UnsafeRunError(`no page on ${origin} to attach to`)
+          page = await attachPage(target)
+        } else {
+          page = await openPage(devtoolsPort)
+          if (previous === null) await closeStartTabs(devtoolsPort, page.id)
+        }
+        if (previous !== null) await (attach ? previous.detach() : previous.close().catch(() => {}))
+        previous = page
+
+        await page.send('Page.enable')
+        await page.send('Runtime.enable')
+        await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+        await page.size(combo.width, combo.height)
+        const marker = `look-proof-${randomBytes(6).toString('hex')}`
+        await page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker }),
+        })
+        if (attach) {
+          await page.send('Page.reload')
+        } else {
+          const navigated = await page.send('Page.navigate', { url: `${origin}/` })
+          if (navigated.errorText) throw new Error(`the page did not open: ${navigated.errorText}`)
+        }
+        if (!(await pollsReach(page, 1, Date.now() + FIRST_POLL_LIMIT_MS))) {
+          throw new Error(`the page did not poll within ${FIRST_POLL_LIMIT_MS / 1000} s`)
+        }
+        result.gutter = await page.evaluate(gutterOf)
+        const ctx = { page, combo, refs: seeder.refs, seeder, out: o.out }
+        result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
+      } catch (error) {
+        if (error instanceof UnsafeRunError) throw error
+        result.error = message(error)
+      } finally {
+        const stops = []
+        if (seederStop) stops.push(seederStop().catch((error) => `the seeder did not close: ${message(error)}`))
+        if (viewerStop) stops.push(viewerStop().catch((error) => `the viewer did not stop: ${message(error)}`))
+        const failed = (await Promise.all(stops)).filter((s) => typeof s === 'string')
+        if (failed.length > 0) result.error = [result.error, ...failed].filter(Boolean).join('; ')
+        if (seeder) pids.push(...seeder.pids)
+      }
+      const [line] = reportOf([result], { commit: '', runRoot, pids: [] }).combos
+      log(`${combo.id}: ${line.ok ? 'passed' : `failed: ${result.error ?? firstProblem(line.steps)}`}`)
+    }
+    if (previous !== null) {
+      if (attach) previous.detach()
+      else await previous.close().catch(() => {})
+    }
+  } finally {
+    await stopAll()
+    process.off('SIGINT', onSignal)
+    process.off('SIGTERM', onSignal)
+    log(`run folder: ${runRoot}`)
+  }
+  const report = reportOf(results, { commit: commitOf(), runRoot, pids })
+  const file = join(o.out, 'report.json')
+  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`)
+  log(`report: ${file}`)
+  return report
+}
+
+export async function main(argv) {
+  try {
+    const options = parseRunArgs(argv)
+    const report = await runProof(options, (line) => process.stdout.write(`${line}\n`))
+    if (!report.ok) process.exitCode = 1
+  } catch (error) {
+    process.stderr.write(`look-proof: ${message(error)}\n`)
+    process.exitCode = 1
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2))
+}

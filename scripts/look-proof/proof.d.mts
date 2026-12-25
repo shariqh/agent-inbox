@@ -1,0 +1,50 @@
+import type { Page } from './cdp.mjs'
+import type { Theme, View } from './cases.mjs'
+
+export type RunOptions = {
+  mode: 'run' | 'attach'
+  /** Resolved; never inside the repository. */
+  out: string
+  /** Absolute case files. */
+  cases: string[]
+  views?: View[]
+  themes?: Theme[]
+  sizes?: Array<[number, number]>
+  chrome: string
+  /** Attach mode only: the DevTools port, the viewer's port and its database. */
+  attach?: number
+  viewerPort?: number
+  db?: string
+}
+
+export type StepResult = {
+  /** 1-based within its list; a still step's `during` steps count from 1 again. */
+  index: number
+  do: string
+  ok: boolean
+  problems: string[]
+  /** A measure step's samples it could not measure; reportOf lifts them into the report's `unmeasured`. */
+  unmeasured?: Array<{ path: string; text?: string; reason: string }>
+  during?: StepResult[]
+  [measured: string]: unknown
+}
+
+export type ComboResult = { id: string; gutter: number | null; steps: StepResult[]; error?: string }
+
+export type Report = {
+  tool: 'look-proof'
+  commit: string
+  runRoot: string
+  ok: boolean
+  combos: Array<{ id: string; ok: boolean; gutter: number | null; steps: StepResult[]; error?: string }>
+  unmeasured: Array<{ combo: string; step: number; path: string; text?: string; reason: string }>
+  pids: number[]
+}
+
+export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; hit: boolean; target: string | null }
+
+export function parseRunArgs(argv: string[]): RunOptions
+export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
+export function pressStep(page: Page, selector: string): Promise<PressStepResult>
+export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[] }): Report
+export function main(argv: string[]): Promise<void>

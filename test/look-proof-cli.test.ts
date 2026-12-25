@@ -2,7 +2,7 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -72,6 +72,25 @@ describe('the run command refuses bad arguments', () => {
       '--theme', 'dark', '--size', '1440x900', '--view', 'guest')
     expect(result.status).toBe(1)
     expect(result.stderr).toBe("look-proof: attach mode drives this Mac's own page, so it runs only --view this-mac, not guest\n")
+  })
+
+  it('refuses attach mode with a case that seeds no ask before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const file = join(root, 'no-ask.json')
+    writeFileSync(file, JSON.stringify({
+      name: 'no-ask',
+      about: 'One working session in garden and no ask.',
+      seed: [{ op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' }],
+      steps: [{ do: 'picture', name: 'home' }],
+    }))
+    const result = await runIn({ PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }, 'run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411',
+      '--db', '/tmp/x/inbox.db', '--case', file, '--theme', 'dark', '--size', '1440x900', '--view', 'this-mac')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe('look-proof: attach mode needs a case that seeds at least one ask (a flag op), and no-ask seeds none: '
+      + 'without one it cannot confirm the viewer reads --db\n')
+    expect(readdirSync(tmp)).toEqual([])
   })
 
   it('refuses an --out and a $TMPDIR inside .agent-inbox before it makes any folder', async () => {
@@ -380,5 +399,12 @@ describe('confirmSeeded', () => {
 
   it('refuses a forbidden port before it asks anything', async () => {
     await expect(confirmSeeded(4319, ['soil'])).rejects.toBeInstanceOf(UnsafeRunError)
+  })
+
+  it('refuses to confirm nothing: no seeded ask, no request', async () => {
+    const { port, asked } = await viewerAnswering(200, { needsYou: [], notes: [], done: [] })
+    await expect(confirmSeeded(port, [])).rejects.toThrow('no seeded ask to look for: the viewer cannot be confirmed to read --db')
+    await expect(confirmSeeded(port, [])).rejects.toBeInstanceOf(UnsafeRunError)
+    expect(asked).toEqual([])
   })
 })

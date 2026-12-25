@@ -215,9 +215,10 @@ node scripts/look-proof/proof.mjs run --attach <devtools port> --viewer-port <vi
 Attach mode runs exactly one combination, so it needs one `--theme`, one `--size` and
 `--view this-mac`, the only view it drives: it seeds the app's store, and a second combination would meet the first
 one's asks. Start the copy on a new database for each run. The tool refuses a database outside
-`$TMPDIR` or under the real `~/.agent-inbox`, and a port outside 4400-4499. After seeding, it
-reads `/api/items` from the viewer on `--viewer-port` and stops unless every ask it seeded is
-there, so a viewer that reads another store than `--db` is never driven. It reloads the page
+`$TMPDIR` or under the real `~/.agent-inbox`, a port outside 4400-4499, and a case that seeds no
+ask (no `flag` op), as it would have nothing to look for. After seeding, it reads `/api/items`
+from the viewer on `--viewer-port` and stops unless every ask it seeded is there, so a viewer
+that reads another store than `--db` is never driven. It reloads the page
 and only detaches at the end: it never closes the app's window.
 
 ## If something is off

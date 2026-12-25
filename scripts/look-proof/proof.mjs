@@ -186,6 +186,7 @@ export function unseenItems(ids, answer) {
 export async function confirmSeeded(viewerPort, ids) {
   const problem = checkPort(viewerPort)
   if (problem) throw new UnsafeRunError(`the viewer cannot be asked for its items: ${problem}`)
+  if (ids.length === 0) throw new UnsafeRunError('no seeded ask to look for: the viewer cannot be confirmed to read --db')
   let response
   try {
     response = await fetch(`http://127.0.0.1:${viewerPort}/api/items`, { signal: AbortSignal.timeout(ITEMS_TIMEOUT_MS) })
@@ -502,6 +503,11 @@ async function runProof(o, log) {
   }
   if (attach && combos[0].view !== 'this-mac') {
     throw new Error(`attach mode drives this Mac's own page, so it runs only --view this-mac, not ${combos[0].view}`)
+  }
+  // confirmSeeded checks the viewer by the asks this run seeds, so a case without one would confirm nothing
+  if (attach && !combos[0].case.seed.some((op) => op.op === 'flag')) {
+    throw new UnsafeRunError(`attach mode needs a case that seeds at least one ask (a flag op), and ${combos[0].case.name} seeds none: `
+      + 'without one it cannot confirm the viewer reads --db')
   }
   const forbidden = forbiddenRoots()
   if (attach) assertSafe(checkAttach({ db: o.db, viewerPort: o.viewerPort, devtoolsPort: o.attach, forbidden }))

@@ -173,7 +173,9 @@ export function reportOf(results, { commit, runRoot, pids }) {
 
 // Page functions, sent as `(${fn})(window, ...args)`: no outer names.
 
-const pollsIn = (win) => (win.__lookProof ? win.__lookProof.polls : -1)
+// -1 unless this document ran this combination's start-up source: after Page.reload, Runtime.evaluate can still
+// reach the previous document, whose recorder (from an earlier combination) has already polled
+export const pollsIn = (win, marker) => (win[marker] === true && win.__lookProof ? win.__lookProof.polls : -1)
 const twoFrames = (win) => new Promise((done) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done(true))))
 const gutterOf = (win) => win.innerWidth - win.document.documentElement.clientWidth
 const blurIn = (win) => {
@@ -190,9 +192,10 @@ const countOf = (win, selector) => win.document.querySelectorAll(selector).lengt
 /**
  * What every new document in the tab runs first. On the viewer's origin only, and once per tab (a
  * sessionStorage marker), it clears localStorage, sets the theme, calm motion, then the case's own storage;
- * then it installs the press recorder in each document, once.
+ * then it stamps the marker on each document, so pollsIn knows the document is this combination's, and
+ * installs the press recorder in each document, once.
  */
-function startSource({ origin, theme, storage, marker }) {
+export function startSource({ origin, theme, storage, marker }) {
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)}) return
   if (sessionStorage.getItem(${JSON.stringify(marker)}) === null) {
@@ -202,14 +205,23 @@ function startSource({ origin, theme, storage, marker }) {
     localStorage.setItem('agent-inbox-motion', 'calm')
     for (const [key, value] of Object.entries(${JSON.stringify(storage ?? {})})) localStorage.setItem(key, value)
   }
+  window[${JSON.stringify(marker)}] = true
   if (!window.__lookProof) (${installRecorder.toString()})(window)
 })()`
 }
 
-/** Waits until the page has started `target` polls; false when `deadline` passes first. Then two frames. */
-async function pollsReach(page, target, deadline) {
+/**
+ * Waits until this combination's document (`marker`) has started `target` polls; false when `deadline`
+ * passes first. Then two frames. With `settling`, as the first document loads, a protocol error from
+ * Runtime.evaluate (the old document going away under it) counts as not yet; a closed connection still throws.
+ */
+async function pollsReach(page, marker, target, deadline, { settling = false } = {}) {
   for (;;) {
-    if ((await page.evaluate(pollsIn)) >= target) break
+    const polls = await page.evaluate(pollsIn, marker).catch((error) => {
+      if (settling && message(error).startsWith('Runtime.evaluate: ')) return -1
+      throw error
+    })
+    if (polls >= target) break
     if (Date.now() > deadline) return false
     await delay(POLL_STEP_MS)
   }
@@ -219,8 +231,8 @@ async function pollsReach(page, target, deadline) {
 
 const pollLimit = (n) => POLL_MS * (n + 2) + 5_000
 
-async function pollsNow(page) {
-  const polls = await page.evaluate(pollsIn)
+async function pollsNow(page, marker) {
+  const polls = await page.evaluate(pollsIn, marker)
   if (polls < 0) throw new Error('the press recorder is not installed in the page')
   return polls
 }
@@ -255,7 +267,7 @@ const STEPS = {
   },
   async wait(step, ctx) {
     const limit = pollLimit(step.polls)
-    const reached = await pollsReach(ctx.page, (await pollsNow(ctx.page)) + step.polls + 1, Date.now() + limit)
+    const reached = await pollsReach(ctx.page, ctx.marker, (await pollsNow(ctx.page, ctx.marker)) + step.polls + 1, Date.now() + limit)
     return { problems: reached ? [] : [`the page did not poll ${step.polls} times within ${limit} ms`] }
   },
   async picture(step, ctx) {
@@ -308,9 +320,9 @@ const STEPS = {
     records.push({ at: 'after during', boxes: await page.evaluate(boxesOf, selectors) })
     const limit = pollLimit(step.polls)
     const deadline = Date.now() + limit
-    const base = await pollsNow(page)
+    const base = await pollsNow(page, ctx.marker)
     for (let k = 1; k <= step.polls; k++) {
-      if (!(await pollsReach(page, base + k + 1, deadline))) {
+      if (!(await pollsReach(page, ctx.marker, base + k + 1, deadline))) {
         problems.push(`the page did not poll ${step.polls} times within ${limit} ms`)
         break
       }
@@ -479,11 +491,11 @@ async function runProof(o, log) {
           const navigated = await page.send('Page.navigate', { url: `${origin}/` })
           if (navigated.errorText) throw new Error(`the page did not open: ${navigated.errorText}`)
         }
-        if (!(await pollsReach(page, 1, Date.now() + FIRST_POLL_LIMIT_MS))) {
+        if (!(await pollsReach(page, marker, 1, Date.now() + FIRST_POLL_LIMIT_MS, { settling: true }))) {
           throw new Error(`the page did not poll within ${FIRST_POLL_LIMIT_MS / 1000} s`)
         }
         result.gutter = await page.evaluate(gutterOf)
-        const ctx = { page, combo, refs: seeder.refs, seeder, out: o.out }
+        const ctx = { page, marker, combo, refs: seeder.refs, seeder, out: o.out }
         result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error

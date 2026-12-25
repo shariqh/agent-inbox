@@ -48,3 +48,7 @@ export function pickViewerPage(list: unknown, viewerPort: number): { id: string;
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
 export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[] }): Report
 export function main(argv: string[]): Promise<void>
+/** The recorder's poll count, or -1 unless the document ran the start-up source stamped with `marker`. */
+export function pollsIn(win: object, marker: string): number
+/** What every new document in the tab runs first; it stamps `marker` on each document on `origin`. */
+export function startSource(opts: { origin: string; theme: Theme; storage?: Record<string, string>; marker: string }): string

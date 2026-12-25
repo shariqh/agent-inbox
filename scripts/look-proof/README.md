@@ -32,12 +32,29 @@ npm run test:look-proof
 `run` takes `--case <file>` (default `cases/home-today.json`), and `--view`, `--theme` (`dark`,
 `light`) and `--size` (`1440x900`, `1000x700`), each one or more times, to run fewer
 combinations. `--chrome <path>` names another Chrome. It prints one line per combination,
-`<id>: passed` or `<id>: failed: <first problem>`, then the run folder and the report, and
+`<id>: passed` or `<id>: failed: <first problem>`, each followed by how many samples it could
+not measure (`(0 unmeasured)`; the report lists them), then the run folder and the report, and
 exits 1 when anything failed.
 
 `npm run test:look-proof` sets `AGENT_INBOX_LOOK_PROOF=1` and runs
 `test/look-proof-live.test.ts`. Without the switch, or without Chrome at
 `/Applications/Google Chrome.app`, that file is skipped, so CI runs only the fast tests.
+
+## What today's Home fails
+
+The command fails on today's app, and that is expected until release 1 fixes these. The live
+test lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it passes on today's
+app and fails on any new, changed or fixed finding. When a release fixes one, take it off both
+lists. No check is loosened for them and the case has no exception.
+
+- **Contrast, light theme**: the `Plan` glyph on a board row, 4.26 to 1 (both sizes); the
+  `Plan · Spring plan` line in the open row card, 3.86 to 1; the board id beside it, 2.62 to 1;
+  the `Decline` button, 4.44 to 1 (the last three at 1440x900, where the card is open).
+- **Contrast, dark theme**: the board id in the open row card, 3.2 to 1 (1440x900).
+- **Clipping**: the outcomes card on the dashboard and its list, in every combination; the reply
+  box (`textarea.reply-input`) at 1440x900, 34 px of content in 32 px.
+- **Holding still**: the fence and tomatoes asks move up 2.3 px when the soil ask opens, and stay
+  there through the three polls, in every combination.
 
 ## What it keeps where
 
@@ -47,7 +64,9 @@ exits 1 when anything failed.
   `what`). The tool deletes nothing: it prints the folder's path at the end and leaves it for
   the workspace sweep (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
-  `<combination id>-<name>.png`. The tool refuses an `--out` inside the repository.
+  `<combination id>-<name>.png`. The tool refuses an `--out` inside the repository, and an
+  `--out` or a `$TMPDIR` that resolves inside the real `~/.agent-inbox`, before it makes any
+  folder or starts any process.
 - **Processes.** Each child gets an environment built from a short list, never the tool's own,
   with `HOME` and every Agent Inbox path inside the run folder. Ports come from 4400-4499;
   4319 and 4392 are never used. The tool stops only the processes it recorded, by their pid,
@@ -71,6 +90,8 @@ combinations today), each on a fresh store and a fresh browser origin. A combina
 - `steps`, run in order: `press`, `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
+  check that could measure no text (or no declared mark), or an overlap check with no control.
   A selector can name a seeded ask as `{ref}`, which becomes its id.
 - `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
   3 to 1.
@@ -78,31 +99,27 @@ combinations today), each on a fresh store and a fresh browser origin. A combina
 ## Attaching to a development copy of the app (not yet tried)
 
 Attach mode drives a page that is already open in a development copy of the app instead of
-starting its own viewer. It has not been run against the app yet. Start the copy by hand with
-its own state, every port in 4400-4499:
+starting its own viewer. It has not been run against the app yet, and there is no proven way yet
+to start a development copy whose own files all lie in a temporary folder: the app keeps
+`launch-master-key`, `relay-key` and its relay settings in its userData folder
+(`app.getPath('userData')`, see `electron/main.cjs:641` and `:1097`), and nobody has checked
+that this folder leaves the real Library folder when `HOME` changes. A copy started on the real
+userData folder would read or make the real keys. So do not start one for this until that has
+been checked and written here.
+
+Once such a copy is running with its database in `$TMPDIR`, its viewer on a port in 4400-4499
+and DevTools on another, the command is:
 
 ```sh
-export HOME="$TMPDIR/look-proof-app/home"
-export AGENT_INBOX_DB="$TMPDIR/look-proof-app/inbox.db"
-export AGENT_INBOX_PORT=4450
-mkdir -p "$HOME"
-npm run electron -- --remote-debugging-port=4451
+node scripts/look-proof/proof.mjs run --attach <devtools port> --viewer-port <viewer port> \
+  --db <its database> --theme dark --size 1440x900 --out "$TMPDIR/look-proof-out"
 ```
 
-Before attaching, check where the app keeps its own files. Its userData folder
-(`app.getPath('userData')`, which holds `launch-master-key` and `relay-key`, see
-`electron/main.cjs:641` and `:1097`) may not move with `HOME`. If it still points at the real
-Library folder, stop: the copy would read and write the real keys. When it lies inside the
-temporary folder, attach:
-
-```sh
-node scripts/look-proof/proof.mjs run --attach 4451 --viewer-port 4450 \
-  --db "$TMPDIR/look-proof-app/inbox.db" --out "$TMPDIR/look-proof-out"
-```
-
-The tool refuses a database outside `$TMPDIR` or under the real `~/.agent-inbox`, and a port
-outside 4400-4499. It seeds that store, reloads the page, and only detaches at the end: it never
-closes the app's window.
+Attach mode runs exactly one combination, so it needs one `--theme` and one `--size` (and a
+case with one view): it seeds the app's store, and a second combination would meet the first
+one's asks. Start the copy on a new database for each run. The tool refuses a database outside
+`$TMPDIR` or under the real `~/.agent-inbox`, and a port outside 4400-4499. It reloads the page
+and only detaches at the end: it never closes the app's window.
 
 ## If something is off
 

@@ -139,6 +139,12 @@ function forbiddenHit(resolved, forbidden) {
   return forbidden.flatMap((f) => [f, resolvedPath(f)]).find((f) => isInside(resolved, f))
 }
 
+/** One sentence when `path`, resolved, lies inside a forbidden root; [] when it does not. `what` names it. */
+export function checkOutside(path, forbidden, what) {
+  const hit = forbiddenHit(resolvedPath(path), forbidden)
+  return hit ? [`${what} ${path} lies inside ${hit}`] : []
+}
+
 /** A sentence when `port` may not be used by this run, else null. */
 export function checkPort(port, taken) {
   if (FORBIDDEN_PORTS.includes(port)) return `port ${port} is forbidden: it belongs to the owner's Agent Inbox`
@@ -258,9 +264,15 @@ export function stopRecorded(pid, executable, signal) {
   return true
 }
 
-/** A new run folder in $TMPDIR, resolved, with its shared tmp and Chrome's home made. The tool never deletes it. */
-export function makeRun() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'look-proof-')))
+/**
+ * A new run folder in $TMPDIR, resolved, with its shared tmp and Chrome's home made. A $TMPDIR that resolves
+ * inside a forbidden root is refused before the folder is made. The tool never deletes it.
+ */
+export function makeRun(forbidden = forbiddenRoots()) {
+  const parent = tmpdir()
+  assertSafe(checkOutside(parent, forbidden, 'the temporary folder'))
+  const root = realpathSync(mkdtempSync(join(parent, 'look-proof-')))
+  assertSafe(checkOutside(root, forbidden, 'the run folder'))
   mkdirSync(join(root, 'tmp'))
   mkdirSync(join(root, 'chrome-home'))
   return root
@@ -383,10 +395,11 @@ export function CHROME_ARGS(port, runRoot) {
   ]
 }
 
-/** One headless Chrome on `port`, with its own home and profile inside the run folder. */
-export async function startChrome({ chrome, port, runRoot }) {
+/** One headless Chrome on `port`, with its own home and profile inside a run folder that lies outside every forbidden root. */
+export async function startChrome({ chrome, port, runRoot, forbidden = forbiddenRoots() }) {
   const problem = checkPort(port)
   if (problem) throw new UnsafeRunError(problem)
+  assertSafe(checkOutside(runRoot, forbidden, 'the run folder'))
   // Chrome prints the browser's socket when it listens; the answer must name the same one, so a
   // leftover Chrome on the port is never taken for ours
   return startChild({

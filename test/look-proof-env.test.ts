@@ -1,8 +1,10 @@
 // test/look-proof-env.test.ts: the proof tool's run folder, closed environments and guard
 // (scripts/look-proof/env.mjs). Every forbidden root here comes from a fake home inside the
 // scratch folder, so nothing reads the real home.
-import { mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { once } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CHROME_ARGS,
@@ -11,6 +13,7 @@ import {
   UnsafeRunError,
   assertSafe,
   checkAttach,
+  checkOutside,
   checkPort,
   checkRun,
   childEnv,
@@ -18,9 +21,12 @@ import {
   forbiddenRoots,
   isOurProcess,
   macPaths,
+  makeRun,
   pickPort,
   recordPid,
   resolvedPath,
+  startChrome,
+  stopRecorded,
 } from '../scripts/look-proof/env.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
@@ -287,5 +293,81 @@ describe('recordPid', () => {
       { pid: 4242, executable: '/usr/bin/node', what: 'viewer laptop' },
       { pid: 4243, executable: '/usr/bin/chrome', what: 'chrome' },
     ])
+  })
+})
+
+describe('the run folder and Chrome refuse a forbidden root before anything starts', () => {
+  it('makeRun refuses a $TMPDIR inside .agent-inbox and makes no folder there', () => {
+    const { root, forbidden } = setup()
+    const inside = join(root, 'fakehome', '.agent-inbox', 'tmp')
+    mkdirSync(inside)
+    vi.stubEnv('TMPDIR', inside)
+    expect(() => makeRun(forbidden)).toThrow(UnsafeRunError)
+    expect(() => makeRun(forbidden)).toThrow(/the temporary folder .* lies inside /)
+    expect(readdirSync(inside)).toEqual([])
+  })
+
+  it('makeRun refuses a $TMPDIR that reaches .agent-inbox through a symlink', () => {
+    const { root, forbidden } = setup()
+    symlinkSync(join(root, 'fakehome', '.agent-inbox'), join(root, 'link'))
+    vi.stubEnv('TMPDIR', join(root, 'link'))
+    expect(() => makeRun(forbidden)).toThrow(UnsafeRunError)
+    expect(readdirSync(join(root, 'fakehome', '.agent-inbox'))).toEqual([])
+  })
+
+  it('makeRun makes look-proof-XXXXXX with tmp and chrome-home in a safe $TMPDIR', () => {
+    const { root, forbidden } = setup()
+    mkdirSync(join(root, 'tmp'))
+    vi.stubEnv('TMPDIR', join(root, 'tmp'))
+    const run = makeRun(forbidden)
+    expect(run.startsWith(join(realpathSync(join(root, 'tmp')), 'look-proof-'))).toBe(true)
+    expect(existsSync(join(run, 'tmp')) && existsSync(join(run, 'chrome-home'))).toBe(true)
+  })
+
+  it('startChrome refuses a run folder inside .agent-inbox before it spawns anything', async () => {
+    const { root, forbidden } = setup()
+    const run = join(root, 'fakehome', '.agent-inbox', 'run')
+    // the executable does not exist: a spawn would fail with a different message
+    await expect(startChrome({ chrome: join(root, 'no-chrome'), port: 4400, runRoot: run, forbidden }))
+      .rejects.toThrow(/the run folder .* lies inside /)
+    expect(existsSync(join(run, 'pids.json'))).toBe(false)
+  })
+
+  it('checkOutside names the forbidden root, and is empty outside it', () => {
+    const { root, forbidden } = setup()
+    expect(checkOutside(join(root, 'out'), forbidden, '--out')).toEqual([])
+    expect(checkOutside(join(root, 'fakehome', '.agent-inbox', 'out'), forbidden, '--out')[0]).toMatch(/^--out .* lies inside /)
+  })
+})
+
+describe('stopRecorded', () => {
+  let child: ChildProcess | null = null
+  afterEach(async () => {
+    // only this test's own child, by its handle
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL')
+      await once(child, 'exit')
+    }
+    child = null
+  })
+
+  it('signals only the pid running the recorded executable, and nothing once it is gone', async () => {
+    child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { env: { PATH: process.env.PATH ?? '' }, stdio: 'ignore' })
+    await once(child, 'spawn')
+    const pid = child.pid!
+    const exited = once(child, 'exit')
+
+    const wrong = vi.fn()
+    expect(stopRecorded(pid, '/usr/bin/false', wrong)).toBe(false)
+    expect(wrong).not.toHaveBeenCalled()
+
+    const right = vi.fn(() => child!.kill('SIGTERM'))
+    expect(stopRecorded(pid, process.execPath, right)).toBe(true)
+    expect(right).toHaveBeenCalledTimes(1)
+    await exited
+
+    const late = vi.fn()
+    expect(stopRecorded(pid, process.execPath, late)).toBe(false)
+    expect(late).not.toHaveBeenCalled()
   })
 })

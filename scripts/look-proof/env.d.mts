@@ -21,6 +21,7 @@ export function checkPort(port: unknown, taken?: ReadonlySet<number>): string | 
 export function checkRun(env: Record<string, string>, o: { runRoot: string; forbidden: string[] }): string[]
 export function checkAttach(o: { db: string; viewerPort: number; devtoolsPort: number; forbidden: string[]; tmp?: string }): string[]
 export function assertSafe(problems: string[]): void
+export function checkOutside(path: string, forbidden: string[], what: string): string[]
 
 export function pickPort(isFree: (port: number) => Promise<boolean>, taken: Set<number>): Promise<number>
 export function portIsFree(port: number): Promise<boolean>
@@ -29,9 +30,9 @@ export function isOurProcess(psLine: string, pid: number, executable: string): b
 export function recordPid(runRoot: string, entry: { pid: number; executable: string; what: string }): void
 export function stopRecorded(pid: number, executable: string, signal: () => void): boolean
 
-export function makeRun(): string
+export function makeRun(forbidden?: string[]): string
 
 export type Started = { pid: number; executable: string; tail(): string; stop(): Promise<void> }
 export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[] }): Promise<Started>
 export function CHROME_ARGS(port: number, runRoot: string): string[]
-export function startChrome(o: { chrome: string; port: number; runRoot: string }): Promise<Started>
+export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[] }): Promise<Started>

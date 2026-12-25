@@ -1,0 +1,66 @@
+/** Channels 0-255, alpha 0-1. */
+export type RGBA = [number, number, number, number]
+export type Box = { x: number; y: number; width: number; height: number }
+
+export type TextSample = {
+  path: string
+  text: string
+  color: RGBA | null
+  opacity: number
+  /** nearest first */
+  backgrounds: RGBA[]
+  image: boolean
+  excepted: boolean
+}
+export type MarkSample = { path: string; fill: RGBA | null; backgrounds: RGBA[]; image?: boolean }
+
+export type ContrastFailure = { path: string; text: string; ratio: number }
+export type MarkFailure = { path: string; ratio: number }
+export type UnmeasuredText = { path: string; text: string; reason: string }
+export type UnmeasuredMark = { path: string; reason: string }
+
+export const USED_METHODS: readonly string[]
+export function missingMethods(protocol: { domains?: Array<{ domain: string; commands?: Array<{ name: string }> }> }, used: readonly string[]): string[]
+
+export function composite(top: RGBA, bottom: RGBA): RGBA
+export function contrastRatio(fg: RGBA, bg: RGBA): number
+export function contrastFailures(texts: TextSample[], floor?: number): { failures: ContrastFailure[]; unmeasured: UnmeasuredText[] }
+export function markFailures(marks: MarkSample[], floor?: number): { failures: MarkFailure[]; unmeasured: UnmeasuredMark[] }
+
+export type ControlSample = { path: string; box: Box; within: number[]; excepted: boolean }
+export function overlappingPairs(controls: ControlSample[], tol?: number): Array<{ a: string; b: string; width: number; height: number }>
+
+export type ClipSample = {
+  path: string
+  scrollWidth: number
+  clientWidth: number
+  scrollHeight: number
+  clientHeight: number
+  overflowX: string
+  overflowY: string
+  excepted: boolean
+}
+export function clippedText(
+  entries: ClipSample[],
+  tol?: number,
+): Array<{ path: string; axes: Array<'x' | 'y'>; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number }>
+
+export function movedBoxes(
+  before: Record<string, Box | null>,
+  after: Record<string, Box | null>,
+  tol?: number,
+): Array<{ selector: string; before: Box | null; after: Box | null }>
+
+// Page functions: the driver sends `(${fn})(window, ...args)`. The `win` argument is the page's window.
+type Win = Window & typeof globalThis
+type Exceptions = ReadonlyArray<string | { selector: string }>
+
+export function installRecorder(win: Win): void
+export function markPress(win: Win, selector: string): boolean
+export function aimPress(win: Win): { x: number; y: number; hit: boolean } | null
+export function pressResult(win: Win): { clicks: number; landed: boolean; target: string | null }
+export function collectTexts(win: Win, scope: string, exceptions?: Exceptions): TextSample[]
+export function collectMarks(win: Win, selectors: readonly string[]): MarkSample[]
+export function collectControls(win: Win, scope: string, exceptions?: Exceptions): ControlSample[]
+export function collectClips(win: Win, scope: string, exceptions?: Exceptions): ClipSample[]
+export function boxesOf(win: Win, selectors: readonly string[]): Record<string, Box | null>

@@ -1,0 +1,282 @@
+// test/look-proof-measure.test.ts: the proof tool's pure checks (scripts/look-proof/measure.mjs):
+// contrast, overlap, clipped text, boxes that hold still, and the protocol methods the driver uses.
+import { describe, expect, it } from 'vitest'
+import {
+  USED_METHODS,
+  clippedText,
+  composite,
+  contrastFailures,
+  contrastRatio,
+  markFailures,
+  missingMethods,
+  movedBoxes,
+  overlappingPairs,
+  type RGBA,
+  type TextSample,
+} from '../scripts/look-proof/measure.mjs'
+
+const WHITE: RGBA = [255, 255, 255, 1]
+const BLACK: RGBA = [0, 0, 0, 1]
+
+function sample(over: Partial<TextSample> = {}): TextSample {
+  return {
+    path: 'div > p',
+    text: 'hello',
+    color: BLACK,
+    opacity: 1,
+    backgrounds: [WHITE],
+    image: false,
+    excepted: false,
+    ...over,
+  }
+}
+
+describe('composite', () => {
+  it('puts a half-transparent colour over an opaque one without rounding', () => {
+    expect(composite([0, 0, 0, 0.5], WHITE)).toEqual([127.5, 127.5, 127.5, 1])
+  })
+
+  it('keeps the bottom when the top is fully transparent', () => {
+    expect(composite([9, 9, 9, 0], [1, 2, 3, 1])).toEqual([1, 2, 3, 1])
+  })
+
+  it('stays translucent over a translucent colour', () => {
+    const out = composite([0, 0, 0, 0.5], [0, 0, 0, 0.5])
+    expect(out[3]).toBeCloseTo(0.75, 10)
+  })
+})
+
+describe('contrastRatio', () => {
+  it('is 21 for black on white', () => {
+    expect(contrastRatio(BLACK, WHITE)).toBeCloseTo(21, 3)
+  })
+
+  it('is 4.542 for #767676 on white', () => {
+    expect(contrastRatio([0x76, 0x76, 0x76, 1], WHITE)).toBeCloseTo(4.542, 3)
+  })
+
+  it('is 4.478 for #777777 on white', () => {
+    expect(contrastRatio([0x77, 0x77, 0x77, 1], WHITE)).toBeCloseTo(4.478, 3)
+  })
+
+  it('does not depend on which colour is passed first', () => {
+    expect(contrastRatio(WHITE, BLACK)).toBeCloseTo(21, 3)
+  })
+})
+
+describe('contrastFailures', () => {
+  it('composites a half-transparent text colour over its background', () => {
+    const { failures } = contrastFailures([sample({ color: [0, 0, 0, 0.5] })])
+    expect(failures).toEqual([{ path: 'div > p', text: 'hello', ratio: 3.98 }])
+  })
+
+  it('multiplies the text alpha by the opacity', () => {
+    const { failures } = contrastFailures([sample({ color: BLACK, opacity: 0.5 })])
+    expect(failures.map((f) => f.ratio)).toEqual([3.98])
+  })
+
+  it('passes text at the floor and fails it below', () => {
+    const ok = contrastFailures([sample({ color: [0x76, 0x76, 0x76, 1] })])
+    expect(ok.failures).toEqual([])
+    const bad = contrastFailures([sample({ color: [0x77, 0x77, 0x77, 1] })])
+    expect(bad.failures.map((f) => f.ratio)).toEqual([4.48])
+  })
+
+  it('walks backgrounds to the first opaque one', () => {
+    // nearest first: a half-transparent white, then opaque black, then an opaque red that is never seen
+    const s = sample({ color: WHITE, backgrounds: [[255, 255, 255, 0.5], BLACK, [255, 0, 0, 1]] })
+    const { failures, unmeasured } = contrastFailures([s])
+    expect(unmeasured).toEqual([])
+    // white text over grey 127.5: 3.98
+    expect(failures.map((f) => f.ratio)).toEqual([3.98])
+  })
+
+  it('puts text over an image background in unmeasured', () => {
+    const { failures, unmeasured } = contrastFailures([sample({ image: true })])
+    expect(failures).toEqual([])
+    expect(unmeasured).toHaveLength(1)
+    expect(unmeasured[0]).toMatchObject({ path: 'div > p', text: 'hello' })
+    expect(unmeasured[0]?.reason).toMatch(/image/)
+  })
+
+  it('puts text whose backgrounds never become opaque in unmeasured', () => {
+    const { failures, unmeasured } = contrastFailures([sample({ backgrounds: [[255, 255, 255, 0.5]] })])
+    expect(failures).toEqual([])
+    expect(unmeasured).toHaveLength(1)
+    expect(unmeasured[0]?.reason).toMatch(/opaque/)
+    expect(contrastFailures([sample({ backgrounds: [] })]).unmeasured).toHaveLength(1)
+  })
+
+  it('skips excepted samples', () => {
+    const bad = sample({ color: [200, 200, 200, 1], excepted: true })
+    const img = sample({ image: true, excepted: true })
+    expect(contrastFailures([bad, img])).toEqual({ failures: [], unmeasured: [] })
+  })
+
+  it('takes another floor', () => {
+    const s = sample({ color: [0x77, 0x77, 0x77, 1] })
+    expect(contrastFailures([s], 4).failures).toEqual([])
+  })
+})
+
+describe('markFailures', () => {
+  // grey on white at 3.11 and 2.89 to 1
+  const pass: RGBA = [0x92, 0x92, 0x92, 1]
+  const fail: RGBA = [0x98, 0x98, 0x98, 1]
+
+  it('passes 3.1 and fails 2.9', () => {
+    expect(contrastRatio(pass, WHITE)).toBeGreaterThan(3)
+    expect(contrastRatio(pass, WHITE)).toBeLessThan(3.15)
+    expect(contrastRatio(fail, WHITE)).toBeLessThan(3)
+    expect(contrastRatio(fail, WHITE)).toBeGreaterThan(2.85)
+    const { failures, unmeasured } = markFailures([
+      { path: 'dot a', fill: pass, backgrounds: [WHITE] },
+      { path: 'dot b', fill: fail, backgrounds: [WHITE] },
+    ])
+    expect(unmeasured).toEqual([])
+    expect(failures.map((f) => f.path)).toEqual(['dot b'])
+    expect(failures[0]?.ratio).toBeLessThan(3)
+  })
+
+  it('puts a null fill in unmeasured', () => {
+    const { failures, unmeasured } = markFailures([{ path: 'dot', fill: null, backgrounds: [WHITE] }])
+    expect(failures).toEqual([])
+    expect(unmeasured).toHaveLength(1)
+    expect(unmeasured[0]?.path).toBe('dot')
+  })
+
+  it('puts a mark over an image in unmeasured', () => {
+    const { unmeasured } = markFailures([{ path: 'dot', fill: BLACK, backgrounds: [WHITE], image: true }])
+    expect(unmeasured).toHaveLength(1)
+  })
+})
+
+describe('overlappingPairs', () => {
+  const ctl = (path: string, x: number, y: number, over: { within?: number[]; excepted?: boolean } = {}) => ({
+    path,
+    box: { x, y, width: 20, height: 20 },
+    within: over.within ?? [],
+    excepted: over.excepted ?? false,
+  })
+
+  it('finds two 20 by 20 boxes offset 10 px', () => {
+    const pairs = overlappingPairs([ctl('a', 0, 0), ctl('b', 10, 10)])
+    expect(pairs).toEqual([{ a: 'a', b: 'b', width: 10, height: 10 }])
+  })
+
+  it('ignores a 0.4 px overlap and boxes that only touch', () => {
+    expect(overlappingPairs([ctl('a', 0, 0), ctl('b', 19.6, 0)])).toEqual([])
+    expect(overlappingPairs([ctl('a', 0, 0), ctl('b', 20, 0)])).toEqual([])
+  })
+
+  it('ignores a parent and its child', () => {
+    const parent = ctl('parent', 0, 0)
+    const child = ctl('child', 5, 5, { within: [0] })
+    expect(overlappingPairs([parent, child])).toEqual([])
+    // the order does not matter
+    expect(overlappingPairs([ctl('child', 5, 5, { within: [1] }), ctl('parent', 0, 0)])).toEqual([])
+  })
+
+  it('skips a pair when either control is excepted', () => {
+    expect(overlappingPairs([ctl('a', 0, 0, { excepted: true }), ctl('b', 10, 10)])).toEqual([])
+    expect(overlappingPairs([ctl('a', 0, 0), ctl('b', 10, 10, { excepted: true })])).toEqual([])
+  })
+
+  it('reports each pair once', () => {
+    const pairs = overlappingPairs([ctl('a', 0, 0), ctl('b', 5, 5), ctl('c', 8, 8)])
+    expect(pairs.map((p) => `${p.a}/${p.b}`)).toEqual(['a/b', 'a/c', 'b/c'])
+  })
+})
+
+describe('clippedText', () => {
+  const entry = (over: Record<string, unknown> = {}) => ({
+    path: 'span.title',
+    scrollWidth: 100,
+    clientWidth: 100,
+    scrollHeight: 20,
+    clientHeight: 20,
+    overflowX: 'hidden',
+    overflowY: 'hidden',
+    excepted: false,
+    ...over,
+  })
+
+  it('flags overflow hidden with 120 in 100', () => {
+    const out = clippedText([entry({ scrollWidth: 120 })])
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ path: 'span.title', axes: ['x'], scrollWidth: 120, clientWidth: 100 })
+  })
+
+  it('flags the vertical axis too', () => {
+    expect(clippedText([entry({ scrollHeight: 40 })])[0]?.axes).toEqual(['y'])
+  })
+
+  it('ignores an axis that scrolls', () => {
+    expect(clippedText([entry({ scrollWidth: 120, overflowX: 'auto' })])).toEqual([])
+    expect(clippedText([entry({ scrollWidth: 120, overflowX: 'scroll' })])).toEqual([])
+  })
+
+  it('ignores 0.8 px and an element with no width', () => {
+    expect(clippedText([entry({ scrollWidth: 100.8 })])).toEqual([])
+    expect(clippedText([entry({ scrollWidth: 120, clientWidth: 0 })])).toEqual([])
+  })
+
+  it('skips excepted entries', () => {
+    expect(clippedText([entry({ scrollWidth: 120, excepted: true })])).toEqual([])
+  })
+})
+
+describe('movedBoxes', () => {
+  const box = (x: number) => ({ x, y: 0, width: 10, height: 10 })
+
+  it('ignores 0.4 px and reports 0.6 px', () => {
+    expect(movedBoxes({ '.a': box(0) }, { '.a': box(0.4) })).toEqual([])
+    expect(movedBoxes({ '.a': box(0) }, { '.a': box(0.6) })).toEqual([{ selector: '.a', before: box(0), after: box(0.6) }])
+  })
+
+  it('reports a box that went and one that appeared', () => {
+    expect(movedBoxes({ '.a': box(0) }, { '.a': null })).toEqual([{ selector: '.a', before: box(0), after: null }])
+    expect(movedBoxes({ '.a': null }, { '.a': box(0) })).toEqual([{ selector: '.a', before: null, after: box(0) }])
+  })
+
+  it('does not report a box that is missing both times, and sees a size change', () => {
+    expect(movedBoxes({ '.a': null }, { '.a': null })).toEqual([])
+    const grown = { x: 0, y: 0, width: 10, height: 12 }
+    expect(movedBoxes({ '.a': box(0) }, { '.a': grown })).toHaveLength(1)
+  })
+})
+
+describe('missingMethods', () => {
+  const protocol = {
+    domains: [
+      { domain: 'Input', commands: [{ name: 'dispatchMouseEvent' }, { name: 'dispatchKeyEvent' }] },
+      { domain: 'Page', commands: [{ name: 'enable' }] },
+    ],
+  }
+
+  it('reports Input.dispatchFoo', () => {
+    expect(missingMethods(protocol, ['Input.dispatchMouseEvent', 'Input.dispatchFoo', 'Page.enable'])).toEqual([
+      'Input.dispatchFoo',
+    ])
+  })
+
+  it('reports a whole missing domain', () => {
+    expect(missingMethods(protocol, ['Runtime.evaluate'])).toEqual(['Runtime.evaluate'])
+  })
+
+  it('lists the methods the driver sends', () => {
+    expect(USED_METHODS).toEqual([
+      'Page.enable',
+      'Page.navigate',
+      'Page.reload',
+      'Page.addScriptToEvaluateOnNewDocument',
+      'Page.captureScreenshot',
+      'Runtime.enable',
+      'Runtime.evaluate',
+      'Input.dispatchMouseEvent',
+      'Input.dispatchKeyEvent',
+      'Emulation.setDeviceMetricsOverride',
+      'Emulation.setFocusEmulationEnabled',
+    ])
+  })
+})

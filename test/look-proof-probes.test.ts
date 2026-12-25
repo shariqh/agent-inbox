@@ -2,9 +2,12 @@
 // test/look-proof-probes.test.ts: the page functions the proof tool sends into the page
 // (scripts/look-proof/measure.mjs). The driver sends `(${fn})(window, ...args)`, so each one is run
 // here as source text: a function that reached for an outer name would throw. jsdom has no layout and
-// no elementFromPoint, so the collect* functions are proven live by the tool's own run, not here.
+// no elementFromPoint, so the collect* functions are proven live by the tool's own run; here they are run
+// on stand-in boxes only for what they skip.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { aimPress, installRecorder, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
+import {
+  aimPress, boxesOf, collectClips, collectControls, collectMarks, collectTexts, installRecorder, markPress, pressResult,
+} from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => any
@@ -15,6 +18,11 @@ const install = send(installRecorder)
 const mark = send(markPress)
 const aim = send(aimPress)
 const result = send(pressResult)
+const texts = send(collectTexts)
+const controls = send(collectControls)
+const clips = send(collectClips)
+const marks = send(collectMarks)
+const boxes = send(boxesOf)
 
 type Recorder = { polls: number; press: { clicks: Array<{ trusted: boolean }> } | null }
 const recorder = () => (window as unknown as { __lookProof: Recorder }).__lookProof
@@ -223,5 +231,81 @@ describe('aimPress', () => {
 
     from.mockReturnValue(null)
     expect(aim(window)?.hit).toBe(false)
+  })
+})
+
+describe('what is not rendered', () => {
+  // Chrome lays out the content of a closed <details> and gives it a box, but does not render it, and its
+  // checkVisibility() is false (checked in headless Chrome 159, scripts/look-proof/README.md). jsdom has no
+  // layout and no checkVisibility, so a box, a canvas and, where a test says so, checkVisibility stand in.
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  const proto = Element.prototype as unknown as { checkVisibility?: () => boolean }
+  // Chrome's answer for this page: false inside a closed details, apart from its summary
+  const chromeLike = function (this: Element) {
+    return this.closest('details:not([open]) > :not(summary)') === null
+  }
+  const clipped = (id: string) => {
+    const el = document.getElementById(id) as HTMLElement
+    Object.defineProperty(el, 'scrollHeight', { value: 40 })
+    Object.defineProperty(el, 'clientHeight', { value: 20 })
+    Object.defineProperty(el, 'clientWidth', { value: 50 })
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main id="m"><p id="seen">Seen</p><button id="shown">Shown</button><div id="vc">Clipped</div>'
+      + '<details id="d"><summary id="s">Details</summary><p id="hid">Hidden</p><button id="hb">Decline</button>'
+      + '<div id="hc">Clipped inside</div></details></main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([BOX] as unknown as DOMRectList)
+    let fill = ''
+    const ctx = {
+      clearRect() {},
+      fillRect() {},
+      get fillStyle() { return fill },
+      set fillStyle(v: string) { fill = v },
+      getImageData: () => ({ data: [0, 0, 0, 255] }),
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    clipped('vc')
+    clipped('hc')
+  })
+  afterEach(() => {
+    delete proto.checkVisibility
+  })
+
+  const measured = () => ({
+    texts: (texts(window, 'main', []) as Array<{ text: string }>).map((t) => t.text).sort(),
+    controls: (controls(window, 'main', []) as Array<{ path: string }>).map((c) => c.path.split(' > ').pop()).sort(),
+    clips: (clips(window, 'main', []) as Array<{ path: string }>).map((c) => c.path.split(' > ').pop()).sort(),
+    marks: (marks(window, ['#shown', '#hb']) as Array<{ path: string }>).map((m) => m.path.split(' > ').pop()).sort(),
+    boxes: Object.entries(boxes(window, ['#shown', '#hb']) as Record<string, unknown>).filter(([, b]) => b !== null).map(([s]) => s),
+  })
+
+  it('measures nothing inside a closed details, though it has a box', () => {
+    proto.checkVisibility = chromeLike
+    expect(measured()).toEqual({
+      texts: ['Clipped', 'Details', 'Seen', 'Shown'],
+      controls: ['button#shown'],
+      clips: ['div#vc'],
+      marks: ['button#shown'],
+      boxes: ['#shown'],
+    })
+  })
+
+  it('measures it once the details is open', () => {
+    proto.checkVisibility = chromeLike
+    ;(document.getElementById('d') as HTMLDetailsElement).open = true
+    expect(measured()).toEqual({
+      texts: ['Clipped', 'Clipped inside', 'Decline', 'Details', 'Hidden', 'Seen', 'Shown'],
+      controls: ['button#hb', 'button#shown'],
+      clips: ['div#hc', 'div#vc'],
+      marks: ['button#hb', 'button#shown'],
+      boxes: ['#shown', '#hb'],
+    })
+  })
+
+  it('takes every element with a box as rendered where checkVisibility is missing, as in jsdom', () => {
+    expect(proto.checkVisibility).toBeUndefined()
+    expect(measured().texts).toEqual(['Clipped', 'Clipped inside', 'Decline', 'Details', 'Hidden', 'Seen', 'Shown'])
   })
 })

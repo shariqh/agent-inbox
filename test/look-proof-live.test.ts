@@ -22,7 +22,9 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { pickPort, portIsFree, recordPid, startChrome, type Started } from '../scripts/look-proof/env.mjs'
-import { collectControls, installRecorder, overlappingPairs } from '../scripts/look-proof/measure.mjs'
+import {
+  boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
+} from '../scripts/look-proof/measure.mjs'
 import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
 import { stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -289,6 +291,37 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     // what Chrome fired: the label's click, then one on its control, both trusted (scripts/look-proof/README.md)
     expect(await page.evaluate('window.seen')).toEqual([{ on: 'l', trusted: true }, { on: 'c', trusted: true }])
     expect(await page.evaluate('document.getElementById("c").checked')).toBe(true)
+  }, 60_000)
+
+  it('measures nothing in a closed details, which Chrome gives a box but does not render, until a press opens it', async () => {
+    // pale text, a button laid over the one below it and a clipped box, all inside a closed details
+    const page = await chromeWith(`<!doctype html><body style="margin:0;background:#fff;color:#000">
+<details id="d"><summary id="s" style="width:120px">Details</summary>
+<p id="pale" style="margin:0;color:#bbb">Plan</p>
+<div id="clip" style="height:10px;overflow:hidden">two<br>lines</div>
+<button id="hb" style="display:block;margin-bottom:-30px;width:120px;height:30px">Decline</button></details>
+<button id="below" style="width:120px;height:30px">Wait</button></body>`, '#below')
+    await page.evaluate(installRecorder)
+    const measured = async () => ({
+      contrast: contrastFailures(await page.evaluate(collectTexts, 'body', [])).failures.map((f) => f.text),
+      overlap: overlappingPairs(await page.evaluate(collectControls, 'body', [])).map((p) => [p.a, p.b]),
+      clip: clippedText(await page.evaluate(collectClips, 'body', [])).map((c) => c.path),
+      boxes: await page.evaluate(boxesOf, ['#hb', '#below']),
+    })
+    // what Chrome itself says of the closed details' content: a box, but not rendered
+    expect(await page.evaluate('[document.getElementById("pale").getBoundingClientRect().height > 0, document.getElementById("pale").checkVisibility()]'))
+      .toEqual([true, false])
+    const closed = await measured()
+    expect(closed).toMatchObject({ contrast: [], overlap: [], clip: [], boxes: { '#hb': null } })
+    expect(closed.boxes['#below']).not.toBeNull()
+
+    expect((await pressStep(page, '#s')).ok).toBe(true)
+    expect(await page.evaluate('document.getElementById("d").open')).toBe(true)
+    const open = await measured()
+    expect(open.contrast).toEqual(['Plan'])
+    expect(open.overlap).toEqual([['details#d > button#hb', 'button#below']])
+    expect(open.clip).toEqual(['details#d > div#clip'])
+    expect(open.boxes['#hb']).not.toBeNull()
   }, 60_000)
 
   it('reports two overlapping buttons', async () => {

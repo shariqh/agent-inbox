@@ -228,13 +228,16 @@ export function pressResult(win) {
 }
 
 /**
- * Every visible piece of text under `scope`, one sample per element that holds it: the colour as bytes
+ * Every rendered, visible piece of text under `scope`, one sample per element that holds it: the colour as bytes
  * (text fill, alpha included), the opacity of the element and its ancestors, and the backgrounds from
  * the element up to the first opaque one. `image` is set when an image or gradient is met on the way.
  * `exceptions` are `{ selector }` objects or plain selectors; text inside a match is `excepted`.
  */
 export function collectTexts(win, scope, exceptions) {
   const doc = win.document
+  // Chrome gives the content of a closed <details> a box but does not render it; checkVisibility() says so
+  // (false under content-visibility: hidden). A page without it (jsdom) has no layout to skip.
+  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -284,7 +287,7 @@ export function collectTexts(win, scope, exceptions) {
   for (const [el, text] of held) {
     const cs = win.getComputedStyle(el)
     const r = el.getBoundingClientRect()
-    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0)) continue
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
     let opacity = 1
     for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
     if (!(opacity > 0)) continue
@@ -320,6 +323,7 @@ export function collectTexts(win, scope, exceptions) {
  */
 export function collectMarks(win, selectors) {
   const doc = win.document
+  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
   const ctx = (() => {
     const c = doc.createElement('canvas')
     c.width = 1
@@ -353,7 +357,7 @@ export function collectMarks(win, selectors) {
       seen.add(el)
       const cs = win.getComputedStyle(el)
       const r = el.getBoundingClientRect()
-      if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0)) continue
+      if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
       let opacity = 1
       for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
       if (!(opacity > 0)) continue
@@ -388,11 +392,12 @@ export function collectMarks(win, selectors) {
 }
 
 /**
- * The controls under `scope` that are shown and inside the viewport, with their boxes (viewport
+ * The controls under `scope` that are rendered, shown and inside the viewport, with their boxes (viewport
  * pixels), `within` (the indices of the other controls that contain each one) and `excepted`.
  */
 export function collectControls(win, scope, exceptions) {
   const doc = win.document
+  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
   const controls = 'button, a[href], input, textarea, select, [role=tab], [role=button]'
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
@@ -424,7 +429,7 @@ export function collectControls(win, scope, exceptions) {
     if (el.tagName === 'INPUT' && el.type === 'hidden') continue
     const cs = win.getComputedStyle(el)
     const r = el.getBoundingClientRect()
-    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0)) continue
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
     if (r.right <= 0 || r.bottom <= 0 || r.left >= win.innerWidth || r.top >= win.innerHeight) continue
     let opacity = 1
     for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
@@ -446,6 +451,7 @@ export function collectControls(win, scope, exceptions) {
  */
 export function collectClips(win, scope, exceptions) {
   const doc = win.document
+  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
   const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
   const excepted = (el) =>
     selectors.some((s) => {
@@ -475,7 +481,7 @@ export function collectClips(win, scope, exceptions) {
     if (el === doc.documentElement || el === doc.body) continue
     if (!(el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)) continue
     const cs = win.getComputedStyle(el)
-    if (cs.display === 'none' || cs.visibility === 'hidden') continue
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !rendered(el)) continue
     out.push({
       path: pathOf(el),
       scrollWidth: el.scrollWidth,
@@ -492,10 +498,11 @@ export function collectClips(win, scope, exceptions) {
 
 /** The box of the first match of each selector: `null` when nothing matches or it is not rendered. */
 export function boxesOf(win, selectors) {
+  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
   const out = {}
   for (const selector of selectors) {
     const el = win.document.querySelector(selector)
-    if (!el || el.getClientRects().length === 0) {
+    if (!el || el.getClientRects().length === 0 || !rendered(el)) {
       out[selector] = null
       continue
     }

@@ -125,19 +125,19 @@ describe('validateCase', () => {
   it('refuses a gone whose selector no earlier see or press checked, naming the step', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac'])
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
   })
 
   it('refuses a gone whose see comes after it', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.answered' }, { do: 'see', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac'])
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
   })
 
   it('does not take a count, or a see of another selector, for the earlier step', () => {
     const c = base()
     c.steps.push({ do: 'count', selector: '.answered', equals: 1 }, { do: 'see', selector: '.answered ' }, { do: 'gone', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see or press of .answered in view this-mac'])
+    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
   })
 
   it('accepts a gone after a press or a see of the same selector, inside a still step too', () => {
@@ -154,7 +154,7 @@ describe('validateCase', () => {
   it('names the during step of a gone whose selector nothing checked', () => {
     const c = base()
     c.steps.push({ do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'gone', selector: '.pill' }] })
-    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see or press of .pill in view this-mac'])
+    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see or press of .pill in view this-mac, other-mac, guest'])
   })
 
   it('refuses something that is not an object, and an unknown key', () => {
@@ -168,12 +168,21 @@ describe('validateCase', () => {
 describe('expandCase', () => {
   const c = base() as Case
 
-  it('gives four combinations in order', () => {
-    expect(expandCase(c).map((x) => x.id)).toEqual([
-      'small-this-mac-dark-1440x900',
-      'small-this-mac-dark-1000x700',
-      'small-this-mac-light-1440x900',
-      'small-this-mac-light-1000x700',
+  it('gives every view, theme and size in order, views first', () => {
+    expect(expandCase(c).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+      `small-${view}-dark-1440x900`,
+      `small-${view}-dark-1000x700`,
+      `small-${view}-light-1440x900`,
+      `small-${view}-light-1000x700`,
+    ]))
+  })
+
+  it('gives only the views a case names', () => {
+    expect(expandCase({ ...c, views: ['guest'] }).map((x) => x.id)).toEqual([
+      'small-guest-dark-1440x900',
+      'small-guest-dark-1000x700',
+      'small-guest-light-1440x900',
+      'small-guest-light-1000x700',
     ])
   })
 
@@ -181,11 +190,11 @@ describe('expandCase', () => {
     expect(expandCase(c)[1]).toEqual({ case: c, view: 'this-mac', theme: 'dark', width: 1000, height: 700, id: 'small-this-mac-dark-1000x700' })
   })
 
-  it('a theme filter keeps two', () => {
-    expect(expandCase(c, { themes: ['light'] }).map((x) => x.id)).toEqual([
-      'small-this-mac-light-1440x900',
-      'small-this-mac-light-1000x700',
-    ])
+  it('a theme filter keeps two in each view', () => {
+    expect(expandCase(c, { themes: ['light'] }).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+      `small-${view}-light-1440x900`,
+      `small-${view}-light-1000x700`,
+    ]))
   })
 
   it('a size filter and a view filter narrow it further', () => {
@@ -253,13 +262,23 @@ describe('home-today.json', () => {
     expect(validateCase(loadCase(file))).toEqual([])
   })
 
-  it('expands to four combinations in this-mac', () => {
-    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual([
-      'home-today-this-mac-dark-1440x900',
-      'home-today-this-mac-dark-1000x700',
-      'home-today-this-mac-light-1440x900',
-      'home-today-this-mac-light-1000x700',
-    ])
+  it('expandCase gives twelve combinations for home-today', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+      `home-today-${view}-dark-1440x900`,
+      `home-today-${view}-dark-1000x700`,
+      `home-today-${view}-light-1440x900`,
+      `home-today-${view}-light-1000x700`,
+    ]))
+  })
+
+  it('checks the guest mark only in guest and the hub\'s name only in other-mac', () => {
+    const c = loadCase(file)
+    const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
+    expect(sees('this-mac')).toEqual(['#needsYouList .nrow.answered[data-card-id="{soil}"]'])
+    expect(sees('guest')).toEqual(['#needsYouList .nrow.answered[data-card-id="{soil}"]', 'html[data-guest]'])
+    expect(sees('other-mac')).toEqual(['#needsYouList .nrow.answered[data-card-id="{soil}"]', '.brand-copy small'])
+    expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '.brand-copy small'))
+      .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
 
   it('counts the asks by their item class, so the board row (nrow-row) is not counted', () => {

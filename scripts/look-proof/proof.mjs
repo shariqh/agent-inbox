@@ -4,8 +4,10 @@
 // and runtime root), on a fresh viewer port (so a fresh browser origin with empty storage) and a fresh tab of
 // one headless Chrome: it seeds through real MCP calls, opens the page with the theme set and motion calm,
 // then runs the case's steps with real input and writes <out>/report.json and
-// <out>/<combination id>-<picture name>.png. Attach mode drives a page that is already open in a development
-// copy of the app instead.
+// <out>/<combination id>-<picture name>.png. In the this-mac view the page is the viewer's own (Mac `laptop`);
+// in other-mac and guest it is studio's, served through its real remote entry behind a stand-in for Tailscale
+// Serve, with the owner's or the guest's pairing (views.mjs). Attach mode drives a page that is already open in a
+// development copy of the app instead, in the this-mac view only.
 //
 // Everything it starts keeps its state in one run folder that makeRun() made in $TMPDIR, and is stopped
 // by the pid it recorded; the tool deletes nothing and prints the folder at the end. Pictures and the
@@ -16,7 +18,7 @@
 //        (attach mode runs exactly one combination, as the app's store is seeded once)
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +34,7 @@ import {
   installRecorder, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
+import { HUB, deskBridge, newSecret, remoteSetting, startHeaderProxy } from './views.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
@@ -48,6 +51,9 @@ const POLL_STEP_MS = 100
 // time for the click a release makes to reach the page's listeners
 const AFTER_PRESS_MS = 150
 const ITEMS_TIMEOUT_MS = 10_000
+// how long studio's remote entry may take to answer through the proxy once its viewer is ready
+const HUB_READY_MS = 10_000
+const HUB_STEP_MS = 100
 
 const message = (error) => (error instanceof Error ? error.message : String(error))
 const round = (n) => Math.round(n * 10) / 10
@@ -248,12 +254,14 @@ const countOf = (win, selector) => win.document.querySelectorAll(selector).lengt
  * What every new document in the tab runs first. On the viewer's origin only, and once per tab (a
  * sessionStorage marker), it clears localStorage, sets the theme, calm motion, then the case's own storage;
  * then it stamps the marker on each document, so pollsIn knows the document is this combination's, and
- * installs the press recorder in each document, once.
+ * installs the press recorder in each document, once. `desk`, when given, is source that runs first in each
+ * document on the origin (deskBridge, for studio's page).
  */
-export function startSource({ origin, theme, storage, marker }) {
+export function startSource({ origin, theme, storage, marker, desk }) {
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)}) return
-  if (sessionStorage.getItem(${JSON.stringify(marker)}) === null) {
+${desk ? `  ${desk}
+` : ''}  if (sessionStorage.getItem(${JSON.stringify(marker)}) === null) {
     sessionStorage.setItem(${JSON.stringify(marker)}, '1')
     localStorage.clear()
     localStorage.setItem('agent-inbox-theme', ${JSON.stringify(theme)})
@@ -443,6 +451,37 @@ function commitOf() {
   }
 }
 
+/**
+ * studio's remote.json, beside its store (src/viewer-remote.ts remoteDir), mode 0600 as the app requires; written
+ * before its viewer starts, after the guard has accepted the environment that names the store.
+ */
+function writeRemoteSetting(env, setting, guard) {
+  assertSafe(guard())
+  const file = join(dirname(env.AGENT_INBOX_DB), 'remote.json')
+  writeFileSync(file, `${JSON.stringify(setting, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
+  chmodSync(file, 0o600)
+}
+
+/** studio's version, once its remote entry answers /api/version through the proxy, as the page will ask it. */
+async function hubVersion(proxyPort) {
+  const deadline = Date.now() + HUB_READY_MS
+  let last = 'no answer'
+  for (;;) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${proxyPort}/api/version`, { signal: AbortSignal.timeout(1_000) })
+      if (response.ok) {
+        const body = await response.json().catch(() => null)
+        return typeof body?.current === 'string' ? body.current : ''
+      }
+      last = `${response.status}`
+    } catch (error) {
+      last = message(error)
+    }
+    if (Date.now() > deadline) throw new Error(`studio's remote entry did not answer /api/version through the proxy within ${HUB_READY_MS / 1000} s (${last})`)
+    await delay(HUB_STEP_MS)
+  }
+}
+
 async function devtoolsJson(port, path) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(10_000) })
   if (!response.ok) throw new Error(`DevTools ${path} answered ${response.status}`)
@@ -458,6 +497,9 @@ async function runProof(o, log) {
   if (attach && combos.length !== 1) {
     throw new Error(`attach mode runs one combination on one fresh store, not ${combos.length}: `
       + 'pick one --theme and one --size (and one case and view), and start the app on a new database for each run')
+  }
+  if (attach && combos[0].view !== 'this-mac') {
+    throw new Error(`attach mode drives this Mac's own page, so it runs only --view this-mac, not ${combos[0].view}`)
   }
   const forbidden = forbiddenRoots()
   if (attach) assertSafe(checkAttach({ db: o.db, viewerPort: o.viewerPort, devtoolsPort: o.attach, forbidden }))
@@ -508,25 +550,43 @@ async function runProof(o, log) {
       const result = { id: combo.id, gutter: null, steps: [] }
       results.push(result)
       let viewerStop = null
+      let proxyStop = null
       let seederStop = null
       let seeder = null
       try {
         let viewerPort
         let env
         let guard
+        // studio's page goes through its remote entry and the proxy in front of it
+        let proxyPort = null
         if (attach) {
           viewerPort = o.viewerPort
           env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken, db: o.db })
           guard = () => checkAttach({ db: o.db, viewerPort, devtoolsPort, forbidden })
         } else {
+          const mac = combo.view === 'this-mac' ? 'laptop' : 'studio'
           viewerPort = await pickPort(portIsFree, taken)
           // the combination's own folder holds its store, HOME, mesh folder and runtime root, so each starts empty
-          env = childEnv({ runRoot, combo: combo.id, mac: 'laptop', port: viewerPort, ownerToken })
+          env = childEnv({ runRoot, combo: combo.id, mac, port: viewerPort, ownerToken })
           guard = () => checkRun(env, { runRoot, forbidden })
           mkdirSync(dirname(env.AGENT_INBOX_DB), { recursive: true })
+          let who = null
+          let remotePort = null
+          if (mac === 'studio') {
+            remotePort = await pickPort(portIsFree, taken)
+            proxyPort = await pickPort(portIsFree, taken)
+            const ownerSecret = newSecret()
+            const guestSecret = newSecret()
+            writeRemoteSetting(env, remoteSetting({ viewerPort, port: remotePort, ownerSecret, guestSecret, taken }), guard)
+            who = combo.view === 'guest' ? { login: HUB.guestLogin, secret: guestSecret } : { login: HUB.login, secret: ownerSecret }
+          }
           const viewer = await startViewer({ repo: REPO, runRoot, env, forbidden })
           pids.push(viewer.pid)
           viewerStop = track(() => viewer.stop())
+          if (who !== null) {
+            const proxy = await startHeaderProxy({ listenPort: proxyPort, targetPort: remotePort, who })
+            proxyStop = track(() => proxy.close())
+          }
         }
         seeder = createSeeder({ repo: REPO, runRoot, env, guard, viewerPort })
         seederStop = track(() => seeder.close())
@@ -534,7 +594,8 @@ async function runProof(o, log) {
         // the app's viewer must read the store this run seeded, not another one
         if (attach) await confirmSeeded(viewerPort, Object.values(seeder.refs))
 
-        const origin = `http://127.0.0.1:${viewerPort}`
+        const origin = `http://127.0.0.1:${proxyPort ?? viewerPort}`
+        const desk = proxyPort === null ? undefined : deskBridge(await hubVersion(proxyPort))
         let page
         if (attach) {
           const target = pickViewerPage(await devtoolsJson(devtoolsPort, '/json/list'), viewerPort)
@@ -553,7 +614,7 @@ async function runProof(o, log) {
         await page.size(combo.width, combo.height)
         const marker = `look-proof-${randomBytes(6).toString('hex')}`
         await page.send('Page.addScriptToEvaluateOnNewDocument', {
-          source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker }),
+          source: startSource({ origin, theme: combo.theme, storage: combo.case.storage, marker, desk }),
         })
         if (attach) {
           await page.send('Page.reload')
@@ -573,6 +634,7 @@ async function runProof(o, log) {
       } finally {
         const stops = []
         if (seederStop) stops.push(seederStop().catch((error) => `the seeder did not close: ${message(error)}`))
+        if (proxyStop) stops.push(proxyStop().catch((error) => `the proxy did not close: ${message(error)}`))
         if (viewerStop) stops.push(viewerStop().catch((error) => `the viewer did not stop: ${message(error)}`))
         const failed = (await Promise.all(stops)).filter((s) => typeof s === 'string')
         if (failed.length > 0) result.error = [result.error, ...failed].filter(Boolean).join('; ')

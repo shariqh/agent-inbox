@@ -1,6 +1,7 @@
 {
   "name": "home-today",
-  "about": "Today's Home: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls.",
+  "about": "Today's Home, on this Mac and as the owner and a guest see studio's from another Mac: three asks and one board row waiting, two working sessions. Answer the soil ask and check that the other asks hold still while the page polls.",
+  "views": ["this-mac", "other-mac", "guest"],
   "storage": { "agent-inbox-default-sort": "newest" },
   "seed": [
     { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" },
@@ -30,6 +31,8 @@
       ]
     },
     { "do": "see", "selector": "#needsYouList .nrow.answered[data-card-id=\"{soil}\"]" },
+    { "do": "see", "selector": "html[data-guest]", "views": ["guest"] },
+    { "do": "see", "selector": ".brand-copy small", "text": "studio’s Inbox", "exact": true, "views": ["other-mac"] },
     { "do": "picture", "name": "answered" }
   ]
 }

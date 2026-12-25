@@ -61,10 +61,17 @@ describe('the run command refuses bad arguments', () => {
   it('refuses attach mode with more than one combination before it starts anything', async () => {
     const result = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db')
     expect(result.status).toBe(1)
-    expect(result.stderr).toBe('look-proof: attach mode runs one combination on one fresh store, not 4: '
+    expect(result.stderr).toBe('look-proof: attach mode runs one combination on one fresh store, not 12: '
       + 'pick one --theme and one --size (and one case and view), and start the app on a new database for each run\n')
-    const two = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--theme', 'dark')
+    const two = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db', '--theme', 'dark', '--view', 'this-mac')
     expect(two.stderr).toMatch(/^look-proof: attach mode runs one combination on one fresh store, not 2: /)
+  })
+
+  it('refuses attach mode in a view other than this-mac before it starts anything', async () => {
+    const result = await run('run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db',
+      '--theme', 'dark', '--size', '1440x900', '--view', 'guest')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("look-proof: attach mode drives this Mac's own page, so it runs only --view this-mac, not guest\n")
   })
 
   it('refuses an --out and a $TMPDIR inside .agent-inbox before it makes any folder', async () => {

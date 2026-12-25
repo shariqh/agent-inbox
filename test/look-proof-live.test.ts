@@ -1,7 +1,8 @@
 // test/look-proof-live.test.ts: the proof tool (scripts/look-proof/) against a real headless Chrome. The first
-// test runs the command on today's Home in both themes and both sizes; the other two prove, on small pages,
-// that a press on a button rebuilt under the pointer is reported as not landed and that two overlapping
-// buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
+// three tests run the command on today's Home in both themes and both sizes, one view each: This Mac, the owner's
+// other Mac and a guest, the last two on studio's Inbox through its real remote entry (scripts/look-proof/views.mjs).
+// The others prove, on small pages, that a press on a button rebuilt under the pointer is reported as not landed,
+// that a press on a label is one press, and that two overlapping buttons are reported as a pair. Off unless AGENT_INBOX_LOOK_PROOF=1 (`npm run test:look-proof`) and Chrome
 // is at its default path, so CI runs only the fast look-proof tests.
 //
 // The command runs with TMPDIR set to a scratch folder, so its run folder (stores, Chrome's profile,
@@ -16,7 +17,7 @@
 // The `stopAndKeep` block at the end is a fast test that runs without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
@@ -49,14 +50,35 @@ const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context
 const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
 // the fence and tomatoes rows move up 2.3 px when the soil card opens, and stay there through the polls
 const MOVED = [`moved ${HELD[1]}`, `moved ${HELD[2]}`]
-const TODAY: Record<string, string[]> = {
-  'home-today-this-mac-dark-1440x900': [`contrast 3.2 at ${BOARD_ID}`, `clip ${REPLY}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
-  'home-today-this-mac-dark-1000x700': [`clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
-  'home-today-this-mac-light-1440x900': [
+// by theme and size; each view starts from these
+const HOME: Record<string, string[]> = {
+  'dark-1440x900': [`contrast 3.2 at ${BOARD_ID}`, `clip ${REPLY}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
+  'dark-1000x700': [`clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
+  'light-1440x900': [
     `contrast 4.26 at ${GLYPH}`, `contrast 3.86 at ${PLAN_META}`, `contrast 2.62 at ${BOARD_ID}`, `contrast 4.44 at ${DECLINE}`,
     `clip ${REPLY}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED,
   ],
-  'home-today-this-mac-light-1000x700': [`contrast 4.26 at ${GLYPH}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
+  'light-1000x700': [`contrast 4.26 at ${GLYPH}`, `clip ${OUTCOMES}`, `clip ${OUTCOME_LIST}`, ...MOVED],
+}
+type View = 'this-mac' | 'other-mac' | 'guest'
+const VIEW_FINDINGS: Record<View, Record<string, string[]>> = {
+  'this-mac': HOME,
+  'other-mac': HOME,
+  guest: HOME,
+}
+const TODAY: Record<string, string[]> = Object.fromEntries(
+  Object.entries(VIEW_FINDINGS).flatMap(([view, byLook]) => Object.entries(byLook).map(([look, list]) => [`home-today-${view}-${look}`, list])),
+)
+// the Mac whose folder each view's combinations use
+const MAC: Record<View, string> = { 'this-mac': 'laptop', 'other-mac': 'studio', guest: 'studio' }
+// the fewest controls a measure step must find under main, so it never passes on an empty page: a guest's page
+// at 1000x700 has four (Show keys, Keyboard, Filter, and one session's Open; a guest sends no messages)
+const MIN_CONTROLS: Record<View, number> = { 'this-mac': 5, 'other-mac': 5, guest: 4 }
+// what each view must see that the others do not (the see steps the case limits by view)
+const OWN_SEES: Record<View, Array<{ selector: string; text?: string }>> = {
+  'this-mac': [],
+  'other-mac': [{ selector: '.brand-copy small', text: 'studio\u2019s Inbox' }],
+  guest: [{ selector: 'html[data-guest]' }],
 }
 
 type Failures = {
@@ -162,58 +184,77 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   }
 }
 
-describe.skipIf(off)('look-proof in a real headless Chrome', () => {
-  it("proves today's Home on This Mac", async () => {
-    const tmp = scratchDir('look-proof-live-')
-    const out = scratchDir('look-proof-live-out-')
-    evidence.push(tmp, out)
-    const result = await runProof(['run', '--out', out, '--view', 'this-mac'], tmp, 4 * COMBO_MS - 10_000)
-    const file = join(out, 'report.json')
-    expect(existsSync(file), `${result.stdout}\n${result.stderr}`).toBe(true)
-    const report = JSON.parse(readFileSync(file, 'utf8')) as Report
+/** Runs the command on today's Home in one view, in both themes and both sizes, and checks what it reports. */
+async function proveView(view: View): Promise<void> {
+  const today = Object.fromEntries(Object.entries(TODAY).filter(([id]) => id.startsWith(`home-today-${view}-`)))
+  const tmp = scratchDir('look-proof-live-')
+  const out = scratchDir('look-proof-live-out-')
+  evidence.push(tmp, out)
+  const result = await runProof(['run', '--out', out, '--view', view], tmp, 4 * COMBO_MS - 10_000)
+  const file = join(out, 'report.json')
+  expect(existsSync(file), `${result.stdout}\n${result.stderr}`).toBe(true)
+  const report = JSON.parse(readFileSync(file, 'utf8')) as Report
 
-    // everything the tool started is stopped, whether or not the page passed
-    expect(report.pids.length).toBeGreaterThanOrEqual(4)
-    await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
+  // everything the tool started is stopped, whether or not the page passed
+  expect(report.pids.length).toBeGreaterThanOrEqual(4)
+  await waitUntil(() => report.pids.every(gone), `the pids ${report.pids.join(', ')} to be gone`)
 
-    expect(report.combos.map((c) => c.id).sort()).toEqual([
-      'home-today-this-mac-dark-1000x700',
-      'home-today-this-mac-dark-1440x900',
-      'home-today-this-mac-light-1000x700',
-      'home-today-this-mac-light-1440x900',
-    ])
-    expect(report.combos.flatMap((c) => [...(c.error ? [`${c.id}: ${c.error}`] : []), ...otherProblems(c.steps, `${c.id}: `)])).toEqual([])
-    expect(Object.fromEntries(report.combos.map((c) => [c.id, findingsOf(c.steps)])))
-      .toEqual(Object.fromEntries(Object.entries(TODAY).map(([id, list]) => [id, [...new Set(list)].sort()])))
-    // the tool still fails the run while today's findings stand
-    const failing = Object.values(TODAY).some((list) => list.length > 0)
-    expect(result.status, result.stderr).toBe(failing ? 1 : 0)
-    expect(report.ok).toBe(!failing)
-    expect(report.unmeasured).toEqual([])
+  expect(report.combos.map((c) => c.id).sort()).toEqual(['dark-1000x700', 'dark-1440x900', 'light-1000x700', 'light-1440x900']
+    .map((look) => `home-today-${view}-${look}`))
+  expect(report.combos.flatMap((c) => [...(c.error ? [`${c.id}: ${c.error}`] : []), ...otherProblems(c.steps, `${c.id}: `)])).toEqual([])
+  expect(Object.fromEntries(report.combos.map((c) => [c.id, findingsOf(c.steps)])))
+    .toEqual(Object.fromEntries(Object.entries(today).map(([id, list]) => [id, [...new Set(list)].sort()])))
+  // the tool still fails the run while today's findings stand
+  const failing = Object.values(today).some((list) => list.length > 0)
+  expect(result.status, result.stderr).toBe(failing ? 1 : 0)
+  expect(report.ok).toBe(!failing)
+  expect(report.unmeasured).toEqual([])
 
-    // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
-    const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
-    expect(runs).toHaveLength(1)
-    expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual([...Object.keys(TODAY), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
-    for (const id of Object.keys(TODAY)) expect(readdirSync(join(tmp, runs[0]!, id)), id).toEqual(['laptop'])
+  // each combination had its own folder; only tmp, Chrome's profile and home, and the record are shared
+  const runs = readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+  expect(runs).toHaveLength(1)
+  expect(readdirSync(join(tmp, runs[0]!)).sort()).toEqual([...Object.keys(today), 'chrome', 'chrome-home', 'pids.json', 'tmp'].sort())
+  for (const id of Object.keys(today)) expect(readdirSync(join(tmp, runs[0]!, id)), id).toEqual([MAC[view]])
+  // studio's remote entry was turned on by a remote.json beside its store, readable by its owner alone
+  for (const id of Object.keys(today)) {
+    const remote = join(tmp, runs[0]!, id, MAC[view], 'db', 'remote.json')
+    expect(existsSync(remote), id).toBe(view !== 'this-mac')
+    if (view !== 'this-mac') expect(statSync(remote).mode & 0o777, id).toBe(0o600)
+  }
 
-    for (const combo of report.combos) {
-      expect(typeof combo.gutter, combo.id).toBe('number')
-      const still = combo.steps.find((s) => s.do === 'still')!
-      const presses = (still.during ?? []).filter((s) => s.do === 'press')
-      expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
-      expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
-      expect(still.boxes, combo.id).toHaveLength(5)
-      const measure = combo.steps.find((s) => s.do === 'measure')!
-      expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
-      expect(measure.controls, combo.id).toBeGreaterThanOrEqual(5)
-      expect(combo.steps.find((s) => s.do === 'count')!.ok, combo.id).toBe(true)
+  for (const combo of report.combos) {
+    expect(typeof combo.gutter, combo.id).toBe('number')
+    const still = combo.steps.find((s) => s.do === 'still')!
+    const presses = (still.during ?? []).filter((s) => s.do === 'press')
+    expect(presses.map((p) => p.landed), combo.id).toEqual([true, true])
+    expect(presses.map((p) => p.trusted), combo.id).toEqual([true, true])
+    expect(still.boxes, combo.id).toHaveLength(5)
+    const measure = combo.steps.find((s) => s.do === 'measure')!
+    expect(measure.texts, combo.id).toBeGreaterThanOrEqual(20)
+    expect(measure.controls, combo.id).toBeGreaterThanOrEqual(MIN_CONTROLS[view])
+    expect(combo.steps.find((s) => s.do === 'count')!.ok, combo.id).toBe(true)
+    const sees = combo.steps.filter((s) => s.do === 'see')
+    for (const own of OWN_SEES[view]) {
+      const step = sees.find((s) => s.selector === own.selector)
+      expect(step?.ok, `${combo.id}: see ${own.selector}`).toBe(true)
+      if (own.text !== undefined) expect(step?.text, combo.id).toBe(own.text)
     }
+    // and none of another view's
+    const others = Object.values(OWN_SEES).flat().filter((s) => !OWN_SEES[view].includes(s)).map((s) => s.selector)
+    expect(sees.filter((s) => others.includes(s.selector as string)), combo.id).toEqual([])
+  }
 
-    const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
-    expect(pictures).toHaveLength(12)
-    for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
-  }, 4 * COMBO_MS)
+  const pictures = readdirSync(out).filter((name) => name.endsWith('.png'))
+  expect(pictures).toHaveLength(12)
+  for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
+}
+
+describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  it("proves today's Home on This Mac", () => proveView('this-mac'), 4 * COMBO_MS)
+
+  it("proves today's Home on the other Mac, through studio's remote entry", () => proveView('other-mac'), 4 * COMBO_MS)
+
+  it("proves today's Home as a guest sees it, through studio's remote entry", () => proveView('guest'), 4 * COMBO_MS)
 
   it('reports a press on a button rebuilt on pointerdown as not landed', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0">

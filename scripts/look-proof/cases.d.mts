@@ -1,6 +1,6 @@
 export type Theme = 'dark' | 'light'
 export type Size = readonly [number, number]
-export type View = 'this-mac'
+export type View = 'this-mac' | 'other-mac' | 'guest'
 
 export const THEMES: readonly Theme[]
 export const SIZES: readonly Size[]

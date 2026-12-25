@@ -1,9 +1,9 @@
 # look-proof: the proof tool
 
 `look-proof` checks the Inbox page the way a person meets it: in a real browser, with real
-mouse and key input, in both themes and at two window sizes. It starts its own viewer and a
-headless Chrome, fills a fresh store through real MCP calls, runs a case's steps, and writes a
-report and pictures. Every byte of state it makes lives in one temporary folder.
+mouse and key input, in both themes and at two window sizes, and in three views. It starts its
+own viewer and a headless Chrome, fills a fresh store through real MCP calls, runs a case's steps,
+and writes a report and pictures. Every byte of state it makes lives in one temporary folder.
 
 ## Why it exists
 
@@ -36,16 +36,16 @@ trusted press`).
 ## The two commands
 
 ```sh
-# today's Home in both themes and both sizes, on This Mac
+# today's Home in every view, both themes and both sizes
 node scripts/look-proof/proof.mjs run --out "$TMPDIR/look-proof-out"
 
 # the same run as a test, which also proves the press and overlap checks on small pages
 npm run test:look-proof
 ```
 
-`run` takes `--case <file>` (default `cases/home-today.json`), and `--view`, `--theme` (`dark`,
-`light`) and `--size` (`1440x900`, `1000x700`), each one or more times, to run fewer
-combinations. `--chrome <path>` names another Chrome. It prints one line per combination,
+`run` takes `--case <file>` (default `cases/home-today.json`), and `--view` (`this-mac`,
+`other-mac`, `guest`), `--theme` (`dark`, `light`) and `--size` (`1440x900`, `1000x700`), each one
+or more times, to run fewer combinations. `--chrome <path>` names another Chrome. It prints one line per combination,
 `<id>: passed` or `<id>: failed: <first problem>`, each followed by how many samples it could
 not measure (`(0 unmeasured)`; the report lists them), then the run folder and the report, and
 exits 1 when anything failed.
@@ -57,11 +57,60 @@ When a live test fails or times out, it first stops every process recorded in it
 `pids.json` (each after `ps` shows the recorded command), then keeps its folders, renamed with
 `-kept` at the end, and prints where they are. A passing test removes its folders.
 
+## The three views
+
+- **`this-mac`**: the Inbox on the Mac it runs on. The tool starts one viewer as `laptop` and
+  opens its own page.
+- **`other-mac`**: the Inbox of another Mac, `studio`, as the owner sees it from their laptop.
+  The tool starts one viewer as `studio` with its remote entry turned on: before the viewer
+  starts, it writes `remote.json` beside studio's store (mode 0600), naming the host
+  `studio.example.ts.net`, the owner's login `owner@example.com`, one paired device of the
+  owner's and one guest. The page is served by that remote entry, through the app's own gate
+  (`src/viewer-remote.ts`).
+- **`guest`**: the same Inbox as a guest (`guest@example.com`) sees it, who was given the garden
+  project only. The page reads its scope from `/api/version` and marks itself `html[data-guest]`.
+
+On a real tailnet, Tailscale Serve stands in front of the remote entry and adds the person's
+login, and the hub view in the app adds the pairing secret. The tool has no tailnet, so a small
+proxy of its own (`startHeaderProxy` in `views.mjs`, on 127.0.0.1 only) does that job: it sets
+the hub's `Host`, the Tailscale login and the pairing secret, rewrites a sent `Origin` to
+`https://studio.example.ts.net`, and drops a `Tailscale-Funnel-Request`. Everything behind it,
+the gate included, is the app's own. In the page, the app's hub view would give it a bridge
+(`electron/remote-preload.cjs`) saying it is studio's; the tool sets a stand-in for that bridge
+before the page's own code runs (`deskBridge`), so the sidebar reads "studio's Inbox".
+
+So the tool's `other-mac` and `guest` pictures show the real remote entry and gate, and the real
+page as the hub serves it, inside a stand-in shell: not the app's window, not Tailscale. Two
+pictures it cannot take at all, because only the app on the viewing Mac draws them:
+
+- **the strip above another Mac's page**: the switch `This Mac · <other Mac> · All` that the
+  viewing Mac's own page draws in the inset above the other Mac's view (`public/hub-strip.js`);
+- **the All view**, where the viewing Mac's page shows both Macs' records together
+  (`public/all-view.js`).
+
+Take those two by hand, from the real app on two Macs:
+
+1. Update the other Mac to the build under test first, then the viewing Mac.
+2. On the viewing Mac, choose the other Mac in the strip. Expect its Inbox below the strip, with
+   the other Mac's name pressed in the switch.
+3. Take a picture of the window at 1440x900 and at 1000x700, in the dark theme and in the light
+   theme: four pictures.
+4. Choose All in the strip. Expect both Macs' asks on one page. Take the same four pictures.
+5. Keep the eight pictures with the tool's report for the same build.
+
+If something's off:
+
+- No strip: the viewing Mac has no other Mac connected. Connect it in Settings and look again.
+- The other Mac's name shows a status word instead of its page: it is not online. Wake it or
+  check that it runs the same build.
+- All shows one Mac's records greyed: that Mac's records are stale. Wait for it to come online,
+  then take the pictures.
+
 ## What today's Home fails
 
 The command fails on today's app, and that is expected until release 1 fixes these. The live
 test lists each one exactly (`TODAY` in `test/look-proof-live.test.ts`), so it passes on today's
-app and fails on any new, changed or fixed finding. When a release fixes one, take it off both
+app and fails on any new, changed or fixed finding. The findings below hold in all three views. When a release fixes one, take it off both
 lists. No check is loosened for them and the case has no exception.
 
 - **Contrast, light theme**: the `Plan` glyph on a board row, 4.26 to 1 (both sizes); the
@@ -77,8 +126,9 @@ lists. No check is loosened for them and the case has no exception.
 
 - **The run folder.** One folder under `$TMPDIR` named `look-proof-` and six random
   characters. Each combination has its own folder in it, named by its id, holding one folder
-  per Mac (`laptop/`) with that Mac's store, `HOME`, mesh folder, runtime root and the MCP
-  servers' work folders, so no combination starts on files another one left. Only `tmp/`,
+  per Mac (`laptop/` in this-mac, `studio/` in other-mac and guest) with that Mac's store,
+  `HOME`, mesh folder, runtime root and the MCP servers' work folders, and for studio its
+  `remote.json` beside the store, so no combination starts on files another one left. Only `tmp/`,
   Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a list of every
   process the tool started (`pid`, `executable`, `what`), are shared. The tool deletes nothing: it prints the folder's path at the end and leaves it for
   the workspace sweep (`npm run sweep`, see `docs/workspace-hygiene.md`).
@@ -99,12 +149,13 @@ Motion is forced to calm in every combination. A case that needs the full motion
 
 ## Cases
 
-A case is a JSON file in `cases/`. Each one runs once for every view, theme and size (four
-combinations today), each on a fresh store and a fresh browser origin. A combination's id is
+A case is a JSON file in `cases/`. Each one runs once for every view, theme and size (twelve
+combinations for `home-today`), each on a fresh store and a fresh browser origin. A combination's id is
 `<case>-<view>-<theme>-<width>x<height>`, such as `home-today-this-mac-dark-1440x900`.
 [`cases/home-today.json`](cases/home-today.json) is the example:
 
 - `name`, `about`: the case's id and one sentence on what it proves.
+- `views`: the views the case runs in (all three when it is left out).
 - `storage`: keys set in the page's `localStorage` before it loads.
 - `seed`: what the store holds first, made through real MCP calls: `status` (a session at
   work), `flag` (an ask with options, named by `ref`), `row` (a board row waiting), `reply` and
@@ -116,7 +167,9 @@ combinations today), each on a fresh store and a fresh browser origin. A combina
   check that could measure no text (or no declared mark), or an overlap check with no control.
   A `gone` step needs an earlier `see` or `press` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
-  A selector can name a seeded ask as `{ref}`, which becomes its id.
+  A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
+  only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's
+  "studio's Inbox" in other-mac only.
 - `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
   3 to 1.
 
@@ -139,8 +192,8 @@ node scripts/look-proof/proof.mjs run --attach <devtools port> --viewer-port <vi
   --db <its database> --theme dark --size 1440x900 --out "$TMPDIR/look-proof-out"
 ```
 
-Attach mode runs exactly one combination, so it needs one `--theme` and one `--size` (and a
-case with one view): it seeds the app's store, and a second combination would meet the first
+Attach mode runs exactly one combination, so it needs one `--theme`, one `--size` and
+`--view this-mac`, the only view it drives: it seeds the app's store, and a second combination would meet the first
 one's asks. Start the copy on a new database for each run. The tool refuses a database outside
 `$TMPDIR` or under the real `~/.agent-inbox`, and a port outside 4400-4499. After seeding, it
 reads `/api/items` from the viewer on `--viewer-port` and stops unless every ask it seeded is

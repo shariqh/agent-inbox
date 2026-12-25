@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs'
 
 export const THEMES = Object.freeze(['dark', 'light'])
 export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1000, 700])])
-// PR 2 adds 'other-mac' and 'guest'
-export const VIEWS = Object.freeze(['this-mac'])
+// this Mac's own Inbox; studio's Inbox seen by the owner from another Mac; and studio's seen by a guest (views.mjs)
+export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 
 const NAME = /^[a-z0-9-]{1,40}$/
 const CHECKS = ['overlap', 'clip', 'contrast']

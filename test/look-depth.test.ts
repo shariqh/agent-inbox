@@ -159,7 +159,7 @@ describe('edges (K7, K8, K43)', () => {
     expect(rule(flat, '.sp-ask:has(.sp-ask-waiting)')).toBe('')
     expect(rule(flat, '.updates-notice')).toMatch(/border-left: 3px solid var\(--app-edge\);/)
   })
-  const BORDER_STRONG_LEFT = 21 // Tasks 7, 9 and 11 change this number; they add no second count test
+  const BORDER_STRONG_LEFT = 18 // Tasks 7, 9 and 11 change this number; they add no second count test
   it('keeps N border-strong uses for the later steps', () => {
     expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
   })
@@ -209,4 +209,37 @@ describe('scrims and the top bar (S5, S8, K28)', () => {
     expect(rule(flat, '#topbar')).toMatch(/background: var\(--app-bg\);/)
     expect(rule(flat, '#topbar')).not.toMatch(/backdrop-filter/)
   })
+})
+
+describe('sheets and dialogs (S6, S7, S30, K22)', () => {
+  it('draws every dialog as a lifted card at radius 26', () => {
+    for (const s of ['.lb-panel, .relay-panel, .mission-panel, .mission-detail-panel', '.launch-dialog']) {
+      const body = rule(flat, s)
+      expect(body, s).toMatch(/(?:^|;)\s*border: 0;/)
+      expect(body, s).toMatch(/border-radius: var\(--radius-panel\);/)
+      expect(body, s).toMatch(/background: var\(--app-surface\);/)
+    }
+    for (const s of ['.lb-panel', '.relay-panel', '.mission-panel', '.mission-detail-panel']) expect(rule(flat, s), s).not.toMatch(/border|background|box-shadow/)
+  })
+  it('draws Plan flow\'s nodes and Handoffs\' cards as insets on the panel\'s own ground', () => {
+    expect(rule(flat, '.relay-card, .mission-node, .mission-root-card')).toMatch(/border-color: transparent;[^}]*background: var\(--app-inset\);/)
+    for (const s of ['.relay-lane', '.mission-graph']) expect(rule(flat, s), s).toMatch(/background: transparent;/)
+  })
+  it('makes the Keys sheet the frosted panel', () => {
+    const body = rule(flat, '.keyboard-panel')
+    expect(body).toMatch(/background: var\(--app-launcher-panel\);/)
+    expect(body).toMatch(/border-radius: var\(--radius-panel\);/)
+    expect(body).toMatch(/(?:^|;)\s*border: 0;/)
+    expect(body).not.toMatch(/backdrop-filter/)
+    expect(rule(flat, '.keyboard-foot')).toMatch(/border-top: 1px solid var\(--app-line2\);/)
+  })
+  it('squares the guide sheet', () => {
+    expect(rule(flat, '.guide-sheet')).toMatch(/border: 0;[^}]*border-radius: 0;/)
+  })
+  it('draws the archived popover as a menu and the fold as a list', () => {
+    expect(rule(narrow, '.closed-projects-popover')).toMatch(/border-radius: var\(--radius-menu\);/)
+    expect(rule(flat, '.closed-fold > summary')).toMatch(/border-top: 1px solid var\(--app-border\);/)
+    expect(rule(flat, '.closed-fold .rail-badge')).toMatch(/background: var\(--app-count\);/)
+  })
+  it('uses no window corner any more', () => expect(css.replace(/--radius-window:[^;]*;/, '')).not.toMatch(/--radius-window/))
 })

@@ -341,7 +341,7 @@ header { flex-wrap: wrap; }
 }
 .launch-action.primary, .launch-dialog button.primary { border-color: var(--app-text); background: var(--app-text); color: var(--app-on-primary); }
 .launch-action:disabled, .msg-interrupt:disabled, .launch-dialog button:disabled { cursor: default; opacity: .55; }
-.launch-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; overscroll-behavior: contain; padding: var(--sp-4) var(--sp-4); border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); color: var(--app-text); }
+.launch-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; overscroll-behavior: contain; padding: var(--sp-4) var(--sp-4); border: 0; border-radius: var(--radius-panel); background: var(--app-surface); color: var(--app-text); box-shadow: var(--app-float), var(--app-rim); }
 dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .launch-dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lead); }
 .launch-form { display: grid; gap: var(--sp-2); font-size: var(--fs-body); }
@@ -376,7 +376,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 #lightbox { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; }
 #lightbox[hidden] { display: none; } /* our display:flex would otherwise beat the UA's [hidden] rule */
 .lb-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
-.lb-panel { position: relative; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--radius-window); width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5) var(--sp-3); box-shadow: var(--app-float), var(--app-rim); }
+.lb-panel { position: relative; width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5) var(--sp-3); }
 .lb-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
 .lb-run { display: flex; flex-direction: column; }
 .lb-kicker { color: var(--app-muted); font-size: var(--fs-tag); font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
@@ -404,7 +404,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 #relaybox { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; }
 #relaybox[hidden] { display: none; }
 .relay-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
-.relay-panel { position: relative; width: min(1120px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); border: 1px solid color-mix(in srgb, var(--app-text) 20%, transparent); border-radius: var(--radius-window); background: var(--app-surface); box-shadow: var(--app-float), var(--app-rim); }
+.relay-panel { position: relative; width: min(1120px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); }
 .relay-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .relay-head h2 { margin: var(--sp-1) 0 0; font-size: var(--fs-title); letter-spacing: -.02em; }
 .relay-kicker { color: var(--app-muted); font-size: var(--fs-tag); font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
@@ -412,7 +412,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-close { border: none; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; font-size: var(--fs-lead); }
 .relay-close:hover { background: var(--app-inset); color: var(--app-text); }
 .relay-lanes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
-.relay-lane { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid color-mix(in srgb, var(--app-text) 12%, transparent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--app-text) 2.5%, transparent); }
+.relay-lane { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid transparent; border-radius: var(--radius-card); background: transparent; }
 .relay-lane > header { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3); border-bottom: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); }
 .relay-lane > header strong { font-size: var(--fs-tag); text-transform: uppercase; letter-spacing: .06em; }
 .relay-count { margin-left: auto; min-width: 20px; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); text-align: center; font-size: var(--fs-tag); }
@@ -420,7 +420,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-dot.agent { background: var(--app-agent); }
 .relay-dot.outcome { background: var(--app-success); }
 .relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
-.relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--app-text) 4%, var(--app-surface)); box-shadow: none; }
+.relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-card); }
 .relay-card.overdue { border-color: color-mix(in srgb, var(--app-warning) 42%, transparent); }
 .relay-card.relay-outcome { border-color: color-mix(in srgb, var(--app-success) 25%, transparent); opacity: .86; }
 .relay-meta { display: flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-tag); }
@@ -440,17 +440,17 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 #missionbox { position: fixed; inset: 0; z-index: 96; display: flex; align-items: center; justify-content: center; }
 #missionbox[hidden] { display: none; }
 .mission-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
-.mission-panel { position: relative; width: min(1060px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); box-shadow: var(--app-float), var(--app-rim); }
+.mission-panel { position: relative; width: min(1060px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); }
 .mission-head { display: flex; align-items: flex-start; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .mission-head h2 { margin: 1px 0 0; font-size: var(--fs-title); letter-spacing: -.02em; }
 .mission-kicker { color: var(--app-muted); font-size: var(--fs-tag); font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
 .mission-subtitle { margin: var(--sp-1) 0 0; color: var(--app-text-soft); font-size: var(--fs-tag); }
 .mission-close { margin-left: auto; border: none; border-radius: var(--radius-control); background: transparent; color: var(--app-muted); cursor: pointer; font-size: var(--fs-lead); }
 .mission-close:hover { background: var(--app-inset); color: var(--app-text); }
-.mission-graph { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); overflow: hidden; padding: var(--sp-2); border: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); border-radius: var(--radius-card); background: transparent; }
+.mission-graph { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); overflow: hidden; padding: var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-card); background: transparent; }
 .mission-root-column { position: relative; display: flex; align-items: center; }
 .mission-root-column::after { content: ''; position: absolute; top: 12%; right: -20px; bottom: 12%; width: 2px; background: var(--app-edge); }
-.mission-root-card { width: 100%; padding: var(--sp-4); border: 1px solid transparent; border-radius: var(--radius-card); background: var(--app-inset); cursor: pointer; box-shadow: none; }
+.mission-root-card { width: 100%; padding: var(--sp-4); border: 1px solid transparent; border-radius: var(--radius-card); cursor: pointer; }
 .mission-root-card:hover { border-color: var(--app-text-soft); }
 .mission-root-project { display: block; color: var(--app-muted); font-size: var(--fs-tag); text-transform: uppercase; letter-spacing: .09em; }
 .mission-root-title { display: block; margin: var(--sp-1) 0; font-size: var(--fs-lead); }
@@ -458,7 +458,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-paths { min-width: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-1) var(--sp-1) 0; }
 .mission-path { position: relative; display: grid; grid-template-columns: minmax(220px, 1fr) 28px minmax(190px, .9fr); align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .mission-path::before { content: ''; position: absolute; left: -20px; width: 20px; height: 2px; background: var(--app-edge); }
-.mission-node { min-height: 86px; padding: var(--sp-2) var(--sp-3); border: 1px solid color-mix(in srgb, var(--app-text) 16%, transparent); border-radius: var(--radius-card); color: inherit; background: color-mix(in srgb, var(--app-text) 4%, var(--app-surface)); text-align: left; cursor: pointer; }
+.mission-node { min-height: 86px; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-card); color: inherit; text-align: left; cursor: pointer; }
 .mission-node:hover { border-color: var(--app-text-soft); transform: translateY(-1px); }
 .mission-node.mission-blocked { border-color: color-mix(in srgb, var(--app-danger) 34%, transparent); }
 .mission-node.mission-done { border-color: color-mix(in srgb, var(--app-success) 28%, transparent); }
@@ -501,7 +501,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-detail { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; }
 .mission-detail[hidden] { display: none; }
 .mission-detail-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
-.mission-detail-panel { position: relative; width: min(680px, 90vw); max-height: 82vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); box-shadow: var(--app-float), var(--app-rim); }
+.mission-detail-panel { position: relative; width: min(680px, 90vw); max-height: 82vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); }
 .mission-detail-head { display: flex; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .mission-detail-meta { color: var(--app-muted); font-size: var(--fs-tag); font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
 .mission-detail-title { margin: var(--sp-1) 0 0; font-size: var(--fs-title); }
@@ -725,14 +725,14 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .rail-close:hover, .rail-reopen:hover { opacity: 1; background: var(--app-inset); }
 .rail-action-label { display: none; }
 .closed-fold { margin-top: var(--sp-1); }
-.closed-fold > summary { cursor: pointer; font-size: var(--fs-tag); opacity: .5; padding: var(--sp-1) var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); }
+.closed-fold > summary { cursor: pointer; font-size: var(--fs-tag); opacity: .5; padding: var(--sp-1) var(--sp-2); }
 .closed-fold > summary:hover { opacity: .85; }
 /* dims the TAB only, not its sibling ↩ — nested opacity multiplies */
 .closed-fold .rail-tab { opacity: .6; }
 /* #rail's own `gap` does not reach inside the <details> */
 .closed-fold .rail-row + .rail-row { margin-top: var(--sp-1); }
 /* never var(--app-danger): a project the badge is deliberately ignoring must not alarm */
-.closed-fold .rail-badge { background: color-mix(in srgb, var(--app-text) 10%, transparent); color: inherit; font-weight: 400; }
+.closed-fold .rail-badge { background: var(--app-count); color: inherit; font-weight: 400; }
 .closed-muted { margin-left: var(--sp-1); font-size: var(--fs-tag); opacity: .7; font-variant-numeric: tabular-nums; }
 .closed-banner { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); opacity: .75; padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .closed-reopen { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; color: inherit; cursor: pointer; }
@@ -1221,7 +1221,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-dot { width: 7px; height: 7px; }
 .rail-badge { background: var(--app-count); font-size: var(--fs-tag); }
 .rail-badge.escalated { background: color-mix(in srgb, var(--app-danger) 10%, transparent); color: var(--app-danger); }
-.closed-fold > summary { border-color: var(--app-border); color: var(--app-muted); opacity: 1; }
+.closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
 .gear {
   display: flex;
   width: 100%;
@@ -1960,13 +1960,14 @@ a.link-file-action { text-decoration: none; }
 }
 button:disabled { cursor: not-allowed; opacity: .5; }
 .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel {
-  border-color: var(--app-border);
+  border: 0;
+  border-radius: var(--radius-panel);
   background: var(--app-surface);
   box-shadow: var(--app-float), var(--app-rim);
 }
 .lb-kicker, .relay-kicker, .mission-kicker, .mission-node-meta, .mission-root-project { color: var(--app-muted); }
 .lb-owner, .relay-owner { border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); text-transform: none; }
-.relay-lane, .relay-card, .mission-node, .mission-root-card { border-color: var(--app-border); background: var(--app-inset); box-shadow: none; }
+.relay-card, .mission-node, .mission-root-card { border-color: transparent; background: var(--app-inset); box-shadow: none; }
 .relay-baton { background: var(--app-text-soft); box-shadow: none; }
 .relay-dot { background: var(--app-text-soft); }
 .relay-dot.agent { background: var(--app-agent); }
@@ -2873,9 +2874,9 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-5);
-  border: 1px solid var(--app-border-strong);
-  border-radius: var(--radius-window);
-  background: var(--app-surface);
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--app-launcher-panel);
   color: var(--app-text);
   box-shadow: var(--app-float), var(--app-rim);
 }
@@ -2891,7 +2892,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 .keyboard-groups dt, .keyboard-groups dd { margin: 0; }
 .keyboard-groups dd { color: var(--app-muted); font-size: var(--fs-meta); }
 .keyboard-panel kbd { max-width: 100%; white-space: normal; text-align: center; }
-.keyboard-foot { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--app-border); }
+.keyboard-foot { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--app-line2); }
 .keyboard-foot p { flex: 1 1 280px; }
 .keyboard-foot button { min-height: 44px; }
 .key-hints-layer { position: fixed; inset: 0; z-index: 2100; overflow: clip; pointer-events: none; }
@@ -3062,7 +3063,7 @@ button[data-press="held"]:focus-visible { opacity: 1 !important; }
 .guide-button:hover { color: var(--app-text); border-color: var(--app-outline); background: var(--app-inset); }
 .page-title-row { display: flex; align-items: center; gap: var(--sp-2); }
 .guide-button:focus-visible, .guide-link:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 2px; }
-.guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: var(--sp-5); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-sheet-shadow); }
+.guide-sheet { position: fixed; top: calc(100px + var(--hub-strip-h, 0px)); right: var(--sp-5); bottom: var(--sp-5); z-index: 30; display: flex; flex-direction: column; width: var(--guide-width); overflow: hidden; border: 0; border-radius: 0; background: var(--app-surface); color: var(--app-text); font-size: var(--fs-body); box-shadow: var(--app-sheet-shadow); }
 .guide-sheet[hidden] { display: none; }
 .guide-sheet-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); border-bottom: 1px solid var(--app-border); }
 .guide-all { flex: none; }
@@ -3182,7 +3183,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     cursor: pointer;
   }
   .closed-projects-trigger:hover, .closed-projects-trigger:focus-visible {
-    border-color: var(--app-border-strong);
+    border-color: var(--app-edge);
     background: var(--app-inset);
   }
   .closed-projects-popover {
@@ -3195,7 +3196,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     overflow-y: auto;
     padding: var(--sp-2);
     border: 0;
-    border-radius: var(--radius-window);
+    border-radius: var(--radius-menu);
     background: var(--app-surface);
     box-shadow: var(--app-float-sm), var(--app-rim);
   }
@@ -3250,7 +3251,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     cursor: pointer;
   }
   .closed-project-reopen:hover, .closed-project-reopen:focus-visible {
-    border-color: var(--app-border-strong);
+    border-color: var(--app-edge);
     background: var(--app-inset);
   }
 

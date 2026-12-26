@@ -466,13 +466,6 @@ async function chromeWith(html: string, ready = 'button'): Promise<Page> {
   const deadline = Date.now() + 10_000
   for (;;) {
     // the tab can still be on its first empty document, or swapping it, as the data page loads
-  // how many presses each combination made, and how many landed on a control the page built again (said, not judged)
-  for (const combo of combos) {
-    const ran = report.combos.find((x) => x.id === combo.id)
-    if (!ran) continue
-    const { presses, rebuilt } = pressesOf(ran.steps)
-    console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height}: ${presses} presses, ${rebuilt} rebuilt`)
-  }
     const loaded = await page.evaluate((win, selector) => win.document.readyState === 'complete' && win.document.querySelector(selector) !== null, ready)
       .catch(() => false)
     if (loaded) return page
@@ -497,6 +490,13 @@ async function proveCase(name: string, view: View): Promise<void> {
   const reportFile = join(out, 'report.json')
   expect(existsSync(reportFile), `${result.stdout}\n${result.stderr}`).toBe(true)
   const report = JSON.parse(readFileSync(reportFile, 'utf8')) as Report
+  // how many presses each combination made, and how many landed on a control the page built again (said, not judged)
+  for (const combo of combos) {
+    const ran = report.combos.find((x) => x.id === combo.id)
+    if (!ran) continue
+    const { presses, rebuilt } = pressesOf(ran.steps)
+    console.info(`${name} ${view} ${combo.theme} ${combo.width}x${combo.height}: ${presses} presses, ${rebuilt} rebuilt`)
+  }
 
   // everything the tool started is stopped, whether or not the page passed (a page case starts Chrome alone)
   expect(report.pids.length).toBeGreaterThanOrEqual(isPage ? 1 : 4)

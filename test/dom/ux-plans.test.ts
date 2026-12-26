@@ -114,9 +114,9 @@ describe('a plan is one line (D1, D2)', () => {
     expect(line.querySelector('.board-title')?.textContent).toBe('Staging environment')
     const bar = line.querySelector<HTMLElement>('.plan-bar')!
     expect(bar.getAttribute('role')).toBe('img')
-    expect(bar.getAttribute('aria-label')).toBe('3 of 7 steps done, 1 needs you, 1 in progress')
+    expect(bar.getAttribute('aria-label')).toBe('3 of 7 steps done, 1 needs you, 1 in progress, 1 missing')
     expect([...bar.children].map((seg) => (seg as HTMLElement).dataset['state']))
-      .toEqual(['done', 'done', 'done', 'needs', 'progress', 'todo', 'todo'])
+      .toEqual(['done', 'done', 'done', 'needs', 'progress', 'todo', 'missing', 'na'])
     const count = line.querySelector('.plan-count')!
     expect(count.textContent).toBe('3 of 7')
     expect(count.getAttribute('aria-hidden')).toBe('true')

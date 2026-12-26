@@ -1489,7 +1489,7 @@ describe('the stylesheet (CSS)', () => {
     expect(css).toMatch(/tr:has\(\.blocked\) \.row-label\s*\{[^}]*font-weight:/)
     expect(slice).toMatch(/#boards \.board-table td \{[^}]*background: none;/)
     expect(slice).toMatch(/#boards \.board-table tr:has\(\.blocked\) \.row-label \{ color: inherit; font-weight: 500; \}/)
-    expect(slice).toMatch(/#boards \.board-table tr\.needs-answer \.row-label \{[^}]*font-weight: 650;/)
+    expect(slice).toMatch(/#boards \.board-table tr\.needs-answer \.row-label \{[^}]*font-weight: 600;/)
   })
   it('lays an option out the same before and after the keyboard numbers it, so a press moves nothing', () => {
     // the numbered layout (.opt-pill[data-shortcut]) and the resting one must be the same grid

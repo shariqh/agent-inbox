@@ -66,3 +66,14 @@ describe("the guest's who column (C12)", () => {
     expect(rule(narrow, '.board-table.matrix')).toBe('table-layout: fixed;')
   })
 })
+
+describe('weights 400 to 700 (K18)', () => {
+  const WEIGHTS = ['400', '500', '600', '700']
+  it.each(['public/style.css', 'electron/remote-offline.css'])('%s uses only 400, 500, 600 and 700', (path) => {
+    const sheet = stripComments(readRepo(path))
+    const weights = [...sheet.matchAll(/(?<![\w-])font-weight:\s*([^;}]+)/g)].map((m) => m[1]!.trim()).filter((value) => value !== 'inherit')
+    expect(weights.filter((value) => !WEIGHTS.includes(value))).toEqual([])
+    const shorthands = [...sheet.matchAll(/(?<![\w-])font:\s*(\d+)\s/g)].map((m) => m[1]!)
+    expect(shorthands.filter((value) => !WEIGHTS.includes(value))).toEqual([])
+  })
+})

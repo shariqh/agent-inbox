@@ -79,10 +79,10 @@ describe('type and spacing tokens', () => {
 })
 
 describe('the Dashboard region headers and gaps', () => {
-  it('draw every region header at --fs-page, weight 650', () => {
+  it('draw every region header at --fs-page, weight 600', () => {
     const h2 = ruleBody('.dashboard-card h2')
     expect(h2).toMatch(/font-size:\s*var\(--fs-page\);/)
-    expect(h2).toMatch(/font-weight:\s*650;/)
+    expect(h2).toMatch(/font-weight:\s*600;/)
   })
 
   it('go compact under 900px: headers at --fs-ask-title and a 40px lane gap', () => {

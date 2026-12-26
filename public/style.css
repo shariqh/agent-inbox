@@ -342,6 +342,7 @@ header { flex-wrap: wrap; }
 .launch-action.primary, .launch-dialog button.primary { border-color: var(--app-text); background: var(--app-text); color: var(--app-on-primary); }
 .launch-action:disabled, .msg-interrupt:disabled, .launch-dialog button:disabled { cursor: default; opacity: .55; }
 .launch-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; overscroll-behavior: contain; padding: var(--sp-4) var(--sp-4); border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); color: var(--app-text); }
+dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .launch-dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lead); }
 .launch-form { display: grid; gap: var(--sp-2); font-size: var(--fs-body); }
 .launch-field { display: grid; gap: var(--sp-1); }
@@ -374,7 +375,7 @@ header { flex-wrap: wrap; }
 /* #197: the build a session runs is quiet metadata; an older one is a gentle note, never an alarm */
 #lightbox { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; }
 #lightbox[hidden] { display: none; } /* our display:flex would otherwise beat the UA's [hidden] rule */
-.lb-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.lb-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .lb-panel { position: relative; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--radius-window); width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-5) var(--sp-3); box-shadow: var(--app-float), var(--app-rim); }
 .lb-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
 .lb-run { display: flex; flex-direction: column; }
@@ -402,7 +403,7 @@ header { flex-wrap: wrap; }
 .lb-panel .opt-detail { padding: 0 var(--sp-1); }
 #relaybox { position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center; }
 #relaybox[hidden] { display: none; }
-.relay-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.relay-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .relay-panel { position: relative; width: min(1120px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); border: 1px solid color-mix(in srgb, var(--app-text) 20%, transparent); border-radius: var(--radius-window); background: var(--app-surface); box-shadow: var(--app-float), var(--app-rim); }
 .relay-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .relay-head h2 { margin: var(--sp-1) 0 0; font-size: var(--fs-title); letter-spacing: -.02em; }
@@ -438,7 +439,7 @@ header { flex-wrap: wrap; }
 .relay-foot { padding-top: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-tag); text-align: center; }
 #missionbox { position: fixed; inset: 0; z-index: 96; display: flex; align-items: center; justify-content: center; }
 #missionbox[hidden] { display: none; }
-.mission-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.mission-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .mission-panel { position: relative; width: min(1060px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); box-shadow: var(--app-float), var(--app-rim); }
 .mission-head { display: flex; align-items: flex-start; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .mission-head h2 { margin: 1px 0 0; font-size: var(--fs-title); letter-spacing: -.02em; }
@@ -499,7 +500,7 @@ header { flex-wrap: wrap; }
 .mission-foot { padding-top: var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-tag); text-align: center; }
 .mission-detail { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; }
 .mission-detail[hidden] { display: none; }
-.mission-detail-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: blur(2px); }
+.mission-detail-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .mission-detail-panel { position: relative; width: min(680px, 90vw); max-height: 82vh; display: flex; flex-direction: column; padding: var(--sp-4) var(--sp-4) var(--sp-3); border: 1px solid var(--app-border); border-radius: var(--radius-window); background: var(--app-surface); box-shadow: var(--app-float), var(--app-rim); }
 .mission-detail-head { display: flex; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .mission-detail-meta { color: var(--app-muted); font-size: var(--fs-tag); font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
@@ -1346,8 +1347,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   gap: var(--sp-2) var(--sp-4);
   padding: var(--sp-5) var(--sp-6) var(--sp-4);
   border: 0;
-  background: color-mix(in srgb, var(--app-bg) 94%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--app-bg);
 }
 /* Lift the dropdown's parent above the inspector, but below modal owners. */
 #topbar:has(#searchResults:not([hidden])) { z-index: 45; }
@@ -1959,7 +1959,6 @@ a.link-file-action { text-decoration: none; }
   line-height: 1.45;
 }
 button:disabled { cursor: not-allowed; opacity: .5; }
-.lb-backdrop, .relay-backdrop, .mission-backdrop { background: var(--app-scrim); }
 .lb-panel, .relay-panel, .mission-panel, .mission-detail-panel {
   border-color: var(--app-border);
   background: var(--app-surface);
@@ -2864,7 +2863,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
 .selection-copy-status[data-state="error"], .link-open-status[data-state="error"] { color: var(--app-danger); }
 .keyboard-box { position: fixed; inset: 0; z-index: 1900; display: grid; place-items: center; padding: var(--sp-4); }
 .keyboard-box[hidden] { display: none; }
-.keyboard-backdrop { position: absolute; inset: 0; background: var(--app-scrim); }
+.keyboard-backdrop { position: absolute; inset: 0; background: var(--app-scrim); backdrop-filter: var(--app-scrim-filter); }
 .keyboard-panel {
   position: relative;
   display: flex;

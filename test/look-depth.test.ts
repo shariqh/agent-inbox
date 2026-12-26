@@ -196,3 +196,17 @@ describe('shadows (S4, K9)', () => {
     expect(rule(flat, s)).toMatch(/box-shadow: none;/)
   })
 })
+
+describe('scrims and the top bar (S5, S8, K28)', () => {
+  it.each(['.lb-backdrop', '.relay-backdrop', '.mission-backdrop', '.mission-detail-backdrop', '.keyboard-backdrop', 'dialog::backdrop'])('%s is the shared scrim', (s) => {
+    expect(rule(flat, s)).toMatch(/background: var\(--app-scrim\);/)
+    expect(rule(flat, s)).toMatch(/backdrop-filter: var\(--app-scrim-filter\);/)
+  })
+  it('blurs nothing but a scrim', () => {
+    for (const decl of css.match(/backdrop-filter:[^;]*/g) ?? []) expect(decl).toMatch(/^backdrop-filter: (var\(--app-scrim-filter\)|none)$/)
+  })
+  it('draws the top bar on the opaque page ground', () => {
+    expect(rule(flat, '#topbar')).toMatch(/background: var\(--app-bg\);/)
+    expect(rule(flat, '#topbar')).not.toMatch(/backdrop-filter/)
+  })
+})

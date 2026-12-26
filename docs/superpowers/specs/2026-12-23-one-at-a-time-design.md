@@ -120,23 +120,23 @@ Roles (dark / light):
 
 Shadows, rims, key-cap gradients, the logo and badge shine, the rail's current page, the selected queue row and the scope switch take spec.md 3.2 to 3.6 exactly. Other sizes (rail buttons 40 px with 20 px icons, the top search 380 by 36, toggles 40 by 24, other fields 40 px at radius 20, the ask card 720 wide, the queue 280, the strip's chips) come from the mockup's CSS.
 
-| Project slot | Dark disc and mark | Light disc and mark | Disc letter #0C0C0D, dark; light |
+| Project slot | Dark disc and mark | Light disc and mark | Disc letter contrast, dark; light (#0C0C0D unless it says white, #FFFFFF) |
 |---|---|---|---|
 | Teal | #2CC5C5 | #008F90 | 9.22; 4.96 |
 | Orange | #E49C59 | #C56604 | 8.56; 4.91 |
 | Blue | #79B1F9 | #4C82C6 | 8.82; 4.95 |
-| Gold | #EACB6C | open | 12.34; open |
-| Sky | #A3E0EF | open | 13.47; open |
-| Sand | #F9DEC2 | open | 15.13; open |
-| Stone, seventh and later | #828282 | open | 5.09; open |
+| Gold | #EACB6C | #A27E00 | 12.34; 5.14 |
+| Sky | #A3E0EF | #00608B | 13.47; 6.89, white |
+| Sand | #F9DEC2 | #90643C | 15.13; 5.15, white |
+| Stone, seventh and later | #828282 | #626262 | 5.09; 6.10, white |
 
 A project page's by-tool bar uses three lightness steps of the project's hue, tied to the tool (spec.md 1.4).
 
-**Choice B, decided: colours for more than three projects.** On 2026-12-25 the owner wrote: "we can have more colors overall they just can't be so overbearing". Round 8 drew three versions with pictures, and the same day the owner chose "Six colours, quiet bars, no purple": teal, orange and blue stay first, gold, sky and sand join as the fourth to sixth, a seventh or later project is stone with its first letter, with no seventh hue and no sharing, and long bars become quiet bars. The light values of gold, sky, sand and stone are open: round 8 drew them dark and earthy (a bronze, a deep sky and a brown), the owner was told this is the weak spot, a further pass on light is running, and the owner sees its pictures before anything is built. **Who gets which slot** (our call): slots 1 to 6 go to projects in a stable first-seen order within the last 30 days, so a project never changes colour while it is on screen, and a project past the sixth is stone. What a closed project and a first run with no history get is the builder's call.
+**Choice B, decided: colours for more than three projects.** On 2026-12-25 the owner wrote: "we can have more colors overall they just can't be so overbearing". Round 8 drew three versions with pictures, and the same day the owner chose "Six colours, quiet bars, no purple": teal, orange and blue stay first, gold, sky and sand join as the fourth to sixth, a seventh or later project is stone with its first letter, with no seventh hue and no sharing, and long bars become quiet bars. Round 8 drew the light values of gold, sky and sand dark and earthy (a bronze, a deep sky and a brown), so a further pass drew the light values again, and the same day the owner chose "Use the new light colours" from its pictures: a mustard gold, a clearer deep sky and a caramel in place of the brown; stone keeps round 8's grey. A pale sky or a pale sand cannot hold 3 to 1 on a light page, so those two stay deep with a white letter; the owner was told this, that the gain is modest, and that the new gold sits close to the orange. **Who gets which slot** (our call): slots 1 to 6 go to projects in a stable first-seen order within the last 30 days, so a project never changes colour while it is on screen, and a project past the sixth is stone. What a closed project and a first run with no history get is the builder's call.
 
-**Quiet bars** (values our call, from round 8). A timeline pill, a stone one too, is a band of its project's colour, in dark at 42% of its OKLCH lightness and 32% of its chroma, in light at lightness .95 and 35% of its chroma, with a 1.5 px inner ring and a 4 px cap at its start in the full colour (2.5 px on hover) and its label in ink, 500. The legend's Working swatch matches. A project page's hour bars take the band with a 2 px top cap (light adds a 1 px ring), the current hour solid; in dark its by-tool steps are L .76, .65 and .55 at 60% of the hue's chroma, and in light they stay as above. Home's Last 24 hours band is, in dark, the colour at .10 less lightness, held between .62 and .80, and half its chroma, the current hour full; in light it stays solid. Discs, dots, chips, the strip, launcher tile pictures and the by-project bar stay solid, its "N others" block in stone. In dark, labels keep 8.72 to 13.97 on the band; light's figures wait on its open values.
+**Quiet bars** (values our call, from round 8 and the further light pass). A timeline pill, a stone one too, is a band of its project's colour, in dark at 42% of its OKLCH lightness and 32% of its chroma, in light at lightness .95 and 35% of its chroma (except that in light sky's band is the fixed #C3E7FF and sand's #EDDACA wherever a band is drawn, because at .95 they sat on the blue's and the orange's bands), with a 1.5 px inner ring and a 4 px cap at its start in the full colour (2.5 px on hover) and its label in ink, 500. The legend's Working swatch matches. A project page's hour bars take the band with a 2 px top cap (light adds a 1 px ring), the current hour solid; in dark its by-tool steps are L .76, .65 and .55 at 60% of the hue's chroma, and in light they stay as above, except for gold, sky and sand, whose light steps are fixed inside what a screen can show, darkest first: gold #785C00, #8D6D00, #A27E00; sky #004261, #006591, #008AC4; sand #5A3204, #7E532A, #A3754D; stone takes the approved three's lightness steps as greys. Home's Last 24 hours band is, in dark, the colour at .10 less lightness, held between .62 and .80, and half its chroma, the current hour full; in light it stays solid. Discs, dots, chips, the strip, launcher tile pictures and the by-project bar stay solid, its "N others" block in stone. In dark, labels keep 8.72 to 13.97 on the band, and in light 12.70 to 15.02.
 
-- **Project marks**: a disc in the project's hue with one letter (#0C0C0D in dark and on the approved three in light; the light letter on the new colours and stone waits on their values), as the mockup draws. A hash alone cannot give three projects three hues, so the page keeps today's stored map (`assignedHue` in `public/colors.js`, local storage, a new key), filled by the slot rule. This Mac and All share one map; the other Mac's view and a guest's view keep their own. `PROJECT_HUES`, `overrideHue` (no caller), `projectMonogram` and `RESERVED_HUE` go.
+- **Project marks**: a disc in the project's hue with one letter (#0C0C0D in dark, and in light on teal, orange, blue and gold; white in light on sky, sand and stone), as the mockup draws. A hash alone cannot give three projects three hues, so the page keeps today's stored map (`assignedHue` in `public/colors.js`, local storage, a new key), filled by the slot rule. This Mac and All share one map; the other Mac's view and a guest's view keep their own. `PROJECT_HUES`, `overrideHue` (no caller), `projectMonogram` and `RESERVED_HUE` go.
 - **Plan progress is a status picture** in step order everywhere (Plans, Find, a plan, a session, a project, the launcher): done, partly done (today's "In progress"), needs you, to do, not needed, and missing with the red word "Missing" (spec.md 1.4 and 4.8). `planStepStates` in `public/lanes.js`, which today skips `na` and folds `missing` into to do, keeps `na` in step order as not needed (still uncounted) and `missing` as its own state; its counts and `planBarLabel` follow. A step someone else sees to (`others`, shared projects) takes the to-do mark with today's "waits on" words.
 - **Waiting count**: #0C0C0D on pink in both themes (7.96 dark, 4.78 light), never pink text. "Just landed" has a soft green count with a tick.
 - **Raised surfaces**: secondary text steps up to ink2 on hover; a destructive button's hover changes its edge, not its fill, so red text never sits on a raised grey.
@@ -212,7 +212,7 @@ The other Mac's view and a guest's view are coherent only once the Mac serving t
 
 **Files** name the main modules and tests. Every release from 2 on also edits `public/style.css` and `public/index.html`. Release 0 saves, for each surface, the test files that pin its selectors (a grep) to `design/one-at-a-time/tests-by-surface.md`, and each release works from that list.
 
-**The timeline** needs no server change. Release 5 carries it with its marks, and release 6 the Home timeline. **Choice B** is decided and does not change the list, but release 1 cannot build the light values of gold, sky, sand and stone until the owner approves them from pictures.
+**The timeline** needs no server change. Release 5 carries it with its marks, and release 6 the Home timeline. **Choice B** is decided, its light values too, and does not change the list.
 
 ### Stage 1: The new look, everywhere
 
@@ -248,9 +248,7 @@ The builder decides PR boundaries, reflow under 900 px, how release 0 sets up ea
 
 ## 9. Open points
 
-**Waiting on the owner:**
-
-- **Light values of gold, sky, sand and stone** (section 5, Look): round 8 drew them dark and earthy, and a further pass on light is running; the owner approves them from pictures before release 1 builds them.
+**Waiting on the owner:** nothing. The owner chose the light values of gold, sky, sand and stone on 2026-12-25 (section 5, Look).
 
 **Build notes**, round-7 mockup faults not to copy:
 
@@ -276,6 +274,6 @@ The builder decides PR boundaries, reflow under 900 px, how release 0 sets up ea
 - **A sentence on past claims** (a question for the owner): past pills show no sentence, because the present records keep none for a past claim. If the owner wants one, that would be a later change outside this design, with its own review; nothing here depends on it.
 - **Calm Home** (flagged): the timeline sits above Working, Quiet and Just landed, and the page may scroll; the owner has seen no picture of this.
 - **Held claims** (flagged): a claim held for subagents stays solid; the round-7 pictures have none.
-- **Close colours**: teal sits 50 degrees from done green, and orange near red. Under simulated colour blindness round 8 found dark stone 5.1 from red, and its weakest new pairs in light, whose values are open. Ticks, dots, letters and words keep them apart.
+- **Close colours**: teal sits 50 degrees from done green, and orange near red. Under simulated colour blindness dark stone is 5.1 from red. In light the new gold is 8.2 from the orange in normal vision, 0.5 for green-blind eyes (deuteranopia) and 3.9 for red-blind eyes (protanopia), which the owner was told before choosing. Also in light: in normal vision sand is 9.1 from stone; under deuteranopia sand is 5.6 from done green; under protanopia gold is 5.4 from done green and stone is 5.3 from pink. These distances are OKLab distance times 100, as release 1's proof measures them. Ticks, dots, letters and words keep them apart.
 - **Under 3:1, a known exception to section 3**: the light chosen launcher tile and row (carried by the lift and shadow), a quiet bar's band (carried by its ring and cap), and the quiet tail's hatch and the chart fills, which are decoration.
 - **The app leaves the suite's shared set** (flagged): it keeps the light ground, card, inks, onPrimary and pink accent; its dark surfaces and hairline, light inset and hairlines, light pink mark, green, red, and type and corner scales differ.

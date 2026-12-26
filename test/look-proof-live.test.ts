@@ -60,9 +60,6 @@ const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [nam
 const inStates = (states: readonly string[], ...findings: string[]): string[] => states.flatMap((state) => findings.map((f) => `${state}: ${f}`))
 
 // what every page around the cases shares, without its state
-// the whole page: at 1440x900 the sidebar is too narrow for its content
-const SIDEBAR = 'div.app-shell > aside.sidebar-shell'
-const SIDEBAR_CLIPPED = `home: clip ${SIDEBAR}`
 // the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
 // count, 3.54 to 1 dark and 4.41 to 1 light
 const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
@@ -86,16 +83,15 @@ const LIVE = 'contrast 3.74 at div.nrow-card-head > div > div.nrow-card-session 
 const HOME_HELD = heldOf(LOADED['home-today']!.steps)
 const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
 const REPLY = 'div.nrow-card-compose > div.row-answer > div.reply-row > textarea.reply-input'
-const CARD_CLOSE = 'div.nrow.nrow-row > div.nrow-card > div.nrow-card-head > button.nrow-card-close'
 const GLYPH = 'div.nrow.nrow-row > div.nrow-l1 > div.nrow-primary > button.nrow-glyph'
 const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context > div.meta'
 const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
 // the fence and tomatoes rows move up when the soil card opens, and stay there through the polls
 const MOVED = [`moved ${HOME_HELD[1]}`, `moved ${HOME_HELD[2]}`]
-// the board row's card: its reply box and its close button are clipped wherever it is open (at home only at
-// 1440x900, where that card is open by itself)
-const CARD_CLIPPED = inStates(['details', 'more'], `clip ${REPLY}`, `clip ${CARD_CLOSE}`)
-const HOME_CARD_CLIPPED = inStates(['home'], `clip ${REPLY}`, `clip ${CARD_CLOSE}`)
+// the board row's card: its reply box is clipped wherever it is open (at home only at 1440x900, where that card is
+// open by itself)
+const CARD_CLIPPED = inStates(['details', 'more'], `clip ${REPLY}`)
+const HOME_CARD_CLIPPED = inStates(['home'], `clip ${REPLY}`)
 // the card's own text: in the dark theme its board id and its Decline button; in the light theme the board id, the
 // plan line in Details, and the live session name in every state the card is open in
 const CARD_DARK = [`details: contrast 3.45 at ${BOARD_ID}`, `more: contrast 4.25 at ${DECLINE}`]
@@ -105,11 +101,11 @@ const CARD_LIGHT = [
 // by theme and size; each view starts from these
 const HOME: Record<string, string[]> = {
   'dark-1440x900': [
-    ...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_ESCALATED}`, `home: contrast 4.38 at ${GLYPH}`,
+    ...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, `home: ${RAIL_ESCALATED}`, `home: contrast 4.38 at ${GLYPH}`,
     ...CARD_DARK, ...CARD_CLIPPED, ...MOVED,
   ],
   'dark-1000x700': [...OUTCOMES_CLIPPED, ...inStates(['home'], ...TABS.dark), `home: contrast 4.38 at ${GLYPH}`, ...CARD_DARK, ...CARD_CLIPPED, ...MOVED],
-  'light-1440x900': [...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, SIDEBAR_CLIPPED, `home: ${LIVE}`, ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
+  'light-1440x900': [...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, `home: ${LIVE}`, ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
   'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`, ...inStates(['home'], ...TABS.light), ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
 }
 // the owner's views, on either Mac, add the quiet kitchen project's rail name, which a guest, given garden only, does
@@ -136,20 +132,11 @@ const PLAN_OPEN_ALL = ['step', 'answers', 'answer-hover', 'archived']
 const ROW_EXPAND = 'table.board-table.matrix > tr.board-row > td.row-action > button.row-expand'
 const ROW_EXPAND_OPEN = 'table.board-table.matrix > tr.board-row.open > td.row-action > button.row-expand'
 const PANEL_REPLY = 'div.row-panel > div.row-answer > div.reply-row > textarea.reply-input'
-const PANEL_SEND = 'div.row-panel > div.row-answer > div.reply-row > button'
 const ARCHIVED_SUMMARY = 'details.archived-fold > details.board.complete > summary.card-summary.plan-line'
-const FLOW_ROOT = 'div#missionbox > div.mission-panel > div.mission-graph > div.mission-root-column'
 const FLOW_RESULT = 'div.mission-graph > div.mission-paths > div.mission-path > div.mission-result.empty'
-const SESSIONS = 'div.app-shell > aside.sidebar-shell > button#sessionsIndicator.sessions-indicator'
-const PROJECTS_TOGGLE = 'div.app-shell > aside.sidebar-shell > div#projectDisclosure.project-disclosure.tablet-projects > button#projectDisclosureToggle.project-disclosure-toggle'
-const AGENT_SELECT = 'div.app-shell > aside.sidebar-shell > label.agent-pick > select#agentSelect'
-const KEYBOARD_HELP = 'div.workspace-shell.content > header#topbar > div#keyboardTools.keyboard-tools > button#keyboardHelp'
 // a step's note beside whose step it is, which only a guest's rows carry (a guest sees the owner named)
 const ROW_NOTE = (row: string) => `details.board > table.board-table.matrix > tr.${row} > td.row-note.has-who`
-const PLANS_EVERY = [...inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`), ...inStates(['flow'], `clip ${FLOW_ROOT}`)]
-const PLANS_WIDE = [...inStates(PLAN_FULL, `clip ${SIDEBAR}`), ...inStates(['archived'], `overlap ${KEYBOARD_HELP} and ${ROW_EXPAND}`)]
-const PLANS_NARROW = inStates(['archived'], `overlap ${SESSIONS} and ${PANEL_SEND}`, `overlap ${SESSIONS} and ${PANEL_REPLY}`,
-  `overlap ${PROJECTS_TOGGLE} and ${PANEL_REPLY}`, `overlap ${AGENT_SELECT} and ${PANEL_REPLY}`)
+const PLANS_EVERY = inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`)
 const PLANS_DARK = [
   ...inStates(PLAN_ALL, `contrast 2.14 at ${ROW_EXPAND}`, `contrast 3.33 at ${ROW_EXPAND}`),
   ...inStates(PLAN_OPEN_ALL, `contrast 3.33 at ${ROW_EXPAND_OPEN}`), ...inStates(['archived'], `contrast 4.01 at ${ARCHIVED_SUMMARY} > span.plan-count`),
@@ -162,10 +149,10 @@ const PLANS_LIGHT = [
   ...inStates(['flow'], `contrast 1.71 at ${FLOW_RESULT}`),
 ]
 const PLANS: Record<string, string[]> = {
-  'dark-1440x900': [...PLANS_EVERY, ...PLANS_WIDE, ...PLANS_DARK, ...inStates(PLAN_ALL, RAIL_ESCALATED)],
-  'dark-1000x700': [...PLANS_EVERY, ...PLANS_NARROW, ...PLANS_DARK, ...inStates(PLAN_ALL, ...TABS.dark)],
-  'light-1440x900': [...PLANS_EVERY, ...PLANS_WIDE, ...PLANS_LIGHT],
-  'light-1000x700': [...PLANS_EVERY, ...PLANS_NARROW, ...PLANS_LIGHT, ...inStates(PLAN_ALL, ...TABS.light)],
+  'dark-1440x900': [...PLANS_EVERY, ...PLANS_DARK, ...inStates(PLAN_ALL, RAIL_ESCALATED)],
+  'dark-1000x700': [...PLANS_EVERY, ...PLANS_DARK, ...inStates(PLAN_ALL, ...TABS.dark)],
+  'light-1440x900': [...PLANS_EVERY, ...PLANS_LIGHT],
+  'light-1000x700': [...PLANS_EVERY, ...PLANS_LIGHT, ...inStates(PLAN_ALL, ...TABS.light)],
 }
 // a guest's step notes, which name whose step it is, are clipped at 1000x700
 const GUEST_NOTES = [
@@ -182,9 +169,9 @@ const GUEST_PLANS: Record<string, string[]> = {
 // 1440x900 is garden
 const FIND_STATES = ['answer', 'plan', 'done']
 const FIND: Record<string, string[]> = {
-  'dark-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
+  'dark-1440x900': inStates(FIND_STATES, RAIL_QUIET.dark),
   'dark-1000x700': inStates(FIND_STATES, ...TABS.dark),
-  'light-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light),
+  'light-1440x900': inStates(FIND_STATES, RAIL_QUIET.light),
   'light-1000x700': inStates(FIND_STATES, ...TABS.light),
 }
 // look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
@@ -218,9 +205,9 @@ const AGENTS_ASKS_LIGHT = [
     `contrast 3.74 at ${MSG_SEND}`),
 ]
 const GUEST_AGENTS: Record<string, string[]> = {
-  'dark-1440x900': inStates(AGENT_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
+  'dark-1440x900': inStates(AGENT_STATES, RAIL_QUIET.dark),
   'dark-1000x700': inStates(AGENT_STATES, TAB_NAME),
-  'light-1440x900': [...inStates(AGENT_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light), ...AGENTS_GREEN],
+  'light-1440x900': [...inStates(AGENT_STATES, RAIL_QUIET.light), ...AGENTS_GREEN],
   'light-1000x700': AGENTS_GREEN,
 }
 // the owner's views add the answered asks
@@ -232,24 +219,24 @@ const AGENTS: Record<string, string[]> = {
 }
 
 // Home with nothing open, measured over the whole page (home): the outcomes card and its list are clipped, at
-// 1440x900 the sidebar too and the quiet project names in the rail fail contrast in one line, the ribbon's outcome key
-// fails in the light theme, and a tab's name in the dark theme at 1000x700. look-calm finds this in every view, and so
+// 1440x900 the quiet project names in the rail fail contrast in one line, the ribbon's outcome key fails in the light
+// theme, and a tab's name in the dark theme at 1000x700. look-calm finds this in every view, and so
 // does a guest's look-cards
 const QUIET_HOME: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_QUIET.dark}`],
+  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET.dark}`],
   'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: ${RAIL_QUIET.light}`, `home: ${RIBBON_KEY}`],
+  'light-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET.light}`, `home: ${RIBBON_KEY}`],
   'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`],
 }
 
 // look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which fail only the
-// sidebar and the rail at 1440x900 and a tab's name in the dark theme at 1000x700; a guest has no cards tab and
+// rail at 1440x900 and a tab's name in the dark theme at 1000x700; a guest has no cards tab and
 // measures Home (QUIET_HOME)
 const CARDS_STATES = ['cards', 'agent']
 const CARDS: Record<string, string[]> = {
-  'dark-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.dark),
+  'dark-1440x900': inStates(CARDS_STATES, RAIL_QUIET.dark),
   'dark-1000x700': inStates(CARDS_STATES, TAB_NAME),
-  'light-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, RAIL_QUIET.light),
+  'light-1440x900': inStates(CARDS_STATES, RAIL_QUIET.light),
   'light-1000x700': [],
 }
 
@@ -273,12 +260,11 @@ const SHEETS: Record<string, string[]> = {
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
 const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
-const ASK_CLOSE = 'div.nrow.nrow-item > div.nrow-card > div.nrow-card-head > button.nrow-card-close'
 const CLOSED_ROW = 'details.closed-fold > div.rail-row'
 const CLOSED_MUTED = 'nav#rail > details.closed-fold > summary > span.closed-muted'
 const STAR = 'div.nrow-l1 > div.nrow-meta > span.nrow-star > button.star-btn'
 const FILTERS = 'div.tab-header > div#queueTools.queue-tools > div.queue-filter-group > button.header-toggle'
-const HOME_WIDE = (state: string) => [SIDEBAR, OUTCOMES, OUTCOME_LIST, ASK_REPLY, ASK_CLOSE].map((path) => `${state}: clip ${path}`)
+const HOME_WIDE = (state: string) => [OUTCOMES, OUTCOME_LIST, ASK_REPLY].map((path) => `${state}: clip ${path}`)
 // the Review queue, the same in every view
 const REVIEW: Record<'dark' | 'light', string[]> = {
   dark: [`review: clip ${DECK_REPLY}`, `review: contrast 1.3 at ${DECK_PREV}`],
@@ -316,12 +302,12 @@ const GUEST_DIALOGS: Record<string, string[]> = {
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
 // (QUIET_HOME): the quiet project names in the rail are garden and kitchen for the owner, garden for a guest.
-// look-empty: Home on an empty store (home), the same in every view: the outcomes card, at 1440x900 the sidebar, and a
-// tab's name in the dark theme at 1000x700; with no project the rail holds no name, and with no outcome no ribbon key
+// look-empty: Home on an empty store (home), the same in every view: the outcomes card, and a tab's name in the dark
+// theme at 1000x700; with no project the rail holds no name, and with no outcome no ribbon key
 const EMPTY: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
+  'dark-1440x900': OUTCOMES_CLIPPED,
   'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
+  'light-1440x900': OUTCOMES_CLIPPED,
   'light-1000x700': OUTCOMES_CLIPPED,
 }
 // look-offline: the offline page (offline) finds nothing

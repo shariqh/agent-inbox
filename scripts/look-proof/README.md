@@ -199,6 +199,15 @@ combination of the case, in every view, the number of different findings in each
 test checks that number. A finding is one line per path and ratio in a state, so elements that
 share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
 
+Three shapes are not findings: a positioned handle or a drawn line that reaches past its box cuts
+nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
+is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in
+look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll
+size without painting anything past its edge (the close button of an open card: its line is 32 px
+in a 30 px box, its glyph's rect passes the edge by 1 px, and its ink ends 9 px inside). A person
+looks at the first two (items 14 and 15 of "What only a person can check"), and at tight labels
+with item 16.
+
 ### home-today
 
 The findings below hold in all three views, except the rail's `kitchen`, which a guest's rail does
@@ -224,15 +233,13 @@ and More closed again before the hover.
   and 2.28 to 1 light, in this-mac and other-mac (a guest, given garden only, has no kitchen in the
   rail); in the dark theme, in every view, the count of a project with an escalated ask (`4`), 4 to 1.
 - **Clipping**: in `home`, the outcomes card on the dashboard and its list, in every combination.
-  The sidebar (`aside.sidebar-shell`), 225 px of content across in 219 px, at 1440x900 in both
-  themes.
   The board row's card, wherever it is open: its reply box (`textarea.reply-input`), 36 px of content
-  in 34 px, and its close button (`button.nrow-card-close`), 32 px in 30 px, in `details` and `more`
-  at both sizes, and in `home` at 1440x900, where that card is open by itself.
+  in 34 px, in `details` and `more` at both sizes, and in `home` at 1440x900, where that card is open
+  by itself.
 - **Holding still**: the fence and tomatoes asks move up 0.9 px when the soil ask opens, and stay
   there through the three polls, in every combination (between the `home` and `open` pictures).
 
-Lines in `TODAY`: 184.
+Lines in `TODAY`: 148.
 
 ### look-plans
 
@@ -261,17 +268,12 @@ the guest view the owner's approval step, `Approve the budget`, is someone else'
 - **Contrast, the rail** at 1440x900, dark, in every state but `flow`: the count of a project with an
   escalated ask, 4 to 1.
 - **Clipping**: the open panel's reply box (`textarea.reply-input`) in `step`, `answers` and
-  `archived`. Plan flow's root column (`div.mission-root-column`) in `flow`. The sidebar at
-  1440x900, as on Home, in every state but `answer-hover` and `flow`. In the guest view at 1000x700,
-  each step's note, which names whose step it is (`td.row-note.has-who`), in every state but
-  `answer-hover` and `flow`.
-- **Overlap at 1440x900**: the `Keyboard` button over a step's open button in `archived`.
-- **Overlap at 1000x700**: in `archived`, the sidebar's sessions button, project disclosure and
-  agent picker over the open panel's reply box and the button beside it.
+  `archived`. In the guest view at 1000x700, each step's note, which names whose step it is
+  (`td.row-note.has-who`), in every state but `answer-hover` and `flow`.
 
 Measured alone, Plan flow overlaps nothing.
 
-Lines in `TODAY`: 390.
+Lines in `TODAY`: 324.
 
 ### look-find
 
@@ -281,12 +283,11 @@ Find with an answered ask, a done note and a plan in garden, searched three time
 three views. Find's page title is text for screen readers only (`h1#pageTitle.visually-hidden`),
 which paints nothing and is not measured.
 
-- **Clipping**: the sidebar at 1440x900, as on Home.
 - **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 2.86 to 1 dark and 2.28
   to 1 light. In the tab strip at 1000x700, a tab's count, 3.54 to 1 dark and 4.41 to 1 light, and
   in the dark theme a tab's name, 4.25 to 1.
 
-Lines in `TODAY`: 63.
+Lines in `TODAY`: 45.
 
 ### look-agents
 
@@ -312,16 +313,15 @@ Both states are measured over the whole page.
   each outcome's arrow in Just landed (`button.dashboard-outcome::after`), 3.26 to 1, the ribbon's
   outcome key, 3.26 to 1, and its outcome marks, 3.35 to 1. In `session`, the panel's `Working`
   state, 3.13 to 1.
-- **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet project names in
-  the rail fail contrast, 2.86 to 1 dark and 2.28 to 1 light. In each state that one line stands for
-  every quiet project name in the rail, not only `garden`: the names share its path and ratio (a
-  run listed all seven of the owner's projects at both ratios), and a guest's rail holds `garden`
-  alone.
+- **At 1440x900, in every view**: the quiet project names in the rail fail contrast, 2.86 to 1 dark
+  and 2.28 to 1 light. In each state that one line stands for every quiet project name in the rail,
+  not only `garden`: the names share its path and ratio (a run listed all seven of the owner's
+  projects at both ratios), and a guest's rail holds `garden` alone.
 - **At 1000x700, dark, in every view**: a tab's name in the tab strip, 4.25 to 1, in both states.
 
 With an outcome listed, Just landed is not clipped as it is on Home.
 
-Lines in `TODAY`: 164.
+Lines in `TODAY`: 152.
 
 ### look-cards
 
@@ -337,14 +337,14 @@ page, show only when the desktop app's mesh bridge (`window.agentInboxMesh`) ans
 can set an agent up. A browser has no such bridge, so the button has no box to press. A person
 checks the set-up pages by hand.
 
-- **Owner's views**: in `cards` and `agent`, at 1440x900, the sidebar is clipped, as on Home, and the
-  quiet `garden` name in the rail fails contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in
-  the dark theme, a tab's name in the tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
+- **Owner's views**: in `cards` and `agent`, at 1440x900, the quiet `garden` name in the rail fails
+  contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in the dark theme, a tab's name in the
+  tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
 - **Guest**: in `home`, what look-calm finds: the empty outcomes card and its list are clipped at
-  both sizes; at 1440x900 the sidebar and the rail's `garden` too, as above; the ribbon's outcome key
+  both sizes; at 1440x900 the rail's `garden` fails contrast too, as above; the ribbon's outcome key
   in the light theme at both sizes, 3.26 to 1; and a tab's name, dark at 1000x700, 4.25 to 1.
 
-Lines in `TODAY`: 35.
+Lines in `TODAY`: 25.
 
 ### look-sheets
 
@@ -395,15 +395,15 @@ given garden only, has no archived project: the case counts neither the fold nor
   ask's star (3.55 to 1) and the `live` session name on the open card of the ask in front (3.74 to
   1).
 - **Clipping**: the deck's reply box in `review`, in every combination. At 1440x900, in
-  `archived` and in the guest's `home`, the sidebar, the outcomes card and its list, and the reply
-  box and close button of the ask in front, whose card is open by itself at that size, as on Home.
+  `archived` and in the guest's `home`, the outcomes card and its list, and the reply box of the ask
+  in front, whose card is open by itself at that size, as on Home.
 - **Guest**: the outcomes card and its list are clipped at 1000x700 too. In the light theme, at both
   sizes, an ask's star (3.55 to 1) and the queue tools' filter buttons, left open since the Review
   queue (3.21 to 1), fail contrast, at 1440x900 the open card's `live` session name (3.74 to 1) and
   at 1000x700 the ribbon's outcome key (3.26 to 1). In the dark theme at 1000x700, a tab's name in
   the tab strip, 4.25 to 1.
 
-Lines in `TODAY`: 87.
+Lines in `TODAY`: 75.
 
 ### look-calm
 
@@ -412,14 +412,14 @@ takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you"
 in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same.
 
 - **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
-  combination, as on Home; at 1440x900 the sidebar too.
+  combination, as on Home.
 - **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 2.86 to 1 dark and 2.28
   to 1 light. One line stands for `garden` and `kitchen` in the owner's views, and for `garden`
   alone in a guest's, given garden only.
 - **Contrast, elsewhere**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1, and
   a tab's name in the tab strip, dark at 1000x700, 4.25 to 1.
 
-Lines in `TODAY`: 45.
+Lines in `TODAY`: 39.
 
 ### look-empty
 
@@ -427,12 +427,11 @@ Home on an empty store: no session, no ask and no plan, so the Mac's folder hold
 The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
 (`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
 
-- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home;
-  at 1440x900 the sidebar too.
+- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home.
 - **Contrast**: a tab's name in the tab strip, dark at 1000x700, 4.25 to 1. With no project the rail
   holds no name, and with no outcome the ribbon has no key.
 
-Lines in `TODAY`: 33.
+Lines in `TODAY`: 27.
 
 ### look-offline
 

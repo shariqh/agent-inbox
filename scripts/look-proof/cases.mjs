@@ -77,7 +77,7 @@ function seedProblems(op, state) {
 /**
  * The problems with one step and, for a still step, the steps in during; `at` is the position prefix. `outer` is
  * the views the enclosing still step runs in (the case's views at the top level); `state.checked` holds each
- * earlier see or press with the views it runs in, so a gone cannot pass on a selector that never matched.
+ * earlier see, press or hover with the views it runs in, so a gone cannot pass on a selector that never matched.
  */
 function stepProblems(step, at, caseViews, state, outer = caseViews) {
   if (!isObject(step)) return [`${at}: a step must be an object`]
@@ -101,7 +101,7 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       needSelector()
       if (!isText(step.selector)) break
       const unchecked = runsIn.filter((v) => !state.checked.some((c) => c.selector === step.selector && c.views.includes(v)))
-      if (unchecked.length > 0) bad(`gone needs an earlier see or press of ${step.selector} in view ${unchecked.join(', ')}`)
+      if (unchecked.length > 0) bad(`gone needs an earlier see, press or hover of ${step.selector} in view ${unchecked.join(', ')}`)
       break
     }
     case 'key':

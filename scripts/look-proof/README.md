@@ -253,7 +253,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
   check that could measure no text (or no declared mark), a colours check that could read no colour
   (none found, or every one it found unmeasured), or an overlap check with no control.
-  A `gone` step needs an earlier `see` or `press` of the same selector, in each view it runs in,
+  A `gone` step needs an earlier `see`, `press` or `hover` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
   only in those views: `home-today` checks `html[data-guest]` in guest only and the sidebar's

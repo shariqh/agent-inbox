@@ -132,22 +132,22 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['seed 3: reply needs a flag with ref "nope" before it', 'step 3: unknown ref {ghost}'])
   })
 
-  it('refuses a gone whose selector no earlier see or press checked, naming the step', () => {
+  it('refuses a gone whose selector no earlier see, press or hover checked, naming the step', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
   it('refuses a gone whose see comes after it', () => {
     const c = base()
     c.steps.push({ do: 'gone', selector: '.answered' }, { do: 'see', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 4: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
   it('does not take a count, or a see of another selector, for the earlier step', () => {
     const c = base()
     c.steps.push({ do: 'count', selector: '.answered', equals: 1 }, { do: 'see', selector: '.answered ' }, { do: 'gone', selector: '.answered' })
-    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see or press of .answered in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 6: gone needs an earlier see, press or hover of .answered in view this-mac, other-mac, guest'])
   })
 
   it('accepts a gone after a press or a see of the same selector, inside a still step too', () => {
@@ -182,7 +182,7 @@ describe('validateCase', () => {
   it('names the during step of a gone whose selector nothing checked', () => {
     const c = base()
     c.steps.push({ do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'gone', selector: '.pill' }] })
-    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see or press of .pill in view this-mac, other-mac, guest'])
+    expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see, press or hover of .pill in view this-mac, other-mac, guest'])
   })
 
   it('accepts colours and an allow table', () => {

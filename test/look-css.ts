@@ -1,6 +1,6 @@
 // Reads the look tokens the way the stylesheet declares them, for the token check and the
 // contrast checks: the light block (`:root`) and the dark block (`:root[data-theme="dark"]`),
-// with aliases such as `--app-link: var(--app-accent)` followed to the value they stand for.
+// with aliases such as `--app-link: var(--app-text)` followed to the value they stand for.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 

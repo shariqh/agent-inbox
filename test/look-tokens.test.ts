@@ -2,6 +2,7 @@
 // (plus the two files that cannot read it) must carry exactly those values. Change a value in one place and
 // this fails until the other agrees. test/look-stray.test.ts is the other half: no colour outside the tokens.
 import { describe, expect, it } from 'vitest'
+import { FAMILIES } from '../scripts/look-proof/measure.mjs'
 import {
   DARK_SELECTOR, LIGHT_SELECTOR, declarations, lookBlocks, normalise, readLookFile, readRepo, resolveVar,
   stripComments, type LookFile,
@@ -36,7 +37,7 @@ const ROLE_VALUES: Record<string, { light: string; dark: string; vars: string[] 
   line2: { light: '#E8E8E8', dark: '#383838', vars: ['app-line2'] },
   edge: { light: '#858585', dark: '#77777A', vars: ['app-edge'] },
   fieldEdge: { light: '#8A8A8A', dark: '#666669', vars: ['app-field-edge'] },
-  ink: { light: '#1B1B1B', dark: '#F1F1F1', vars: ['app-text'] },
+  ink: { light: '#1B1B1B', dark: '#F1F1F1', vars: ['app-text', 'app-focus', 'app-link'] },
   ink2: { light: '#525252', dark: '#B4B4B4', vars: ['app-muted'] },
   ink3: { light: '#676767', dark: '#989898', vars: ['app-text-soft'] },
   figureUnit: { light: '#707070', dark: '#8A8A8A', vars: ['app-figure-unit'] },
@@ -68,6 +69,34 @@ const ROLE_VALUES: Record<string, { light: string; dark: string; vars: string[] 
   quietHover: { light: '#D6D6D6', dark: '#303030', vars: ['app-quiet-hover'] },
   scrim: { light: 'rgba(0,0,0,.14)', dark: 'rgba(0,0,0,.55)', vars: ['app-scrim'] },
   shade: { light: 'rgba(0,0,0,.14)', dark: 'rgba(0,0,0,.55)', vars: ['app-shade'] },
+  accentMark: { light: '#D0507F', dark: '#EB84BB', vars: ['app-accent-mark'] },
+  accent: { light: '#A63864', dark: '#EB84BB', vars: ['app-accent', 'app-attention'] },
+  accentSoft: { light: '#FCDFE9', dark: '#4F253C', vars: ['app-accent-soft'] },
+  green: { light: '#4D9351', dark: '#7BC27E', vars: ['app-success'] },
+  greenSoft: { light: '#DBF3DB', dark: '#1B381C', vars: ['app-success-soft'] },
+  red: { light: '#A91610', dark: '#F55F5E', vars: ['app-danger'] },
+  onMark: { light: '#0C0C0D', dark: '#0C0C0D', vars: ['app-on-mark'] },
+  slot1: { light: '#008F90', dark: '#2CC5C5', vars: ['app-p1'] },
+  slot2: { light: '#C56604', dark: '#E49C59', vars: ['app-p2'] },
+  slot3: { light: '#4C82C6', dark: '#79B1F9', vars: ['app-p3'] },
+  slot4: { light: '#A27E00', dark: '#EACB6C', vars: ['app-p4'] },
+  slot5: { light: '#00608B', dark: '#A3E0EF', vars: ['app-p5'] },
+  slot6: { light: '#90643C', dark: '#F9DEC2', vars: ['app-p6'] },
+  slotStone: { light: '#626262', dark: '#828282', vars: ['app-p-stone'] },
+  slot1Letter: { light: '#0C0C0D', dark: '#0C0C0D', vars: ['app-p1-letter'] },
+  slot2Letter: { light: '#0C0C0D', dark: '#0C0C0D', vars: ['app-p2-letter'] },
+  slot3Letter: { light: '#0C0C0D', dark: '#0C0C0D', vars: ['app-p3-letter'] },
+  slot4Letter: { light: '#0C0C0D', dark: '#0C0C0D', vars: ['app-p4-letter'] },
+  slot5Letter: { light: '#FFFFFF', dark: '#0C0C0D', vars: ['app-p5-letter'] },
+  slot6Letter: { light: '#FFFFFF', dark: '#0C0C0D', vars: ['app-p6-letter'] },
+  slotStoneLetter: { light: '#FFFFFF', dark: '#0C0C0D', vars: ['app-p-stone-letter'] },
+  slot1Band: { light: '#D4F6F6', dark: '#173837', vars: ['app-p1-band'] },
+  slot2Band: { light: '#FFE6CE', dark: '#402D1D', vars: ['app-p2-band'] },
+  slot3Band: { light: '#DCF1FF', dark: '#243345', vars: ['app-p3-band'] },
+  slot4Band: { light: '#FAEECE', dark: '#443C24', vars: ['app-p4-band'] },
+  slot5Band: { light: '#C3E7FF', dark: '#324245', vars: ['app-p5-band'] },
+  slot6Band: { light: '#EDDACA', dark: '#49423B', vars: ['app-p6-band'] },
+  slotStoneBand: { light: '#EEEEEE', dark: '#232323', vars: ['app-p-stone-band'] },
 }
 
 /** Every name on its way out (`tokens.<key>`, later `<section>.<key>`), with the branch that deletes it. */
@@ -126,6 +155,52 @@ describe('design/look-tokens.json matches public/style.css', () => {
   it('pins every colour role to the design’s values', () => {
     for (const [key, want] of Object.entries(ROLE_VALUES)) {
       expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark, vars: look.tokens[key]?.vars }, key).toEqual(want)
+    }
+  })
+
+  it('pins the owner’s light slot colours, letters and bands', () => {
+    expect(look.tokens.slot4!.light).toBe('#A27E00')
+    expect(look.tokens.slot5!.light).toBe('#00608B')
+    expect(look.tokens.slot6!.light).toBe('#90643C')
+    expect(look.tokens.slotStone!.light).toBe('#626262')
+    for (const key of ['slot1Letter', 'slot2Letter', 'slot3Letter', 'slot4Letter']) {
+      expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark }, key).toEqual({ light: '#0C0C0D', dark: '#0C0C0D' })
+    }
+    for (const key of ['slot5Letter', 'slot6Letter', 'slotStoneLetter']) {
+      expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark }, key).toEqual({ light: '#FFFFFF', dark: '#0C0C0D' })
+    }
+    expect(look.tokens.slot4Band!.light).toBe('#FAEECE')
+    expect(look.tokens.slot5Band!.light).toBe('#C3E7FF')
+    expect(look.tokens.slot6Band!.light).toBe('#EDDACA')
+    expect(look.tokens.slotStoneBand!.light).toBe('#EEEEEE')
+
+    expect(blocks.light['--app-p4']).toBe('#a27e00')
+    expect(blocks.light['--app-p5']).toBe('#00608b')
+    expect(blocks.light['--app-p6']).toBe('#90643c')
+    expect(blocks.light['--app-p-stone']).toBe('#626262')
+    for (const name of ['--app-p1-letter', '--app-p2-letter', '--app-p3-letter', '--app-p4-letter']) {
+      expect(blocks.light[name], name).toBe('#0c0c0d')
+      expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()
+    }
+    for (const name of ['--app-p5-letter', '--app-p6-letter', '--app-p-stone-letter']) {
+      expect(blocks.light[name], name).toBe('#ffffff')
+      expect(blocks.dark[name], `${name} in the dark block`).toBe('#0c0c0d')
+    }
+    expect(blocks.light['--app-p4-band']).toBe('#faeece')
+    expect(blocks.light['--app-p5-band']).toBe('#c3e7ff')
+    expect(blocks.light['--app-p6-band']).toBe('#eddaca')
+    expect(blocks.light['--app-p-stone-band']).toBe('#eeeeee')
+  })
+
+  it('names every key the proof tool’s colour families read', () => {
+    for (const key of Object.values(FAMILIES).flat()) expect(look.tokens[key], key).toBeDefined()
+  })
+
+  it('agrees with the proof tool’s fixture on every family colour', () => {
+    const fixture = JSON.parse(readRepo('test/fixtures/look-proof-tokens.json')) as LookFile
+    expect(Object.keys(fixture.tokens)).toEqual(expect.arrayContaining(Object.values(FAMILIES).flat()))
+    for (const [key, want] of Object.entries(fixture.tokens)) {
+      expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark }, key).toEqual({ light: want.light, dark: want.dark })
     }
   })
 

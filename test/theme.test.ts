@@ -54,6 +54,8 @@ const PALETTE: { light: Record<string, string>; dark: Record<string, string> } =
     'app-edge': '#858585', 'app-field-edge': '#8a8a8a',
     'app-text': '#1b1b1b', 'app-muted': '#525252', 'app-text-soft': '#676767', 'app-figure-unit': '#707070',
     'app-primary': '#1b1b1b', 'app-on-primary': '#ffffff',
+    'app-accent-mark': '#d0507f', 'app-accent': '#a63864', 'app-accent-soft': '#fcdfe9',
+    'app-success': '#4d9351', 'app-success-soft': '#dbf3db', 'app-danger': '#a91610', 'app-on-mark': '#0c0c0d',
   },
   dark: {
     'app-bg': '#0a0a0a', 'app-surface': '#1a1a1a', 'app-inset': '#2a2a2a', 'app-field': '#0e0e0f',
@@ -61,6 +63,8 @@ const PALETTE: { light: Record<string, string>; dark: Record<string, string> } =
     'app-edge': '#77777a', 'app-field-edge': '#666669',
     'app-text': '#f1f1f1', 'app-muted': '#b4b4b4', 'app-text-soft': '#989898', 'app-figure-unit': '#8a8a8a',
     'app-primary': '#f1f1f1', 'app-on-primary': '#181818',
+    'app-accent-mark': '#eb84bb', 'app-accent': '#eb84bb', 'app-accent-soft': '#4f253c',
+    'app-success': '#7bc27e', 'app-success-soft': '#1b381c', 'app-danger': '#f55f5e', 'app-on-mark': '#0c0c0d',
   },
 }
 
@@ -179,10 +183,42 @@ describe('early theme bootstrap and palette', () => {
 
     expect(Object.fromEntries(Object.keys(PALETTE.light).map((name) => [name, value('light', name)]))).toEqual(PALETTE.light)
     expect(Object.fromEntries(Object.keys(PALETTE.dark).map((name) => [name, value('dark', name)]))).toEqual(PALETTE.dark)
-    // one accent: links, focus and "waits on you" are the accent, not a second pink
+    // one accent: only "waits on you" keeps the pink; links and focus are ink
     for (const appearance of ['light', 'dark'] as const) {
-      for (const name of ['app-attention', 'app-link', 'app-focus', 'app-action-secondary']) {
-        expect(value(appearance, name), `${appearance} ${name}`).toBe(value(appearance, 'app-accent'))
+      for (const name of ['app-link', 'app-focus']) {
+        expect(value(appearance, name), `${appearance} ${name}`).toBe(value(appearance, 'app-text'))
+      }
+      expect(value(appearance, 'app-attention'), `${appearance} app-attention`).toBe(value(appearance, 'app-accent'))
+    }
+    expect(value('light', 'app-accent-mark'), 'light accent mark').not.toBe(value('light', 'app-accent'))
+  })
+
+  it('keeps marks at 3 to 1 on card and page, and letters at 4.5 to 1', () => {
+    const blocks = lookBlocks(css)
+    const slots = ['app-p1', 'app-p2', 'app-p3', 'app-p4', 'app-p5', 'app-p6', 'app-p-stone']
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      for (const ground of ['app-surface', 'app-bg']) {
+        for (const mark of ['app-success', 'app-accent-mark', ...slots]) {
+          expect(contrast(token(mark), token(ground)), `${appearance} ${mark} on ${ground}`).toBeGreaterThanOrEqual(3)
+        }
+      }
+      expect(contrast(token('app-on-mark'), token('app-accent-mark')), `${appearance} on-mark over accent mark`).toBeGreaterThanOrEqual(4.5)
+      for (const slot of slots) {
+        expect(contrast(token(`${slot}-letter`), token(slot)), `${appearance} ${slot}-letter on ${slot}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('keeps words at 4.5 to 1 on the soft pills, and red words on card and inset', () => {
+    const blocks = lookBlocks(css)
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      for (const [ink, ground] of [
+        ['app-text', 'app-accent-soft'], ['app-text', 'app-success-soft'],
+        ['app-danger', 'app-surface'], ['app-danger', 'app-inset'],
+      ] as const) {
+        expect(contrast(token(ink), token(ground)), `${appearance} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })
@@ -256,7 +292,6 @@ describe('early theme bootstrap and palette', () => {
     expect(rules).toContain('var(--app-soft)')
     expect(rules).toContain('var(--app-surface)')
     expect(rules).toContain('var(--app-text)')
-    expect(rules).toContain('var(--app-success)')
     expect(rules).toContain('var(--app-code-border)')
     expect(rules).toContain('var(--app-danger)')
     expect(rules).toContain('var(--app-focus)')

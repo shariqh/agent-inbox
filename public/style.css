@@ -598,7 +598,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .runtimes-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 7%, transparent); }
 .runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
-#setup { padding: var(--sp-4); border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
+#setup { padding: var(--sp-4); border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating-search { opacity: .32; }
 .meta { font-size: var(--fs-meta); opacity: .55; }
 .title { font-weight: 600; margin: var(--sp-1) 0; }

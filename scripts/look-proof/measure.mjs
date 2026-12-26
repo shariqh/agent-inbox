@@ -1140,8 +1140,8 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
  * The controls under `scope` that are rendered, shown and inside the viewport, with their boxes (viewport
  * pixels), `within` (the indices of the other controls that contain each one) and `excepted`.
  * `covered`: the parts of its box that a sticky or fixed bar draws over once something under it scrolled (by
- * `elementFromPoint` at each part's centre); a bar is not a control, holds no part of it, and paints; none where the
- * page has no `elementFromPoint`.
+ * `elementFromPoint` at each part's centre); a bar is not a control, holds no part of it, and paints by its own layers:
+ * what a control inside it paints does not count; none where the page has no `elementFromPoint`.
  */
 export function collectControls(win, scope, exceptions) {
   const doc = win.document
@@ -1177,13 +1177,16 @@ export function collectControls(win, scope, exceptions) {
     for (let e = el.parentElement; e; e = e.parentElement) if ((e.scrollTop > 0 || e.scrollLeft > 0) && (!sticky || e.contains(bar))) return true
     return false
   }
-  // from what was hit up to the bar, nothing is invisible and something paints a background
+  // from what was hit up to the bar, nothing is invisible and something paints a background. A bar paints by its own
+  // layers; what a control inside it paints does not count (a floating button in a wrapper that paints nothing does
+  // not make the wrapper a bar), while a bar that sits inside a link or a [role=button] keeps its own paint
   const paints = (hit, bar) => {
     let painted = false
     for (let e = hit; e; e = e.parentElement) {
       const cs = win.getComputedStyle(e)
       if (Number(cs.opacity) === 0) return false
-      if (!CLEAR.test(cs.backgroundColor) || cs.backgroundImage !== 'none') painted = true
+      const c = e.closest(controls)
+      if ((!c || !bar.contains(c)) && (!CLEAR.test(cs.backgroundColor) || cs.backgroundImage !== 'none')) painted = true
       if (e === bar) return painted
     }
     return false

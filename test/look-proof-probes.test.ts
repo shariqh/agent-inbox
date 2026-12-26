@@ -774,6 +774,14 @@ describe('collectClips: how far content passes the edge', () => {
     define('hid', { scrollWidth: 50 })
     expect(by('hid').spillByX).toBeNull()
   })
+  it('names a dot with no text when its box passes the edge farther than any text, and null on the axis that is cut', () => {
+    // y is cut and x is not; on y the dot would also pass farther than the text
+    document.getElementById('box')!.style.overflowY = 'clip'
+    boxRects = { ...boxRects, dot: at(108, 30, 96, 4) }
+    textRects = { box: at(102, 24) }
+    expect(by('box')).toEqual({ spillByX: 'main > div#box > span#dot', spillByY: null })
+    expect(spill('box')).toEqual({ spillX: 8, spillY: null })
+  })
 
   it('measures no spill for a box that is itself a form control or an image, or on an axis that is cut', () => {
     define('hid', { scrollWidth: 50 })
@@ -832,6 +840,8 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
     bar: place(0, 0, 400, 60), key: place(300, 10, 100, 40), open: place(310, 20, 60, 30), away: place(290, 0, 120, 60),
     side: place(0, 90, 100, 60), menu: place(0, 140, 40, 10), free: place(10, 100, 60, 30), low: place(500, 300, 60, 30),
     glass: place(480, 290, 100, 60), veil: place(480, 290, 100, 60), fab: place(520, 310, 20, 20),
+    dock: place(600, 400, 40, 40), pin: place(600, 400, 40, 40), pinmark: place(610, 410, 20, 20), under: place(605, 405, 30, 30),
+    tray: place(700, 400, 60, 40), tool: place(700, 400, 60, 40), beneath: place(705, 405, 30, 30),
   }
   const page = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null }
   const scroll = (el: Element, top: number) => Object.defineProperty(el, 'scrollTop', { value: top, configurable: true })
@@ -846,11 +856,13 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
 
   beforeEach(() => {
     document.body.innerHTML = `<header id="bar" style="position: sticky; background-color: rgb(255, 255, 255)"><button id="key">Keyboard</button></header>
-<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button></main>
+<main><button id="open">Open</button><button id="free">Free</button><button id="low">Low</button><button id="under">Under</button><button id="beneath">Beneath</button></main>
 <nav id="away" style="position: fixed; display: none"><button>Menu</button></nav>
 <nav id="side" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="menu">Menu</button></nav>
 <div id="glass" style="position: fixed"></div><div id="veil" style="position: fixed; background-color: rgb(0, 0, 0); opacity: 0"></div>
-<button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>`
+<button id="fab" style="position: fixed; background-color: rgb(0, 0, 0)">+</button>
+<div id="dock" style="position: fixed"><button id="pin" style="background-color: rgb(0, 0, 0)"><span id="pinmark" style="background-color: rgb(255, 0, 0)">+</span></button></div>
+<div id="tray" style="position: fixed; background-color: rgb(255, 255, 255)"><button id="tool" style="background-color: rgb(0, 0, 0)">Tool</button></div>`
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       return (PLACES[this.id] ?? NOTHING) as unknown as DOMRect
     })
@@ -902,6 +914,17 @@ describe('collectControls: what a sticky or fixed bar covers', () => {
       onTop(id)
       expect(coveredOf('low')).toEqual([])
     }
+  })
+
+  it('takes no bar through the paint of a control inside it, nor of what the control holds', () => {
+    for (const id of ['pin', 'pinmark']) {
+      onTop(id)
+      expect(coveredOf('under')).toEqual([])
+    }
+  })
+  it('still takes a bar that paints itself when a control inside it is on top', () => {
+    onTop('tool')
+    expect(coveredOf('beneath')).toEqual([{ x: 705, y: 405, width: 30, height: 30 }])
   })
 
   it('takes no bar on a page nothing scrolled, and a sticky bar only when what scrolled holds it', () => {

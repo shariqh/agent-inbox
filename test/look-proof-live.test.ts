@@ -738,6 +738,21 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
       'button#soil and button#count'])
   }, 60_000)
 
+  it('reports a control scrolled under a floating button whose wrapper paints nothing, and not one under a bar that paints itself', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;height:3000px">
+<div style="height:400px"></div>
+<div style="position:relative;height:60px"><button id="under" style="position:absolute;left:100px;top:0;width:80px;height:30px">Beds</button>
+<button id="beneath" style="position:absolute;left:300px;top:0;width:80px;height:30px">Rows</button></div>
+<div id="dock" style="position:fixed;left:100px;top:40px;width:80px;height:30px;z-index:10"><button id="add" style="width:80px;height:30px;border:0;background:#000;color:#fff">+</button></div>
+<header id="tray" style="position:fixed;left:300px;top:40px;width:80px;height:30px;z-index:10;background:#fff"><button id="tool" style="width:80px;height:30px">Tool</button></header></body>`)
+    const named = (pairs: Array<{ a: string; b: string }>) => pairs.map((p) => [p.a, p.b].map((s) => s.split(' > ').pop()).join(' and ')).sort()
+    // scrolled so Beds lies under the + button and Rows under Tool
+    await page.evaluate((win) => win.scrollTo(0, 360))
+    const controls = await page.evaluate(collectControls, 'body', [])
+    expect(named(overlappingPairs(controls.map((c) => ({ ...c, covered: [] }))))).toEqual(['button#beneath and button#tool', 'button#under and button#add'])
+    expect(named(overlappingPairs(controls))).toEqual(['button#under and button#add'])
+  }, 60_000)
+
   it('skips text the app hides for screen readers only, and still reports a clipped neighbour', async () => {
     // the app's own .visually-hidden rule, as public/style.css writes it
     const rule = /\.visually-hidden \{[^}]*\}/.exec(readFileSync(join(REPO, 'public', 'style.css'), 'utf8'))?.[0]

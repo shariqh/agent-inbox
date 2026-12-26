@@ -435,7 +435,7 @@ describe('README', () => {
 
 ---
 
-### Task 4: the proof run, and TODAY without the four false kinds
+### Task 4: the proof run, and TODAY without the five false kinds
 
 **Files:**
 - Modify: `test/look-proof-live.test.ts` (`TODAY` and its constants, lines 59-341)
@@ -443,29 +443,114 @@ describe('README', () => {
 - Test: `npm run test:look-proof -- --reporter=default`
 
 **Interfaces:**
-- Consumes: Tasks 1-3 committed; README items 14 and 15.
-- Produces: `TODAY` of 877 lines; README counts home-today 178, look-plans 324, look-find 45, look-agents 152, look-cards 25, look-sheets 6, look-dialogs 81, look-calm 39, look-empty 27, look-offline 0.
+- Consumes: Tasks 1-3 and Task 5 committed (Task 5 is built before this task runs); README items 14, 15 and 16.
+- Produces: `TODAY` of 841 lines; README counts home-today 148, look-plans 324, look-find 45, look-agents 152, look-cards 25, look-sheets 6, look-dialogs 75, look-calm 39, look-empty 27, look-offline 0.
 
 The four kinds, by finding: `clip div.app-shell > aside.sidebar-shell` (88 lines: home-today 6, look-plans 24, look-find 18, look-agents 12, look-cards 10, look-dialogs 6, look-calm 6, look-empty 6); `clip ... div.mission-root-column` (12, look-plans); `overlap ... button#keyboardHelp and ... button.row-expand` (6, look-plans); `overlap div.app-shell > aside.sidebar-shell ... and ...` (24, look-plans). Total 130.
 
-- [ ] **Step 1: Delete the four kinds from `TODAY`, and nothing else.** Remove `SIDEBAR_CLIPPED` and every use (HOME 1440 lists, QUIET_HOME, EMPTY); `` `clip ${SIDEBAR}` `` from FIND, GUEST_AGENTS, CARDS, PLANS_WIDE and HOME_WIDE's list; `` `clip ${FLOW_ROOT}` `` from PLANS_EVERY; PLANS_WIDE's keyboard overlap (PLANS_WIDE then holds nothing and goes, with its uses); PLANS_NARROW and its uses. Delete the constants left unused (`SIDEBAR`, `FLOW_ROOT`, `SESSIONS`, `PROJECTS_TOGGLE`, `AGENT_SELECT`, `KEYBOARD_HELP`, `PANEL_SEND`; first check with grep that each has no other use) and fix the comments that name the sidebar clip (lines 63, 235, 246, 319). The diff of the `TODAY` region holds only deletions and comment edits.
+The fifth kind, found by this task's first full run and ruled false in Task 5 (ruling 15): `clip ... > div.nrow-card > div.nrow-card-head > button.nrow-card-close`, 36 lines. Under `div.nrow.nrow-row` (`CARD_CLOSE`): home-today 30 (in `details` and `more` in all twelve combinations, and in `home` in the six at 1440x900). Under `div.nrow.nrow-item` (`ASK_CLOSE`): look-dialogs 6 (in `archived` in this-mac and other-mac at 1440x900, and in the guest's `home` at 1440x900). Total with the four kinds: 166.
 
-- [ ] **Step 2: Rewrite the README's case parts.** Take the sidebar out of the Clipping bullets of home-today, look-find (the bullet goes), look-agents, look-cards (both bullets), look-dialogs, look-calm and look-empty; in look-plans take out the root column and sidebar sentences and both Overlap bullets, keeping "Measured alone, Plan flow overlaps nothing." Set each "Lines in `TODAY`" to the Interfaces values. After the section's second paragraph add: "Two shapes are not findings: a positioned handle or a drawn line that reaches past its box cuts nothing (the sidebar's resize handle, Plan flow's connector), and a control scrolled under a sticky bar is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in look-plans' `archived`). A person looks at both (items 14 and 15 of "What only a person can check")."
+This task was built once before Task 5 existed: its Steps 1 to 3 were done for the four kinds, its full run passed for those and stopped on the 36 missing close-button lines, and nothing was committed. The coordinator hands the builder that first attempt's diff of the two files; apply it, then carry out the fifth kind on top.
 
-- [ ] **Step 3: Run the fast tests.** `npx vitest run test/look-proof-live.test.ts test/look-proof-findings.test.ts test/look-proof-cases.test.ts` and `npm run typecheck`. Expected: PASS; `the README states how many lines each case has in TODAY` holds the ten counts above, and their sum is 877.
+- [ ] **Step 1: Delete the five kinds from `TODAY`, and nothing else.** For the fifth: take `` `clip ${CARD_CLOSE}` `` out of `CARD_CLIPPED` and `HOME_CARD_CLIPPED`, and `ASK_CLOSE` out of `HOME_WIDE`'s list and out of every other list that holds it; delete the two constants once grep shows no other use, and fix the comments that name the close button. For the four: Remove `SIDEBAR_CLIPPED` and every use (HOME 1440 lists, QUIET_HOME, EMPTY); `` `clip ${SIDEBAR}` `` from FIND, GUEST_AGENTS, CARDS, PLANS_WIDE and HOME_WIDE's list; `` `clip ${FLOW_ROOT}` `` from PLANS_EVERY; PLANS_WIDE's keyboard overlap (PLANS_WIDE then holds nothing and goes, with its uses); PLANS_NARROW and its uses. Delete the constants left unused (`SIDEBAR`, `FLOW_ROOT`, `SESSIONS`, `PROJECTS_TOGGLE`, `AGENT_SELECT`, `KEYBOARD_HELP`, `PANEL_SEND`; first check with grep that each has no other use) and fix the comments that name the sidebar clip (lines 63, 235, 246, 319). The diff of the `TODAY` region holds only deletions and comment edits.
 
-Why this proves the removed set: the new `TODAY` is the old one with lines deleted (Step 1's diff), no line of the four kinds is left (`grep -nE "SIDEBAR|FLOW_ROOT|KEYBOARD_HELP|PROJECTS_TOGGLE|AGENT_SELECT|SESSIONS|PANEL_SEND" test/look-proof-live.test.ts` finds nothing), and 1,007 - 877 = 130 is exactly the four kinds' count, so the deleted lines are those 130 and no other.
+- [ ] **Step 2: Rewrite the README's case parts.** Take the sidebar out of the Clipping bullets of home-today, look-find (the bullet goes), look-agents, look-cards (both bullets), look-dialogs, look-calm and look-empty; in look-plans take out the root column and sidebar sentences and both Overlap bullets, keeping "Measured alone, Plan flow overlaps nothing." Take the close button out of the Clipping bullets of home-today and look-dialogs (the words on `button.nrow-card-close`, 32 px in 30 px). Set each "Lines in `TODAY`" to the Interfaces values. After the section's second paragraph add: "Three shapes are not findings: a positioned handle or a drawn line that reaches past its box cuts nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll size without painting anything past its edge (the close button of an open card: its line is 32 px in a 30 px box, its glyph's rect passes the edge by 1 px, and its ink ends 9 px inside). A person looks at the first two (items 14 and 15 of "What only a person can check"), and at tight labels with item 16."
 
-- [ ] **Step 4: Run every case.** When no other proof run or development copy holds ports 4400-4499, run `npm run test:look-proof -- --reporter=default > "$TMPDIR/p-ff-live.txt" 2>&1` in the background and wait for it to exit (about 18 minutes). Read only its tail and the `N presses, M rebuilt` lines. Expected: PASS for all 112 combinations, which means each combination's received list equals the new `TODAY`: the old list minus exactly the four kinds, with nothing added.
+- [ ] **Step 3: Run the fast tests.** `npx vitest run test/look-proof-live.test.ts test/look-proof-findings.test.ts test/look-proof-cases.test.ts` and `npm run typecheck`. Expected: PASS; `the README states how many lines each case has in TODAY` holds the ten counts above, and their sum is 841.
+
+Why this proves the removed set: the new `TODAY` is the old one with lines deleted (Step 1's diff), no line of the five kinds is left (`grep -nE "SIDEBAR|FLOW_ROOT|KEYBOARD_HELP|PROJECTS_TOGGLE|AGENT_SELECT|SESSIONS|PANEL_SEND|CARD_CLOSE|ASK_CLOSE|nrow-card-close" test/look-proof-live.test.ts` finds nothing inside `TODAY` and its constants), and 1,007 - 841 = 166 is exactly the five kinds' count, so the deleted lines are those 166 and no other.
+
+- [ ] **Step 4: Run every case.** When no other proof run or development copy holds ports 4400-4499, run `npm run test:look-proof -- --reporter=default > "$TMPDIR/p-ff-live.txt" 2>&1` in the background and wait for it to exit (about 18 minutes). Read only its tail and the `N presses, M rebuilt` lines. Expected: PASS for all 112 combinations, which means each combination's received list equals the new `TODAY`: the old list minus exactly the five kinds, with nothing added.
 
 If it fails, act by what differs; never edit `TODAY`, a case or a rule to get past it:
   - A press that did not land: run that case once more (`AGENT_INBOX_LOOK_PROOF=1 npx vitest run test/look-proof-live.test.ts -t "<case>" --reporter=default`); if it fails again, report it.
-  - A line of the four kinds still received: for a clip, read its `spillX`/`spillY` in the kept run's `report.json` (`combos[].steps[].failures.clip`) and the picture, find what passes the edge, and report it with the numbers. For an overlap the report holds no `covered` (only the pair and its crossing size, `failures.overlap`): read the picture and the crossing, and report which condition failed by elimination (the centre of the part under the bar did not hit the bar, the bar and the element hit paint no background, or nothing under the bar had scrolled). Do not add fields to the report in this pull request. Fix the rule here only for a gap C10 names; after two fixes in one mechanism, stop and report (the circuit breaker).
+  - A line of the five kinds still received: for a clip, read its `spillX`/`spillY` in the kept run's `report.json` (`combos[].steps[].failures.clip`) and the picture, find what passes the edge, and report it with the numbers. For an overlap the report holds no `covered` (only the pair and its crossing size, `failures.overlap`): read the picture and the crossing, and report which condition failed by elimination (the centre of the part under the bar did not hit the bar, the bar and the element hit paint no background, or nothing under the bar had scrolled). Do not add fields to the report in this pull request. Fix the rule here only for a gap C10 names; after two fixes in one mechanism, stop and report (the circuit breaker).
   - Any other line missing, or any line added: stop and report the line, its combination and its report entry. It is a defect in Task 1 or 2.
 
-- [ ] **Step 5: Commit** `look-proof: TODAY no longer lists the sidebar's handle, Plan flow's line or controls under a sticky bar`.
+- [ ] **Step 5: Commit** `look-proof: TODAY no longer lists the sidebar's handle, Plan flow's line, controls under a sticky bar or the close button's line`.
 
-Before review, the pull request text holds: the two rules in a sentence each; the 130 lines removed by kind and case (the table above); the counts 1,007 to 877; the output of each named test file; the live run's combination count and its pass; that no case, seed, other measure or app file changed; and the two by-eye items added.
+Before review, the pull request text holds: the two rules in a sentence each; the 166 lines removed by kind and case (the tables above), with what was measured for the close button; the counts 1,007 to 841; the output of each named test file; the live run's combination count and its pass; that no case, seed, other measure or app file changed; and the three by-eye items added.
+
+### Task 5: a clip counts at both edges of an axis, and the live test pins the rule and not a font
+
+Built after Tasks 1 to 3 and before Task 4 runs again. It replaces the close-button part of Task 1's live test, and ruling 2.
+
+What Task 4's first full run showed, and what measuring the button in the page showed (Chrome 159, all 112 combinations, every sample the same):
+- The card's close button (`button.nrow-card-close`: 32 px square, 30 px inside its border, `font-size` 28 px, `line-height: normal`, one glyph in Arial). The glyph's text rect is 31 px high and starts at the top padding edge, so it passes the bottom padding edge by 1 px, which is not more than the 1 px the rule allows. Its line is 32 px high, which is the scroll height of 32 in 30 the size-only rule reported; the extra pixel is the font's line gap and paints nothing. The glyph's ink ends about 9 px inside both edges, and the pictures show nothing cut. So Task 1's rule is right about it, and its 36 lines are a fifth false kind (ruling 15).
+- Task 1's live test passed for another reason. Its page is a `data:` URL with no charset, Chrome read it as windows-1252, and the button held two characters that wrapped onto a second line (scroll height 64, `spillY` 33).
+- One gap in Task 1's rule. `spillOf` reads only the right and bottom edges. Content centred in a box smaller than itself passes the top or left edge too, and where text sits at the top of its line it passes the top by more: a 28 px capital with an accent, centred by a flex box whose content box is 28 px, has its text rect 2 px past the top and 1 px past the bottom, and the accent shows above the button. The size-only rule reported that box; Task 1's rule does not. No box in the ten cases is one today (reading both edges adds no finding in any of the 112 combinations), but later steps resize buttons and labels, so the rule is completed here (ruling 16).
+
+**Files:**
+- Modify: `scripts/look-proof/measure.mjs` (`spillOf` inside `collectClips`, the comment above it, and the doc comment of `collectClips`)
+- Modify: `scripts/look-proof/measure.d.mts` (the comments of `spillX` and `spillY`)
+- Modify: `scripts/look-proof/README.md` ("What the clip and overlap checks count": which edge; the sentence on `spillX` and `spillY`; by-eye item 16)
+- Test: `test/look-proof-measure.test.ts`
+- Test: `test/look-proof-live.test.ts` (`chromeWith`; the test `counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line`; the test that counts the by-eye items)
+
+**Interfaces:**
+- Consumes: Task 1's `collectClips`, `spillOf` and `clippedText`; Task 3's README text and by-eye items 14 and 15.
+- Produces: `spillX` is how far content passes the left or the right padding edge, whichever is more, and `spillY` the same for top and bottom; 0 when nothing passes, `null` as before. No new field, and `clippedText` does not change. README by-eye item 16, and "These sixteen things".
+
+- [ ] **Step 1: Write the failing tests** in `test/look-proof-measure.test.ts`, with fixtures built the way that file's spill tests build theirs (stubbed rects and sizes; give every element the rect and the client size the walk reads):
+
+  - `counts content that passes the top edge of a box that cuts nothing`: a box with rect top 100, `clientTop` 0, `clientHeight` 30, `scrollHeight` 40, overflow visible; an in-flow child holding text, its rect and its text's rect top 96 and bottom 116. Expected: the sample's `spillY` is 4, and `clippedText` returns the box with axes `['y']`.
+  - `counts content that passes the left edge`: a box with rect left 50, `clientLeft` 0, `clientWidth` 100, `scrollWidth` 150; its own text's rect left 44 and right 90. Expected: `spillX` 6, axes `['x']`.
+  - `takes the larger of the two edges of an axis`: text 2 px past the top and 5 px past the bottom. Expected: `spillY` 5.
+  - `cuts text at a cutting descendant's left edge too`: a descendant with `overflow: hidden` whose padding box starts at the box's own left edge, holding text whose rect starts 20 px left of it. Expected: `spillX` 0 for the outer box.
+
+  In the same file rename `still flags the close button, whose glyph passes its bottom edge by 2 px, and an in-flow child 50 px past` to `still flags a button whose text passes its bottom edge by 2 px, and an in-flow child 50 px past`, and change its entry's path to `button#label`: the rule it pins holds, and the close button is no longer an example of it.
+
+- [ ] **Step 2: Run them.** `npx vitest run test/look-proof-measure.test.ts`. Expected: the first three new tests FAIL (the spill is 0); the fourth may pass already.
+
+- [ ] **Step 3: Read both edges in `spillOf`.** The edges and `take` become:
+
+```js
+    const left = r.left + box.clientLeft
+    const top = r.top + box.clientTop
+    const right = left + box.clientWidth
+    const bottom = top + box.clientHeight
+    let x = 0
+    let y = 0
+    const take = (t, clip) => {
+      const l2 = Math.max(t.left, clip.left)
+      const t2 = Math.max(t.top, clip.top)
+      const r2 = Math.min(t.right, clip.right)
+      const b2 = Math.min(t.bottom, clip.bottom)
+      if (!(r2 > l2 && b2 > t2)) return
+      x = Math.max(x, r2 - right, left - l2)
+      y = Math.max(y, b2 - bottom, top - t2)
+    }
+```
+
+  The walk, what counts as content, and the cut at a descendant stay as they are. Reword the comment above `spillOf`, the doc comment of `collectClips` and the two comments in `measure.d.mts` from the right and bottom edges to "a padding edge of that axis (left or right for x, top or bottom for y), whichever content passes farther".
+
+- [ ] **Step 4: Run the fast tests.** `npx vitest run test/look-proof-measure.test.ts test/look-proof-probes.test.ts test/look-proof-findings.test.ts` and `npm run typecheck`. Expected: PASS.
+
+- [ ] **Step 5: The README.** In "What the clip and overlap checks count", say that a box whose axis cuts nothing is a finding only when content passes a padding edge of that axis by more than 1 px: left or right for x, top or bottom for y. Say that `spillX` and `spillY` hold the farther of the two edges. Add: "A line of text taller than its glyphs adds to the scroll size and paints nothing past the edge, so it is not a finding on its own." Then "These fifteen things" becomes "These sixteen things", and one item follows item 15:
+
+  16. Content that passes only the top or the left edge of a box, and ink outside its text's rect. A box's scroll size does not count what lies above or to the left of it, so a box that overflows only there is never measured; and a rect is the font's ascent and descent, not the glyph's ink, so an accent above a capital or an italic's overhang can leave a box that measures as fitting. A person looks at tight buttons, tags and counts with capitals, accents and italics.
+
+  Rename the test `numbers fifteen things only a person can check, and says fifteen` to say sixteen, and make it expect sixteen. Run it: `npx vitest run test/look-proof-live.test.ts -t "numbers sixteen"`. Expected: PASS.
+
+- [ ] **Step 6: The live test pins the rule.** In `test/look-proof-live.test.ts`:
+
+  - `chromeWith` opens `data:text/html;charset=utf-8,${encodeURIComponent(html)}`, so every small page is read as UTF-8.
+  - In the test `counts a clip where content passes the edge of a box that cuts nothing, and not a handle or a drawn line`: delete the `close` constant, its `expect`, the `:root{...}${close}` part of the style, the `<button class="nrow-card-close">` element and the three expectations on it. Keep `#handle`, `#line`, `#spill`, `#wide`, `#badge`, `#cut` and `#contents` as they are. Add four boxes whose sizes the page's own CSS fixes:
+
+```html
+<div id="tall" style="height:30px;width:60px"><div style="height:40px">Beds</div></div>
+<div id="slack" style="height:30px;width:60px;font-size:10px;line-height:32px">Beds</div>
+<div id="top" style="height:30px;width:60px"><div style="position:relative;top:-4px;height:20px;line-height:20px">Rows</div><div style="height:20px"></div></div>
+<div id="left" style="width:100px;white-space:nowrap"><span style="position:relative;left:-6px">Rows</span><div style="width:150px;height:1px"></div></div>
+```
+
+  - Expectations: `document.characterSet` is `'UTF-8'`; the paths found, sorted, are `['button#badge', 'button#spill', 'div#contents', 'div#cut', 'div#left', 'div#tall', 'div#top', 'div#wide']`; `div#tall` has axes `['y']` and `spillY` 10 (an in-flow child 10 px past the bottom); `div#slack` is collected with `spillY` 0 and is not found (its line is 32 px in 30, its text is inside); `div#top` has axes `['y']` and `spillY` 4 (content 4 px past the top, while an empty block makes the scroll size); `div#left` has axes `['x']` and `spillX` 6.
+
+  These numbers are worked by hand from the CSS. If Chrome gives another number for a box, read its rects, correct the number in the test and say so in the report; never change the rule to fit a number. If `div#slack` is not collected at all, say so and keep the expectation that it is not found.
+
+- [ ] **Step 7: Run the small pages.** One proof command at a time. Run the rewritten test: `AGENT_INBOX_LOOK_PROOF=1 npx vitest run test/look-proof-live.test.ts -t "counts a clip where content passes" --reporter=default`. Then, because `chromeWith` changed for every small page, run each other test of that file that calls `chromeWith`, by its name with `-t`, one command after another. Expected: PASS for all. A test that fails only because its page now reads as UTF-8 was pinning a misread character: report it with the character and fix its expectation, not the helper.
+
+- [ ] **Step 8: Run the fast list and commit.** `npx vitest run test/look-proof-measure.test.ts test/look-proof-probes.test.ts test/look-proof-findings.test.ts test/look-proof-live.test.ts test/look-proof-cases.test.ts test/look-proof-cli.test.ts` and `npm run typecheck`, then commit `look-proof: a clip counts at both edges of an axis, and its live test pins the rule`.
 
 ---
 
@@ -478,7 +563,7 @@ Before review, the pull request text holds: the two rules in a sentence each; th
 ## Rulings made in this plan (the coordinator can change any)
 
 1. Ruling: the outcomes card and list stay through the in-flow rule - both have overflow visible (style.css 2034, 2282), not hidden, and the empty item passes both bottoms by 50 px - cost if wrong: none, Task 4 shows them kept. (our call, correcting the brief)
-2. Ruling: the close button is judged by its glyph's rects - a line box of about 34 px centred in 30 passes the bottom by about 2 px, as the report's 32 in 30 shows; Task 1's live test pins it on Chrome 159 - cost if wrong: Task 1 Step 7 stops. (our call)
+2. (Replaced by ruling 15 after Task 4's first full run.) Ruling: the close button is judged by its glyph's rects - a line box of about 34 px centred in 30 passes the bottom by about 2 px, as the report's 32 in 30 shows; Task 1's live test pins it on Chrome 159 - cost if wrong: Task 1 Step 7 stops. (our call)
 3. Ruling: text inside a descendant that cuts its overflow is cut at that descendant's edge first - C10's "text by its rects" would count an ellipsis's full rect, which Chrome's scroll size does not - cost if wrong: a spill hidden in a cut child is missed, but that child is reported itself. (our call, refining C10)
 4. Ruling: a fixed descendant is not walked; an absolute one is (its text, images, controls and in-flow children count) - a fixed box is no part of its ancestor's overflow, and C10 counts a positioned descendant holding text - cost if wrong: a positioned box whose containing block lies outside could keep a line, never add one. (our call)
 5. Ruling: a box that is itself a form control or an image is judged as today - its content is out of the walk's reach - cost if wrong: none today; the reply boxes are cut anyway. (our call)
@@ -491,6 +576,10 @@ Before review, the pull request text holds: the two rules in a sentence each; th
 12. Ruling: a bar counts only where it paints: from the element hit up to the bar none has `opacity` 0 and one paints a background colour or image - a transparent strip (`#inspectorResize`, fixed, 12 px) or an `opacity: 0` layer takes the hit but hides nothing - cost if wrong: a bar drawn only by a border or a shadow is not seen, and its pair stays. (our call, narrowing C10)
 13. Ruling: a fixed or sticky control (a floating button) is never a bar - a control over a control is what the overlap check exists to find - cost if wrong: none for the 130 lines, whose bars are a `header` and an `aside`. (our call, narrowing C10)
 14. Ruling: an element holds text only by text it shows (not clipped away, not hidden, with a rect) - the tool's rule that screen-reader text is not measured - cost if wrong: none; it can only remove a reason to keep a line. (our call)
+15. Ruling: the close button of an open card is a fifth false kind, and its 36 lines leave `TODAY` with the other 130 - measured in every combination: its text rect passes the bottom padding edge by 1 px, its line by 2, its ink ends about 9 px inside, and nothing is cut; the size-only rule counted the line - cost if wrong: a glyph that really leaves its button goes unreported until it passes an edge by more than 1 px. (our call, from a measurement)
+16. Ruling: a clip counts at both edges of each axis, the farther one - content centred in a box smaller than itself passes the top or left edge too, the size-only rule reported it, and later steps resize buttons and labels - cost if wrong: none today (no finding is added in the 112 combinations); a later false finding would be a box whose content starts above or left of it while something else makes it scroll. (our call)
+17. Ruling: the live test no longer reads the close button's rule from the stylesheet - a pin on one font's numbers (31 px of text in a 32 px line) flips with a font or a browser update; boxes whose sizes the page's own CSS fixes pin the rule - cost if wrong: none. (our call)
+18. Ruling: content that passes only the top or left edge of a box whose scroll size does not grow, and ink outside its rect, stay unmeasured and become by-eye item 16 - measuring them means walking every element of the page - cost: a person looks. (our call)
 
 ## Self-review notes
 

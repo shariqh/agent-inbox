@@ -1175,12 +1175,13 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   margin-left: var(--sp-2);
   padding: 0 var(--sp-1);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--app-text) 7%, transparent);
-  color: inherit;
+  background: var(--app-count);
+  color: var(--app-muted);
   font-size: var(--fs-tag);
   line-height: 19px;
   text-align: center;
 }
+.tab[data-tab="dashboard"] .tab-count { background: var(--app-badge-shine), var(--app-accent-mark); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 650; }
 #rail {
   position: static;
   top: auto;
@@ -1216,8 +1217,8 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
 .rail-dot { width: 7px; height: 7px; }
-.rail-badge { background: var(--app-count); font-size: var(--fs-tag); }
-.rail-badge.escalated { background: color-mix(in srgb, var(--app-danger) 10%, transparent); color: var(--app-danger); }
+.rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-tag); }
+.rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 650; }
 .closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
 .gear {
   display: flex;
@@ -1541,7 +1542,7 @@ body.ask-front .inspector-resizer { display: block; }
    its two groups while shown. Shown and hidden by state (app.js), never by focus. */
 .queue-head { grid-column: 1 / -1; display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
 .queue-title { margin: 0; color: var(--app-text); font-size: var(--fs-title); font-weight: 650; line-height: 1.3; }
-.queue-count { color: var(--app-on-primary); font-size: var(--fs-body); font-weight: 650; font-variant-numeric: tabular-nums; background: var(--app-accent); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
+.queue-count { color: var(--app-on-mark); font-size: var(--fs-body); font-weight: 650; font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
 .queue-count[hidden] { display: none; }
 .queue-tools-toggle { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .queue-tools-toggle:hover, .queue-tools-toggle[aria-expanded="true"] { border-color: var(--app-border-strong); color: var(--app-text); background: var(--app-inset); }
@@ -1612,11 +1613,11 @@ body.ask-front .inspector-resizer { display: block; }
 }
 .chip { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); font-size: var(--fs-tag); }
 .chip > [aria-hidden="true"] { display: none; }
-.chip-hot { border-color: color-mix(in srgb, var(--app-danger) 24%, transparent); background: color-mix(in srgb, var(--app-danger) 8%, transparent); color: var(--app-danger); }
+.chip-hot { border-color: transparent; background: var(--app-accent-soft); color: var(--app-text); }
 .chip-warm { background: var(--app-raise); color: var(--app-text); }
 .chip-neutral { background: var(--app-raise); color: var(--app-muted); opacity: 1; }
 .chip-muted { color: var(--app-text-soft); opacity: 1; }
-.chip-blocked { background: color-mix(in srgb, var(--app-accent) 8%, transparent); color: var(--app-text); }
+.chip-blocked { border-color: transparent; background: var(--app-accent-soft); color: var(--app-text); }
 .nrow-dismiss { color: var(--app-muted); }
 .nrow-card {
   position: fixed;
@@ -2169,7 +2170,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sp-note { padding: var(--sp-1) var(--sp-4); color: var(--app-text); font-size: var(--fs-meta); }
 .sp-body { display: grid; min-height: 0; flex: 1; align-content: start; gap: var(--sp-2); overflow: auto; overscroll-behavior: contain; padding: var(--sp-3) var(--sp-4); }
 .sp-approval { border-top: 0; padding-top: 0; }
-.sp-approval-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent); color: var(--app-on-primary); letter-spacing: .04em; }
+.sp-approval-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-approval-count:empty { display: none; }
 .sp-appr { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-inset); font-size: var(--fs-meta); }
 .sp-appr + .sp-appr { margin-top: var(--sp-1); }
@@ -2223,7 +2224,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-focus-plan-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* #454 A.2: the panel's Asking you section, one block per ask with the Inbox's own controls (the rail's compact surface) */
 .dash-focus-asks { display: grid; gap: var(--sp-2); }
-.sp-asks-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent); color: var(--app-on-primary); letter-spacing: .04em; }
+.sp-asks-count { padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--app-accent-mark); color: var(--app-on-mark); letter-spacing: .04em; }
 .sp-asks-count:empty { display: none; }
 .sp-ask { display: grid; min-width: 0; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-card); background: var(--app-inset); font-size: var(--fs-meta); }
 .sp-ask:focus { outline: none; }
@@ -2637,7 +2638,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-where:has(.desk-open-note:not([hidden])) { flex-wrap: wrap; white-space: normal; }
 .sc-branch { color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 /* dashboard lanes design §3.3: the card counts its asks; the asks themselves are in Needs you */
-.sc-asking { align-self: flex-start; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-attention) 14%, transparent); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 650; cursor: pointer; }
+.sc-asking { align-self: flex-start; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--radius-pill); background: var(--app-accent-soft); color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 650; cursor: pointer; }
 .sc-asking:focus-visible { outline: 2px solid var(--app-focus); outline-offset: 1px; }
 .sc-foot { display: flex; min-width: 0; align-items: center; gap: var(--sp-2); margin-top: auto; }
 .sc-facts { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: var(--sp-2); overflow: hidden; }
@@ -2658,7 +2659,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
 .sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; overflow: hidden; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 10%, transparent); }
 .sc-bar [data-seg="done"] { background: var(--app-outcome); }
-.sc-bar [data-seg="waiting"] { background: var(--app-attention); }
+.sc-bar [data-seg="waiting"] { background: var(--app-accent-mark); }
 .sc-spark { width: 60px; height: 14px; flex: none; }
 .sc-spark path { fill: var(--app-text-soft); }
 .sc-action { flex: none; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--app-text); font: inherit; font-size: var(--fs-meta); font-weight: 650; white-space: nowrap; cursor: pointer; text-decoration: underline; }
@@ -3887,7 +3888,7 @@ body.hub-reconnecting #status { display: none; }
 .plans-notice-dismiss { padding: 0 var(--sp-1); border: 0; background: none; color: var(--app-muted); font: inherit; font-size: var(--fs-meta); text-decoration: underline; cursor: pointer; }
 .plan-section-head { margin: var(--sp-5) 0 var(--sp-2); color: var(--app-text-soft); font-size: var(--fs-body); font-weight: 650; line-height: 1.3; }
 .plans-head > .plan-section-head { margin: 0; }
-.plan-section-count { color: var(--app-on-primary); font-variant-numeric: tabular-nums; background: var(--app-accent); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
+.plan-section-count { color: var(--app-on-mark); font-variant-numeric: tabular-nums; background: var(--app-accent-mark); border-radius: var(--radius-pill); padding: 0 var(--sp-2); }
 #boards .board { margin: 0; padding: 0 var(--sp-5); border: 0; border-top: 1px solid var(--app-border); border-radius: 0; background: none; box-shadow: none; }
 /* collapsed (closed, or brief with its asks showing) a plan sits on the page; expanded it sits on a card.
    The summary keeps its place either way: no margin changes between the two. */
@@ -3914,10 +3915,10 @@ body.hub-reconnecting #status { display: none; }
 /* the four states, one set of colours wherever a plan's bar is drawn (the Working card's included) */
 :is(.plan-seg, .pl-bar > i)[data-state="done"], .sc-bar [data-seg="done"] { background: var(--app-border-strong); }
 :is(.plan-seg, .pl-bar > i)[data-state="progress"], .sc-bar [data-seg="partial"] { background: var(--app-text); }
-:is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"] { min-width: 3px; background: var(--app-attention); }
+:is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"] { min-width: 3px; background: var(--app-accent-mark); }
 :is(.plan-seg, .pl-bar > i)[data-state="todo"] { background: var(--app-border); }
 /* #701: a step another person sees to: theirs, not the reader's, so a quiet tint of the ask colour */
-:is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"] { min-width: 3px; background: color-mix(in srgb, var(--app-attention) 35%, var(--app-border)); }
+:is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"] { min-width: 3px; background: var(--app-border); }
 .sc-bar { background: var(--app-border); }
 .pl-bar { display: flex; gap: var(--sp-1); background: none; }
 .pl-bar:empty, .pl-bar.runs { background: var(--app-border); }

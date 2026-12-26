@@ -74,3 +74,31 @@ describe('the colour-moves list (P15)', () => {
     }
   })
 })
+
+describe('counts and needs-you marks (S13, S14, M33)', () => {
+  it.each(['.queue-count', '.sp-approval-count', '.sp-asks-count', '.plan-section-count', '.rail-badge.escalated'])('%s is a flat pink-mark pill', (selector) => {
+    const body = rule(flat, selector)
+    expect(body).toMatch(/background: var\(--app-accent-mark\);/)
+    expect(body).toMatch(/color: var\(--app-on-mark\);/)
+    expect(body).not.toMatch(/shine|box-shadow/)
+  })
+  it('draws the Home count as the rail badge', () => {
+    const body = rule(flat, '.tab[data-tab="dashboard"] .tab-count')
+    expect(body).toContain('background: var(--app-badge-shine), var(--app-accent-mark);')
+    expect(body).toContain('color: var(--app-on-mark);')
+    expect(body).toContain('box-shadow: var(--app-badge-shadow);')
+  })
+  it.each(['.tab-count', '.rail-badge'])('%s is a grey count pill', (selector) => {
+    expect(rule(flat, selector)).toMatch(/background: var\(--app-count\);/)
+    expect(rule(flat, selector)).toMatch(/color: var\(--app-muted\);/)
+  })
+  it.each(['.chip-hot', '.chip-blocked', '.sc-asking'])('%s is a soft pink pill with ink words', (selector) => {
+    expect(rule(flat, selector)).toMatch(/background: var\(--app-accent-soft\);/)
+    expect(rule(flat, selector)).toMatch(/color: var\(--app-text\);/)
+    expect(rule(flat, selector)).not.toMatch(/--app-(?:danger|attention)/)
+  })
+  it('gives the waiting segment the pink mark and the others segment the to-do look', () => {
+    expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"]')).toContain('background: var(--app-accent-mark);')
+    expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"]')).toContain('background: var(--app-border);')
+  })
+})

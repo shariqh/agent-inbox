@@ -34,7 +34,6 @@ const TOKENS: Record<string, string> = {
   '--fs-queue': '34px',
   '--fs-plan-figure': '44px',
   '--fs-display': '46px',
-  '--fs-tag': '11px',
   '--fs-lane': '28px',
   '--sp-1': '4px',
   '--sp-2': '8px',

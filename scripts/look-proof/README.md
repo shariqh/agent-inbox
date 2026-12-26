@@ -289,6 +289,10 @@ transparent one is skipped, as is the `.nrow-asked::after` tooltip until it show
 pseudo-element only when its selector ends in `::before` or `::after`, and then reads that
 pseudo-element of each element the rest of the selector matches. An `allow`, `contrast` exception or
 `colours` exception selector may end in either too, and then takes in only that pseudo-element.
+A selector with a suffix is one selector, not a list: `.chip, .dot::after` is refused, so write one
+entry per selector (a comma inside `:is(...)`, brackets or quotes is fine, as in `:is(.a, .b)::after`).
+A selector that ends in a single-colon `:before` or `:after` is refused too, since it matches nothing;
+write the two-colon form. The same goes for a `pairs` selector, which is read the same way.
 
 ## Attaching to a development copy of the app (not yet tried)
 

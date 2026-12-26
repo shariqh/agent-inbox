@@ -216,6 +216,52 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['allow.pink 2: a selector is required'])
   })
 
+  describe('a selector with a pseudo-element suffix', () => {
+    const LIST = (at: string) => `${at}: a selector ending in ::before or ::after is one selector, not a list; write one selector per entry`
+    const COLON = (at: string, which: string) => `${at}: a selector ending in :${which} with one colon matches nothing; write ::${which}`
+
+    it('refuses a list ending in a suffix in every place that reads the suffix', () => {
+      const c = base()
+      c.allow = { pink: ['.chip, .dot::after'] }
+      c.marks = ['.a, .b::before']
+      c.exceptions = { contrast: [{ selector: '.a, .b::after', reason: 'r' }], colours: [{ selector: '.a, .b::before', reason: 'r' }] }
+      c.pairs = [{ a: '.p1, .p2::after', b: '.pink, .p3::before', normal: 12, simulated: 6 }]
+      expect(validateCase(c)).toEqual([
+        LIST('marks 1'),
+        LIST('allow.pink 1'),
+        LIST('pairs 1 a'),
+        LIST('pairs 1 b'),
+        LIST('exceptions.contrast 1'),
+        LIST('exceptions.colours 1'),
+      ])
+    })
+
+    it('refuses a single-colon :before or :after in every place that reads the suffix', () => {
+      const c = base()
+      c.allow = { green: ['.dot:after'] }
+      c.marks = ['.a:before']
+      c.exceptions = { contrast: [{ selector: '.a:AFTER', reason: 'r' }], colours: [{ selector: '.a:before ', reason: 'r' }] }
+      c.pairs = [{ a: '.p1:after', b: '.p2:before', normal: 12, simulated: 6 }]
+      expect(validateCase(c)).toEqual([
+        COLON('marks 1', 'before'),
+        COLON('allow.green 1', 'after'),
+        COLON('pairs 1 a', 'after'),
+        COLON('pairs 1 b', 'before'),
+        COLON('exceptions.contrast 1', 'after'),
+        COLON('exceptions.colours 1', 'before'),
+      ])
+    })
+
+    it('accepts a lone suffix, a list with no suffix, and a comma inside parentheses, brackets or quotes', () => {
+      const c = base()
+      c.allow = { pink: ['.a::after', '.a, .b', ':is(.a, .b)::after', '[data-x="a,b"]::before', ".a[title='x, y']::after", ':not(.a, .b)::before'] }
+      c.marks = ['.a::before', '.a, .b']
+      c.exceptions = { contrast: [{ selector: ':is(.a, .b)::after', reason: 'r' }], colours: [{ selector: '.a, .b', reason: 'r' }] }
+      c.pairs = [{ a: '.p1::after', b: ':is(.p2, .p3)::before', normal: 12, simulated: 6 }]
+      expect(validateCase(c)).toEqual([])
+    })
+  })
+
   it('accepts a colours exception with a reason, and refuses one without', () => {
     const c = base()
     c.exceptions = { colours: [{ selector: '.logo', reason: 'The app icon keeps its own colours.' }] }

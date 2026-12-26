@@ -28,6 +28,30 @@ const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'm
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
 const isWhole = (v, min) => Number.isInteger(v) && v >= min
+/**
+ * The problem with a selector the page code reads a trailing ::before or ::after from, or null. The page code splits only
+ * that suffix off, so a list before it ("a, b::after") would be read as a list whose last entry alone has the suffix, and
+ * a one-colon suffix matches no element. A comma inside brackets, parentheses or quotes is not a list.
+ */
+function suffixProblem(selector, at) {
+  const colon = /(?:^|[^:\\]):(before|after)\s*$/i.exec(selector)
+  if (colon) return `${at}: a selector ending in :${colon[1].toLowerCase()} with one colon matches nothing; write ::${colon[1].toLowerCase()}`
+  if (!/::(?:before|after)\s*$/i.test(selector)) return null
+  let depth = 0
+  let quote = null
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i]
+    if (ch === '\\') i++
+    else if (quote !== null) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1)
+    else if (ch === ',' && depth === 0) return `${at}: a selector ending in ::before or ::after is one selector, not a list; write one selector per entry`
+  }
+  return null
+}
+
 const refsIn = (text) => [...text.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1])
 
 /** The problems with one seed op, without a position prefix; `state` tracks sessions and flag refs so far. */
@@ -194,9 +218,17 @@ export function validateCase(json) {
   if (json.storage !== undefined && !(isObject(json.storage) && Object.values(json.storage).every((v) => typeof v === 'string'))) {
     out.push('storage: expected text values')
   }
+  const pushSuffix = (at, selector) => {
+    const problem = suffixProblem(selector, at)
+    if (problem !== null) out.push(problem)
+  }
   if (json.marks !== undefined) {
-    if (Array.isArray(json.marks)) json.marks.forEach((m, i) => isText(m) || out.push(`marks ${i + 1}: a selector is required`))
-    else out.push('marks: expected a list of selectors')
+    if (Array.isArray(json.marks)) {
+      json.marks.forEach((m, i) => {
+        if (!isText(m)) out.push(`marks ${i + 1}: a selector is required`)
+        else pushSuffix(`marks ${i + 1}`, m)
+      })
+    } else out.push('marks: expected a list of selectors')
   }
   if (json.allow !== undefined) {
     if (!isObject(json.allow)) out.push('allow: expected an object')
@@ -204,7 +236,12 @@ export function validateCase(json) {
       for (const [family, list] of Object.entries(json.allow)) {
         if (!FAMILY_NAMES.includes(family)) out.push(`allow: unknown family ${JSON.stringify(family)}`)
         else if (!Array.isArray(list)) out.push(`allow.${family}: expected a list of selectors`)
-        else list.forEach((s, i) => isText(s) || out.push(`allow.${family} ${i + 1}: a selector is required`))
+        else {
+          list.forEach((s, i) => {
+            if (!isText(s)) out.push(`allow.${family} ${i + 1}: a selector is required`)
+            else pushSuffix(`allow.${family} ${i + 1}`, s)
+          })
+        }
       }
     }
   }
@@ -214,6 +251,10 @@ export function validateCase(json) {
         if (!isObject(p) || !isText(p.a) || !isText(p.b)) out.push(`pairs ${i + 1}: a and b are required`)
         else if (!(p.normal > 0) || !(p.simulated > 0) || typeof p.normal !== 'number' || typeof p.simulated !== 'number') {
           out.push(`pairs ${i + 1}: normal and simulated must be numbers above 0`)
+        }
+        if (isObject(p) && isText(p.a) && isText(p.b)) {
+          pushSuffix(`pairs ${i + 1} a`, p.a)
+          pushSuffix(`pairs ${i + 1} b`, p.b)
         }
       })
     } else out.push('pairs: expected a list')
@@ -235,6 +276,8 @@ export function validateCase(json) {
         } else {
           list.forEach((e, i) => {
             if (!isObject(e) || !isText(e.selector)) out.push(`exceptions.${kind} ${i + 1}: a selector is required`)
+            // contrast and colours exceptions read a trailing suffix; clip and overlap ones do not
+            else if (kind === 'contrast' || kind === 'colours') pushSuffix(`exceptions.${kind} ${i + 1}`, e.selector)
             if (!isObject(e) || !isText(e.reason)) out.push(`exceptions.${kind} ${i + 1}: a reason is required`)
           })
         }

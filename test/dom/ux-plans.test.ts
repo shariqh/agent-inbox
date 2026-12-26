@@ -725,6 +725,42 @@ describe('ways in land on a visible step (D5, D9)', () => {
     expect(panelRow(doneRow)!.textContent).toContain('Shipped on Monday.')
   })
 
+  const nodeMark = (label: string) => [...document.querySelectorAll<HTMLElement>('#missionbox .mission-node')]
+    .find((n) => n.querySelector('strong')?.textContent === label)!.querySelector<HTMLElement>('.mission-node-meta > .step-mark')!
+
+  it('Plan flow draws each node with its step mark: done, needs you and missing', async () => {
+    db = freshDb()
+    const b = plan(db, 'Shipped', [{ label: 'Ship it', status: 'done', note: 'Shipped on Monday.' }, asks('Pick one'), { label: 'Find it', status: 'missing' }])
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    click(buttonLabelled('Plan flow', card(b.id)!))
+    await settle()
+    expect([nodeMark('Ship it').dataset['state'], nodeMark('Ship it').querySelector('svg.ok-tick') !== null]).toEqual(['done', true])
+    expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['needs', 'Needs you'])
+    expect(nodeMark('Find it').dataset['state']).toBe('missing')
+    // the mark holds no text and a node says no red word
+    expect(nodeMark('Find it').textContent).toBe('')
+    expect(document.querySelector('#missionbox .step-missing-word')).toBeNull()
+  })
+
+  it('Plan flow on an archived plan marks an ask as to do', async () => {
+    db = freshDb()
+    const b = plan(db, 'Shelved', [asks('Pick one'), tracked()])
+    expect(archiveBoard(db, b.id, b.revision)).toBe(true)
+    await bootApp(db)
+    await showPlans()
+    click(document.querySelector('#boards .archived-fold > summary'))
+    await settle()
+    await pollTick()
+    click(summary(b.id))
+    await settle()
+    click(buttonLabelled('Plan flow', card(b.id)!))
+    await settle()
+    expect([nodeMark('Pick one').dataset['state'], nodeMark('Pick one').getAttribute('aria-label')]).toEqual(['todo', 'To do'])
+  })
+
   it('Home’s "Plan" button opens the plan and its step wherever the plan sits, leaving the lens as it was', async () => {
     db = freshDb()
     localStorage.setItem('agent-inbox-group-plans', 'true')
@@ -1545,6 +1581,20 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     const meta = card(b.id)!.querySelector<HTMLElement>(':scope > .board-meta')!
     expect(meta.textContent).toContain('shared with Friend')
     expect(meta.textContent).not.toContain('friend@example.com')
+  })
+
+  it('Plan flow marks a step the friend sees to as theirs', async () => {
+    db = freshDb()
+    const { b } = sharedPlan(db, asks('Check the prices'))
+    await bootApp(db)
+    await showPlans()
+    click(summary(b.id))
+    await settle()
+    click(buttonLabelled('Plan flow', card(b.id)!))
+    await settle()
+    const mark = [...document.querySelectorAll<HTMLElement>('#missionbox .mission-node')]
+      .find((n) => n.querySelector('strong')?.textContent === 'Check the prices')!.querySelector<HTMLElement>('.mission-node-meta > .step-mark')!
+    expect([mark.dataset['state'], mark.getAttribute('aria-label')]).toEqual(['others', 'Waiting on Friend'])
   })
 
   it('shows the note cell only for its person, guards [hidden], and gives it the fourth column when compact (CSS)', () => {

@@ -6929,8 +6929,13 @@ function missionPathEl(path, board) {
   // shared project: another person's step or plan shows its paths as plain text
   const there = macElsewhere(row, board)
   const plainText = plainFiles(row, board) ? { files: false } : there ? { fileOn: there } : allView.on() ? { mac: 'this' } : {}
+  // the step's mark, as the Plans page draws it; an archived plan's ask is to do, and another person's ask is theirs
+  const archived = board.status === 'archived'
+  const needs = !archived && isBlockedRowAttention(row, Date.now())
+  const others = needs && !countsHere(row, board.project)
+  const mark = stepMark(row, needs, archived, others ? personName(row.person) : null)
   action.innerHTML = `
-    <span class="mission-node-meta">${esc(owner)}</span>
+    <span class="mission-node-meta">${stepMarkHtml(mark)}${esc(owner)}</span>
     <strong>${esc(row.label)}</strong>
     ${row.note ? `<div class="mission-node-summary">${renderStructuredText(row.note, plainText)}</div>` : ''}
     ${missionDepsHtml(path, board)}

@@ -104,7 +104,7 @@ type Exceptions = ReadonlyArray<string | { selector: string }>
 
 export function installRecorder(win: Win): void
 /**
- * Marks the first match (and, for a label, its control), arms the recorder and aims at that match in one call;
+ * Marks the first match, arms the recorder and aims at that match in one call;
  * `{ marked: false }` when nothing matches, and `aim` null for an empty box.
  */
 export function armPress(

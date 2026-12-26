@@ -441,25 +441,22 @@ export function installRecorder(win) {
 }
 
 /**
- * Marks the first match of `selector` (and, for a label, its control), arms the recorder and aims at that match, all
- * in one call, so no page script can run between the mark and the aim (scripts/look-proof/README.md, "A press on a
- * control built again"). `{ marked: false }` when nothing matches, and nothing is armed; otherwise `aim` is the
- * match's centre in viewport pixels and whether that point is on it, or null for an empty box.
+ * Marks the first match of `selector`, arms the recorder and aims at that match, all in one call, so no page script
+ * can run between the mark and the aim (scripts/look-proof/README.md, "A press on a control built again"). A label's
+ * control is not marked: the recorder reads it at the click. `{ marked: false }` when nothing matches, and nothing is
+ * armed; otherwise `aim` is the match's centre in viewport pixels and whether that point is on it, or null for an
+ * empty box.
  */
 export function armPress(win, selector) {
   const state = win.__lookProof
   if (!state) throw new Error('look-proof recorder is not installed')
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
-  for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
   const el = win.document.querySelector(selector)
   if (!el) {
     state.press = null
     return { marked: false }
   }
   el.setAttribute('data-look-proof-press', '')
-  // a label's click makes the browser click its control too (scripts/look-proof/README.md): one press, one target
-  const control = el.tagName === 'LABEL' && el.control ? el.control : null
-  if (control) control.setAttribute('data-look-proof-press-control', '')
   state.press = { clicks: [], selector, marked: el }
   if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
   const r = el.getBoundingClientRect()
@@ -501,7 +498,6 @@ export function pressResult(win) {
   const recorded = state && state.press ? state.press.clicks : []
   if (state) state.press = null
   for (const old of win.document.querySelectorAll('[data-look-proof-press]')) old.removeAttribute('data-look-proof-press')
-  for (const old of win.document.querySelectorAll('[data-look-proof-press-control]')) old.removeAttribute('data-look-proof-press-control')
   const clicks = recorded.filter((c, i) => !(c.control && i > 0 && recorded[i - 1].landed && !recorded[i - 1].control))
   const landed = clicks.length === 1 && clicks[0].landed
   const r = { clicks: clicks.length, landed, trusted: landed && clicks[0].trusted, target: clicks.length ? clicks[0].target : null }

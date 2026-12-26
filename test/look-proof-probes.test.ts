@@ -209,14 +209,14 @@ describe('a press on a label', () => {
     expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#wt' })
   })
 
-  it('marks the control while the label is marked, and clears both', () => {
+  it('marks the label alone, moves the mark to the next press, and clears it', () => {
     mark(window, '#lab')
-    expect(document.getElementById('box')?.hasAttribute('data-look-proof-press-control')).toBe(true)
+    expect([...document.querySelectorAll('[data-look-proof-press]')].map((el) => el.id)).toEqual(['lab'])
     mark(window, '#other')
-    expect(document.querySelector('[data-look-proof-press-control]')).toBeNull()
+    expect([...document.querySelectorAll('[data-look-proof-press]')].map((el) => el.id)).toEqual(['other'])
     mark(window, '#lab')
     result(window)
-    expect(document.querySelector('[data-look-proof-press], [data-look-proof-press-control]')).toBeNull()
+    expect(document.querySelector('[data-look-proof-press]')).toBeNull()
   })
 
   it('does not take a click on the control alone for a press on its label', () => {

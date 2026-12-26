@@ -269,3 +269,13 @@ describe('selection (S9)', () => {
     expect(rule(flat, '.ma-card[aria-current="true"]')).toBe('box-shadow: inset 0 0 0 1px var(--app-edge);')
   })
 })
+
+describe('the sidebar (S10, K27)', () => {
+  it.each([['flat', '.tab[aria-selected="true"]'], ['flat', '.rail-tab[aria-selected="true"]'], ['flat', '.gear.active'], ['narrow', '#tabs .tab[aria-selected="true"]']] as const)('lifts the current %s tab %s with the rail material and ink words', (sheet, s) => {
+    const body = rule(sheet === 'flat' ? flat : narrow, s)
+    expect(body).toMatch(/background: var\(--app-rail-current\);/)
+    expect(body).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)
+    expect(body).toMatch(/(?:^|;)\s*color: var\(--app-text\);/)
+    expect(body).not.toMatch(/accent/)
+  })
+})

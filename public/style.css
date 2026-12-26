@@ -1167,8 +1167,9 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .tab:hover { background: var(--app-rail-hover); color: var(--app-text); opacity: 1; }
 .tab[aria-selected="true"] {
   border: 0;
-  background: var(--app-accent-soft);
-  color: color-mix(in srgb, var(--app-accent) 78%, var(--app-text));
+  background: var(--app-rail-current);
+  box-shadow: var(--app-rail-current-shadow);
+  color: var(--app-text);
   font-weight: 650;
 }
 .tab-count {
@@ -1215,7 +1216,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 }
 .rail-tab { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); color: var(--app-muted); font-size: var(--fs-meta); }
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
-.rail-tab[aria-selected="true"] { background: var(--app-surface); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
+.rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
 .rail-dot { width: 7px; height: 7px; }
 .rail-badge { background: var(--app-count); font-size: var(--fs-tag); }
 .rail-badge.escalated { background: color-mix(in srgb, var(--app-danger) 10%, transparent); color: var(--app-danger); }
@@ -1233,7 +1234,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   opacity: 1;
 }
 .gear:hover, .gear.active { border-color: transparent; background: var(--app-rail-hover); color: var(--app-text); }
-.gear.active { background: var(--app-accent-soft); color: var(--app-accent); }
+.gear.active { background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); }
 .gear svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.25; }
 .workspace-shell { min-height: 100vh; margin-left: var(--sidebar-width); }
 
@@ -3392,7 +3393,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     border-radius: 0;
   }
   #tabs .tab { flex: 0 0 auto; width: auto; padding: var(--sp-1) var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-control); }
-  #tabs .tab[aria-selected="true"] { border-color: var(--app-border); background: var(--app-rail-current); box-shadow: none; }
+  #tabs .tab[aria-selected="true"] { border-color: transparent; background: var(--app-rail-current); box-shadow: var(--app-rail-current-shadow); color: var(--app-text); }
   #tabs .tab-count { line-height: 17px; }
   .sidebar-shell .project-disclosure {
     position: relative;

@@ -301,6 +301,17 @@ describe('spec §7 · a rail filter narrows the LIST, never the GLOBAL signal', 
     expect(badgeCount(), 'the rail must never scope the badge').toBe(2)
     expect(tabCount('dashboard'), 'nor the Needs-you tab count').toBe('2')
   })
+
+  it('marks the chosen project by aria-selected alone, with no inline fill', async () => {
+    const d = open()
+    insertItem(d, { project: 'alpha', stream: 'main', agent: 'claude', kind: 'question', title: 'a-question' })
+    await bootApp(d)
+    click(document.querySelector('#rail button.rail-tab[data-project="alpha"]'))
+    await settle()
+    const tab = document.querySelector<HTMLElement>('#rail button.rail-tab[data-project="alpha"]')!
+    expect(tab.getAttribute('aria-selected')).toBe('true')
+    expect(tab.style.background).toBe('')
+  })
 })
 
 describe('spec §14 · the JS half of the responsive rail', () => {

@@ -7512,8 +7512,6 @@ function railRowEl(e, { withFilter, closed = false }) {
   // only turns slug separators into spaces, while the unknown hint wins here.
   b.title = e.unknown ? 'Project inference failed for these agents — a register() call fixes their scope.' : e.label
   b.setAttribute('aria-label', e.label)
-  // selection is a soft wash of the project's own color; no stripe anywhere
-  if (selected && color) b.style.background = color.wash
   const dot = document.createElement('span')
   dot.className = e.key === '__all__' ? 'rail-dot all' : 'rail-dot'
   if (color) dot.style.background = color.dot

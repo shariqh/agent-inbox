@@ -82,7 +82,7 @@ and a size that no token fits is a reason to change the scale, not to add a lite
 | `--fs-display` | 46px | display figures (500) |
 | `--fs-tag`, `--fs-lane` | 11px, 28px (`--fs-lane` is `--fs-page` when the Dashboard is under 900px wide) | leaving: today's tags and Dashboard region headers |
 | `--sp-1` … `--sp-6` | 4, 8, 12, 16, 24, 32px | gaps and padding |
-| `--sp-6px`, `--sp-10px`, `--sp-14px`, `--sp-18px`, `--sp-22px` | 6, 10, 14, 18, 22px | the steps between |
+| `--sp-6px`, `--sp-10px`, `--sp-14px`, `--sp-18px`, `--sp-22px` | 6, 10, 14, 18, 22px | the steps between. `--sp-6` is 32px and `--sp-6px` is 6px: do not confuse them |
 | `--radius-panel`, `--radius-tile`, `--radius-menu`, `--radius-result` | 26, 18, 16, 14px | cards, panels and lists; insets and answer tiles; menus; result rows |
 | `--radius-control`, `--radius-key`, `--radius-small`, `--radius-hint` | 12, 11, 10, 7px | controls and rows; answer keys; the logo and tips; hint keys |
 | `--radius-lane`, `--radius-seg`, `--radius-field`, `--radius-reply`, `--radius-pill` | 6, 3, 20, 22px, 999px | timeline pills; plan segments; fields; a field beside a tall pill; pills |

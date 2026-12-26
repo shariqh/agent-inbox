@@ -187,7 +187,8 @@ in `test/dom/harness.ts`, so a typo fails.
   folder or starts any process.
 - **Local paths in the records.** `report.json` and `pids.json` hold local paths: the run folder,
   the pictures, and each process's whole command, with the repository's own path. Those include
-  the local user's name, so never commit or share a report or a `pids.json` as it is.
+  the local user's name, so never commit or share a report or a `pids.json` as it is. `report.json`'s
+  `cleanup` can also name the executable of another program, when a recorded pid now belongs to it.
 - **Processes.** Each child gets an environment built from a short list, never the tool's own, with
   `HOME` and every Agent Inbox path inside the run folder. The MCP SDK copies `LOGNAME`, `SHELL`,
   `TERM` and `USER` from the tool before it lays the given environment over them, so the list gives
@@ -286,12 +287,29 @@ at that moment. No pattern matching on names is ever used.
   last use, which takes the kernel through all its other pids first.
 - **Older records.** `pids.json` keeps the keys it always had (`pid`, `command`, `what`) and adds
   `started`. A record without one, or whose start time `ps` could not give at the start (the process
-  was already gone), is never signalled: the tool says so and leaves it.
+  was already gone, or `ps` itself failed), is never signalled: the tool says so at the start and again
+  at the stop, and leaves it. The pid is recorded before the start time is read, so a failing `ps`
+  never leaves a running child unrecorded.
+- **A child that is still starting is stopped too.** Chrome and each viewer are known to the stop from the
+  moment their pid is recorded, not from when they are ready, so Ctrl-C or a crash while Chrome starts stops
+  it. A child that does not become ready (it exits, takes more than 30 s, or its readiness check fails) is
+  stopped before the error leaves, through the tool's own handle on it (not yet reaped, so its pid cannot
+  have been given to another process), even when no start time was read. Every stop starts at once, so one
+  child that ignores SIGTERM does not delay another, and the 30 s limit on a crash is never reached by a
+  stop that would have finished.
 - **A mismatch is said.** When `ps` shows a recorded pid alive but running another command, or
-  started at another time, the tool does not signal it and says which pid it left alone and what `ps`
-  shows there (the first 200 characters of the command), on stderr and in `report.json` under
-  `cleanup`, beside the recorded command. A pid that has simply ended is not mentioned. A leftover
-  that was left alone this way needs a person, as described below.
+  started at another time, the tool does not signal it and says which pid it left alone, on stderr and in
+  `report.json` under `cleanup`, beside the recorded command. That process is another program's, so
+  only its executable and start time are repeated, never its arguments (they could hold a token or a
+  private path). A pid that has simply ended is not mentioned. A leftover that was left alone this way
+  needs a person, as described below.
+- **Where the start time is proven.** The start-time check was built and tested on macOS, where `ps`
+  shows a start time that is fixed when the process starts. On Linux, `ps` works the start time out from
+  the boot time, which can move by a second when the clock is adjusted; that is not tested here. If it
+  moves, the recorded and shown times differ, so the tool signals nothing, says
+  that pid was left alone, and leaves the child for you (Chrome included). Check it by hand as
+  below: the command must be exactly the recorded one, and the start time only a second or two off
+  (compare it with the time `pids.json` was written).
 
 ## If something is off
 
@@ -305,4 +323,6 @@ at that moment. No pattern matching on names is ever used.
 - **A leftover process** after the tool was killed: read `pids.json` in the run folder, run
   `TZ=UTC LC_ALL=C ps -ww -o pid=,lstart=,command= -p <pid>` for each entry, and stop it with
   `kill <pid>` only when the command `ps` shows is exactly the `command` recorded beside it and its
-  start time is exactly the `started` recorded beside it. Never stop processes by name.
+  start time is exactly the `started` recorded beside it. Never stop processes by name. On Linux, when
+  only the start time differs and by a second or two, and the command is exactly the recorded one, it
+  is almost certainly the same process: stop it with `kill <pid>` too.

@@ -151,6 +151,113 @@ export function markFailures(marks, floor = 3) {
   return { failures, unmeasured }
 }
 
+// Colour meaning. Surfaces, lines and shadows are neutral; a colour that is not neutral must be one
+// of the design's families, and only where the case allows that family.
+
+/**
+ * The tokens of each colour family, by name in design/look-tokens.json. `accent` is in no family, so a
+ * leftover accent fill is caught. look/1-tokens adds a test that every key exists in the real file.
+ */
+export const FAMILIES = Object.freeze({
+  pink: Object.freeze(['accentMark', 'accentSoft']),
+  green: Object.freeze(['green', 'greenSoft']),
+  red: Object.freeze(['red']),
+  project: Object.freeze([
+    'slot1',
+    'slot2',
+    'slot3',
+    'slot4',
+    'slot5',
+    'slot6',
+    'slotStone',
+    'slot1Band',
+    'slot2Band',
+    'slot3Band',
+    'slot4Band',
+    'slot5Band',
+    'slot6Band',
+    'slotStoneBand',
+  ]),
+})
+
+/** A colour is neutral when its largest and smallest channel differ by `tol` or less. */
+export function isNeutral(rgb, tol = 3) {
+  return Math.max(rgb[0], rgb[1], rgb[2]) - Math.min(rgb[0], rgb[1], rgb[2]) <= tol
+}
+
+const HEX6 = /^#[0-9a-f]{6}$/i
+
+/** Each family's colours in one theme; a value that is not a 6-digit hex (a var, a colour-mix) is skipped. */
+export function paletteOf(look, theme) {
+  const palette = {}
+  for (const [family, keys] of Object.entries(FAMILIES)) {
+    palette[family] = []
+    for (const key of keys) {
+      const token = look.tokens[key]
+      if (!token) throw new Error(`look-tokens.json has no token ${key}`)
+      const value = token[theme]
+      if (!HEX6.test(value)) continue
+      palette[family].push([
+        parseInt(value.slice(1, 3), 16),
+        parseInt(value.slice(3, 5), 16),
+        parseInt(value.slice(5, 7), 16),
+        1,
+      ])
+    }
+  }
+  return palette
+}
+
+/** The first family (in FAMILIES order) holding a colour within 1 of each channel; null when none does. */
+function familyOf(rgb, palette) {
+  for (const family of Object.keys(FAMILIES)) {
+    if ((palette[family] ?? []).some((c) => c.slice(0, 3).every((v, i) => Math.abs(v - rgb[i]) <= 1))) return family
+  }
+  return null
+}
+
+/**
+ * The colours that are neither neutral nor an allowed family member. A translucent colour is judged as it
+ * shows, over its settled backgrounds. One failure per path and colour, listing each property that gave it.
+ */
+export function offMeaning(entries, allow, palette) {
+  const failures = []
+  const unmeasured = []
+  const byKey = new Map()
+  for (const e of entries) {
+    if (e.excepted) continue
+    if (!e.colour) {
+      unmeasured.push({ path: e.path, reason: 'a colour the tool cannot read' })
+      continue
+    }
+    if (e.colour[3] === 0) continue
+    let shown = e.colour
+    if (e.colour[3] < 1) {
+      const under = settle(e.backgrounds)
+      if (!under) {
+        unmeasured.push({ path: e.path, reason: 'backgrounds never become opaque' })
+        continue
+      }
+      shown = composite(e.colour, under)
+    }
+    const rgb = [Math.round(shown[0]), Math.round(shown[1]), Math.round(shown[2])]
+    if (isNeutral(rgb)) continue
+    const family = familyOf(rgb, palette)
+    if (family && (allow[family] ?? []).some((selector) => e.allowedBy.includes(selector))) continue
+    const colour = family ?? `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+    const key = `${e.path}\u0000${colour}`
+    const seen = byKey.get(key)
+    if (seen) {
+      if (!seen.properties.includes(e.property)) seen.properties.push(e.property)
+    } else {
+      const failure = { path: e.path, colour, properties: [e.property] }
+      byKey.set(key, failure)
+      failures.push(failure)
+    }
+  }
+  return { failures, unmeasured }
+}
+
 /** Pairs of controls (`i < j`) whose boxes cross by more than `tol` both ways, unless one holds the other. */
 export function overlappingPairs(controls, tol = 0.5) {
   const out = []

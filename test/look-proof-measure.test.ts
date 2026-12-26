@@ -1,17 +1,23 @@
 // test/look-proof-measure.test.ts: the proof tool's pure checks (scripts/look-proof/measure.mjs):
 // contrast, overlap, clipped text, boxes that hold still, and the protocol methods the driver uses.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  FAMILIES,
   USED_METHODS,
   clippedText,
   composite,
   contrastFailures,
   contrastRatio,
   gradientStops,
+  isNeutral,
   markFailures,
   missingMethods,
   movedBoxes,
+  offMeaning,
   overlappingPairs,
+  paletteOf,
+  type ColourSample,
   type RGBA,
   type TextSample,
 } from '../scripts/look-proof/measure.mjs'
@@ -354,5 +360,150 @@ describe('missingMethods', () => {
       'Emulation.setDeviceMetricsOverride',
       'Emulation.setFocusEmulationEnabled',
     ])
+  })
+})
+
+describe('colour meaning', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/look-proof-tokens.json', import.meta.url), 'utf8'))
+  const light = paletteOf(fixture, 'light')
+  const dark = paletteOf(fixture, 'dark')
+
+  function entry(over: Partial<ColourSample> = {}): ColourSample {
+    return {
+      path: 'div > span',
+      property: 'background-color',
+      colour: [42, 42, 42, 1],
+      backgrounds: [WHITE],
+      allowedBy: [],
+      excepted: false,
+      ...over,
+    }
+  }
+
+  it('FAMILIES is the decided table', () => {
+    expect(Object.keys(FAMILIES)).toEqual(['pink', 'green', 'red', 'project'])
+    expect(FAMILIES).toEqual({
+      pink: ['accentMark', 'accentSoft'],
+      green: ['green', 'greenSoft'],
+      red: ['red'],
+      project: [
+        'slot1',
+        'slot2',
+        'slot3',
+        'slot4',
+        'slot5',
+        'slot6',
+        'slotStone',
+        'slot1Band',
+        'slot2Band',
+        'slot3Band',
+        'slot4Band',
+        'slot5Band',
+        'slot6Band',
+        'slotStoneBand',
+      ],
+    })
+    expect(Object.isFrozen(FAMILIES)).toBe(true)
+  })
+
+  it('isNeutral passes grey and #2A2A2B and fails #2A2A30', () => {
+    expect(isNeutral([128, 128, 128])).toBe(true)
+    expect(isNeutral([42, 42, 43])).toBe(true)
+    expect(isNeutral([42, 42, 48])).toBe(false)
+  })
+
+  it('paletteOf takes hex values and skips the pending light bands', () => {
+    expect(light.project).toHaveLength(10)
+    expect(dark.project).toHaveLength(14)
+    expect(light.pink).toEqual([
+      [208, 80, 127, 1],
+      [252, 223, 233, 1],
+    ])
+  })
+
+  it('paletteOf throws on a missing family key', () => {
+    const { accentMark: _gone, ...tokens } = fixture.tokens
+    expect(() => paletteOf({ tokens }, 'light')).toThrow('look-tokens.json has no token accentMark')
+  })
+
+  it('passes a grey surface', () => {
+    expect(offMeaning([entry()], {}, light).failures).toEqual([])
+  })
+
+  it('passes #2A2A2B and fails #2A2A30', () => {
+    expect(offMeaning([entry({ colour: [42, 42, 43, 1] })], {}, dark).failures).toEqual([])
+    expect(offMeaning([entry({ colour: [42, 42, 48, 1] })], {}, dark).failures).toEqual([
+      { path: 'div > span', colour: 'rgb(42, 42, 48)', properties: ['background-color'] },
+    ])
+  })
+
+  it('fails a pink wash on a row', () => {
+    const { failures } = offMeaning([entry({ colour: [208, 80, 127, 0.1] })], {}, light)
+    expect(failures).toEqual([{ path: 'div > span', colour: 'rgb(250, 238, 242)', properties: ['background-color'] }])
+  })
+
+  it('passes the pink mark on an allowed selector', () => {
+    const allow = { pink: ['.dot'] }
+    expect(offMeaning([entry({ colour: [208, 80, 127, 1], allowedBy: ['.dot'] })], allow, light).failures).toEqual([])
+    expect(offMeaning([entry({ colour: [235, 132, 187, 1], allowedBy: ['.dot'] })], allow, dark).failures).toEqual([])
+  })
+
+  it('names the family of a pink mark on a selector it is not allowed', () => {
+    const { failures } = offMeaning([entry({ colour: [208, 80, 127, 1] })], { pink: ['.dot'] }, light)
+    expect(failures).toEqual([{ path: 'div > span', colour: 'pink', properties: ['background-color'] }])
+  })
+
+  it('fails the old light accent', () => {
+    const { failures } = offMeaning([entry({ colour: [166, 56, 100, 1], allowedBy: ['.dot'] })], { pink: ['.dot'] }, light)
+    expect(failures).toEqual([{ path: 'div > span', colour: 'rgb(166, 56, 100)', properties: ['background-color'] }])
+  })
+
+  it('fails a green word', () => {
+    const { failures } = offMeaning(
+      [entry({ property: 'color', colour: [77, 147, 81, 1], allowedBy: [] })],
+      { green: ['.tick'] },
+      light,
+    )
+    expect(failures).toEqual([{ path: 'div > span', colour: 'green', properties: ['color'] }])
+  })
+
+  it('reports one failure per path and colour, with each property', () => {
+    const { failures } = offMeaning(
+      [
+        entry({ property: 'background-color', colour: [166, 56, 100, 1] }),
+        entry({ property: 'border-top-color', colour: [166, 56, 100, 1] }),
+        entry({ property: 'border-top-color', colour: [166, 56, 100, 1] }),
+      ],
+      {},
+      light,
+    )
+    expect(failures).toEqual([
+      { path: 'div > span', colour: 'rgb(166, 56, 100)', properties: ['background-color', 'border-top-color'] },
+    ])
+  })
+
+  it('puts an unreadable colour and a translucent one over nothing in unmeasured', () => {
+    const { failures, unmeasured } = offMeaning(
+      [
+        entry({ path: 'a', colour: null }),
+        entry({ path: 'b', colour: [208, 80, 127, 0.5], backgrounds: [[255, 255, 255, 0.5]] }),
+      ],
+      {},
+      light,
+    )
+    expect(failures).toEqual([])
+    expect(unmeasured).toEqual([
+      { path: 'a', reason: 'a colour the tool cannot read' },
+      { path: 'b', reason: 'backgrounds never become opaque' },
+    ])
+  })
+
+  it('skips excepted entries and fully transparent colours', () => {
+    const result = offMeaning(
+      [entry({ colour: [166, 56, 100, 1], excepted: true }), entry({ colour: [166, 56, 100, 0] }), entry({ colour: null, excepted: true })],
+      {},
+      light,
+    )
+    expect(result).toEqual({ failures: [], unmeasured: [] })
   })
 })

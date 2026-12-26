@@ -1,3 +1,5 @@
+import type { Theme } from './cases.mjs'
+
 /** Channels 0-255, alpha 0-1. */
 export type RGBA = [number, number, number, number]
 export type Box = { x: number; y: number; width: number; height: number }
@@ -32,6 +34,29 @@ export function composite(top: RGBA, bottom: RGBA): RGBA
 export function contrastRatio(fg: RGBA, bg: RGBA): number
 export function contrastFailures(texts: TextSample[], floor?: number): { failures: ContrastFailure[]; unmeasured: UnmeasuredText[] }
 export function markFailures(marks: MarkSample[], floor?: number): { failures: MarkFailure[]; unmeasured: UnmeasuredMark[] }
+
+export type Family = 'pink' | 'green' | 'red' | 'project'
+export const FAMILIES: Readonly<Record<Family, readonly string[]>>
+export function isNeutral(rgb: readonly number[], tol?: number): boolean
+export type Palette = Record<Family, RGBA[]>
+export function paletteOf(look: { tokens: Record<string, { light: string; dark: string }> }, theme: Theme): Palette
+export type Allow = Partial<Record<Family, string[]>>
+export type ColourSample = {
+  path: string
+  property: string
+  colour: RGBA | null
+  /** nearest first */
+  backgrounds: RGBA[]
+  /** the `allow` selectors, of any family, that match the sample's element */
+  allowedBy: string[]
+  excepted: boolean
+}
+export type ColourFailure = { path: string; colour: string; properties: string[] }
+export function offMeaning(
+  entries: ColourSample[],
+  allow: Allow,
+  palette: Palette,
+): { failures: ColourFailure[]; unmeasured: Array<{ path: string; reason: string }> }
 
 export type ControlSample = { path: string; box: Box; within: number[]; excepted: boolean }
 export function overlappingPairs(controls: ControlSample[], tol?: number): Array<{ a: string; b: string; width: number; height: number }>

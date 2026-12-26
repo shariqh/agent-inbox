@@ -1,0 +1,27 @@
+{
+  "about": "A stand-in for design/look-tokens.json with the design's values, for the proof tool's tests.",
+  "appearances": ["light", "dark"],
+  "tokens": {
+    "accent": { "light": "#A63864", "dark": "#EB84BB", "vars": [] },
+    "ink": { "light": "#1B1B1B", "dark": "#F1F1F1", "vars": [] },
+    "accentMark": { "light": "#D0507F", "dark": "#EB84BB", "vars": [] },
+    "accentSoft": { "light": "#FCDFE9", "dark": "#4F253C", "vars": [] },
+    "green": { "light": "#4D9351", "dark": "#7BC27E", "vars": [] },
+    "greenSoft": { "light": "#DBF3DB", "dark": "#1B381C", "vars": [] },
+    "red": { "light": "#A91610", "dark": "#F55F5E", "vars": [] },
+    "slot1": { "light": "#008F90", "dark": "#2CC5C5", "vars": [] },
+    "slot2": { "light": "#C56604", "dark": "#E49C59", "vars": [] },
+    "slot3": { "light": "#4C82C6", "dark": "#79B1F9", "vars": [] },
+    "slot4": { "light": "#858585", "dark": "#EACB6C", "lightPending": "owner", "vars": [] },
+    "slot5": { "light": "#858585", "dark": "#A3E0EF", "lightPending": "owner", "vars": [] },
+    "slot6": { "light": "#858585", "dark": "#F9DEC2", "lightPending": "owner", "vars": [] },
+    "slotStone": { "light": "#858585", "dark": "#828282", "lightPending": "owner", "vars": [] },
+    "slot1Band": { "light": "#D4F6F6", "dark": "#173837", "vars": [] },
+    "slot2Band": { "light": "#FFE6CE", "dark": "#402D1D", "vars": [] },
+    "slot3Band": { "light": "#DCF1FF", "dark": "#243345", "vars": [] },
+    "slot4Band": { "light": "var(--app-inset)", "dark": "#443C24", "lightPending": "owner", "vars": [] },
+    "slot5Band": { "light": "var(--app-inset)", "dark": "#324245", "lightPending": "owner", "vars": [] },
+    "slot6Band": { "light": "var(--app-inset)", "dark": "#49423B", "lightPending": "owner", "vars": [] },
+    "slotStoneBand": { "light": "var(--app-inset)", "dark": "#232323", "lightPending": "owner", "vars": [] }
+  }
+}

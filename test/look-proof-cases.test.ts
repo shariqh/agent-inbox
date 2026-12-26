@@ -7,6 +7,7 @@ import { expandCase, fill, loadCase, stepsFor, validateCase } from '../scripts/l
 import type { Case } from '../scripts/look-proof/cases.mjs'
 import { planStepStates } from '../public/lanes.js'
 import { peopleOf } from '../public/people.js'
+import { macFolderOf } from './look-proof-findings.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 afterEach(removeScratchDirs)
@@ -1301,5 +1302,85 @@ describe('look-dialogs.json', () => {
         { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'], views: ['guest'] },
       ])
     }
+  })
+})
+
+describe('look-calm.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-calm.json')
+
+  it('look-calm.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-calm'))
+  })
+
+  it('look-calm seeds no ask', () => {
+    const c = loadCase(file)
+    // two sessions at work and nothing that needs the reader: no flag, no row
+    expect(c.seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+      { op: 'status', session: 'k1', project: 'kitchen', doing: 'Sorting the spice rack' },
+    ])
+    expect(c.steps).toEqual([
+      { do: 'picture', name: 'home' },
+      { do: 'see', selector: '.calm-panel' },
+      { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+  })
+})
+
+describe('look-empty.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-empty.json')
+
+  it('look-empty.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-empty'))
+  })
+
+  it('look-empty seeds nothing', () => {
+    const c = loadCase(file)
+    expect(c.seed).toEqual([])
+    // a store with nothing in it: the Mac's folder holds the store alone
+    expect(macFolderOf(c)).toEqual(['db'])
+    expect(c.steps).toEqual([
+      { do: 'picture', name: 'home' },
+      { do: 'count', selector: '#needsYouList .nrow', equals: 0 },
+      { do: 'count', selector: '#dashboard [data-session-card]', equals: 0 },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+  })
+})
+
+describe('look-offline.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-offline.json')
+
+  it('look-offline.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('look-offline expands to four combinations in other-mac', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual([
+      'look-offline-other-mac-dark-1440x900',
+      'look-offline-other-mac-dark-1000x700',
+      'look-offline-other-mac-light-1440x900',
+      'look-offline-other-mac-light-1000x700',
+    ])
+  })
+
+  it('look-offline opens the offline page with no seed and reads studio by name', () => {
+    const c = loadCase(file)
+    expect([c.page, c.views, c.seed, c.storage]).toEqual(['electron/remote-offline.html', ['other-mac'], [], undefined])
+    expect(c.steps).toEqual([
+      { do: 'picture', name: 'offline' },
+      { do: 'see', selector: '#title', text: 'Can’t reach studio', exact: true },
+      { do: 'see', selector: '#retry' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
   })
 })

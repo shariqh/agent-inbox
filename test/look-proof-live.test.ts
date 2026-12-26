@@ -45,7 +45,9 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
 
 // the cases the live test runs, in run order
-const CASES: readonly string[] = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs']
+const CASES: readonly string[] = [
+  'home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards', 'look-sheets', 'look-dialogs', 'look-calm', 'look-empty', 'look-offline',
+]
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
 
@@ -293,6 +295,26 @@ const GUEST_DIALOGS: Record<string, string[]> = {
   'light-1000x700': [...OUTCOMES_CLIPPED, `home: contrast 3.42 at ${STAR}`],
 }
 
+// look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view: the
+// empty outcomes card is clipped, as on Home, and at 1440x900 the sidebar too, and the quiet project names in the rail
+// (garden and kitchen for the owner, garden for a guest) fail contrast in one line
+const CALM: Record<string, string[]> = {
+  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: contrast 3.01 at ${RAIL_NAME}`],
+  'dark-1000x700': OUTCOMES_CLIPPED,
+  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: contrast 2.31 at ${RAIL_NAME}`],
+  'light-1000x700': OUTCOMES_CLIPPED,
+}
+// look-empty: Home on an empty store (home), the same in every view: the outcomes card and, at 1440x900, the sidebar;
+// with no project the rail holds no name
+const EMPTY: Record<string, string[]> = {
+  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
+  'dark-1000x700': OUTCOMES_CLIPPED,
+  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED],
+  'light-1000x700': OUTCOMES_CLIPPED,
+}
+// look-offline: the offline page (offline) finds nothing
+const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700': [], 'light-1440x900': [], 'light-1000x700': [] }
+
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', (view) => (view === 'guest' ? HOME : OWNER_HOME)),
   ...listsOf('look-plans', (view) => (view === 'guest' ? GUEST_PLANS : PLANS)),
@@ -301,6 +323,9 @@ const TODAY: Record<string, string[]> = {
   ...listsOf('look-cards', (view) => (view === 'guest' ? GUEST_CARDS : CARDS)),
   ...listsOf('look-sheets', () => SHEETS),
   ...listsOf('look-dialogs', (view) => (view === 'guest' ? GUEST_DIALOGS : DIALOGS)),
+  ...listsOf('look-calm', () => CALM),
+  ...listsOf('look-empty', () => EMPTY),
+  ...listsOf('look-offline', () => OFFLINE),
 }
 
 /** Each combination's list in TODAY; a combination with none fails here, before its run starts. */

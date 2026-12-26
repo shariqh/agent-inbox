@@ -359,6 +359,41 @@ the owner's views see, and measures Home as `home`.
 
 Lines in `TODAY`: 66.
 
+### look-calm
+
+A calm Home: two sessions at work, in garden and kitchen, and nothing that needs the reader. The case
+takes the `home` picture, sees the calm line (`.calm-panel`, "Nothing needs you") and counts no ask
+in Needs you (`#needsYouList .nrow`), then measures the whole page. The three views find the same.
+
+- **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
+  combination, as on Home; at 1440x900 the sidebar too.
+- **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 3.01 to 1 dark and 2.31
+  to 1 light. One line stands for `garden` and `kitchen` in the owner's views, and for `garden`
+  alone in a guest's, given garden only.
+
+Lines in `TODAY`: 36.
+
+### look-empty
+
+Home on an empty store: no session, no ask and no plan, so the Mac's folder holds the store alone.
+The case takes the `home` picture, counts no ask in Needs you and no session card on the dashboard
+(`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
+
+- **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home;
+  at 1440x900 the sidebar too. With no project the rail holds no name, so nothing fails contrast.
+
+Lines in `TODAY`: 30.
+
+### look-offline
+
+The page case: `electron/remote-offline.html`, which the desktop app shows in place of studio's
+Inbox when studio does not answer, in the other-mac view alone, in both themes and both sizes. The
+tool's stand-in for the desktop app's bridge answers that studio is retrying, so the page names it.
+The case takes the `offline` picture, sees the title read exactly "Can’t reach studio" and the
+`Retry` button, and measures the whole page. It finds nothing.
+
+Lines in `TODAY`: 0.
+
 ## Which tests pin a surface
 
 A release that changes one surface of the app reads that surface's tests first. `surfaces.json`

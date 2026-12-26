@@ -503,6 +503,7 @@ describe('what is clipped away entirely', () => {
     vh: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap',
     inset: 'clip-path: inset(50%)',
     insetMore: 'clip-path: inset(60% 50%)',
+    round: 'clip-path: inset(50% round 4px)',
     rect: 'position: absolute; clip: rect(0, 0, 0, 0)',
     fixed: 'position: fixed; clip: rect(0, 0, 0, 0)',
   }
@@ -514,8 +515,10 @@ describe('what is clipped away entirely', () => {
     static: 'clip: rect(0, 0, 0, 0)',
     some: 'position: absolute; clip: rect(0, 10px, 10px, 0)',
     none: 'clip-path: none',
+    // a pixel inset is not taken as clipped away, whatever its size: the rule reads percentages only
+    px: 'clip-path: inset(50px)',
   }
-  const ids = [...Object.keys(AWAY), 'wrap', 'child', ...Object.keys(SHOWN)]
+  const ids = [...Object.keys(AWAY), 'wrap', 'child', 'legacy', 'kid', ...Object.keys(SHOWN)]
   const MEASURED = Object.keys(SHOWN).sort()
   const idsIn = (paths: string[]) => [...new Set(paths.map((p) => /#(\w+)(?:::\w+)?$/.exec(p)?.[1]).filter((id): id is string => !!id && ids.includes(id)))].sort()
 
@@ -524,6 +527,8 @@ describe('what is clipped away entirely', () => {
     document.body.innerHTML = '<main>'
       + Object.entries(AWAY).map(([id, style]) => button(id, style)).join('')
       + `<div id="wrap" style="${AWAY.vh}; ${PAINT}">Wrap ${button('child', '')}</div>`
+      // an ancestor hidden by the legacy clip alone hides its child too
+      + `<div id="legacy" style="${AWAY.rect}; ${PAINT}">Legacy ${button('kid', '')}</div>`
       + Object.entries(SHOWN).map(([id, style]) => button(id, style)).join('')
       + '</main>'
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
@@ -541,6 +546,18 @@ describe('what is clipped away entirely', () => {
     const style = (id: string) => window.getComputedStyle(document.getElementById(id) as Element)
     expect([style('vh').clipPath, style('vh').clip, style('vh').position]).toEqual(['inset(50%)', 'rect(0px, 0px, 0px, 0px)', 'absolute'])
     expect(style('child').clipPath).toBe('none')
+    expect([style('round').clipPath, style('px').clipPath]).toEqual(['inset(50% round 4px)', 'inset(50px)'])
+    expect([style('legacy').clipPath, style('legacy').clip, style('legacy').position, style('kid').clip])
+      .toEqual(['none', 'rect(0px, 0px, 0px, 0px)', 'absolute', 'auto'])
+  })
+
+  it('every page function has the same clippedAway, as each is sent into the page on its own', () => {
+    const source = readFileSync(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'measure.mjs'), 'utf8')
+    const copies = source.match(/^ {2}const away = new Map\(\)\n {2}const clippedAway = \(el\) => \{\n[\s\S]*?\n {2}\}\n/gm) ?? []
+    // one copy beside each rendered(), which is what calls it
+    expect(copies).toHaveLength((source.match(/^ {2}const rendered = /gm) ?? []).length)
+    expect(copies.length).toBeGreaterThanOrEqual(6)
+    expect(new Set(copies).size).toBe(1)
   })
 
   it('collectTexts measures no text clipped away, nor text inside it', () => {

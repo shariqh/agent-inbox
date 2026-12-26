@@ -31,13 +31,14 @@ computed `display` and `visibility` are as usual, but its `checkVisibility()` is
 under `content-visibility: hidden` (the condition MDN lists for the method with no options). So the
 contrast, overlap, clip and mark checks and the boxes a `still` step reads leave out an element
 whose `checkVisibility()` is false; a page without the method (jsdom) has no layout to skip. What
-is clipped away entirely paints nothing, so an element is skipped the same way when it or an ancestor
-has a computed `clip-path` that is an `inset()` of 50% or more on every side, or the old `clip` of
-`rect(0px, 0px, 0px, 0px)` (as Chrome 159 writes `rect(0 0 0 0)`) on an absolute or fixed box, as the
-app's text for screen readers only (`.visually-hidden`) has (the live test `skips text the app hides
-for screen readers only, ...` checks it). To measure what a disclosure holds, a case opens it with
-a real press and measures it open, with a picture of that state. The live test checks this on a small page (`measures nothing in a closed
-details, ...`).
+is clipped away entirely paints nothing, so an element is skipped the same way when it or an
+ancestor has a computed `clip-path` that is an `inset()` of 50% or more on every side (a pixel
+inset, such as `inset(50px)`, is still measured), or the old `clip` of `rect(0 0 0 0)`, which
+Chrome 159 computes as `rect(0px, 0px, 0px, 0px)`, on an absolute or fixed box, as the app's text
+for screen readers only (`.visually-hidden`) has (the live test `skips text the app hides for
+screen readers only, ...` checks it). To measure what a disclosure holds, a case opens it with a
+real press and measures it open, with a picture of that state. The live test checks this on a
+small page (`measures nothing in a closed details, ...`).
 
 ## A press on a label
 

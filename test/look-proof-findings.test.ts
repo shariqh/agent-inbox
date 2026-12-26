@@ -87,6 +87,18 @@ describe('otherProblems', () => {
     })]
     expect(otherProblems(results, 'c: ')).toEqual(['c: step 2 during, step 1 press: did not land'])
   })
+
+  it('keeps none of a step that carries more failures than problems, and never slices from the end', () => {
+    const measure = result({
+      index: 1, do: 'measure', ok: false, problems: ['a', 'b', 'c'],
+      failures: { contrast: [{ path: 'p', ratio: 3 }, { path: 'q', ratio: 3 }], clip: [{ path: 'r' }, { path: 's' }] },
+    })
+    const still = result({
+      index: 2, do: 'still', ok: false, problems: ['a', 'b', 'c'], moved: [{ selector: '#a' }, { selector: '#b' }, { selector: '#c' }],
+      during: [result({ index: 1, do: 'seed', ok: false, problems: [] })],
+    })
+    expect(otherProblems([measure, still])).toEqual([])
+  })
 })
 
 describe('macFolderOf', () => {

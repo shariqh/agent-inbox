@@ -67,9 +67,9 @@ export function otherProblems(results: StepResult[], at = ''): string[] {
       // a measure step's own problems come first (emptyMeasure), then one per failure
       const failures = (f.contrast?.length ?? 0) + (f.marks?.length ?? 0) + (f.colours?.length ?? 0) + (f.cvd?.length ?? 0)
         + (f.overlap?.length ?? 0) + (f.clip?.length ?? 0)
-      own = own.slice(0, own.length - failures)
+      own = own.slice(0, Math.max(0, own.length - failures))
     }
-    if (s.do === 'still') own = own.slice(0, own.length - ((s.moved ?? []) as unknown[]).length - (s.during ?? []).filter((d) => !d.ok).length)
+    if (s.do === 'still') own = own.slice(0, Math.max(0, own.length - ((s.moved ?? []) as unknown[]).length - (s.during ?? []).filter((d) => !d.ok).length))
     return [...own.map((p) => `${at}step ${s.index} ${s.do}: ${p}`), ...otherProblems(s.during ?? [], `${at}step ${s.index} during, `)]
   })
 }

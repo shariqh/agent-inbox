@@ -224,7 +224,7 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `flag` (an ask with options, named by `ref`, with its own `next_step`, which the page shows as the
   row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
   `age`.
-- `steps`, run in order: `press`, `key`, `type`, `blur`, `wait` (for polls), `picture`,
+- `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
   `measure` (`overlap`, `clip`, `contrast` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast

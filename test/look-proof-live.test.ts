@@ -27,7 +27,7 @@ import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, typ
 import {
   boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
 } from '../scripts/look-proof/measure.mjs'
-import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
+import { hoverStep, pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -360,6 +360,23 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     const r = await pressStep(page, '#b')
     expect(r.ok).toBe(false)
     expect(r.landed).toBe(false)
+  }, 60_000)
+
+  it('hover applies :hover', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0"><style>#h{background:#fff}#h:hover{background:#000;color:#fff}</style>
+<button id="h" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Plan</button></body>`)
+    expect(await hoverStep(page, '#h')).toEqual({ ok: true, problems: [], hit: true, hovered: true })
+    expect(await page.evaluate('getComputedStyle(document.getElementById("h")).backgroundColor')).toBe('rgb(0, 0, 0)')
+  }, 60_000)
+
+  it('reports a hover on a covered button', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0"><style>#h{background:#fff}#h:hover{background:#000;color:#fff}</style>
+<button id="h" style="position:absolute;left:40px;top:40px;width:120px;height:40px">Plan</button>
+<div style="position:absolute;left:0;top:0;width:400px;height:200px"></div></body>`)
+    const r = await hoverStep(page, '#h')
+    expect(r.ok).toBe(false)
+    expect(r.hit).toBe(false)
+    expect(r.problems[0]).toBe('#h is covered at its centre')
   }, 60_000)
 
   it('counts a press on a label as one landed, trusted press, though Chrome also clicks its control', async () => {

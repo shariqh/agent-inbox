@@ -15,7 +15,7 @@ const CHECKS = ['overlap', 'clip', 'contrast']
 const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap']
 const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'seed', 'steps']
 const AGENTS = ['claude-code', 'copilot']
-const STEP_DOS = ['press', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
+const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
@@ -86,6 +86,7 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
   }
   switch (step.do) {
     case 'press':
+    case 'hover':
       needSelector()
       break
     case 'gone': {
@@ -155,7 +156,7 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       for (const ref of refsIn(sel)) if (!state.refs.has(ref)) bad(`unknown ref {${ref}}`)
     }
   }
-  if ((step.do === 'see' || step.do === 'press') && isText(step.selector)) state.checked.push({ selector: step.selector, views: runsIn })
+  if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector)) state.checked.push({ selector: step.selector, views: runsIn })
   return out
 }
 

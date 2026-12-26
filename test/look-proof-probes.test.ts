@@ -6,7 +6,7 @@
 // on stand-in boxes only for what they skip.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimPress, boxesOf, collectClips, collectControls, collectMarks, collectTexts, installRecorder, markPress, pressResult,
+  aimHover, aimPress, boxesOf, collectClips, collectControls, collectMarks, collectTexts, installRecorder, isHovered, markPress, pressResult,
 } from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,6 +17,8 @@ const send = (fn: Fn) => (w: unknown, a?: unknown, b?: unknown) =>
 const install = send(installRecorder)
 const mark = send(markPress)
 const aim = send(aimPress)
+const aimHere = send(aimHover)
+const hovered = send(isHovered)
 const result = send(pressResult)
 const texts = send(collectTexts)
 const controls = send(collectControls)
@@ -231,6 +233,41 @@ describe('aimPress', () => {
 
     from.mockReturnValue(null)
     expect(aim(window)?.hit).toBe(false)
+  })
+})
+
+describe('aimHover and isHovered', () => {
+  const BOX = { left: 10, top: 10, width: 40, height: 20, x: 10, y: 10, right: 50, bottom: 30, toJSON: () => ({}) } as DOMRect
+
+  it('aimHover returns the centre and hit for the element', () => {
+    const go = document.getElementById('go') as HTMLElement
+    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue(BOX)
+    const from = vi.fn()
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = from
+    from.mockReturnValue(document.getElementById('in'))
+    expect(aimHere(window, '#go')).toEqual({ x: 30, y: 20, hit: true })
+    expect(from).toHaveBeenCalledWith(30, 20)
+    from.mockReturnValue(document.getElementById('other'))
+    expect(aimHere(window, '#go')).toEqual({ x: 30, y: 20, hit: false })
+  })
+
+  it('aimHover returns null for a missing selector', () => {
+    expect(aimHere(window, '#nothing')).toBeNull()
+  })
+
+  it('aimHover returns null for an empty box', () => {
+    expect(aimHere(window, '#go')).toBeNull()
+  })
+
+  it('isHovered is false for a missing selector', () => {
+    expect(hovered(window, '#nothing')).toBe(false)
+  })
+
+  it('isHovered asks the first match whether it matches :hover', () => {
+    const go = document.getElementById('go') as HTMLElement
+    const matches = vi.spyOn(go, 'matches').mockReturnValue(true)
+    expect(hovered(window, '#go')).toBe(true)
+    expect(matches).toHaveBeenCalledWith(':hover')
   })
 })
 

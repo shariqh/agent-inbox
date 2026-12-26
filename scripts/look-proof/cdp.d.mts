@@ -12,6 +12,8 @@ export type Page = {
   evaluate<F extends PageFunction>(fn: F, ...args: Rest<F>): Promise<Awaited<ReturnType<F>>>
   evaluate(expression: string): Promise<any>
   mouse(x: number, y: number): Promise<void>
+  /** One `mouseMoved` to (x, y) and nothing else: the pointer stays there until the next `mouse`, which ends at the rest point. */
+  hover(x: number, y: number): Promise<void>
   key(spec: KeySpec): Promise<void>
   type(text: string): Promise<void>
   picture(file: string): Promise<void>

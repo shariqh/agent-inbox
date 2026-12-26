@@ -211,6 +211,25 @@ export function aimPress(win) {
   return { x, y, hit: Boolean(top) && (top === el || el.contains(top)) }
 }
 
+/** The first match's centre in viewport pixels, and whether that point is on it; null when nothing matches or its box is empty. */
+export function aimHover(win, selector) {
+  const el = win.document.querySelector(selector)
+  if (!el) return null
+  if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
+  const r = el.getBoundingClientRect()
+  if (!(r.width > 0 && r.height > 0)) return null
+  const x = r.left + r.width / 2
+  const y = r.top + r.height / 2
+  const top = win.document.elementFromPoint(x, y)
+  return { x, y, hit: Boolean(top) && (top === el || el.contains(top)) }
+}
+
+/** Whether the first match is under the pointer, as the page's own :hover says; false when nothing matches. */
+export function isHovered(win, selector) {
+  const el = win.document.querySelector(selector)
+  return el ? el.matches(':hover') : false
+}
+
 /**
  * What the armed press recorded; clears the mark and disarms. `landed` means exactly one click, on the mark;
  * `trusted` that this click came from real input, not a page script. A click on a marked label's control that

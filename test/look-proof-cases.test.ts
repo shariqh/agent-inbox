@@ -161,6 +161,24 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual([])
   })
 
+  it('accepts a hover step', () => {
+    const c = base()
+    c.steps.push({ do: 'hover', selector: '.tab' })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses a hover step with no selector', () => {
+    const c = base()
+    c.steps.push({ do: 'hover' })
+    expect(validateCase(c)).toContain('step 4: hover needs a selector')
+  })
+
+  it('accepts a gone after a hover of the same selector', () => {
+    const c = base()
+    c.steps.push({ do: 'hover', selector: '.card' }, { do: 'gone', selector: '.card' })
+    expect(validateCase(c)).toEqual([])
+  })
+
   it('names the during step of a gone whose selector nothing checked', () => {
     const c = base()
     c.steps.push({ do: 'still', selectors: ['.tab'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'gone', selector: '.pill' }] })

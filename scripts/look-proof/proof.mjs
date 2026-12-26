@@ -31,8 +31,8 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
-  installRecorder, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
+  USED_METHODS, aimHover, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
+  installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
 import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
@@ -242,6 +242,23 @@ export async function pressStep(page, selector) {
   return { ok: problems.length === 0, problems, landed: r.landed, trusted: r.trusted, hit: true, target: r.target }
 }
 
+/**
+ * One hover with the real pointer: it moves to the centre of the first match of `selector` and stays there. `ok` only
+ * when that point is on the element and the page says the element is `:hover`. A covered element still gets the move
+ * (what the pointer then hovers is the page's own business), and a missing one does not.
+ */
+export async function hoverStep(page, selector) {
+  const aim = await page.evaluate(aimHover, selector)
+  if (aim === null) return { ok: false, problems: [`nothing to hover at ${selector}`], hit: false, hovered: false }
+  await page.hover(aim.x, aim.y)
+  await page.evaluate(twoFrames)
+  const hovered = await page.evaluate(isHovered, selector)
+  const problems = []
+  if (!aim.hit) problems.push(`${selector} is covered at its centre`)
+  if (!hovered) problems.push(`${selector} does not match :hover`)
+  return { ok: problems.length === 0, problems, hit: aim.hit, hovered }
+}
+
 const idsIn = (list) => (Array.isArray(list) ? list.flatMap((item) => (typeof item?.id === 'string' ? [item.id] : [])) : [])
 
 /** The seeded ids that an /api/items answer does not list, in order; [] when it lists them all. */
@@ -385,11 +402,21 @@ function firstProblem(steps) {
   return null
 }
 
-const STEPS = {
+/** The step handlers by `do`; exported for the tests, which give each a stand-in page and context. */
+export const STEPS = {
   async press(step, ctx) {
     const selector = fill(step.selector, ctx.refs)
     const { ok: _ok, ...r } = await pressStep(ctx.page, selector)
+    // a press ends with the pointer back at its rest point, so nothing is hovered any more
+    ctx.hovering = null
     return { selector, ...r }
+  },
+  async hover(step, ctx) {
+    const selector = fill(step.selector, ctx.refs)
+    const { ok: _ok, ...r } = await hoverStep(ctx.page, selector)
+    // the pointer moved whenever there was a point to move to, covered or not
+    if (!r.problems[0]?.startsWith('nothing to hover at')) ctx.hovering = selector
+    return { selector, hit: r.hit, hovered: r.hovered, problems: r.problems }
   },
   async key(step, ctx) {
     await ctx.page.key({ key: step.key, meta: step.meta, ctrl: step.ctrl, shift: step.shift })
@@ -725,7 +752,7 @@ async function runProof(o, log) {
           throw new Error(`the page did not poll within ${FIRST_POLL_LIMIT_MS / 1000} s`)
         }
         result.gutter = await page.evaluate(gutterOf)
-        const ctx = { page, marker, combo, refs: seeder.refs, seeder, out: o.out }
+        const ctx = { page, marker, combo, refs: seeder.refs, seeder, out: o.out, hovering: null }
         result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error

@@ -21,6 +21,7 @@ type Limited = { views?: View[] }
 export type Step = Limited &
   (
     | { do: 'press'; selector: string }
+    | { do: 'hover'; selector: string }
     | { do: 'key'; key: string; meta?: boolean; ctrl?: boolean; shift?: boolean }
     | { do: 'type'; text: string }
     | { do: 'blur' }

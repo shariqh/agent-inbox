@@ -122,6 +122,15 @@ describe('openPage', () => {
     ])
   })
 
+  it('hover sends one mouseMoved and nothing else', async () => {
+    const devtools = await fakeDevTools()
+    const page = await opened(devtools)
+    await page.hover(120.5, 48)
+    expect(sent(devtools.seen.messages)).toEqual([
+      { method: 'Input.dispatchMouseEvent', params: { type: 'mouseMoved', x: 120.5, y: 48 } },
+    ])
+  })
+
   it('key sends keyDown with text for a letter and rawKeyDown with Meta', async () => {
     const devtools = await fakeDevTools()
     const page = await opened(devtools)

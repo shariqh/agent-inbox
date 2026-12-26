@@ -11,7 +11,8 @@ import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
 import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
 import {
-  confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand, unseenItems,
+  STEPS, confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand,
+  unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
 import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
@@ -403,6 +404,60 @@ describe('pressStep', () => {
     const r = await pressStep(pageThatRecords({ clicks: 0, landed: false, trusted: false, target: null }), '#go')
     expect(r.ok).toBe(false)
     expect(r.problems).toEqual(['the press on #go did not land: 0 clicks'])
+  })
+})
+
+/** A page whose page functions answer by name: `calls` lists each one asked, and the real input is recorded. */
+function fakePage(answers: Record<string, (...args: unknown[]) => unknown>) {
+  const calls: string[] = []
+  const hovers: Array<[number, number]> = []
+  const mice: Array<[number, number]> = []
+  const page = {
+    evaluate: async (fn: { name: string }, ...args: unknown[]) => {
+      calls.push(fn.name)
+      return answers[fn.name]?.(...args)
+    },
+    hover: async (x: number, y: number) => { hovers.push([x, y]) },
+    mouse: async (x: number, y: number) => { mice.push([x, y]) },
+    picture: async () => {},
+    vision: async () => {},
+  } as unknown as Page
+  return { page, calls, hovers, mice }
+}
+
+describe('STEPS', () => {
+  it('hover records the selector it hovers, and a press clears it', async () => {
+    const { page, hovers, mice } = fakePage({
+      aimHover: () => ({ x: 10, y: 20, hit: true }),
+      isHovered: () => true,
+      markPress: () => true,
+      aimPress: () => ({ x: 10, y: 20, hit: true }),
+      pressResult: () => ({ clicks: 1, landed: true, trusted: true, target: 'button#go' }),
+    })
+    const ctx = { page, refs: { soil: 'ab12cd34' }, hovering: null as string | null }
+    const r = await STEPS.hover!({ do: 'hover', selector: '#r-{soil}' }, ctx as never)
+    expect(r).toEqual({ selector: '#r-ab12cd34', hit: true, hovered: true, problems: [] })
+    expect(hovers).toEqual([[10, 20]])
+    expect(ctx.hovering).toBe('#r-ab12cd34')
+    await STEPS.press!({ do: 'press', selector: '#go' }, ctx as never)
+    expect(mice).toEqual([[10, 20]])
+    expect(ctx.hovering).toBeNull()
+  })
+
+  it('hover moves the pointer onto a covered element and still records it, but not when nothing is there', async () => {
+    const covered = fakePage({ aimHover: () => ({ x: 5, y: 6, hit: false }), isHovered: () => false })
+    const ctx = { page: covered.page, refs: {}, hovering: null as string | null }
+    const r = await STEPS.hover!({ do: 'hover', selector: '#h' }, ctx as never)
+    expect(r.problems).toEqual(['#h is covered at its centre', '#h does not match :hover'])
+    expect(covered.hovers).toEqual([[5, 6]])
+    expect(ctx.hovering).toBe('#h')
+
+    const missing = fakePage({ aimHover: () => null })
+    const next = { page: missing.page, refs: {}, hovering: null as string | null }
+    const m = await STEPS.hover!({ do: 'hover', selector: '#none' }, next as never)
+    expect(m).toEqual({ selector: '#none', hit: false, hovered: false, problems: ['nothing to hover at #none'] })
+    expect(missing.hovers).toEqual([])
+    expect(next.hovering).toBeNull()
   })
 })
 

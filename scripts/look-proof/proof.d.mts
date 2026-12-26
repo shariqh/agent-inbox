@@ -1,5 +1,5 @@
 import type { Page } from './cdp.mjs'
-import type { Theme, View } from './cases.mjs'
+import type { Combo, Step, Theme, View } from './cases.mjs'
 
 export type RunOptions = {
   mode: 'run' | 'attach'
@@ -46,9 +46,26 @@ export type Report = {
 /** `ok` only when the press landed and its click was trusted; an untrusted landing has its own problem sentence. */
 export type PressStepResult = { ok: boolean; problems: string[]; landed: boolean; trusted: boolean; hit: boolean; target: string | null }
 
+/** `ok` only when the pointer is on the element's centre and the page says it is `:hover`; a missing element is not moved to, a covered one is. */
+export type HoverStepResult = { ok: boolean; problems: string[]; hit: boolean; hovered: boolean }
+
+/** What a step handler gets. `hovering` is the selector the real pointer was last moved to, or null after a press. */
+export type StepContext = {
+  page: Page
+  marker: string
+  combo: Combo
+  refs: Record<string, string>
+  seeder: unknown
+  out: string
+  hovering: string | null
+}
+
 export function parseRunArgs(argv: string[]): RunOptions
 export function pickViewerPage(list: unknown, viewerPort: number): { id: string; webSocketDebuggerUrl: string } | undefined
 export function pressStep(page: Page, selector: string): Promise<PressStepResult>
+export function hoverStep(page: Page, selector: string): Promise<HoverStepResult>
+/** The step handlers by `do`, exported for tests only. */
+export const STEPS: Readonly<Record<string, (step: Step, ctx: StepContext) => Promise<{ problems: string[]; [measured: string]: unknown }>>>
 /** The seeded ids an /api/items answer (needsYou and notes by project, and done) does not list, in order. */
 export function unseenItems(ids: readonly string[], answer: unknown): string[]
 /** Attach mode, after seeding: rejects with UnsafeRunError unless the viewer on `viewerPort` lists every seeded id. */

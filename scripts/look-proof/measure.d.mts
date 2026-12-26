@@ -57,6 +57,10 @@ type Exceptions = ReadonlyArray<string | { selector: string }>
 
 export function installRecorder(win: Win): void
 export function markPress(win: Win, selector: string): boolean
+/** The first match's centre and whether that point is on it; null when nothing matches or its box is empty. */
+export function aimHover(win: Win, selector: string): { x: number; y: number; hit: boolean } | null
+/** `el.matches(':hover')` on the first match; false when nothing matches. */
+export function isHovered(win: Win, selector: string): boolean
 export function aimPress(win: Win): { x: number; y: number; hit: boolean } | null
 /** `clicks` counts a label's click and the one the browser then sends its control as one; `trusted` is true only for a landed, trusted click. */
 export function pressResult(win: Win): { clicks: number; landed: boolean; trusted: boolean; target: string | null }

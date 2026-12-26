@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths } from '../scripts/look-proof/env.mjs'
+import { FIXED_ENV, UnsafeRunError, checkRun, childEnv, forbiddenRoots, macPaths, startedOf } from '../scripts/look-proof/env.mjs'
 import { createSeeder, type Seeder } from '../scripts/look-proof/seed.mjs'
 import { getBoard, listItems, openDb } from '../src/store.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
@@ -93,6 +93,9 @@ describe('createSeeder', () => {
     const shown = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(seeder.pids[0])], { encoding: 'utf8' }).trimEnd()
     expect(shown).toBe(recorded[0]!.command)
     expect(shown.startsWith(`${process.execPath} --import `)).toBe(true)
+    // and the record keeps the start time ps shows for it, which tells it from another run's server with the same command
+    expect(recorded[0]).toMatchObject({ started: startedOf(seeder.pids[0]!, recorded[0]!.command) })
+    expect(typeof (recorded[0] as { started?: unknown }).started).toBe('string')
     expect(existsSync(join(macPaths(s.runRoot, COMBO, 'laptop').work, 'garden'))).toBe(true)
   }, SLOW)
 

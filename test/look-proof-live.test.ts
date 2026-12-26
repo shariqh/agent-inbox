@@ -19,16 +19,16 @@
 // The `stopAndKeep` block at the end is a fast test that runs without the switch.
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
-import { commandOf, pickPort, portIsFree, recordPid, startChrome, type Started } from '../scripts/look-proof/env.mjs'
+import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
 } from '../scripts/look-proof/measure.mjs'
 import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
-import { stopAndKeep } from './look-proof-keep.js'
+import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -155,21 +155,22 @@ const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
 afterEach(async (context) => {
   const folders = evidence.splice(0)
-  // before any other clean-up, so nothing is stopped or removed that the record should still name; if it throws,
-  // the rest of the clean-up still runs, and the error is raised at the end
-  let keepError: unknown = null
-  if (context.task.result?.state === 'fail') {
-    try {
+  // each stage in its own try: one that throws never skips the rest, and the error that lists what failed comes last.
+  // A failed test's recorded processes are stopped before any other clean-up, so nothing is stopped or removed that
+  // the record should still name.
+  await runEveryStage([
+    ['stopping the failed test\'s recorded processes', async () => {
+      if (context.task.result?.state !== 'fail') return
       const { stopped, kept } = await stopAndKeep(folders)
       console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
-    } catch (error) {
-      keepError = error
-    }
-  }
-  for (const page of pages.splice(0)) await page.close().catch(() => {})
-  for (const chrome of started.splice(0)) await chrome.stop()
-  removeScratchDirs()
-  if (keepError !== null) throw keepError
+    }],
+    ['closing the pages', async () => {
+      // a page of a Chrome that has already gone cannot close, and that is not a failure
+      for (const page of pages.splice(0)) await page.close().catch(() => {})
+    }],
+    ['stopping Chrome', () => runEveryStage(started.splice(0).map((chrome) => [`Chrome ${chrome.pid}`, () => chrome.stop()] as const))],
+    ['removing the scratch folders', () => removeScratchDirs()],
+  ])
 }, STOP_AND_KEEP_MS)
 
 // asynchronous, as launch-locale-probe.test.ts runs its command; the environment is only what the tool needs.
@@ -181,7 +182,10 @@ function runProof(args: string[], tmp: string, ms: number): Promise<{ status: nu
     const child = execFile(process.execPath, argv, { encoding: 'utf8', env, timeout: ms }, (error, stdout, stderr) => {
       done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
     })
-    if (child.pid !== undefined) recordPid(tmp, { pid: child.pid, command: commandOf(process.execPath, argv), what: 'the proof command' })
+    if (child.pid !== undefined) {
+      const command = commandOf(process.execPath, argv)
+      recordPid(tmp, { pid: child.pid, command, started: startedOf(child.pid, command), what: 'the proof command' })
+    }
   })
 }
 
@@ -295,7 +299,44 @@ async function proveView(view: View): Promise<void> {
   for (const name of pictures) expect(startsWithPng(join(out, name)), name).toBe(true)
 }
 
+/**
+ * Runs the command on Home in one combination, with a real Chrome, and makes it die as `kind` says (the preload
+ * test/fixtures/look-proof-crash.mjs) once its viewer is running; returns how it ended and what it recorded.
+ */
+async function dieMidRun(kind: 'throw' | 'stdout') {
+  const tmp = scratchDir('look-proof-live-')
+  const out = scratchDir('look-proof-live-out-')
+  evidence.push(tmp, out)
+  const trigger = join(tmp, 'now')
+  const argv = ['--import', join(REPO, 'test', 'fixtures', 'look-proof-crash.mjs'), SCRIPT, 'run', '--out', out,
+    '--view', 'this-mac', '--theme', 'dark', '--size', '1440x900']
+  const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: tmp, LOOK_PROOF_CRASH: kind, LOOK_PROOF_CRASH_AT: trigger }
+  const child = spawn(process.execPath, argv, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const command = commandOf(process.execPath, argv)
+  recordPid(tmp, { pid: child.pid!, command, started: startedOf(child.pid!, command), what: 'the proof command' })
+  let stderr = ''
+  child.stderr!.on('data', (chunk) => { stderr += chunk })
+  if (kind === 'stdout') child.stdout!.destroy()
+  const exited = new Promise<number | null>((done) => child.once('exit', (code) => done(code)))
+  const recordedIn = (): Array<{ pid: number; started?: string; what: string }> => readdirSync(tmp).filter((name) => name.startsWith('look-proof-'))
+    .flatMap((name) => (existsSync(join(tmp, name, 'pids.json')) ? JSON.parse(readFileSync(join(tmp, name, 'pids.json'), 'utf8')) : []))
+  // Chrome is up and the viewer has started: the command has children to leave behind
+  await waitUntil(() => recordedIn().some((r) => r.what.startsWith('viewer')), 'the viewer to be recorded', 60_000)
+  writeFileSync(trigger, 'now')
+  const code = await exited
+  return { code, stderr, recorded: recordedIn() }
+}
+
 describe.skipIf(off)('look-proof in a real headless Chrome', () => {
+  it.each(['throw', 'stdout'] as const)('stops Chrome and the viewer when the command dies from an injected %s', async (kind) => {
+    const { code, stderr, recorded } = await dieMidRun(kind)
+    expect(code, stderr).toBe(1)
+    expect(stderr).toMatch(kind === 'throw' ? /look-proof: stopped by an uncaught error: Error: injected crash/ : /look-proof: stopped by an error on stdout/)
+    expect(recorded.map((r) => r.what.split(' ')[0])).toEqual(expect.arrayContaining(['Chrome', 'viewer']))
+    // every recorded child is gone, by the recorded pid, as ps shows
+    await waitUntil(() => recorded.every((r) => gone(r.pid)), `the pids ${recorded.map((r) => r.pid).join(', ')} to be gone`, 30_000)
+  }, 150_000)
+
   it("proves today's Home on This Mac", () => proveView('this-mac'), 4 * COMBO_MS)
 
   it("proves today's Home on the other Mac, through studio's remote entry", () => proveView('other-mac'), 4 * COMBO_MS)
@@ -379,6 +420,32 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
   }, 60_000)
 })
 
+describe('runEveryStage', () => {
+  it('runs every stage in order, and returns when none failed', async () => {
+    const ran: string[] = []
+    await runEveryStage([['one', () => { ran.push('one') }], ['two', async () => { ran.push('two') }]])
+    expect(ran).toEqual(['one', 'two'])
+  })
+
+  it('runs the stages after one that throws, then throws one error that lists each that failed', async () => {
+    const ran: string[] = []
+    const error = await runEveryStage([
+      ['stopping the failed test\'s processes', () => { ran.push('stop'); throw new Error('ps said no') }],
+      ['closing the pages', () => { ran.push('pages') }],
+      ['stopping Chrome', async () => { ran.push('chrome'); throw new Error('Chrome would not stop') }],
+      ['removing the scratch folders', () => { ran.push('folders') }],
+    ]).then(() => null, (e: unknown) => e as Error)
+    expect(ran).toEqual(['stop', 'pages', 'chrome', 'folders'])
+    expect(error).toBeInstanceOf(Error)
+    expect(error!.message).toBe("2 of 4 clean-up stages failed: stopping the failed test's processes: ps said no; stopping Chrome: Chrome would not stop")
+  })
+
+  it('names a stage that threw something that is not an Error', async () => {
+    const error = await runEveryStage([['stopping Chrome', () => { throw 'plain text' }]]).then(() => null, (e: unknown) => e as Error)
+    expect(error!.message).toBe('1 of 1 clean-up stages failed: stopping Chrome: plain text')
+  })
+})
+
 describe('stopAndKeep', () => {
   const SLEEPER = join(REPO, 'test', 'fixtures', 'look-proof-sleeper.mjs')
   const PARENT = join(REPO, 'test', 'fixtures', 'look-proof-parent.mjs')
@@ -405,7 +472,9 @@ describe('stopAndKeep', () => {
     const own = await sleeper()
     const exited = once(own, 'exit')
     const command = commandOf(process.execPath, [SLEEPER])
-    recordPid(run, { pid: own.pid!, command, what: 'a sleeper' })
+    const started = startedOf(own.pid!, command)
+    expect(started).not.toBeNull()
+    recordPid(run, { pid: own.pid!, command, started, what: 'a sleeper' })
 
     const { stopped, kept } = await stopAndKeep([folder])
     await exited
@@ -413,7 +482,7 @@ describe('stopAndKeep', () => {
     expect(kept).toEqual([`${folder}-kept`])
     expect(existsSync(folder)).toBe(false)
     expect(JSON.parse(readFileSync(join(`${folder}-kept`, 'look-proof-AbC123', 'pids.json'), 'utf8'))).toEqual([
-      { pid: own.pid, command, what: 'a sleeper' },
+      { pid: own.pid, command, started, what: 'a sleeper' },
     ])
     // back where the scratch clean-up removes it
     renameSync(`${folder}-kept`, folder)
@@ -422,9 +491,14 @@ describe('stopAndKeep', () => {
   it('leaves a recorded pid alone when ps shows another command', async () => {
     const folder = scratchDir('look-proof-keep-')
     const own = await sleeper()
-    recordPid(folder, { pid: own.pid!, command: '/usr/bin/false', what: 'not this sleeper' })
+    const started = startedOf(own.pid!, commandOf(process.execPath, [SLEEPER]))!
+    recordPid(folder, { pid: own.pid!, command: '/usr/bin/false', started, what: 'not this sleeper' })
     // a stale id that the same node now holds for another script
-    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [join(REPO, 'scripts', 'look-proof', 'proof.mjs'), 'run']), what: 'the proof command' })
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [join(REPO, 'scripts', 'look-proof', 'proof.mjs'), 'run']), started, what: 'the proof command' })
+    // the right command, started at another time: a pid that another run's child holds
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [SLEEPER]), started: 'Mon Jan  1 00:00:00 2001', what: 'an earlier sleeper' })
+    // the right command and no start time, as an older record has it
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [SLEEPER]), what: 'a sleeper recorded without a start time' })
     const { stopped, kept } = await stopAndKeep([folder])
     expect(stopped).toEqual([])
     expect(own.exitCode === null && own.signalCode === null).toBe(true)
@@ -440,7 +514,8 @@ describe('stopAndKeep', () => {
     child = own
     const [ready] = await once(own.stdout!, 'data') as [Buffer]
     expect(ready.toString()).toBe('ready\n')
-    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, args), what: 'the proof command' })
+    const command = commandOf(process.execPath, args)
+    recordPid(folder, { pid: own.pid!, command, started: startedOf(own.pid!, command), what: 'the proof command' })
 
     const { stopped, kept } = await stopAndKeep([folder])
     const late = JSON.parse(readFileSync(join(kept[0]!, 'look-proof-AbC123', 'pids.json'), 'utf8')) as Array<{ pid: number; command: string }>

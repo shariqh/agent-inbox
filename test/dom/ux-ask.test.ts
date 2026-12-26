@@ -519,7 +519,7 @@ describe('the inspector head (UX ask, point 6)', () => {
     expect(row(id)!.querySelector('.card-context .card-meta')?.textContent).toContain('copilot')
     expect(rule('.nrow-card-head .nrow-show-agents')).toMatch(/font-weight:\s*500/)
     // the head's title leads, at one class so the phone sheet's own size still wins
-    expect(rule(':where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toMatch(/font-size:\s*var\(--fs-page\);[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.2/)
+    expect(rule(':where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toMatch(/font-size:\s*var\(--fs-ask-title\);[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.2/)
   })
 })
 

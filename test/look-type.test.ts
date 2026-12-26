@@ -2,7 +2,7 @@
 // were sized for the old sizes. Later tasks of the type plan add their own describes below.
 import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { readLookFile, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { blockBody, readLookFile, readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -29,5 +29,31 @@ describe('the type scale applied (K14, K15, K19)', () => {
   it('gives the boxes sized for 11px text the room 13px needs', () => {
     expect(rule(flat, '.dashboard-outcome-list')).toMatch(/grid-auto-rows: 64px;/)
     expect(rule(flat, '.dashboard-activity')).toMatch(/--dash-tail: 152px;/)
+  })
+})
+
+describe('the page sizes sorted (K16, S44, C14)', () => {
+  it('draws the open card title at the ask title size', () => {
+    expect(rule(flat, ':where(.nrow-card-head > div, .lb-card > .card, .lb-row-card, .row-panel) > .card-title')).toBe('font-size: var(--fs-ask-title); font-weight: 700; line-height: 1.2;')
+  })
+  it('draws the close x as a 20px glyph on a line no taller than its box', () => {
+    expect(rule(flat, '.nrow-card-close')).toMatch(/width: 32px; height: 32px;[^}]*font-size: var\(--fs-field\); line-height: 1;/)
+    const narrow = blockBody(blockBody(css, '@media (max-width: 1279px)'), '@container needs-queue (max-width: 440px)')
+    expect(rule(narrow, '.nrow-card-close')).toMatch(/font-size: var\(--fs-field\);\s*line-height: 1;/)
+  })
+  it("sets Find's query at the field size", () => {
+    expect(rule(flat, '.find-query')).toMatch(/font-size: var\(--fs-field\);/)
+  })
+  it('keeps headers and the pairing code at 28, and the compact headers at 26', () => {
+    expect(rule(flat, '.dashboard-card h2')).toMatch(/font-size: var\(--fs-page\);/)
+    expect(rule(flat, '.remote-settings .remote-code')).toMatch(/font-size: var\(--fs-page\);/)
+    const compact = blockBody(css, '@container operations-desk (max-width: 900px)')
+    expect(rule(compact, '.dashboard-grid')).toBe('--lane-gap: 40px;')
+    expect(rule(compact, '.dashboard-card h2')).toBe('font-size: var(--fs-ask-title);')
+  })
+  it('reads --fs-lane nowhere, and the token is gone', () => {
+    for (const { path, text } of sheetsOf()) expect(text, path).not.toMatch(/--fs-lane\b/)
+    expect(readLookFile().type).not.toHaveProperty('lane')
+    expect(readLookFile().type).not.toHaveProperty('leaving')
   })
 })

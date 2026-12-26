@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { FAMILIES } from '../scripts/look-proof/measure.mjs'
 import {
   DARK_SELECTOR, LIGHT_SELECTOR, declarations, lookBlocks, normalise, readLookFile, readRepo, resolveVar,
-  stripComments, type LookFile,
+  scaleEntries, stripComments, type LookFile,
 } from './look-css.js'
 
 const look = readLookFile()
@@ -14,8 +14,6 @@ const blocks = lookBlocks(css)
 const APPEARANCES = ['light', 'dark'] as const
 
 const px = (value: number | string): string => (typeof value === 'number' ? `${value}px` : value)
-const entries = (section: Record<string, number | string>): [string, number | string][] =>
-  Object.entries(section).filter(([name]) => name !== 'about')
 
 /** The first `--name: value;` anywhere in the stylesheet, for layout sizes that live in their own rule. */
 function firstDeclaration(name: string): string | undefined {
@@ -155,6 +153,10 @@ const LEAVING: Record<string, string> = {
   'tokens.shadow': 'look/1-floats',
   'tokens.shadowPopover': 'look/1-floats',
   'tokens.shadowOverlay': 'look/1-floats',
+  'corners.card': 'look/1-corners',
+  'corners.window': 'look/1-corners',
+  'type.tag': 'look/1-sizes',
+  'type.lane': 'look/1-sizes',
 }
 
 /** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */
@@ -166,10 +168,17 @@ const ALIASES: Record<string, string> = {
   '--app-outcome': 'var(--app-success)',
 }
 
-/** `tokens.<key>` to the branch named in its `leaving` mark, for every token that has one. */
+/** `tokens.<key>` to the branch named in its `leaving` mark, and `<section>.<key>` for each entry of the `leaving` map a scale holds. */
 function leavingMarks(file: LookFile): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [key, token] of Object.entries(file.tokens)) if (token.leaving) out[`tokens.${key}`] = token.leaving
+  for (const section of ['corners', 'spacing', 'type'] as const) {
+    for (const value of Object.values(file[section])) {
+      if (typeof value === 'object' && value !== null) {
+        for (const [key, branch] of Object.entries(value)) out[`${section}.${key}`] = branch
+      }
+    }
+  }
   return out
 }
 
@@ -312,7 +321,7 @@ describe('design/look-tokens.json matches public/style.css', () => {
 
   it('has the corners, spacing, type and motion tokens, and no others', () => {
     for (const [section, prefix] of [['corners', '--radius-'], ['spacing', '--sp-'], ['type', '--fs-'], ['motion', '--motion-']] as const) {
-      const expected = Object.fromEntries(entries(look[section]).map(([name, value]) => [`${prefix}${name}`, px(value)]))
+      const expected = Object.fromEntries(scaleEntries(look[section]).map(([name, value]) => [`${prefix}${name}`, px(value)]))
       const declared = Object.fromEntries(Object.entries(blocks.light).filter(([name]) => name.startsWith(prefix)))
       expect(declared, section).toEqual(expected)
     }
@@ -325,16 +334,16 @@ describe('design/look-tokens.json matches public/style.css', () => {
   })
 
   it('has the layout sizes', () => {
-    for (const [name, value] of entries(look.layout)) {
+    for (const [name, value] of scaleEntries(look.layout)) {
       expect(firstDeclaration(name), `--${name}`).toBe(px(value))
     }
   })
 
   it('uses the steps of the scales and nothing else', () => {
-    expect(entries(look.spacing).map(([, value]) => value)).toEqual([4, 8, 12, 16, 24, 32])
-    expect(entries(look.type).map(([, value]) => value)).toEqual([11, 12, 13, 15, 17, 22, 28])
-    expect(entries(look.corners).map(([, value]) => value)).toEqual([8, 12, 16, 999])
-    expect(entries(look.motion).slice(0, 3).map(([, value]) => value)).toEqual(['120ms', '150ms', '200ms'])
+    expect(scaleEntries(look.spacing).map(([, value]) => value)).toEqual([4, 8, 12, 16, 24, 32, 6, 10, 14, 18, 22])
+    expect(scaleEntries(look.type).map(([, value]) => value)).toEqual([11, 12, 13, 14, 15, 17, 18, 19, 20, 26, 28, 34, 44, 46, 11, 28])
+    expect(scaleEntries(look.corners).map(([, value]) => value)).toEqual([26, 18, 16, 14, 12, 11, 10, 7, 6, 3, 20, 22, 999, 12, 16])
+    expect(scaleEntries(look.motion).slice(0, 3).map(([, value]) => value)).toEqual(['120ms', '150ms', '200ms'])
   })
 
   it('has declarations for both appearance blocks', () => {

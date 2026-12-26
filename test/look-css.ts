@@ -28,12 +28,20 @@ export interface LandingPage {
   type: Record<string, number>
 }
 
+/** A scale section (corners, spacing, type): px numbers by name, an `about` line, and a `leaving` map of the names on their way out. */
+export type Scale = Record<string, number | string | Record<string, string>>
+
+/** The name and value of every step in a scale, leaving the `about` line and the `leaving` map out. */
+export function scaleEntries(section: Scale): [string, number | string][] {
+  return Object.entries(section).filter((entry): entry is [string, number | string] => entry[0] !== 'about' && entry[0] !== 'leaving')
+}
+
 export interface LookFile {
   tokens: Record<string, LookToken>
   windowColours: { electronBackground: string; offlinePage: Record<string, string> }
-  corners: Record<string, number | string>
-  spacing: Record<string, number | string>
-  type: Record<string, number | string>
+  corners: Scale
+  spacing: Scale
+  type: Scale
   motion: Record<string, number | string>
   layout: Record<string, number | string>
   landingPage: LandingPage

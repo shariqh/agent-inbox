@@ -2,9 +2,15 @@
 // design/look-tokens.json (the --radius-*, --fs-* and --sp-* variables, plus the named layout variables).
 // A raw border-radius, a raw font-size or an off-scale margin, padding or gap fails here.
 import { describe, expect, it } from 'vitest'
-import { readRepo, stripComments } from './look-css.js'
+import { readLookFile, readRepo, scaleEntries, stripComments } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
+const look = readLookFile()
+
+/** A --radius-* or --fs-* use of a name the token file holds (leaving names included); no `g` flag, so `.test()` keeps no state. */
+const RADIUS = new RegExp(`var\\(--radius-(?:${scaleEntries(look.corners).map(([name]) => name).join('|')})\\)`)
+const SIZE = new RegExp(`var\\(--fs-(?:${scaleEntries(look.type).map(([name]) => name).join('|')})\\)`)
+const withoutRadius = (value: string): string => value.replace(new RegExp(RADIUS, 'g'), '').replace(/\b0\b/g, '').replace(/50%/g, '').replace(/\s+/g, '')
 
 /** Every declaration of the properties matching `property`, as `line: property: value`. */
 function declarationsOf(property: RegExp): { line: number; name: string; value: string }[] {
@@ -21,24 +27,28 @@ const show = (found: { line: number; name: string; value: string }[]): string[] 
 
 describe('corners', () => {
   it('every border-radius is a --radius-* token, 50% for dots and avatars, or 0 for a square join', () => {
-    const bad = declarationsOf(/border(?:-[a-z]+)*-radius/).filter((d) => {
-      const rest = d.value.replace(/var\(--radius-(?:control|card|window|pill)\)/g, '').replace(/\b0\b/g, '').replace(/50%/g, '')
-      return rest.replace(/\s+/g, '') !== ''
-    })
+    const bad = declarationsOf(/border(?:-[a-z]+)*-radius/).filter((d) => withoutRadius(d.value) !== '')
     expect(show(bad)).toEqual([])
   })
 
   it('a raw radius is caught', () => {
-    const sample = 'a { border-radius: 7px; } b { border-radius: var(--radius-card) } c { border-radius: 0 999px 999px 0; }'
+    const sample = 'a { border-radius: 7px; } b { border-radius: var(--radius-panel) } c { border-radius: 0 999px 999px 0; }'
     const raw = [...sample.matchAll(/border-radius:\s*([^;}]+)/g)].map((m) => m[1]!.trim())
-      .filter((v) => v.replace(/var\(--radius-(?:control|card|window|pill)\)/g, '').replace(/\b0\b/g, '').replace(/50%/g, '').replace(/\s+/g, '') !== '')
+      .filter((v) => withoutRadius(v) !== '')
     expect(raw).toEqual(['7px', '0 999px 999px 0'])
+  })
+
+  it('a radius or size name the token file does not hold is caught', () => {
+    expect(withoutRadius('var(--radius-gone)')).toBe('var(--radius-gone)')
+    expect(withoutRadius('var(--radius-panel)')).toBe('')
+    expect(SIZE.test('var(--fs-gone)')).toBe(false)
+    expect(SIZE.test('var(--fs-ask-title)')).toBe(true)
   })
 })
 
 describe('type', () => {
   it('every font-size is a --fs-* token, inherit or 0', () => {
-    const bad = declarationsOf(/font-size/).filter((d) => !/^(?:var\(--fs-(?:tag|meta|body|lead|title|page|lane)\)|inherit|0)$/.test(d.value))
+    const bad = declarationsOf(/font-size/).filter((d) => !new RegExp(`^(?:${SIZE.source}|inherit|0)$`).test(d.value))
     expect(show(bad)).toEqual([])
   })
 
@@ -48,8 +58,7 @@ describe('type', () => {
   })
 
   it('nothing is below 11px', () => {
-    const type = JSON.parse(readRepo('design/look-tokens.json')).type as Record<string, number | string>
-    for (const [name, size] of Object.entries(type)) if (name !== 'about') expect(Number(size), name).toBeGreaterThanOrEqual(11)
+    for (const [name, size] of scaleEntries(look.type)) expect(Number(size), name).toBeGreaterThanOrEqual(11)
   })
 })
 

@@ -60,21 +60,33 @@ weight, spacing, and tabular numerals—not a decorative display face.
 
 #### Type and spacing tokens
 
-`public/style.css` declares one scale in `:root`. The Dashboard uses it first; other views move
-to it as they are reworked. **New CSS uses these tokens, not literal sizes**, and a size that no
-token fits is a reason to change the scale, not to add a literal.
+`public/style.css` declares one scale in `:root`. The scale follows the One at a time design; a
+token marked leaving below goes once its last rule has moved. **New CSS uses these tokens, not literal sizes**,
+and a size that no token fits is a reason to change the scale, not to add a literal.
 
 | Token | Value | Use |
 |---|---|---|
-| `--fs-tag` | 11px | tags, chips, kickers; nothing is smaller |
-| `--fs-meta` | 12px | meta lines, table headers |
-| `--fs-body` | 13px | body text, table rows |
-| `--fs-lead` | 15px | what a session is doing, plan titles |
-| `--fs-title` | 17px | an ask's title, group heads |
-| `--fs-page` | 22px | page titles |
-| `--fs-lane` | 28px (22px, `--fs-page`, when the Dashboard is under 900px wide) | Dashboard region headers, weight 650 |
+| `--fs-count` | 11px | counts |
+| `--fs-small` | 12px | hint key caps and count pills |
+| `--fs-meta` | 13px | meta lines, table headers |
+| `--fs-body` | 14px | body text, table rows |
+| `--fs-lead` | 15px | lead lines |
+| `--fs-title` | 17px | section and top-bar titles (600), the answer key digit (700) |
+| `--fs-unit` | 18px | a display figure's grey units |
+| `--fs-ask` | 19px | a session's ask, a plan's waiting step (500) |
+| `--fs-field` | 20px | the launcher field |
+| `--fs-ask-title` | 26px | an ask's title |
+| `--fs-page` | 28px | in-page titles, shares, Dashboard region headers |
+| `--fs-queue` | 34px | the queue count |
+| `--fs-plan-figure` | 44px | a session's plan figure |
+| `--fs-display` | 46px | display figures (500) |
+| `--fs-tag`, `--fs-lane` | 11px, 28px (`--fs-lane` is `--fs-page` when the Dashboard is under 900px wide) | leaving: today's tags and Dashboard region headers |
 | `--sp-1` … `--sp-6` | 4, 8, 12, 16, 24, 32px | gaps and padding |
-| `--radius-control`, `--radius-card`, `--radius-window`, `--radius-pill` | 8, 12, 16px, 999px | controls, cards, windows and sheets, tags |
+| `--sp-6px`, `--sp-10px`, `--sp-14px`, `--sp-18px`, `--sp-22px` | 6, 10, 14, 18, 22px | the steps between |
+| `--radius-panel`, `--radius-tile`, `--radius-menu`, `--radius-result` | 26, 18, 16, 14px | cards, panels and lists; insets and answer tiles; menus; result rows |
+| `--radius-control`, `--radius-key`, `--radius-small`, `--radius-hint` | 12, 11, 10, 7px | controls and rows; answer keys; the logo and tips; hint keys |
+| `--radius-lane`, `--radius-seg`, `--radius-field`, `--radius-reply`, `--radius-pill` | 6, 3, 20, 22px, 999px | timeline pills; plan segments; fields; a field beside a tall pill; pills |
+| `--radius-card`, `--radius-window` | 12, 16px | leaving: today's cards and windows |
 | `--lane-gap` | 56px (40px when the Dashboard is under 900px wide) | space between Dashboard regions |
 
 Region headers sit `--sp-5` above their content, and cards in a region are `--sp-3` apart. The

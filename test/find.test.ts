@@ -117,6 +117,22 @@ describe('findRow', () => {
     expect(many.runs).toBe(true)
     expect(many.segments).toEqual([{ state: 'done', grow: 20 }, { state: 'progress', grow: 3 }, { state: 'todo', grow: 7 }])
   })
+  it('draws an archived plan from its counts in the order done, in progress, missing, to do (M17)', () => {
+    const bar = findRow({ ...archived, progress: { done: 20, partial: 3, missing: 2, countable: 30 } }, { nowMs: NOW, archived: true, fromCounts: true }).extra as any
+    expect(bar.runs).toBe(true)
+    expect(bar.segments).toEqual([{ state: 'done', grow: 20 }, { state: 'progress', grow: 3 }, { state: 'missing', grow: 2 }, { state: 'todo', grow: 5 }])
+    expect(bar.label).toBe('20 of 30 steps done, 3 in progress, 2 missing')
+  })
+  it('reads counts from an older server with no missing key', () => {
+    const bar = findRow({ ...archived, progress: { done: 1, partial: 0, countable: 2 } }, { nowMs: NOW, archived: true, fromCounts: true }).extra as any
+    expect(bar.segments).toEqual([{ state: 'done', grow: 1 }, { state: 'todo', grow: 1 }])
+    expect(bar.label).toBe('1 of 2 steps done')
+  })
+  it('draws an active plan’s missing and not-needed steps in step order', () => {
+    const bar = findRow(plan('p3', { rows: [{ status: 'done' }, { status: 'na' }, { status: 'missing' }] }), { nowMs: NOW }).extra as any
+    expect(bar.segments.map((s: Rec) => s.state)).toEqual(['done', 'na', 'missing'])
+    expect(bar.label).toBe('1 of 2 steps done, 1 missing')
+  })
 })
 
 describe('buildFindRows with no query', () => {

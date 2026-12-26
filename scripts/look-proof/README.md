@@ -278,7 +278,8 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
 - Marks and pairs are read at rest. After a `hover` step the pointer still stands on its element,
   which may restyle a mark, so a `measure` step then reads no marks and no pairs (its result says
   `atRest: false`); contrast, colours, overlap and clip are still judged. A `press` puts the
-  pointer back at rest.
+  pointer back at rest. A case that asks for `cvd` after a `hover` with no `press` between them, in
+  any view the two share, is refused, since that check would measure nothing.
 - `allow`: for the `colours` check, the selectors where each family's colours may be painted, as
   `{ "pink": [selectors], "green": [...], "red": [...], "project": [...] }`. A colour is allowed on
   an element that a selector matches, or that lies inside one.

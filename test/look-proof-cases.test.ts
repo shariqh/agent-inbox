@@ -240,6 +240,37 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 4: cvd needs pairs in the case'])
   })
 
+  it('refuses a cvd check while the pointer may still be on a hovered element', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    c.steps.push({ do: 'hover', selector: '.tab' }, { do: 'measure', scope: 'main', checks: ['contrast', 'cvd'] })
+    expect(validateCase(c)).toEqual(['step 5: cvd needs the pointer at rest; press something after the hover first'])
+    // a check that is still judged after a hover is accepted
+    c.steps[4] = { do: 'measure', scope: 'main', checks: ['contrast', 'colours'] }
+    expect(validateCase(c)).toEqual([])
+    // a press puts the pointer back at rest
+    c.steps[4] = { do: 'press', selector: '.tab' }
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('tracks the hover by view, inside a still step too', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    // a hover in guest only leaves the pointer at rest in the other views
+    c.steps.push({ do: 'hover', selector: '.tab', views: ['guest'] })
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'], views: ['this-mac'] })
+    expect(validateCase(c)).toEqual([])
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual(['step 6: cvd needs the pointer at rest; press something after the hover first'])
+    // a hover inside during carries on after the still step
+    const d = base()
+    d.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    d.steps.push({ do: 'still', selectors: ['.nrow'], polls: 1, during: [{ do: 'press', selector: '.tab' }, { do: 'hover', selector: '.tab' }] })
+    d.steps.push({ do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(d)).toEqual(['step 5: cvd needs the pointer at rest; press something after the hover first'])
+  })
+
   it('refuses pairs that are not a list, or a pair that is incomplete', () => {
     const c = base()
     c.pairs = { a: '.p1' }

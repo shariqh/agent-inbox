@@ -124,7 +124,11 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
       if (!isText(step.scope)) bad('measure needs a scope')
       if (!Array.isArray(step.checks) || step.checks.length === 0 || !step.checks.every((c) => CHECKS.includes(c))) {
         bad(`measure needs checks from ${CHECKS.join(', ')}`)
-      } else if (step.checks.includes('cvd') && !state.pairs) bad('cvd needs pairs in the case')
+      } else if (step.checks.includes('cvd')) {
+        if (!state.pairs) bad('cvd needs pairs in the case')
+        // the run reads no pairs while the pointer stands on a hovered element, so the check would measure nothing
+        else if (runsIn.some((v) => state.hovered.has(v))) bad('cvd needs the pointer at rest; press something after the hover first')
+      }
       break
     case 'see':
       needSelector()
@@ -166,6 +170,11 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     }
   }
   if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector)) state.checked.push({ selector: step.selector, views: runsIn })
+  // a hover leaves the pointer on its element in the views it runs in, until a press there
+  for (const v of runsIn) {
+    if (step.do === 'hover') state.hovered.add(v)
+    else if (step.do === 'press') state.hovered.delete(v)
+  }
   return out
 }
 
@@ -246,8 +255,8 @@ export function validateCase(json) {
     }
   }
 
-  // `pairs` is whether the case lists pairs, which a cvd check needs
-  const state = { sessions: new Set(), refs: new Set(), checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0 }
+  // `pairs` is whether the case lists pairs, which a cvd check needs; `hovered` the views where a hover left the pointer
+  const state = { sessions: new Set(), refs: new Set(), checked: [], pairs: Array.isArray(json.pairs) && json.pairs.length > 0, hovered: new Set() }
   if (!Array.isArray(json.seed)) out.push('seed: expected a list')
   else json.seed.forEach((op, i) => out.push(...seedProblems(op, state).map((m) => `seed ${i + 1}: ${m}`)))
   if (!Array.isArray(json.steps) || json.steps.length === 0) out.push('steps: at least one step is required')

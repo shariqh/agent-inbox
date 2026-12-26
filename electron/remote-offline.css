@@ -5,17 +5,17 @@
   --bg: #efefef;
   --ink: #1b1b1b;
   --muted: #525252;
-  --button: #ffffff;
-  --line: #dddddd;
+  --button: #dedede;
+  --line: #e4e4e4;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #181818;
+    --bg: #0a0a0a;
     --ink: #f1f1f1;
     --muted: #b4b4b4;
-    --button: #282828;
-    --line: #383838;
+    --button: #2a2a2a;
+    --line: #2a2a2a;
   }
 }
 

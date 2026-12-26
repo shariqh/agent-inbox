@@ -11,7 +11,7 @@ describe('the editorial desk shell', () => {
   it('follows the system, with the suite greys and the pink accent, and uses the approved operations typography', () => {
     expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*light\s*;/s)
     expect(html).toContain('<html lang="en" data-theme="light">')
-    expect(css).toContain('--app-bg: #181818')
+    expect(css).toContain('--app-bg: #0a0a0a')
     expect(css).toContain('--app-agent: #38d6c0')
     expect(css).toContain('--app-accent: #eb84bb')
     expect(css).toContain('ui-sans-serif')

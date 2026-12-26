@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DARK_SELECTOR, LIGHT_SELECTOR, declarations, lookBlocks, normalise, readLookFile, readRepo, resolveVar,
-  stripComments,
+  stripComments, type LookFile,
 } from './look-css.js'
 
 const look = readLookFile()
@@ -21,6 +21,86 @@ function firstDeclaration(name: string): string | undefined {
   return stripComments(css).match(new RegExp(`(?:^|[\\s{;])--${name}:\\s*([^;]+);`))?.[1]?.trim()
 }
 
+/** The roles the Bundle suite shares; every other token that is not leaving is this app's own (appOnly). */
+const SUITE_ROLES = ['page', 'card', 'inset', 'hairline', 'ink', 'ink2', 'ink3', 'accent', 'green', 'red', 'onPrimary']
+
+/** Each colour role's light and dark value and the --app-* names it drives, as the design gives them. */
+const ROLE_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {
+  page: { light: '#EFEFEF', dark: '#0A0A0A', vars: ['app-bg'] },
+  card: { light: '#FFFFFF', dark: '#1A1A1A', vars: ['app-surface'] },
+  inset: { light: '#F2F2F2', dark: '#2A2A2A', vars: ['app-inset'] },
+  fieldFill: { light: '#F6F6F6', dark: '#0E0E0F', vars: ['app-field'] },
+  raise: { light: '#EBEBEB', dark: '#2D2D2D', vars: ['app-raise'] },
+  hover: { light: '#E6E6E6', dark: '#303030', vars: ['app-hover'] },
+  hairline: { light: '#E4E4E4', dark: '#2A2A2A', vars: ['app-border'] },
+  line2: { light: '#E8E8E8', dark: '#383838', vars: ['app-line2'] },
+  edge: { light: '#858585', dark: '#77777A', vars: ['app-edge'] },
+  fieldEdge: { light: '#8A8A8A', dark: '#666669', vars: ['app-field-edge'] },
+  ink: { light: '#1B1B1B', dark: '#F1F1F1', vars: ['app-text'] },
+  ink2: { light: '#525252', dark: '#B4B4B4', vars: ['app-muted'] },
+  ink3: { light: '#676767', dark: '#989898', vars: ['app-text-soft'] },
+  figureUnit: { light: '#707070', dark: '#8A8A8A', vars: ['app-figure-unit'] },
+  primary: { light: '#1B1B1B', dark: '#F1F1F1', vars: ['app-primary'] },
+  onPrimary: { light: '#FFFFFF', dark: '#181818', vars: ['app-on-primary'] },
+  toolClaudeCode: { light: '#1B1B1B', dark: '#F1F1F1', vars: ['app-tool-cc'] },
+  toolCopilot: { light: '#525252', dark: '#989898', vars: ['app-tool-cp'] },
+  toolOpenCode: { light: '#858585', dark: '#6E6E71', vars: ['app-tool-oc'] },
+  tileRec: { light: '#FFFFFF', dark: '#3A3A3A', vars: ['app-tile-rec'] },
+  tileRecHover: { light: '#FAFAFA', dark: '#404040', vars: ['app-tile-rec-hover'] },
+  tileRecEdge: { light: '#C2C2C2', dark: '#4A4A4A', vars: ['app-tile-rec-edge'] },
+  tile: { light: '#F2F2F2', dark: '#2A2A2A', vars: ['app-tile'] },
+  tileHover: { light: '#EBEBEB', dark: '#303030', vars: ['app-tile-hover'] },
+  tileEdge: { light: '#C4C4C4', dark: '#444444', vars: ['app-tile-edge'] },
+  stepAnswer: { light: '#E8E8E8', dark: '#303033', vars: ['app-step-answer'] },
+  stepAnswerHover: { light: '#E2E2E2', dark: '#363639', vars: ['app-step-answer-hover'] },
+  stepAnswerRec: { light: '#FFFFFF', dark: '#414144', vars: ['app-step-answer-rec'] },
+  stepAnswerRecHover: { light: '#FAFAFA', dark: '#454548', vars: ['app-step-answer-rec-hover'] },
+  launcherPanel: { light: 'rgba(247,247,247,.80)', dark: 'rgba(30,30,30,.74)', vars: ['app-launcher-panel'] },
+  launcherTile: { light: '#E8E8E8', dark: '#262626', vars: ['app-launcher-tile'] },
+  launcherTileHover: { light: '#E2E2E2', dark: '#2E2E2E', vars: ['app-launcher-tile-hover'] },
+  launcherChosen: { light: '#FFFFFF', dark: '#FFFFFF', vars: ['app-launcher-chosen'] },
+  launcherChosenInk: { light: '#141414', dark: '#141414', vars: ['app-launcher-chosen-ink'] },
+  launcherChosenSub: { light: '#555555', dark: '#555555', vars: ['app-launcher-chosen-sub'] },
+  launcherRow: { light: '#FFFFFF', dark: '#2C2C2C', vars: ['app-launcher-row'] },
+  resultIcon: { light: '#FFFFFF', dark: '#262626', vars: ['app-result-icon'] },
+  countFill: { light: '#FFFFFF', dark: '#2D2D2D', vars: ['app-count'] },
+  quiet: { light: '#DEDEDE', dark: '#2A2A2A', vars: ['app-quiet'] },
+  quietHover: { light: '#D6D6D6', dark: '#303030', vars: ['app-quiet-hover'] },
+  scrim: { light: 'rgba(0,0,0,.14)', dark: 'rgba(0,0,0,.55)', vars: ['app-scrim'] },
+  shade: { light: 'rgba(0,0,0,.14)', dark: 'rgba(0,0,0,.55)', vars: ['app-shade'] },
+}
+
+/** Every name on its way out (`tokens.<key>`, later `<section>.<key>`), with the branch that deletes it. */
+const LEAVING: Record<string, string> = {
+  'tokens.elevated': 'look/1-cards',
+  'tokens.soft': 'look/1-cards',
+  'tokens.codeBorder': 'look/1-cards',
+  'tokens.borderStrong': 'look/1-plan-marks',
+  'tokens.outcome': 'look/1-green',
+  'tokens.cellOutline': 'look/1-buttons',
+  'tokens.amber': 'look/1-amber',
+  'tokens.agent': 'look/1-amber',
+  'tokens.shadow': 'look/1-floats',
+  'tokens.shadowPopover': 'look/1-floats',
+  'tokens.shadowOverlay': 'look/1-floats',
+}
+
+/** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */
+const ALIASES: Record<string, string> = {
+  '--app-elevated': 'var(--app-inset)',
+  '--app-soft': 'var(--app-inset)',
+  '--app-code-border': 'var(--app-edge)',
+  '--app-border-strong': 'var(--app-edge)',
+  '--app-outcome': 'var(--app-success)',
+}
+
+/** `tokens.<key>` to the branch named in its `leaving` mark, for every token that has one. */
+function leavingMarks(file: LookFile): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, token] of Object.entries(file.tokens)) if (token.leaving) out[`tokens.${key}`] = token.leaving
+  return out
+}
+
 describe('design/look-tokens.json matches public/style.css', () => {
   it('has the two appearances and the suite sections', () => {
     expect(look).toMatchObject({ appearances: ['light', 'dark'] })
@@ -30,7 +110,7 @@ describe('design/look-tokens.json matches public/style.css', () => {
   })
 
   it('carries every colour role in light and dark, with this app’s own roles marked', () => {
-    for (const role of ['ink', 'ink2', 'ink3', 'ground', 'surface', 'surface2', 'hairline', 'cellOutline', 'accent', 'green', 'amber', 'red', 'onPrimary']) {
+    for (const role of SUITE_ROLES) {
       expect(look.tokens[role], role).toBeDefined()
       expect(look.tokens[role]!.appOnly, role).toBeUndefined()
     }
@@ -38,29 +118,45 @@ describe('design/look-tokens.json matches public/style.css', () => {
       expect(token.light, `${name} light`).toBeTruthy()
       expect(token.dark, `${name} dark`).toBeTruthy()
       expect(token.vars.length, `${name} vars`).toBeGreaterThan(0)
-    }
-    for (const role of ['agent', 'accentSoft', 'shade', 'scrim', 'shadow', 'shadowPopover', 'shadowOverlay']) {
-      expect(look.tokens[role]?.appOnly, role).toBe(true)
+      if (SUITE_ROLES.includes(name) || `tokens.${name}` in LEAVING) continue
+      expect(token.appOnly, name).toBe(true)
     }
   })
 
-  it('pins the colour roles the suite shares to the agreed values', () => {
-    expect(Object.fromEntries(['ink', 'ink2', 'ink3', 'ground', 'surface', 'surface2', 'hairline', 'cellOutline', 'onPrimary']
-      .map((role) => [role, [look.tokens[role]!.light, look.tokens[role]!.dark]]))).toEqual({
-      ink: ['#1B1B1B', '#F1F1F1'],
-      ink2: ['#525252', '#B4B4B4'],
-      ink3: ['#676767', '#989898'],
-      ground: ['#EFEFEF', '#181818'],
-      surface: ['#FFFFFF', '#282828'],
-      surface2: ['#F6F6F6', '#202020'],
-      hairline: ['#DDDDDD', '#383838'],
-      cellOutline: ['#A5A5A5', '#888888'],
-      onPrimary: ['#FFFFFF', '#181818'],
-    })
-    expect([look.tokens.accent!.light, look.tokens.accent!.dark]).toEqual(['#A63864', '#EB84BB'])
-    expect([look.tokens.green!.light, look.tokens.green!.dark]).toEqual(['#2A7230', '#7BC67E'])
-    expect([look.tokens.amber!.light, look.tokens.amber!.dark]).toEqual(['#8A5300', '#F0B44C'])
-    expect([look.tokens.red!.light, look.tokens.red!.dark]).toEqual(['#B3261E', '#FF8A7A'])
+  it('pins every colour role to the design’s values', () => {
+    for (const [key, want] of Object.entries(ROLE_VALUES)) {
+      expect({ light: look.tokens[key]?.light, dark: look.tokens[key]?.dark, vars: look.tokens[key]?.vars }, key).toEqual(want)
+    }
+  })
+
+  it('marks exactly the LEAVING names, each with the branch that deletes it', () => {
+    expect(leavingMarks(look)).toEqual(LEAVING)
+  })
+
+  it('writes each leaving alias as var() of the role it stands for', () => {
+    for (const [name, value] of Object.entries(ALIASES)) {
+      expect(blocks.light[name], name).toBe(value)
+      expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()
+    }
+  })
+
+  it('rewrites the three leaving shadows as rgba at today’s strengths', () => {
+    expect(look.tokens.shadow).toMatchObject({ light: '0 1px 2px rgba(0,0,0,.12)', dark: '0 1px 2px rgba(0,0,0,.36)' })
+    expect(look.tokens.shadowPopover).toMatchObject({ light: '0 12px 30px rgba(0,0,0,.14)', dark: '0 12px 30px rgba(0,0,0,.40)' })
+    expect(look.tokens.shadowOverlay).toMatchObject({ light: '0 24px 70px rgba(0,0,0,.30)', dark: '0 24px 70px rgba(0,0,0,.56)' })
+  })
+
+  it('every --app-* variable the stylesheet reads is declared in a token block', () => {
+    const read = new Set([...stripComments(css).matchAll(/var\((--app-[\w-]+)/g)].map((match) => match[1]!))
+    for (const name of read) expect(name in blocks.light || name in blocks.dark, `${name} is read but not declared`).toBe(true)
+  })
+
+  it('the tabs mask reads ink, an opaque colour', () => {
+    expect(css.split('linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent)').length - 1).toBe(2)
+    for (const [declaration] of css.matchAll(/mask-image:[^;]*/g)) {
+      expect(declaration).not.toContain('--app-shade')
+      expect(declaration).not.toContain('--app-scrim')
+    }
   })
 
   it('has every colour variable the JSON names, with the same value in both appearances', () => {
@@ -117,14 +213,21 @@ describe('design/look-tokens.json matches public/style.css', () => {
 describe('the window colours match the same roles', () => {
   const hex = (value: string): string => value.toLowerCase()
 
-  it('gives Electron windows the ground colour', () => {
+  it('maps the window colours to page, ink, ink2, quiet and hairline', () => {
+    expect(look.windowColours).toMatchObject({
+      electronBackground: 'page',
+      offlinePage: { '--bg': 'page', '--ink': 'ink', '--muted': 'ink2', '--button': 'quiet', '--line': 'hairline' },
+    })
+  })
+
+  it('gives Electron windows the page colour', () => {
     const main = readRepo('electron/main.cjs')
     const block = main.match(/const THEME_BACKGROUND_COLORS = \{([^}]*)\}/)?.[1]
     expect(block, 'THEME_BACKGROUND_COLORS').toBeDefined()
-    const ground = look.tokens[look.windowColours.electronBackground]!
+    const page = look.tokens[look.windowColours.electronBackground]!
     expect(block!.match(/light:\s*'(#[0-9a-fA-F]{6})'/)?.[1]).toBeDefined()
-    expect(hex(block!.match(/light:\s*'(#[0-9a-fA-F]{6})'/)![1]!)).toBe(hex(ground.light))
-    expect(hex(block!.match(/dark:\s*'(#[0-9a-fA-F]{6})'/)![1]!)).toBe(hex(ground.dark))
+    expect(hex(block!.match(/light:\s*'(#[0-9a-fA-F]{6})'/)![1]!)).toBe(hex(page.light))
+    expect(hex(block!.match(/dark:\s*'(#[0-9a-fA-F]{6})'/)![1]!)).toBe(hex(page.dark))
   })
 
   it('gives the offline page the same colours, light and by prefers-color-scheme dark', () => {

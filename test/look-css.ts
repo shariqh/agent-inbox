@@ -13,6 +13,8 @@ export interface LookToken {
   dark: string
   vars: string[]
   appOnly?: boolean
+  /** The branch that deletes this token with its last use; until then it is an alias or keeps an earlier value. */
+  leaving?: string
 }
 
 /** The frozen set marketing/index.html follows: it does not change with the app's look. */

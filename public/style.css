@@ -1,6 +1,7 @@
 /* The Bundle suite's look. design/look-tokens.json is the source: test/look-tokens.test.ts
    fails when this file and the JSON disagree on any colour, corner, spacing, type or motion value.
-   The --app-* names are this app's own; the JSON says which role drives which name. */
+   The --app-* names are this app's own; the JSON says which role drives which name. A name marked leaving
+   in the JSON is an alias or an earlier value kept until the branch it names repoints its last use. */
 :root {
   color-scheme: light;
   --gap: 16px;
@@ -36,35 +37,71 @@
   --ask-lift: -44px;
   --usage-label: 12em;
   --shortcut-room: 2.5em;
+  /* Neutral greys: page, card and inset steps, lines and edges, inks. */
   --app-bg: #efefef;
-  --app-elevated: #f6f6f6;
   --app-surface: #ffffff;
-  --app-soft: #f6f6f6;
-  --app-border: #dddddd;
-  --app-border-strong: #676767;
-  --app-outline: #a5a5a5;
+  --app-inset: #f2f2f2;
+  --app-field: #f6f6f6;
+  --app-raise: #ebebeb;
+  --app-hover: #e6e6e6;
+  --app-border: #e4e4e4;
+  --app-line2: #e8e8e8;
+  --app-edge: #858585;
+  --app-field-edge: #8a8a8a;
   --app-text: #1b1b1b;
   --app-muted: #525252;
   --app-text-soft: #676767;
+  --app-figure-unit: #707070;
+  --app-primary: #1b1b1b;
+  --app-on-primary: #ffffff;
+  --app-tool-cc: #1b1b1b;
+  --app-tool-cp: #525252;
+  --app-tool-oc: #858585;
+  --app-tile-rec: #ffffff;
+  --app-tile-rec-hover: #fafafa;
+  --app-tile-rec-edge: #c2c2c2;
+  --app-tile: #f2f2f2;
+  --app-tile-hover: #ebebeb;
+  --app-tile-edge: #c4c4c4;
+  --app-step-answer: #e8e8e8;
+  --app-step-answer-hover: #e2e2e2;
+  --app-step-answer-rec: #ffffff;
+  --app-step-answer-rec-hover: #fafafa;
+  --app-launcher-panel: rgba(247,247,247,.80);
+  --app-launcher-tile: #e8e8e8;
+  --app-launcher-tile-hover: #e2e2e2;
+  --app-launcher-chosen: #ffffff;
+  --app-launcher-chosen-ink: #141414;
+  --app-launcher-chosen-sub: #555555;
+  --app-launcher-row: #ffffff;
+  --app-result-icon: #ffffff;
+  --app-count: #ffffff;
+  --app-quiet: #dedede;
+  --app-quiet-hover: #d6d6d6;
+  --app-scrim: rgba(0,0,0,.14);
+  --app-shade: rgba(0,0,0,.14);
+  /* Hues. */
   --app-accent: #a63864;
   --app-accent-soft: color-mix(in srgb, var(--app-accent) 10%, transparent);
   --app-attention: var(--app-accent);
   --app-link: var(--app-accent);
   --app-focus: var(--app-accent);
   --app-action-secondary: var(--app-accent);
-  --app-agent: #07766a;
   --app-success: #2a7230;
+  --app-danger: #b3261e;
+  /* Leaving: each name below is deleted by the branch the JSON names; until then it aliases its new role or keeps its earlier value. */
+  --app-elevated: var(--app-inset);
+  --app-soft: var(--app-inset);
+  --app-code-border: var(--app-edge);
+  --app-border-strong: var(--app-edge);
   --app-outcome: var(--app-success);
+  --app-outline: #a5a5a5;
   --app-warning: #8a5300;
   --app-plan: var(--app-warning);
-  --app-danger: #b3261e;
-  --app-on-primary: #ffffff;
-  --app-code-border: var(--app-border-strong);
-  --app-shade: #000000;
-  --app-scrim: color-mix(in srgb, var(--app-shade) 32%, transparent);
-  --app-shadow: 0 1px 2px color-mix(in srgb, var(--app-shade) 12%, transparent);
-  --app-shadow-popover: 0 12px 30px color-mix(in srgb, var(--app-shade) 14%, transparent);
-  --app-shadow-overlay: 0 24px 70px color-mix(in srgb, var(--app-shade) 30%, transparent);
+  --app-agent: #07766a;
+  --app-shadow: 0 1px 2px rgba(0,0,0,.12);
+  --app-shadow-popover: 0 12px 30px rgba(0,0,0,.14);
+  --app-shadow-overlay: 0 24px 70px rgba(0,0,0,.30);
   --sidebar-width: 220px;
   --inspector-width: 640px;
   /* Motion tokens (#302, proposal §10). Every transition takes its duration
@@ -81,27 +118,55 @@
 .tab-count { color: var(--app-text); }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --app-bg: #181818;
-  --app-elevated: #202020;
-  --app-surface: #282828;
-  --app-soft: #202020;
-  --app-border: #383838;
-  --app-border-strong: #989898;
-  --app-outline: #888888;
+  --app-bg: #0a0a0a;
+  --app-surface: #1a1a1a;
+  --app-inset: #2a2a2a;
+  --app-field: #0e0e0f;
+  --app-raise: #2d2d2d;
+  --app-hover: #303030;
+  --app-border: #2a2a2a;
+  --app-line2: #383838;
+  --app-edge: #77777a;
+  --app-field-edge: #666669;
   --app-text: #f1f1f1;
   --app-muted: #b4b4b4;
   --app-text-soft: #989898;
+  --app-figure-unit: #8a8a8a;
+  --app-primary: #f1f1f1;
+  --app-on-primary: #181818;
+  --app-tool-cc: #f1f1f1;
+  --app-tool-cp: #989898;
+  --app-tool-oc: #6e6e71;
+  --app-tile-rec: #3a3a3a;
+  --app-tile-rec-hover: #404040;
+  --app-tile-rec-edge: #4a4a4a;
+  --app-tile: #2a2a2a;
+  --app-tile-hover: #303030;
+  --app-tile-edge: #444444;
+  --app-step-answer: #303033;
+  --app-step-answer-hover: #363639;
+  --app-step-answer-rec: #414144;
+  --app-step-answer-rec-hover: #454548;
+  --app-launcher-panel: rgba(30,30,30,.74);
+  --app-launcher-tile: #262626;
+  --app-launcher-tile-hover: #2e2e2e;
+  --app-launcher-row: #2c2c2c;
+  --app-result-icon: #262626;
+  --app-count: #2d2d2d;
+  --app-quiet: #2a2a2a;
+  --app-quiet-hover: #303030;
+  --app-scrim: rgba(0,0,0,.55);
+  --app-shade: rgba(0,0,0,.55);
   --app-accent: #eb84bb;
   --app-accent-soft: color-mix(in srgb, var(--app-accent) 16%, transparent);
-  --app-agent: #38d6c0;
   --app-success: #7bc67e;
-  --app-warning: #f0b44c;
   --app-danger: #ff8a7a;
-  --app-on-primary: #181818;
-  --app-scrim: color-mix(in srgb, var(--app-shade) 56%, transparent);
-  --app-shadow: 0 1px 2px color-mix(in srgb, var(--app-shade) 36%, transparent);
-  --app-shadow-popover: 0 12px 30px color-mix(in srgb, var(--app-shade) 40%, transparent);
-  --app-shadow-overlay: 0 24px 70px color-mix(in srgb, var(--app-shade) 56%, transparent);
+  --app-outline: #888888;
+  --app-warning: #f0b44c;
+  --app-agent: #38d6c0;
+  --app-shadow: 0 1px 2px rgba(0,0,0,.36);
+  --app-shadow-popover: 0 12px 30px rgba(0,0,0,.40);
+  --app-shadow-overlay: 0 24px 70px rgba(0,0,0,.56);
 }
 * { box-sizing: border-box; }
 body { font: var(--fs-body)/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif; margin: 0; padding: 0 0 var(--body-end); max-width: none; min-height: 100vh; background: var(--app-bg); color: var(--app-text); }
@@ -3069,8 +3134,8 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
-    -webkit-mask-image: linear-gradient(to right, var(--app-shade) calc(100% - 28px), transparent);
-    mask-image: linear-gradient(to right, var(--app-shade) calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, var(--app-text) calc(100% - 28px), transparent);
   }
   #tabs::-webkit-scrollbar { display: none; }
   #tabs .tab { flex: 0 0 auto; white-space: nowrap; }

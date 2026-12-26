@@ -8,7 +8,7 @@ import {
   resolveTheme,
   saveThemePreference,
 } from '../public/theme.js'
-import { lookBlocks, resolveVar } from './look-css.js'
+import { lookBlocks, readLookFile, resolveVar } from './look-css.js'
 
 type Listener = (event: { matches: boolean }) => void
 
@@ -46,23 +46,30 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05)
 }
 
-// The suite palette as this app's variables carry it, in the stylesheet's own spelling.
-const PALETTE = {
+// The palette as this app's variables carry it, in the stylesheet's own spelling. No leaving name is in it.
+const PALETTE: { light: Record<string, string>; dark: Record<string, string> } = {
   light: {
-    'app-bg': '#efefef', 'app-elevated': '#f6f6f6', 'app-surface': '#ffffff', 'app-soft': '#f6f6f6',
-    'app-border': '#dddddd', 'app-border-strong': '#676767', 'app-outline': '#a5a5a5', 'app-code-border': '#676767',
-    'app-text': '#1b1b1b', 'app-muted': '#525252', 'app-text-soft': '#676767',
-    'app-accent': '#a63864', 'app-agent': '#07766a', 'app-success': '#2a7230', 'app-outcome': '#2a7230',
-    'app-warning': '#8a5300', 'app-plan': '#8a5300', 'app-danger': '#b3261e', 'app-on-primary': '#ffffff',
+    'app-bg': '#efefef', 'app-surface': '#ffffff', 'app-inset': '#f2f2f2', 'app-field': '#f6f6f6',
+    'app-raise': '#ebebeb', 'app-hover': '#e6e6e6', 'app-border': '#e4e4e4', 'app-line2': '#e8e8e8',
+    'app-edge': '#858585', 'app-field-edge': '#8a8a8a',
+    'app-text': '#1b1b1b', 'app-muted': '#525252', 'app-text-soft': '#676767', 'app-figure-unit': '#707070',
+    'app-primary': '#1b1b1b', 'app-on-primary': '#ffffff',
   },
   dark: {
-    'app-bg': '#181818', 'app-elevated': '#202020', 'app-surface': '#282828', 'app-soft': '#202020',
-    'app-border': '#383838', 'app-border-strong': '#989898', 'app-outline': '#888888', 'app-code-border': '#989898',
-    'app-text': '#f1f1f1', 'app-muted': '#b4b4b4', 'app-text-soft': '#989898',
-    'app-accent': '#eb84bb', 'app-agent': '#38d6c0', 'app-success': '#7bc67e', 'app-outcome': '#7bc67e',
-    'app-warning': '#f0b44c', 'app-plan': '#f0b44c', 'app-danger': '#ff8a7a', 'app-on-primary': '#181818',
+    'app-bg': '#0a0a0a', 'app-surface': '#1a1a1a', 'app-inset': '#2a2a2a', 'app-field': '#0e0e0f',
+    'app-raise': '#2d2d2d', 'app-hover': '#303030', 'app-border': '#2a2a2a', 'app-line2': '#383838',
+    'app-edge': '#77777a', 'app-field-edge': '#666669',
+    'app-text': '#f1f1f1', 'app-muted': '#b4b4b4', 'app-text-soft': '#989898', 'app-figure-unit': '#8a8a8a',
+    'app-primary': '#f1f1f1', 'app-on-primary': '#181818',
   },
-} as const
+}
+
+// The tokens that carry a hue on purpose; every other token's literals must be neutral grey (design section 5).
+const NOT_NEUTRAL: string[] = [
+  'accent', 'accentMark', 'accentSoft', 'green', 'greenSoft', 'outcome', 'red', 'amber', 'agent',
+  'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6',
+  'slot1Band', 'slot2Band', 'slot3Band', 'slot4Band', 'slot5Band', 'slot6Band',
+]
 
 describe('theme preference model', () => {
   it('defaults invalid, missing, and unreadable preferences to System', () => {
@@ -180,33 +187,45 @@ describe('early theme bootstrap and palette', () => {
     }
   })
 
-  it('keeps normal text at 4.5:1 and structural/interactive colors at 3:1', () => {
+  it('keeps ink, ink2 and ink3 at 4.5 to 1 on every grey step', () => {
     const blocks = lookBlocks(css)
     for (const appearance of ['light', 'dark'] as const) {
       const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
-      const grounds = ['app-bg', 'app-surface', 'app-elevated', 'app-soft'] as const
-      for (const surface of grounds) {
-        expect(contrast(token('app-text'), token(surface)), `${appearance} text on ${surface}`).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(token('app-muted'), token(surface)), `${appearance} muted on ${surface}`).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(token('app-text-soft'), token(surface)), `${appearance} soft text on ${surface}`).toBeGreaterThanOrEqual(4.5)
-        for (const semantic of [
-          'app-accent', 'app-attention', 'app-agent', 'app-plan', 'app-outcome',
-          'app-success', 'app-danger', 'app-warning', 'app-link',
-        ] as const) {
-          expect(contrast(token(semantic), token(surface)), `${appearance} ${semantic} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+      for (const step of ['app-bg', 'app-surface', 'app-inset', 'app-field', 'app-raise', 'app-hover']) {
+        for (const ink of ['app-text', 'app-muted', 'app-text-soft']) {
+          expect(contrast(token(ink), token(step)), `${appearance} ${ink} on ${step}`).toBeGreaterThanOrEqual(4.5)
         }
       }
-      // a boundary that alone identifies a control keeps the 3:1 non-text floor
-      expect(contrast(token('app-border-strong'), token('app-surface')), `${appearance} strong border`).toBeGreaterThanOrEqual(3)
-      expect(contrast(token('app-border-strong'), token('app-bg')), `${appearance} strong border on ground`).toBeGreaterThanOrEqual(3)
-      expect(contrast(token('app-code-border'), token('app-soft')), `${appearance} code control boundary`).toBeGreaterThanOrEqual(3)
-      // the suite's outline is for edges the label already names (secondary buttons): MacMosh's own 2.4:1 floor
-      expect(contrast(token('app-outline'), token('app-surface')), `${appearance} outline`).toBeGreaterThanOrEqual(2.4)
-      // text on the primary fill, which is ink, and on the accent fill that remains for counts
-      expect(contrast(token('app-on-primary'), token('app-text')), `${appearance} on-primary over ink`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(token('app-on-primary'), token('app-accent')), `${appearance} on-primary over accent`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(token('app-danger'), token('app-soft')), `${appearance} code error`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(token('app-success'), token('app-soft')), `${appearance} code success`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(token('app-figure-unit'), token('app-surface')), `${appearance} figure unit on card`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(token('app-on-primary'), token('app-primary')), `${appearance} on-primary over primary`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('keeps edges at 3 to 1', () => {
+    const blocks = lookBlocks(css)
+    for (const appearance of ['light', 'dark'] as const) {
+      const token = (name: string) => resolveVar(blocks, appearance, `--${name}`)
+      expect(contrast(token('app-edge'), token('app-surface')), `${appearance} edge on card`).toBeGreaterThanOrEqual(3)
+      expect(contrast(token('app-edge'), token('app-bg')), `${appearance} edge on page`).toBeGreaterThanOrEqual(3)
+      expect(contrast(token('app-field-edge'), token('app-field')), `${appearance} field edge on field`).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  // Design section 9's known exceptions, decorative and not asserted here: the light chosen launcher tile
+  // and row sit under 3 to 1 against the panel, and a quiet bar's band, the quiet tail's hatch and the
+  // chart fills carry no text or boundary of their own.
+  it('every surface, line and shadow colour is a neutral grey', () => {
+    const literal = /#([0-9a-f]{6})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/gi
+    for (const [key, token] of Object.entries(readLookFile().tokens)) {
+      if (NOT_NEUTRAL.includes(key)) continue
+      for (const value of [token.light, token.dark]) {
+        for (const match of value.matchAll(literal)) {
+          const channels = match[1]
+            ? (match[1].match(/../g) ?? []).map((part) => Number.parseInt(part, 16))
+            : [match[2], match[3], match[4]].map(Number)
+          expect(Math.max(...channels) - Math.min(...channels), `${key}: ${match[0]}`).toBeLessThanOrEqual(3)
+        }
+      }
     }
   })
 

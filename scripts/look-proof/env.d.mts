@@ -53,24 +53,36 @@ export function portIsFree(port: number): Promise<boolean>
 
 /** The executable and its arguments joined by single spaces, as `ps -o command=` shows a child spawned without a shell. */
 export function commandOf(executable: string, args: readonly string[]): string
-/** True only when the `ps -o pid=,command=` line shows `pid` running exactly `command`. */
-export function isOurProcess(psLine: string, pid: number, command: string): boolean
-export function recordPid(runRoot: string, entry: { pid: number; command: string; what: string }): void
-/** What `ps -ww -o pid=,command= -p <pid>` shows for `pid` (its first line, whole however wide the terminal); null when there is no such process. */
+/**
+ * What a recorded process is: its whole command and the start time `ps -o lstart=` showed for it (in the C locale
+ * and UTC, to the second). The command alone is the same for every run from one checkout; the start time tells two
+ * runs' children apart. An identity without `started` matches nothing.
+ */
+export type Identity = { command: string; started?: string | null }
+/** True only when the `ps -ww -o pid=,lstart=,command=` line shows `pid` running exactly `identity.command`, started at exactly `identity.started`. */
+export function isOurProcess(psLine: string, pid: number, identity: Identity): boolean
+/** One `ps -ww -o pid=,lstart=,command=` line as { pid, started, command }; null when it is not one. */
+export function parsePsLine(line: string): { pid: number; started: string; command: string } | null
+/** The start time ps shows for `pid`, only while it shows exactly `command` there; null when the process is gone or runs something else. */
+export function startedOf(pid: number, command: string): string | null
+/** `started` is kept in pids.json when it is a string; the other three keys are as they always were. */
+export function recordPid(runRoot: string, entry: { pid: number; command: string; started?: string | null; what: string }): void
+/** What `ps -ww -o pid=,lstart=,command= -p <pid>` shows for `pid` (its first line, whole however wide the terminal); null when there is no such process. */
 export function psLine(pid: number): string | null
-/** The sentence for a recorded pid that is alive with another command: the pid, what ps shows, and what was recorded. */
-export function leftAlone(pid: number, line: string, command: string): string
+/** The sentence for a recorded pid that is alive but is not the recorded process: the pid, what ps shows, and what was recorded. */
+export function leftAlone(pid: number, line: string, identity: Identity): string
 /** One line on stderr; a closed stderr is not an error. */
 export function reportToStderr(text: string): void
 /**
- * Calls `signal` only when `ps` shows `pid` still running exactly `command`; false when it is gone or someone else's.
- * A pid that is alive with another command is reported through `report` (stderr by default).
+ * Calls `signal` only when `ps` shows `pid` still running exactly `identity.command`, started at exactly `identity.started`;
+ * false when it is gone or someone else's. A pid that is alive but not that process is reported through `report`
+ * (stderr by default).
  */
-export function stopRecorded(pid: number, command: string, signal: () => void, report?: (text: string) => void): boolean
+export function stopRecorded(pid: number, identity: Identity, signal: () => void, report?: (text: string) => void): boolean
 
 export function makeRun(forbidden?: string[]): string
 
-export type Started = { pid: number; command: string; tail(): string; stop(): Promise<void> }
+export type Started = { pid: number; command: string; started: string | null; tail(): string; stop(): Promise<void> }
 export function startViewer(o: { repo: string; runRoot: string; env: Record<string, string>; forbidden: string[]; report?: (text: string) => void }): Promise<Started>
 export function CHROME_ARGS(port: number, runRoot: string): string[]
 export function startChrome(o: { chrome: string; port: number; runRoot: string; forbidden?: string[]; report?: (text: string) => void }): Promise<Started>

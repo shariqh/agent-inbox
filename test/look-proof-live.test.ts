@@ -23,7 +23,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rea
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
-import { commandOf, pickPort, portIsFree, recordPid, startChrome, type Started } from '../scripts/look-proof/env.mjs'
+import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
   boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
 } from '../scripts/look-proof/measure.mjs'
@@ -181,7 +181,10 @@ function runProof(args: string[], tmp: string, ms: number): Promise<{ status: nu
     const child = execFile(process.execPath, argv, { encoding: 'utf8', env, timeout: ms }, (error, stdout, stderr) => {
       done({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr })
     })
-    if (child.pid !== undefined) recordPid(tmp, { pid: child.pid, command: commandOf(process.execPath, argv), what: 'the proof command' })
+    if (child.pid !== undefined) {
+      const command = commandOf(process.execPath, argv)
+      recordPid(tmp, { pid: child.pid, command, started: startedOf(child.pid, command), what: 'the proof command' })
+    }
   })
 }
 
@@ -405,7 +408,9 @@ describe('stopAndKeep', () => {
     const own = await sleeper()
     const exited = once(own, 'exit')
     const command = commandOf(process.execPath, [SLEEPER])
-    recordPid(run, { pid: own.pid!, command, what: 'a sleeper' })
+    const started = startedOf(own.pid!, command)
+    expect(started).not.toBeNull()
+    recordPid(run, { pid: own.pid!, command, started, what: 'a sleeper' })
 
     const { stopped, kept } = await stopAndKeep([folder])
     await exited
@@ -413,7 +418,7 @@ describe('stopAndKeep', () => {
     expect(kept).toEqual([`${folder}-kept`])
     expect(existsSync(folder)).toBe(false)
     expect(JSON.parse(readFileSync(join(`${folder}-kept`, 'look-proof-AbC123', 'pids.json'), 'utf8'))).toEqual([
-      { pid: own.pid, command, what: 'a sleeper' },
+      { pid: own.pid, command, started, what: 'a sleeper' },
     ])
     // back where the scratch clean-up removes it
     renameSync(`${folder}-kept`, folder)
@@ -422,9 +427,14 @@ describe('stopAndKeep', () => {
   it('leaves a recorded pid alone when ps shows another command', async () => {
     const folder = scratchDir('look-proof-keep-')
     const own = await sleeper()
-    recordPid(folder, { pid: own.pid!, command: '/usr/bin/false', what: 'not this sleeper' })
+    const started = startedOf(own.pid!, commandOf(process.execPath, [SLEEPER]))!
+    recordPid(folder, { pid: own.pid!, command: '/usr/bin/false', started, what: 'not this sleeper' })
     // a stale id that the same node now holds for another script
-    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [join(REPO, 'scripts', 'look-proof', 'proof.mjs'), 'run']), what: 'the proof command' })
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [join(REPO, 'scripts', 'look-proof', 'proof.mjs'), 'run']), started, what: 'the proof command' })
+    // the right command, started at another time: a pid that another run's child holds
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [SLEEPER]), started: 'Mon Jan  1 00:00:00 2001', what: 'an earlier sleeper' })
+    // the right command and no start time, as an older record has it
+    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, [SLEEPER]), what: 'a sleeper recorded without a start time' })
     const { stopped, kept } = await stopAndKeep([folder])
     expect(stopped).toEqual([])
     expect(own.exitCode === null && own.signalCode === null).toBe(true)
@@ -440,7 +450,8 @@ describe('stopAndKeep', () => {
     child = own
     const [ready] = await once(own.stdout!, 'data') as [Buffer]
     expect(ready.toString()).toBe('ready\n')
-    recordPid(folder, { pid: own.pid!, command: commandOf(process.execPath, args), what: 'the proof command' })
+    const command = commandOf(process.execPath, args)
+    recordPid(folder, { pid: own.pid!, command, started: startedOf(own.pid!, command), what: 'the proof command' })
 
     const { stopped, kept } = await stopAndKeep([folder])
     const late = JSON.parse(readFileSync(join(kept[0]!, 'look-proof-AbC123', 'pids.json'), 'utf8')) as Array<{ pid: number; command: string }>

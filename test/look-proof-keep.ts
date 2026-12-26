@@ -1,7 +1,7 @@
 // test/look-proof-keep.ts: what a failed or timed-out live test of the proof tool does before any clean-up
 // (test/look-proof-live.test.ts). It stops every process recorded in a pids.json of the test's folders, through
-// the tool's own stopRecorded (which signals only when `ps -o pid=,command= -p <pid>` shows the whole recorded
-// command), then keeps each folder out of the scratch clean-up's reach by renaming it to <folder>-kept, and
+// the tool's own stopRecorded (which signals only when `ps -o pid=,lstart=,command= -p <pid>` shows the whole recorded
+// command and its recorded start time), then keeps each folder out of the scratch clean-up's reach by renaming it to <folder>-kept, and
 // returns where. The proof command, recorded in a folder's own pids.json, is stopped first and waited for; only
 // then are the run folders' records read, so a child it started meanwhile is in them and is stopped too.
 //
@@ -15,7 +15,8 @@ import { stopRecorded } from '../scripts/look-proof/env.mjs'
 const STOP_WAIT_MS = 15_000
 const STEP_MS = 100
 
-type Recorded = { pid: number; command: string; what: string }
+// `started` is missing from a record made before start times were kept: such a process is never signalled
+type Recorded = { pid: number; command: string; started?: string; what: string }
 
 // ps exits 1 when no process has the id
 const gone = (pid: number) => spawnSync('/bin/ps', ['-p', String(pid)], { stdio: 'ignore' }).status === 1
@@ -41,11 +42,12 @@ async function goneWithin(pid: number, ms: number): Promise<boolean> {
 
 /** Stops each process that `ps` still shows running its whole recorded command (SIGTERM, then SIGKILL), and waits for it. */
 async function stopEach(records: Recorded[], stopped: number[]): Promise<void> {
-  for (const { pid, command } of records) {
-    if (!stopRecorded(pid, command, () => process.kill(pid, 'SIGTERM'))) continue
+  for (const { pid, command, started } of records) {
+    const identity = { command, started }
+    if (!stopRecorded(pid, identity, () => process.kill(pid, 'SIGTERM'))) continue
     stopped.push(pid)
     if (await goneWithin(pid, STOP_WAIT_MS)) continue
-    if (stopRecorded(pid, command, () => process.kill(pid, 'SIGKILL'))) await goneWithin(pid, STOP_WAIT_MS)
+    if (stopRecorded(pid, identity, () => process.kill(pid, 'SIGKILL'))) await goneWithin(pid, STOP_WAIT_MS)
   }
 }
 

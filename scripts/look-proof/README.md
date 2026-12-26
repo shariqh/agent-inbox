@@ -68,7 +68,7 @@ report, and exits 1 when anything failed.
 `/Applications/Google Chrome.app`, its Chrome tests are skipped, so CI runs only the fast tests.
 When a live test fails or times out, it first stops the proof command and waits for it to exit, then
 every process recorded in its run folder's `pids.json` (each only when `ps` shows the whole recorded
-command), then keeps its folders, renamed with `-kept` at the end, and prints where they are. A
+command and its recorded start time), then keeps its folders, renamed with `-kept` at the end, and prints where they are. A
 passing test removes its folders.
 
 ## The three views
@@ -178,7 +178,7 @@ in `test/dom/harness.ts`, so a typo fails.
   folders, one per project. The Mac's `HOME`, mesh folder and runtime root are set to `home/`,
   `mesh/` and `runtime/` in the same folder, but nothing makes them in a run, so they are not
   there. Only `tmp/`, Chrome's profile (`chrome/`) and home (`chrome-home/`), and `pids.json`, a
-  list of every process the tool started (`pid`, `command`, `what`), are shared. The tool deletes
+  list of every process the tool started (`pid`, `command`, `started`, `what`), are shared. The tool deletes
   nothing: it prints the folder's path at the end and leaves it for the workspace sweep
   (`npm run sweep`, see `docs/workspace-hygiene.md`).
 - **The output.** `--out` holds `report.json` and one picture per `picture` step, named
@@ -198,10 +198,11 @@ in `test/dom/harness.ts`, so a typo fails.
   range runs out; after that a freed port is used again (each combination clears the page's
   `localStorage` first either way). The proxy in front of studio's remote entry, like `remote.json`,
   refuses a port this run did not pick. The tool stops only the processes it recorded, by their pid,
-  and only when `ps -o pid=,command= -p <pid>` shows the whole command it started: the executable
-  and every argument, so for a node child the script it runs, and for Chrome its `--user-data-dir`
-  in the run folder. A pid that another program holds by then, even the same node running another
-  script, is left alone.
+  and only when `ps -ww -o pid=,lstart=,command= -p <pid>` shows both things it recorded: the whole
+  command it started (the executable and every argument, so for a node child the script it runs, and
+  for Chrome its `--user-data-dir` in the run folder) and the time the process started. A pid that
+  another program holds by then, even the same node running another script, is left alone. See
+  "Stopping what the tool started" below.
 
 Motion is forced to calm in every combination. A case that needs the full motion sets it in its
 `storage`: `"storage": { "agent-inbox-motion": "full" }`.
@@ -265,6 +266,33 @@ that seeds no ask (no `flag` op), as it would have nothing to look for. After se
 viewer that reads another store than `--db` is never driven. It reloads the page and only detaches
 at the end: it never closes the app's window.
 
+## Stopping what the tool started
+
+The tool stops its children when a run ends, on SIGINT and SIGTERM, and when it dies from an
+uncaught error, an unhandled promise rejection, or a write to a closed stdout or stderr (its output
+piped into `head`): each stops every child it still has, then exits 1. It sends a signal to a
+recorded pid only when both the recorded command and the recorded start time match what `ps` shows
+at that moment. No pattern matching on names is ever used.
+
+- **Why a start time.** The viewer's command and each MCP server's command are the same for every
+  run from one checkout, so a pid that another run's child came to hold would match on the command
+  alone. Each child's start time is read from `ps -o lstart=` right after it starts, only while `ps`
+  shows exactly the command that was started, and is kept beside the pid in `pids.json` as `started`
+  (for example `Fri Dec 25 17:35:45 2026`: C locale, UTC, to the second). The other way, a
+  marker unique to the run in an argument or the environment, was not chosen: `ps` shows an
+  environment only with `-E`, and not reliably for every process, and an extra argument would change
+  the command that every other check and test compares. A start time is one second wide, so it
+  could not tell two children apart only if one pid were given out again within a second of its
+  last use, which takes the kernel through all its other pids first.
+- **Older records.** `pids.json` keeps the keys it always had (`pid`, `command`, `what`) and adds
+  `started`. A record without one, or whose start time `ps` could not give at the start (the process
+  was already gone), is never signalled: the tool says so and leaves it.
+- **A mismatch is said.** When `ps` shows a recorded pid alive but running another command, or
+  started at another time, the tool does not signal it and says which pid it left alone and what `ps`
+  shows there (the first 200 characters of the command), on stderr and in `report.json` under
+  `cleanup`, beside the recorded command. A pid that has simply ended is not mentioned. A leftover
+  that was left alone this way needs a person, as described below.
+
 ## If something is off
 
 - **"no free port in 4400-4499"**, or a viewer or Chrome that "was not ready": another program
@@ -275,5 +303,6 @@ at the end: it never closes the app's window.
 - **A leftover run folder**: the tool always leaves it. Remove it by hand or let
   `npm run sweep` list it.
 - **A leftover process** after the tool was killed: read `pids.json` in the run folder, run
-  `ps -o pid=,command= -p <pid>` for each entry, and stop it with `kill <pid>` only when the
-  command `ps` shows is exactly the `command` recorded beside it. Never stop processes by name.
+  `TZ=UTC LC_ALL=C ps -ww -o pid=,lstart=,command= -p <pid>` for each entry, and stop it with
+  `kill <pid>` only when the command `ps` shows is exactly the `command` recorded beside it and its
+  start time is exactly the `started` recorded beside it. Never stop processes by name.

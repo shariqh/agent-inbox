@@ -15,8 +15,9 @@
 //
 // Ports are 4400-4499 only, never 4319 (the packaged app) or 4392 (a checkout's Electron).
 // A process is stopped only by the pid this file recorded, after `ps` shows the whole command it
-// started, its executable and every argument: a pid that another program holds by then, even the
-// same node running another script, is left alone. macOS and Linux only. Nothing here imports from src/.
+// started (its executable and every argument) and the time it started: a pid that another program holds
+// by then, even the same node running another script or another run's child with the same command, is
+// left alone, and said so. macOS and Linux only. Nothing here imports from src/.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -288,18 +289,34 @@ export function commandOf(executable, args) {
   return [executable, ...args].join(' ')
 }
 
-/** True only when a `ps -o pid=,command=` line shows `pid` running exactly `command` (commandOf). */
-export function isOurProcess(psLine, pid, command) {
-  const match = /^\s*(\d+)\s+(.*)$/.exec(psLine)
-  if (!match) return false
-  return Number(match[1]) === pid && match[2] === command
+// `ps -o lstart=`: the day and month names are the C locale's, and the time is the one the ps process was told (TZ),
+// so the text a run records is the text any later ps gives for the same process
+const PS_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC' })
+const PS_LINE = /^\s*(\d+)\s+([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+(.*)$/
+
+/** One `ps -ww -o pid=,lstart=,command=` line as { pid, started, command }; null when it is not one. */
+export function parsePsLine(line) {
+  const match = PS_LINE.exec(line)
+  return match ? { pid: Number(match[1]), started: match[2], command: match[3] } : null
+}
+
+/**
+ * True only when a `ps -ww -o pid=,lstart=,command=` line shows `pid` running exactly `identity.command`, started at
+ * exactly `identity.started`. The command alone is the same for every run from one checkout, so a pid that another
+ * run's child holds by then would match it; the start time tells them apart. An identity without a start time is
+ * never matched.
+ */
+export function isOurProcess(psLine, pid, identity) {
+  const shown = parsePsLine(psLine)
+  if (shown === null || typeof identity.started !== 'string' || identity.started === '') return false
+  return shown.pid === pid && shown.command === identity.command && shown.started === identity.started
 }
 
 /** Adds one started process to <runRoot>/pids.json, so a leftover can be stopped by its id after the tool was killed. */
 export function recordPid(runRoot, entry) {
   const file = join(runRoot, 'pids.json')
   const entries = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
-  entries.push({ pid: entry.pid, command: entry.command, what: entry.what })
+  entries.push({ pid: entry.pid, command: entry.command, ...(typeof entry.started === 'string' ? { started: entry.started } : {}), what: entry.what })
   const partial = `${file}.partial`
   writeFileSync(partial, `${JSON.stringify(entries, null, 2)}\n`)
   renameSync(partial, file)
@@ -308,21 +325,37 @@ export function recordPid(runRoot, entry) {
 // how much of another program's command a report may repeat
 const SHOWN_MAX = 200
 
-/** What `ps` shows for `pid` right now, as one `pid command` line, whole however wide the terminal; null when there is no such process. */
+/** What `ps` shows for `pid` right now, as one `pid lstart command` line, whole however wide the terminal; null when there is no such process. */
 export function psLine(pid) {
   try {
-    return execFileSync('/bin/ps', ['-ww', '-o', 'pid=,command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n')[0] ?? ''
+    return execFileSync('/bin/ps', ['-ww', '-o', 'pid=,lstart=,command=', '-p', String(pid)], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: PS_ENV,
+    }).split('\n')[0] ?? ''
   } catch (error) {
     if (error && typeof error === 'object' && 'status' in error && error.status === 1) return null
     throw error
   }
 }
 
-/** The sentence for a recorded pid that is alive with another command: the pid, what ps shows, what was recorded. */
-export function leftAlone(pid, line, command) {
-  const shown = (/^\s*\d+\s+(.*)$/.exec(line)?.[1] ?? line).trim()
+/**
+ * The start time `ps` shows for `pid`, but only while it shows exactly `command` there; null when the process is gone
+ * or runs something else. Read right after a start, it is what the record keeps beside the pid.
+ */
+export function startedOf(pid, command) {
+  const line = psLine(pid)
+  const shown = line === null ? null : parsePsLine(line)
+  return shown !== null && shown.pid === pid && shown.command === command ? shown.started : null
+}
+
+/** The sentence for a recorded pid that is alive but is not the recorded process: the pid, what ps shows, what was recorded. */
+export function leftAlone(pid, line, identity) {
   const cut = (text) => (text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}...` : text)
-  return `pid ${pid} is not the process this run recorded, so it was left alone: ps shows ${cut(shown)}, the recorded ${cut(command)}`
+  const shown = parsePsLine(line)
+  const now = shown === null ? cut(line.trim()) : `${cut(shown.command)} (started ${shown.started})`
+  const timed = typeof identity.started === 'string' && identity.started !== ''
+  const then = `${cut(identity.command)}${timed ? ` (started ${identity.started})` : ''}`
+  const lead = timed ? `pid ${pid} is not the process this run recorded` : `pid ${pid} has no recorded start time to match`
+  return `${lead}, so it was left alone: ps shows ${now}, the recorded ${then}`
 }
 
 /** One line on stderr, for a report that has no better place; a closed stderr is not an error. */
@@ -335,14 +368,15 @@ export function reportToStderr(text) {
 }
 
 /**
- * Calls `signal` only when `ps` shows `pid` still running exactly `command`; false when it is gone or someone else's.
- * A pid that is alive with another command is reported through `report` (stderr by default): the pid and what ps shows.
+ * Calls `signal` only when `ps` shows `pid` still running exactly the recorded `identity.command`, started at exactly
+ * `identity.started`; false when it is gone or someone else's. A pid that is alive but not that process is reported
+ * through `report` (stderr by default): the pid and what ps shows.
  */
-export function stopRecorded(pid, command, signal, report = reportToStderr) {
+export function stopRecorded(pid, identity, signal, report = reportToStderr) {
   const line = psLine(pid)
   if (line === null) return false
-  if (!isOurProcess(line, pid, command)) {
-    if (line.trim() !== '') report(leftAlone(pid, line, command))
+  if (!isOurProcess(line, pid, identity)) {
+    if (line.trim() !== '') report(leftAlone(pid, line, identity))
     return false
   }
   signal()
@@ -401,18 +435,22 @@ async function startChild({ executable, args, options, runRoot, what, printed, r
   })
   const pid = child.pid
   const command = commandOf(executable, args)
-  recordPid(runRoot, { pid, command, what })
+  // read now, while the child is surely still the one just started: ps must show exactly its command
+  const started = startedOf(pid, command)
+  recordPid(runRoot, { pid, command, started, what })
+  const identity = { command, started }
 
   const exitWithin = (ms) => Promise.race([exit.then(() => true), delay(ms, false)])
-  const started = {
+  const handle = {
     pid,
     command,
+    started,
     tail,
     async stop() {
       if (exited) return
-      if (!stopRecorded(pid, command, () => child.kill('SIGTERM'), report)) return
+      if (!stopRecorded(pid, identity, () => child.kill('SIGTERM'), report)) return
       if (await exitWithin(STOP_WAIT_MS)) return
-      if (!stopRecorded(pid, command, () => child.kill('SIGKILL'), report)) return
+      if (!stopRecorded(pid, identity, () => child.kill('SIGKILL'), report)) return
       await exitWithin(STOP_WAIT_MS)
     },
   }
@@ -420,10 +458,10 @@ async function startChild({ executable, args, options, runRoot, what, printed, r
   const deadline = Date.now() + READY_LIMIT_MS
   while (Date.now() < deadline) {
     if (exited) throw new Error(`${what} exited before it was ready (code ${child.exitCode}, signal ${child.signalCode})\n${tail()}`)
-    if (match !== null && (await ready(match)) && !exited) return started
+    if (match !== null && (await ready(match)) && !exited) return handle
     await delay(READY_STEP_MS)
   }
-  await started.stop()
+  await handle.stop()
   throw new Error(`${what} was not ready after ${READY_LIMIT_MS / 1000} s\n${tail()}`)
 }
 

@@ -225,10 +225,18 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   row's headline; "Choose one option." when it has none), `row` (a board row waiting), `reply` and
   `age`.
 - `steps`, run in order: `press`, `hover` (moves the real pointer to the centre and leaves it there until the next press), `key`, `type`, `blur`, `wait` (for polls), `picture`,
-  `measure` (`overlap`, `clip`, `contrast` within a scope), `still` (boxes that must not move
+  `measure` (`overlap`, `clip`, `contrast`, `colours` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
+  `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
+  outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes),
+  as it shows over what lies under it. Every colour that is not neutral (its largest and smallest
+  channel within 3) must equal a token of one of the design's families (`pink`, `green`, `red`,
+  `project`, read from `design/look-tokens.json` for the theme), on an element inside a selector
+  the case's `allow` gives that family; anything else fails as `colour <family or rgb(r, g, b)> at
+  <path> (<properties>)`.
   A `measure` step fails when it measured nothing: a scope that matches no element, a contrast
-  check that could measure no text (or no declared mark), or an overlap check with no control.
+  check that could measure no text (or no declared mark), a colours check that read no colour, or
+  an overlap check with no control.
   A `gone` step needs an earlier `see` or `press` of the same selector, in each view it runs in,
   so it cannot pass on a selector that never matched.
   A selector can name a seeded ask as `{ref}`, which becomes its id. A step with `views` runs
@@ -236,8 +244,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   "studio's Inbox" in other-mac only. What a view must not show is a `count` that `equals` 0 in it,
   beside a `see` of the same selector in the views that show it, so the selector is proven to match:
   `home-today` sees the kitchen session's card in this-mac and other-mac and counts none in guest.
-- `exceptions`: selectors a check skips, each with its `reason`. `marks`: selectors measured at
-  3 to 1.
+- `exceptions`: selectors a check skips (`contrast`, `clip`, `overlap`, `colours`), each with its
+  `reason`. `marks`: selectors measured at 3 to 1.
+- `allow`: for the `colours` check, the selectors where each family's colours may be painted, as
+  `{ "pink": [selectors], "green": [...], "red": [...], "project": [...] }`. A colour is allowed on
+  an element that a selector matches, or that lies inside one.
 
 ## Attaching to a development copy of the app (not yet tried)
 

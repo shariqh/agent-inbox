@@ -2,17 +2,17 @@
 // their exact errors, run as a real command; the page it attaches to; and the report it writes. No viewer
 // or browser starts here: every command run below stops at its arguments.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { basename, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from '../scripts/look-proof/cdp.mjs'
 import { UnsafeRunError, pickPort, portIsFree } from '../scripts/look-proof/env.mjs'
-import { aimPress, markPress, pressResult } from '../scripts/look-proof/measure.mjs'
+import { aimPress, markPress, paletteOf, pressResult, type RGBA } from '../scripts/look-proof/measure.mjs'
 import {
-  STEPS, confirmSeeded, emptyMeasure, hubVersion, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource, surfacesCommand,
-  unseenItems,
+  STEPS, confirmSeeded, emptyMeasure, hubVersion, paletteReader, parseRunArgs, pickViewerPage, pollsIn, pressStep, reportOf, startSource,
+  surfacesCommand, unseenItems,
   type ComboResult,
 } from '../scripts/look-proof/proof.mjs'
 import { surfacesMarkdown } from '../scripts/look-proof/surfaces.mjs'
@@ -375,6 +375,33 @@ describe('emptyMeasure', () => {
     expect(emptyMeasure({ ...base, marks: 2, unmeasuredMarks: 1 })).toEqual([])
     expect(emptyMeasure({ ...base, controls: 0 })).toEqual(['no control under main to check for overlap'])
   })
+
+  it('fails a colours check that read no colour', () => {
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 0 })).toEqual(['no colour under main could be read'])
+    expect(emptyMeasure({ ...base, checks: ['colours'], colours: 4 })).toEqual([])
+  })
+})
+
+describe('paletteReader', () => {
+  const FIXTURE = join(REPO, 'test', 'fixtures', 'look-proof-tokens.json')
+
+  it('paletteReader reads the file once and keeps each theme', () => {
+    // a copy that is moved away after the first call, so a second read of the file would throw
+    const dir = scratchDir('look-proof-palette-')
+    const file = join(dir, 'look-tokens.json')
+    writeFileSync(file, readFileSync(FIXTURE))
+    const read = paletteReader(file)
+    const light = read('light')
+    expect(light.pink).toEqual([[208, 80, 127, 1], [252, 223, 233, 1]])
+    renameSync(file, join(dir, 'moved.json'))
+    expect(read('light')).toBe(light)
+    expect(read('dark').pink).toEqual([[235, 132, 187, 1], [79, 37, 60, 1]])
+  })
+
+  it('throws on the first call when the file is missing', () => {
+    const read = paletteReader(join(REPO, 'test', 'fixtures', 'no-such-tokens.json'))
+    expect(() => read('light')).toThrow()
+  })
 })
 
 describe('pressStep', () => {
@@ -458,6 +485,37 @@ describe('STEPS', () => {
     expect(m).toEqual({ selector: '#none', hit: false, hovered: false, problems: ['nothing to hover at #none'] })
     expect(missing.hovers).toEqual([])
     expect(next.hovering).toBeNull()
+  })
+
+  it('STEPS.measure puts its own problems first, then contrast, then colours', async () => {
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const WHITE: RGBA = [255, 255, 255, 1]
+    const text = { path: 'main > p', text: 'Plan', color: [119, 119, 119, 1], opacity: 1, backgrounds: [[238, 238, 238, 1]], image: false, excepted: false }
+    const wash = { path: 'main > div#row', property: 'background-color', colour: [208, 80, 127, 0.1], backgrounds: [WHITE], allowedBy: [], excepted: false }
+    const measureWith = async (colours: unknown[]) => {
+      const { page } = fakePage({
+        countOf: () => 1,
+        collectControls: () => [],
+        collectClips: () => [],
+        collectTexts: () => [text],
+        collectColours: () => colours,
+      })
+      const ctx = {
+        page,
+        refs: {},
+        hovering: null,
+        palette: (t: 'dark' | 'light') => paletteOf(fixture, t),
+        combo: { theme: 'light', case: { allow: { pink: ['.dot'] } } },
+      }
+      return STEPS.measure!({ do: 'measure', scope: 'main', checks: ['contrast', 'colours'] }, ctx as never)
+    }
+    const r = await measureWith([wash])
+    expect(r.problems).toEqual(['contrast 3.86 to 1 for "Plan" at main > p', 'colour rgb(250, 238, 242) at main > div#row (background-color)'])
+    expect(r.colours).toBe(1)
+    expect((r.failures as { colours: unknown[] }).colours).toHaveLength(1)
+
+    const none = await measureWith([])
+    expect(none.problems[0]).toBe('no colour under main could be read')
   })
 })
 

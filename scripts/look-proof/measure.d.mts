@@ -97,6 +97,11 @@ export function aimPress(win: Win): { x: number; y: number; hit: boolean } | nul
 export function pressResult(win: Win): { clicks: number; landed: boolean; trusted: boolean; target: string | null }
 export function collectTexts(win: Win, scope: string, exceptions?: Exceptions): TextSample[]
 export function collectMarks(win: Win, selectors: readonly string[]): MarkSample[]
+/**
+ * Every painted colour under `scope`, one sample per element and property (background, gradient stops, borders,
+ * outline, own text, shadows, SVG fill and stroke); `allowedBy` holds each of `allowSelectors` the element is inside.
+ */
+export function collectColours(win: Win, scope: string, allowSelectors: readonly string[], exceptions?: Exceptions): ColourSample[]
 export function collectControls(win: Win, scope: string, exceptions?: Exceptions): ControlSample[]
 export function collectClips(win: Win, scope: string, exceptions?: Exceptions): ClipSample[]
 export function boxesOf(win: Win, selectors: readonly string[]): Record<string, Box | null>

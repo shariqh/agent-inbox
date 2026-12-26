@@ -1,3 +1,5 @@
+import type { Allow } from './measure.mjs'
+
 export type Theme = 'dark' | 'light'
 export type Size = readonly [number, number]
 export type View = 'this-mac' | 'other-mac' | 'guest'
@@ -14,7 +16,7 @@ export type SeedOp =
   | { op: 'reply'; ref: string; text: string }
   | { op: 'age'; session: string; minutes: number }
 
-export type Check = 'overlap' | 'clip' | 'contrast'
+export type Check = 'overlap' | 'clip' | 'contrast' | 'colours'
 
 type Limited = { views?: View[] }
 
@@ -42,8 +44,10 @@ export type Case = {
   about: string
   views?: View[]
   storage?: Record<string, string>
-  exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[] }
+  exceptions?: { contrast?: Exception[]; clip?: Exception[]; overlap?: Exception[]; colours?: Exception[] }
   marks?: string[]
+  /** For the colours check: the selectors where each family's colours may be painted, matched by closest. */
+  allow?: Allow
   seed: SeedOp[]
   steps: Step[]
 }

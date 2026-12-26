@@ -632,6 +632,129 @@ export function collectMarks(win, selectors) {
 }
 
 /**
+ * Every colour the page paints under `scope` (the root included), one sample per element and property: its
+ * background colour and gradient colours, each drawn border, a drawn outline, the colour of its own words, its text
+ * and box shadows, and an SVG shape's fill and stroke. Each colour is read as bytes, with the opacity of the element
+ * and its ancestors folded into its alpha, and carries the backgrounds it is laid over, nearest first: the
+ * background colours upward until one is opaque, from the parent for a fill or a box shadow (which lie under the
+ * element), from the element itself for what is drawn on it, from the nearest HTML ancestor for an SVG shape.
+ * Background images are not part of that chain. `allowedBy` is each selector of `allowSelectors` that matches the
+ * element or an ancestor; `exceptions` mark samples `excepted` as in collectTexts.
+ */
+export function collectColours(win, scope, allowSelectors, exceptions) {
+  const doc = win.document
+  const rendered = (el) => typeof el.checkVisibility !== 'function' || el.checkVisibility()
+  const ctx = (() => {
+    const c = doc.createElement('canvas')
+    c.width = 1
+    c.height = 1
+    return c.getContext('2d', { willReadFrequently: true })
+  })()
+  const bytes = (value) => {
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = '#010203'
+    ctx.fillStyle = value
+    if (ctx.fillStyle === '#010203' && value !== '#010203') return null
+    ctx.fillRect(0, 0, 1, 1)
+    const d = ctx.getImageData(0, 0, 1, 1).data
+    return [d[0], d[1], d[2], d[3] / 255]
+  }
+  // the colour tokens in a computed value (a gradient, a shadow list), with any url(...) taken out first
+  const tokensOf = (css) =>
+    String(css || '')
+      .replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/g, '')
+      .match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g) || []
+  const matches = (el, s) => {
+    try {
+      return el.closest(s) !== null
+    } catch {
+      return false
+    }
+  }
+  const exceptionSelectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
+  const segment = (el) => {
+    const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
+    const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + classes.map((c) => '.' + c).join('')
+  }
+  const pathOf = (el) => {
+    const parts = []
+    for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
+    return parts.join(' > ')
+  }
+  const styles = new Map()
+  const styleOf = (el) => {
+    if (!styles.has(el)) styles.set(el, win.getComputedStyle(el))
+    return styles.get(el)
+  }
+  // the background colours from `el` upward until one is opaque, nearest first; each element's is read once
+  const chains = new Map()
+  const chainOf = (el) => {
+    if (!el) return []
+    if (chains.has(el)) return chains.get(el)
+    const bg = bytes(styleOf(el).backgroundColor)
+    const own = bg && bg[3] > 0 ? [bg] : []
+    const chain = bg && bg[3] >= 1 ? own : [...own, ...chainOf(el.parentElement)]
+    chains.set(el, chain)
+    return chain
+  }
+  const opacities = new Map()
+  const opacityOf = (el) => {
+    if (!el) return 1
+    if (!opacities.has(el)) opacities.set(el, Number(styleOf(el).opacity) * opacityOf(el.parentElement))
+    return opacities.get(el)
+  }
+  const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && (n.nodeValue || '').trim() !== '')
+  const drawn = (width, style) => parseFloat(width) > 0 && style !== 'none' && style !== 'hidden'
+  const SHAPES = /^(path|circle|rect|line|polyline|polygon|ellipse|text)$/i
+
+  const found = new Set()
+  for (const root of doc.querySelectorAll(scope)) {
+    found.add(root)
+    for (const el of root.querySelectorAll('*')) found.add(el)
+  }
+  const out = []
+  for (const el of found) {
+    const cs = styleOf(el)
+    const r = el.getBoundingClientRect()
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
+    const opacity = opacityOf(el)
+    if (!(opacity > 0)) continue
+    const path = pathOf(el)
+    const allowedBy = (allowSelectors || []).filter((s) => matches(el, s))
+    const excepted = exceptionSelectors.some((s) => matches(el, s))
+    const add = (property, value, backgrounds) => {
+      const c = bytes(value)
+      out.push({ path, property, colour: c && [c[0], c[1], c[2], c[3] * opacity], backgrounds, allowedBy, excepted })
+    }
+    const svg = typeof win.SVGElement === 'function' && el instanceof win.SVGElement
+    if (svg && SHAPES.test(el.tagName)) {
+      let html = el.parentElement
+      while (html && html instanceof win.SVGElement) html = html.parentElement
+      for (const property of ['fill', 'stroke']) {
+        const value = cs[property]
+        if (value && value !== 'none' && !/^url\(/.test(value)) add(property, value, chainOf(html))
+      }
+    }
+    const under = chainOf(el.parentElement)
+    const on = chainOf(el)
+    const bg = bytes(cs.backgroundColor)
+    if (bg && bg[3] > 0) add('background-color', cs.backgroundColor, under)
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') for (const t of tokensOf(cs.backgroundImage)) add('background-image', t, on)
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const cap = side[0].toUpperCase() + side.slice(1)
+      if (drawn(cs[`border${cap}Width`], cs[`border${cap}Style`])) add(`border-${side}-color`, cs[`border${cap}Color`], on)
+    }
+    if (drawn(cs.outlineWidth, cs.outlineStyle)) add('outline-color', cs.outlineColor, on)
+    // an SVG shape's words are painted with its fill, read above
+    if (!svg && ownText(el)) add('color', cs.webkitTextFillColor || cs.color, on)
+    for (const t of tokensOf(cs.textShadow)) add('text-shadow', t, on)
+    for (const t of tokensOf(cs.boxShadow)) add('box-shadow', t, under)
+  }
+  return out
+}
+
+/**
  * The controls under `scope` that are rendered, shown and inside the viewport, with their boxes (viewport
  * pixels), `within` (the indices of the other controls that contain each one) and `excepted`.
  */

@@ -25,7 +25,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
-  boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
+  boxesOf, clippedText, collectClips, collectColours, collectControls, collectTexts, contrastFailures, installRecorder, offMeaning, overlappingPairs,
+  paletteOf,
 } from '../scripts/look-proof/measure.mjs'
 import { hoverStep, pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
@@ -424,6 +425,23 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(open.overlap).toEqual([['details#d > button#hb', 'button#below']])
     expect(open.clip).toEqual(['details#d > div#clip'])
     expect(open.boxes['#hb']).not.toBeNull()
+  }, 60_000)
+
+  it('colours finds a pink wash and passes an allowed pink dot', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#EFEFEF">
+<div class="card" style="background:#fff;padding:10px">
+<div id="row" style="background:rgba(208, 80, 127, .1)">Row</div>
+<span class="dot" style="display:inline-block;width:8px;height:8px;background:#D0507F"></span>
+</div>
+<button>Plan</button></body>`)
+    const samples = await page.evaluate(collectColours, 'body', ['.dot'], [])
+    expect(samples).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/span\.dot$/), allowedBy: ['.dot'] }))
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const { failures, unmeasured } = offMeaning(samples, { pink: ['.dot'] }, paletteOf(fixture, 'light'))
+    expect(unmeasured).toEqual([])
+    expect(failures).toHaveLength(1)
+    expect(failures[0]!.path).toBe('div.card > div#row')
+    expect(failures[0]!.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
   }, 60_000)
 
   it('reports two overlapping buttons', async () => {

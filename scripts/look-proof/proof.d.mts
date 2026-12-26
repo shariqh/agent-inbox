@@ -1,5 +1,6 @@
 import type { Page } from './cdp.mjs'
 import type { Combo, Step, Theme, View } from './cases.mjs'
+import type { Palette } from './measure.mjs'
 
 export type RunOptions = {
   mode: 'run' | 'attach'
@@ -58,6 +59,8 @@ export type StepContext = {
   seeder: unknown
   out: string
   hovering: string | null
+  /** The design's colour families in a theme, from design/look-tokens.json (paletteReader). */
+  palette: (theme: Theme) => Palette
 }
 
 export function parseRunArgs(argv: string[]): RunOptions
@@ -84,7 +87,11 @@ export function emptyMeasure(o: {
   /** Only when the case declares marks. */
   marks?: number
   unmeasuredMarks?: number
+  /** How many colour samples a colours check read. */
+  colours?: number
 }): string[]
+/** Each theme's palette from a token file, read on the first call only; the same object for the same theme. */
+export function paletteReader(file: string): (theme: Theme) => Palette
 export function reportOf(results: ComboResult[], meta: { commit: string; runRoot: string; pids: number[]; cleanup?: string[] }): Report
 /** `surfaces [--write]`: prints the Markdown of the tests that pin each surface, or writes it to design/one-at-a-time/tests-by-surface.md. */
 export function surfacesCommand(argv: string[], print?: (text: string) => void): void

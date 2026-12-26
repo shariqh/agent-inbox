@@ -4,6 +4,7 @@
 // expands it into the combinations to run (view, theme, size) and fills in the ids a seed made.
 // It reads nothing but the case file and imports nothing from src/.
 import { readFileSync } from 'node:fs'
+import { FAMILIES } from './measure.mjs'
 
 export const THEMES = Object.freeze(['dark', 'light'])
 export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1000, 700])])
@@ -11,9 +12,11 @@ export const SIZES = Object.freeze([Object.freeze([1440, 900]), Object.freeze([1
 export const VIEWS = Object.freeze(['this-mac', 'other-mac', 'guest'])
 
 const NAME = /^[a-z0-9-]{1,40}$/
-const CHECKS = ['overlap', 'clip', 'contrast']
-const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap']
-const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'seed', 'steps']
+const CHECKS = ['overlap', 'clip', 'contrast', 'colours']
+const EXCEPTION_KINDS = ['contrast', 'clip', 'overlap', 'colours']
+const CASE_KEYS = ['name', 'about', 'views', 'storage', 'exceptions', 'marks', 'allow', 'seed', 'steps']
+// the colour families a case may allow, by the names measure.mjs gives them
+const FAMILY_NAMES = Object.keys(FAMILIES)
 const AGENTS = ['claude-code', 'copilot']
 const STEP_DOS = ['press', 'hover', 'key', 'type', 'blur', 'wait', 'picture', 'measure', 'still', 'see', 'gone', 'count', 'seed']
 
@@ -179,6 +182,16 @@ export function validateCase(json) {
   if (json.marks !== undefined) {
     if (Array.isArray(json.marks)) json.marks.forEach((m, i) => isText(m) || out.push(`marks ${i + 1}: a selector is required`))
     else out.push('marks: expected a list of selectors')
+  }
+  if (json.allow !== undefined) {
+    if (!isObject(json.allow)) out.push('allow: expected an object')
+    else {
+      for (const [family, list] of Object.entries(json.allow)) {
+        if (!FAMILY_NAMES.includes(family)) out.push(`allow: unknown family ${JSON.stringify(family)}`)
+        else if (!Array.isArray(list)) out.push(`allow.${family}: expected a list of selectors`)
+        else list.forEach((s, i) => isText(s) || out.push(`allow.${family} ${i + 1}: a selector is required`))
+      }
+    }
   }
   if (json.exceptions !== undefined) {
     if (!isObject(json.exceptions)) out.push('exceptions: expected an object')

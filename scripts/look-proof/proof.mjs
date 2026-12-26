@@ -19,7 +19,7 @@
 //        proof.mjs surfaces [--write]: the tests that pin each surface, as Markdown (--write: design/one-at-a-time/tests-by-surface.md)
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -31,8 +31,9 @@ import {
   portIsFree, releasePorts, reportToStderr, resolvedPath, startChrome, startViewer,
 } from './env.mjs'
 import {
-  USED_METHODS, aimHover, aimPress, boxesOf, clippedText, collectClips, collectControls, collectMarks, collectTexts, contrastFailures,
-  installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, overlappingPairs, pressResult,
+  USED_METHODS, aimHover, aimPress, boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts,
+  contrastFailures, installRecorder, isHovered, markFailures, markPress, missingMethods, movedBoxes, offMeaning, overlappingPairs, paletteOf,
+  pressResult,
 } from './measure.mjs'
 import { createSeeder } from './seed.mjs'
 import { OUTPUT_FILE, surfacesMarkdown } from './surfaces.mjs'
@@ -295,17 +296,36 @@ const stepPassed = (step) => step.ok && (step.during ?? []).every(stepPassed)
 /**
  * The problems of a measure step that measured nothing, so a mistyped scope or a surface the tool cannot read
  * never passes: a scope that matches no element, a contrast check that measured no text (or no mark, when the
- * case declares marks), an overlap check with no control. Clipping is not here: no clipped candidate is the pass.
+ * case declares marks), a colours check that read no colour, an overlap check with no control. Clipping is not
+ * here: no clipped candidate is the pass.
  */
-export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks }) {
+export function emptyMeasure({ scope, checks, scoped, texts, unmeasuredTexts, controls, marks, unmeasuredMarks, colours }) {
   if (scoped === 0) return [`nothing matches ${scope}`]
   const problems = []
   if (checks.includes('contrast')) {
     if (texts - unmeasuredTexts <= 0) problems.push(`no text under ${scope} could be measured for contrast (${texts} found, ${unmeasuredTexts} unmeasured)`)
     if (marks !== undefined && marks - unmeasuredMarks <= 0) problems.push(`no mark could be measured for contrast (${marks} found, ${unmeasuredMarks} unmeasured)`)
   }
+  if (checks.includes('colours') && colours === 0) problems.push(`no colour under ${scope} could be read`)
   if (checks.includes('overlap') && controls === 0) problems.push(`no control under ${scope} to check for overlap`)
   return problems
+}
+
+/**
+ * Each theme's palette from the token file: the file is read and parsed on the first call only, and each theme's
+ * palette is made once, so every call for one theme returns the same object. A missing or bad file, or one that
+ * lacks a family's token, throws on the call that needs it.
+ */
+export function paletteReader(file) {
+  let look = null
+  const palettes = new Map()
+  return (theme) => {
+    if (!palettes.has(theme)) {
+      if (look === null) look = JSON.parse(readFileSync(file, 'utf8'))
+      palettes.set(theme, paletteOf(look, theme))
+    }
+    return palettes.get(theme)
+  }
 }
 
 /** The report: each combination with its steps, the unmeasured samples lifted out with their combination id. */
@@ -470,6 +490,19 @@ export const STEPS = {
         for (const f of marks.failures) problems.push(`mark contrast ${f.ratio} to 1 at ${f.path}`)
       }
     }
+    if (step.checks.includes('colours')) {
+      const allow = combo.case.allow ?? {}
+      const allowSelectors = [...new Set(Object.values(allow).flat())]
+      const samples = await page.evaluate(collectColours, scope, allowSelectors, exceptions.colours ?? [])
+      // a token file that cannot be read throws here, which ends the combination with its message
+      const colours = offMeaning(samples, allow, ctx.palette(combo.theme))
+      counts.colours = samples.length
+      failures.colours = colours.failures
+      unmeasured.push(...colours.unmeasured)
+      empty.colours = samples.length
+      for (const f of colours.failures) problems.push(`colour ${f.colour} at ${f.path} (${f.properties.join(', ')})`)
+    }
+    // the step's own problems come first, then one per failure: contrast, marks, colours, overlap, clip
     problems.unshift(...emptyMeasure(empty))
     if (step.checks.includes('overlap')) {
       failures.overlap = overlappingPairs(controls)
@@ -666,6 +699,8 @@ async function runProof(o, log) {
     if (missing.length > 0) throw new Error(`the browser lacks ${missing.join(', ')}`)
 
     let previous = null
+    // the design's colour families by theme, for every combination's colours check
+    const palette = paletteReader(join(REPO, 'design', 'look-tokens.json'))
     for (const combo of combos) {
       const result = { id: combo.id, gutter: null, steps: [] }
       results.push(result)
@@ -752,7 +787,7 @@ async function runProof(o, log) {
           throw new Error(`the page did not poll within ${FIRST_POLL_LIMIT_MS / 1000} s`)
         }
         result.gutter = await page.evaluate(gutterOf)
-        const ctx = { page, marker, combo, refs: seeder.refs, seeder, out: o.out, hovering: null }
+        const ctx = { page, marker, combo, refs: seeder.refs, seeder, out: o.out, hovering: null, palette }
         result.steps = await runSteps(stepsFor(combo.case, combo.view), ctx)
       } catch (error) {
         if (error instanceof UnsafeRunError) throw error

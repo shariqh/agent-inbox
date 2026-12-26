@@ -6,13 +6,14 @@
 // on stand-in boxes only for what they skip.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, aimPress, boxesOf, collectClips, collectControls, collectMarks, collectTexts, installRecorder, isHovered, markPress, pressResult,
+  aimHover, aimPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered, markPress,
+  pressResult,
 } from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => any
-const send = (fn: Fn) => (w: unknown, a?: unknown, b?: unknown) =>
-  new Function('w', 'a', 'b', 'return (' + fn.toString() + ')(w, a, b)')(w, a, b)
+const send = (fn: Fn) => (w: unknown, a?: unknown, b?: unknown, c?: unknown) =>
+  new Function('w', 'a', 'b', 'c', 'return (' + fn.toString() + ')(w, a, b, c)')(w, a, b, c)
 
 // A canvas whose pixel is the last colour set (rgb or rgba; anything else, an empty string included, is clear),
 // so a walk that reads backgrounds sees what jsdom computes. Other probe tests reuse it.
@@ -42,6 +43,7 @@ const texts = send(collectTexts)
 const controls = send(collectControls)
 const clips = send(collectClips)
 const marks = send(collectMarks)
+const colours = send(collectColours)
 const boxes = send(boxesOf)
 
 type Recorder = { polls: number; press: { clicks: Array<{ trusted: boolean }> } | null }
@@ -412,5 +414,52 @@ describe('a gradient on the way up', () => {
     expect(mark?.gradient?.at).toBe(0)
     expect(mark?.gradient?.stops).toHaveLength(2)
     expect(mark?.image).toBe(false)
+  })
+})
+
+describe('collectColours', () => {
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  type Sample = { path: string; property: string; colour: number[] | null; backgrounds: number[][]; allowedBy: string[]; excepted: boolean }
+  const read = (scope: string, allow: string[] = [], exceptions: unknown[] = []) => colours(window, scope, allow, exceptions) as Sample[]
+  const propertiesAt = (samples: Sample[], end: string) => samples.filter((s) => s.path.endsWith(end)).map((s) => s.property)
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    parsingCanvas()
+  })
+
+  it('collectColours reads a background, a border and a word', () => {
+    document.body.innerHTML = '<main><div id="row" style="background: rgb(1, 2, 3); border-top: 1px solid rgb(4, 5, 6)">Row</div></main>'
+    const samples = read('main')
+    expect(propertiesAt(samples, 'div#row')).toEqual(expect.arrayContaining(['background-color', 'border-top-color', 'color']))
+    const fill = samples.find((s) => s.path.endsWith('div#row') && s.property === 'background-color')
+    expect(fill?.colour).toEqual([1, 2, 3, 1])
+    const border = samples.find((s) => s.path.endsWith('div#row') && s.property === 'border-top-color')
+    expect(border?.colour).toEqual([4, 5, 6, 1])
+    // a border is laid over the element's own background
+    expect(border?.backgrounds[0]).toEqual([1, 2, 3, 1])
+  })
+
+  it('collectColours marks allowed selectors by closest', () => {
+    document.body.innerHTML = '<main><div id="row"><span class="dot">x</span></div></main>'
+    const samples = read('main', ['.dot', '#row'])
+    const dot = samples.filter((s) => s.path.endsWith('span.dot'))
+    expect(dot.length).toBeGreaterThan(0)
+    for (const s of dot) expect(s.allowedBy).toEqual(['.dot', '#row'])
+    for (const s of samples.filter((x) => x.path.endsWith('div#row'))) expect(s.allowedBy).toEqual(['#row'])
+  })
+
+  it('collectColours skips color on an element with no text of its own', () => {
+    document.body.innerHTML = '<main><div id="wrap"> <p id="t">Text</p> </div></main>'
+    const samples = read('main')
+    expect(propertiesAt(samples, 'div#wrap')).not.toContain('color')
+    expect(propertiesAt(samples, 'p#t')).toContain('color')
+  })
+
+  it('collectColours marks a sample inside an exception as excepted', () => {
+    document.body.innerHTML = '<main><div id="logo" style="background: rgb(1, 2, 3)">L</div><p id="t">Text</p></main>'
+    const samples = read('main', [], [{ selector: '#logo', reason: 'The app icon.' }])
+    expect(samples.filter((s) => s.path.endsWith('div#logo')).every((s) => s.excepted)).toBe(true)
+    expect(samples.filter((s) => s.path.endsWith('p#t')).every((s) => !s.excepted)).toBe(true)
   })
 })

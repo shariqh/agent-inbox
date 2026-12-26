@@ -185,6 +185,45 @@ describe('validateCase', () => {
     expect(validateCase(c)).toEqual(['step 4, during 2: gone needs an earlier see or press of .pill in view this-mac, other-mac, guest'])
   })
 
+  it('accepts colours and an allow table', () => {
+    const c = base()
+    c.allow = { pink: ['.dot'], project: ['.project-disc'] }
+    c.steps.push({ do: 'measure', scope: 'main', checks: ['contrast', 'colours'] })
+    expect(validateCase(c)).toEqual([])
+  })
+
+  it('refuses an allow that is not an object', () => {
+    const c = base()
+    c.allow = ['.dot']
+    expect(validateCase(c)).toEqual(['allow: expected an object'])
+  })
+
+  it('refuses an allow family it does not know', () => {
+    const c = base()
+    c.allow = { teal: ['.dot'] }
+    expect(validateCase(c)).toEqual(['allow: unknown family "teal"'])
+  })
+
+  it('refuses an allow family that is not a list', () => {
+    const c = base()
+    c.allow = { pink: '.dot' }
+    expect(validateCase(c)).toEqual(['allow.pink: expected a list of selectors'])
+  })
+
+  it('refuses an empty selector in an allow list, counting from 1', () => {
+    const c = base()
+    c.allow = { pink: ['.dot', ' '] }
+    expect(validateCase(c)).toEqual(['allow.pink 2: a selector is required'])
+  })
+
+  it('accepts a colours exception with a reason, and refuses one without', () => {
+    const c = base()
+    c.exceptions = { colours: [{ selector: '.logo', reason: 'The app icon keeps its own colours.' }] }
+    expect(validateCase(c)).toEqual([])
+    c.exceptions = { colours: [{ selector: '.logo' }] }
+    expect(validateCase(c)).toEqual(['exceptions.colours 1: a reason is required'])
+  })
+
   it('refuses something that is not an object, and an unknown key', () => {
     expect(validateCase(null)).toEqual(['a case must be an object'])
     const c = base()

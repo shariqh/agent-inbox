@@ -285,10 +285,11 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
   if ((step.do === 'see' || step.do === 'press' || step.do === 'hover') && isText(step.selector) && step.sizes === undefined) {
     state.checked.push({ selector: step.selector, views: runsIn })
   }
-  // a hover leaves the pointer on its element in the views it runs in, until a press there
+  // a hover leaves the pointer on its element in the views it runs in, until a press there; a press limited by size
+  // moves the pointer at that size only, so the hover stands, as it does for state.checked
   for (const v of runsIn) {
     if (step.do === 'hover') state.hovered.add(v)
-    else if (step.do === 'press') state.hovered.delete(v)
+    else if (step.do === 'press' && step.sizes === undefined) state.hovered.delete(v)
   }
   return out
 }

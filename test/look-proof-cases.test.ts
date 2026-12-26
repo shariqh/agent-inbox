@@ -540,6 +540,16 @@ describe('validateCase', () => {
     expect(validateCase(d)).toEqual(['step 5: cvd needs the pointer at rest; press something after the hover first'])
   })
 
+  it('keeps the hover after a press limited by size, which leaves the pointer on it at the other size', () => {
+    const c = base()
+    c.pairs = [{ a: '.p1', b: '.pink', normal: 12, simulated: 6 }]
+    c.steps.push({ do: 'hover', selector: '.tab' }, { do: 'press', selector: '.tab', sizes: ['1440x900'] }, { do: 'measure', scope: 'main', checks: ['cvd'] })
+    expect(validateCase(c)).toEqual(['step 6: cvd needs the pointer at rest; press something after the hover first'])
+    // a press at every size puts the pointer back at rest
+    c.steps[4] = { do: 'press', selector: '.tab' }
+    expect(validateCase(c)).toEqual([])
+  })
+
   it('refuses pairs that are not a list, or a pair that is incomplete', () => {
     const c = base()
     c.pairs = { a: '.p1' }

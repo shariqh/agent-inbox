@@ -268,7 +268,7 @@ describe('the answer area (UX ask, point 3)', () => {
     expect(buttonLabelled('I’ve done my part', replyRow)?.className).toBe('handled-btn')
     // where it is drawn is where it is in the DOM: no rule reorders the line
     expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).not.toMatch(/order:/)
-    expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).toMatch(/background:\s*var\(--app-text\)/)
+    expect(rule('.reply-row > .handled-btn:not(.undo-btn)')).toMatch(/background:\s*var\(--app-primary\)/)
   })
 
   it('keeps the undo of I’ve done my part after Send', async () => {

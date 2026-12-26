@@ -115,3 +115,39 @@ describe('the boxes around fields (S23, S40)', () => {
     expect(css.indexOf('.sp-ask .reply-input {')).toBeLessThan(SLICE)
   })
 })
+
+const UPDATES_REST = '.updates-actions .updates-review, .updates-actions .updates-download, .updates-actions .updates-install, .updates-actions .updates-restart'
+const UPDATES_HOVER = '.updates-actions .updates-review:not(.updates-secondary):hover, .updates-actions .updates-download:hover, .updates-actions .updates-install:hover, .updates-actions .updates-restart:hover'
+/** The main pills: the rest selector and the hover selector, each exactly as the rule head is written. */
+export const MAIN_PILLS: readonly (readonly [rest: string, hover: string])[] = [
+  ['.launch-action.primary, .launch-dialog button.primary', '.launch-action.primary:hover, .launch-dialog button.primary:hover'],
+  ['.reply-row > .handled-btn:not(.undo-btn)', '.reply-row > .handled-btn:not(.undo-btn):hover'],
+  ['.remote-settings .remote-guest-actions .remote-primary', '.remote-settings .remote-guest-actions .remote-primary:hover'],
+  [UPDATES_REST, UPDATES_HOVER],
+  ['.note-editor-actions button:first-child', '.note-editor-actions button:first-child:hover'],
+  ['.relay-settings button.connect-primary', '.relay-settings button.connect-primary:hover'],
+  ['.connect-settings button.connect-primary', '.connect-settings button.connect-primary:hover'],
+]
+/** The small ink buttons: they keep their size and corner and take the primary fill. */
+export const SMALL_INK: readonly string[] = ['.triage-btn', '.ah-new', '.agents-actions .agents-update-btn', '#boards .answer-btn']
+
+describe('main pills (S24)', () => {
+  it.each(MAIN_PILLS.slice(0, 5))('%s is a 44 px ink pill', (rest) => {
+    const body = rule(flat, rest)
+    for (const d of ['min-height: 44px;', 'padding: 0 var(--sp-22px);', 'font-weight: 600;', 'border-radius: var(--radius-pill);', 'background: var(--app-primary);', 'color: var(--app-on-primary);']) expect(body).toContain(d)
+  })
+  it.each(MAIN_PILLS)('%s keeps the primary fill on hover', (_rest, hover) => {
+    expect(rule(flat, hover)).toBe('border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary);')
+  })
+  it.each(['.relay-settings button.connect-primary', '.connect-settings button.connect-primary'])('%s is the 40 px Connect pill', (selector) => {
+    expect(rule(flat, selector)).toMatch(/min-height: 40px;[^}]*padding: 0 calc\(var\(--sp-4\) \+ var\(--sp-1\)\);/)
+  })
+  it.each(SMALL_INK)('%s keeps its size and takes the primary fill', (selector) => {
+    expect(declOf(selector, 'background')).toBe('var(--app-primary)')
+    expect(declOf(selector, 'color')).toBe('var(--app-on-primary)')
+    expect(declOf(selector, 'min-height')).not.toBe('44px')
+  })
+  it('gives no ink button a muted hover fill', () => {
+    expect(allRules(css).filter((r) => /:hover/.test(r.selector) && /background: var\(--app-muted\)/.test(r.body)).map((r) => r.selector)).toEqual([])
+  })
+})

@@ -54,6 +54,8 @@ holds: a status dot, a progress fill, a divider or a swatch counts as text does.
 positioned `relative` or `sticky` is in flow. What does not count is an absolutely positioned
 descendant with no text of its own, such as the sidebar's resize handle; a pseudo-element, such as
 Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
+Only the absolutely positioned element's own box is left out: what it holds is still read, so an
+in-flow element inside it counts by its box.
 A descendant that cuts cuts what it holds at its own edge, so text it hides does not pass the outer
 box. A box that is itself a form control or an image is judged by size alone, because its content
 lies in the browser's own tree. Text the app hides for screen readers is not counted, and a
@@ -206,8 +208,8 @@ combination of the case, in every view, the number of different findings in each
 test checks that number. A finding is one line per path and ratio in a state, so elements that
 share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
 
-Three shapes are not findings: a positioned handle or a drawn line that reaches past its box cuts
-nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
+Three shapes are not findings: an absolutely positioned handle or a drawn line that reaches past its
+box cuts nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
 is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in
 look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll
 size without painting anything past its edge (the close button of an open card: its line is 32 px

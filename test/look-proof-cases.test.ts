@@ -966,14 +966,16 @@ describe('look-plans.json', () => {
     ])
   })
 
-  it('opens Plan flow, measures it, and closes it with Escape', () => {
+  it('opens Plan flow, measures Plan flow alone, and closes it with Escape', () => {
     const steps = loadCase(file).steps as Loose[]
     const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards details.board:not(.archived) .plan-flow-open')
+    // Plan flow covers the page with a scrim, so its state measures the modal surface (#missionbox holds the
+    // scrim, the dialog and its step detail), not the page under it, which the state before measured
     expect(steps.slice(at)).toEqual([
       { do: 'press', selector: '#boards details.board:not(.archived) .plan-flow-open' },
       { do: 'see', selector: '#missionbox:not([hidden])' },
       { do: 'picture', name: 'flow' },
-      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'measure', scope: '#missionbox', checks: ['overlap', 'clip', 'contrast'] },
       { do: 'key', key: 'Escape' },
       { do: 'count', selector: '#missionbox:not([hidden])', equals: 0 },
     ])

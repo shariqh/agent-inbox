@@ -1,6 +1,6 @@
 {
   "name": "look-plans",
-  "about": "Plans, on this Mac and as the owner and a guest see studio's from another Mac: one plan with a step of every status, done steps shown, opened full by a press on its summary; a guest sees the owner's approval step as someone else's. Open a step's detail, then the answers of a step waiting on the reader and hover its plain answer, then the archived plans, then Plan flow, and measure each.",
+  "about": "Plans, on this Mac and as the owner and a guest see studio's from another Mac: one plan with a step of every status, done steps shown, opened full by a press on its summary; a guest sees the owner's approval step as someone else's. Open a step's detail, then the answers of a step waiting on the reader and hover its plain answer, then the archived plans, then Plan flow, and measure each (Plan flow alone, as it covers the page).",
   "views": ["this-mac", "other-mac", "guest"],
   "storage": { "agent-inbox-hide-completed": "false" },
   "seed": [
@@ -48,7 +48,7 @@
     { "do": "press", "selector": "#boards details.board:not(.archived) .plan-flow-open" },
     { "do": "see", "selector": "#missionbox:not([hidden])" },
     { "do": "picture", "name": "flow" },
-    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "measure", "scope": "#missionbox", "checks": ["overlap", "clip", "contrast"] },
     { "do": "key", "key": "Escape" },
     { "do": "count", "selector": "#missionbox:not([hidden])", "equals": 0 }
   ]

@@ -288,8 +288,8 @@ at that moment. No pattern matching on names is ever used.
 - **Older records.** `pids.json` keeps the keys it always had (`pid`, `command`, `what`) and adds
   `started`. A record without one, or whose start time `ps` could not give at the start (the process
   was already gone, or `ps` itself failed), is never signalled: the tool says so at the start and again
-  at the stop, and leaves it. The pid is recorded before the start time is read, so a failing `ps`
-  never leaves a running child unrecorded.
+  at the stop, and leaves it. A `ps` that fails while the start time is read gives no start time, but
+  the pid is still recorded, so a failing `ps` never leaves a running child unrecorded.
 - **A child that is still starting is stopped too.** Chrome and each viewer are known to the stop from the
   moment their pid is recorded, not from when they are ready, so Ctrl-C or a crash while Chrome starts stops
   it. A child that does not become ready (it exits, takes more than 30 s, or its readiness check fails) is

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { commandOf, startChild, type Started } from '../scripts/look-proof/env.mjs'
+import { commandOf, startChild, startedOf, stopRecorded, type Started } from '../scripts/look-proof/env.mjs'
 import { makeStopper } from '../scripts/look-proof/proof.mjs'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
@@ -32,6 +32,8 @@ const SLEEP = ['-e', "console.log('up'); setTimeout(() => {}, 30000)"]
 const UP = /^up$/m
 const command = commandOf(process.execPath, SLEEP)
 const roots: string[] = []
+// start times read by a test itself, for a child whose record has none because ps was failing at its start
+const readLater = new Map<number, string>()
 
 const gone = (pid: number) => spawnSync('/bin/ps', ['-p', String(pid)], { stdio: 'ignore' }).status === 1
 const recordsIn = (root: string): Recorded[] => (existsSync(join(root, 'pids.json')) ? JSON.parse(readFileSync(join(root, 'pids.json'), 'utf8')) : [])
@@ -47,13 +49,15 @@ const spec = (root: string, extra: object = {}) => ({
 
 afterEach(() => {
   ps.mode = 'real'
-  // a test's own children, by the pid it recorded, and only while ps shows exactly the command it started
+  // a test's own children, by the pid it recorded, and only while ps shows the command and the start time it had then;
+  // one with no known start time is left to end by itself (the sleeper lives 30 s)
   for (const root of roots.splice(0)) {
-    for (const { pid, command: recorded } of recordsIn(root)) {
-      const shown = spawnSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
-      if (shown === recorded) process.kill(pid, 'SIGKILL')
+    for (const { pid, command: recorded, started } of recordsIn(root)) {
+      const then = started ?? readLater.get(pid)
+      if (then) stopRecorded(pid, { command: recorded, started: then }, () => process.kill(pid, 'SIGKILL'), () => {})
     }
   }
+  readLater.clear()
   removeScratchDirs()
 })
 
@@ -82,6 +86,8 @@ describe('startChild', () => {
     expect(said[0]).toContain(`pid ${child.pid}`)
     expect(said[0]).toContain('without a start time')
     ps.mode = 'real'
+    const then = startedOf(child.pid, command)
+    if (then) readLater.set(child.pid, then)
     said.length = 0
     await child.stop()
     expect(gone(child.pid)).toBe(false)

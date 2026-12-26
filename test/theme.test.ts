@@ -70,7 +70,7 @@ const PALETTE: { light: Record<string, string>; dark: Record<string, string> } =
 
 // The tokens that carry a hue on purpose; every other token's literals must be neutral grey (design section 5).
 const NOT_NEUTRAL: string[] = [
-  'accent', 'accentMark', 'accentSoft', 'green', 'greenSoft', 'outcome', 'red', 'amber', 'agent',
+  'accent', 'accentMark', 'accentSoft', 'green', 'greenSoft', 'red', 'amber', 'agent',
   'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6',
   'slot1Band', 'slot2Band', 'slot3Band', 'slot4Band', 'slot5Band', 'slot6Band',
 ]

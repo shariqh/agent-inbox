@@ -180,7 +180,6 @@
   --app-na-line: linear-gradient(var(--app-edge), var(--app-edge)) center / 100% 1.5px no-repeat;
   /* Leaving: each name below is deleted by the branch the JSON names; until then it aliases its new role or keeps its earlier value. */
   --app-border-strong: var(--app-edge);
-  --app-outcome: var(--app-success);
   --app-outline: #a5a5a5;
   --sidebar-width: 220px;
   --inspector-width: 640px;
@@ -2085,7 +2084,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .dash-ribbon-legend { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; color: var(--app-text-soft); font-size: var(--fs-tag); }
 .dash-ribbon-key.now { display: inline-block; width: 14px; height: 6px; border-radius: var(--radius-pill); background: var(--app-hatch); }
 .dash-ribbon-key-ask { margin-left: var(--sp-1); color: var(--app-text); }
-.dash-ribbon-key-outcome { margin-left: var(--sp-1); color: var(--app-outcome); }
+.dash-ribbon-key-outcome { display: inline-block; width: 0; height: 0; margin-left: var(--sp-1); border: 3px solid var(--app-success); border-radius: 50%; }
 .dash-ribbon { display: grid; gap: var(--sp-1); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--app-border); }
 /* Agent time and tokens (#693): each lane ends in one right-aligned tail column, so every lane's "3h 12m · 1.2M" lines up,
    and the axis leaves the same room on its right. The column holds "12h 30m · calculating…" at the tail's 11px. */
@@ -2117,7 +2116,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 }
 .dash-ribbon-mark { position: absolute; top: 50%; left: clamp(0.6em, var(--at), calc(100% - 0.6em)); color: var(--app-text-soft); font-size: var(--fs-tag); line-height: 1; transform: translate(-50%, -50%); }
 .dash-ribbon-mark.ask.open { color: var(--app-text); }
-.dash-ribbon-mark.outcome { color: var(--app-outcome); }
+.dash-ribbon-mark.outcome { width: 0; height: 0; border: 3px solid var(--app-success); border-radius: 50%; }
 .dash-ribbon-axis { display: flex; justify-content: space-between; gap: var(--sp-3); margin-top: var(--sp-1); padding-left: calc(var(--dash-name) + var(--sp-2)); padding-right: calc(var(--dash-tail) + var(--sp-2)); color: var(--app-text-soft); font-size: var(--fs-tag); }
 .dash-ribbon-note { color: var(--app-muted); }
 .dash-ribbon-more { margin-top: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
@@ -2292,7 +2291,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   display: grid;
   min-width: 0;
   align-content: center;
-  /* the nearest spacing tokens (§4): 1px to 0, 6px to --sp-1, the arrow's 28px to --sp-6 */
+  /* the nearest spacing tokens (§4): 1px to 0, 6px to --sp-1, the tick's 28px to --sp-6 */
   gap: 0;
   padding: var(--sp-1) var(--sp-6) var(--sp-1) 0;
   border: 0;
@@ -2302,20 +2301,26 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   text-align: left;
 }
 .dashboard-outcome { position: relative; width: 100%; }
-.dashboard-outcome:hover strong { color: var(--app-outcome); }
-.dashboard-outcome::after { position: absolute; top: 50%; right: 4px; color: var(--app-outcome); content: "→"; transform: translateY(-50%); }
+.dashboard-outcome:hover strong { text-decoration: underline; }
 .dashboard-outcome strong, .dashboard-outcome span { overflow: hidden; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .dashboard-outcome span { color: var(--app-muted); font-size: var(--fs-tag); }
 .dashboard-outcome small { overflow: hidden; line-height: 1.35; color: var(--app-text-soft); font-size: var(--fs-tag); text-overflow: ellipsis; white-space: nowrap; }
+/* M23: the 16 px green tick where the arrow was; the whole row stays the button */
+.dashboard-outcome > .ok-tick { position: absolute; top: 50%; right: 4px; width: 16px; height: 16px; transform: translateY(-50%); }
+/* M22, S43: the count, a green soft pill beside the heading, shown only beside listed rows */
+.landed-count { display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2) 0 var(--sp-6px); border-radius: var(--radius-pill); background: var(--app-success-soft); color: var(--app-text); font-size: var(--fs-small); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.landed-count[hidden] { display: none; }
+.landed-count .ok-tick { width: 9px; height: 9px; }
+.dashboard-outcomes .dashboard-card-head > h2 { flex: 0 0 auto; }
 /* #305: a new outcome's one arrival highlight, started by app.js under the
    same gate as the lanes' pulse. */
-.dashboard-outcome::before { position: absolute; inset: 0; border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-outcome) 16%, transparent); content: ""; opacity: 0; pointer-events: none; }
+.dashboard-outcome::before { position: absolute; inset: 0; border-radius: var(--radius-control); background: var(--app-hover); content: ""; opacity: 0; pointer-events: none; }
 .dashboard-outcome.arrived::before { animation: dash-landed-arrive var(--motion-slow) var(--motion-ease-out) 1; }
 @keyframes dash-landed-arrive {
   from { opacity: 1; }
   to { opacity: 0; }
 }
-.dashboard-empty { display: grid; min-height: 110px; place-items: center; margin: 0; }
+.dashboard-empty { display: grid; place-items: center; margin: 0; }
 .boards > .tab-header { justify-items: end; padding-bottom: 0; border-bottom: 0; }
 .boards > .tab-header .header-toggle { width: auto; }
 .plan-settings { padding-bottom: var(--sp-4); border-bottom: 1px solid var(--app-border); }

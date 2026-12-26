@@ -90,3 +90,33 @@ describe('no green washes (S20, S22)', () => {
     expect(rule(flat, '.sc-bar [data-seg="done"]')).toBe('background: var(--app-success);')
   })
 })
+
+describe('Just landed and the ribbon (M22, M23, S35, C12, K13)', () => {
+  it('puts the 16 px tick where the arrow was, and no arrow', () => {
+    expect(rule(flat, '.dashboard-outcome > .ok-tick')).toMatch(/position: absolute;[^}]*top: 50%;[^}]*right: 4px;[^}]*width: 16px;[^}]*height: 16px;[^}]*transform: translateY\(-50%\);/)
+    expect(allRules(css).filter((r) => r.selector === '.dashboard-outcome::after')).toEqual([])
+    expect(rule(flat, '.dashboard-outcome:hover strong')).toBe('text-decoration: underline;')
+  })
+  it('draws the count as a green soft pill beside the heading', () => {
+    const pill = rule(flat, '.landed-count')
+    for (const part of ['display: inline-flex;', 'height: 20px;', 'padding: 0 var(--sp-2) 0 var(--sp-6px);', 'gap: var(--sp-1);', 'border-radius: var(--radius-pill);', 'background: var(--app-success-soft);', 'color: var(--app-text);', 'font-size: var(--fs-small);', 'font-weight: 500;']) expect(pill).toContain(part)
+    expect(rule(flat, '.landed-count[hidden]')).toBe('display: none;')
+    expect(rule(flat, '.landed-count .ok-tick')).toMatch(/width: 9px;[^}]*height: 9px;/)
+    expect(rule(flat, '.dashboard-outcomes .dashboard-card-head > h2')).toBe('flex: 0 0 auto;')
+  })
+  it('lets the empty list fit its 60 px row', () => {
+    expect(rule(flat, '.dashboard-empty')).not.toMatch(/min-height/)
+  })
+  it('draws the ribbon key and outcome mark as 6 px dots', () => {
+    for (const selector of ['.dash-ribbon-key-outcome', '.dash-ribbon-mark.outcome']) {
+      expect(rule(flat, selector), selector).toMatch(/width: 0;[^}]*height: 0;[^}]*border: 3px solid var\(--app-success\);[^}]*border-radius: 50%;/)
+    }
+  })
+  it('flashes an arrival on the hover step, not green', () => {
+    expect(rule(flat, '.dashboard-outcome::before')).toMatch(/background: var\(--app-hover\);/)
+  })
+  it('reads --app-outcome nowhere', () => {
+    expect(css).not.toMatch(/--app-outcome/)
+    expect(readRepo('design/look-tokens.json')).not.toMatch(/"outcome"/)
+  })
+})

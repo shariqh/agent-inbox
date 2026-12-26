@@ -3989,7 +3989,7 @@ function dashRibbonEl() {
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
     <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
     <div class="dash-ribbon-tools"></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
@@ -4270,7 +4270,7 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
     track.dataset.key = shape
     track.innerHTML = [
       ...lane.bars.map((bar) => `<span class="dash-ribbon-bar${bar.liveFrom != null ? ' live' : ''}"></span>`),
-      ...lane.marks.map((mark) => `<span class="dash-ribbon-mark ${mark.kind}${mark.open ? ' open' : ''}">${mark.kind === 'ask' ? '◆' : '●'}</span>`),
+      ...lane.marks.map((mark) => `<span class="dash-ribbon-mark ${mark.kind}${mark.open ? ' open' : ''}">${mark.kind === 'ask' ? '◆' : ''}</span>`),
     ].join('')
   }
   const nodes = track.children
@@ -4359,6 +4359,12 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     setText(waiting, hidden ? `${hidden} on ${hidden === 1 ? 'a PR' : 'PRs'} still waiting on you` : '')
     setHidden(waiting, !hidden)
   }
+  // M22: how many rows are listed, shown only once the list is proven and has rows
+  const count = list.parentElement?.querySelector('.landed-count')
+  if (count) {
+    setText(count.querySelector('.landed-count-n'), String(entries.length))
+    setHidden(count, !complete || entries.length === 0)
+  }
   const existing = new Map([...list.querySelectorAll('.dashboard-outcome')]
     .map((row) => [row.dataset.dashboardFocusKey, row]))
   const active = activeFocusElement()?.closest?.('.dashboard-outcome')
@@ -4376,6 +4382,8 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
       row.className = 'dashboard-outcome'
       row.dataset.dashboardFocusKey = key
       row.append(document.createElement('strong'), document.createElement('span'), document.createElement('small'))
+      // M23: the green tick where the arrow was, added once, as a reused row keeps it
+      row.insertAdjacentHTML('beforeend', OK_TICK_SVG)
       row.addEventListener('click', () => {
         if (entry.kind === 'item') focusItem(entry.item.id)
         else focusItem(entry.board.id, { rowId: entry.row.id })
@@ -4509,7 +4517,7 @@ function renderDashboard(model) {
 
   const outcomes = document.createElement('section')
   outcomes.className = 'dashboard-card dashboard-outcomes'
-  outcomes.innerHTML = '<div class="dashboard-card-head"><h2 id="dashLandedTitle" tabindex="-1">Just landed</h2></div>'
+  outcomes.innerHTML = `<div class="dashboard-card-head"><h2 id="dashLandedTitle" tabindex="-1">Just landed</h2><span class="landed-count" hidden>${OK_TICK_SVG}<span class="landed-count-n"></span><span class="visually-hidden"> landed</span></span></div>`
   const outcomeList = document.createElement('div')
   outcomeList.className = 'dashboard-outcome-list'
   outcomes.appendChild(outcomeList)

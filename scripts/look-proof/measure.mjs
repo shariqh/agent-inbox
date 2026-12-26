@@ -404,12 +404,17 @@ export function pressResult(win) {
 }
 
 /**
- * Every rendered, visible piece of text under `scope`, one sample per element that holds it: the colour as bytes
- * (text fill, alpha included), the opacity of the element and its ancestors, and the backgrounds from
- * the element up to the first opaque one. The first gradient met on the way is `gradient` (its colour stops, and `at`,
- * how many backgrounds lie nearer); `image` is set when a second gradient, or an image or a gradient that cannot
- * be read, is met.
- * `exceptions` are `{ selector }` objects or plain selectors; text inside a match is `excepted`.
+ * Every rendered, visible piece of text under `scope`, one sample per element that holds it and one per `::before`
+ * or `::after` that draws words (every element under the scope, the root included, is a host for both, whether or
+ * not it holds text; a hidden or fully transparent one is skipped). A pseudo-element's path is its host's path
+ * plus `::before` or `::after`, and its words are its `content`: quoted strings and `attr()` values, nothing else.
+ * Each sample has the colour as bytes (text fill, alpha included), the opacity of the element and its ancestors
+ * (times a pseudo-element's own), and the backgrounds from the element up to the first opaque one (from a
+ * pseudo-element's own background, then its host's). The first gradient met on the way is `gradient` (its colour
+ * stops, and `at`, how many backgrounds lie nearer); `image` is set when a second gradient, or an image or a
+ * gradient that cannot be read, is met.
+ * `exceptions` are `{ selector }` objects or plain selectors; text inside a match is `excepted`. One that ends in
+ * `::before` or `::after` excepts only that pseudo-element of an element it matches.
  */
 export function collectTexts(win, scope, exceptions) {
   const doc = win.document
@@ -456,11 +461,67 @@ export function collectTexts(win, scope, exceptions) {
     }
     return found
   }
-  const selectors = (exceptions || []).map((e) => (typeof e === 'string' ? e : e.selector))
-  const excepted = (el) =>
-    selectors.some((s) => {
+  // the words a computed `content` draws (this copy repeats collectMarks' and collectColours'): each quoted string
+  // unquoted, each attr(name) as the host's attribute; counter(), url(), open-quote and the alt text after "/" draw none
+  const wordsOf = (content, el) => {
+    let out = ''
+    let i = 0
+    while (i < content.length) {
+      const c = content[i]
+      if (c === '"' || c === "'") {
+        for (i++; i < content.length && content[i] !== c; i++) {
+          if (content[i] === '\\' && i + 1 < content.length) {
+            i++
+            out += content[i] === '"' || content[i] === "'" ? content[i] : '\\' + content[i]
+          } else out += content[i]
+        }
+        i++
+      } else if (c === '/') break
+      else if (/[\w-]/.test(c)) {
+        const name = /^[\w-]+/.exec(content.slice(i))[0]
+        const attr = /^attr\(\s*([^\s,)]+)[^)]*\)/i.exec(content.slice(i))
+        if (attr) {
+          out += el.getAttribute(attr[1]) ?? ''
+          i += attr[0].length
+          continue
+        }
+        i += name.length
+        if (content[i] === '(') {
+          for (let depth = 0; i < content.length; i++) {
+            if (content[i] === '(') depth++
+            else if (content[i] === ')' && --depth === 0) {
+              i++
+              break
+            }
+          }
+        }
+      } else i++
+    }
+    return out.replace(/\s+/g, ' ').trim()
+  }
+  // a host's ::before or ::after that is drawn, with its style, own opacity and words; null when it has no content
+  // or is hidden or fully transparent itself
+  const pseudoOf = (el, which) => {
+    const style = win.getComputedStyle(el, which)
+    const content = style.content
+    if (!content || content === 'none' || content === 'normal' || style.display === 'none' || style.visibility === 'hidden') return null
+    const opacity = Number(style.opacity)
+    if (!(opacity > 0)) return null
+    return { style, opacity, words: wordsOf(content, el) }
+  }
+  // the selector before a trailing ::before or ::after (`*` stands for an empty or open-ended one), and that suffix
+  const splitPseudo = (s) => {
+    const m = /::(before|after)\s*$/i.exec(s)
+    if (!m) return { base: s, which: null }
+    const base = s.slice(0, m.index)
+    return { base: /(^|[\s>+~])$/.test(base) ? base + '*' : base, which: '::' + m[1].toLowerCase() }
+  }
+  const selectors = (exceptions || []).map((e) => splitPseudo(typeof e === 'string' ? e : e.selector))
+  // a suffixed selector takes in only that pseudo-element of an element it matches; any other, what lies inside a match
+  const excepted = (el, which) =>
+    selectors.some(({ base, which: only }) => {
       try {
-        return el.closest(s) !== null
+        return only ? only === which && el.matches(base) : el.closest(base) !== null
       } catch {
         return false
       }
@@ -475,8 +536,35 @@ export function collectTexts(win, scope, exceptions) {
     for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
     return parts.join(' > ')
   }
+  // the backgrounds from `first` (a pseudo-element's own style), then from `el` upward, nearest first
+  const backdrop = (first, el) => {
+    const backgrounds = []
+    let image = false
+    let gradient = null
+    // takes one style's background; true when the walk ends there
+    const take = (s) => {
+      if (s.backgroundImage && s.backgroundImage !== 'none') {
+        // the first gradient is measured at its stops; a second one, or one that cannot be read, is an image
+        const tokens = gradient ? null : stopsOf(s.backgroundImage)
+        const stops = tokens && tokens.length ? tokens.map(bytes) : null
+        if (!stops || stops.includes(null)) {
+          image = true
+          return true
+        }
+        gradient = { at: backgrounds.length, stops }
+      }
+      const bg = bytes(s.backgroundColor)
+      if (bg && bg[3] > 0) backgrounds.push(bg)
+      return Boolean(bg && bg[3] >= 1)
+    }
+    if (!(first && take(first))) for (let e = el; e; e = e.parentElement) if (take(win.getComputedStyle(e))) break
+    return { backgrounds, image, gradient }
+  }
   const held = new Map()
+  const found = new Set()
   for (const root of doc.querySelectorAll(scope)) {
+    found.add(root)
+    for (const el of root.querySelectorAll('*')) found.add(el)
     const walker = doc.createTreeWalker(root, 4)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = (node.nodeValue || '').replace(/\s+/g, ' ').trim()
@@ -486,42 +574,28 @@ export function collectTexts(win, scope, exceptions) {
     }
   }
   const out = []
-  for (const [el, text] of held) {
+  for (const el of found) {
+    const text = held.get(el)
+    const before = pseudoOf(el, '::before')
+    const after = pseudoOf(el, '::after')
+    if (!text && !before?.words && !after?.words) continue
     const cs = win.getComputedStyle(el)
     const r = el.getBoundingClientRect()
     if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
     let opacity = 1
     for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
     if (!(opacity > 0)) continue
-    const backgrounds = []
-    let image = false
-    let gradient = null
-    for (let e = el; e; e = e.parentElement) {
-      const s = win.getComputedStyle(e)
-      if (s.backgroundImage && s.backgroundImage !== 'none') {
-        // the first gradient is measured at its stops; a second one, or one that cannot be read, is an image
-        const tokens = gradient ? null : stopsOf(s.backgroundImage)
-        const stops = tokens && tokens.length ? tokens.map(bytes) : null
-        if (!stops || stops.includes(null)) {
-          image = true
-          break
-        }
-        gradient = { at: backgrounds.length, stops }
-      }
-      const bg = bytes(s.backgroundColor)
-      if (bg && bg[3] > 0) backgrounds.push(bg)
-      if (bg && bg[3] >= 1) break
-    }
-    out.push({
-      path: pathOf(el),
-      text: text.slice(0, 80),
-      color: bytes(cs.webkitTextFillColor || cs.color),
-      opacity,
-      backgrounds,
-      image,
-      gradient,
-      excepted: excepted(el),
+    const sample = (which, words, style, own) => ({
+      path: pathOf(el) + (which ?? ''),
+      text: words.slice(0, 80),
+      color: bytes(style.webkitTextFillColor || style.color),
+      opacity: opacity * own,
+      ...backdrop(which ? style : null, el),
+      excepted: excepted(el, which),
     })
+    if (before?.words) out.push(sample('::before', before.words, before.style, before.opacity))
+    if (text) out.push(sample(null, text, cs, 1))
+    if (after?.words) out.push(sample('::after', after.words, after.style, after.opacity))
   }
   return out
 }
@@ -530,6 +604,9 @@ export function collectTexts(win, scope, exceptions) {
  * The fill of each element a selector in `selectors` matches, with the backgrounds behind it: an SVG
  * shape's fill (or stroke), else an HTML element's background, else its border, else its text colour;
  * `fill: null` when it has none. The opacity of the element and its ancestors is folded into the alpha.
+ * A selector ending in `::before` or `::after` reads that pseudo-element of each element the part before it
+ * matches (its background, else its border, else its words' colour; its own opacity folded in too), laid over
+ * the backgrounds from its host up; a hidden or fully transparent one, or one with no content, is skipped.
  */
 export function collectMarks(win, selectors) {
   const doc = win.document
@@ -573,6 +650,59 @@ export function collectMarks(win, selectors) {
     }
     return found
   }
+  // the words a computed `content` draws (this copy repeats collectTexts')
+  const wordsOf = (content, el) => {
+    let out = ''
+    let i = 0
+    while (i < content.length) {
+      const c = content[i]
+      if (c === '"' || c === "'") {
+        for (i++; i < content.length && content[i] !== c; i++) {
+          if (content[i] === '\\' && i + 1 < content.length) {
+            i++
+            out += content[i] === '"' || content[i] === "'" ? content[i] : '\\' + content[i]
+          } else out += content[i]
+        }
+        i++
+      } else if (c === '/') break
+      else if (/[\w-]/.test(c)) {
+        const name = /^[\w-]+/.exec(content.slice(i))[0]
+        const attr = /^attr\(\s*([^\s,)]+)[^)]*\)/i.exec(content.slice(i))
+        if (attr) {
+          out += el.getAttribute(attr[1]) ?? ''
+          i += attr[0].length
+          continue
+        }
+        i += name.length
+        if (content[i] === '(') {
+          for (let depth = 0; i < content.length; i++) {
+            if (content[i] === '(') depth++
+            else if (content[i] === ')' && --depth === 0) {
+              i++
+              break
+            }
+          }
+        }
+      } else i++
+    }
+    return out.replace(/\s+/g, ' ').trim()
+  }
+  // a host's ::before or ::after that is drawn (this copy repeats collectTexts')
+  const pseudoOf = (el, which) => {
+    const style = win.getComputedStyle(el, which)
+    const content = style.content
+    if (!content || content === 'none' || content === 'normal' || style.display === 'none' || style.visibility === 'hidden') return null
+    const opacity = Number(style.opacity)
+    if (!(opacity > 0)) return null
+    return { style, opacity, words: wordsOf(content, el) }
+  }
+  // the selector before a trailing ::before or ::after (this copy repeats collectTexts')
+  const splitPseudo = (s) => {
+    const m = /::(before|after)\s*$/i.exec(s)
+    if (!m) return { base: s, which: null }
+    const base = s.slice(0, m.index)
+    return { base: /(^|[\s>+~])$/.test(base) ? base + '*' : base, which: '::' + m[1].toLowerCase() }
+  }
   const segment = (el) => {
     const raw = el.className && typeof el.className === 'object' ? el.className.baseVal : el.className
     const classes = typeof raw === 'string' ? raw.split(/\s+/).filter(Boolean).slice(0, 2) : []
@@ -583,34 +713,44 @@ export function collectMarks(win, selectors) {
     for (let e = el; e && e !== doc.body && e !== doc.documentElement && parts.length < 4; e = e.parentElement) parts.unshift(segment(e))
     return parts.join(' > ')
   }
-  const seen = new Set()
+  // what is read already, by element and suffix ('' for the element itself), so a host and its pseudo-element both count
+  const seen = new Map()
   const out = []
   for (const selector of selectors) {
-    for (const el of doc.querySelectorAll(selector)) {
-      if (seen.has(el)) continue
-      seen.add(el)
-      const cs = win.getComputedStyle(el)
+    const { base, which } = splitPseudo(selector)
+    for (const el of doc.querySelectorAll(base)) {
+      const done = seen.get(el) ?? new Set()
+      if (done.has(which ?? '')) continue
+      done.add(which ?? '')
+      seen.set(el, done)
+      const host = win.getComputedStyle(el)
       const r = el.getBoundingClientRect()
-      if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
+      if (host.display === 'none' || host.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
       let opacity = 1
       for (let e = el; e; e = e.parentElement) opacity *= Number(win.getComputedStyle(e).opacity)
       if (!(opacity > 0)) continue
+      const pseudo = which ? pseudoOf(el, which) : null
+      if (which && !pseudo) continue
+      const cs = pseudo ? pseudo.style : host
+      if (pseudo) opacity *= pseudo.opacity
       let fill = null
-      if (el instanceof win.SVGElement) {
+      if (!pseudo && el instanceof win.SVGElement) {
         fill = cs.fill && cs.fill !== 'none' ? bytes(cs.fill) : cs.stroke && cs.stroke !== 'none' ? bytes(cs.stroke) : null
       } else {
         const bg = bytes(cs.backgroundColor)
         const border = parseFloat(cs.borderTopWidth) > 0 ? bytes(cs.borderTopColor) : null
+        const words = pseudo ? pseudo.words : (el.textContent || '').trim()
         if (bg && bg[3] > 0) fill = bg
         else if (border && border[3] > 0) fill = border
-        else if ((el.textContent || '').trim()) fill = bytes(cs.webkitTextFillColor || cs.color)
+        else if (words) fill = bytes(cs.webkitTextFillColor || cs.color)
       }
       if (fill && fill[3] === 0) fill = null
       if (fill) fill = [fill[0], fill[1], fill[2], fill[3] * opacity]
       const backgrounds = []
       let image = false
       let gradient = null
-      for (let e = el.parentElement; e; e = e.parentElement) {
+      // an element's mark lies over its parent; a pseudo-element's is drawn on its host
+      for (let e = pseudo ? el : el.parentElement; e; e = e.parentElement) {
         const s = win.getComputedStyle(e)
         if (s.backgroundImage && s.backgroundImage !== 'none') {
           const tokens = gradient ? null : stopsOf(s.backgroundImage)
@@ -625,7 +765,7 @@ export function collectMarks(win, selectors) {
         if (bg && bg[3] > 0) backgrounds.push(bg)
         if (bg && bg[3] >= 1) break
       }
-      out.push({ path: pathOf(el), fill, backgrounds, image, gradient })
+      out.push({ path: pathOf(el) + (which ?? ''), fill, backgrounds, image, gradient })
     }
   }
   return out
@@ -640,6 +780,11 @@ export function collectMarks(win, selectors) {
  * element), from the element itself for what is drawn on it, from the nearest HTML ancestor for an SVG shape.
  * Background images are not part of that chain. `allowedBy` is each selector of `allowSelectors` that matches the
  * element or an ancestor; `exceptions` mark samples `excepted` as in collectTexts.
+ * Each element's `::before` and `::after` give the same samples from their own style (its words when its content
+ * draws any), with their own opacity folded in too and a path ending in the suffix; a hidden or fully transparent
+ * one is skipped. Its fill and box shadow lie over its host's chain, from the host itself; the rest over its own
+ * background, then that chain. A selector ending in `::before` or `::after`, in `allowSelectors` or `exceptions`,
+ * takes in only that pseudo-element of an element it matches; any other takes in a pseudo-element by its host.
  */
 export function collectColours(win, scope, allowSelectors, exceptions) {
   const doc = win.document
@@ -664,9 +809,64 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
     String(css || '')
       .replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/g, '')
       .match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g) || []
-  const matches = (el, s) => {
+  // the words a computed `content` draws (this copy repeats collectTexts')
+  const wordsOf = (content, el) => {
+    let out = ''
+    let i = 0
+    while (i < content.length) {
+      const c = content[i]
+      if (c === '"' || c === "'") {
+        for (i++; i < content.length && content[i] !== c; i++) {
+          if (content[i] === '\\' && i + 1 < content.length) {
+            i++
+            out += content[i] === '"' || content[i] === "'" ? content[i] : '\\' + content[i]
+          } else out += content[i]
+        }
+        i++
+      } else if (c === '/') break
+      else if (/[\w-]/.test(c)) {
+        const name = /^[\w-]+/.exec(content.slice(i))[0]
+        const attr = /^attr\(\s*([^\s,)]+)[^)]*\)/i.exec(content.slice(i))
+        if (attr) {
+          out += el.getAttribute(attr[1]) ?? ''
+          i += attr[0].length
+          continue
+        }
+        i += name.length
+        if (content[i] === '(') {
+          for (let depth = 0; i < content.length; i++) {
+            if (content[i] === '(') depth++
+            else if (content[i] === ')' && --depth === 0) {
+              i++
+              break
+            }
+          }
+        }
+      } else i++
+    }
+    return out.replace(/\s+/g, ' ').trim()
+  }
+  // a host's ::before or ::after that is drawn (this copy repeats collectTexts')
+  const pseudoOf = (el, which) => {
+    const style = win.getComputedStyle(el, which)
+    const content = style.content
+    if (!content || content === 'none' || content === 'normal' || style.display === 'none' || style.visibility === 'hidden') return null
+    const opacity = Number(style.opacity)
+    if (!(opacity > 0)) return null
+    return { style, opacity, words: wordsOf(content, el) }
+  }
+  // the selector before a trailing ::before or ::after (this copy repeats collectTexts')
+  const splitPseudo = (s) => {
+    const m = /::(before|after)\s*$/i.exec(s)
+    if (!m) return { base: s, which: null }
+    const base = s.slice(0, m.index)
+    return { base: /(^|[\s>+~])$/.test(base) ? base + '*' : base, which: '::' + m[1].toLowerCase() }
+  }
+  // whether `selector` takes in `el` (which: null) or its `which` pseudo-element
+  const takesIn = (selector, el, which) => {
+    const { base, which: only } = splitPseudo(selector)
     try {
-      return el.closest(s) !== null
+      return only ? only === which && el.matches(base) : el.closest(base) !== null
     } catch {
       return false
     }
@@ -714,19 +914,37 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
     for (const el of root.querySelectorAll('*')) found.add(el)
   }
   const out = []
+  // one sample adder for an element (which: null) or one of its pseudo-elements
+  const adder = (el, which, opacity) => {
+    const path = pathOf(el) + (which ?? '')
+    const allowedBy = (allowSelectors || []).filter((s) => takesIn(s, el, which))
+    const excepted = exceptionSelectors.some((s) => takesIn(s, el, which))
+    return (property, value, backgrounds) => {
+      const c = bytes(value)
+      out.push({ path, property, colour: c && [c[0], c[1], c[2], c[3] * opacity], backgrounds, allowedBy, excepted })
+    }
+  }
+  // the samples of one style: its fill and box shadow over `under`, the rest over `on`
+  const paint = (add, cs, under, on, words) => {
+    const bg = bytes(cs.backgroundColor)
+    if (bg && bg[3] > 0) add('background-color', cs.backgroundColor, under)
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') for (const t of tokensOf(cs.backgroundImage)) add('background-image', t, on)
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const cap = side[0].toUpperCase() + side.slice(1)
+      if (drawn(cs[`border${cap}Width`], cs[`border${cap}Style`])) add(`border-${side}-color`, cs[`border${cap}Color`], on)
+    }
+    if (drawn(cs.outlineWidth, cs.outlineStyle)) add('outline-color', cs.outlineColor, on)
+    if (words) add('color', cs.webkitTextFillColor || cs.color, on)
+    for (const t of tokensOf(cs.textShadow)) add('text-shadow', t, on)
+    for (const t of tokensOf(cs.boxShadow)) add('box-shadow', t, under)
+  }
   for (const el of found) {
     const cs = styleOf(el)
     const r = el.getBoundingClientRect()
     if (cs.display === 'none' || cs.visibility === 'hidden' || !(r.width > 0 && r.height > 0) || !rendered(el)) continue
     const opacity = opacityOf(el)
     if (!(opacity > 0)) continue
-    const path = pathOf(el)
-    const allowedBy = (allowSelectors || []).filter((s) => matches(el, s))
-    const excepted = exceptionSelectors.some((s) => matches(el, s))
-    const add = (property, value, backgrounds) => {
-      const c = bytes(value)
-      out.push({ path, property, colour: c && [c[0], c[1], c[2], c[3] * opacity], backgrounds, allowedBy, excepted })
-    }
+    const add = adder(el, null, opacity)
     const svg = typeof win.SVGElement === 'function' && el instanceof win.SVGElement
     if (svg && SHAPES.test(el.tagName)) {
       let html = el.parentElement
@@ -736,20 +954,16 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
         if (value && value !== 'none' && !/^url\(/.test(value)) add(property, value, chainOf(html))
       }
     }
-    const under = chainOf(el.parentElement)
-    const on = chainOf(el)
-    const bg = bytes(cs.backgroundColor)
-    if (bg && bg[3] > 0) add('background-color', cs.backgroundColor, under)
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') for (const t of tokensOf(cs.backgroundImage)) add('background-image', t, on)
-    for (const side of ['top', 'right', 'bottom', 'left']) {
-      const cap = side[0].toUpperCase() + side.slice(1)
-      if (drawn(cs[`border${cap}Width`], cs[`border${cap}Style`])) add(`border-${side}-color`, cs[`border${cap}Color`], on)
-    }
-    if (drawn(cs.outlineWidth, cs.outlineStyle)) add('outline-color', cs.outlineColor, on)
     // an SVG shape's words are painted with its fill, read above
-    if (!svg && ownText(el)) add('color', cs.webkitTextFillColor || cs.color, on)
-    for (const t of tokensOf(cs.textShadow)) add('text-shadow', t, on)
-    for (const t of tokensOf(cs.boxShadow)) add('box-shadow', t, under)
+    paint(add, cs, chainOf(el.parentElement), chainOf(el), !svg && ownText(el))
+    for (const which of ['::before', '::after']) {
+      const pseudo = pseudoOf(el, which)
+      if (!pseudo) continue
+      const host = chainOf(el)
+      const own = bytes(pseudo.style.backgroundColor)
+      const on = !own || !(own[3] > 0) ? host : own[3] >= 1 ? [own] : [own, ...host]
+      paint(adder(el, which, opacity * pseudo.opacity), pseudo.style, host, on, pseudo.words !== '')
+    }
   }
   return out
 }

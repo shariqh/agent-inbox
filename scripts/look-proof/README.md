@@ -250,6 +250,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `{ "pink": [selectors], "green": [...], "red": [...], "project": [...] }`. A colour is allowed on
   an element that a selector matches, or that lies inside one.
 
+Every check that reads text or colour (`contrast`, `marks`, `colours`) also reads each element's
+`::before` and `::after` (a hidden or fully transparent one is skipped, as is the `.nrow-asked::after`
+tooltip until it shows), and a `marks`, `allow`, `contrast` exception or `colours` exception selector
+may end in either, which then takes in only that pseudo-element of the elements it matches.
+
 ## Attaching to a development copy of the app (not yet tried)
 
 Attach mode drives a page that is already open in a development copy of the app instead of

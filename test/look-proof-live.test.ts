@@ -25,8 +25,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openPage, type Page } from '../scripts/look-proof/cdp.mjs'
 import { commandOf, pickPort, portIsFree, recordPid, startChrome, startedOf, type Started } from '../scripts/look-proof/env.mjs'
 import {
-  boxesOf, clippedText, collectClips, collectColours, collectControls, collectTexts, contrastFailures, installRecorder, offMeaning, overlappingPairs,
-  paletteOf,
+  boxesOf, clippedText, collectClips, collectColours, collectControls, collectMarks, collectTexts, contrastFailures, installRecorder, markFailures,
+  offMeaning, overlappingPairs, paletteOf,
 } from '../scripts/look-proof/measure.mjs'
 import { hoverStep, pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
 import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
@@ -442,6 +442,30 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(failures).toHaveLength(1)
     expect(failures[0]!.path).toBe('div.card > div#row')
     expect(failures[0]!.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+  }, 60_000)
+
+  it('reads a key cap drawn by ::after and a ring drawn by ::before', async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
+<style>#k::after{content:attr(data-shortcut);color:#777;background:#fff;margin-left:4px} .ring::before{content:"";display:inline-block;width:8px;height:8px;border:2px solid #A91610;border-radius:50%}</style>
+<button id="k" data-shortcut="K" style="background:#fff;color:#000;border:0">Go</button><span class="ring">studio offline</span></body>`)
+    // the key cap's #777 on white is 4.48 to 1, under 4.5
+    const texts = contrastFailures(await page.evaluate(collectTexts, 'body', []))
+    expect(texts.unmeasured).toEqual([])
+    expect(texts.failures).toContainEqual({ path: expect.stringMatching(/button#k::after$/), text: 'K', ratio: 4.48 })
+    // the ring's red border on white is 7.48 to 1
+    const marks = await page.evaluate(collectMarks, ['.ring::before'])
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.path).toMatch(/span\.ring::before$/)
+    expect(markFailures(marks)).toEqual({ failures: [], unmeasured: [] })
+    // red is allowed only where the case says
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const light = paletteOf(fixture, 'light')
+    const loose = offMeaning(await page.evaluate(collectColours, 'body', [], []), {}, light)
+    const ring = loose.failures.find((f) => f.path.endsWith('span.ring::before'))
+    expect(ring?.colour).toBe('red')
+    expect(ring?.properties).toContain('border-top-color')
+    const allowed = offMeaning(await page.evaluate(collectColours, 'body', ['.ring::before'], []), { red: ['.ring::before'] }, light)
+    expect(allowed.failures.filter((f) => f.path.endsWith('span.ring::before'))).toEqual([])
   }, 60_000)
 
   it('reports two overlapping buttons', async () => {

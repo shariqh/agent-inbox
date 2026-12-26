@@ -47,7 +47,7 @@ export type ColourSample = {
   colour: RGBA | null
   /** nearest first */
   backgrounds: RGBA[]
-  /** the `allow` selectors, of any family, that match the sample's element */
+  /** the `allow` selectors, of any family, that match the sample's element (one ending in `::before` or `::after`, only that pseudo-element) */
   allowedBy: string[]
   excepted: boolean
 }
@@ -95,11 +95,14 @@ export function isHovered(win: Win, selector: string): boolean
 export function aimPress(win: Win): { x: number; y: number; hit: boolean } | null
 /** `clicks` counts a label's click and the one the browser then sends its control as one; `trusted` is true only for a landed, trusted click. */
 export function pressResult(win: Win): { clicks: number; landed: boolean; trusted: boolean; target: string | null }
+/** Text of each element and of each `::before` and `::after` that draws words; a pseudo-element's path ends in its suffix. */
 export function collectTexts(win: Win, scope: string, exceptions?: Exceptions): TextSample[]
+/** A selector ending in `::before` or `::after` reads that pseudo-element of each element the part before it matches. */
 export function collectMarks(win: Win, selectors: readonly string[]): MarkSample[]
 /**
  * Every painted colour under `scope`, one sample per element and property (background, gradient stops, borders,
- * outline, own text, shadows, SVG fill and stroke); `allowedBy` holds each of `allowSelectors` the element is inside.
+ * outline, own text, shadows, SVG fill and stroke), and the same from each `::before` and `::after`; `allowedBy` holds each
+ * of `allowSelectors` the element is inside.
  */
 export function collectColours(win: Win, scope: string, allowSelectors: readonly string[], exceptions?: Exceptions): ColourSample[]
 export function collectControls(win: Win, scope: string, exceptions?: Exceptions): ControlSample[]

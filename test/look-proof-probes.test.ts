@@ -33,6 +33,17 @@ function parsingCanvas() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
 }
 
+// jsdom computes no pseudo-element and says so on the console, so every test answers for them: none has content
+// unless `pseudo` gives its style. `element` gives an element's own style (jsdom's, taken before any spy, by default).
+const realStyle = window.getComputedStyle.bind(window)
+function giveStyles(
+  element: (el: Element) => CSSStyleDeclaration = realStyle,
+  pseudo: (el: Element, which: string) => Record<string, string> | null = () => null,
+) {
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, which?: string | null) =>
+    (which ? (pseudo(el, which) ?? { content: 'none' }) : element(el)) as CSSStyleDeclaration)
+}
+
 const install = send(installRecorder)
 const mark = send(markPress)
 const aim = send(aimPress)
@@ -55,6 +66,7 @@ function click(el: Element) {
 
 beforeEach(() => {
   document.body.innerHTML = '<button id="go" class="a b"><span id="in">Go</span></button><button id="other">Other</button>'
+  giveStyles()
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -374,9 +386,8 @@ describe('a gradient on the way up', () => {
 
   // jsdom computes no background-image, so the chosen elements are given one
   function giveGradients(ids: string[]) {
-    const real = window.getComputedStyle.bind(window)
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
-      const style = real(el, pseudo)
+    giveStyles((el: Element) => {
+      const style = realStyle(el)
       if (!ids.includes(el.id) && !(el === document.body && ids.includes('body'))) return style
       return new Proxy(style, {
         get: (target, key) => {
@@ -461,5 +472,134 @@ describe('collectColours', () => {
     const samples = read('main', [], [{ selector: '#logo', reason: 'The app icon.' }])
     expect(samples.filter((s) => s.path.endsWith('div#logo')).every((s) => s.excepted)).toBe(true)
     expect(samples.filter((s) => s.path.endsWith('p#t')).every((s) => !s.excepted)).toBe(true)
+  })
+})
+
+describe('::before and ::after', () => {
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  type Text = { path: string; text: string; color: number[] | null; opacity: number; backgrounds: number[][]; excepted: boolean }
+  type Mark = { path: string; fill: number[] | null; backgrounds: number[][] }
+  type Colour = { path: string; property: string; colour: number[] | null; backgrounds: number[][]; allowedBy: string[]; excepted: boolean }
+  // the key cap's style, as Chrome computes it for `#k::after`
+  const KEY_CAP = {
+    content: 'attr(data-shortcut)',
+    display: 'inline-flex',
+    visibility: 'visible',
+    opacity: '1',
+    color: 'rgb(119, 119, 119)',
+    webkitTextFillColor: '',
+    backgroundColor: 'rgb(255, 255, 255)',
+    backgroundImage: 'none',
+    borderTopWidth: '0px',
+    borderTopStyle: 'none',
+    borderTopColor: 'rgb(0, 0, 0)',
+    borderRightWidth: '0px',
+    borderRightStyle: 'none',
+    borderRightColor: 'rgb(0, 0, 0)',
+    borderBottomWidth: '0px',
+    borderBottomStyle: 'none',
+    borderBottomColor: 'rgb(0, 0, 0)',
+    borderLeftWidth: '0px',
+    borderLeftStyle: 'none',
+    borderLeftColor: 'rgb(0, 0, 0)',
+    outlineWidth: '0px',
+    outlineStyle: 'none',
+    outlineColor: 'rgb(0, 0, 0)',
+    textShadow: 'none',
+    boxShadow: 'none',
+  }
+
+  // `#k::after` is given the key cap's style with `style` over it
+  function giveAfter(style: Record<string, string>) {
+    giveStyles(undefined, (el, which) => (el.id === 'k' && which === '::after' ? { ...KEY_CAP, ...style } : null))
+  }
+  const readTexts = (exceptions: unknown[] = []) => texts(window, 'main', exceptions) as Text[]
+  const readMarks = (selectors: string[]) => marks(window, selectors) as Mark[]
+  const readColours = () => colours(window, 'main', [], []) as Colour[]
+  const after = <T extends { path: string }>(samples: T[]) => samples.filter((s) => s.path.endsWith('::after'))
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main><button id="k" data-shortcut="K">Go</button></main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    parsingCanvas()
+  })
+
+  it('collectTexts reads a key cap drawn by ::after with attr()', () => {
+    giveAfter({})
+    const cap = readTexts().find((t) => t.path.endsWith('button#k::after'))
+    expect(cap).toMatchObject({ text: 'K', color: [119, 119, 119, 1], opacity: 1, excepted: false })
+    // its own background comes first
+    expect(cap?.backgrounds[0]).toEqual([255, 255, 255, 1])
+  })
+
+  it('collectTexts reads a quoted content string', () => {
+    giveAfter({ content: '"·"' })
+    expect(after(readTexts()).map((t) => t.text)).toEqual(['·'])
+  })
+
+  it('collectTexts unquotes escaped quotes and joins strings and attr()', () => {
+    giveAfter({ content: '"\\"" attr(data-shortcut) \'\\\'\' counter(item) open-quote' })
+    expect(after(readTexts()).map((t) => t.text)).toEqual(['"K\''])
+  })
+
+  it('collectTexts skips a pseudo-element whose content is none or empty', () => {
+    giveAfter({ content: '""' })
+    expect(after(readTexts())).toEqual([])
+    giveAfter({ content: 'none' })
+    expect(after(readTexts())).toEqual([])
+  })
+
+  it('collectTexts reads a key cap drawn on an empty element', () => {
+    document.body.innerHTML = '<main><span id="k" data-shortcut="K"></span></main>'
+    giveAfter({})
+    expect(readTexts().map((t) => [t.path, t.text])).toEqual([['main > span#k::after', 'K']])
+  })
+
+  it('collectMarks reads a selector ending in ::after', () => {
+    giveAfter({})
+    const samples = readMarks(['#k::after'])
+    expect(samples).toHaveLength(1)
+    expect(samples[0]?.path.endsWith('::after')).toBe(true)
+    expect(samples[0]?.fill).not.toBeNull()
+  })
+
+  it('collectMarks reads a host and its ::after when both are listed', () => {
+    giveAfter({})
+    expect(readMarks(['#k', '#k::after']).map((m) => m.path)).toEqual(['main > button#k', 'main > button#k::after'])
+  })
+
+  it.each([['opacity', '0'], ['visibility', 'hidden'], ['display', 'none']])('skips a hidden tooltip drawn by ::after (%s: %s)', (key, value) => {
+    giveAfter({ [key]: value })
+    expect(after(readTexts())).toEqual([])
+    expect(after(readMarks(['#k::after']))).toEqual([])
+    expect(after(readColours())).toEqual([])
+    expect(readTexts().map((t) => [t.path, t.text])).toEqual([['main > button#k', 'Go']])
+  })
+
+  it('collectColours reads a pseudo-element from its own style', () => {
+    giveAfter({ borderTopWidth: '2px', borderTopStyle: 'solid', borderTopColor: 'rgb(169, 22, 16)' })
+    const samples = after(readColours())
+    expect(samples.map((s) => s.property).sort()).toEqual(['background-color', 'border-top-color', 'color'])
+    const border = samples.find((s) => s.property === 'border-top-color')
+    expect(border?.colour).toEqual([169, 22, 16, 1])
+    // a border is drawn over the pseudo-element's own background
+    expect(border?.backgrounds[0]).toEqual([255, 255, 255, 1])
+    expect(samples.every((s) => s.path === 'main > button#k::after')).toBe(true)
+  })
+
+  it('a contrast exception with ::after excepts only the pseudo-element', () => {
+    giveAfter({})
+    const only = readTexts(['#k::after'])
+    expect(only.map((t) => [t.text, t.excepted])).toEqual([['Go', false], ['K', true]])
+    const both = readTexts([{ selector: '#k', reason: 'The key cap.' }])
+    expect(both.map((t) => [t.text, t.excepted])).toEqual([['Go', true], ['K', true]])
+  })
+
+  it('an allow selector with ::after matches only the pseudo-element', () => {
+    giveAfter({})
+    const samples = colours(window, 'main', ['#k::after', 'main'], []) as Colour[]
+    expect(after(samples).length).toBeGreaterThan(0)
+    for (const s of after(samples)) expect(s.allowedBy).toEqual(['#k::after', 'main'])
+    for (const s of samples.filter((x) => x.path.endsWith('button#k'))) expect(s.allowedBy).toEqual(['main'])
   })
 })

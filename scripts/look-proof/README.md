@@ -394,6 +394,62 @@ The case takes the `offline` picture, sees the title read exactly "Can’t reach
 
 Lines in `TODAY`: 0.
 
+## What only a person can check
+
+The cases above prove what the tool can reach: the page, in a real browser, with real input. These
+twelve things it cannot reach, or cannot judge, so a person looks at each by hand, from the real
+app and with the pictures of the build under test (pictures stay out of the repository). Each says
+what to look at and why the tool cannot.
+
+1. **The strip above another Mac's page, the other Mac's view and All**, in both themes and both
+   sizes: eight pictures, the recipe in "The three views". Look at the offline Mac's red ring and
+   its words, and at the reconnect line while the strip waits. Why not the tool: the strip is drawn
+   by the viewing Mac's own page in the window's inset (`public/hub-strip.js`), and the tool has
+   one Mac's page in a stand-in shell, not the app's window.
+2. **The All view's merged records**: both Macs' asks, plans and sessions on one page, each record
+   marked with its Mac, one Mac stale or offline. Why not the tool: All is built by the viewing
+   Mac's page from two hubs (`public/all-view.js`), and the tool has no second hub behind one
+   window.
+3. **The agents' set-up pages** (`#agentSetup`, reached by `Add by address` and by an agent's
+   `Change server`): each page in both themes. The Agent cards tab and the agent's page are in
+   `look-cards`; the set-up pages are not. Why not the tool: they show only when the desktop app's
+   mesh bridge (`window.agentInboxMesh`) answers that this Mac can set an agent up, and a browser
+   has no such bridge.
+4. **The window's ground before the page paints, and after a theme switch**: the colour of the
+   Electron window and of the hub view behind the page, on launch and at once after the switch
+   in Settings, in both directions. Why not the tool: the ground is the window's own background,
+   set by `electron/` before any page exists, and the tool drives a page in headless Chrome.
+5. **Native dialogs and menus**, unchanged and drawn by the operating system: the file picker, the
+   confirmation sheets and the application menu. Why not the tool: they are not part of the page.
+   Check only that they are as they were; one line in the report is enough.
+6. **The Keys sheet over real content**: the sheet is a frosted panel over a blurred scrim, so what
+   shows through it depends on what lies under it. Look at it over Home with an ask, over Plans,
+   and over Agents, in both themes. Why not the tool: it measures the sheet over the page colour
+   alone, because a measure cannot read what a blur lets through.
+7. **Focus rings**: press Tab through Home, Plans and Settings and look at each ring, 2 px of ink,
+   including the Settings switch's. Why not the tool: a ring is drawn only by a real Tab from the
+   keyboard, and the tool measures text and boxes, not a ring's colour or width.
+8. **"Moves nothing"**: pictures of the default branch and of `look/1` at the same state, one
+   beside the other, flipped between. Why not the tool: it checks that boxes hold still through an
+   answer and the polls, not that a screen's layout is the same as another build's.
+9. **Colour never alone**: every tick, dot, count and letter that carries a meaning must also say
+   it in a shape or a word. The `see` steps of each case prove each one is there; look at the
+   pictures to see that it can be told apart without its colour. Why not the tool: whether a mark
+   can be told apart in grey is a judgement of the picture.
+10. **The app icon and the logo**: the app icon is unchanged, and the logo in the page is a pink
+    tile. Why not the tool: the icon is the operating system's, and the logo's look is a matter of
+    taste, not a measure.
+11. **Key caps**: with keys shown (`F`), in both themes, each cap legible, and the recommended
+    answer's cap the brightest on its card (white in dark, near-black in light). Why not the tool:
+    a cap shines with a gradient, and its brightness against the other caps is a comparison of the
+    picture.
+12. **The launch dialog** (`.launch-dialog`): the New session dialog, in both themes. Why not the
+    tool: it opens only when the desktop bridge grants launches (`public/launch-ui.js`), which no
+    view of the tool has.
+
+The archived-projects surfaces (the fold in the rail at 1440x900, the popover at 1000x700) are not
+on this list: `look-dialogs` reaches both.
+
 ## Which tests pin a surface
 
 A release that changes one surface of the app reads that surface's tests first. `surfaces.json`

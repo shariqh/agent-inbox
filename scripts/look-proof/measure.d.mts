@@ -74,7 +74,8 @@ export type PairException = { a: string; b: string; reason: string; themes?: The
 export type CvdFailure = { a: string; b: string; vision: 'normal' | 'protan' | 'deutan'; distance: number; target: number }
 export function pairsTooClose(rows: Array<Pair & { colourA: RGBA; colourB: RGBA }>, exceptions?: PairException[], theme?: Theme): CvdFailure[]
 
-export type ControlSample = { path: string; box: Box; within: number[]; excepted: boolean }
+/** `covered`: the parts of the box (viewport pixels) a sticky or fixed bar draws over; `collectControls` always gives it */
+export type ControlSample = { path: string; box: Box; within: number[]; excepted: boolean; covered?: Box[] }
 export function overlappingPairs(controls: ControlSample[], tol?: number): Array<{ a: string; b: string; width: number; height: number }>
 
 export type ClipSample = {
@@ -85,12 +86,27 @@ export type ClipSample = {
   clientHeight: number
   overflowX: string
   overflowY: string
+  /** how far, in CSS px, content passes a padding edge of the x axis (left or right), whichever content passes farther; 0 when nothing does, null when not measured */
+  spillX?: number | null
+  /** how far, in CSS px, content passes a padding edge of the y axis (top or bottom), whichever content passes farther; 0 when nothing does, null when not measured */
+  spillY?: number | null
   excepted: boolean
 }
 export function clippedText(
   entries: ClipSample[],
   tol?: number,
-): Array<{ path: string; axes: Array<'x' | 'y'>; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number }>
+): Array<{
+  path: string
+  axes: Array<'x' | 'y'>
+  scrollWidth: number
+  clientWidth: number
+  scrollHeight: number
+  clientHeight: number
+  /** the entry's `spillX`, null when it had none */
+  spillX: number | null
+  /** the entry's `spillY`, null when it had none */
+  spillY: number | null
+}>
 
 export function movedBoxes(
   before: Record<string, Box | null>,

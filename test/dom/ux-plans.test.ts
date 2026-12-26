@@ -1472,7 +1472,7 @@ describe('the stylesheet (CSS)', () => {
   it('colours the four states from existing tokens, the Working card’s included', () => {
     expect(slice).toMatch(/\[data-state="done"\][^{]*\{[^}]*background: var\(--app-border-strong\)/)
     expect(slice).toMatch(/\[data-state="progress"\][^{]*\{[^}]*background: var\(--app-text\)/)
-    expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-attention\)/)
+    expect(slice).toMatch(/\[data-state="needs"\][^{]*\{[^}]*min-width: 3px;[^}]*background: var\(--app-accent-mark\)/)
     expect(slice).toMatch(/\[data-state="todo"\][^{]*\{[^}]*background: var\(--app-border\)/)
     expect(slice).toMatch(/\.sc-bar \[data-seg="done"\] \{ background: var\(--app-border-strong\)/)
   })

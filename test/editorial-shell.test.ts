@@ -12,7 +12,7 @@ describe('the editorial desk shell', () => {
     expect(css).toMatch(/:root\s*\{[^}]*color-scheme:\s*light\s*;/s)
     expect(html).toContain('<html lang="en" data-theme="light">')
     expect(css).toContain('--app-bg: #0a0a0a')
-    expect(css).toContain('--app-agent: #38d6c0')
+    expect(css).not.toContain('--app-agent')
     expect(css).toContain('--app-accent: #eb84bb')
     expect(css).toContain('ui-sans-serif')
     expect(css).toContain('"Segoe UI Variable"')
@@ -337,7 +337,7 @@ describe('the Working and Quiet lanes (dashboard lanes PR 4)', () => {
   })
 
   it('give a Quiet row the card’s tones and its hollow dot for an idle state', () => {
-    expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-parked, :is\(\.sc, \.qt-row\)\.tone-terminal \{ --sc-tone: var\(--app-warning\); \}/)
+    expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-parked, :is\(\.sc, \.qt-row\)\.tone-terminal \{ --sc-tone: var\(--app-text-soft\); \}/)
     expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-failed, :is\(\.sc, \.qt-row\)\.tone-lost \{ --sc-tone: var\(--app-danger\); \}/)
     expect(css).toMatch(/:is\(\.sc, \.qt-row\)\.tone-idle \.sc-dot, :is\(\.sc, \.qt-row\)\.tone-dormant \.sc-dot, :is\(\.sc, \.qt-row\)\.tone-ended \.sc-dot \{ border: 1\.5px solid/)
   })

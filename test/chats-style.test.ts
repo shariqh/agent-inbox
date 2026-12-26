@@ -78,10 +78,10 @@ describe('chats styles (#586 PR 2; step B)', () => {
     expect(ruleBody('.chats-facts')).toMatch(/grid-template-columns:\s*auto minmax\(0, 1fr\);/)
   })
 
-  it('draws a quiet title muted and Live in the agent color', () => {
+  it('draws a quiet title muted and Live in ink', () => {
     expect(ruleBody('.chats-quiet')).toMatch(/color:\s*var\(--app-muted\);/)
-    expect(ruleBody('.chip.chats-live')).toMatch(/color:\s*var\(--app-agent\);/)
-    expect(ruleBody('.find-live')).toMatch(/color:\s*var\(--app-agent\);/)
+    expect(ruleBody('.chip.chats-live')).toMatch(/color:\s*var\(--app-text\);/)
+    expect(ruleBody('.find-live')).toMatch(/color:\s*var\(--app-text\);/)
   })
 
   it('draws every chat control alike, wrapping in the open row with its note on a line of its own', () => {
@@ -97,9 +97,9 @@ describe('chats styles (#586 PR 2; step B)', () => {
     // a visible focus ring on each control, in the focus color both themes define
     expect(ruleBody('.chats-copy:focus-visible, .chats-resume:focus-visible, .chats-continue:focus-visible, .chats-show:focus-visible, .chats-jump:focus-visible, .sp-chat-link:focus-visible'))
       .toMatch(/outline:\s*2px solid var\(--app-focus\);/)
-    // "· here" in the agent color, at the meta size
+    // "· here" in ink2, at the meta size
     const here = ruleBody('.chats-here')
-    for (const rule of [/margin-left:\s*var\(--sp-1\);/, /color:\s*var\(--app-agent\);/, /font-size:\s*var\(--fs-meta\);/]) expect(here).toMatch(rule)
+    for (const rule of [/margin-left:\s*var\(--sp-1\);/, /color:\s*var\(--app-muted\);/, /font-size:\s*var\(--fs-meta\);/]) expect(here).toMatch(rule)
   })
 
   it('takes the dialog’s chat facts and the panel’s chat line from the tokens (#586 phase 2)', () => {

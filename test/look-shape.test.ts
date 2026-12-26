@@ -124,23 +124,28 @@ describe('buttons', () => {
 describe('accent', () => {
   // The accent colours selection, focus, unread, links and toggles, and never text below 13px. The only rules that
   // paint text in it are these (all 13px and up, or an icon), so a new small pink label fails here.
-  const ALLOWED_ACCENT_TEXT = [
-    '.runtimes-actions .runtimes-remove-btn',
-    '.settings-tab[aria-selected="true"]',
-    '.settings-segment input:checked + span',
-    '.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn',
-  ]
+  const ALLOWED_ACCENT_TEXT: string[] = []
 
   it('text is coloured with the accent only in the rules that are 13px and up', () => {
     const found: string[] = []
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const color = /(?:^|[;\s])color:\s*([^;]+)/.exec(body!)?.[1]
-      if (color && /var\(--app-(?:accent|link|attention|action-secondary)\)|color-mix\([^)]*--app-(?:accent|link|attention)/.test(color)) {
+      if (color && /var\(--app-(?:accent|attention)\)|color-mix\([^)]*--app-(?:accent|attention)\b(?!-)/.test(color)) {
         const name = selector!.replace(/\s+/g, ' ').trim()
         if (!name.startsWith(':root')) found.push(name)
       }
     }
     expect(found.filter((name) => !ALLOWED_ACCENT_TEXT.includes(name))).toEqual([])
+  })
+
+  const TOKEN_BLOCKS = [':root', ':root[data-theme="dark"]'] // only the two token blocks, never :root[data-motion=...] or :root:not(...)
+  it('no rule outside the token blocks reads --app-accent or --app-attention (K11)', () => {
+    const readers: string[] = []
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const name = selector!.replace(/\s+/g, ' ').trim()
+      if (!TOKEN_BLOCKS.includes(name) && /var\(--app-(?:accent|attention)\)/.test(body!)) readers.push(name)
+    }
+    expect(readers).toEqual([])
   })
 
   it('a small link keeps an underline in ink, and the unread mark is a dot', () => {
@@ -151,6 +156,6 @@ describe('accent', () => {
     }
     const unseen = css.match(/\n\.unseen\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(unseen).toMatch(/border-radius:\s*50%/)
-    expect(unseen).toMatch(/background:\s*var\(--app-accent\)/)
+    expect(unseen).toMatch(/background:\s*var\(--app-muted\)/)
   })
 })

@@ -130,6 +130,34 @@ describe('the run command refuses bad arguments', () => {
     expect(readdirSync(tmp)).toEqual([])
   })
 
+  it('refuses a case that seeds a close or a mesh op in attach mode before it starts anything', async () => {
+    const root = scratchDir('look-proof-cli-')
+    const tmp = join(root, 'tmp')
+    mkdirSync(tmp)
+    const env = { PATH: process.env.PATH ?? '', HOME: join(root, 'home'), TMPDIR: tmp }
+    const ask = { op: 'flag', session: 'g1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] }
+    const status = { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' }
+    const write = (name: string, seed: unknown[], steps: unknown[] = [{ do: 'picture', name: 'home' }]) => {
+      const file = join(root, `${name}.json`)
+      writeFileSync(file, JSON.stringify({ name, about: 'One ask in garden.', seed, steps }))
+      return file
+    }
+    const runCase = (file: string) => runIn(env, 'run', '--out', OUT, '--attach', '4410', '--viewer-port', '4411', '--db', '/tmp/x/inbox.db',
+      '--case', file, '--theme', 'dark', '--size', '1440x900', '--view', 'this-mac')
+    const closing = await runCase(write('closing', [status, ask, { op: 'close', project: 'garden' }]))
+    expect(closing.status).toBe(1)
+    expect(closing.stderr).toBe('look-proof: attach mode runs no close or mesh op, and closing seeds close: '
+      + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads\n')
+    // a seed step counts too, inside a still step as well
+    const meshing = await runCase(write('meshing', [status, ask], [
+      { do: 'picture', name: 'home' },
+      { do: 'still', selectors: ['#needsYouList'], polls: 1, during: [{ do: 'seed', op: 'mesh' }] },
+    ]))
+    expect(meshing.status).toBe(1)
+    expect(meshing.stderr).toMatch(/^look-proof: attach mode runs no close or mesh op, and meshing seeds mesh: /)
+    expect(readdirSync(tmp)).toEqual([])
+  })
+
   it('refuses a page that is not a file before it starts anything', async () => {
     const root = scratchDir('look-proof-cli-')
     const tmp = join(root, 'tmp')

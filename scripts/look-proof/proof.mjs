@@ -722,6 +722,12 @@ async function devtoolsJson(port, path) {
 }
 
 /** Runs every combination of every case; returns the report it wrote. */
+/** The seed ops a case runs, in order: its seed list, then each seed step, one inside a still step's `during` too. */
+function seedOpsIn(c) {
+  const inSteps = (steps) => steps.flatMap((s) => [...(s.do === 'seed' ? [s.op] : []), ...(s.do === 'still' ? inSteps(s.during) : [])])
+  return [...c.seed.map((op) => op.op), ...inSteps(c.steps)]
+}
+
 async function runProof(o, log) {
   const combos = o.cases.map((file) => loadCase(file)).flatMap((c) => expandCase(c, { views: o.views, themes: o.themes, sizes: o.sizes }))
   if (combos.length === 0) throw new Error('no combination to run')
@@ -739,6 +745,18 @@ async function runProof(o, log) {
   // otherwise meet a later refusal first
   const pageCase = combos.find((c) => c.case.page !== undefined)
   if (attach && pageCase) throw new Error(`attach mode drives the app's own page, not the page case ${pageCase.case.name}`)
+  // a close writes to the viewer before confirmSeeded has checked that it reads --db, and a mesh op writes a mesh
+  // folder in the run folder, which the app's own viewer never reads; a seed step counts too, one in a still step's
+  // during as well
+  if (attach) {
+    for (const c of new Set(combos.map((x) => x.case))) {
+      const refused = seedOpsIn(c).find((op) => op === 'close' || op === 'mesh')
+      if (refused !== undefined) {
+        throw new Error(`attach mode runs no close or mesh op, and ${c.name} seeds ${refused}: `
+          + 'a close writes to the viewer before the tool has confirmed that it reads --db, and a mesh op writes a mesh folder the app never reads')
+      }
+    }
+  }
   // the app's store is seeded once, so a second combination would meet the first one's asks
   if (attach && combos.length !== 1) {
     throw new Error(`attach mode runs one combination on one fresh store, not ${combos.length}: `

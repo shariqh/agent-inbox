@@ -86,10 +86,14 @@ export type ClipSample = {
   clientHeight: number
   overflowX: string
   overflowY: string
-  /** how far, in CSS px, content passes a padding edge of the x axis (left or right), whichever content passes farther; 0 when nothing does, null when not measured */
+  /** how far, in CSS px, content (text, an image or a control, or any in-flow element by its box) passes a padding edge of the x axis (left or right), whichever passes farther; 0 when nothing does, null when not measured */
   spillX?: number | null
-  /** how far, in CSS px, content passes a padding edge of the y axis (top or bottom), whichever content passes farther; 0 when nothing does, null when not measured */
+  /** how far, in CSS px, content (text, an image or a control, or any in-flow element by its box) passes a padding edge of the y axis (top or bottom), whichever passes farther; 0 when nothing does, null when not measured */
   spillY?: number | null
+  /** the path of the element whose box or text passes the x edge farthest; null when nothing passes or x is not measured */
+  spillByX?: string | null
+  /** the path of the element whose box or text passes the y edge farthest; null when nothing passes or y is not measured */
+  spillByY?: string | null
   excepted: boolean
 }
 export function clippedText(
@@ -106,6 +110,10 @@ export function clippedText(
   spillX: number | null
   /** the entry's `spillY`, null when it had none */
   spillY: number | null
+  /** the entry's `spillByX`, null when it had none */
+  spillByX: string | null
+  /** the entry's `spillByY`, null when it had none */
+  spillByY: string | null
 }>
 
 export function movedBoxes(

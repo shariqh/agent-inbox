@@ -49,28 +49,36 @@ When the axis is `visible`, nothing is cut, so the box counts only if content pa
 of that axis by more than 1 px: left or right for x, top or bottom for y. A line of text taller than
 its glyphs adds to the scroll size and paints nothing past the edge, so it is not a finding on its
 own. What counts as content is text (by the rects of its lines), an image, svg, canvas, video or
-form control (a button included, by its box), and an in-flow element that holds one of these (by
-its box). What does not count is a positioned descendant with no text of its own, such as the
-sidebar's resize handle; an in-flow element with no text, image or control in it, such as a dot, a
-bar or a rule, even when it paints a colour or a border past the edge; a pseudo-element, such as
+form control (a button included, by its box), and any in-flow element, by its box, whatever it
+holds: a status dot, a progress fill, a divider or a swatch counts as text does. An element
+positioned `relative` or `sticky` is in flow. What does not count is an absolutely positioned
+descendant with no text of its own, such as the sidebar's resize handle; a pseudo-element, such as
 Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
+Only the absolutely positioned element's own box is left out: what it holds is still read, so an
+in-flow element inside it counts by its box.
 A descendant that cuts cuts what it holds at its own edge, so text it hides does not pass the outer
 box. A box that is itself a form control or an image is judged by size alone, because its content
-lies in the browser's own tree. Text the app hides for screen readers does not make an element hold
-text, and a `display: contents` wrapper, which has no box, is passed through. The report gives
-`spillX` and `spillY` for each finding: how far content passes a padding edge of that axis
-(left or right for `spillX`, top or bottom for `spillY`), whichever content passes farther, `null`
-when that axis was judged by size alone.
+lies in the browser's own tree. Text the app hides for screen readers is not counted, and a
+`display: contents` wrapper, which has no box, is passed through. The report gives `spillX` and
+`spillY` for each finding: how far content passes a padding edge of that axis (left or right for
+`spillX`, top or bottom for `spillY`), whichever content passes farther, `null` when that axis was
+judged by size alone. Each finding also gives `spillByX` and `spillByY`, the path of the element
+whose box or text passes that edge farthest (for text, the element holding it), `null` when
+nothing passes or the axis was judged by size alone.
 
 The overlap check reports two controls only when both can be hit across the place where their boxes
 cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
 once something under the bar has scrolled: a sticky bar at rest on a page nothing scrolled, a layer
 that paints nothing (transparent or `opacity: 0`) and a fixed control such as a floating button do
-not count as a bar. Two controls drawn over each other in one layer or one bar still overlap, and
-so does a control that a bar covers only in part, where the crossing is not wholly under the bar.
-The live tests `skips a control scrolled under a sticky or a fixed bar, and still reports two
-controls drawn over each other` and `counts a clip where content passes the edge of a box that cuts
-nothing, and not a handle or a drawn line` check these rules on small pages.
+not count as a bar. A bar counts only through its own paint: what a control inside it paints, or
+anything inside that control, does not count. So a fixed wrapper with no background around a
+floating button is not a bar, and a control scrolled under that button is still an overlap. Two
+controls drawn over each other in one layer or one bar still overlap, and so does a control that a
+bar covers only in part, where the crossing is not wholly under the bar. The live tests `skips a
+control scrolled under a sticky or a fixed bar, and still reports two controls drawn over each
+other`, `counts a clip where content passes the edge of a box that cuts nothing, and not a handle
+or a drawn line` and `reports a control scrolled under a floating button whose wrapper paints
+nothing, and not one under a bar that paints itself` check these rules on small pages.
 
 ## A press on a label
 
@@ -200,8 +208,8 @@ combination of the case, in every view, the number of different findings in each
 test checks that number. A finding is one line per path and ratio in a state, so elements that
 share a path and a ratio make one line, and a count of lines is not a count of distinct defects.
 
-Three shapes are not findings: a positioned handle or a drawn line that reaches past its box cuts
-nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
+Three shapes are not findings: an absolutely positioned handle or a drawn line that reaches past its
+box cuts nothing (the sidebar's resize handle, Plan flow's connector); a control scrolled under a sticky bar
 is hidden, not overlapped (under the top bar at 1440x900 and the compact masthead at 1000x700 in
 look-plans' `archived`); and a line of text that is taller than its glyphs adds to a box's scroll
 size without painting anything past its edge (the close button of an open card: its line is 32 px
@@ -568,13 +576,12 @@ what to look at and why the tool cannot.
     themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
-14. **A handle, a drawn line, a dot, a bar or a rule that leaves its box**: the sidebar's resize
-    handle at 1440x900 (6 px past its right edge) and Plan flow's connector lines, in both themes,
-    any word drawn by `::before` or `::after` near a box's edge, and the dots, bars and rules that
-    hold no text (status dots, swatches, a divider, a fill whose track does not cut it). Look that
-    each sits where it should and covers nothing a person reads or presses. Why not the tool: a
-    positioned element with no text, an in-flow element with no text, image or control in it, and a
-    pseudo-element are decoration to the clip check, so it no longer reports them.
+14. **A handle or a drawn line that leaves its box**: the sidebar's resize handle at 1440x900
+    (6 px past its right edge), Plan flow's connector lines, in both themes, and any word drawn
+    by `::before` or `::after` near a box's edge. Look that each sits where it should and covers
+    nothing a person reads or presses. Why not the tool: an absolutely positioned or fixed element
+    with no text and a pseudo-element are decoration to the clip check, so it no longer reports
+    them.
 15. **What sits under a sticky bar or a fixed panel when the page scrolls**: scroll Plans with the
     archived plans open at both sizes, and look at the rows passing under the top bar at 1440x900 and
     under the compact masthead at 1000x700, in both themes: the bar is opaque, nothing under it shows

@@ -96,6 +96,11 @@ describe('counts and needs-you marks (S13, S14, M33)', () => {
     expect(rule(flat, selector)).toMatch(/color: var\(--app-text\);/)
     expect(rule(flat, selector)).not.toMatch(/--app-(?:danger|attention)/)
   })
+  // An answered row's "hot" chip is the agent's overdue follow-up (agentFollowupChip), not the person's turn.
+  it('draws the follow-up due on an answered row as a raise pill, not pink', () => {
+    expect(rule(flat, '.nrow.answered .chip-hot')).toBe('background: var(--app-raise);')
+    expect(flat.indexOf('.nrow.answered .chip-hot {')).toBeGreaterThan(flat.indexOf('.chip-hot {'))
+  })
   it('gives the waiting segment the pink mark and the others segment the to-do look', () => {
     expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="needs"], .sc-bar [data-seg="waiting"]')).toContain('background: var(--app-accent-mark);')
     expect(rule(flat, ':is(.plan-seg, .pl-bar > i)[data-state="others"], .sc-bar [data-seg="others"]')).toContain('background: var(--app-border);')

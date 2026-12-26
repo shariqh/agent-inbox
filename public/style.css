@@ -1620,6 +1620,9 @@ body.ask-front .inspector-resizer { display: block; }
 .chip-neutral { background: var(--app-raise); color: var(--app-muted); opacity: 1; }
 .chip-muted { color: var(--app-text-soft); opacity: 1; }
 .chip-blocked { border-color: transparent; background: var(--app-accent-soft); color: var(--app-text); }
+/* On an answered row, "hot" is the agent's overdue follow-up (agentFollowupChip), not the person's
+   turn: it takes the raise pill of "warm", since pink means only "needs you". */
+.nrow.answered .chip-hot { background: var(--app-raise); }
 .nrow-dismiss { color: var(--app-muted); }
 .nrow-card {
   position: fixed;

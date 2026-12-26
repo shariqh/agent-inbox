@@ -17,7 +17,7 @@ This file lists every rule line that read amber (`--app-warning`, `--app-plan`),
 | 621 | `.row-recovery-why` | the reason in a recovery note | amber | var(--app-text) |
 | 794 | `.chip-warm` | a warm chip | amber | deleted: overridden by 1623 |
 | 913 | `.rec-warning` | a warning under a recommendation | amber | var(--app-text) |
-| 917 | `.star-btn` | a starred mark | amber | var(--app-text) |
+| 917 | `.star-btn` | a starred mark | amber | var(--app-muted) |
 | 1330 | `.sessions-indicator[data-tone="fresh"] .si-dot` | a fresh session | green | var(--app-text) |
 | 1331 | `.sessions-indicator[data-tone="aging"] .si-dot` | an aging session | amber | var(--app-text-soft) |
 | 1338 | `.si-older` | the word for an older session | amber | var(--app-muted) |

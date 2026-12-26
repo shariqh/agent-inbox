@@ -30,7 +30,6 @@ describe('amber out (S11)', () => {
     ['.chats-error', 'color: var(--app-muted);'],
     ['.find-row-problem', 'color: var(--app-text-soft);'],
     ['.chip-warm', 'background: var(--app-raise); color: var(--app-text);'],
-    ['.star-btn', 'color: var(--app-text);'],
     ['.row-recovery', 'border-left: 2px solid var(--app-edge);'],
   ])('%s takes %s', (selector, declaration) => {
     expect(rule(flat, selector)).toContain(declaration)
@@ -197,5 +196,22 @@ describe('dimmed words as grey steps (S19)', () => {
   })
   it('keeps the recommended word full strength on the filled answer pill', () => {
     expect(rule(flat, ':is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: inherit;')
+  })
+})
+
+describe('dimmed controls, rail and glyphs (S19)', () => {
+  it.each([
+    ['.rail-tab.quiet', 'color: var(--app-text-soft);'], ['.row-expand', 'color: var(--app-text-soft);'], ['.caret', 'color: var(--app-text-soft);'],
+    ['.closed-fold .rail-tab', 'color: var(--app-text-soft);'], ['.closed-banner', 'color: var(--app-muted);'],
+    ['.star-btn', 'color: var(--app-muted);'], ['.disposition-btn', 'color: var(--app-muted);'], ['.disposition-btn.decline', 'color: var(--app-danger);'],
+  ])('%s takes %s at full opacity', (selector, declaration) => {
+    expect(rule(flat, selector)).toContain(declaration)
+    expect(rule(flat, selector)).not.toMatch(/opacity:\s*\./)
+  })
+  it('keeps the controls it reveals visible', () => {
+    for (const selector of ['.closed-fold .rail-reopen', '.nrow:hover .nrow-dismiss, .nrow:focus-within .nrow-dismiss']) {
+      expect(rule(flat, selector), selector).toMatch(/opacity: 1;[^}]*color: var\(--app-text-soft\);/)
+    }
+    expect(rule(flat, '.nrow:hover .nrow-dismiss:hover')).toBe('color: var(--app-text);')
   })
 })

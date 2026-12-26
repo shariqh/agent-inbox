@@ -207,7 +207,9 @@ describe('#36 · where the control lives', () => {
     expect(badgeCount()).toBe(0)
     expect(listBoards(d)[0]!.rows[0]!.handled_at).not.toBeNull()
     // the matrix keeps showing the row, now carrying the human's ✓
-    expect(document.querySelector('#boards .board-row .row-note')?.textContent).toContain('✓')
+    expect(document.querySelector('#boards .board-row .row-note .handled-dot .ok-tick')).not.toBeNull()
+    expect(document.querySelector('#boards .board-row .row-note')?.textContent).not.toContain('✓')
+    expect(document.querySelector('#boards .board-row .row-note .handled-dot .visually-hidden')?.textContent).toBe('done')
   })
 
   it('is NOT offered on a row that is not blocked — nothing there is being asked of the human', async () => {

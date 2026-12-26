@@ -1,0 +1,37 @@
+// The green check: green is only a mark for done or landed. Every green word turns to ink; where it
+// means done it gets a drawn green tick. jsdom never resolves var() and never matches @media, so these
+// tests read the rules of public/style.css as text, through the reader in look-css.ts.
+import { describe, expect, it } from 'vitest'
+import { allRules, readRepo, rule, stripComments, topLevel } from './look-css.js'
+
+const css = stripComments(readRepo('public/style.css'))
+const flat = topLevel(css)
+
+describe('ticks where a word means done (S20, M26)', () => {
+  it('draws the tick with a currentColor stroke', () => {
+    const tick = rule(flat, '.ok-tick')
+    expect(tick).toMatch(/color: var\(--app-success\);/)
+    expect(tick).toMatch(/fill: none;/)
+    expect(tick).toMatch(/stroke: currentColor;/)
+    expect(tick).toMatch(/stroke-width: 2\.2;/)
+    expect(tick).toMatch(/width: 1em;[^}]*height: 1em;/)
+    expect(tick).not.toMatch(/background|box-shadow/)
+  })
+  it('defines the tick once, as the decisions give it', () => {
+    const app = readRepo('public/app.js')
+    expect(app).toContain(`const OK_TICK_SVG = '<svg class="ok-tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'`)
+    expect(app.match(/class="ok-tick"/g)).toHaveLength(1)
+  })
+  it.each([
+    ['.complete-badge', 'color: var(--app-text);'],
+    ['.handled-mark', 'color: var(--app-text);'],
+    ['.relay-chip.outcome', 'color: var(--app-text);'],
+    [".agents-mark[role='img']", 'color: var(--app-text);'],
+  ])('%s is an ink word', (selector, colour) => {
+    expect(rule(flat, selector)).toContain(colour)
+    expect(allRules(css).filter((r) => r.selector === selector).map((r) => r.body).join(' ')).not.toMatch(/app-success/)
+  })
+  it('.handled-dot is ink', () => {
+    expect(rule(flat, '.handled-dot')).toMatch(/color: var\(--app-text\);/)
+  })
+})

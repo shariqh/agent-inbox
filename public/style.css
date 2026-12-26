@@ -426,7 +426,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-baton { width: 17px; height: 5px; border-radius: var(--radius-pill); background: var(--app-text-soft); }
 .relay-chip { font-size: var(--fs-tag); color: var(--app-muted); }
 .relay-chip.warm, .relay-chip.hot { color: var(--app-text); }
-.relay-chip.outcome { color: color-mix(in srgb, var(--app-success) 80%, var(--app-text)); }
+.relay-chip.outcome { color: var(--app-text); }
 .relay-open { width: 100%; margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 1px solid var(--app-outline); border-radius: var(--radius-control); color: inherit; background: transparent; cursor: pointer; font-size: var(--fs-tag); }
 .relay-open:hover { border-color: var(--app-text-soft); color: var(--app-text); background: var(--app-inset); }
 .relay-empty { display: grid; place-items: center; min-height: 90px; border: 1px dashed color-mix(in srgb, var(--app-text) 13%, transparent); border-radius: var(--radius-control); color: var(--app-text-soft); font-size: var(--fs-tag); }
@@ -545,7 +545,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .handled-refusal { font-size: var(--fs-meta); color: var(--app-muted); white-space: normal; overflow-wrap: anywhere; }
 /* the mark's own block in the card, beside the annotation's. Green, because it is
    the human reporting a thing DONE, where 📝 is them reporting words said. */
-.handled-mark { color: color-mix(in srgb, var(--app-success) 55%, var(--app-text)); }
+.handled-mark { color: var(--app-text); }
 .reply-block { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 8%, transparent); }
 .outcome-block { font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 10%, transparent); color: color-mix(in srgb, var(--app-success) 70%, var(--app-text)); }
 .outcome-label { margin-bottom: var(--sp-1); font-size: var(--fs-tag); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
@@ -576,7 +576,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .agents-hosts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
 .agents-hosts li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 40px; border-bottom: 1px solid var(--app-border); font-size: var(--fs-body); overflow-wrap: anywhere; }
 .agents-mark { color: var(--app-text-soft); text-align: right; }
-.agents-mark[role='img'] { color: var(--app-success); font-weight: 700; }
+.agents-mark[role='img'] { color: var(--app-text); font-weight: 700; }
 .agents-hosts li.outdated, .agents-hosts li.newer { color: var(--app-text); }
 .agents-actions .agents-update-btn { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--app-text); border-radius: var(--radius-control); background: var(--app-text); color: var(--app-on-primary); cursor: pointer; }
 .secondary-btn { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--app-outline); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); font: inherit; font-size: var(--fs-body); cursor: pointer; }
@@ -626,7 +626,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .bar { height: 6px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); margin: var(--sp-2) 0 var(--sp-1); overflow: hidden; }
 .bar-fill { height: 100%; background: var(--app-success); }
 .board.complete .bar-fill { background: var(--app-success); }
-.complete-badge { color: var(--app-success); font-size: var(--fs-tag); font-weight: 600; margin-left: var(--sp-2); }
+.complete-badge { color: var(--app-text); font-size: var(--fs-tag); font-weight: 600; margin-left: var(--sp-2); }
 .bar-label { font-size: var(--fs-meta); color: var(--app-text-soft); margin-bottom: var(--sp-1); }
 .board-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
 .board-table td { padding: var(--sp-1) var(--sp-1); border-top: 1px solid color-mix(in srgb, var(--app-text) 8%, transparent); vertical-align: top; }
@@ -946,7 +946,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .annotation-dot { margin-left: var(--sp-2); font-size: var(--fs-tag); color: var(--app-muted); }
 /* the matrix's at-a-glance "you already did this one" (#36) — the row keeps its
    🚧 status glyph, because only an agent may change that */
-.handled-dot { margin-left: var(--sp-2); font-size: var(--fs-tag); color: color-mix(in srgb, var(--app-success) 70%, var(--app-text)); }
+.handled-dot { margin-left: var(--sp-2); font-size: var(--fs-tag); color: var(--app-text); }
 .answer-btn { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-2); border-radius: var(--radius-pill); border: 1px solid var(--app-edge); background: transparent; color: inherit; cursor: pointer; font-weight: 600; }
 .row-expand { font: inherit; font-size: var(--fs-tag); padding: 1px var(--sp-1); border: none; background: transparent; color: var(--app-text-soft); cursor: pointer; }
 .row-panel-row td { padding: var(--sp-1) var(--sp-2) var(--sp-2) var(--sp-6) !important; }
@@ -1514,6 +1514,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.ok-tick { display: inline-block; flex: none; width: 1em; height: 1em; color: var(--app-success); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
 .floating-search-icon { width: 16px; height: 16px; fill: none; stroke: var(--app-text-soft); stroke-linecap: round; stroke-width: 1.5; }
 .floating-search .search-box { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .floating-search-key {
@@ -1747,7 +1748,7 @@ a.link-file-action { text-decoration: none; }
 .board-id { font-family: Consolas, "Courier New", Courier, monospace; }
 .bar { height: 5px; background: var(--app-inset); }
 .bar-fill, .board.complete .bar-fill { background: var(--app-success); }
-.complete-badge { color: var(--app-success); }
+.complete-badge { color: var(--app-text); }
 .board-table td { border-color: color-mix(in srgb, var(--app-border) 70%, transparent); }
 .board-table.matrix .board-row:hover td { background: var(--app-inset); }
 .board-table.matrix tr.needs-answer td { background: transparent; }

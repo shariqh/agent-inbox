@@ -26,6 +26,8 @@ Other tests:
 - `test/dashboard-tokens.test.ts`: `dashboard-tokens.`
 - `test/dead-exports.test.ts`: `dead-exports.`
 - `test/electron-theme.test.ts`: `electron-theme.`
+- `test/look-depth.test.ts`: `look-`
+- `test/look-ink.test.ts`: `look-`
 - `test/look-landing.test.ts`: `look-`
 - `test/look-shape.test.ts`: `look-`
 - `test/look-stray.test.ts`: `look-`
@@ -198,6 +200,8 @@ Other tests:
 - `test/critical-fixes.test.ts`: `#pauseHint`
 - `test/editorial-shell.test.ts`: `#tabs`
 - `test/issue-31-followups.test.ts`: `#pauseHint`
+- `test/look-depth.test.ts`: `#tabs`
+- `test/look-ink.test.ts`: `.tab[data-tab=`
 - `test/shell.test.ts`: `#pauseHint`
 
 ## Home's asks
@@ -350,6 +354,8 @@ Other tests:
 - `test/guide-sheet-css.test.ts`: `#needsYouList`, `.nrow-card`
 - `test/key-hints.test.ts`: `.nrow-card`, `data-card-id`
 - `test/keys.test.ts`: `.nrow`
+- `test/look-depth.test.ts`: `#needsYouList`, `.nrow`, `.nrow-card`
+- `test/look-ink.test.ts`: `.nrow`, `.nrow-dismiss`
 - `test/poll.test.ts`: `.nrow`
 - `test/theme.test.ts`: `.nrow`, `.nrow-title`
 
@@ -441,6 +447,7 @@ Other tests:
 
 - `test/critical-fixes.test.ts`: `.write-error`
 - `test/editorial-shell.test.ts`: `.opt-pill`, `.reply-row`
+- `test/look-ink.test.ts`: `.opt-pill`
 - `test/look-shape.test.ts`: `.opt-pill`
 - `test/press-style.test.ts`: `.opt-pill`
 
@@ -501,6 +508,8 @@ Other tests:
 
 - `test/badge.test.ts`: `#boards`
 - `test/hub-view.test.ts`: `#boards`
+- `test/look-depth.test.ts`: `#boards`
+- `test/look-ink.test.ts`: `.row-panel`
 
 ## Agents and sessions
 
@@ -582,6 +591,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/agent-cards-narrow-tab.test.ts`: `data-tab="cards"`
+- `test/look-depth.test.ts`: `.ma-card`
 - `test/shell.test.ts`: `data-tab="cards"`
 
 ## Settings and the guide sheet
@@ -626,6 +636,7 @@ Other tests:
 - `test/electron-theme.test.ts`: `theme-preference`
 - `test/guide-render.test.ts`: `data-guide`
 - `test/guide-sheet-css.test.ts`: `#setup`, `#guideSheet`
+- `test/look-depth.test.ts`: `#setup`
 - `test/main-ipc.test.ts`: `theme-preference`
 - `test/setup-runner.test.ts`: `theme-preference`
 
@@ -701,6 +712,7 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/chats-style.test.ts`: `.find-row`
+- `test/look-depth.test.ts`: `.find-row`
 
 ## Dialogs
 
@@ -750,6 +762,8 @@ DOM tests (`test/dom`):
 Other tests:
 
 - `test/editorial-shell.test.ts`: `.triage-btn`, `.relay-btn`
+- `test/look-depth.test.ts`: `.launch-dialog`, `.closed-fold`
+- `test/look-ink.test.ts`: `.closed-fold`
 - `test/shell.test.ts`: `.closed-fold`
 
 ## Views

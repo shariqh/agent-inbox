@@ -1181,7 +1181,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   line-height: 19px;
   text-align: center;
 }
-.tab[data-tab="dashboard"] .tab-count { background: var(--app-badge-shine), var(--app-accent-mark); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 650; }
+.tab[data-tab="dashboard"] .tab-count { background: var(--app-accent-mark); background-image: var(--app-badge-shine); color: var(--app-on-mark); box-shadow: var(--app-badge-shadow); font-weight: 650; }
 #rail {
   position: static;
   top: auto;

@@ -1,10 +1,12 @@
 // test/look-proof-cases.test.ts: the proof tool's cases as data (scripts/look-proof/cases.mjs):
-// the validator's exact messages, the combinations a case expands to, and today's Home case.
+// the validator's exact messages, the combinations a case expands to, and each case file's own shape.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { expandCase, fill, loadCase, stepsFor, validateCase } from '../scripts/look-proof/cases.mjs'
 import type { Case } from '../scripts/look-proof/cases.mjs'
+import { planStepStates } from '../public/lanes.js'
+import { peopleOf } from '../public/people.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 
 afterEach(removeScratchDirs)
@@ -850,5 +852,176 @@ describe('home-today.json', () => {
     const hover = steps.filter((s) => s.do === 'hover')
     expect(hover).toEqual([{ do: 'hover', selector: `${card} .opt-pill:not(.rec)` }])
     expect(steps.at(-1)).toEqual({ do: 'measure', scope: card, checks: ['contrast'] })
+  })
+})
+
+/** A case's ids in expandCase's order: views, then themes, then sizes. */
+const idsOf = (name: string) => ['this-mac', 'other-mac', 'guest'].flatMap((view) => [
+  `${name}-${view}-dark-1440x900`,
+  `${name}-${view}-dark-1000x700`,
+  `${name}-${view}-light-1440x900`,
+  `${name}-${view}-light-1000x700`,
+])
+
+describe('look-plans.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-plans.json')
+  const STATUSES = ['done', 'partial', 'missing', 'tracked', 'na', 'blocked']
+  const OTHERS = '#boards tr.board-row.waits-other:not([hidden])'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; views?: string[]; polls?: number; text?: string }
+
+  it('look-plans.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-plans'))
+  })
+
+  it('seeds one row of each status on one plan and archives another', () => {
+    const seed = loadCase(file).seed
+    const spring = seed.filter((op) => op.op === 'row' && op.board === 'Spring plan')
+    expect(new Set(spring.map((op) => (op.op === 'row' ? op.status : undefined)))).toEqual(new Set(STATUSES))
+    // the seven rows of the seed test, in its order, with its statuses, waits_on, options and approval row
+    expect(spring).toEqual([
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Clear the beds', status: 'done' },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Turn the soil', status: 'partial', waits_on: ['Clear the beds'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Order seeds', status: 'blocked', options: ['Order now', 'Wait'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Mend the fence', status: 'missing' },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Plant the beans', status: 'tracked', waits_on: ['Turn the soil', 'Order seeds'] },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Paint the shed', status: 'na' },
+      { op: 'row', session: 's1', board: 'Spring plan', label: 'Approve the budget', status: 'blocked', action_owner: 'approval', options: ['Approve', 'Decline'] },
+    ])
+    expect(seed[0]).toEqual({ op: 'status', session: 's1', project: 'garden', doing: 'Planning the beds' })
+    expect(seed.slice(-2)).toEqual([
+      { op: 'row', session: 's1', board: 'Autumn plan', label: 'Rake the leaves', status: 'done' },
+      { op: 'archive', session: 's1', board: 'Autumn plan' },
+    ])
+    expect(seed.filter((op) => op.op === 'archive')).toHaveLength(1)
+  })
+
+  it('shows completed rows and opens the plan full before the plans picture', () => {
+    const c = loadCase(file)
+    expect(c.storage).toEqual({ 'agent-inbox-hide-completed': 'false' })
+    const steps = c.steps as Loose[]
+    const before = steps.slice(0, steps.findIndex((s) => s.do === 'picture' && s.name === 'plans'))
+    expect(before).toEqual([
+      { do: 'press', selector: '.tab[data-tab="boards"]' },
+      { do: 'press', selector: '#boards details.board:not(.archived) > summary' },
+      { do: 'see', selector: '#boards details.board:not(.archived)[data-form="full"]' },
+      ...STATUSES.map((status) => ({ do: 'see', selector: `#boards tr.board-row:not([hidden]) td.row-glyph.${status}` })),
+    ])
+  })
+
+  it('waits for the archived plans', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#plans-archived-summary')
+    expect(at).toBeGreaterThan(0)
+    expect(steps[at + 1]).toEqual({ do: 'wait', polls: 1 })
+    expect(steps[at + 2]).toEqual({ do: 'see', selector: '#boards details.archived-fold[open] details.board.archived' })
+  })
+
+  it('sees another\'s step only in guest and counts none in the owner\'s views', () => {
+    const c = loadCase(file)
+    const on = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => (s.do === 'see' || s.do === 'count') && s.selector === OTHERS)
+    expect(on('guest')).toEqual([{ do: 'see', selector: OTHERS, views: ['guest'] }])
+    expect(on('this-mac')).toEqual([{ do: 'count', selector: OTHERS, equals: 0, views: ['this-mac', 'other-mac'] }])
+    expect(on('other-mac')).toEqual(on('this-mac'))
+  })
+
+  it('its approval step is another\'s to a guest and the owner\'s own to the owner', () => {
+    const plan = { project: 'garden', rows: [{ status: 'blocked', action_owner: 'approval', person: null }] }
+    const now = Date.now()
+    expect(planStepStates(plan, now, peopleOf({ scope: { projects: ['garden'], person: 'guest@example.com' } })).states).toEqual(['others'])
+    expect(planStepStates(plan, now, peopleOf({})).states).toEqual(['needs'])
+  })
+
+  it('opens a step, then the answers of a step waiting on the reader, each proven by its own panel', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const panel = '#boards tr.board-row.needs-answer.open + tr.row-panel-row:not([hidden])'
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards tr.board-row:has(td.row-glyph.partial) .row-expand')
+    expect(steps.slice(at, at + 4)).toEqual([
+      { do: 'press', selector: '#boards tr.board-row:has(td.row-glyph.partial) .row-expand' },
+      { do: 'see', selector: '#boards tr.row-panel-row:not([hidden])' },
+      { do: 'picture', name: 'step' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+    expect(steps.slice(at + 4, at + 11)).toEqual([
+      { do: 'press', selector: '#boards tr.board-row.needs-answer .answer-btn' },
+      { do: 'see', selector: panel },
+      { do: 'picture', name: 'answers' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'hover', selector: `${panel} .opt-pill:not(.rec)` },
+      { do: 'picture', name: 'answer-hover' },
+      { do: 'measure', scope: 'body', checks: ['contrast'] },
+    ])
+  })
+
+  it('opens Plan flow, measures it, and closes it with Escape', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const at = steps.findIndex((s) => s.do === 'press' && s.selector === '#boards details.board:not(.archived) .plan-flow-open')
+    expect(steps.slice(at)).toEqual([
+      { do: 'press', selector: '#boards details.board:not(.archived) .plan-flow-open' },
+      { do: 'see', selector: '#missionbox:not([hidden])' },
+      { do: 'picture', name: 'flow' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+      { do: 'key', key: 'Escape' },
+      { do: 'count', selector: '#missionbox:not([hidden])', equals: 0 },
+    ])
+  })
+
+  it('takes its pictures in order, each after a see that proves its surface', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const pictures = steps.filter((s) => s.do === 'picture').map((s) => s.name)
+    expect(pictures).toEqual(['plans', 'step', 'answers', 'answer-hover', 'archived', 'flow'])
+    for (const name of pictures.filter((n) => n !== 'answer-hover')) {
+      expect(steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]!.do, name).toBe('see')
+    }
+  })
+})
+
+describe('look-find.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-find.json')
+  type Loose = { do: string; selector?: string; name?: string; polls?: number; text?: string; key?: string; meta?: boolean }
+
+  it('look-find.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-find'))
+  })
+
+  it('answers its ask with a reply and seeds a done note and a plan row', () => {
+    expect(loadCase(file).seed).toEqual([
+      { op: 'status', session: 'f1', project: 'garden', doing: 'Tidying the shed' },
+      { op: 'flag', session: 'f1', ref: 'soil', title: 'Which soil for the raised beds?', options: ['Loam', 'Compost mix'] },
+      { op: 'reply', ref: 'soil', text: 'Loam' },
+      { op: 'flag', session: 'f1', kind: 'done', title: 'Beds dug' },
+      { op: 'row', session: 'f1', board: 'Spring plan', label: 'Order seeds', status: 'tracked' },
+    ])
+  })
+
+  it('waits for each query\'s results and sees them by text', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const typed = steps.flatMap((s, i) => (s.do === 'type' ? [i] : []))
+    expect(typed.map((i) => steps[i]!.text)).toEqual(['soil', 'Spring', 'Beds'])
+    expect(typed.map((i) => steps.slice(i + 1, i + 3))).toEqual(['Which soil', 'Spring plan', 'Beds dug'].map((text) => [
+      { do: 'wait', polls: 1 },
+      { do: 'see', selector: '#findList:not([data-updating])', text },
+    ]))
+    expect(steps.filter((s) => s.do === 'key' && s.meta !== undefined)).toEqual([])
+  })
+
+  it('clears each query with Backspace, one press per letter, before the next', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const keys = (from: number, to: number) => steps.slice(from, to).filter((s) => s.do === 'key').map((s) => s.key)
+    const typed = steps.flatMap((s, i) => (s.do === 'type' ? [i] : []))
+    expect(keys(typed[0]!, typed[1]!)).toEqual(Array(4).fill('Backspace'))
+    expect(keys(typed[1]!, typed[2]!)).toEqual(Array(6).fill('Backspace'))
+    expect(steps.slice(0, typed[0]!)).toEqual([
+      { do: 'press', selector: '.tab[data-tab="find"]' },
+      { do: 'press', selector: '#findQuery' },
+    ])
+    expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['answer', 'plan', 'done'])
   })
 })

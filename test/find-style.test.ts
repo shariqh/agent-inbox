@@ -24,10 +24,10 @@ describe('the Find stylesheet block', () => {
     }
   })
 
-  it('names the picture’s sizes: a 780px column, a 64px field with 22px text, 32px chips, 56px rows, a 96px bar', () => {
+  it('names the picture’s sizes: a 780px column, a 64px field with 20px text, 32px chips, 56px rows, a 96px bar', () => {
     expect(block).toMatch(/--find-column:\s*780px/)
     expect(block).toMatch(/--find-field:\s*64px/)
-    expect(block).toMatch(/\.find-query\s*\{[^}]*font-size:\s*var\(--fs-page\)/)
+    expect(block).toMatch(/\.find-query\s*\{[^}]*font-size:\s*var\(--fs-field\)/)
     expect(block).toMatch(/--find-chip:\s*32px/)
     expect(block).toMatch(/--find-row:\s*56px/)
     expect(block).toMatch(/--find-bar:\s*96px/)

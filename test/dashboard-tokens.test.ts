@@ -34,8 +34,6 @@ const TOKENS: Record<string, string> = {
   '--fs-queue': '34px',
   '--fs-plan-figure': '44px',
   '--fs-display': '46px',
-  '--fs-tag': '11px',
-  '--fs-lane': '28px',
   '--sp-1': '4px',
   '--sp-2': '8px',
   '--sp-3': '12px',
@@ -81,15 +79,17 @@ describe('type and spacing tokens', () => {
 })
 
 describe('the Dashboard region headers and gaps', () => {
-  it('draw every region header at --fs-lane, weight 650', () => {
+  it('draw every region header at --fs-page, weight 600', () => {
     const h2 = ruleBody('.dashboard-card h2')
-    expect(h2).toMatch(/font-size:\s*var\(--fs-lane\);/)
-    expect(h2).toMatch(/font-weight:\s*650;/)
+    expect(h2).toMatch(/font-size:\s*var\(--fs-page\);/)
+    expect(h2).toMatch(/font-weight:\s*600;/)
   })
 
-  it('go compact under 900px: headers at --fs-page and a 40px lane gap', () => {
+  it('go compact under 900px: headers at --fs-ask-title and a 40px lane gap', () => {
     const compact = css.slice(css.indexOf('@container operations-desk (max-width: 900px) {'))
-    expect(compact.slice(0, compact.indexOf('\n}'))).toMatch(/\.dashboard-grid \{ --fs-lane: var\(--fs-page\); --lane-gap: 40px; \}/)
+    const slice = compact.slice(0, compact.indexOf('\n}'))
+    expect(slice).toMatch(/\.dashboard-grid \{ --lane-gap: 40px; \}/)
+    expect(slice).toMatch(/\.dashboard-card h2 \{ font-size: var\(--fs-ask-title\); \}/)
   })
 
   it('space regions by --lane-gap and a header from its content by --sp-5', () => {

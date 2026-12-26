@@ -146,8 +146,6 @@ const LEAVING: Record<string, string> = {
   'tokens.cellOutline': 'look/1-buttons',
   'corners.card': 'look/1-corners',
   'corners.window': 'look/1-corners',
-  'type.tag': 'look/1-sizes',
-  'type.lane': 'look/1-sizes',
 }
 
 /** Each leaving token's light and dark value and the --app-* names it drives, as they stand on this branch. */
@@ -346,7 +344,7 @@ describe('design/look-tokens.json matches public/style.css', () => {
 
   it('uses the steps of the scales and nothing else', () => {
     expect(scaleEntries(look.spacing).map(([, value]) => value)).toEqual([4, 8, 12, 16, 24, 32, 6, 10, 14, 18, 22])
-    expect(scaleEntries(look.type).map(([, value]) => value)).toEqual([11, 12, 13, 14, 15, 17, 18, 19, 20, 26, 28, 34, 44, 46, 11, 28])
+    expect(scaleEntries(look.type).map(([, value]) => value)).toEqual([11, 12, 13, 14, 15, 17, 18, 19, 20, 26, 28, 34, 44, 46])
     expect(scaleEntries(look.corners).map(([, value]) => value)).toEqual([26, 18, 16, 14, 12, 11, 10, 7, 6, 3, 20, 22, 999, 12, 16])
     expect(scaleEntries(look.motion).slice(0, 3).map(([, value]) => value)).toEqual(['120ms', '150ms', '200ms'])
   })

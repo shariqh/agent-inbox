@@ -215,10 +215,7 @@
     "page": 28,
     "queue": 34,
     "plan-figure": 44,
-    "display": 46,
-    "tag": 11,
-    "lane": 28,
-    "leaving": {"tag": "look/1-sizes", "lane": "look/1-sizes"}
+    "display": 46
   },
   "motion": {
     "about": "CSS --motion-<name>. Calm mode and prefers-reduced-motion are handled in code and stay as they are.",
@@ -258,7 +255,7 @@
     "ask-lift": -44,
     "usage-label": "12em",
     "shortcut-room": "2.5em",
-    "dash-tail": 128,
+    "dash-tail": 152,
     "dash-name": 120
   }
 }

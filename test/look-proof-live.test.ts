@@ -93,28 +93,16 @@ const listsOf = (name: string, byLook: (view: View) => Record<string, string[]>)
 // pointer on its plain answer (answer-hover, contrast only), the archived plans open (archived), and Plan flow (flow).
 // Every state but flow is measured over the whole page, and a panel once open stays open, so most findings repeat from
 // state to state; flow measures Plan flow alone (#missionbox), which covers the page with a scrim. Since step 13 a
-// step's open button, the archived plan's summary and Plan flow's empty result are solid grey steps and pass
-const PLAN_FULL = ['plans', 'step', 'answers', 'archived'] // the states measured over the whole page for overlap and clip
+// step's open button, the archived plan's summary and Plan flow's empty result are solid grey steps and pass, and since
+// step 15 a guest's step note, which names whose step it is, fits its 12em column at 1000x700, so the views find the same
 const PLAN_OPEN = ['step', 'answers', 'archived'] // a step's panel is open
 const PANEL_REPLY = 'div.row-panel > div.row-answer > div.reply-row > textarea.reply-input'
-// a step's note beside whose step it is, which only a guest's rows carry (a guest sees the owner named)
-const ROW_NOTE = (row: string) => `details.board > table.board-table.matrix > tr.${row} > td.row-note.has-who`
 const PLANS_EVERY = inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`)
 const PLANS: Record<string, string[]> = {
   'dark-1440x900': PLANS_EVERY,
   'dark-1000x700': PLANS_EVERY,
   'light-1440x900': PLANS_EVERY,
   'light-1000x700': PLANS_EVERY,
-}
-// a guest's step notes, which name whose step it is, are clipped at 1000x700
-const GUEST_NOTES = [
-  ...inStates(PLAN_FULL, ...['board-row', 'board-row.needs-answer', 'board-row.waits-other'].map((row) => `clip ${ROW_NOTE(row)}`)),
-  ...inStates(PLAN_OPEN, `clip ${ROW_NOTE('board-row.open')}`),
-]
-const GUEST_PLANS: Record<string, string[]> = {
-  ...PLANS,
-  'dark-1000x700': [...PLANS['dark-1000x700']!, ...GUEST_NOTES],
-  'light-1000x700': [...PLANS['light-1000x700']!, ...GUEST_NOTES],
 }
 
 // look-find: the three searches (answer, plan, done) find the same, in every view: nothing, now that the quiet
@@ -205,7 +193,7 @@ const OFFLINE: Record<string, string[]> = { 'dark-1440x900': [], 'dark-1000x700'
 
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', () => HOME),
-  ...listsOf('look-plans', (view) => (view === 'guest' ? GUEST_PLANS : PLANS)),
+  ...listsOf('look-plans', () => PLANS),
   ...listsOf('look-find', () => FIND),
   ...listsOf('look-agents', (view) => (view === 'guest' ? GUEST_AGENTS : AGENTS)),
   ...listsOf('look-cards', (view) => (view === 'guest' ? QUIET_HOME : CARDS)),

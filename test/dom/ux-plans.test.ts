@@ -1489,7 +1489,7 @@ describe('the stylesheet (CSS)', () => {
     expect(css).toMatch(/tr:has\(\.blocked\) \.row-label\s*\{[^}]*font-weight:/)
     expect(slice).toMatch(/#boards \.board-table td \{[^}]*background: none;/)
     expect(slice).toMatch(/#boards \.board-table tr:has\(\.blocked\) \.row-label \{ color: inherit; font-weight: 500; \}/)
-    expect(slice).toMatch(/#boards \.board-table tr\.needs-answer \.row-label \{[^}]*font-weight: 650;/)
+    expect(slice).toMatch(/#boards \.board-table tr\.needs-answer \.row-label \{[^}]*font-weight: 600;/)
   })
   it('lays an option out the same before and after the keyboard numbers it, so a press moves nothing', () => {
     // the numbered layout (.opt-pill[data-shortcut]) and the resting one must be the same grid
@@ -1552,7 +1552,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
       expect(css).toContain(`${guard} { display: none; }`)
     }
     const compact = css.slice(css.indexOf('@media (max-width: 1279px)'))
-    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-4 \{ width: 10em; \}/)
+    expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-4 \{ width: 12em; \}/)
     expect(compact).toMatch(/\.board-table\.matrix:has\(\.row-note\.has-who\) col\.col-5 \{ width: 72px; \}/)
   })
 

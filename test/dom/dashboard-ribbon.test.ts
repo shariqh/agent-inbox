@@ -97,6 +97,7 @@ describe('the Today ribbon (#305)', () => {
     expect(count.previousElementSibling?.tagName).toBe('H2')
     expect(document.querySelector('[data-ribbon-project="gamma"] .dash-ribbon-mark.ask.open')?.textContent).toBe('◆')
     expect(document.querySelector('.dashboard-activity-total strong')?.textContent).toBe('50m')
+    expect(document.querySelector('.dashboard-activity-total strong .fig-unit')?.textContent).toBe('m')
     // a mark's place is a custom property the stylesheet clamps to its track, not an inline left that can run past it
     const marks = [...document.querySelectorAll<HTMLElement>('.dash-ribbon-mark')]
     expect(marks.length).toBeGreaterThan(0)
@@ -148,9 +149,13 @@ describe('the Today ribbon (#305)', () => {
     await bootApp(d)
     const track = document.querySelector('.dash-ribbon-track')!
     const bar = track.firstElementChild
+    const figure = document.querySelector('.dashboard-activity-total strong')!
+    const digits = figure.firstChild
     insertItem(d, { ...A, project: 'beta', kind: 'note', title: 'Unrelated' })
     await pollTick()
     expect(track.firstElementChild).toBe(bar)
+    expect(figure.firstChild).toBe(digits)
+    expect(figure.querySelectorAll('.fig-unit').length).toBeGreaterThan(0)
   })
 
   // #305 review: a live bar grows with the clock; its node and data stay.

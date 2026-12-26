@@ -2,7 +2,7 @@
 // design/look-tokens.json (the --radius-*, --fs-* and --sp-* variables, plus the named layout variables).
 // A raw border-radius, a raw font-size or an off-scale margin, padding or gap fails here.
 import { describe, expect, it } from 'vitest'
-import { readLookFile, readRepo, scaleEntries, stripComments } from './look-css.js'
+import { allRules, readLookFile, readRepo, scaleEntries, stripComments } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const look = readLookFile()
@@ -20,6 +20,20 @@ function declarationsOf(property: RegExp): { line: number; name: string; value: 
     out.push({ line: css.slice(0, match.index).split('\n').length, name: match[1]!, value: match[2]!.trim() })
   }
   return out
+}
+
+/** The size a rule body ends on: the last `font-size` value or the `var(--fs-*)` inside the last `font` shorthand, whichever comes later; null when neither. */
+function sizeOf(body: string): string | null {
+  let found: string | null = null
+  let at = -1
+  for (const match of body.matchAll(/(?<![\w-])font-size\s*:\s*([^;{}]+)/g)) {
+    if (match.index! > at) { at = match.index!; found = match[1]!.trim() }
+  }
+  for (const match of body.matchAll(/(?<![\w-])font\s*:\s*([^;{}]+)/g)) {
+    const size = /var\(--fs-[\w-]+\)/.exec(match[1]!)
+    if (size && match.index! > at) { at = match.index!; found = size[0] }
+  }
+  return found
 }
 
 const show = (found: { line: number; name: string; value: string }[]): string[] =>
@@ -59,6 +73,43 @@ describe('type', () => {
 
   it('nothing is below 11px', () => {
     for (const [name, size] of scaleEntries(look.type)) expect(Number(size), name).toBeGreaterThanOrEqual(11)
+  })
+})
+
+type SmallKind = 'count' | 'count pill' | 'hint key'
+/** The only rules whose text may be under 13 px (K19; design 5 "Below 13 only: the count, hint keys and count pills"), by what each holds. */
+const SMALL_TYPE: Record<string, SmallKind> = {
+  '.board-table .row-num': 'count',
+  'body.sidebar-collapsed #tabs .tab-count, body.sidebar-collapsed #rail .rail-badge': 'count',
+  '.tab-count': 'count pill',
+  '.rail-badge': 'count pill',
+  '#projectDisclosure #rail .rail-badge': 'count pill',
+  '.project-disclosure-count': 'count pill',
+  '.relay-count': 'count pill',
+  '.landed-count': 'count pill',
+  '.floating-search-key': 'hint key',
+  '[data-shortcut]::after, .keyboard-panel kbd': 'hint key',
+  '.lb-shortcuts kbd': 'hint key',
+  '.key-hint': 'hint key',
+}
+const SMALL_SIZE: Record<SmallKind, string> = { count: 'var(--fs-count)', 'count pill': 'var(--fs-small)', 'hint key': 'var(--fs-small)' }
+
+describe('small type (K19)', () => {
+  it('sizeOf reads the size a rule ends on', () => {
+    expect(sizeOf('font: inherit; font-size: var(--fs-small);')).toBe('var(--fs-small)')
+    expect(sizeOf('font: 550 var(--fs-small)/1.4 ui-monospace, monospace;')).toBe('var(--fs-small)')
+    expect(sizeOf('font-size: var(--fs-meta); font: 600 var(--fs-count)/1.2 monospace;')).toBe('var(--fs-count)')
+    expect(sizeOf('color: var(--app-text);')).toBeNull()
+  })
+  it('text is under 13px only on SMALL_TYPE, at the size its kind takes (K19)', () => {
+    const small = allRules(css).filter((r) => /^var\(--fs-(?:count|small)\)$/.test(sizeOf(r.body) ?? ''))
+    expect(small.filter((r) => !(r.selector in SMALL_TYPE)).map((r) => r.selector)).toEqual([])
+    for (const r of small) expect(sizeOf(r.body), r.selector).toBe(SMALL_SIZE[SMALL_TYPE[r.selector]!])
+  })
+  it('every SMALL_TYPE selector is drawn at its size', () => {
+    for (const [selector, kind] of Object.entries(SMALL_TYPE)) {
+      expect(allRules(css).some((r) => r.selector === selector && sizeOf(r.body) === SMALL_SIZE[kind]), selector).toBe(true)
+    }
   })
 })
 

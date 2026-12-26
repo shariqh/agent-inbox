@@ -1,7 +1,7 @@
-// The landing page's half of the look checks. marketing/index.html cannot load public/style.css, so it carries the
-// suite's colours in its own two blocks (light `:root`, dark `html[data-theme="dark"]`). design/look-tokens.json's
-// landingPage section names the role behind each --cp-* colour; this fails when a value disagrees, when a colour
-// appears outside the two blocks, or when a corner, type size or spacing value leaves the scales.
+// The landing page's half of the look checks. marketing/index.html cannot load public/style.css, so it carries its
+// own two blocks (light `:root`, dark `html[data-theme="dark"]`). design/look-tokens.json's landingPage section
+// freezes the page's colours, corners, spacing and type; this checks the page against that section's own tokens,
+// corners, spacing and type, and fails when a value disagrees or a colour appears outside the two blocks.
 import { describe, expect, it } from 'vitest'
 import { normalise, readLookFile, readRepo, stripComments } from './look-css.js'
 

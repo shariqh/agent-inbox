@@ -394,16 +394,20 @@ describe('step marks (D4)', () => {
     await showPlans()
     const mark = (label: string) => {
       const el = stepRow(rowOf(label).id)!.querySelector<HTMLElement>('.row-glyph .step-mark')!
-      return [el.textContent, el.getAttribute('aria-label'), el.getAttribute('title') === el.getAttribute('aria-label')]
+      return [el.dataset['state'], el.querySelector('svg.ok-tick') !== null, el.getAttribute('aria-label'), el.getAttribute('title') === el.getAttribute('aria-label')]
     }
-    expect(mark('Done')).toEqual(['✓', 'Done', true])
-    expect(mark('Going')).toEqual(['◐', 'In progress', true])
-    expect(mark('Waits')).toEqual(['●', 'Needs you', true])
-    expect(mark('Answered')).toEqual(['◯', 'Answered, waiting for the agent · not yet delivered', true])
-    expect(mark('Snoozed')).toEqual(['◯', `Set aside until ${new Date(until).toLocaleString()}`, true])
-    expect(mark('Pinned')).toEqual(['◯', 'Pinned for later', true])
-    expect(mark('Missing')).toEqual(['×', 'Missing', true])
-    expect(mark('Tracked')).toEqual(['○', 'To do', true])
+    expect(mark('Done')).toEqual(['done', true, 'Done', true])
+    expect(mark('Going')).toEqual(['progress', false, 'In progress', true])
+    expect(mark('Waits')).toEqual(['needs', false, 'Needs you', true])
+    expect(mark('Answered')).toEqual(['todo', false, 'Answered, waiting for the agent · not yet delivered', true])
+    expect(mark('Snoozed')).toEqual(['todo', false, `Set aside until ${new Date(until).toLocaleString()}`, true])
+    expect(mark('Pinned')).toEqual(['todo', false, 'Pinned for later', true])
+    expect(mark('Missing')).toEqual(['missing', false, 'Missing', true])
+    expect(mark('Tracked')).toEqual(['todo', false, 'To do', true])
+    for (const label of ['Done', 'Going', 'Waits', 'Missing', 'Tracked']) expect(stepRow(rowOf(label).id)!.querySelector('.step-mark')!.textContent, label).toBe('')
+    expect(stepRow(rowOf('Missing').id)!.querySelector('.row-label .step-missing-word')?.textContent).toBe('Missing')
+    expect(stepRow(rowOf('Missing').id)!.querySelector('td.row-glyph')!.classList.contains('step-missing')).toBe(true)
+    expect(document.querySelectorAll('#boards .step-missing-word')).toHaveLength(1)
     const tinted = [...document.querySelectorAll<HTMLElement>('#boards tr.needs-answer')].map((tr) => tr.dataset['rowId'])
     expect(tinted).toEqual([rowOf('Waits').id])
   })
@@ -420,7 +424,7 @@ describe('step marks (D4)', () => {
     const archived = card(b.id)!
     expect(archived.classList.contains('archived')).toBe(true)
     const mark = archived.querySelector<HTMLElement>(`tr[data-row-id="${b.rows[0]!.id}"] .step-mark`)!
-    expect([mark.textContent, mark.getAttribute('aria-label')]).toEqual(['○', 'To do'])
+    expect([mark.dataset['state'], mark.getAttribute('aria-label')]).toEqual(['todo', 'To do'])
     expect(archived.querySelector('tr.needs-answer')).toBeNull()
     expect(archived.querySelector('.plan-bar')?.getAttribute('aria-label')).toBe('0 of 2 steps done')
   })
@@ -1644,7 +1648,7 @@ describe('a shared plan names whose each step is (task 4.1)', () => {
     const step = stepRow(own.rows[0]!.id)!
     expect(step.className).toBe('board-row needs-answer')
     expect(step.querySelector('td.row-glyph')!.outerHTML)
-      .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" role="img" aria-label="Needs you" title="Needs you">●</span></td>')
+      .toBe('<td class="row-glyph blocked step-needs"><span class="step-mark" data-state="needs" role="img" aria-label="Needs you" title="Needs you"></span></td>')
     expect(step.querySelector('.answer-btn')?.textContent).toBe('Answer')
   })
 })

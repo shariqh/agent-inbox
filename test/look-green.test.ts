@@ -71,3 +71,22 @@ describe('dots for delivered and landed, and ink words (S20, S21, C12)', () => {
     expect(rule(flat, '.nrow-change')).toMatch(/border-color: var\(--app-border\);[^}]*color: var\(--app-text\);/)
   })
 })
+
+describe('no green washes (S20, S22)', () => {
+  it.each(['.reply-block', '.outcome-block', '.reply-block, .outcome-block', '.agents-result.success', '.runtimes-result.success', '.calm-panel', '.relay-btn'])('%s has no green fill or edge', (selector) => {
+    for (const r of allRules(css).filter((x) => x.selector === selector)) expect(r.body, selector).not.toMatch(/app-success|app-outcome/)
+  })
+  it('fills answer and outcome blocks with the inset step in ink', () => {
+    expect(rule(flat, '.reply-block, .outcome-block')).toBe('border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text);')
+  })
+  it('draws a calm panel as a plain card', () => {
+    expect(rule(flat, '.calm-panel')).toMatch(/border-color: var\(--app-border\);[^}]*background: var\(--app-surface\);/)
+  })
+  it('marks a handoff that landed by its dot alone', () => {
+    expect(allRules(css).filter((r) => r.selector === '.relay-card.relay-outcome')).toEqual([])
+    expect(rule(flat, '.relay-dot.outcome')).toBe('background: var(--app-success);')
+  })
+  it('fills done session segments with the green mark', () => {
+    expect(rule(flat, '.sc-bar [data-seg="done"]')).toBe('background: var(--app-success);')
+  })
+})

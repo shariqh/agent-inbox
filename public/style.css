@@ -416,7 +416,6 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
 .relay-card { margin-bottom: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-card); }
 .relay-card.overdue { border-color: var(--app-edge); }
-.relay-card.relay-outcome { border-color: color-mix(in srgb, var(--app-success) 25%, transparent); }
 .relay-meta { display: flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--app-text-soft); font-size: var(--fs-tag); }
 .relay-owner { padding: 1px var(--sp-1); border-radius: var(--radius-pill); color: var(--app-muted); background: var(--app-raise); }
 .relay-card h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
@@ -546,8 +545,8 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 /* the mark's own block in the card, beside the annotation's. Green, because it is
    the human reporting a thing DONE, where 📝 is them reporting words said. */
 .handled-mark { color: var(--app-text); }
-.reply-block { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 8%, transparent); }
-.outcome-block { font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 10%, transparent); color: color-mix(in srgb, var(--app-success) 70%, var(--app-text)); }
+.reply-block { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); }
+.outcome-block { font-size: var(--fs-body); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }
 .outcome-label { margin-bottom: var(--sp-1); font-size: var(--fs-tag); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .outcome-age { margin-left: var(--sp-1); color: var(--app-text-soft); font-weight: 600; letter-spacing: 0; text-transform: none; }
 .lifecycle-receipt { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; margin-top: var(--sp-2); font-size: var(--fs-tag); color: var(--app-text-soft); }
@@ -583,13 +582,13 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .agents-actions .agents-setup-btn { margin: var(--sp-2) 0; }
 .agents-actions .agents-update-btn:disabled, .agents-actions .agents-setup-btn:disabled { cursor: wait; opacity: .55; }
 .agents-result { margin: var(--sp-2) 0 0; }
-.agents-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 7%, transparent); }
+.agents-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-inset); }
 .agents-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 /* #294: Setup's Runtimes block, styled as the Agents block above it */
 .runtimes-actions .runtimes-remove-btn { padding: 0; border: 0; background: none; color: var(--app-danger); font: inherit; font-size: var(--fs-body); font-weight: 650; cursor: pointer; }
 .runtimes-actions .runtimes-remove-btn:disabled { cursor: wait; opacity: .55; }
 .runtimes-result { margin: var(--sp-2) 0 0; }
-.runtimes-result.success { border: 1px solid color-mix(in srgb, var(--app-success) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 7%, transparent); }
+.runtimes-result.success { border: 1px solid var(--app-border); border-radius: var(--radius-control); background: var(--app-inset); }
 .runtimes-result.failure { border: 1px solid color-mix(in srgb, var(--app-danger) 40%, var(--app-border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-danger) 7%, transparent); }
 .agents-restart ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
 #setup { padding: var(--sp-4); border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
@@ -911,7 +910,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .sent-label { color: var(--app-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .nrow.staged .nrow-title { text-decoration: line-through; text-decoration-thickness: 1px; opacity: .7; }
 
-.calm-panel { border: 1px solid color-mix(in srgb, var(--app-success) 22%, transparent); background: color-mix(in srgb, var(--app-success) 6%, transparent); border-radius: var(--radius-card); padding: var(--sp-5) var(--sp-4); text-align: center; }
+.calm-panel { border: 1px solid var(--app-border); background: var(--app-surface); border-radius: var(--radius-card); padding: var(--sp-5) var(--sp-4); text-align: center; }
 .calm-head { font-size: var(--fs-lead); color: var(--app-muted); }
 .notes-chip { display: block; width: 100%; margin: var(--sp-3) 0 var(--sp-1); padding: var(--sp-1); font: inherit; font-size: var(--fs-meta); background: transparent; border: 1px dashed var(--app-edge); border-radius: var(--radius-pill); color: var(--app-muted); opacity: 1; cursor: pointer; }
 .notes-chip:hover { color: var(--app-text); }
@@ -928,7 +927,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .queue-sort select { min-width: 126px; font: inherit; color: inherit; background: var(--app-surface); border: 1px solid color-mix(in srgb, var(--app-text) 25%, transparent); border-radius: var(--radius-control); padding: var(--sp-1) var(--sp-5) var(--sp-1) var(--sp-2); }
 .triage-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; color: inherit; cursor: pointer; opacity: .75; }
 .triage-btn:hover { opacity: 1; }
-.relay-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: color-mix(in srgb, var(--app-success) 6%, transparent); color: inherit; cursor: pointer; opacity: .78; }
+.relay-btn { font: inherit; font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-control); border: 1px solid var(--app-outline); color: inherit; cursor: pointer; opacity: .78; }
 .relay-btn:hover { opacity: 1; }
 
 /* ── Boards tab: the matrix (spec §9) ── */
@@ -1723,7 +1722,7 @@ a.link-file-action { text-decoration: none; }
 .card-section-label, .card-context-label { color: var(--app-text-soft); font-size: var(--fs-tag); font-weight: 600; letter-spacing: 0; text-transform: none; opacity: 1; }
 .card-context-label { min-height: 44px; padding-block: var(--sp-3); }
 .card-tldr-body, .card-context-body { font-size: var(--fs-body); opacity: 1; }
-.reply-block, .outcome-block { border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-success) 7%, transparent); color: var(--app-text); }
+.reply-block, .outcome-block { border-radius: var(--radius-control); background: var(--app-inset); color: var(--app-text); }
 .lifecycle-step { border-radius: var(--radius-control); background: var(--app-inset); }
 .options { gap: var(--sp-2); }
 .opt-pill, .reply-row button, .compare-toggle, .actions button, .undo-btn, .copy-btn {
@@ -1736,7 +1735,7 @@ a.link-file-action { text-decoration: none; }
 .opt-pill.rec { border-color: var(--app-text); color: var(--app-text); font-weight: 650; }
 .reply-input { padding: var(--sp-2) var(--sp-2); border-color: var(--app-border); border-radius: var(--radius-control); background: var(--app-surface); color: var(--app-text); }
 .reply-input:focus { outline: 2px solid var(--app-focus); outline-offset: 1px; }
-.calm-panel { border-color: color-mix(in srgb, var(--app-success) 18%, transparent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--app-success) 5%, transparent); }
+.calm-panel { border-color: var(--app-border); border-radius: var(--radius-card); background: var(--app-surface); }
 .notes-chip { border-color: var(--app-border); border-radius: var(--radius-pill); }
 .item, .board, #setup {
   border: 0;
@@ -2676,7 +2675,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .sc-sub.sel { color: var(--app-text); font-weight: 650; }
 .sc-plan-text { overflow: hidden; text-overflow: ellipsis; }
 .sc-bar { display: inline-flex; width: 74px; height: 6px; flex: none; overflow: hidden; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 10%, transparent); }
-.sc-bar [data-seg="done"] { background: var(--app-outcome); }
+.sc-bar [data-seg="done"] { background: var(--app-success); }
 .sc-bar [data-seg="waiting"] { background: var(--app-accent-mark); }
 .sc-spark { width: 60px; height: 14px; flex: none; }
 .sc-spark path { fill: var(--app-text-soft); }
@@ -3002,12 +3001,13 @@ button[data-press="sending"]::before {
    bar's own width is 30% of the button's */
 @keyframes press-sweep { from { transform: translateX(0); } to { transform: translateX(calc(233.33% - 2 * var(--sp-2))); } }
 :root[data-motion="calm"] button[data-press="sending"]::before { animation: none !important; }
-/* sent: an answer took the press. Not the ink fill: a recommended pill and "I've done my part"
-   rest as solid ink, so a sent look that was solid ink would be their resting look. Success
-   border and a soft success fill; the bar is gone, since the write it stood for is over. */
+/* sent: an answer took the press. A sent answer is neither done nor landed, so it is never green, and
+   it is not the ink fill either: a recommended pill and "I've done my part" rest as solid ink, so a
+   sent look that was solid ink would be their resting look. An ink border on the card fill is the ring;
+   the bar is gone, since the write it stood for is over. */
 button[data-press="sent"] {
-  border-color: var(--app-success) !important;
-  background: color-mix(in srgb, var(--app-success) 22%, var(--app-surface)) !important;
+  border-color: var(--app-text) !important;
+  background: var(--app-surface) !important;
   color: var(--app-text) !important;
   opacity: 1 !important;
 }
@@ -3022,7 +3022,7 @@ button.opt-pill[data-press="sent"]::before {
   align-items: center;
   justify-content: flex-end;
   padding-right: var(--sp-3);
-  color: var(--app-success);
+  color: var(--app-text);
   font-weight: 700;
   pointer-events: none;
   animation: none;

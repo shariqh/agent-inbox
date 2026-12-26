@@ -39,23 +39,22 @@ describe('the press feedback section of public/style.css (#669)', () => {
     expect(rule('button[data-press="sending"]')).toMatch(/background:\s*var\(--app-inset\)/)
     expect(rule(SWEEP)).toMatch(/background:\s*var\(--app-text\)/)
     expect(rule('button[data-press="sending"]')).toMatch(/cursor:\s*progress/)
-    // sent is not the resting look of a recommended pill or "I've done my part" (solid accent): success tokens, no accent
+    // sent is neither done nor landed (S22): an ink border on the card fill, never green, never the resting ink fill
     const sent = rule('button[data-press="sent"]')
-    expect(sent).toMatch(/border-color:\s*var\(--app-success\)/)
-    expect(sent).toMatch(/background:\s*color-mix\(in srgb, var\(--app-success\) 22%, var\(--app-surface\)\)/)
+    expect(sent).toMatch(/border-color:\s*var\(--app-text\)/)
+    expect(sent).toMatch(/background:\s*var\(--app-surface\)/)
+    expect(sent).not.toMatch(/box-shadow/)
     expect(sent).toMatch(/color:\s*var\(--app-text\)/)
     expect(sent).toMatch(/opacity:\s*1/)
-    expect(sent).not.toMatch(/accent/)
+    expect(sent).not.toMatch(/accent|success/)
     expect(sent).not.toMatch(/animation/)
-    // the sending look is ink
     expect(rule('button[data-press="sending"]')).not.toMatch(/success/)
-    // the bar is gone once sent: a still bar along the bottom overhung the rounded corners in a real run
     expect(rules(block).some((r) => r.selector.trim() === 'button[data-press="sent"]::before')).toBe(false)
-    // an option pill also carries a tick at its right end, in the same pseudo-element, never in its label
     const tick = rule('button.opt-pill[data-press="sent"]::before')
     expect(tick).toMatch(/content:\s*'\\2713'/)
     expect(tick).toMatch(/justify-content:\s*flex-end/)
-    expect(tick).toMatch(/var\(--app-success\)/)
+    expect(tick).toMatch(/color:\s*var\(--app-text\)/)
+    expect(tick).not.toMatch(/success/)
     expect(tick).toMatch(/animation:\s*none/)
     expect(tick).toMatch(/pointer-events:\s*none/)
     expect(tick).not.toMatch(/background/)

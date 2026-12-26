@@ -123,7 +123,7 @@ describe('red for failures only, and the unread dot (S13, M29)', () => {
 })
 
 describe('chosen states and links in ink (K11, S16)', () => {
-  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking']
+  const SOFT = ['.nrow-owner.owner-decision', '.chip-hot', '.chip-blocked', '.sc-asking', '.step-mark[data-state="needs"]']
   it('fills only the needs-you pills with the soft pink', () => {
     const readers = allRules(css).filter((r) => r.selector !== ':root' && r.selector !== ':root[data-theme="dark"]' && /var\(--app-accent-soft\)/.test(r.body)).map((r) => r.selector)
     expect(readers.filter((selector) => !SOFT.includes(selector))).toEqual([])

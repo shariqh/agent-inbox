@@ -445,8 +445,6 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .mission-path::before { content: ''; position: absolute; left: -20px; width: 20px; height: 2px; background: var(--app-edge); }
 .mission-node { min-height: 86px; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-tile); color: inherit; text-align: left; cursor: pointer; }
 .mission-node:hover { border-color: var(--app-text-soft); transform: translateY(-1px); }
-.mission-node.mission-blocked { border-color: color-mix(in srgb, var(--app-danger) 34%, transparent); }
-.mission-node.mission-done { border-color: color-mix(in srgb, var(--app-success) 28%, transparent); }
 .mission-node-meta { display: block; margin-bottom: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
 .mission-node strong { display: block; font-size: var(--fs-meta); }
 .mission-node-summary { margin-top: var(--sp-1); color: var(--app-muted); font-size: var(--fs-meta); }
@@ -626,7 +624,6 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .unseen { display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-1); border-radius: 50%; background: var(--app-muted); font-size: 0; vertical-align: middle; }
 .board-table .row-action { text-align: right; }
 /* status accents on the label text so state reads at a glance even past the glyph */
-.board-table tr .missing ~ td, .board-table tr:has(.missing) .row-label { color: color-mix(in srgb, var(--app-danger) 70%, var(--app-text)); }
 .board-table tr:has(.blocked) .row-label { color: var(--app-text); font-weight: 600; }
 .show-more {
   display: block;
@@ -3997,12 +3994,6 @@ body.hub-reconnecting #status { display: none; }
 :where(.board-table.matrix .row-label) { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board-table.matrix .row-label { font-weight: 500; }
 .board-table.matrix tr.needs-answer .row-label { font-weight: 600; }
-.board-table.matrix .row-glyph .step-mark { display: inline-block; min-width: 1em; }
-.board-table.matrix .row-glyph.step-done, .board-table.matrix .row-glyph.step-todo { color: var(--app-text-soft); }
-.board-table.matrix .row-glyph.step-progress { color: var(--app-text); }
-.board-table.matrix .row-glyph.step-needs, #boards .board:not(.archived) .row-glyph.blocked { color: var(--app-text); }
-/* another person's step (task 4.3): the plan bar's quieter "others" tint, not this reader's attention */
-.board-table.matrix .row-glyph.step-others, #boards .board:not(.archived) .row-glyph.blocked.step-others { color: var(--app-text-soft); }
 /* steps sit under the plan's title, with no rules between them and no tinted rows: the mark, the bold
    label and the filled Answer button say which step waits on the person. Done steps step back. */
 #boards .board > :not(summary) { margin-left: calc(var(--sp-2) + var(--sp-4)); }
@@ -4012,7 +4003,16 @@ body.hub-reconnecting #status { display: none; }
 #boards .board-table tr:has(.blocked) .row-label { color: inherit; font-weight: 500; }
 #boards .board-table tr.needs-answer .row-label { color: var(--app-text); font-weight: 600; }
 #boards .board-table tr:has(> .row-glyph.step-done) .row-label { color: var(--app-text-soft); }
-#boards .board-table .row-glyph :is(.step-mark) { font-size: var(--fs-meta); }
+/* a step's mark (M20): a 16 px ring for to do, others and not needed; done, partly done, needs you and
+   missing fill it. A missing step also says Missing in red after its label (M21). */
+.step-mark { display: inline-grid; width: 16px; height: 16px; place-items: center; border: 1.5px solid var(--app-edge); border-radius: 50%; vertical-align: middle; }
+.step-mark[data-state="done"] { border-color: var(--app-success); background: var(--app-success); }
+.step-mark[data-state="done"] .ok-tick { width: 10px; height: 10px; color: var(--app-surface); }
+.step-mark[data-state="progress"] { border-color: var(--app-success); background: var(--app-half); }
+.step-mark[data-state="needs"] { border-color: var(--app-accent-mark); background: var(--app-accent-mark); box-shadow: 0 0 0 4px var(--app-accent-soft); }
+.step-mark[data-state="missing"] { border-color: var(--app-danger); background: var(--app-missing-dots); }
+.mission-node-meta .step-mark { margin-right: var(--sp-1); }
+.step-missing-word { margin-left: var(--sp-2); color: var(--app-danger); font-size: var(--fs-meta); font-weight: 500; }
 #boards .answer-btn { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 /* An option keeps one layout whether or not the keyboard has numbered it. A press gives the step the
    keyboard, and the numbering used to move "recommended" to its own line: everything below shifted

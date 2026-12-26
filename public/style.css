@@ -387,7 +387,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .lb-row-card .reply-row { margin-top: var(--sp-3); }
 .lb-clear { text-align: center; padding: var(--sp-6) 0; font-size: var(--fs-lead); color: var(--app-text); }
 .lb-shortcuts { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--app-text) 9%, transparent); color: var(--app-text-soft); font-size: var(--fs-tag); text-align: center; }
-.lb-shortcuts kbd { padding: 1px var(--sp-1); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-text) 5%, transparent); font: inherit; }
+.lb-shortcuts kbd { padding: 1px var(--sp-1); border: 1px solid color-mix(in srgb, var(--app-text) 18%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--app-text) 5%, transparent); font: inherit; font-size: var(--fs-small); }
 .lb-nav { display: flex; justify-content: space-between; margin-top: var(--sp-2); }
 .lb-nav button { font-size: var(--fs-meta); padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-control); border: 1px solid var(--app-outline); background: transparent; cursor: pointer; }
 .lb-nav button:disabled { opacity: .3; cursor: default; }
@@ -409,7 +409,7 @@ dialog::backdrop { background: var(--app-scrim); backdrop-filter: var(--app-scri
 .relay-lane { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid transparent; border-radius: var(--radius-card); background: transparent; }
 .relay-lane > header { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3); border-bottom: 1px solid color-mix(in srgb, var(--app-text) 10%, transparent); }
 .relay-lane > header strong { font-size: var(--fs-tag); text-transform: uppercase; letter-spacing: .06em; }
-.relay-count { margin-left: auto; min-width: 20px; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); text-align: center; font-size: var(--fs-tag); }
+.relay-count { margin-left: auto; min-width: 20px; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 8%, transparent); text-align: center; font-size: var(--fs-small); }
 .relay-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--app-text-soft); }
 .relay-dot.outcome { background: var(--app-success); }
 .relay-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
@@ -628,7 +628,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .bar-label { font-size: var(--fs-meta); color: var(--app-text-soft); margin-bottom: var(--sp-1); }
 .board-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
 .board-table td { padding: var(--sp-1) var(--sp-1); border-top: 1px solid color-mix(in srgb, var(--app-text) 8%, transparent); vertical-align: top; }
-.board-table .row-num { width: 1%; text-align: right; font-size: var(--fs-tag); color: var(--app-text-soft); font-variant-numeric: tabular-nums; }
+.board-table .row-num { width: 1%; text-align: right; font-size: var(--fs-count); color: var(--app-text-soft); font-variant-numeric: tabular-nums; }
 .board-table .row-label { font-weight: 500; white-space: nowrap; }
 .board-table .row-note { color: var(--app-muted); width: 100%; white-space: pre-wrap; }
 /* unread: an accent dot drawn by CSS (the glyph in the markup stays for screen readers and is not painted) */
@@ -679,7 +679,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .tab { font: inherit; font-size: var(--fs-body); padding: var(--sp-2) var(--sp-3); border: none; border-bottom: 2px solid transparent; background: transparent; color: inherit; opacity: .55; cursor: pointer; white-space: nowrap; }
 .tab:hover { opacity: .85; }
 .tab[aria-selected="true"] { opacity: 1; font-weight: 600; border-bottom-color: var(--app-link); }
-.tab-count { margin-left: var(--sp-1); font-size: var(--fs-tag); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
+.tab-count { margin-left: var(--sp-1); font-size: var(--fs-small); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
 .tab-count[hidden] { display: none; }
 .panel[hidden] { display: none; }
 .rows { display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -696,7 +696,7 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .rail-tab.unknown .rail-dot { background: color-mix(in srgb, var(--app-text) 28%, transparent); }
 .rail-tab.unknown .rail-name { font-style: italic; color: var(--app-muted); }
 .rail-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-badge { font-size: var(--fs-tag); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
+.rail-badge { font-size: var(--fs-small); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--app-text) 12%, transparent); }
 .rail-badge.escalated { background: color-mix(in srgb, var(--app-danger) 18%, transparent); color: color-mix(in srgb, var(--app-danger) 80%, var(--app-text)); font-weight: 600; }
 /* issue #32: the tab and its ×/↩ are SIBLINGS in this wrapper, never nested —
    .rail-tab is a <button role="tab"> and a button may not contain interactive
@@ -1137,7 +1137,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   border-radius: var(--radius-pill);
   background: var(--app-count);
   color: var(--app-muted);
-  font-size: var(--fs-tag);
+  font-size: var(--fs-small);
   line-height: 18px;
   text-align: center;
 }
@@ -1177,7 +1177,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
   border-radius: var(--radius-pill);
   background: var(--app-count);
   color: var(--app-muted);
-  font-size: var(--fs-tag);
+  font-size: var(--fs-small);
   line-height: 19px;
   text-align: center;
 }
@@ -1217,7 +1217,7 @@ body.resizing-pane, body.resizing-pane * { cursor: col-resize !important; user-s
 .rail-tab:hover { background: var(--app-rail-hover); color: var(--app-text); }
 .rail-tab[aria-selected="true"] { background: var(--app-rail-current); color: var(--app-text); box-shadow: var(--app-rail-current-shadow); }
 .rail-dot { width: 7px; height: 7px; }
-.rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-tag); }
+.rail-badge { background: var(--app-count); color: var(--app-muted); font-size: var(--fs-small); }
 .rail-badge.escalated { background: var(--app-accent-mark); color: var(--app-on-mark); font-weight: 650; }
 .closed-fold > summary { border-top: 1px solid var(--app-border); color: var(--app-muted); opacity: 1; }
 .gear {
@@ -1272,7 +1272,7 @@ body.sidebar-collapsed #rail .rail-badge {
   min-width: 15px;
   margin: 0;
   padding: 0 var(--sp-1);
-  font-size: var(--fs-tag);
+  font-size: var(--fs-count);
   line-height: 14px;
 }
 body.sidebar-collapsed #rail .rail-row { justify-content: center; }
@@ -1523,7 +1523,7 @@ body.sidebar-collapsed .sidebar-resizer { display: none; }
   border-radius: var(--radius-control);
   background: var(--app-inset);
   color: var(--app-text-soft);
-  font: 600 var(--fs-tag)/1.2 Consolas, "Courier New", Courier, monospace;
+  font: 600 var(--fs-small)/1.2 Consolas, "Courier New", Courier, monospace;
   text-align: center;
 }
 main { width: 100%; max-width: 1460px; margin: 0 auto; padding: 0 var(--sp-6) var(--page-end); }
@@ -2832,7 +2832,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   border-radius: var(--radius-control);
   background: var(--app-inset);
   color: var(--app-muted);
-  font: 550 var(--fs-tag)/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 550 var(--fs-small)/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: 0;
   text-transform: none;
   vertical-align: middle;
@@ -2931,7 +2931,7 @@ body.sidebar-collapsed .gear[data-shortcut]::after { display: none; }
   border-radius: var(--radius-control);
   background: var(--app-text);
   color: var(--app-bg);
-  font: 750 var(--fs-meta)/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 750 var(--fs-small)/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: .04em;
   text-align: center;
   box-shadow: none;
@@ -3494,7 +3494,7 @@ body:has(#guideSheet:not([hidden])) .inspector-resizer { display: none; }
     font-weight: 550;
     letter-spacing: 0;
   }
-  #projectDisclosure #rail .rail-badge { position: static; flex: 0 0 auto; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-tag); line-height: 17px; }
+  #projectDisclosure #rail .rail-badge { position: static; flex: 0 0 auto; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-small); line-height: 17px; }
   #projectDisclosure #rail .rail-filter { width: 100%; flex: 0 0 auto; margin: 0 0 var(--sp-1); }
   #projectDisclosure #rail .closed-fold { width: 100%; flex: 0 0 auto; margin: 0; }
   .workspace-shell { margin-left: 0; }

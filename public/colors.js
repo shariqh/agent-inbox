@@ -80,12 +80,3 @@ export function projectColor(name, store, nowMs = Date.now()) {
     return colorOf('stone', letter)
   }
 }
-
-// Color is never the only carrier (§2): the All view puts this label beside the
-// dot so a deuteranope reads the project without the hue.
-export function projectMonogram(name) {
-  const words = String(name ?? '').split(/[^a-zA-Z0-9]+/).filter(Boolean)
-  if (words.length === 0) return '?'
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
-  return (words[0][0] + words[1][0]).toUpperCase()
-}

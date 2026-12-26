@@ -9307,7 +9307,7 @@ function renderNeedsYou(g, boardsInView, nowMs, { mayKeep = false } = {}) {
   const opts = {
     streams: streamCounts(entities),
     agents: agentCounts(entities),
-    showProject: !projectFilter, // a single selected project needs no monogram (§2)
+    showProject: !projectFilter, // kept for rowModel's callers; the row's disc carries the project (M11)
     lastVisitAt,
   }
   const { visible, remaining } = paginateNeedsYou(entries, protectedIds)
@@ -9768,7 +9768,6 @@ function needsRowEl(m, entry, nowMs) {
     ? `<button class="nrow-wake" title="Return to Needs you now">${m.later === 'pinned' || laterSection ? 'Back to inbox' : 'Wake now'}</button>`
     : ''
   const shownProject = entry.kind === 'row' ? displayProject(m.project) : itemProjectLabel(entry.item)
-  const projBit = m.projectLabel ? `<span class="nrow-proj" title="${esc(shownProject)}">${esc(m.projectLabel)}</span>` : ''
   // shared project: whose card or step, then its agent, where the page names people
   const who = whoHtml(m.project, m.person, entry.kind === 'row' ? entry.row.action_agent ?? entry.board.agent : entry.item.agent)
   const agentBit = who !== null ? `<span class="nrow-who">${who}</span>` : m.agent ? `<span class="nrow-agent">${esc(m.agent)}</span>` : ''
@@ -9793,7 +9792,6 @@ function needsRowEl(m, entry, nowMs) {
     <div class="nrow-l1">
       <div class="nrow-primary">
         ${discHtml(m.project, 'pdot', shownProject)}
-        ${projBit}
         ${glyph}
         <span class="nrow-title" title="${esc(m.originalTitle)}">${esc(m.title)}</span>
       </div>

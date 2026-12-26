@@ -84,7 +84,6 @@ export interface RowModel {
   /** shared project: whose card or step it is, a person id; null is the hub's owner */
   person: string | null
   project: string
-  projectLabel: string
   stream: string
   agent: string
   title: string

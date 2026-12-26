@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { projectColor, projectMonogram } from '../public/colors.js'
+import { projectColor } from '../public/colors.js'
 import type { ProjectSlot } from '../public/colors.js'
 
 // The stored slot map's key. Not exported (test/dead-exports.test.ts), so the tests name it.
@@ -178,28 +178,7 @@ describe('the module', () => {
     expect([...seen].sort()).toEqual(['1', '2', '3', '4', '5', '6', 'stone'])
   })
 
-  it('exports only projectColor and projectMonogram', async () => {
-    expect(Object.keys(await import('../public/colors.js')).sort()).toEqual(['projectColor', 'projectMonogram'])
-  })
-})
-
-describe('projectMonogram', () => {
-  it('takes the initials of the first two words', () => {
-    expect(projectMonogram('agent-inbox')).toBe('AI')
-    expect(projectMonogram('my project x')).toBe('MP')
-    expect(projectMonogram('coreworx/ubi')).toBe('CU')
-  })
-  it('takes the first two letters of a single word', () => {
-    expect(projectMonogram('solo')).toBe('SO')
-    expect(projectMonogram('unknown')).toBe('UN')
-  })
-  it('never exceeds two characters', () => {
-    for (const n of ['a b c d', 'averyverylongprojectname', 'x', '', '---']) {
-      expect(projectMonogram(n).length).toBeLessThanOrEqual(2)
-    }
-  })
-  it('falls back to ? when there is nothing alphanumeric', () => {
-    expect(projectMonogram('')).toBe('?')
-    expect(projectMonogram('---')).toBe('?')
+  it('exports only projectColor', async () => {
+    expect(Object.keys(await import('../public/colors.js')).sort()).toEqual(['projectColor'])
   })
 })

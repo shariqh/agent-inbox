@@ -34,4 +34,8 @@ describe('the disc (M10, M31)', () => {
   it('reads a quiet row\'s dot from its slot', () => {
     expect(rule(flat, '.qt-dot')).toContain('background: var(--slot, var(--app-text-soft));')
   })
+
+  it('draws no two-letter label', () => {
+    expect(css).not.toMatch(/\.nrow-proj\b/)
+  })
 })

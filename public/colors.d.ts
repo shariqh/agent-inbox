@@ -12,4 +12,3 @@ export interface ProjectColor {
 export type SlotStore = { getItem(key: string): string | null; setItem(key: string, value: string): void } | Record<string, string>
 
 export function projectColor(name: string, store?: SlotStore | null, nowMs?: number): ProjectColor
-export function projectMonogram(name: string): string // kept until Task 6

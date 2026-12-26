@@ -750,7 +750,6 @@ body.settings-open #rail, body.settings-open #tabs, body.settings-open .floating
 .nrow-l2 { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-meta); opacity: .6; min-width: 0; padding-left: var(--sp-4); }
 .nrow-sec { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nrow-agent, .nrow-stream { flex-shrink: 0; opacity: .8; font-variant: all-small-caps; }
-.nrow-proj { font-size: var(--fs-meta); letter-spacing: .06em; font-weight: 700; opacity: .55; flex-shrink: 0; }
 .nrow-asked { position: relative; flex-shrink: 0; font-size: var(--fs-meta); color: var(--app-text-soft); white-space: nowrap; outline-offset: 2px; }
 .nrow-asked::after {
   position: absolute;
@@ -1597,7 +1596,6 @@ body.ask-front .inspector-resizer { display: block; }
 .nrow-l1, .nrow-primary, .nrow-meta { gap: var(--sp-2); }
 .nrow-title { font-size: var(--fs-body); font-weight: 600; letter-spacing: -.005em; }
 .nrow-l2 { padding-left: var(--sp-4); color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
-.nrow-proj { color: var(--app-text-soft); font-size: var(--fs-meta); opacity: 1; }
 .nrow-agent, .nrow-stream { color: var(--app-text-soft); font-variant: normal; opacity: 1; }
 .nrow-owner, .nrow-change {
   padding: var(--sp-1) var(--sp-2);
@@ -3872,7 +3870,7 @@ body.hub-reconnecting #status { display: none; }
 .nrow > .nrow-l1 :is(.nrow-glyph, .nrow-dismiss, .nrow-wake, .nrow-star:not(:has(.undo-btn))) { flex: 0 0 auto; }
 .nrow > .nrow-l1 .nrow-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nrow > .nrow-l1 .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nrow > .nrow-l1 :is(.nrow-proj, .nrow-owner, .nrow-session, .chip-rest, .nrow-src),
+.nrow > .nrow-l1 :is(.nrow-owner, .nrow-session, .chip-rest, .nrow-src),
 .nrow > .nrow-l2:not(:has(.undo-btn)) { display: none; }
 .nrow > .nrow-l1 .nrow-asked { min-width: 3ch; text-align: end; font-variant-numeric: tabular-nums; }
 /* ★ and ✕ take the row's right corner on hover, on the keyboard-selected row and on the open row; at rest

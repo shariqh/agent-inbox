@@ -356,7 +356,7 @@ describe('the Inbox list row (UX ask, point 4)', () => {
     const display = (el: Element | null) => (el ? getComputedStyle(el).display : 'absent')
     for (const target of [id, rowId]) {
       const el = row(target)!
-      for (const selector of ['.nrow-proj', '.nrow-owner', '.nrow-session', '.chip-rest', '.nrow-src', '.nrow-l2']) {
+      for (const selector of ['.nrow-owner', '.nrow-session', '.chip-rest', '.nrow-src', '.nrow-l2']) {
         const part = el.querySelector(selector)
         if (part) expect(display(part), `${selector} on ${target}`).toBe('none')
       }

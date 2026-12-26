@@ -2116,15 +2116,16 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
   bottom: 3px;
   overflow: hidden;
   border-radius: var(--radius-pill);
-  background: var(--lane-color, var(--app-text-soft));
-  opacity: .78;
+  background: var(--slot-band, var(--app-p-stone-band));
+  box-shadow: inset 4px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 1.5px var(--slot, var(--app-p-stone));
 }
+.dash-ribbon-bar:hover { box-shadow: inset 4px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 2.5px var(--slot, var(--app-p-stone)); }
 .dash-ribbon-bar.live::after {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: var(--live-from, 0%);
+  top: 1.5px;
+  right: 1.5px;
+  bottom: 1.5px;
+  left: max(4px, var(--live-from, 0%));
   background: var(--app-hatch);
   content: "";
 }

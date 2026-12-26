@@ -2,7 +2,8 @@
 // by its slot (public/style.css, the `.project-disc` rule and the seven `[data-slot]` rules). jsdom
 // never resolves var(), so these tests read the stylesheet as text.
 import { describe, expect, it } from 'vitest'
-import { allRules, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { contrastRatio } from '../scripts/look-proof/measure.mjs'
+import { allRules, lookBlocks, readRepo, resolveVar, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -12,6 +13,9 @@ type Slot = (typeof SLOTS)[number]
 
 /** The token a slot reads: `--app-p-stone` or `--app-pN`, followed by `part` ('', '-letter' or '-band'). */
 const tokenOf = (slot: Slot, part = ''): string => (slot === 'stone' ? `--app-p-stone${part}` : `--app-p${slot}${part}`)
+
+/** `#rrggbb` as opaque channels, the shape `contrastRatio` takes. */
+const rgb = (hex: string): [number, number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(1) as [number, number, number, number]
 
 describe('the disc (M10, M31)', () => {
   it('draws a 14 px round disc with a 9 / 700 letter from its slot', () => {
@@ -37,5 +41,26 @@ describe('the disc (M10, M31)', () => {
 
   it('draws no two-letter label', () => {
     expect(css).not.toMatch(/\.nrow-proj\b/)
+  })
+})
+
+describe('the ribbon\'s quiet bars (M13)', () => {
+  it('draws a quiet bar: band, 1.5 px ring, 4 px cap, no opacity', () => {
+    const bar = rule(flat, '.dash-ribbon-bar')
+    expect(bar).toContain('background: var(--slot-band, var(--app-p-stone-band));')
+    expect(bar).toContain('box-shadow: inset 4px 0 0 var(--slot, var(--app-p-stone)), inset 0 0 0 1.5px var(--slot, var(--app-p-stone));')
+    expect(bar).not.toMatch(/opacity|--lane-color|transition/)
+    expect(rule(flat, '.dash-ribbon-bar:hover')).toContain('inset 0 0 0 2.5px var(--slot, var(--app-p-stone))')
+    const hatch = rule(flat, '.dash-ribbon-bar.live::after')
+    for (const d of ['top: 1.5px;', 'right: 1.5px;', 'bottom: 1.5px;', 'left: max(4px, var(--live-from, 0%));', 'background: var(--app-hatch);']) expect(hatch).toContain(d)
+  })
+
+  it('keeps the ring at 3 to 1 on the band and the track in both themes', () => {
+    const blocks = lookBlocks(css)
+    for (const theme of ['light', 'dark'] as const) for (const slot of SLOTS) {
+      const hex = (name: string) => resolveVar(blocks, theme, name)
+      expect(contrastRatio(rgb(hex(tokenOf(slot))), rgb(hex(tokenOf(slot, '-band')))), `${theme} ${slot} ring on band`).toBeGreaterThanOrEqual(3)
+      expect(contrastRatio(rgb(hex(tokenOf(slot))), rgb(hex('--app-inset'))), `${theme} ${slot} ring on track`).toBeGreaterThanOrEqual(3)
+    }
   })
 })

@@ -4255,8 +4255,8 @@ function renderDashRibbon(panel, model) {
 }
 
 function updateRibbonLane(el, lane, use, mode, timeline) {
-  const color = pcolor(lane.project).dot
-  if (el.style.getPropertyValue('--lane-color') !== color) el.style.setProperty('--lane-color', color)
+  const { slot } = pcolor(lane.project)
+  if (el.dataset.slot !== slot) el.dataset.slot = slot
   setText(el.querySelector('.dash-ribbon-name'), displayProject(lane.project))
   const figure = figureFor({ mode, timeline, project: lane.project, tools: use?.tools })
   setText(el.querySelector('.dash-ribbon-tail'), laneTail(lane.workMs, figure))

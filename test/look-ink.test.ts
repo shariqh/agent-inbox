@@ -171,3 +171,23 @@ describe('the Settings switch and selection (S17, S18)', () => {
     expect(rule(flat, '::selection')).toBe('background: color-mix(in srgb, var(--app-text) 22%, transparent);')
   })
 })
+
+describe('dimmed words as grey steps (S19)', () => {
+  const ink2 = ['.lb-row-card .lb-context', '.wait-stop-note', '.reply-context', '.detail, .annotation', '.board-table .row-note', '.row-context-body', '.src-chip', '.src-tldr', '.src-activity', 'button.src-activity']
+  const ink3 = ['.meta', '.empty', '.rec-tag', '.board-meta', '.bar-label', '.board-table .row-num', '.nrow-asked', '.prog-secondary', '.src-chip.tone-muted', '.card-source-label', '.src-sep', '.src-more', '.reply-source', '.setup-hint']
+  it.each(ink2)('%s is ink2 at full opacity', (selector) => {
+    expect(rule(flat, selector)).toContain('color: var(--app-muted);')
+    expect(rule(flat, selector)).not.toMatch(/opacity:/)
+  })
+  it.each(ink3)('%s is ink3 at full opacity', (selector) => {
+    expect(rule(flat, selector)).toContain('color: var(--app-text-soft);')
+    expect(rule(flat, selector)).not.toMatch(/opacity:/)
+  })
+  it('draws an archived plan in ink3 with no fade', () => {
+    expect(allRules(css).filter((r) => r.selector === '.board.archived' && /opacity:/.test(r.body))).toEqual([])
+    expect(rule(flat, '.board.archived')).toContain('color: var(--app-text-soft);')
+  })
+  it('keeps the recommended word full strength on the filled answer pill', () => {
+    expect(rule(flat, ':is(.nrow-card-compose, .lb-card, .lb-row-card, .row-panel) .opt-pill.rec .rec-tag')).toBe('color: inherit;')
+  })
+})

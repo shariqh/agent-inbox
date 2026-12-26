@@ -1,0 +1,38 @@
+{
+  "name": "look-agents",
+  "about": "The agents home, on this Mac and as the owner and a guest see studio's from another Mac: seven projects at work across three tools, three of them a while, three done notes that landed with an outcome and two answered asks. Wait one poll for the history Just landed and the ribbon read, count the session cards, see the activity total, the ribbon and Just landed shown, measure, then open the first session and measure its panel.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [
+    { "op": "status", "session": "g1", "project": "garden", "agent": "claude-code", "doing": "Weeding the beds" },
+    { "op": "status", "session": "k1", "project": "kitchen", "agent": "copilot", "doing": "Sorting the spice rack" },
+    { "op": "status", "session": "o1", "project": "orchard", "agent": "opencode", "doing": "Pruning the trees" },
+    { "op": "status", "session": "c1", "project": "cellar", "agent": "claude-code", "doing": "Stacking the jars" },
+    { "op": "status", "session": "a1", "project": "attic", "agent": "copilot", "doing": "Boxing the books" },
+    { "op": "status", "session": "p1", "project": "porch", "agent": "opencode", "doing": "Sweeping the steps" },
+    { "op": "status", "session": "w1", "project": "workshop", "agent": "claude-code", "doing": "Sharpening the tools" },
+    { "op": "age", "session": "g1", "minutes": 25 },
+    { "op": "age", "session": "k1", "minutes": 20 },
+    { "op": "age", "session": "o1", "minutes": 15 },
+    { "op": "flag", "session": "g1", "kind": "done", "title": "Beds dug", "outcome": "All four beds are dug." },
+    { "op": "flag", "session": "k1", "kind": "done", "title": "Spice rack sorted", "outcome": "The spices are in order." },
+    { "op": "flag", "session": "o1", "kind": "done", "title": "Trees pruned", "outcome": "Every tree is pruned." },
+    { "op": "flag", "session": "c1", "ref": "jars", "title": "Which shelf for the jars?", "options": ["Top", "Bottom"] },
+    { "op": "reply", "ref": "jars", "text": "Top" },
+    { "op": "flag", "session": "a1", "ref": "boxes", "title": "Keep the old boxes?", "options": ["Keep", "Recycle"] },
+    { "op": "reply", "ref": "boxes", "text": "Keep" }
+  ],
+  "steps": [
+    { "do": "wait", "polls": 1 },
+    { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 7, "views": ["this-mac", "other-mac"] },
+    { "do": "count", "selector": "#dashboard [data-session-card]", "equals": 1, "views": ["guest"] },
+    { "do": "see", "selector": ".dashboard-activity-total:not([hidden])" },
+    { "do": "see", "selector": ".dash-ribbon:not([hidden])" },
+    { "do": "see", "selector": ".dashboard-outcome-list", "text": "Beds dug" },
+    { "do": "picture", "name": "home" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] },
+    { "do": "press", "selector": "#dashboard [data-session-card]" },
+    { "do": "see", "selector": "#dashFocus:not([hidden])" },
+    { "do": "picture", "name": "session" },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"] }
+  ]
+}

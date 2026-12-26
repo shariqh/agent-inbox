@@ -44,7 +44,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const COMBO_MS = 120_000
 
 // the cases the live test runs, in run order
-const CASES: readonly string[] = ['home-today', 'look-plans', 'look-find']
+const CASES: readonly string[] = ['home-today', 'look-plans', 'look-find', 'look-agents', 'look-cards']
 const caseFile = (name: string) => join(REPO, 'scripts', 'look-proof', 'cases', `${name}.json`)
 const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [name, loadCase(caseFile(name))]))
 
@@ -180,10 +180,64 @@ const FIND: Record<string, string[]> = {
   'light-1440x900': inStates(FIND_STATES, `clip ${SIDEBAR}`, `clip ${PAGE_TITLE}`, `contrast 2.31 at ${RAIL_NAME}`),
   'light-1000x700': inStates(FIND_STATES, `clip ${PAGE_TITLE}`),
 }
+// look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
+// open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at
+// 1440x900 the quiet project in the rail is garden's in every view
+const AGENT_STATES = ['home', 'session']
+const ASK_META = 'div.nrow.nrow-item > div.nrow-l1 > div.nrow-meta'
+const FOCUS_ANSWERED = 'section.dash-focus-part.sp-asks > div.dash-focus-asks > p.sp-answered'
+const MSG_SEND = 'div.dash-focus-composer > div.msg-composer > div.msg-actions > button.msg-send'
+const AGENTS_WIDE_DARK = inStates(AGENT_STATES, `clip ${SIDEBAR}`, `contrast 3.01 at ${RAIL_NAME}`)
+const AGENTS_WIDE_LIGHT = inStates(AGENT_STATES, `clip ${SIDEBAR}`, `contrast 2.31 at ${RAIL_NAME}`)
+// each answered ask's muted chip and its time, in both states; its dismiss button at home; the session panel's answered ask
+const AGENTS_ASKS_DARK = [
+  ...inStates(AGENT_STATES, `contrast 3.08 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.26 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 3.75 at ${ASK_META} > time.nrow-asked`, `contrast 3.91 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 4.02 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 3.82 at ${FOCUS_ANSWERED} > span`, `contrast 4.13 at ${FOCUS_ANSWERED} > span.sp-answered-tag`),
+]
+const AGENTS_ASKS_LIGHT = [
+  ...inStates(AGENT_STATES, `contrast 2.56 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 2.74 at ${ASK_META} > time.nrow-asked`, `contrast 2.91 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 3.13 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 3.67 at ${FOCUS_ANSWERED} > span`, `contrast 3.48 at ${FOCUS_ANSWERED} > span.sp-answered-tag`,
+    `contrast 3.78 at ${MSG_SEND}`),
+]
+const AGENTS: Record<string, string[]> = {
+  'dark-1440x900': [...AGENTS_WIDE_DARK, ...AGENTS_ASKS_DARK],
+  'dark-1000x700': AGENTS_ASKS_DARK,
+  'light-1440x900': [...AGENTS_WIDE_LIGHT, ...AGENTS_ASKS_LIGHT],
+  'light-1000x700': AGENTS_ASKS_LIGHT,
+}
+const GUEST_AGENTS: Record<string, string[]> = {
+  'dark-1440x900': AGENTS_WIDE_DARK,
+  'dark-1000x700': [],
+  'light-1440x900': AGENTS_WIDE_LIGHT,
+  'light-1000x700': [],
+}
+
+// look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which fail only the
+// sidebar and the rail at 1440x900; a guest has no cards tab and measures Home, whose empty Just landed is clipped
+const CARDS_STATES = ['cards', 'agent']
+const CARDS: Record<string, string[]> = {
+  'dark-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, `contrast 3.01 at ${RAIL_NAME}`),
+  'dark-1000x700': [],
+  'light-1440x900': inStates(CARDS_STATES, `clip ${SIDEBAR}`, `contrast 2.31 at ${RAIL_NAME}`),
+  'light-1000x700': [],
+}
+const GUEST_CARDS: Record<string, string[]> = {
+  'dark-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: contrast 3.01 at ${RAIL_NAME}`],
+  'dark-1000x700': OUTCOMES_CLIPPED,
+  'light-1440x900': [...OUTCOMES_CLIPPED, SIDEBAR_CLIPPED, `home: contrast 2.31 at ${RAIL_NAME}`],
+  'light-1000x700': OUTCOMES_CLIPPED,
+}
+
 const TODAY: Record<string, string[]> = {
   ...listsOf('home-today', (view) => (view === 'guest' ? HOME : OWNER_HOME)),
   ...listsOf('look-plans', (view) => (view === 'guest' ? GUEST_PLANS : PLANS)),
   ...listsOf('look-find', () => FIND),
+  ...listsOf('look-agents', (view) => (view === 'guest' ? GUEST_AGENTS : AGENTS)),
+  ...listsOf('look-cards', (view) => (view === 'guest' ? GUEST_CARDS : CARDS)),
 }
 
 // home-today's own checks

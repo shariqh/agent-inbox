@@ -1035,3 +1035,115 @@ describe('look-find.json', () => {
     expect(steps.filter((s) => s.do === 'picture').map((s) => s.name)).toEqual(['answer', 'plan', 'done'])
   })
 })
+
+describe('look-agents.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-agents.json')
+  const CARD = '#dashboard [data-session-card]'
+  type Loose = { do: string; selector?: string; name?: string; equals?: number; views?: string[]; polls?: number; text?: string }
+
+  it('look-agents.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-agents'))
+  })
+
+  it('look-agents seeds seven projects in order across three tools', () => {
+    const seed = loadCase(file).seed
+    const statuses = seed.flatMap((op) => (op.op === 'status' ? [op] : []))
+    expect(statuses.map((op) => op.project)).toEqual(['garden', 'kitchen', 'orchard', 'cellar', 'attic', 'porch', 'workshop'])
+    expect(new Set(statuses.map((op) => op.agent))).toEqual(new Set(['claude-code', 'copilot', 'opencode']))
+    expect(seed).toEqual([
+      { op: 'status', session: 'g1', project: 'garden', agent: 'claude-code', doing: 'Weeding the beds' },
+      { op: 'status', session: 'k1', project: 'kitchen', agent: 'copilot', doing: 'Sorting the spice rack' },
+      { op: 'status', session: 'o1', project: 'orchard', agent: 'opencode', doing: 'Pruning the trees' },
+      { op: 'status', session: 'c1', project: 'cellar', agent: 'claude-code', doing: 'Stacking the jars' },
+      { op: 'status', session: 'a1', project: 'attic', agent: 'copilot', doing: 'Boxing the books' },
+      { op: 'status', session: 'p1', project: 'porch', agent: 'opencode', doing: 'Sweeping the steps' },
+      { op: 'status', session: 'w1', project: 'workshop', agent: 'claude-code', doing: 'Sharpening the tools' },
+      { op: 'age', session: 'g1', minutes: 25 },
+      { op: 'age', session: 'k1', minutes: 20 },
+      { op: 'age', session: 'o1', minutes: 15 },
+      { op: 'flag', session: 'g1', kind: 'done', title: 'Beds dug', outcome: 'All four beds are dug.' },
+      { op: 'flag', session: 'k1', kind: 'done', title: 'Spice rack sorted', outcome: 'The spices are in order.' },
+      { op: 'flag', session: 'o1', kind: 'done', title: 'Trees pruned', outcome: 'Every tree is pruned.' },
+      { op: 'flag', session: 'c1', ref: 'jars', title: 'Which shelf for the jars?', options: ['Top', 'Bottom'] },
+      { op: 'reply', ref: 'jars', text: 'Top' },
+      { op: 'flag', session: 'a1', ref: 'boxes', title: 'Keep the old boxes?', options: ['Keep', 'Recycle'] },
+      { op: 'reply', ref: 'boxes', text: 'Keep' },
+    ])
+  })
+
+  it('look-agents counts seven session cards for the owner and one for a guest', () => {
+    const c = loadCase(file)
+    const counts = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'count' && s.selector === CARD)
+    expect(counts('this-mac')).toEqual([{ do: 'count', selector: CARD, equals: 7, views: ['this-mac', 'other-mac'] }])
+    expect(counts('other-mac')).toEqual(counts('this-mac'))
+    expect(counts('guest')).toEqual([{ do: 'count', selector: CARD, equals: 1, views: ['guest'] }])
+    // Just landed and the ribbon read history, which comes with a poll, so the case waits for one before it counts
+    expect(c.steps[0]).toEqual({ do: 'wait', polls: 1 })
+  })
+
+  it('look-agents proves each surface is shown, not only built', () => {
+    const steps = loadCase(file).steps as Loose[]
+    const home = steps.findIndex((s) => s.do === 'picture' && s.name === 'home')
+    expect(steps.slice(0, home).filter((s) => s.do === 'see')).toEqual([
+      { do: 'see', selector: '.dashboard-activity-total:not([hidden])' },
+      { do: 'see', selector: '.dash-ribbon:not([hidden])' },
+      { do: 'see', selector: '.dashboard-outcome-list', text: 'Beds dug' },
+    ])
+    expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] })
+    expect(steps.slice(home + 2)).toEqual([
+      { do: 'press', selector: CARD },
+      { do: 'see', selector: '#dashFocus:not([hidden])' },
+      { do: 'picture', name: 'session' },
+      { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] },
+    ])
+    expect(steps.filter((s) => s.selector === '.dash-focus' || s.selector === '.dashboard-outcomes')).toEqual([])
+  })
+})
+
+describe('look-cards.json', () => {
+  const file = join(import.meta.dirname, '..', 'scripts', 'look-proof', 'cases', 'look-cards.json')
+  const TAB = '.tab[data-tab="cards"]:not([hidden])'
+  const OWNER = ['this-mac', 'other-mac']
+
+  it('look-cards.json validates', () => {
+    expect(validateCase(loadCase(file))).toEqual([])
+  })
+
+  it('expands to twelve combinations', () => {
+    expect(expandCase(loadCase(file)).map((x) => x.id)).toEqual(idsOf('look-cards'))
+  })
+
+  it('look-cards turns the mesh on first and sees the cards only in the owner\'s views', () => {
+    const c = loadCase(file)
+    expect(c.seed).toEqual([
+      { op: 'mesh' },
+      { op: 'status', session: 'g1', project: 'garden', doing: 'Weeding the beds' },
+    ])
+    const measure = { do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] }
+    expect(stepsFor(c, 'this-mac')).toEqual([
+      { do: 'see', selector: TAB, views: OWNER },
+      { do: 'press', selector: '.tab[data-tab="cards"]', views: OWNER },
+      { do: 'see', selector: '#agentCardsHome .ma-card', views: OWNER },
+      { do: 'picture', name: 'cards', views: OWNER },
+      { ...measure, views: OWNER },
+      { do: 'press', selector: '#agentCardsHome .ma-card', views: OWNER },
+      { do: 'see', selector: '#agentPage:not([hidden])', views: OWNER },
+      { do: 'picture', name: 'agent', views: OWNER },
+      { ...measure, views: OWNER },
+    ])
+    expect(stepsFor(c, 'other-mac')).toEqual(stepsFor(c, 'this-mac'))
+    // the set-up pages open only through the desktop app's mesh bridge, so the case does not reach them
+    expect(c.steps.filter((s) => 'selector' in s && /ms-add-agent|agentSetup/.test(s.selector))).toEqual([])
+    // a guest's viewer has no mesh: no cards tab, by the selector the owner's views prove matches it
+    expect(stepsFor(c, 'guest')).toEqual([
+      { do: 'see', selector: 'html[data-guest]', views: ['guest'] },
+      { do: 'count', selector: TAB, equals: 0, views: ['guest'] },
+      { do: 'picture', name: 'home', views: ['guest'] },
+      { ...measure, views: ['guest'] },
+    ])
+  })
+})

@@ -231,6 +231,54 @@ three views.
 
 Lines in `TODAY`: 81.
 
+### look-agents
+
+The agents home with seven projects at work, one session each, across Claude Code, Copilot and
+OpenCode, in the order the case seeds them. Three of the sessions are moved back 15 to 25 minutes,
+three done notes landed with an outcome (the agent resolved each one), and two asks were answered.
+The case waits one poll, for the history that Just landed and the ribbon read. It counts seven
+session cards for the owner and one for a guest, given garden only. Then it sees the activity total,
+the ribbon and `Beds dug` in Just landed shown, not only built, before the `home` picture. Then it
+presses the first session card and sees its panel (`#dashFocus`) shown before the `session` picture.
+Both states are measured over the whole page.
+
+- **Contrast, the answered asks** (in cellar and attic, so not a guest's), in both states: each
+  ask's muted chip, 3.08 and 3.26 to 1 dark, 2.56 and 3.01 to 1 light, and its time, 3.75 and 3.91
+  to 1 dark, 2.74 and 2.91 to 1 light. In `home`, its dismiss button, 4.02 to 1 dark and 3.13 to 1
+  light.
+- **Contrast, the session panel**, in `session`: the answered ask it lists, 3.82 to 1 dark and 3.67
+  to 1 light, and its `Answered` tag, 4.13 to 1 dark and 3.48 to 1 light. In the light theme, the
+  message box's send button, 3.78 to 1.
+- **At 1440x900, in every view**: the sidebar is clipped, as on Home, and the quiet `garden` name in
+  the rail fails contrast, 3.01 to 1 dark and 2.31 to 1 light.
+
+With an outcome listed, Just landed is not clipped as it is on Home. A guest at 1000x700 finds
+nothing.
+
+Lines in `TODAY`: 116.
+
+### look-cards
+
+Agent cards with the mesh on: the `mesh` seed writes a `mesh.json` with one agent and no address,
+which the viewer marks invalid and never contacts. In this-mac and other-mac (the remote entry
+serves the owner's mesh routes), the case sees the Agent cards tab shown and presses it, sees a card
+and takes the `cards` picture, then presses the card and sees the agent's page before the `agent`
+picture. A guest's viewer has no mesh: the case sees `html[data-guest]`, counts no Agent cards tab
+by the selector the owner's views see, and measures Home as `home`.
+
+The set-up pages are not in the case. The Marketplace's `Add by address` button, and every set-up
+page, show only when the desktop app's mesh bridge (`window.agentInboxMesh`) answers that this Mac
+can set an agent up. A browser has no such bridge, so the button has no box to press. A person
+checks the set-up pages by hand.
+
+- **Owner's views, at 1440x900**: in `cards` and `agent`, the sidebar is clipped, as on Home, and
+  the quiet `garden` name in the rail fails contrast, 3.01 to 1 dark and 2.31 to 1 light. Nothing
+  at 1000x700.
+- **Guest**: in `home`, the empty outcomes card and its list are clipped, as on Home, at both
+  sizes; at 1440x900 the sidebar and the rail's `garden` too, as above.
+
+Lines in `TODAY`: 28.
+
 ## Which tests pin a surface
 
 A release that changes one surface of the app reads that surface's tests first. `surfaces.json`

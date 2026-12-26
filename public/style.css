@@ -46,8 +46,6 @@
   --radius-field: 20px;
   --radius-reply: 22px;
   --radius-pill: 999px;
-  --radius-card: 12px;
-  --radius-window: 16px;
   --lane-gap: 56px;
   /* Layout sizes that are not spacing steps: room kept at the foot of a page, beside a close button or a sheet. */
   --body-end: 48px;

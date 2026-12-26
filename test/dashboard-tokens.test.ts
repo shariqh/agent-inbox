@@ -58,8 +58,6 @@ const TOKENS: Record<string, string> = {
   '--radius-field': '20px',
   '--radius-reply': '22px',
   '--radius-pill': '999px',
-  '--radius-card': '12px',
-  '--radius-window': '16px',
   '--lane-gap': '56px',
 }
 

@@ -1,6 +1,7 @@
 // The corner scale as the stylesheet applies it: which corner each kind of surface takes.
+import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { allRules, blockBody, readRepo, rule, stripComments, topLevel } from './look-css.js'
+import { allRules, blockBody, readLookFile, readRepo, rule, stripComments, topLevel } from './look-css.js'
 
 const css = stripComments(readRepo('public/style.css'))
 const flat = topLevel(css)
@@ -13,6 +14,16 @@ const CONTROL = 'var(--radius-control)'
 const SMALL = 'var(--radius-small)'
 const HINT = 'var(--radius-hint)'
 const PILL = 'var(--radius-pill)'
+
+/** Each .css, .html and .js file of public/ and electron/, as `{ path: '<dir>/<name>', text }`. */
+function sheetsOf(): { path: string; text: string }[] {
+  const out: { path: string; text: string }[] = []
+  for (const dir of ['public', 'electron']) {
+    const names = readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((name) => /\.(css|html|js)$/.test(name))
+    for (const name of names) out.push({ path: `${dir}/${name}`, text: readRepo(`${dir}/${name}`) })
+  }
+  return out
+}
 
 /** Every corner of every rule whose selector is exactly `selector`, in source order. */
 function cornersOf(selector: string, sheet = css): string[] {
@@ -96,5 +107,14 @@ describe('rows and controls at 12, hint keys at 7 (K20, K21, S27)', () => {
   })
   it.each(['.lb-shortcuts kbd', '.floating-search-key', '[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.hub-strip-switch button'])('%s takes the hint corner', (selector) => {
     expect(cornersOf(selector)).toEqual([HINT])
+  })
+})
+
+describe('the two leaving corners are gone (K3, K21)', () => {
+  it('reads --radius-card and --radius-window nowhere, and both tokens are gone', () => {
+    for (const { path, text } of sheetsOf()) expect(text, path).not.toMatch(/--radius-(?:card|window)\b/)
+    expect(readLookFile().corners).not.toHaveProperty('card')
+    expect(readLookFile().corners).not.toHaveProperty('window')
+    expect(readLookFile().corners).not.toHaveProperty('leaving')
   })
 })

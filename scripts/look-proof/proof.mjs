@@ -2,9 +2,9 @@
 // scripts/look-proof/proof.mjs: the proof tool's command. `run` expands each case into its combinations
 // (view, theme, size) and runs each one in its own folder of the run folder (a fresh store, HOME, mesh folder
 // and runtime root), on a viewer port the run has not used yet while the range lasts (so a fresh browser origin
-// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the page with the theme set and motion calm,
-// then runs the case's steps with real input and writes <out>/report.json and
-// <out>/<combination id>-<picture name>.png. In the this-mac view the page is the viewer's own (Mac `laptop`);
+// with empty storage) and a fresh tab of one headless Chrome: it seeds through real MCP calls, opens the page
+// with the theme set and motion calm, then runs the case's steps with real input and writes <out>/report.json
+// and <out>/<combination id>-<picture name>.png. In the this-mac view the page is the viewer's own (Mac `laptop`);
 // in other-mac and guest it is studio's, served through its real remote entry behind a stand-in for Tailscale
 // Serve, with the owner's or the guest's pairing (views.mjs). Attach mode drives a page that is already open in a
 // development copy of the app instead, in the this-mac view only.

@@ -51,15 +51,16 @@ its glyphs adds to the scroll size and paints nothing past the edge, so it is no
 own. What counts as content is text (by the rects of its lines), an image, svg, canvas, video or
 form control (a button included, by its box), and an in-flow element that holds one of these (by
 its box). What does not count is a positioned descendant with no text of its own, such as the
-sidebar's resize handle; a pseudo-element, such as Plan flow's connector line and any words drawn by
-`::before` or `::after`; and a fixed descendant.
+sidebar's resize handle; an in-flow element with no text, image or control in it, such as a dot, a
+bar or a rule, even when it paints a colour or a border past the edge; a pseudo-element, such as
+Plan flow's connector line and any words drawn by `::before` or `::after`; and a fixed descendant.
 A descendant that cuts cuts what it holds at its own edge, so text it hides does not pass the outer
 box. A box that is itself a form control or an image is judged by size alone, because its content
 lies in the browser's own tree. Text the app hides for screen readers does not make an element hold
 text, and a `display: contents` wrapper, which has no box, is passed through. The report gives
-`spillX` and `spillY` for each finding: how far the farthest content passes the farther of the two
-padding edges of that axis (left or right for `spillX`, top or bottom for `spillY`), `null` when that
-axis was judged by size alone.
+`spillX` and `spillY` for each finding: how far content passes a padding edge of that axis
+(left or right for `spillX`, top or bottom for `spillY`), whichever content passes farther, `null`
+when that axis was judged by size alone.
 
 The overlap check reports two controls only when both can be hit across the place where their boxes
 cross. A control that a sticky or fixed bar is drawn over there is hidden, not overlapped, but only
@@ -500,10 +501,12 @@ what to look at and why the tool cannot.
     themes and both sizes: dimmed, but still there to find and press. Why not the tool: the dim is
     kept on purpose, so its low contrast is a judgement of the picture, not a finding, and
     `look-sheets` measures Settings without the dimmed page.
-14. **A handle or a drawn line that leaves its box**: the sidebar's resize handle at 1440x900
-    (6 px past its right edge) and Plan flow's connector lines, in both themes, and any word drawn by
-    `::before` or `::after` near a box's edge. Look that each sits where it should and covers nothing
-    a person reads or presses. Why not the tool: a positioned element with no text and a
+14. **A handle, a drawn line, a dot, a bar or a rule that leaves its box**: the sidebar's resize
+    handle at 1440x900 (6 px past its right edge) and Plan flow's connector lines, in both themes,
+    any word drawn by `::before` or `::after` near a box's edge, and the dots, bars and rules that
+    hold no text (status dots, swatches, a divider, a fill whose track does not cut it). Look that
+    each sits where it should and covers nothing a person reads or presses. Why not the tool: a
+    positioned element with no text, an in-flow element with no text, image or control in it, and a
     pseudo-element are decoration to the clip check, so it no longer reports them.
 15. **What sits under a sticky bar or a fixed panel when the page scrolls**: scroll Plans with the
     archived plans open at both sizes, and look at the rows passing under the top bar at 1440x900 and

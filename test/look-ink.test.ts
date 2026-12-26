@@ -27,8 +27,9 @@ describe('amber out (S11)', () => {
     ['.sessions-indicator[data-tone="aging"] .si-dot', 'background: var(--app-text-soft);'],
     ['.si-older', 'color: var(--app-muted);'],
     ['.ma-tone-amber', '--ma-tone: var(--app-muted);'],
-    ['.chats-error', 'color: var(--app-muted);'],
-    ['.find-row-problem', 'color: var(--app-text-soft);'],
+    ['.ms-message', 'color: var(--app-text);'],
+    ['.chats-error', 'color: var(--app-text);'],
+    ['.find-row-problem', 'color: var(--app-text);'],
     ['.chip-warm', 'background: var(--app-raise); color: var(--app-text);'],
     ['.row-recovery', 'border-left: 2px solid var(--app-edge);'],
   ])('%s takes %s', (selector, declaration) => {

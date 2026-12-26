@@ -37,9 +37,9 @@ This file lists every rule line that read amber (`--app-warning`, `--app-plan`),
 | 2204 | `.launch-line.note .tx-k` | the label of a note line in a launch | amber | var(--app-muted) |
 | 2398 | `.ma-tone-amber` | the tone of a card that cannot be used | amber | var(--app-muted) |
 | 2424 | `.ma-card.ma-tone-amber .ma-state, .map-head.ma-tone-amber .map-status, .ma-fix` | the state and fix words of a card that cannot be used | amber | var(--app-muted) |
-| 2490 | `.ms-message` | a message in a mesh setup step | amber | var(--app-muted) |
+| 2490 | `.ms-message` | a message in a mesh setup step | amber | var(--app-text) |
 | 2524 | `.mar-amber` | a mesh answer in the unusable tone | amber | var(--app-muted) |
-| 2534 | `.chats-error` | an error in the chats list | amber | var(--app-muted) |
+| 2534 | `.chats-error` | an error in the chats list | amber | var(--app-text) |
 | 2546 | `.chip.chats-live` | a live chat | teal | var(--app-raise) with var(--app-text) |
 | 2561 | `.chats-here` | the "here" word of a chat | teal | var(--app-muted) |
 | 2608 | `:is(.sc, .qt-row).tone-working` | a working session card | green | var(--app-text) |
@@ -47,5 +47,5 @@ This file lists every rule line that read amber (`--app-warning`, `--app-plan`),
 | 2611 | `:is(.sc, .qt-row).tone-starting, :is(.sc, .qt-row).tone-stopping` | a session card starting or stopping | teal | var(--app-text) |
 | 2668 | `.sc-bar [data-seg="partial"]` | the partial segment of a session bar | amber | deleted: overridden by the plan segment rule for progress, which reads --app-text |
 | 2671 | `.sc-spark path` | the sparkline of a session card | teal | var(--app-text-soft) |
-| 4079 | `.find-row-problem` | a problem under a find row | amber | var(--app-text-soft) |
+| 4079 | `.find-row-problem` | a note in Find that failed to save | amber | var(--app-text) |
 | 4099 | `.find-live` | a live result in Find | teal | var(--app-raise) with var(--app-text) |

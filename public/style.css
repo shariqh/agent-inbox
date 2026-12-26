@@ -2497,7 +2497,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
 .ms-radio { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .ms-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .ms-file-name { min-width: 0; overflow-wrap: anywhere; }
-.ms-message { margin: 0; color: var(--app-muted); overflow-wrap: anywhere; }
+.ms-message { margin: 0; color: var(--app-text); overflow-wrap: anywhere; }
 .ms-review { padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--radius-card); background: var(--app-surface); box-shadow: var(--app-card-ring); }
 .ms-review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: 600; }
 .ms-steps { margin: 0 0 var(--sp-2); padding-left: var(--sp-4); overflow-wrap: anywhere; }
@@ -2541,7 +2541,7 @@ body.settings-open .sidebar-shell > :not(#gear) { opacity: .32; }
    chat text wraps anywhere so a long folder never scrolls the page sideways */
 .chats-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .chats-note { margin: 0; color: var(--app-muted); font-size: var(--fs-meta); }
-.chats-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; color: var(--app-muted); font-size: var(--fs-meta); }
+.chats-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; color: var(--app-text); font-size: var(--fs-meta); }
 .chats-state { margin: 0; }
 /* each of these sets a display, which would otherwise beat the UA's [hidden] rule */
 .chats-note[hidden], .chats-error[hidden], .chats-state[hidden], .chats-actions[hidden], .chats-facts [hidden] { display: none; }
@@ -4088,7 +4088,7 @@ body.hub-reconnecting #status { display: none; }
 .find-list[data-updating="true"] .find-row-main[aria-disabled="true"] { opacity: .55; cursor: default; }
 .find-list[data-updating="true"] .find-row-body { opacity: .55; }
 /* a Note that was not saved says so in the row it was written in */
-.find-row-problem { margin: var(--sp-2) 0 0; color: var(--app-text-soft); font-size: var(--fs-meta); }
+.find-row-problem { margin: var(--sp-2) 0 0; color: var(--app-text); font-size: var(--fs-meta); }
 .find-row:has(> .find-row-body) { background: var(--app-surface); }
 /* the row the keyboard steers takes the queue's selected-row material; an open row keeps its card fill, so the insets in it keep their shape */
 .find-row[data-active="true"]:not(:has(> .find-row-body)) { background: var(--app-row-selected); box-shadow: var(--app-row-selected-shadow); }

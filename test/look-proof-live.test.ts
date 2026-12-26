@@ -66,7 +66,7 @@ const SIDEBAR_CLIPPED = `home: clip ${SIDEBAR}`
 // the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
 // count, 3.54 to 1 dark and 4.41 to 1 light
 const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
-const TAB_NAME = `contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name`
+const TAB_NAME = 'contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
 const TABS: Record<'dark' | 'light', string[]> = { dark: [`contrast 3.54 at ${TAB_COUNT}`, TAB_NAME], light: [`contrast 4.41 at ${TAB_COUNT}`] }
 // the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, and, in the dark theme,
 // the count of a project with an escalated ask (4 to 1)

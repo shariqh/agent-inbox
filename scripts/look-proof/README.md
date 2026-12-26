@@ -284,10 +284,11 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `{ "pink": [selectors], "green": [...], "red": [...], "project": [...] }`. A colour is allowed on
   an element that a selector matches, or that lies inside one.
 
-Every check that reads text or colour (`contrast`, `marks`, `colours`) also reads each element's
-`::before` and `::after` (a hidden or fully transparent one is skipped, as is the `.nrow-asked::after`
-tooltip until it shows), and a `marks`, `allow`, `contrast` exception or `colours` exception selector
-may end in either, which then takes in only that pseudo-element of the elements it matches.
+`contrast` and `colours` also read every element's `::before` and `::after` (a hidden or fully
+transparent one is skipped, as is the `.nrow-asked::after` tooltip until it shows). `marks` reads a
+pseudo-element only when its selector ends in `::before` or `::after`, and then reads that
+pseudo-element of each element the rest of the selector matches. An `allow`, `contrast` exception or
+`colours` exception selector may end in either too, and then takes in only that pseudo-element.
 
 ## Attaching to a development copy of the app (not yet tried)
 

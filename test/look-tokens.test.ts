@@ -142,17 +142,11 @@ const MATERIAL_VALUES: Record<string, { light: string; dark: string; vars: strin
 
 /** Every name on its way out (`tokens.<key>`, later `<section>.<key>`), with the branch that deletes it. */
 const LEAVING: Record<string, string> = {
-  'tokens.elevated': 'look/1-cards',
-  'tokens.soft': 'look/1-cards',
-  'tokens.codeBorder': 'look/1-cards',
   'tokens.borderStrong': 'look/1-plan-marks',
   'tokens.outcome': 'look/1-green',
   'tokens.cellOutline': 'look/1-buttons',
   'tokens.amber': 'look/1-amber',
   'tokens.agent': 'look/1-amber',
-  'tokens.shadow': 'look/1-floats',
-  'tokens.shadowPopover': 'look/1-floats',
-  'tokens.shadowOverlay': 'look/1-floats',
   'corners.card': 'look/1-corners',
   'corners.window': 'look/1-corners',
   'type.tag': 'look/1-sizes',
@@ -161,24 +155,15 @@ const LEAVING: Record<string, string> = {
 
 /** Each leaving token's light and dark value and the --app-* names it drives, as they stand on this branch. */
 const LEAVING_VALUES: Record<string, { light: string; dark: string; vars: string[] }> = {
-  elevated: { light: '#F2F2F2', dark: '#2A2A2A', vars: ['app-elevated'] },
-  soft: { light: '#F2F2F2', dark: '#2A2A2A', vars: ['app-soft'] },
-  codeBorder: { light: '#858585', dark: '#77777A', vars: ['app-code-border'] },
   borderStrong: { light: '#858585', dark: '#77777A', vars: ['app-border-strong'] },
   outcome: { light: '#4D9351', dark: '#7BC27E', vars: ['app-outcome'] },
   cellOutline: { light: '#A5A5A5', dark: '#888888', vars: ['app-outline'] },
   amber: { light: '#8A5300', dark: '#F0B44C', vars: ['app-warning', 'app-plan'] },
   agent: { light: '#07766A', dark: '#38D6C0', vars: ['app-agent'] },
-  shadow: { light: '0 1px 2px rgba(0,0,0,.12)', dark: '0 1px 2px rgba(0,0,0,.36)', vars: ['app-shadow'] },
-  shadowPopover: { light: '0 12px 30px rgba(0,0,0,.14)', dark: '0 12px 30px rgba(0,0,0,.40)', vars: ['app-shadow-popover'] },
-  shadowOverlay: { light: '0 24px 70px rgba(0,0,0,.30)', dark: '0 24px 70px rgba(0,0,0,.56)', vars: ['app-shadow-overlay'] },
 }
 
 /** The leaving names the light block writes as an alias of the role that replaces them; the dark block omits them. */
 const ALIASES: Record<string, string> = {
-  '--app-elevated': 'var(--app-inset)',
-  '--app-soft': 'var(--app-inset)',
-  '--app-code-border': 'var(--app-edge)',
   '--app-border-strong': 'var(--app-edge)',
   '--app-outcome': 'var(--app-success)',
 }
@@ -313,12 +298,6 @@ describe('design/look-tokens.json matches public/style.css', () => {
       expect(blocks.light[name], name).toBe(value)
       expect(blocks.dark[name], `${name} in the dark block`).toBeUndefined()
     }
-  })
-
-  it('rewrites the three leaving shadows as rgba at today’s strengths', () => {
-    expect(look.tokens.shadow).toMatchObject({ light: '0 1px 2px rgba(0,0,0,.12)', dark: '0 1px 2px rgba(0,0,0,.36)' })
-    expect(look.tokens.shadowPopover).toMatchObject({ light: '0 12px 30px rgba(0,0,0,.14)', dark: '0 12px 30px rgba(0,0,0,.40)' })
-    expect(look.tokens.shadowOverlay).toMatchObject({ light: '0 24px 70px rgba(0,0,0,.30)', dark: '0 24px 70px rgba(0,0,0,.56)' })
   })
 
   it('every --app-* variable the stylesheet reads is declared in a token block', () => {

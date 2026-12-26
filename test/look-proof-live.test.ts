@@ -60,15 +60,11 @@ const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [nam
 const inStates = (states: readonly string[], ...findings: string[]): string[] => states.flatMap((state) => findings.map((f) => `${state}: ${f}`))
 
 // what every page around the cases shares, without its state
-// the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
-// count, 3.54 to 1 dark and 4.41 to 1 light
-const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
-const TAB_NAME = 'contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
-const TABS: Record<'dark' | 'light', string[]> = { dark: [`contrast 3.54 at ${TAB_COUNT}`, TAB_NAME], light: [`contrast 4.41 at ${TAB_COUNT}`] }
-// the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, and, in the dark theme,
-// the count of a project with an escalated ask (4 to 1)
+// the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, on the page ground the
+// sidebar stands on (3.1 to 1 dark, 2.26 to 1 light), and, in the dark theme, the count of a project with an
+// escalated ask (4 to 1). Since the sidebar stands on the page ground, no case finds the tab strip at 1000x700
 const RAIL_NAME = 'nav#rail > div.rail-row > button.rail-tab.quiet > span.rail-name'
-const RAIL_QUIET: Record<'dark' | 'light', string> = { dark: `contrast 2.86 at ${RAIL_NAME}`, light: `contrast 2.28 at ${RAIL_NAME}` }
+const RAIL_QUIET_ON_PAGE: Record<'dark' | 'light', string> = { dark: `contrast 3.1 at ${RAIL_NAME}`, light: `contrast 2.26 at ${RAIL_NAME}` }
 const RAIL_ESCALATED = 'contrast 4 at nav#rail > div.rail-row > button.rail-tab > span.rail-badge.escalated'
 // the outcomes card on the dashboard and its list, clipped at home
 const OUTCOMES = 'section#dashboard.panel > div.dashboard > div.dashboard-grid > section.dashboard-card.dashboard-outcomes'
@@ -83,7 +79,6 @@ const LIVE = 'contrast 3.74 at div.nrow-card-head > div > div.nrow-card-session 
 const HOME_HELD = heldOf(LOADED['home-today']!.steps)
 const BOARD_ID = 'div.lb-row-card > details.card-context > div.meta > span.board-id'
 const REPLY = 'div.nrow-card-compose > div.row-answer > div.reply-row > textarea.reply-input'
-const GLYPH = 'div.nrow.nrow-row > div.nrow-l1 > div.nrow-primary > button.nrow-glyph'
 const PLAN_META = 'div.nrow-card-scroll > div.lb-row-card > details.card-context > div.meta'
 const DECLINE = 'div.row-answer > details.disposition-menu > div.disposition-actions > button.disposition-btn.decline'
 // the fence and tomatoes rows move up when the soil card opens, and stay there through the polls
@@ -101,19 +96,18 @@ const CARD_LIGHT = [
 // by theme and size; each view starts from these
 const HOME: Record<string, string[]> = {
   'dark-1440x900': [
-    ...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, `home: ${RAIL_ESCALATED}`, `home: contrast 4.38 at ${GLYPH}`,
-    ...CARD_DARK, ...CARD_CLIPPED, ...MOVED,
+    ...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, `home: ${RAIL_ESCALATED}`, ...CARD_DARK, ...CARD_CLIPPED, ...MOVED,
   ],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, ...inStates(['home'], ...TABS.dark), `home: contrast 4.38 at ${GLYPH}`, ...CARD_DARK, ...CARD_CLIPPED, ...MOVED],
+  'dark-1000x700': [...OUTCOMES_CLIPPED, ...CARD_DARK, ...CARD_CLIPPED, ...MOVED],
   'light-1440x900': [...OUTCOMES_CLIPPED, ...HOME_CARD_CLIPPED, `home: ${LIVE}`, ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
-  'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`, ...inStates(['home'], ...TABS.light), ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
+  'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`, ...CARD_LIGHT, ...CARD_CLIPPED, ...MOVED],
 }
 // the owner's views, on either Mac, add the quiet kitchen project's rail name, which a guest, given garden only, does
 // not have
 const OWNER_HOME: Record<string, string[]> = {
   ...HOME,
-  'dark-1440x900': [...HOME['dark-1440x900']!, `home: ${RAIL_QUIET.dark}`],
-  'light-1440x900': [...HOME['light-1440x900']!, `home: ${RAIL_QUIET.light}`],
+  'dark-1440x900': [...HOME['dark-1440x900']!, `home: ${RAIL_QUIET_ON_PAGE.dark}`],
+  'light-1440x900': [...HOME['light-1440x900']!, `home: ${RAIL_QUIET_ON_PAGE.light}`],
 }
 
 /** One case's lists in every view it runs: `byLook` gives a view's lists by `<theme>-<size>`. */
@@ -138,21 +132,21 @@ const FLOW_RESULT = 'div.mission-graph > div.mission-paths > div.mission-path > 
 const ROW_NOTE = (row: string) => `details.board > table.board-table.matrix > tr.${row} > td.row-note.has-who`
 const PLANS_EVERY = inStates(PLAN_OPEN, `clip ${PANEL_REPLY}`)
 const PLANS_DARK = [
-  ...inStates(PLAN_ALL, `contrast 2.14 at ${ROW_EXPAND}`, `contrast 3.33 at ${ROW_EXPAND}`),
-  ...inStates(PLAN_OPEN_ALL, `contrast 3.33 at ${ROW_EXPAND_OPEN}`), ...inStates(['archived'], `contrast 4.01 at ${ARCHIVED_SUMMARY} > span.plan-count`),
-  ...inStates(['flow'], `contrast 1.92 at ${FLOW_RESULT}`),
+  ...inStates(PLAN_ALL, `contrast 2.24 at ${ROW_EXPAND}`, `contrast 3.51 at ${ROW_EXPAND}`),
+  ...inStates(PLAN_OPEN_ALL, `contrast 3.51 at ${ROW_EXPAND_OPEN}`), ...inStates(['archived'], `contrast 4.01 at ${ARCHIVED_SUMMARY} > span.plan-count`),
+  ...inStates(['flow'], `contrast 2.03 at ${FLOW_RESULT}`),
 ]
 const PLANS_LIGHT = [
-  ...inStates(PLAN_ALL, `contrast 2.21 at ${ROW_EXPAND}`, `contrast 2.45 at ${ROW_EXPAND}`),
-  ...inStates(PLAN_OPEN_ALL, `contrast 2.45 at ${ROW_EXPAND_OPEN}`),
+  ...inStates(PLAN_ALL, `contrast 2.26 at ${ROW_EXPAND}`, `contrast 2.5 at ${ROW_EXPAND}`),
+  ...inStates(PLAN_OPEN_ALL, `contrast 2.5 at ${ROW_EXPAND_OPEN}`),
   ...inStates(['archived'], `contrast 2.88 at ${ARCHIVED_SUMMARY} > span.plan-count`, `contrast 2.26 at ${ARCHIVED_SUMMARY} > span.complete-badge`),
-  ...inStates(['flow'], `contrast 1.71 at ${FLOW_RESULT}`),
+  ...inStates(['flow'], `contrast 1.76 at ${FLOW_RESULT}`),
 ]
 const PLANS: Record<string, string[]> = {
   'dark-1440x900': [...PLANS_EVERY, ...PLANS_DARK, ...inStates(PLAN_ALL, RAIL_ESCALATED)],
-  'dark-1000x700': [...PLANS_EVERY, ...PLANS_DARK, ...inStates(PLAN_ALL, ...TABS.dark)],
+  'dark-1000x700': [...PLANS_EVERY, ...PLANS_DARK],
   'light-1440x900': [...PLANS_EVERY, ...PLANS_LIGHT],
-  'light-1000x700': [...PLANS_EVERY, ...PLANS_LIGHT, ...inStates(PLAN_ALL, ...TABS.light)],
+  'light-1000x700': [...PLANS_EVERY, ...PLANS_LIGHT],
 }
 // a guest's step notes, which name whose step it is, are clipped at 1000x700
 const GUEST_NOTES = [
@@ -166,13 +160,13 @@ const GUEST_PLANS: Record<string, string[]> = {
 }
 
 // look-find: the three searches (answer, plan, done) find the same, in every view; the quiet project in the rail at
-// 1440x900 is garden
+// 1440x900 is garden, and at 1000x700 nothing fails
 const FIND_STATES = ['answer', 'plan', 'done']
 const FIND: Record<string, string[]> = {
-  'dark-1440x900': inStates(FIND_STATES, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(FIND_STATES, ...TABS.dark),
-  'light-1440x900': inStates(FIND_STATES, RAIL_QUIET.light),
-  'light-1000x700': inStates(FIND_STATES, ...TABS.light),
+  'dark-1440x900': inStates(FIND_STATES, RAIL_QUIET_ON_PAGE.dark),
+  'dark-1000x700': [],
+  'light-1440x900': inStates(FIND_STATES, RAIL_QUIET_ON_PAGE.light),
+  'light-1000x700': [],
 }
 // look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
 // open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at
@@ -192,22 +186,22 @@ const AGENTS_GREEN = [
 ]
 // each answered ask's muted chip and its time, in both states; its dismiss button at home; the session panel's answered ask
 const AGENTS_ASKS_DARK = [
-  ...inStates(AGENT_STATES, `contrast 2.89 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.63 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 3.56 at ${ASK_META} > time.nrow-asked`, `contrast 4.16 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 3.78 at ${ASK_META} > button.nrow-dismiss`),
-  ...inStates(['session'], `contrast 4.33 at ${FOCUS_ANSWERED} > span`, `contrast 3.74 at ${FOCUS_ANSWERED} > span.sp-answered-tag`),
+  ...inStates(AGENT_STATES, `contrast 3.21 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.85 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 3.87 at ${ASK_META} > time.nrow-asked`, `contrast 4.18 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 4.19 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 4.33 at ${FOCUS_ANSWERED} > span`, `contrast 3.61 at ${FOCUS_ANSWERED} > span.sp-answered-tag`),
 ]
 const AGENTS_ASKS_LIGHT = [
-  ...inStates(AGENT_STATES, `contrast 2.66 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
-    `contrast 2.78 at ${ASK_META} > time.nrow-asked`, `contrast 2.91 at ${ASK_META} > time.nrow-asked`),
-  ...inStates(['home'], `contrast 3.24 at ${ASK_META} > button.nrow-dismiss`),
-  ...inStates(['session'], `contrast 3.67 at ${FOCUS_ANSWERED} > span`, `contrast 3.4 at ${FOCUS_ANSWERED} > span.sp-answered-tag`,
+  ...inStates(AGENT_STATES, `contrast 2.78 at ${ASK_META} > span.chip.chip-muted`, `contrast 3.01 at ${ASK_META} > span.chip.chip-muted`,
+    `contrast 2.83 at ${ASK_META} > time.nrow-asked`, `contrast 2.91 at ${ASK_META} > time.nrow-asked`),
+  ...inStates(['home'], `contrast 3.65 at ${ASK_META} > button.nrow-dismiss`),
+  ...inStates(['session'], `contrast 3.67 at ${FOCUS_ANSWERED} > span`, `contrast 3.25 at ${FOCUS_ANSWERED} > span.sp-answered-tag`,
     `contrast 3.74 at ${MSG_SEND}`),
 ]
 const GUEST_AGENTS: Record<string, string[]> = {
-  'dark-1440x900': inStates(AGENT_STATES, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(AGENT_STATES, TAB_NAME),
-  'light-1440x900': [...inStates(AGENT_STATES, RAIL_QUIET.light), ...AGENTS_GREEN],
+  'dark-1440x900': inStates(AGENT_STATES, RAIL_QUIET_ON_PAGE.dark),
+  'dark-1000x700': [],
+  'light-1440x900': [...inStates(AGENT_STATES, RAIL_QUIET_ON_PAGE.light), ...AGENTS_GREEN],
   'light-1000x700': AGENTS_GREEN,
 }
 // the owner's views add the answered asks
@@ -219,24 +213,22 @@ const AGENTS: Record<string, string[]> = {
 }
 
 // Home with nothing open, measured over the whole page (home): the outcomes card and its list are clipped, at
-// 1440x900 the quiet project names in the rail fail contrast in one line, the ribbon's outcome key fails in the light
-// theme, and a tab's name in the dark theme at 1000x700. look-calm finds this in every view, and so
-// does a guest's look-cards
+// 1440x900 the quiet project names in the rail fail contrast in one line, and the ribbon's outcome key fails in the
+// light theme. look-calm finds this in every view, and so does a guest's look-cards
 const QUIET_HOME: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET.dark}`],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET.light}`, `home: ${RIBBON_KEY}`],
+  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET_ON_PAGE.dark}`],
+  'dark-1000x700': OUTCOMES_CLIPPED,
+  'light-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET_ON_PAGE.light}`, `home: ${RIBBON_KEY}`],
   'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`],
 }
 
 // look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which fail only the
-// rail at 1440x900 and a tab's name in the dark theme at 1000x700; a guest has no cards tab and
-// measures Home (QUIET_HOME)
+// rail at 1440x900; a guest has no cards tab and measures Home (QUIET_HOME)
 const CARDS_STATES = ['cards', 'agent']
 const CARDS: Record<string, string[]> = {
-  'dark-1440x900': inStates(CARDS_STATES, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(CARDS_STATES, TAB_NAME),
-  'light-1440x900': inStates(CARDS_STATES, RAIL_QUIET.light),
+  'dark-1440x900': inStates(CARDS_STATES, RAIL_QUIET_ON_PAGE.dark),
+  'dark-1000x700': [],
+  'light-1440x900': inStates(CARDS_STATES, RAIL_QUIET_ON_PAGE.light),
   'light-1000x700': [],
 }
 
@@ -256,7 +248,9 @@ const SHEETS: Record<string, string[]> = {
 // the project menu's popover at 1000x700, measured alone. Handoffs and the popover find nothing, and a guest's deck
 // finds what the owner's does. A guest has no archived project and measures Home (home), where the ask in front's
 // card is open by itself at 1440x900, as the board row's card is in home-today, and the queue's filter buttons,
-// left open since the Review queue, fail contrast in the light theme at both sizes
+// left open since the Review queue, fail contrast in the light theme at both sizes. With the sidebar on the page
+// ground and the ask in front on the selected-row tile, the fold's closed row and that ask's star fail with new
+// ratios, and in the dark theme the fold's note and its Reopen glyph pass
 const DECK_PREV = 'div#lightbox > div.lb-panel > div.lb-nav > button.lb-prev'
 const DECK_REPLY = 'div.card.card-question > div.options > div.reply-row > textarea.reply-input'
 const ASK_REPLY = 'div.nrow-card-compose > div.options > div.reply-row > textarea.reply-input'
@@ -274,39 +268,37 @@ const DIALOGS: Record<string, string[]> = {
   'dark-1440x900': [
     ...REVIEW.dark,
     ...HOME_WIDE('archived'),
-    `archived: contrast 2.87 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
-    `archived: contrast 3.48 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
-    `archived: contrast 4.19 at ${CLOSED_MUTED}`,
-    `archived: contrast 4.35 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+    `archived: contrast 3.39 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
+    `archived: contrast 4 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
   ],
   'dark-1000x700': REVIEW.dark,
   'light-1440x900': [
     ...REVIEW.light,
     ...HOME_WIDE('archived'),
-    `archived: contrast 2.55 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
-    `archived: contrast 2.78 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    `archived: contrast 2.75 at ${CLOSED_ROW} > button.rail-tab > span.rail-name`,
+    `archived: contrast 2.91 at ${CLOSED_ROW} > button.rail-tab > span.rail-badge`,
     `archived: contrast 3.21 at ${FILTERS}`,
-    `archived: contrast 3.23 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
-    `archived: contrast 3.43 at ${CLOSED_MUTED}`,
-    `archived: contrast 3.55 at ${STAR}`,
+    `archived: contrast 3.21 at ${CLOSED_ROW} > button.rail-reopen > span.rail-action-glyph`,
+    `archived: contrast 3.38 at ${CLOSED_MUTED}`,
+    `archived: contrast 4.08 at ${STAR}`,
     `archived: ${LIVE}`,
   ],
   'light-1000x700': REVIEW.light,
 }
 const GUEST_DIALOGS: Record<string, string[]> = {
   'dark-1440x900': [...REVIEW.dark, ...HOME_WIDE('home')],
-  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${LIVE}`],
-  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 3.55 at ${STAR}`, `home: ${RIBBON_KEY}`],
+  'dark-1000x700': [...REVIEW.dark, ...OUTCOMES_CLIPPED],
+  'light-1440x900': [...REVIEW.light, ...HOME_WIDE('home'), `home: contrast 3.21 at ${FILTERS}`, `home: contrast 4.08 at ${STAR}`, `home: ${LIVE}`],
+  'light-1000x700': [...REVIEW.light, ...OUTCOMES_CLIPPED, `home: contrast 3.21 at ${FILTERS}`, `home: contrast 4.08 at ${STAR}`, `home: ${RIBBON_KEY}`],
 }
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
 // (QUIET_HOME): the quiet project names in the rail are garden and kitchen for the owner, garden for a guest.
-// look-empty: Home on an empty store (home), the same in every view: the outcomes card, and a tab's name in the dark
-// theme at 1000x700; with no project the rail holds no name, and with no outcome no ribbon key
+// look-empty: Home on an empty store (home), the same in every view: the outcomes card; with no project the rail
+// holds no name, and with no outcome no ribbon key
 const EMPTY: Record<string, string[]> = {
   'dark-1440x900': OUTCOMES_CLIPPED,
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
+  'dark-1000x700': OUTCOMES_CLIPPED,
   'light-1440x900': OUTCOMES_CLIPPED,
   'light-1000x700': OUTCOMES_CLIPPED,
 }

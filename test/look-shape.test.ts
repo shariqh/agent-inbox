@@ -126,8 +126,6 @@ describe('accent', () => {
   // paint text in it are these (all 13px and up, or an icon), so a new small pink label fails here.
   const ALLOWED_ACCENT_TEXT = [
     '.runtimes-actions .runtimes-remove-btn',
-    '.tab[aria-selected="true"]',
-    '.gear.active',
     '.settings-tab[aria-selected="true"]',
     '.settings-segment input:checked + span',
     '.settings-link, .connect-settings button.connect-link, .runtimes-actions .runtimes-remove-btn',

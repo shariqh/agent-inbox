@@ -500,6 +500,29 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(failures[0]!.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
   }, 60_000)
 
+  it("colours reads a glow, a gradient stop and a checkbox's accent as Chrome writes them", async () => {
+    const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
+<div id="glow" style="box-shadow:0 2px 8px rgba(208, 80, 127, .3);background-image:linear-gradient(#D0507F, #fff)">Glow</div>
+<input id="tick" type="checkbox" checked style="accent-color:#A63864">
+<button>Plan</button></body>`)
+    const samples = await page.evaluate(collectColours, 'body', [], [])
+    const at = (id: string, property: string) => samples.filter((s) => s.path.endsWith(id) && s.property === property)
+    const [glow] = at('div#glow', 'box-shadow')
+    expect(glow?.colour?.slice(0, 3)).toEqual([208, 80, 127])
+    expect(glow?.colour?.[3]).toBeCloseTo(0.3, 2)
+    expect(at('div#glow', 'background-image').map((s) => s.colour)).toEqual([[208, 80, 127, 1], [255, 255, 255, 1]])
+    expect(at('input#tick', 'accent-color').map((s) => s.colour)).toEqual([[166, 56, 100, 1]])
+    // the button and the page set no accent, so Chrome reports theirs as auto and nothing is read
+    expect(samples.filter((s) => s.property === 'accent-color')).toHaveLength(1)
+    const fixture = JSON.parse(readFileSync(join(REPO, 'test', 'fixtures', 'look-proof-tokens.json'), 'utf8'))
+    const { failures, unmeasured } = offMeaning(samples, {}, paletteOf(fixture, 'light'))
+    expect(unmeasured).toEqual([])
+    expect(failures).toContainEqual({ path: 'div#glow', colour: 'pink', properties: ['background-image'] })
+    expect(failures.find((f) => f.path === 'div#glow' && f.properties.includes('box-shadow'))?.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+    // the old light accent is in no family
+    expect(failures).toContainEqual({ path: 'input#tick', colour: 'rgb(166, 56, 100)', properties: ['accent-color'] })
+  }, 60_000)
+
   it('reads a key cap drawn by ::after and a ring drawn by ::before', async () => {
     const page = await chromeWith(`<!doctype html><body style="margin:0;padding:10px;background:#fff">
 <style>#k::after{content:attr(data-shortcut);color:#777;background:#fff;margin-left:4px} .ring::before{content:"";display:inline-block;width:8px;height:8px;border:2px solid #A91610;border-radius:50%}</style>

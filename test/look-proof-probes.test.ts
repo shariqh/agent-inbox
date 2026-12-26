@@ -4,11 +4,14 @@
 // here as source text: a function that reached for an outer name would throw. jsdom has no layout and
 // no elementFromPoint, so the collect* functions are proven live by the tool's own run; here they are run
 // on stand-in boxes only for what they skip.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   aimHover, aimPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered, markPress,
-  pressResult,
+  offMeaning, paletteOf, pressResult,
 } from '../scripts/look-proof/measure.mjs'
+import type { ColourSample } from '../scripts/look-proof/measure.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Fn = (...args: any[]) => any
@@ -430,7 +433,7 @@ describe('a gradient on the way up', () => {
 
 describe('collectColours', () => {
   const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
-  type Sample = { path: string; property: string; colour: number[] | null; backgrounds: number[][]; allowedBy: string[]; excepted: boolean }
+  type Sample = ColourSample
   const read = (scope: string, allow: string[] = [], exceptions: unknown[] = []) => colours(window, scope, allow, exceptions) as Sample[]
   const propertiesAt = (samples: Sample[], end: string) => samples.filter((s) => s.path.endsWith(end)).map((s) => s.property)
 
@@ -465,6 +468,101 @@ describe('collectColours', () => {
     const samples = read('main')
     expect(propertiesAt(samples, 'div#wrap')).not.toContain('color')
     expect(propertiesAt(samples, 'p#t')).toContain('color')
+  })
+
+  // the style of an element that paints nothing, as Chrome computes it; a test lays its own values over it
+  const PLAIN: Record<string, string> = {
+    display: 'block',
+    visibility: 'visible',
+    opacity: '1',
+    color: 'rgb(0, 0, 0)',
+    webkitTextFillColor: '',
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    backgroundImage: 'none',
+    borderTopWidth: '0px',
+    borderTopStyle: 'none',
+    borderTopColor: 'rgb(0, 0, 0)',
+    borderRightWidth: '0px',
+    borderRightStyle: 'none',
+    borderRightColor: 'rgb(0, 0, 0)',
+    borderBottomWidth: '0px',
+    borderBottomStyle: 'none',
+    borderBottomColor: 'rgb(0, 0, 0)',
+    borderLeftWidth: '0px',
+    borderLeftStyle: 'none',
+    borderLeftColor: 'rgb(0, 0, 0)',
+    outlineWidth: '0px',
+    outlineStyle: 'none',
+    outlineColor: 'rgb(0, 0, 0)',
+    textShadow: 'none',
+    boxShadow: 'none',
+    fill: 'rgb(0, 0, 0)',
+    stroke: 'none',
+    accentColor: 'auto',
+  }
+  // each element with an id in `byId` gets PLAIN with its values over it; any other element jsdom's own style
+  const giveById = (byId: Record<string, Record<string, string>>) =>
+    giveStyles((el) => (el.id in byId ? ({ ...PLAIN, ...byId[el.id] } as unknown as CSSStyleDeclaration) : realStyle(el)))
+  const light = () => paletteOf(JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'look-proof-tokens.json'), 'utf8')), 'light')
+  const sampleOf = (samples: Sample[], end: string, property: string) => samples.find((s) => s.path.endsWith(end) && s.property === property)
+
+  it('collectColours reads a shadow, a gradient stop, an outline and an SVG fill', () => {
+    document.body.innerHTML =
+      '<main style="background: rgb(255, 255, 255)"><div id="glow">Glow</div><svg id="icon"><path id="leaf" d="M0 0h4v4z"></path></svg></main>'
+    giveById({
+      glow: {
+        backgroundColor: 'rgb(255, 255, 255)',
+        backgroundImage: 'linear-gradient(rgb(208, 80, 127), rgb(255, 255, 255))',
+        outlineWidth: '2px',
+        outlineStyle: 'solid',
+        outlineColor: 'rgb(208, 80, 127)',
+        textShadow: 'rgba(208, 80, 127, 0.5) 0px 1px 2px',
+        boxShadow: 'rgba(208, 80, 127, 0.3) 0px 2px 8px 0px',
+      },
+      leaf: { fill: 'rgb(208, 80, 127)' },
+    })
+    const samples = read('main')
+    const glow = (property: string) => sampleOf(samples, 'div#glow', property)
+    // the gradient gives one sample per stop, laid over the element's own background
+    expect(samples.filter((s) => s.path.endsWith('div#glow') && s.property === 'background-image').map((s) => s.colour))
+      .toEqual([[208, 80, 127, 1], [255, 255, 255, 1]])
+    expect(glow('outline-color')?.colour).toEqual([208, 80, 127, 1])
+    expect(glow('text-shadow')?.colour?.slice(0, 3)).toEqual([208, 80, 127])
+    expect(glow('text-shadow')?.colour?.[3]).toBeCloseTo(0.5, 2)
+    expect(glow('text-shadow')?.backgrounds[0]).toEqual([255, 255, 255, 1])
+    // a box shadow lies under the element, so over its parent's background
+    expect(glow('box-shadow')?.colour?.slice(0, 3)).toEqual([208, 80, 127])
+    expect(glow('box-shadow')?.colour?.[3]).toBeCloseTo(0.3, 2)
+    expect(glow('box-shadow')?.backgrounds[0]).toEqual([255, 255, 255, 1])
+    // an SVG shape's fill is laid over the nearest HTML ancestor's background
+    expect(sampleOf(samples, 'path#leaf', 'fill')).toMatchObject({ colour: [208, 80, 127, 1], backgrounds: [[255, 255, 255, 1]] })
+
+    // with nothing allowed, each of them fails: the opaque pink as the family, a faded one as the colour it shows
+    const { failures, unmeasured } = offMeaning(samples, {}, light())
+    expect(unmeasured).toEqual([])
+    const at = (end: string) => failures.filter((f) => f.path.endsWith(end))
+    expect(at('div#glow')).toContainEqual({ path: 'main > div#glow', colour: 'pink', properties: ['background-image', 'outline-color'] })
+    expect(at('div#glow').find((f) => f.properties.includes('text-shadow'))?.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+    expect(at('div#glow').find((f) => f.properties.includes('box-shadow'))?.colour).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+    expect(at('path#leaf')).toEqual([{ path: 'main > svg#icon > path#leaf', colour: 'pink', properties: ['fill'] }])
+  })
+
+  it('collectColours reads the accent of a checkbox, a radio, a range and a progress bar, checked or not', () => {
+    document.body.innerHTML = '<main style="background: rgb(255, 255, 255)"><input id="on" type="checkbox" checked>'
+      + '<input id="off" type="checkbox"><input id="pick" type="radio"><input id="vol" type="range"><progress id="load"></progress>'
+      + '<input id="name" type="text"><input id="plain" type="checkbox"></main>'
+    const OLD_ACCENT = { accentColor: 'rgb(166, 56, 100)' }
+    // a text field does not draw its accent, and `auto` is the browser's own
+    giveById({ on: OLD_ACCENT, off: OLD_ACCENT, pick: OLD_ACCENT, vol: OLD_ACCENT, load: OLD_ACCENT, name: OLD_ACCENT, plain: {} })
+    const samples = read('main')
+    const accents = samples.filter((s) => s.property === 'accent-color')
+    expect(accents.map((s) => s.path)).toEqual(['main > input#on', 'main > input#off', 'main > input#pick', 'main > input#vol', 'main > progress#load'])
+    for (const s of accents) expect(s).toMatchObject({ colour: [166, 56, 100, 1], backgrounds: [[255, 255, 255, 1]] })
+    // the old light accent is in no family, so even an allowed pink does not pass it
+    const allowed = read('main', ['main'])
+    const { failures } = offMeaning(allowed, { pink: ['main'] }, light())
+    expect(failures.map((f) => [f.path, f.colour, f.properties])).toContainEqual(['main > input#on', 'rgb(166, 56, 100)', ['accent-color']])
+    expect(failures).toHaveLength(5)
   })
 
   it('collectColours marks a sample inside an exception as excepted', () => {

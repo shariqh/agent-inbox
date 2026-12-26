@@ -872,6 +872,8 @@ export function collectMarks(win, selectors) {
  * and its ancestors folded into its alpha, and carries the backgrounds it is laid over, nearest first: the
  * background colours upward until one is opaque, from the parent for a fill or a box shadow (which lie under the
  * element), from the element itself for what is drawn on it, from the nearest HTML ancestor for an SVG shape.
+ * A checkbox, radio, range or progress bar whose `accent-color` is not `auto` gives that colour too, checked or
+ * not, over its own background chain: the browser tints the control with it, which no other property shows.
  * Background images are not part of that chain. `allowedBy` is each selector of `allowSelectors` that matches the
  * element or an ancestor; `exceptions` mark samples `excepted` as in collectTexts.
  * Each element's `::before` and `::after` give the same samples from their own style (its words when its content
@@ -1000,7 +1002,10 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
   }
   const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && (n.nodeValue || '').trim() !== '')
   const drawn = (width, style) => parseFloat(width) > 0 && style !== 'none' && style !== 'hidden'
-  const SHAPES = /^(path|circle|rect|line|polyline|polygon|ellipse|text)$/i
+  const SHAPES = /^(path|circle|rect|line|polyline|polygon|ellipse|text|tspan|textPath)$/i
+  // the controls a browser tints with `accent-color`: the checkbox, radio, range and progress bar
+  const ACCENTED = /^(checkbox|radio|range)$/i
+  const accented = (el) => (el.tagName === 'INPUT' && ACCENTED.test(el.type)) || el.tagName === 'PROGRESS'
 
   const found = new Set()
   for (const root of doc.querySelectorAll(scope)) {
@@ -1050,6 +1055,8 @@ export function collectColours(win, scope, allowSelectors, exceptions) {
     }
     // an SVG shape's words are painted with its fill, read above
     paint(add, cs, chainOf(el.parentElement), chainOf(el), !svg && ownText(el))
+    // checked or not: an unchecked box shows its accent as soon as it is ticked
+    if (accented(el) && cs.accentColor && cs.accentColor !== 'auto') add('accent-color', cs.accentColor, chainOf(el))
     for (const which of ['::before', '::after']) {
       const pseudo = pseudoOf(el, which)
       if (!pseudo) continue

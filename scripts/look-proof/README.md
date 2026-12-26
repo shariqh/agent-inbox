@@ -240,8 +240,9 @@ anything. [`cases/home-today.json`](cases/home-today.json) is the example:
   `measure` (`overlap`, `clip`, `contrast`, `colours`, `cvd` within a scope), `still` (boxes that must not move
   during the inner steps and the polls after them), `see`, `gone`, `count`, and `seed` again.
   `colours` reads every colour painted in the scope (backgrounds and gradient stops, borders,
-  outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes),
-  as it shows over what lies under it. Every colour that is not neutral (its largest and smallest
+  outlines, the colour of each element's own words, text and box shadows, SVG fills and strokes,
+  and the `accent-color` of a checkbox, radio, range or progress bar whose accent is not `auto`,
+  checked or not), as it shows over what lies under it. Every colour that is not neutral (its largest and smallest
   channel within 3) must equal a token of one of the design's families (`pink`, `green`, `red`,
   `project`, read from `design/look-tokens.json` for the theme), on an element inside a selector
   the case's `allow` gives that family; anything else fails as `colour <family or rgb(r, g, b)> at

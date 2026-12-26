@@ -294,11 +294,16 @@ Find with an answered ask, a done note and a plan in garden, searched three time
 three views. Find's page title is text for screen readers only (`h1#pageTitle.visually-hidden`),
 which paints nothing and is not measured.
 
-- **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 2.86 to 1 dark and 2.28
-  to 1 light. In the tab strip at 1000x700, a tab's count, 3.54 to 1 dark and 4.41 to 1 light, and
-  in the dark theme a tab's name, 4.25 to 1.
+- **Contrast**: the quiet `garden` project's name in the rail at 1440x900, 3.1 to 1 dark and 2.26
+  to 1 light. Nothing at 1000x700.
 
-Lines in `TODAY`: 45.
+Gone with the depth step: the tab strip at 1000x700, in all three states (a tab's count, 3.54 to 1
+dark and 4.41 to 1 light, and a tab's name in the dark theme, 4.25 to 1), now that the sidebar
+stands on the page ground and its current tab is the lifted tile. On the page ground the rail's
+quiet name reads 3.1 to 1 dark (from 2.86) and 2.26 to 1 light (from 2.28): the same name, still
+failing, for a later step.
+
+Lines in `TODAY`: 18.
 
 ### look-agents
 
@@ -355,13 +360,17 @@ can set an agent up. A browser has no such bridge, so the button has no box to p
 checks the set-up pages by hand.
 
 - **Owner's views**: in `cards` and `agent`, at 1440x900, the quiet `garden` name in the rail fails
-  contrast, 2.86 to 1 dark and 2.28 to 1 light; at 1000x700, in the dark theme, a tab's name in the
-  tab strip, 4.25 to 1. Nothing in the light theme at 1000x700.
+  contrast, 3.1 to 1 dark and 2.26 to 1 light. Nothing at 1000x700.
 - **Guest**: in `home`, what look-calm finds: the empty outcomes card and its list are clipped at
-  both sizes; at 1440x900 the rail's `garden` fails contrast too, as above; the ribbon's outcome key
-  in the light theme at both sizes, 3.26 to 1; and a tab's name, dark at 1000x700, 4.25 to 1.
+  both sizes; at 1440x900 the rail's `garden` fails contrast too, as above; and the ribbon's outcome
+  key in the light theme at both sizes, 3.26 to 1.
 
-Lines in `TODAY`: 25.
+Gone with the depth step: a tab's name in the tab strip at 1000x700, dark (4.25 to 1), in every
+view, now that the sidebar stands on the page ground and its current tab is the lifted tile. On the
+page ground the rail's quiet name reads 3.1 to 1 dark (from 2.86) and 2.26 to 1 light (from 2.28):
+the same name, still failing, for a later step.
+
+Lines in `TODAY`: 20.
 
 ### look-sheets
 
@@ -436,13 +445,17 @@ in Needs you (`#needsYouList .nrow`), then measures the whole page. The three vi
 
 - **Clipping**: in `home`, the empty outcomes card on the dashboard and its list, in every
   combination, as on Home.
-- **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 2.86 to 1 dark and 2.28
+- **Contrast, the rail**: at 1440x900 the quiet project names in the rail, 3.1 to 1 dark and 2.26
   to 1 light. One line stands for `garden` and `kitchen` in the owner's views, and for `garden`
   alone in a guest's, given garden only.
-- **Contrast, elsewhere**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1, and
-  a tab's name in the tab strip, dark at 1000x700, 4.25 to 1.
+- **Contrast, elsewhere**: the ribbon's outcome key in the light theme at both sizes, 3.26 to 1.
 
-Lines in `TODAY`: 39.
+Gone with the depth step: a tab's name in the tab strip at 1000x700, dark (4.25 to 1), now that the
+sidebar stands on the page ground and its current tab is the lifted tile. On the page ground the
+rail's quiet names read 3.1 to 1 dark (from 2.86) and 2.26 to 1 light (from 2.28): the same names,
+still failing, for a later step.
+
+Lines in `TODAY`: 36.
 
 ### look-empty
 
@@ -451,10 +464,13 @@ The case takes the `home` picture, counts no ask in Needs you and no session car
 (`#dashboard [data-session-card]`), then measures the whole page. The three views find the same.
 
 - **Clipping**: in `home`, the empty outcomes card and its list, in every combination, as on Home.
-- **Contrast**: a tab's name in the tab strip, dark at 1000x700, 4.25 to 1. With no project the rail
-  holds no name, and with no outcome the ribbon has no key.
+- **Contrast**: nothing. With no project the rail holds no name, and with no outcome the ribbon has
+  no key.
 
-Lines in `TODAY`: 27.
+Gone with the depth step: a tab's name in the tab strip at 1000x700, dark (4.25 to 1), now that the
+sidebar stands on the page ground and its current tab is the lifted tile.
+
+Lines in `TODAY`: 24.
 
 ### look-offline
 

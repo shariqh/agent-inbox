@@ -60,19 +60,10 @@ const LOADED: Record<string, Case> = Object.fromEntries(CASES.map((name) => [nam
 const inStates = (states: readonly string[], ...findings: string[]): string[] => states.flatMap((state) => findings.map((f) => `${state}: ${f}`))
 
 // what every page around the cases shares, without its state
-// the tab strip at 1000x700: in the dark theme a tab's name (4.25 to 1), and where a tab shows a count ("1"), the
-// count, 3.54 to 1 dark and 4.41 to 1 light. Since the sidebar stands on the page ground, home-today's, look-plans',
-// look-agents' and a guest's look-dialogs' runs find neither; the other cases keep these lines until a run of theirs
-// shows them gone
-const TAB_COUNT = 'aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-count'
-const TAB_NAME = 'contrast 4.25 at aside.sidebar-shell > div#tabs.tabstrip > button.tab > span.tab-name'
-const TABS: Record<'dark' | 'light', string[]> = { dark: [`contrast 3.54 at ${TAB_COUNT}`, TAB_NAME], light: [`contrast 4.41 at ${TAB_COUNT}`] }
-// the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, and, in the dark theme,
-// the count of a project with an escalated ask (4 to 1)
+// the rail at 1440x900: a quiet project's name, which a guest has only where garden is quiet, on the page ground the
+// sidebar stands on (3.1 to 1 dark, 2.26 to 1 light), and, in the dark theme, the count of a project with an
+// escalated ask (4 to 1). Since the sidebar stands on the page ground, no case finds the tab strip at 1000x700
 const RAIL_NAME = 'nav#rail > div.rail-row > button.rail-tab.quiet > span.rail-name'
-const RAIL_QUIET: Record<'dark' | 'light', string> = { dark: `contrast 2.86 at ${RAIL_NAME}`, light: `contrast 2.28 at ${RAIL_NAME}` }
-// the same names on the page ground, as home-today's and look-agents' runs measure them: 3.1 to 1 dark, 2.26 to 1
-// light; the other cases keep RAIL_QUIET until a run of theirs records the new ratios
 const RAIL_QUIET_ON_PAGE: Record<'dark' | 'light', string> = { dark: `contrast 3.1 at ${RAIL_NAME}`, light: `contrast 2.26 at ${RAIL_NAME}` }
 const RAIL_ESCALATED = 'contrast 4 at nav#rail > div.rail-row > button.rail-tab > span.rail-badge.escalated'
 // the outcomes card on the dashboard and its list, clipped at home
@@ -169,13 +160,13 @@ const GUEST_PLANS: Record<string, string[]> = {
 }
 
 // look-find: the three searches (answer, plan, done) find the same, in every view; the quiet project in the rail at
-// 1440x900 is garden
+// 1440x900 is garden, and at 1000x700 nothing fails
 const FIND_STATES = ['answer', 'plan', 'done']
 const FIND: Record<string, string[]> = {
-  'dark-1440x900': inStates(FIND_STATES, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(FIND_STATES, ...TABS.dark),
-  'light-1440x900': inStates(FIND_STATES, RAIL_QUIET.light),
-  'light-1000x700': inStates(FIND_STATES, ...TABS.light),
+  'dark-1440x900': inStates(FIND_STATES, RAIL_QUIET_ON_PAGE.dark),
+  'dark-1000x700': [],
+  'light-1440x900': inStates(FIND_STATES, RAIL_QUIET_ON_PAGE.light),
+  'light-1000x700': [],
 }
 // look-agents: the home with seven sessions at work, Just landed and the ribbon (home), and the first session's panel
 // open beside its card (session). The two answered asks, in cellar and attic, are not a guest's, given garden only; at
@@ -222,24 +213,22 @@ const AGENTS: Record<string, string[]> = {
 }
 
 // Home with nothing open, measured over the whole page (home): the outcomes card and its list are clipped, at
-// 1440x900 the quiet project names in the rail fail contrast in one line, the ribbon's outcome key fails in the light
-// theme, and a tab's name in the dark theme at 1000x700. look-calm finds this in every view, and so
-// does a guest's look-cards
+// 1440x900 the quiet project names in the rail fail contrast in one line, and the ribbon's outcome key fails in the
+// light theme. look-calm finds this in every view, and so does a guest's look-cards
 const QUIET_HOME: Record<string, string[]> = {
-  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET.dark}`],
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
-  'light-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET.light}`, `home: ${RIBBON_KEY}`],
+  'dark-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET_ON_PAGE.dark}`],
+  'dark-1000x700': OUTCOMES_CLIPPED,
+  'light-1440x900': [...OUTCOMES_CLIPPED, `home: ${RAIL_QUIET_ON_PAGE.light}`, `home: ${RIBBON_KEY}`],
   'light-1000x700': [...OUTCOMES_CLIPPED, `home: ${RIBBON_KEY}`],
 }
 
 // look-cards: in the owner's views, the Agent cards grid (cards) and one agent's page (agent), which fail only the
-// rail at 1440x900 and a tab's name in the dark theme at 1000x700; a guest has no cards tab and
-// measures Home (QUIET_HOME)
+// rail at 1440x900; a guest has no cards tab and measures Home (QUIET_HOME)
 const CARDS_STATES = ['cards', 'agent']
 const CARDS: Record<string, string[]> = {
-  'dark-1440x900': inStates(CARDS_STATES, RAIL_QUIET.dark),
-  'dark-1000x700': inStates(CARDS_STATES, TAB_NAME),
-  'light-1440x900': inStates(CARDS_STATES, RAIL_QUIET.light),
+  'dark-1440x900': inStates(CARDS_STATES, RAIL_QUIET_ON_PAGE.dark),
+  'dark-1000x700': [],
+  'light-1440x900': inStates(CARDS_STATES, RAIL_QUIET_ON_PAGE.light),
   'light-1000x700': [],
 }
 
@@ -305,11 +294,11 @@ const GUEST_DIALOGS: Record<string, string[]> = {
 
 // look-calm: Home with two sessions at work and nothing that needs the reader (home), the same in every view
 // (QUIET_HOME): the quiet project names in the rail are garden and kitchen for the owner, garden for a guest.
-// look-empty: Home on an empty store (home), the same in every view: the outcomes card, and a tab's name in the dark
-// theme at 1000x700; with no project the rail holds no name, and with no outcome no ribbon key
+// look-empty: Home on an empty store (home), the same in every view: the outcomes card; with no project the rail
+// holds no name, and with no outcome no ribbon key
 const EMPTY: Record<string, string[]> = {
   'dark-1440x900': OUTCOMES_CLIPPED,
-  'dark-1000x700': [...OUTCOMES_CLIPPED, `home: ${TAB_NAME}`],
+  'dark-1000x700': OUTCOMES_CLIPPED,
   'light-1440x900': OUTCOMES_CLIPPED,
   'light-1000x700': OUTCOMES_CLIPPED,
 }

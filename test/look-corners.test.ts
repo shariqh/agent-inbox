@@ -1,0 +1,48 @@
+// The corner scale as the stylesheet applies it: which corner each kind of surface takes.
+import { describe, expect, it } from 'vitest'
+import { allRules, blockBody, readRepo, rule, stripComments, topLevel } from './look-css.js'
+
+const css = stripComments(readRepo('public/style.css'))
+const flat = topLevel(css)
+const narrow = blockBody(css, '@media (max-width: 1279px)')
+
+const PANEL = 'var(--radius-panel)'
+const TILE = 'var(--radius-tile)'
+const MENU = 'var(--radius-menu)'
+const CONTROL = 'var(--radius-control)'
+const SMALL = 'var(--radius-small)'
+const HINT = 'var(--radius-hint)'
+const PILL = 'var(--radius-pill)'
+
+/** Every corner of every rule whose selector is exactly `selector`, in source order. */
+function cornersOf(selector: string, sheet = css): string[] {
+  const corners: string[] = []
+  for (const found of allRules(sheet)) {
+    if (found.selector !== selector) continue
+    for (const match of found.body.matchAll(/(?<![\w-])border(?:-[a-z]+)*-radius\s*:\s*([^;]+)/g)) corners.push((match[1] ?? '').trim())
+  }
+  return corners
+}
+
+describe('cards, panels and lists at 26 (K20, K21)', () => {
+  it('cornersOf reads every corner of every rule with that selector', () => {
+    expect(cornersOf('.link-file > .src-chip')).toEqual(['0', '0'])
+    expect(cornersOf('.guide-sheet')).toEqual(['0', '0'])
+    expect(cornersOf('.no-such-rule')).toEqual([])
+  })
+  it.each([
+    ['.relay-lane', [PANEL]], ['.mission-graph', [PANEL]], ['#setup', [PANEL]], ['.board', [PANEL]], ['.item', [PANEL]],
+    ['.calm-panel', [PANEL, PANEL]], ['.nrow-card', [PANEL]], ['.item, .board, #setup', [PANEL]], ['.dashboard-card', [PANEL]],
+    ['.dash-focus', [PANEL]], ['.ma-card', [PANEL]], ['.ms-rows', [PANEL]], ['.ms-review', [PANEL]], ['.chats-usage-block', [PANEL]],
+    ['.sc', [PANEL]], ['#boards .board[data-form="full"]', [PANEL]], ['.stalled-fold', [PANEL]],
+  ] as const)('%s takes the panel corner', (selector, want) => {
+    expect(cornersOf(selector)).toEqual(want)
+  })
+  it('keeps the flattened layouts and the guide sheet square', () => {
+    for (const selector of ['.dashboard .dashboard-card', '#boards .board', '#needsYouList > .calm-panel']) expect(rule(flat, selector), selector).toMatch(/border-radius: 0;/)
+    expect(rule(narrow, '#needsYouList .nrow-card')).toMatch(/border-radius: 0;/)
+    expect(rule(blockBody(narrow, '@container needs-queue (max-width: 440px)'), '#needsYouList .nrow-card')).toMatch(/border-radius: 0;/)
+    expect(rule(flat, ':where(body:has(#guideSheet:not([hidden]))) #needsYouList .nrow-card')).toMatch(/border-radius: 0;/)
+    expect(rule(flat, '.guide-sheet')).toMatch(/border-radius: 0;/)
+  })
+})

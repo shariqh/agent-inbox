@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  aimHover, aimPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered, markPress,
+  aimHover, armPress, boxesOf, collectClips, collectColours, collectControls, collectMarks, collectTexts, installRecorder, isHovered,
   offMeaning, paletteOf, pressResult,
 } from '../scripts/look-proof/measure.mjs'
 import type { ColourSample } from '../scripts/look-proof/measure.mjs'
@@ -48,8 +48,9 @@ function giveStyles(
 }
 
 const install = send(installRecorder)
-const mark = send(markPress)
-const aim = send(aimPress)
+const arm = send(armPress)
+// the mark half of armPress: true when the selector matched and the press is armed
+const mark = (w: unknown, selector: string) => arm(w, selector).marked as boolean
 const aimHere = send(aimHover)
 const hovered = send(isHovered)
 const result = send(pressResult)
@@ -159,7 +160,7 @@ describe('the press recorder', () => {
     expect(result(window).clicks).toBe(0)
   })
 
-  it('markPress returns false for a missing selector and arms nothing', () => {
+  it('armPress marks nothing for a missing selector and arms nothing', () => {
     expect(mark(window, '#nope')).toBe(false)
     expect(document.querySelector('[data-look-proof-press]')).toBeNull()
     expect(recorder().press).toBeNull()
@@ -208,20 +209,45 @@ describe('a press on a label', () => {
     expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#wt' })
   })
 
-  it('marks the control while the label is marked, and clears both', () => {
+  it('marks the label alone, moves the mark to the next press, and clears it', () => {
     mark(window, '#lab')
-    expect(document.getElementById('box')?.hasAttribute('data-look-proof-press-control')).toBe(true)
+    expect([...document.querySelectorAll('[data-look-proof-press]')].map((el) => el.id)).toEqual(['lab'])
     mark(window, '#other')
-    expect(document.querySelector('[data-look-proof-press-control]')).toBeNull()
+    expect([...document.querySelectorAll('[data-look-proof-press]')].map((el) => el.id)).toEqual(['other'])
     mark(window, '#lab')
     result(window)
-    expect(document.querySelector('[data-look-proof-press], [data-look-proof-press-control]')).toBeNull()
+    expect(document.querySelector('[data-look-proof-press]')).toBeNull()
   })
 
   it('does not take a click on the control alone for a press on its label', () => {
     mark(window, '#lab')
     click(document.getElementById('box') as Element)
     expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'input#box' })
+  })
+
+  it('counts a marked label that stayed and the click the browser sends its control built again as one press', () => {
+    mark(window, '#lab')
+    // only the control is built again; the label stays, so its control is read at the click
+    const box = document.createElement('input')
+    box.id = 'box'
+    box.type = 'checkbox'
+    ;(document.getElementById('box') as Element).replaceWith(box)
+    click(document.getElementById('lab') as Element)
+    expect(box.checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'label#lab' })
+  })
+
+  it('does the same for a label that holds its control, built again inside it', () => {
+    mark(window, '#wrap')
+    const radio = document.createElement('input')
+    radio.id = 'wc'
+    radio.type = 'radio'
+    ;(document.getElementById('wc') as Element).replaceWith(radio)
+    click(document.getElementById('wt') as Element)
+    expect(radio.checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#wt' })
   })
 
   it('still reports a second press on the label as two clicks', () => {
@@ -234,40 +260,193 @@ describe('a press on a label', () => {
   })
 })
 
-describe('aimPress', () => {
-  it('returns null when nothing is marked', () => {
+// The page can build a control again between the mark and the click (Home rebuilds its rows when a clock text
+// changes): a marked node that has left the document is stood for by the selector's first match at click time.
+describe('a press on a control the page built again', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<button class="x" id="one">1</button><button class="x" id="two">2</button>'
+      + '<button class="x" id="three">3</button><button id="other">Other</button>'
     install(window)
-    expect(aim(window)).toBeNull()
   })
 
-  it('returns null for an empty box', () => {
+  /** Replaces `id` with a fresh button of the same text; `attrs` are the fresh one's id and class. */
+  function rebuild(id: string, attrs: { id: string; className: string }) {
+    const old = document.getElementById(id) as Element
+    const fresh = document.createElement('button')
+    fresh.id = attrs.id
+    fresh.className = attrs.className
+    fresh.innerHTML = `<span id="${attrs.id}-in">${old.textContent}</span>`
+    old.replaceWith(fresh)
+    return fresh
+  }
+
+  it('takes a click on the fresh node that matches the selector as landed, and says it was rebuilt', () => {
+    mark(window, '#one')
+    const fresh = rebuild('one', { id: 'one', className: 'x' })
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#one.x', rebuilt: true })
+  })
+
+  it('takes a click inside the fresh node as landed too', () => {
+    mark(window, '#one')
+    rebuild('one', { id: 'one', className: 'x' })
+    click(document.getElementById('one-in') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'span#one-in', rebuilt: true })
+  })
+
+  it('does not land on a fresh node that no longer matches the selector', () => {
+    mark(window, '#one')
+    const fresh = rebuild('one', { id: 'won', className: 'x' })
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#won.x' })
+  })
+
+  it('does not land on another match while the marked node is still in the document, even one now first', () => {
+    mark(window, '.x')
+    // a copy carries the mark's attribute; only the marked node itself counts while it is in the document
+    const copy = (document.getElementById('one') as Element).cloneNode(true) as Element
+    copy.id = 'copy'
+    document.body.prepend(copy)
+    click(copy)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#copy.x' })
+    mark(window, '.x')
+    click(document.getElementById('two') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#two.x' })
+  })
+
+  it('does not land on a fresh first match while the marked node, moved elsewhere, is still in the document', () => {
+    mark(window, '.x')
+    const one = document.getElementById('one') as Element
+    document.body.append(one)
+    const fresh = document.createElement('button')
+    fresh.id = 'fresh'
+    fresh.className = 'x'
+    document.body.prepend(fresh)
+    expect(document.querySelector('.x')).toBe(fresh)
+    expect(one.isConnected).toBe(true)
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#fresh.x' })
+  })
+
+  it('takes a click on the marked node removed and put back before the click as landed, not rebuilt', () => {
+    mark(window, '#two')
+    const two = document.getElementById('two') as Element
+    const next = two.nextSibling
+    two.remove()
+    document.body.insertBefore(two, next)
+    click(two)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#two.x' })
+  })
+
+  it('stands for the marked node with the first match only', () => {
+    mark(window, '.x')
+    ;(document.getElementById('one') as Element).remove()
+    // #two is now the first match; a click on #three is not on it
+    click(document.getElementById('three') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#three.x' })
+  })
+
+  it('does not land when the marked node left and nothing matches the selector', () => {
+    mark(window, '#one')
+    ;(document.getElementById('one') as Element).remove()
+    click(document.getElementById('other') as Element)
+    expect(result(window)).toEqual({ clicks: 1, landed: false, trusted: false, target: 'button#other' })
+  })
+
+  it('records an untrusted click on the fresh node as it records one on a marked node', () => {
+    mark(window, '#two')
+    click(document.getElementById('two') as Element)
+    const marked = result(window)
+    mark(window, '#two')
+    click(rebuild('two', { id: 'two', className: 'x' }))
+    expect(result(window)).toEqual({ ...marked, rebuilt: true })
+    expect(marked).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#two.x' })
+  })
+
+  it('still fails two clicks on the fresh node', () => {
+    mark(window, '#one')
+    const fresh = rebuild('one', { id: 'one', className: 'x' })
+    click(fresh)
+    click(fresh)
+    const r = result(window)
+    expect(r.clicks).toBe(2)
+    expect(r.landed).toBe(false)
+    expect(r.rebuilt).toBeUndefined()
+  })
+
+  it('counts a rebuilt label and the click the browser sends its control as one press', () => {
+    document.body.innerHTML = '<label id="lab" for="box">Loam</label><input id="box" type="checkbox">'
+    mark(window, '#lab')
+    // both the label and its control are built again; the fresh control carries no mark
+    const box = document.createElement('input')
+    box.id = 'box'
+    box.type = 'checkbox'
+    ;(document.getElementById('box') as Element).replaceWith(box)
+    const lab = document.createElement('label')
+    lab.id = 'lab'
+    lab.htmlFor = 'box'
+    lab.textContent = 'Loam'
+    ;(document.getElementById('lab') as Element).replaceWith(lab)
+    click(lab)
+    expect(box.checked).toBe(true)
+    expect(recorder().press?.clicks).toHaveLength(2)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'label#lab', rebuilt: true })
+  })
+})
+
+// One page function marks the first match, arms the recorder and aims at it, so no page script runs between the
+// mark and the aim; the only window left is from the aim to the click, which the rule for a control built again covers.
+describe('armPress', () => {
+  const BOX = { left: 100, top: 50, width: 40, height: 20, x: 100, y: 50, right: 140, bottom: 70, toJSON: () => ({}) } as DOMRect
+
+  it('says nothing matches and arms nothing for a missing selector', () => {
     install(window)
-    mark(window, '#go')
-    expect(aim(window)).toBeNull()
+    expect(arm(window, '#nope')).toEqual({ marked: false })
+    expect(document.querySelector('[data-look-proof-press]')).toBeNull()
+    expect(recorder().press).toBeNull()
+  })
+
+  it('marks and arms, with no aim, for an empty box', () => {
+    install(window)
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: null })
+    expect(document.getElementById('go')?.hasAttribute('data-look-proof-press')).toBe(true)
+    expect(recorder().press).not.toBeNull()
   })
 
   it('reports hit only when elementFromPoint is the element or inside it', () => {
     install(window)
-    mark(window, '#go')
     const go = document.getElementById('go') as HTMLElement
-    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue({
-      left: 100, top: 50, width: 40, height: 20, x: 100, y: 50, right: 140, bottom: 70, toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue(BOX)
     const from = vi.fn()
     ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = from
 
     from.mockReturnValue(document.getElementById('in'))
-    expect(aim(window)).toEqual({ x: 120, y: 60, hit: true })
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: { x: 120, y: 60, hit: true } })
     expect(from).toHaveBeenCalledWith(120, 60)
 
     from.mockReturnValue(go)
-    expect(aim(window)?.hit).toBe(true)
+    expect(arm(window, '#go').aim?.hit).toBe(true)
 
+    // a covered centre
     from.mockReturnValue(document.getElementById('other'))
-    expect(aim(window)).toEqual({ x: 120, y: 60, hit: false })
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: { x: 120, y: 60, hit: false } })
 
     from.mockReturnValue(null)
-    expect(aim(window)?.hit).toBe(false)
+    expect(arm(window, '#go').aim?.hit).toBe(false)
+  })
+
+  it('aims at the node that was there, so a control built again after it and then clicked lands, rebuilt', () => {
+    install(window)
+    const go = document.getElementById('go') as HTMLElement
+    vi.spyOn(go, 'getBoundingClientRect').mockReturnValue(BOX)
+    ;(document as unknown as { elementFromPoint: unknown }).elementFromPoint = vi.fn(() => document.getElementById('in'))
+    expect(arm(window, '#go')).toEqual({ marked: true, aim: { x: 120, y: 60, hit: true } })
+    const fresh = document.createElement('button')
+    fresh.id = 'go'
+    fresh.textContent = 'Go'
+    go.replaceWith(fresh)
+    click(fresh)
+    expect(result(window)).toEqual({ clicks: 1, landed: true, trusted: false, target: 'button#go', rebuilt: true })
   })
 })
 
@@ -379,6 +558,102 @@ describe('what is not rendered', () => {
   it('takes every element with a box as rendered where checkVisibility is missing, as in jsdom', () => {
     expect(proto.checkVisibility).toBeUndefined()
     expect(measured().texts).toEqual(['Clipped', 'Clipped inside', 'Decline', 'Details', 'Hidden', 'Seen', 'Shown'])
+  })
+})
+
+describe('what is clipped away entirely', () => {
+  // The screen-reader-only pattern (.visually-hidden in public/style.css) paints nothing: a clip-path inset() of 50%
+  // or more on every side, or the legacy clip rect(0, 0, 0, 0) on an absolute or fixed box, on the element or an
+  // ancestor. jsdom computes both from a style attribute in the forms Chrome writes (`inset(50%)`,
+  // `rect(0px, 0px, 0px, 0px)`); a box, a canvas and scroll sizes stand in for layout.
+  const BOX = { left: 10, top: 10, width: 50, height: 20, x: 10, y: 10, right: 60, bottom: 30, toJSON: () => ({}) } as DOMRect
+  const PAINT = 'background: rgb(1, 2, 3); color: rgb(250, 250, 250)'
+  const AWAY: Record<string, string> = {
+    vh: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap',
+    inset: 'clip-path: inset(50%)',
+    insetMore: 'clip-path: inset(60% 50%)',
+    round: 'clip-path: inset(50% round 4px)',
+    rect: 'position: absolute; clip: rect(0, 0, 0, 0)',
+    fixed: 'position: fixed; clip: rect(0, 0, 0, 0)',
+  }
+  // still painted: a smaller inset, an inset short of 50% on one side, the legacy clip on a box it does not apply
+  // to or with an area left, and no clip at all
+  const SHOWN: Record<string, string> = {
+    ten: 'clip-path: inset(10%)',
+    side: 'clip-path: inset(50% 50% 50% 40%)',
+    static: 'clip: rect(0, 0, 0, 0)',
+    some: 'position: absolute; clip: rect(0, 10px, 10px, 0)',
+    none: 'clip-path: none',
+    // a pixel inset is not taken as clipped away, whatever its size: the rule reads percentages only
+    px: 'clip-path: inset(50px)',
+  }
+  const ids = [...Object.keys(AWAY), 'wrap', 'child', 'legacy', 'kid', ...Object.keys(SHOWN)]
+  const MEASURED = Object.keys(SHOWN).sort()
+  const idsIn = (paths: string[]) => [...new Set(paths.map((p) => /#(\w+)(?:::\w+)?$/.exec(p)?.[1]).filter((id): id is string => !!id && ids.includes(id)))].sort()
+
+  beforeEach(() => {
+    const button = (id: string, style: string) => `<button id="${id}" style="${style}; ${PAINT}">Text ${id}</button>`
+    document.body.innerHTML = '<main>'
+      + Object.entries(AWAY).map(([id, style]) => button(id, style)).join('')
+      + `<div id="wrap" style="${AWAY.vh}; ${PAINT}">Wrap ${button('child', '')}</div>`
+      // an ancestor hidden by the legacy clip alone hides its child too
+      + `<div id="legacy" style="${AWAY.rect}; ${PAINT}">Legacy ${button('kid', '')}</div>`
+      + Object.entries(SHOWN).map(([id, style]) => button(id, style)).join('')
+      + '</main>'
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(BOX)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([BOX] as unknown as DOMRectList)
+    parsingCanvas()
+    for (const id of ids) {
+      const el = document.getElementById(id) as HTMLElement
+      Object.defineProperty(el, 'scrollHeight', { value: 40 })
+      Object.defineProperty(el, 'clientHeight', { value: 20 })
+      Object.defineProperty(el, 'clientWidth', { value: 50 })
+    }
+  })
+
+  it('jsdom computes the forms the rule reads', () => {
+    const style = (id: string) => window.getComputedStyle(document.getElementById(id) as Element)
+    expect([style('vh').clipPath, style('vh').clip, style('vh').position]).toEqual(['inset(50%)', 'rect(0px, 0px, 0px, 0px)', 'absolute'])
+    expect(style('child').clipPath).toBe('none')
+    expect([style('round').clipPath, style('px').clipPath]).toEqual(['inset(50% round 4px)', 'inset(50px)'])
+    expect([style('legacy').clipPath, style('legacy').clip, style('legacy').position, style('kid').clip])
+      .toEqual(['none', 'rect(0px, 0px, 0px, 0px)', 'absolute', 'auto'])
+  })
+
+  it('every page function has the same clippedAway, as each is sent into the page on its own', () => {
+    const source = readFileSync(join(import.meta.dirname, '..', 'scripts', 'look-proof', 'measure.mjs'), 'utf8')
+    const copies = source.match(/^ {2}const away = new Map\(\)\n {2}const clippedAway = \(el\) => \{\n[\s\S]*?\n {2}\}\n/gm) ?? []
+    // one copy beside each rendered(), which is what calls it
+    expect(copies).toHaveLength((source.match(/^ {2}const rendered = /gm) ?? []).length)
+    expect(copies.length).toBeGreaterThanOrEqual(6)
+    // and no copy at another indent or in another form escapes the count
+    expect(copies).toHaveLength((source.match(/const clippedAway = /g) ?? []).length)
+    expect(new Set(copies).size).toBe(1)
+  })
+
+  it('collectTexts measures no text clipped away, nor text inside it', () => {
+    expect(idsIn((texts(window, 'main', []) as Array<{ path: string }>).map((t) => t.path))).toEqual(MEASURED)
+  })
+
+  it('collectControls takes no control clipped away, nor one inside it', () => {
+    expect(idsIn((controls(window, 'main', []) as Array<{ path: string }>).map((c) => c.path))).toEqual(MEASURED)
+  })
+
+  it('collectClips reports nothing clipped away as clipped, nor anything inside it', () => {
+    expect(idsIn((clips(window, 'main', []) as Array<{ path: string }>).map((c) => c.path))).toEqual(MEASURED)
+  })
+
+  it('collectMarks reads no mark clipped away, nor one inside it', () => {
+    expect(idsIn((marks(window, ids.map((id) => `#${id}`)) as Array<{ path: string }>).map((m) => m.path))).toEqual(MEASURED)
+  })
+
+  it('collectColours reads no colour clipped away, nor one inside it', () => {
+    expect(idsIn((colours(window, 'main', [], []) as ColourSample[]).map((s) => s.path))).toEqual(MEASURED)
+  })
+
+  it('boxesOf gives no box for what is clipped away, nor for what is inside it', () => {
+    const found = boxes(window, ids.map((id) => `#${id}`)) as Record<string, unknown>
+    expect(Object.entries(found).filter(([, b]) => b !== null).map(([s]) => s.slice(1)).sort()).toEqual(MEASURED)
   })
 })
 

@@ -1,0 +1,24 @@
+{
+  "name": "look-cards",
+  "about": "Agent cards, with the mesh on, on this Mac and as the owner sees studio's from another Mac: the cards and one agent's page, each measured. The set-up pages need the desktop app's own mesh bridge, which a browser does not have, so a person checks them by hand. A guest's viewer has no mesh, so the guest's page shows no Agent cards tab, and is measured as it is.",
+  "views": ["this-mac", "other-mac", "guest"],
+  "seed": [
+    { "op": "mesh" },
+    { "op": "status", "session": "g1", "project": "garden", "doing": "Weeding the beds" }
+  ],
+  "steps": [
+    { "do": "see", "selector": ".tab[data-tab=\"cards\"]:not([hidden])", "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": ".tab[data-tab=\"cards\"]", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentCardsHome .ma-card", "views": ["this-mac", "other-mac"] },
+    { "do": "picture", "name": "cards", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"] },
+    { "do": "press", "selector": "#agentCardsHome .ma-card", "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "#agentPage:not([hidden])", "views": ["this-mac", "other-mac"] },
+    { "do": "picture", "name": "agent", "views": ["this-mac", "other-mac"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["this-mac", "other-mac"] },
+    { "do": "see", "selector": "html[data-guest]", "views": ["guest"] },
+    { "do": "count", "selector": ".tab[data-tab=\"cards\"]:not([hidden])", "equals": 0, "views": ["guest"] },
+    { "do": "picture", "name": "home", "views": ["guest"] },
+    { "do": "measure", "scope": "body", "checks": ["overlap", "clip", "contrast"], "views": ["guest"] }
+  ]
+}

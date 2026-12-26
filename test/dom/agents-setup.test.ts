@@ -56,9 +56,12 @@ function checkoutIn(release: ReleaseRuntime, name = 'agent-inbox'): string {
   return root
 }
 
+// a line's words, with a drawn tick counted as the ✓ it replaced
+const lineText = (li: Element): string => (li.textContent ?? '') + (li.querySelector('.agents-mark .ok-tick') ? '✓' : '')
+
 // the agents' lines, a name and its mark; the command-line shim's own line and OpenCode's (#708) are tested apart,
 // in test/dom/agents-opencode.test.ts
-const lines = (): string[] => [...document.querySelectorAll('.agents-hosts li:not([data-host="cli"]):not([data-host="opencode"])')].map((li) => li.textContent ?? '')
+const lines = (): string[] => [...document.querySelectorAll('.agents-hosts li:not([data-host="cli"]):not([data-host="opencode"])')].map(lineText)
 const updateButton = (): HTMLButtonElement | null => document.querySelector('.agents-update-btn')
 const agentsText = (): string => document.querySelector('.agents-status')?.textContent ?? ''
 const ok = (target: string, output = `${target}: registered agent-inbox MCP`): InstallResult =>
@@ -96,6 +99,17 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
       'Wake hooks not set up',
     ])
     expect(updateButton()).toBeNull()
+  })
+
+  it('keeps the set-up label on a drawn tick', async () => {
+    const release = releaseRuntime('2.0.0')
+    release.register('copilot', release.install())
+
+    await boot(release)
+
+    const mark = document.querySelector('.agents-hosts li[data-host="copilot"] .agents-mark')!
+    expect([mark.getAttribute('role'), mark.getAttribute('aria-label'), mark.textContent]).toEqual(['img', 'set up', ''])
+    expect(mark.querySelector(':scope > svg.ok-tick')).not.toBeNull()
   })
 
   const BOTH = [['claude'], ['copilot']]
@@ -831,7 +845,10 @@ describe('Setup shows what each host\'s agents run (#197)', () => {
 })
 
 describe('Settings → Agents marks the command-line shim Setup writes (#540)', () => {
-  const cliLine = (): string => document.querySelector('.agents-hosts li[data-host="cli"]')?.textContent ?? ''
+  const cliLine = (): string => {
+    const li = document.querySelector('.agents-hosts li[data-host="cli"]')
+    return li ? lineText(li) : ''
+  }
 
   it('marks the shim Setup wrote as set up, after the agents, and hands over no PATH line (the guide has it)', async () => {
     const release = releaseRuntime('2.0.0')

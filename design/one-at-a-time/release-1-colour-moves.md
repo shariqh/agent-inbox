@@ -1,6 +1,8 @@
-# Release 1: the colour moves of the ink step
+# Release 1: the colour moves of the ink and green steps
 
-This file lists every rule line that read amber (`--app-warning`, `--app-plan`), agent teal (`--app-agent`) or green and moved in `look/1-ink`, one row per line. Line is the line number in `public/style.css` at the base of that pull request, Meaning is what the colour told the person, and Now is what the rule reads after the move, or why the rule went. `look/1-green` adds its own rows under the same header.
+This file lists every rule line that read amber (`--app-warning`, `--app-plan`), agent teal (`--app-agent`) or green and moved, one row per line, in a table per pull request. Line is the line number in `public/style.css` at the base of the pull request that moved it, Meaning is what the colour told the person, and Now is what the rule reads after the move, or why the rule went.
+
+## look/1-ink
 
 | Line | Selector | Meaning | Was | Now |
 |---|---|---|---|---|
@@ -49,3 +51,45 @@ This file lists every rule line that read amber (`--app-warning`, `--app-plan`),
 | 2671 | `.sc-spark path` | the sparkline of a session card | teal | var(--app-text-soft) |
 | 4079 | `.find-row-problem` | a note in Find that failed to save | amber | var(--app-danger) |
 | 4099 | `.find-live` | a live result in Find | teal | var(--app-raise) with var(--app-text) |
+
+## look/1-green
+
+Seven green rule lines stay as they are, because each is a mark for done or landed and so has no row: `.relay-dot.outcome` (lines 415 and 1992), `.mission-node.mission-done` (458), `.bar-fill` and `.board.complete .bar-fill` (627, 628 and 1749) and `.pl-bar > i` (2023). Line is the line number in `public/style.css` at the base of this pull request, which is `look/1` with the ink pull request merged.
+
+| Line | Selector | Meaning | Was | Now |
+|---|---|---|---|---|
+| 320 | `.msg-delivery[data-state="now"]` | a message that arrives now | green | var(--app-text) |
+| 389 | `.lb-clear` | nothing left to review | green | var(--app-text) |
+| 419 | `.relay-card.relay-outcome` | a handoff that landed | green | deleted: its dot marks it |
+| 424 | `.relay-result` | a handoff's result | green | var(--app-text) on var(--app-inset) |
+| 429 | `.relay-chip.outcome` | "Completed" | green | var(--app-text), and the tick |
+| 470 | `.mission-result.outcome` | a Plan flow outcome | green | var(--app-border), and the dot |
+| 548 | `.handled-mark` | your part marked done | green | var(--app-text), and the tick |
+| 549 | `.reply-block` | an answer given | green | var(--app-inset) |
+| 550 | `.outcome-block` | an outcome | green | var(--app-inset), var(--app-text) |
+| 564 | `.pickup.picked` | delivered to an agent | green | var(--app-text), and the dot |
+| 579 | `.agents-mark[role='img']` | an agent set up | green | var(--app-text), and the tick |
+| 586 | `.agents-result.success` | agents updated | green | var(--app-border) on var(--app-inset) |
+| 592 | `.runtimes-result.success` | a model server saved | green | var(--app-border) on var(--app-inset) |
+| 629 | `.complete-badge` | a complete plan | green | var(--app-text), and the tick |
+| 749 | `.nrow-change` | a new or changed ask | green | var(--app-text), var(--app-border) |
+| 859 | `.structured-code-status[data-state="success"]` | code copied | green | var(--app-text), and the dot |
+| 914 | `.calm-panel` | nothing needs you | green | var(--app-border) on var(--app-surface) |
+| 931 | `.relay-btn` | the Handoffs button | green | deleted: its fill; the button group sets it |
+| 949 | `.handled-dot` | your part marked done, in a plan row | green | var(--app-text), and the tick |
+| 978 | `.src-chip.tone-good` | an approved pull request | green | var(--app-text) |
+| 1607 | `.nrow-change` | a new or changed ask | green | var(--app-text), var(--app-border) |
+| 1724 | `.reply-block, .outcome-block` | an answer or an outcome | green | var(--app-inset) |
+| 1737 | `.calm-panel` | nothing needs you | green | var(--app-border) on var(--app-surface) |
+| 1750 | `.complete-badge` | a complete plan | green | var(--app-text) |
+| 2087 | `.dash-ribbon-key-outcome` | the ribbon's "landed" key | green | var(--app-success), as a drawn dot |
+| 2119 | `.dash-ribbon-mark.outcome` | an outcome on the ribbon | green | var(--app-success), as a drawn dot |
+| 2131 | `.nrow-session.live` | a live session | green | var(--app-text), var(--app-border) |
+| 2304 | `.dashboard-outcome:hover strong` | a hovered outcome | green | deleted: the colour; an underline marks it |
+| 2305 | `.dashboard-outcome::after` | an outcome's arrow | green | deleted: the tick takes its place |
+| 2311 | `.dashboard-outcome::before` | an outcome's arrival | green | var(--app-hover) |
+| 2407 | `.ma-tone-up` | a running agent | green | var(--app-text) |
+| 2677 | `.sc-bar [data-seg="done"]` | done work on a session bar | green | var(--app-success) |
+| 3007 | `button[data-press="sent"]` | an answer sent | green | var(--app-text) |
+| 3008 | `button[data-press="sent"]` | an answer sent | green | var(--app-surface) |
+| 3023 | `button.opt-pill[data-press="sent"]::before` | the sent tick | green | var(--app-text) |

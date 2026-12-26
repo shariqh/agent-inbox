@@ -114,6 +114,9 @@ import { PRESS_FAILED, PRESS_LIMIT_MS, createPresses } from '/press.js'
 import { knownOutcomes, mergeClosedHistory, olderHistory } from '/closed-history.js'
 import { DRAFTS_KEY, draftEntry, draftExpired, draftKey, mergeDrafts, readDrafts } from '/drafts.js'
 
+// The green tick, drawn: one string for every place a word means done (look rule M26).
+const OK_TICK_SVG = '<svg class="ok-tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
+
 void paginateGroups // kept exported+tested (spec §15); the viewer no longer calls it
 
 // typo-tolerant fuzzy filtering; the engine is a vendored browser global
@@ -3986,7 +3989,7 @@ function dashRibbonEl() {
   panel.className = 'dashboard-card dashboard-activity'
   panel.innerHTML = `
     <div class="dashboard-card-head"><h2 class="dash-ribbon-title"></h2></div>
-    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome">●</span> landed</span></div>
+    <div class="dashboard-activity-total"><strong></strong><span class="dash-ribbon-sum"></span><span class="dash-ribbon-legend" aria-hidden="true"><span class="dash-ribbon-key now"></span>now <span class="dash-ribbon-key-ask">◆</span> asked you <span class="dash-ribbon-key-outcome"></span> landed</span></div>
     <div class="dash-ribbon-tools"></div>
     <div class="dash-ribbon"></div>
     <div class="dash-ribbon-axis"><span class="dash-ribbon-from" aria-hidden="true"></span><span class="dash-ribbon-note"></span><span aria-hidden="true">now</span></div>
@@ -4267,7 +4270,7 @@ function updateRibbonLane(el, lane, use, mode, timeline) {
     track.dataset.key = shape
     track.innerHTML = [
       ...lane.bars.map((bar) => `<span class="dash-ribbon-bar${bar.liveFrom != null ? ' live' : ''}"></span>`),
-      ...lane.marks.map((mark) => `<span class="dash-ribbon-mark ${mark.kind}${mark.open ? ' open' : ''}">${mark.kind === 'ask' ? '◆' : '●'}</span>`),
+      ...lane.marks.map((mark) => `<span class="dash-ribbon-mark ${mark.kind}${mark.open ? ' open' : ''}">${mark.kind === 'ask' ? '◆' : ''}</span>`),
     ].join('')
   }
   const nodes = track.children
@@ -4356,6 +4359,12 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
     setText(waiting, hidden ? `${hidden} on ${hidden === 1 ? 'a PR' : 'PRs'} still waiting on you` : '')
     setHidden(waiting, !hidden)
   }
+  // M22: how many rows are listed, shown only once the list is proven and has rows
+  const count = list.parentElement?.querySelector('.landed-count')
+  if (count) {
+    setText(count.querySelector('.landed-count-n'), String(entries.length))
+    setHidden(count, !complete || entries.length === 0)
+  }
   const existing = new Map([...list.querySelectorAll('.dashboard-outcome')]
     .map((row) => [row.dataset.dashboardFocusKey, row]))
   const active = activeFocusElement()?.closest?.('.dashboard-outcome')
@@ -4373,6 +4382,8 @@ function renderDashboardOutcomes(list, entries, complete = true, wait = { histor
       row.className = 'dashboard-outcome'
       row.dataset.dashboardFocusKey = key
       row.append(document.createElement('strong'), document.createElement('span'), document.createElement('small'))
+      // M23: the green tick where the arrow was, added once, as a reused row keeps it
+      row.insertAdjacentHTML('beforeend', OK_TICK_SVG)
       row.addEventListener('click', () => {
         if (entry.kind === 'item') focusItem(entry.item.id)
         else focusItem(entry.board.id, { rowId: entry.row.id })
@@ -4506,7 +4517,7 @@ function renderDashboard(model) {
 
   const outcomes = document.createElement('section')
   outcomes.className = 'dashboard-card dashboard-outcomes'
-  outcomes.innerHTML = '<div class="dashboard-card-head"><h2 id="dashLandedTitle" tabindex="-1">Just landed</h2></div>'
+  outcomes.innerHTML = `<div class="dashboard-card-head"><h2 id="dashLandedTitle" tabindex="-1">Just landed</h2><span class="landed-count" hidden>${OK_TICK_SVG}<span class="landed-count-n"></span><span class="visually-hidden"> landed</span></span></div>`
   const outcomeList = document.createElement('div')
   outcomeList.className = 'dashboard-outcome-list'
   outcomes.appendChild(outcomeList)
@@ -6294,7 +6305,7 @@ function rowHumanStateHtml(r, project) {
     parts.push(`<div class="annotation">${replyLabelHtml(project, r.annotation_by, r.annotation_kind, label)} ${esc(r.annotation ?? '')}${pickupMarkHtml(r.annotation_seen_at, r.annotation_seen_by)}</div>`)
   }
   const handledBy = handledByLabel(project, r.handled_by)
-  if (r.handled_at) parts.push(`<div class="annotation handled-mark">✓ ${esc(handledBy ?? 'You marked your part done')} ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
+  if (r.handled_at) parts.push(`<div class="annotation handled-mark">${OK_TICK_SVG} ${esc(handledBy ?? 'You marked your part done')} ${esc(rel(r.handled_at))} ago${pickupMarkHtml(r.handled_seen_at, r.handled_seen_by)}</div>`)
   return parts.join('')
 }
 
@@ -6686,7 +6697,7 @@ function relayCardEl(entry, lane) {
     <h3>${esc(relayTitle(entry))}</h3>
     ${summary ? `<div class="relay-summary-text">${renderStructuredText(summary, plainText)}</div>` : ''}
     ${outcome ? `<div class="relay-result">${renderStructuredText(outcome, plainText)}</div>` : ''}
-    <div class="relay-state"><span class="relay-baton"></span><span class="relay-chip ${esc(status.tone)}">${esc(status.text)}</span></div>`
+    <div class="relay-state"><span class="relay-baton"></span><span class="relay-chip ${esc(status.tone)}">${status.tone === 'outcome' ? `${OK_TICK_SVG} ` : ''}${esc(status.text)}</span></div>`
   const open = btn(lane === 'human' ? 'Open action' : lane === 'agent' ? 'Open receipt' : 'View outcome', () => {
     focusRelayEntry(entry, lane)
   })
@@ -10120,7 +10131,6 @@ let findEntryTouch = false     // the last press on the tab strip was a touch
 let findPointerIn = false      // the pointer rests on the list: a poll then keeps the painted order
 
 const FIND_ICONS = {
-  answer: '<circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.6a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2 1-1.2 1.9"></path><path d="M12 17h.01"></path>',
   note: '<circle cx="12" cy="12" r="9"></circle><path d="M12 11v5.5"></path><path d="M12 7.5h.01"></path>',
   plan: '<path d="M4 7h7"></path><path d="M14 7h6"></path><path d="M4 12h4"></path><path d="M11 12h9"></path><path d="M4 17h10"></path><path d="M17 17h3"></path>',
   finished: '<circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.5l2.5 2.5 4.5-5"></path>',
@@ -10339,8 +10349,13 @@ function fillFindMain(main, row, nowMs, mac = null, lastRead = null) {
   icon.setAttribute('role', 'img')
   // a chat's icon tells Claude Code from Copilot, and says so
   icon.setAttribute('aria-label', chat ? `${row.label} chat` : row.label)
-  const glyph = chat ? FIND_ICONS[row.tool === 'copilot' ? 'chat-copilot' : 'chat-claude'] : FIND_ICONS[row.type]
-  icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph ?? FIND_ICONS.finished}</svg>`
+  if (row.type === 'answer') {
+    // an answer is done work: the drawn green tick, not a glyph in the 24 box
+    icon.innerHTML = OK_TICK_SVG
+  } else {
+    const glyph = chat ? FIND_ICONS[row.tool === 'copilot' ? 'chat-copilot' : 'chat-claude'] : FIND_ICONS[row.type]
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${glyph ?? FIND_ICONS.finished}</svg>`
+  }
   const title = document.createElement('span')
   title.className = 'find-title'
   title.textContent = row.title
@@ -11560,7 +11575,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
   const c = pcolor(b.project)
   const hidden = hiddenDoneCount(b, { hideCompleted, showDone: showDoneBoards.has(b.id) })
   const { states, counts, waitingOn = [] } = planStepStates(b, Date.now(), countReader())
-  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? '<span class="complete-badge">✓ complete</span>' : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
+  el.innerHTML = `<summary class="card-summary plan-line"><span class="proj-dot" style="background:${c.dot}" aria-hidden="true"></span><span class="board-title" title="${esc(b.title)}">${esc(b.title)}</span>${macChipHtml(boardChips.get(b) ?? (allView.on() && !isThis(b) ? allView.label(macOf(b)) : null))}${planBarHtml(planSegments(states, PLAN_BAR_STEPS), planBarLabel(counts, waitingOn.map(personName)))}<span class="plan-count" aria-hidden="true">${b.progress.done} of ${b.progress.countable}</span>${p.complete ? `<span class="complete-badge">${OK_TICK_SVG} complete</span>` : ''}${lingering ? '<span class="linger-badge">completed — archived</span>' : ''}<span class="plan-chevron" aria-hidden="true"></span></summary>`
   // The person's own click is the only writer of a plan's choice; the native
   // toggle never is (every programmatic open fires it). A full plan collapses (to
   // brief or closed, by the rule in planForm) and closes its open steps; any other
@@ -11654,7 +11669,7 @@ function boardEl(b, archived = false, lingering = false, section = null) {
       <td class="row-num">${num}</td>
       <td class="row-glyph ${r.status} step-${mark.state}"><span class="step-mark" role="img" aria-label="${esc(mark.label)}" title="${esc(mark.label)}">${mark.glyph}</span></td>
       <td class="row-label">${esc(r.label)}${who === null ? '' : `<span class="row-label-who">${who}</span>`}</td>
-      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">✓${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
+      <td class="row-note${who === null ? '' : ' has-who'}">${who === null ? '' : `<span class="row-who">${who}</span>`}${rowSrc ? `<span class="row-src">${rowSrc}</span>` : ''}<span class="note-line">${esc(boardRowLine(r))}</span>${r.context ? '<span class="more-dot" title="has background — click the row">…</span>' : ''}${r.annotation ? `<span class="annotation-dot" title="${esc(r.annotation)}">Note${r.annotation_unseen ? '<span class="unseen" title="not yet delivered to an agent">●</span>' : ''}</span>` : ''}${r.handled_at ? `<span class="handled-dot" title="you marked your part done">${OK_TICK_SVG}<span class="visually-hidden">done</span>${r.handled_seen_at ? '' : '<span class="unseen" title="not yet delivered to an agent">●</span>'}</span>` : ''}</td>`
     const actionTd = document.createElement('td')
     actionTd.className = 'row-action'
     const toggle = () => {
@@ -14529,7 +14544,7 @@ function agentLine(host, label, mark) {
   const state = document.createElement('span')
   state.className = 'agents-mark'
   if (mark.set) {
-    state.textContent = '✓'
+    state.innerHTML = OK_TICK_SVG
     state.setAttribute('role', 'img')
     state.setAttribute('aria-label', 'set up')
   } else {

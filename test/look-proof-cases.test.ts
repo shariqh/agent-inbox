@@ -1106,6 +1106,9 @@ describe('look-agents.json', () => {
       { do: 'see', selector: '.dashboard-activity-total:not([hidden])' },
       { do: 'see', selector: '.dash-ribbon:not([hidden])' },
       { do: 'see', selector: '.dashboard-outcome-list', text: 'Beds dug' },
+      { do: 'see', selector: '.landed-count:not([hidden])' },
+      { do: 'see', selector: '.dashboard-outcome > .ok-tick' },
+      { do: 'see', selector: '.dash-ribbon-mark.outcome' },
     ])
     expect(steps[home + 1]).toEqual({ do: 'measure', scope: 'body', checks: ['overlap', 'clip', 'contrast'] })
     expect(steps.slice(home + 2)).toEqual([

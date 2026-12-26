@@ -54,7 +54,7 @@ This file lists every rule line that read amber (`--app-warning`, `--app-plan`),
 
 ## look/1-green
 
-Seven green rule lines stay as they are, because each is a mark for done or landed and so has no row: `.relay-dot.outcome` (lines 415 and 1992), `.mission-node.mission-done` (458), `.bar-fill` and `.board.complete .bar-fill` (627, 628 and 1749) and `.pl-bar > i` (2023). Line is the line number in `public/style.css` at the base of this pull request (`64cdfe6`).
+Seven green rule lines stay as they are, because each is a mark for done or landed and so has no row: `.relay-dot.outcome` (lines 415 and 1992), `.mission-node.mission-done` (458), `.bar-fill` and `.board.complete .bar-fill` (627, 628 and 1749) and `.pl-bar > i` (2023). Line is the line number in `public/style.css` at the base of this pull request, which is `look/1` with the ink pull request merged.
 
 | Line | Selector | Meaning | Was | Now |
 |---|---|---|---|---|

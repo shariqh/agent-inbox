@@ -107,7 +107,7 @@ describe('edges (K7, K8, K43)', () => {
     expect(rule(flat, '.sp-ask:has(.sp-ask-waiting)')).toBe('')
     expect(rule(flat, '.updates-notice')).toMatch(/border-left: 3px solid var\(--app-edge\);/)
   })
-  const BORDER_STRONG_LEFT = 4 // Tasks 7, 9 and 11 change this number; they add no second count test
+  const BORDER_STRONG_LEFT = 2 // Tasks 7, 9 and 11 change this number; they add no second count test
   it('keeps N border-strong uses for the later steps', () => {
     expect(css.match(/var\(--app-border-strong\)/g)).toHaveLength(BORDER_STRONG_LEFT)
   })
@@ -140,7 +140,7 @@ describe('shadows (S4, K9)', () => {
     expect(rule(flat, '.guide-sheet')).toMatch(/box-shadow: var\(--app-sheet-shadow\);/)
     expect(rule(flat, '.rail-tab[aria-selected="true"]')).toMatch(/box-shadow: var\(--app-rail-current-shadow\);/)
   })
-  it.each(['.project-disclosure-toggle', '.key-hint'])('rests %s with no shadow', (s) => {
+  it.each(['.project-disclosure-toggle'])('rests %s with no shadow', (s) => {
     expect(rule(flat, s)).toMatch(/box-shadow: none;/)
   })
 })

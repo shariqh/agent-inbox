@@ -526,7 +526,7 @@ describe('the inspector head (UX ask, point 6)', () => {
 describe('shortcut tiles (UX ask, point 7)', () => {
   const keysShown = () => document.documentElement.classList.contains('keys-shown')
 
-  it('draws no tile at rest and every tile while Show keys is on, the shortcuts decorated either way', async () => {
+  it('draws the answer tiles at rest and every other tile only while Show keys is on, the shortcuts decorated either way', async () => {
     db = freshDb()
     const id = question(db)
     attachStylesheet()
@@ -534,7 +534,7 @@ describe('shortcut tiles (UX ask, point 7)', () => {
     await showInbox()
     click(row(id))
     await settle()
-    expect(rule(':root:not(.keys-shown) [data-shortcut]::after')).toMatch(/display:\s*none/)
+    expect(rule(':root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after')).toMatch(/display:\s*none/)
     expect(rule(':root:not(.keys-shown) .floating-search-key')).toMatch(/display:\s*none/)
     expect(keysShown()).toBe(false)
     const pills = [...row(id)!.querySelectorAll('.opt-pill')]

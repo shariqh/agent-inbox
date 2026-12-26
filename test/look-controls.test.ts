@@ -253,3 +253,36 @@ describe('answer tiles (S26, S41)', () => {
     expect(rule(flat, '.rec-tag')).toBe('font-size: var(--fs-meta); color: var(--app-muted); margin-left: var(--sp-1);')
   })
 })
+
+/** The answer cap's size on a card's ask: 34 px, border box, the digit at the title size. The session panel's caps keep the hint size. */
+export const ANSWER_CAP_SIZE = ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill[data-shortcut]::after'
+/** The answer cap's material, on every ask including the session panel's. */
+export const ANSWER_CAP = ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose, .sp-ask) .opt-pill[data-shortcut]::after'
+
+describe('key caps (S26 changed by C2, S27)', () => {
+  it('shows the answer caps always and every other cap only while keys are shown', () => {
+    expect(rule(flat, ':root:not(.keys-shown) [data-shortcut]:not(.opt-pill)::after')).toBe('display: none;')
+    expect(rule(flat, ':root:not(.keys-shown) [data-shortcut]::after')).toBe('')
+  })
+  it('draws the answer cap at 34 px, border box, no padding, radius 11, digit 17 / 700', () => {
+    expect(rule(flat, ANSWER_CAP_SIZE)).toBe('box-sizing: border-box; width: 34px; height: 34px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-key); font-size: var(--fs-title); font-weight: 700; grid-row: 1 / span 2; align-self: center;')
+  })
+  it('gives the session panel\'s caps the answer material, plain and recommended', () => {
+    expect(rule(flat, ANSWER_CAP)).toBe('background: var(--app-key); box-shadow: var(--app-key-shadow); color: var(--app-text);')
+    expect(rule(flat, ANSWER_CAP.replace('.opt-pill[', '.opt-pill.rec['))).toBe('background: var(--app-key-rec); box-shadow: var(--app-key-rec-shadow); color: var(--app-key-rec-ink);')
+    expect(css.indexOf(`${ANSWER_CAP} {`)).toBeLessThan(SLICE)
+  })
+  it('grows a tile with a cap by 4 px', () => {
+    expect(rule(flat, ':is(.card, .lb-row-card, .row-panel, .nrow-card-compose) .opt-pill[data-shortcut]')).toBe('min-height: 48px; padding-block: var(--sp-6px);')
+  })
+  it.each(['[data-shortcut]::after, .keyboard-panel kbd', '.key-hint', '.floating-search-key', '.lb-shortcuts kbd'])('%s takes the hint material at 12 / 500', (selector) => {
+    const body = rule(flat, selector)
+    expect(body).toMatch(/background: var\(--app-hint\)(?:, var\(--app-inset\))?;/)
+    expect(body).toContain('color: var(--app-hint-ink);')
+    expect(body).toMatch(/font: 500 var\(--fs-small\)|font-size: var\(--fs-small\);[^}]*font-weight: 500;/)
+  })
+  it('lays a hint cap over an ink button or a recommended tile on the inset', () => {
+    expect(rule(flat, '.key-hint')).toContain('background: var(--app-hint), var(--app-inset);')
+    expect(rule(flat, '.triage-btn[data-shortcut]::after')).toBe('background: var(--app-hint), var(--app-inset);')
+  })
+})

@@ -38,11 +38,14 @@
     { "do": "picture", "name": "answered" },
     { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-title" },
     { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context > summary" },
+    { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context[open]" },
     { "do": "picture", "name": "details" },
     { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["overlap", "clip", "contrast"] },
     { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context > summary" },
+    { "do": "count", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.card-context[open]", "equals": 0 },
     { "do": "press", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu > summary" },
     { "do": "key", "key": "Tab" },
+    { "do": "see", "selector": "#needsYouList .nrow.nrow-row .nrow-card details.disposition-menu[open]" },
     { "do": "picture", "name": "more" },
     { "do": "measure", "scope": "#needsYouList .nrow.nrow-row .nrow-card", "checks": ["overlap", "clip", "contrast"] }
   ]

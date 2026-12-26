@@ -130,7 +130,9 @@ exception.
 
 Each finding is named with the state it shows in, which is also the picture to find it in: `home`
 (the first picture), `details` (the board row's card with its Details open) and `more` (the same
-card with its More open instead).
+card with its More open instead). A measure of the card alone would pass with both closed, since the
+card's own text and controls are always shown, so the case sees each one `[open]` before its
+picture and counts Details closed again before it opens More.
 
 - **Contrast, light theme**: in `home`, the `Plan` glyph on a board row, 4.26 to 1 (both sizes). In
   `details`, the `Plan · Spring plan` line in Details, 3.86 to 1, and the board id beside it, 2.62

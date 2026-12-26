@@ -286,9 +286,11 @@ describe('home-today.json', () => {
     const c = loadCase(file)
     const sees = (view: 'this-mac' | 'other-mac' | 'guest') => stepsFor(c, view).filter((s) => s.do === 'see').map((s) => s.selector)
     const answered = '#needsYouList .nrow.answered[data-card-id="{soil}"]'
-    expect(sees('this-mac')).toEqual([answered, KITCHEN])
-    expect(sees('guest')).toEqual([answered, 'html[data-guest]'])
-    expect(sees('other-mac')).toEqual([answered, '.brand-copy small', KITCHEN])
+    // and, in every view, the board row's Details and More open
+    const open = ['details.card-context[open]', 'details.disposition-menu[open]'].map((d) => `#needsYouList .nrow.nrow-row .nrow-card ${d}`)
+    expect(sees('this-mac')).toEqual([answered, KITCHEN, ...open])
+    expect(sees('guest')).toEqual([answered, 'html[data-guest]', ...open])
+    expect(sees('other-mac')).toEqual([answered, '.brand-copy small', KITCHEN, ...open])
     expect(stepsFor(c, 'other-mac').find((s) => s.do === 'see' && s.selector === '.brand-copy small'))
       .toMatchObject({ text: 'studio\u2019s Inbox', exact: true })
   })
@@ -319,7 +321,24 @@ describe('home-today.json', () => {
     const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; scope?: string }>
     const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
     expect(steps.slice(at + 1).map((s) => s.do + (s.name ? ` ${s.name}` : ''))).toEqual([
-      'press', 'press', 'picture details', 'measure', 'press', 'press', 'key', 'picture more', 'measure',
+      'press', 'press', 'see', 'picture details', 'measure', 'press', 'count', 'press', 'key', 'see', 'picture more', 'measure',
     ])
+  })
+
+  it('proves each disclosure is open before its picture and measure, and Details closed again before More', () => {
+    // the measure scope is the whole card, whose own text and controls are always shown, so a measure alone
+    // passes on a card whose disclosure never opened; the card itself is removed when it closes
+    const card = '#needsYouList .nrow.nrow-row .nrow-card'
+    const steps = loadCase(file).steps as Array<{ do: string; selector?: string; name?: string; equals?: number; views?: string[] }>
+    const at = steps.findIndex((s) => s.do === 'picture' && s.name === 'answered')
+    const checks = steps.slice(at + 1).filter((s) => s.do === 'see' || s.do === 'count')
+    expect(checks).toEqual([
+      { do: 'see', selector: `${card} details.card-context[open]` },
+      { do: 'count', selector: `${card} details.card-context[open]`, equals: 0 },
+      { do: 'see', selector: `${card} details.disposition-menu[open]` },
+    ])
+    const before = (name: string) => steps[steps.findIndex((s) => s.do === 'picture' && s.name === name) - 1]
+    expect(before('details')).toBe(checks[0])
+    expect(before('more')).toBe(checks[2])
   })
 })

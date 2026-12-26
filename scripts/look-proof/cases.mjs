@@ -80,7 +80,6 @@ function stepProblems(step, at, caseViews, state, outer = caseViews) {
     const ok = Array.isArray(step.views) && step.views.length > 0 && step.views.every((v) => caseViews.includes(v))
     if (!ok) bad('views must name views the case runs')
   }
-  // the views this step runs in, as stepsFor keeps it
   const runsIn = outer.filter((v) => !Array.isArray(step.views) || step.views.includes(v))
   const needSelector = () => {
     if (!isText(step.selector)) bad(`${step.do} needs a selector`)

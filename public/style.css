@@ -1972,6 +1972,10 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .lb-kicker, .relay-kicker, .mission-kicker, .mission-node-meta, .mission-root-project { color: var(--app-muted); }
 .lb-owner, .relay-owner { border-radius: var(--radius-pill); background: var(--app-raise); color: var(--app-muted); text-transform: none; }
 .relay-card, .mission-node, .mission-root-card { border-color: transparent; background: var(--app-inset); box-shadow: none; }
+/* An inset inside an inset takes the card fill, so its shape shows: a fenced code block in a Handoffs card or a
+   Plan flow node, and the owner chip in a Handoffs card or a session ask (the pink decision chip keeps its own fill). */
+:is(.relay-card, .mission-node) .structured-code { background: var(--app-surface); }
+.relay-card .relay-owner, .sp-ask .nrow-owner:not(.owner-decision) { background: var(--app-surface); }
 .relay-baton { background: var(--app-text-soft); box-shadow: none; }
 .relay-dot { background: var(--app-text-soft); }
 .relay-dot.agent { background: var(--app-agent); }

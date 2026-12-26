@@ -315,4 +315,19 @@ describe('the small round (Ruling D-1)', () => {
     const edge = /(?:^|;)\s*border(?:-(?:top|right|bottom|left|color|style|width|block|inline)[a-z-]*)?\s*:\s*(?!0\s*;)/
     for (const r of setups) expect(r.body).not.toMatch(edge)
   })
+  // an inset inside an inset takes the surface step, so its shape shows (a card inside a card, the other way round)
+  it('lifts a code block inside a Handoffs card or a Plan flow node to the card fill, after the code block\'s own rule', () => {
+    const s = ':is(.relay-card, .mission-node) .structured-code'
+    expect(rule(flat, s)).toMatch(/^background: var\(--app-surface\);$/)
+    expect(at('.structured-code')).toBeGreaterThan(-1)
+    expect(at(s)).toBeGreaterThan(at('.structured-code'))
+  })
+  it('lifts the owner chip inside a Handoffs card or a session ask to the card fill, after the chips\' own rules', () => {
+    const s = '.relay-card .relay-owner, .sp-ask .nrow-owner:not(.owner-decision)'
+    expect(rule(flat, s)).toMatch(/^background: var\(--app-surface\);$/)
+    for (const base of ['.relay-owner', '.lb-owner, .relay-owner', '.nrow-owner', '.nrow-owner.owner-decision']) {
+      expect(at(base), base).toBeGreaterThan(-1)
+      expect(at(s), base).toBeGreaterThan(at(base))
+    }
+  })
 })

@@ -63,3 +63,19 @@ export async function stopAndKeep(folders: readonly string[]): Promise<{ stopped
   })
   return { stopped, kept }
 }
+
+/**
+ * Runs each stage of a clean-up, each in its own try, in order, so one that throws never skips the rest (stopping
+ * Chrome failing must not leave the scratch folders behind). When any failed, throws one error that lists them.
+ */
+export async function runEveryStage(stages: ReadonlyArray<readonly [string, () => unknown]>): Promise<void> {
+  const failed: string[] = []
+  for (const [name, stage] of stages) {
+    try {
+      await stage()
+    } catch (error) {
+      failed.push(`${name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (failed.length > 0) throw new Error(`${failed.length} of ${stages.length} clean-up stages failed: ${failed.join('; ')}`)
+}

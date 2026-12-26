@@ -28,7 +28,7 @@ import {
   boxesOf, clippedText, collectClips, collectControls, collectTexts, contrastFailures, installRecorder, overlappingPairs,
 } from '../scripts/look-proof/measure.mjs'
 import { pressStep, type Report, type StepResult } from '../scripts/look-proof/proof.mjs'
-import { stopAndKeep } from './look-proof-keep.js'
+import { runEveryStage, stopAndKeep } from './look-proof-keep.js'
 import { removeScratchDirs, scratchDir } from './scratch.js'
 import { waitUntil } from './wait.js'
 
@@ -155,21 +155,22 @@ const evidence: string[] = []
 const STOP_AND_KEEP_MS = 120_000
 afterEach(async (context) => {
   const folders = evidence.splice(0)
-  // before any other clean-up, so nothing is stopped or removed that the record should still name; if it throws,
-  // the rest of the clean-up still runs, and the error is raised at the end
-  let keepError: unknown = null
-  if (context.task.result?.state === 'fail') {
-    try {
+  // each stage in its own try: one that throws never skips the rest, and the error that lists what failed comes last.
+  // A failed test's recorded processes are stopped before any other clean-up, so nothing is stopped or removed that
+  // the record should still name.
+  await runEveryStage([
+    ['stopping the failed test\'s recorded processes', async () => {
+      if (context.task.result?.state !== 'fail') return
       const { stopped, kept } = await stopAndKeep(folders)
       console.warn(`look-proof: the test failed; stopped ${stopped.length} recorded process(es), kept ${kept.join(', ')}`)
-    } catch (error) {
-      keepError = error
-    }
-  }
-  for (const page of pages.splice(0)) await page.close().catch(() => {})
-  for (const chrome of started.splice(0)) await chrome.stop()
-  removeScratchDirs()
-  if (keepError !== null) throw keepError
+    }],
+    ['closing the pages', async () => {
+      // a page of a Chrome that has already gone cannot close, and that is not a failure
+      for (const page of pages.splice(0)) await page.close().catch(() => {})
+    }],
+    ['stopping Chrome', () => runEveryStage(started.splice(0).map((chrome) => [`Chrome ${chrome.pid}`, () => chrome.stop()] as const))],
+    ['removing the scratch folders', () => removeScratchDirs()],
+  ])
 }, STOP_AND_KEEP_MS)
 
 // asynchronous, as launch-locale-probe.test.ts runs its command; the environment is only what the tool needs.
@@ -417,6 +418,32 @@ describe.skipIf(off)('look-proof in a real headless Chrome', () => {
     expect(controls).toHaveLength(2)
     expect(overlappingPairs(controls)).toHaveLength(1)
   }, 60_000)
+})
+
+describe('runEveryStage', () => {
+  it('runs every stage in order, and returns when none failed', async () => {
+    const ran: string[] = []
+    await runEveryStage([['one', () => { ran.push('one') }], ['two', async () => { ran.push('two') }]])
+    expect(ran).toEqual(['one', 'two'])
+  })
+
+  it('runs the stages after one that throws, then throws one error that lists each that failed', async () => {
+    const ran: string[] = []
+    const error = await runEveryStage([
+      ['stopping the failed test\'s processes', () => { ran.push('stop'); throw new Error('ps said no') }],
+      ['closing the pages', () => { ran.push('pages') }],
+      ['stopping Chrome', async () => { ran.push('chrome'); throw new Error('Chrome would not stop') }],
+      ['removing the scratch folders', () => { ran.push('folders') }],
+    ]).then(() => null, (e: unknown) => e as Error)
+    expect(ran).toEqual(['stop', 'pages', 'chrome', 'folders'])
+    expect(error).toBeInstanceOf(Error)
+    expect(error!.message).toBe("2 of 4 clean-up stages failed: stopping the failed test's processes: ps said no; stopping Chrome: Chrome would not stop")
+  })
+
+  it('names a stage that threw something that is not an Error', async () => {
+    const error = await runEveryStage([['stopping Chrome', () => { throw 'plain text' }]]).then(() => null, (e: unknown) => e as Error)
+    expect(error!.message).toBe('1 of 1 clean-up stages failed: stopping Chrome: plain text')
+  })
 })
 
 describe('stopAndKeep', () => {

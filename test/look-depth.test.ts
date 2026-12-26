@@ -110,3 +110,14 @@ describe('cards (S3, S40)', () => {
     expect(rule(flat, '.dashboard .dashboard-card')).toMatch(/box-shadow: none;/)
   })
 })
+
+describe('hover and state fills (K4)', () => {
+  it.each(['.sidebar-collapse:hover', '.tab:hover', '.rail-tab:hover', '.gear:hover, .gear.active'])('%s hovers to the rail hover', (selector) => {
+    expect(rule(flat, selector)).toMatch(/background: var\(--app-rail-hover\);/)
+  })
+  it('reads no leaving surface name in a hover, focus, pressed, expanded or active rule', () => {
+    const state = /:hover|:focus-visible|\[aria-expanded="true"\]|\.active\b|\[data-active="true"\]/
+    const bad = allRules(css).filter((r) => state.test(r.selector) && /var\(--app-(elevated|soft)\)/.test(r.body)).map((r) => r.selector)
+    expect(bad).toEqual([])
+  })
+})
